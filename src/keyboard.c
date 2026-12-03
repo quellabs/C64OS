@@ -1,37 +1,27 @@
 #include "keyboard.h"
 
-static EFI_SYSTEM_TABLE *sys;
+#define BUFFER_SIZE 64      /* power of two */
 
-void keyboard_init(EFI_SYSTEM_TABLE *st)
+/* Single producer (the keyboard IRQ) and single consumer (the main loop):
+ * each index is written by one side only, so no locking is needed. */
+static int              buffer[BUFFER_SIZE];
+static volatile uint8_t head;   /* written by the producer */
+static volatile uint8_t tail;   /* written by the consumer */
+
+void keyboard_push(int key)
 {
-    sys = st;
-    sys->ConIn->Reset(sys->ConIn, 0);
+    uint8_t next = (head + 1) & (BUFFER_SIZE - 1);
+    if (next == tail)
+        return;     /* full: drop the key, like the C64's 10-key buffer */
+    buffer[head] = key;
+    head = next;
 }
 
-int keyboard_getkey(void)
+int keyboard_trygetkey(void)
 {
-    EFI_SIMPLE_TEXT_INPUT_PROTOCOL *in = sys->ConIn;
-
-    for (;;) {
-        EFI_INPUT_KEY key;
-        uint64_t      index;
-
-        sys->BootServices->WaitForEvent(1, &in->WaitForKey, &index);
-        if (EFI_ERROR(in->ReadKeyStroke(in, &key)))
-            continue;
-
-        switch (key.ScanCode) {
-        case EFI_SCAN_UP:     return KEY_UP;
-        case EFI_SCAN_DOWN:   return KEY_DOWN;
-        case EFI_SCAN_LEFT:   return KEY_LEFT;
-        case EFI_SCAN_RIGHT:  return KEY_RIGHT;
-        case EFI_SCAN_HOME:   return KEY_HOME;
-        case EFI_SCAN_END:    return KEY_END;
-        case EFI_SCAN_DELETE: return KEY_DELETE;
-        case EFI_SCAN_ESC:    return KEY_CLEAR;
-        }
-        if (key.UnicodeChar != 0 && key.UnicodeChar < 0x80)
-            return key.UnicodeChar;
-        /* Other keys (function keys, non-ASCII characters) are ignored for now. */
-    }
+    if (tail == head)
+        return KEY_NONE;
+    int key = buffer[tail];
+    tail = (tail + 1) & (BUFFER_SIZE - 1);
+    return key;
 }

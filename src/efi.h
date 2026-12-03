@@ -80,6 +80,37 @@ struct EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL {
     void *Mode;
 };
 
+/* ---- Memory map ---------------------------------------------------------- */
+
+typedef enum {
+    EfiReservedMemoryType,
+    EfiLoaderCode,
+    EfiLoaderData,
+    EfiBootServicesCode,
+    EfiBootServicesData,
+    EfiRuntimeServicesCode,
+    EfiRuntimeServicesData,
+    EfiConventionalMemory,
+    EfiUnusableMemory,
+    EfiACPIReclaimMemory,
+    EfiACPIMemoryNVS,
+    EfiMemoryMappedIO,
+    EfiMemoryMappedIOPortSpace,
+    EfiPalCode,
+    EfiPersistentMemory,
+} EFI_MEMORY_TYPE;
+
+/* Walk a memory map with the DescriptorSize stride GetMemoryMap returns, never
+ * sizeof(EFI_MEMORY_DESCRIPTOR): firmware may use larger descriptors. */
+typedef struct {
+    uint32_t Type;
+    uint32_t Pad;
+    uint64_t PhysicalStart;
+    uint64_t VirtualStart;
+    uint64_t NumberOfPages;     /* 4 KiB pages */
+    uint64_t Attribute;
+} EFI_MEMORY_DESCRIPTOR;
+
 /* ---- Boot Services ------------------------------------------------------- */
 
 typedef struct {
@@ -88,7 +119,9 @@ typedef struct {
     void *RestoreTPL;
     void *AllocatePages;
     void *FreePages;
-    void *GetMemoryMap;
+    EFI_STATUS (EFIAPI *GetMemoryMap)(uint64_t *MemoryMapSize, EFI_MEMORY_DESCRIPTOR *MemoryMap,
+                                      uint64_t *MapKey, uint64_t *DescriptorSize,
+                                      uint32_t *DescriptorVersion);
     void *AllocatePool;
     void *FreePool;
     void *CreateEvent;
@@ -110,7 +143,7 @@ typedef struct {
     void *StartImage;
     void *Exit;
     void *UnloadImage;
-    void *ExitBootServices;
+    EFI_STATUS (EFIAPI *ExitBootServices)(EFI_HANDLE ImageHandle, uint64_t MapKey);
     void *GetNextMonotonicCount;
     EFI_STATUS (EFIAPI *Stall)(uint64_t Microseconds);
     EFI_STATUS (EFIAPI *SetWatchdogTimer)(uint64_t Timeout, uint64_t WatchdogCode,

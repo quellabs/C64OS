@@ -1,0 +1,10 @@
+/* Fatal errors: show a red panic screen and halt the machine. */
+#ifndef C64OS_PANIC_H
+#define C64OS_PANIC_H
+
+#include "interrupts.h"
+
+__attribute__((noreturn)) void panic(const char *message);
+__attribute__((noreturn)) void panic_exception(const interrupt_frame_t *frame);
+
+#endif

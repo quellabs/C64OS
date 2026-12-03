@@ -1,14 +1,16 @@
 /*
- * Keyboard: returns ASCII for printable keys and KEY_* codes for the rest.
- * Phase 1 backend: UEFI Simple Text Input (works with PS/2 and USB keyboards
- * while boot services are active).
+ * Keyboard: a key buffer shared by all keyboard drivers.
+ * Drivers (currently PS/2, see ps2kbd.c) translate their scancodes and call
+ * keyboard_push() from their interrupt handler; the rest of the system reads
+ * ASCII for printable keys and KEY_* codes for the others.
  */
 #ifndef C64OS_KEYBOARD_H
 #define C64OS_KEYBOARD_H
 
-#include "efi.h"
+#include <stdint.h>
 
 enum {
+    KEY_NONE      = -1,
     KEY_BACKSPACE = 0x08,
     KEY_TAB       = 0x09,
     KEY_RETURN    = 0x0D,
@@ -22,7 +24,7 @@ enum {
     KEY_CLEAR,          /* ESC */
 };
 
-void keyboard_init(EFI_SYSTEM_TABLE *st);
-int  keyboard_getkey(void);     /* blocks until a key is pressed */
+void keyboard_push(int key);        /* for drivers; called in interrupt context */
+int  keyboard_trygetkey(void);      /* returns KEY_NONE if the buffer is empty */
 
 #endif

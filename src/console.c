@@ -1,13 +1,39 @@
 #include "console.h"
+#include "cpu.h"
 #include "keyboard.h"
+#include "timer.h"
 #include "video.h"
+
+#define BLINK_TICKS 20      /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
 
 static uint32_t col, row;
 static uint8_t  attr;
 
+static bool     cursor_on;      /* currently drawn in reverse video */
+static uint64_t blink_start;    /* tick at which the current "on" phase began */
+
+/* Shows the cursor at (col,row) and restarts its blink cycle, so it stays
+ * solid while typing. */
 static void update_cursor(void)
 {
+    cursor_on   = true;
+    blink_start = timer_ticks();
     video_set_cursor(col, row, true);
+}
+
+static void blink(void)
+{
+    bool on = ((timer_ticks() - blink_start) / BLINK_TICKS) % 2 == 0;
+    if (on != cursor_on) {
+        cursor_on = on;
+        video_set_cursor(col, row, on);
+    }
+}
+
+void console_hide_cursor(void)
+{
+    cursor_on = false;
+    video_set_cursor(col, row, false);
 }
 
 static void newline(void)
@@ -79,16 +105,36 @@ void console_put_uint(uint64_t value)
     console_puts(&buf[i]);
 }
 
-/* Deletes the character left of the cursor, pulling the rest of the row left. */
-static void delete_left(void)
+void console_put_hex(uint64_t value, int digits)
+{
+    char buf[17];
+    if (digits < 1 || digits > 16)
+        digits = 16;
+    buf[digits] = '\0';
+    for (int i = digits - 1; i >= 0; i--, value >>= 4)
+        buf[i] = "0123456789ABCDEF"[value & 0xF];
+    console_puts(buf);
+}
+
+/* Removes the character at column `from`, pulling the rest of the row left. */
+static void delete_at(uint32_t from)
 {
     uint32_t cols = video_info()->cols;
-    if (col == 0)
-        return;
-    col--;
-    for (uint32_t c = col; c + 1 < cols; c++)
+    for (uint32_t c = from; c + 1 < cols; c++)
         video_put(c, row, video_get_char(c + 1, row), video_get_attr(c + 1, row));
     video_put(cols - 1, row, ' ', attr);
+}
+
+/* Returns the next key, blinking the cursor and sleeping until it arrives. */
+static int wait_key(void)
+{
+    for (;;) {
+        int key = keyboard_trygetkey();
+        if (key != KEY_NONE)
+            return key;
+        blink();
+        cpu_halt();     /* the 60 Hz timer guarantees we wake up again soon */
+    }
 }
 
 size_t console_read_line(char *buf, size_t size)
@@ -96,7 +142,7 @@ size_t console_read_line(char *buf, size_t size)
     const video_info_t *vi = video_info();
 
     for (;;) {
-        int key = keyboard_getkey();
+        int key = wait_key();
 
         switch (key) {
         case KEY_RETURN: {
@@ -111,7 +157,11 @@ size_t console_read_line(char *buf, size_t size)
             return len;
         }
         case KEY_BACKSPACE:
-            delete_left();
+            if (col > 0)
+                delete_at(--col);
+            break;
+        case KEY_DELETE:
+            delete_at(col);
             break;
         case KEY_LEFT:
             if (col > 0)
@@ -141,6 +191,13 @@ size_t console_read_line(char *buf, size_t size)
         case KEY_HOME:
             col = 0;
             break;
+        case KEY_END: {
+            uint32_t end = vi->cols;
+            while (end > 0 && video_get_char(end - 1, row) == ' ')
+                end--;
+            col = end < vi->cols ? end : vi->cols - 1;
+            break;
+        }
         case KEY_CLEAR:     /* ESC clears the screen, like SHIFT+CLR/HOME */
             console_clear();
             break;
