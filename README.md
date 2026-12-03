@@ -4,15 +4,15 @@ A minimal x86-64 operating system for modern PCs, inspired by the Commodore 64.
 
 The idea is not to emulate a C64, but to recreate how it *felt*: switch on and you're
 straight at a `READY.` prompt, with a built-in BASIC and a hardware layer that stays
-close to the metal. C64 ideas such as screen RAM, colour RAM, the 16-colour palette,
-the border and the full-screen editor are kept; C64 limits such as the 40×25 screen
-are not.
+close to the metal. C64 ideas such as fixed addresses, the 16-colour palette, the
+border and the full-screen editor are kept; C64 limits such as the 40×25 screen are
+not.
 
 ## Status
 
 - Boots on UEFI PCs (x86-64). A small loader (`BOOTX64.EFI`) loads the kernel
   (`C64OS\KERNAL`), collects the framebuffer, memory map and ACPI RSDP, builds
-  page tables (identity map + kernel at `0xFFFFFFFF80000000`), leaves the firmware
+  page tables (all physical memory + kernel in the upper half), leaves the firmware
   behind (`ExitBootServices`) and jumps to the kernel. The kernel file is named
   after the C64's ROM operating system, famously spelled "KERNAL"; it is a PE32+
   image, but has no extension because nothing on Windows should ever run it
@@ -21,6 +21,9 @@ are not.
 - Memory management: a physical page allocator (bitmap over all usable RAM,
   including what the firmware used during boot) and a kernel heap
   (`kmalloc`/`kfree`). Both are checked by a self-test at every boot
+- A fixed public memory map, the same on every PC
+  ([docs/memory-map.md](docs/memory-map.md)): 16 MB BASIC area at `0x00010000`,
+  framebuffer at `0xE0000000`, nothing at address 0
 - Draws its own character screen on the framebuffer: 8×8 font, scaled to the
   resolution (about 45 rows), C64 palette, border, blinking cursor
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
@@ -103,14 +106,15 @@ src/
 │   ├── boot.asm            efi_main entry point
 │   ├── loader.c            framebuffer, ACPI, load kernel, memory map, ExitBootServices
 │   ├── pe.c/h              PE32+ image loader for the kernel
-│   ├── paging.c/h          initial page tables (identity map + kernel)
+│   ├── paging.c/h          initial page tables (identity map, physical window, kernel)
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
 │   ├── heap.c/h            kmalloc / kfree
-│   ├── selftest.c/h        boot-time checks of the allocators
+│   ├── memmap.c/h          public memory map (BASIC area, framebuffer)
+│   ├── selftest.c/h        boot-time checks of memory management
 │   └── panic.c/h           panic screen
 ├── drivers/              hardware drivers
 │   ├── timer.c/h           8254 PIT at 60 Hz
@@ -123,8 +127,11 @@ src/
 │   ├── entry.asm           kernel_entry: kernel stack, calls kernel_main
 │   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, port I/O
 │   ├── interrupts.c/h      IDT, exception and IRQ dispatch
+│   ├── paging.c/h          page tables: map pages, physical memory window
 │   └── pic.c/h             8259 interrupt controllers
 └── lib/                  freestanding C library bits (memset, memcpy, ...)
+docs/
+└── memory-map.md         the address space: what lives where
 tools/
 ├── check-style.py        code style check, run by build.ps1
 └── qemu-test.py          boot headless, type keys, save screenshots to build/test/
@@ -136,9 +143,11 @@ Within the kernel, includes only point down the layers: `kernel` → `drivers` �
 → `lib` → `shared`. Lower layers reach higher ones only through registered callbacks
 (for example, the kernel registers its panic screen as the exception handler).
 
-The loader passes a `boot_info_t` (see `src/shared/boot_info.h`) to
-`kernel_entry` in RCX, with interrupts off and its own page tables active: all
-physical memory identity-mapped, and the kernel mapped at `0xFFFFFFFF80000000`.
+The loader passes the physical address of a `boot_info_t` (see
+`src/shared/boot_info.h`) to `kernel_entry` in RCX, with interrupts off and its own
+page tables active: all physical memory mapped both identity and at
+`0xFFFF800000000000`, and the kernel at `0xFFFFFFFF80000000`. The kernel then
+removes the identity map; see [docs/memory-map.md](docs/memory-map.md).
 
 To check a change without opening a window:
 

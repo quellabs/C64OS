@@ -59,7 +59,7 @@ static int map_4k(uint64_t *pml4, uint64_t va, uint64_t pa) {
     return 0;
 }
 
-uint64_t paging_build(EFI_BOOT_SERVICES *bs, uint64_t identity_limit,
+uint64_t paging_build(EFI_BOOT_SERVICES *bs, uint64_t identity_limit, uint64_t window_base,
                       uint64_t kernel_virt, uint64_t kernel_phys, uint64_t kernel_size) {
     identity_limit = (identity_limit + GIB - 1) & ~(GIB - 1);
 
@@ -89,6 +89,13 @@ uint64_t paging_build(EFI_BOOT_SERVICES *bs, uint64_t identity_limit,
             return 0;
         }
     }
+    /* The same memory again at window_base: point the PML4 entries there at
+     * the identity map's tables (window_base is 512 GiB aligned). */
+    unsigned window = index_of(window_base, 4);
+    for (unsigned i = 0; i * PML4_SPAN < identity_limit; i++) {
+        pml4[window + i] = pml4[i];
+    }
+
     for (uint64_t off = 0; off < kernel_size; off += PAGE_SIZE) {
         if (map_4k(pml4, kernel_virt + off, kernel_phys + off) != 0) {
             return 0;

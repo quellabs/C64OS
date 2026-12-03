@@ -1,7 +1,10 @@
 #include "kernel/selftest.h"
 #include "kernel/heap.h"
+#include "kernel/kernel.h"
+#include "kernel/memmap.h"
 #include "kernel/pages.h"
 #include "kernel/panic.h"
+#include "arch/x86_64/paging.h"
 #include "lib/lib.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -32,8 +35,8 @@ static void test_pages(void) {
     check(pages_free() == before - 18, "PAGE SELF-TEST: WRONG FREE COUNT");
 
     /* The memory must really be there: write all of it and read it back. */
-    memset((void *)(uintptr_t)run, 0xA5, 16 * PAGE_SIZE);
-    const uint8_t *p = (const uint8_t *)(uintptr_t)run;
+    memset(phys_to_virt(run), 0xA5, 16 * PAGE_SIZE);
+    const uint8_t *p = phys_to_virt(run);
     for (uint64_t i = 0; i < 16 * PAGE_SIZE; i++) {
         check(p[i] == 0xA5, "PAGE SELF-TEST: MEMORY DOES NOT HOLD DATA");
     }
@@ -90,7 +93,38 @@ static void test_heap(void) {
     check(heap_used() == before, "HEAP SELF-TEST: MEMORY LEAKED");
 }
 
+static void test_memmap(void) {
+    uint64_t phys;
+
+    check(!paging_translate(0, &phys), "MEMORY MAP SELF-TEST: ADDRESS 0 IS MAPPED");
+    check(!paging_translate(boot_info->kernel_phys_base, &phys)
+          || phys != boot_info->kernel_phys_base,
+          "MEMORY MAP SELF-TEST: IDENTITY MAP STILL THERE");
+
+    /* The BASIC area: first and last byte work, and are the RAM behind them. */
+    volatile uint8_t *first = (volatile uint8_t *)(uintptr_t)MEMMAP_BASIC_BASE;
+    volatile uint8_t *last  = first + MEMMAP_BASIC_SIZE - 1;
+    *first = 0x64;
+    *last  = 0xC6;
+    check(paging_translate(MEMMAP_BASIC_BASE, &phys)
+          && *(const uint8_t *)phys_to_virt(phys) == 0x64,
+          "MEMORY MAP SELF-TEST: BASIC AREA START");
+    check(paging_translate(MEMMAP_BASIC_BASE + MEMMAP_BASIC_SIZE - 1, &phys)
+          && *(const uint8_t *)phys_to_virt(phys) == 0xC6,
+          "MEMORY MAP SELF-TEST: BASIC AREA END");
+    check(!paging_translate(MEMMAP_BASIC_BASE + MEMMAP_BASIC_SIZE, &phys),
+          "MEMORY MAP SELF-TEST: BASIC AREA TOO BIG");
+    *first = 0;
+    *last  = 0;
+
+    check(paging_translate(MEMMAP_FB_BASE, &phys) && phys == boot_info->framebuffer.base,
+          "MEMORY MAP SELF-TEST: FRAMEBUFFER");
+    check(!paging_translate(MEMMAP_DEVICES_BASE, &phys),
+          "MEMORY MAP SELF-TEST: DEVICE AREA IS MAPPED");
+}
+
 void selftest_memory(void) {
     test_pages();
     test_heap();
+    test_memmap();
 }

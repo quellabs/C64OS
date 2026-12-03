@@ -1,6 +1,7 @@
 #include "drivers/video/video.h"
 #include "drivers/video/font.h"
 #include "lib/lib.h"
+#include "arch/x86_64/paging.h"
 
 #define MAX_COLS      256
 #define MAX_ROWS      160
@@ -76,7 +77,7 @@ static void redraw_all(void) {
 }
 
 bool video_init(const framebuffer_t *framebuffer) {
-    fb          = (uint32_t *)(uintptr_t)framebuffer->base;
+    fb          = phys_to_virt(framebuffer->base);
     pitch       = framebuffer->pitch;
     info.width  = framebuffer->width;
     info.height = framebuffer->height;

@@ -4,8 +4,8 @@
  *  1. Finds the GOP framebuffer and the ACPI RSDP.
  *  2. Loads \C64OS\KERNAL (a PE32+ image) from the volume it was started
  *     from, into fresh pages.
- *  3. Builds page tables: identity map of physical memory, plus the kernel
- *     at its link address.
+ *  3. Builds page tables: physical memory identity-mapped and again at
+ *     PHYS_WINDOW_BASE, plus the kernel at its link address.
  *  4. Calls ExitBootServices, switches to the new page tables and jumps to
  *     the kernel with a boot_info_t (see shared/boot_info.h).
  */
@@ -19,7 +19,7 @@
 #define PAGE_SIZE     4096ULL
 #define MAP_SLACK     32        /* extra descriptors: allocations grow the map */
 
-typedef __attribute__((ms_abi, noreturn)) void (*kernel_entry_t)(const boot_info_t *);
+typedef __attribute__((ms_abi, noreturn)) void (*kernel_entry_t)(uint64_t boot_info);
 
 static EFI_SYSTEM_TABLE  *st;
 static EFI_BOOT_SERVICES *bs;
@@ -228,7 +228,7 @@ EFI_STATUS loader_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system_table) {
     }
 
     bi->page_tables = paging_build(bs, physical_limit(map, map_size, desc_size, &bi->framebuffer),
-                                   pe.image_base, kernel_phys, pe.image_size);
+                                   PHYS_WINDOW_BASE, pe.image_base, kernel_phys, pe.image_size);
     if (!bi->page_tables) {
         return fail("out of memory for page tables", NULL);
     }
@@ -258,5 +258,5 @@ EFI_STATUS loader_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system_table) {
     __asm__ volatile("cli");
     paging_activate(bi->page_tables);
     kernel_entry_t entry = (kernel_entry_t)(uintptr_t)(pe.image_base + pe.entry_rva);
-    entry(bi);
+    entry((uint64_t)(uintptr_t)bi);   /* physical address: see shared/boot_info.h */
 }

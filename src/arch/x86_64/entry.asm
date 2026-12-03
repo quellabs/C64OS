@@ -2,7 +2,7 @@
 ;  C64OS kernel - entry point (x86-64)
 ;
 ;  The loader jumps here (see shared/boot_info.h) with:
-;      rcx = const boot_info_t *   (Microsoft x64 ABI)
+;      rcx = physical address of the boot_info_t   (Microsoft x64 ABI)
 ;      interrupts disabled, the loader's page tables active,
 ;      still running on the loader's (firmware-allocated) stack.
 ;  We switch to the kernel's own stack and call kernel_main(boot_info).

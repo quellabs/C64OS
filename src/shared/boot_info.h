@@ -3,13 +3,16 @@
  * Shared by both; must not depend on any other header in the project.
  *
  * Calling convention: the loader calls the kernel's entry point
- *     void kernel_entry(const boot_info_t *boot_info)
- * with the Microsoft x64 ABI (boot_info in RCX), interrupts disabled, and
- * the loader's page tables active:
- *   - all physical memory (and the framebuffer) identity-mapped,
+ *     void kernel_entry(uint64_t boot_info)
+ * with the Microsoft x64 ABI (the physical address of the boot_info_t in
+ * RCX), interrupts disabled, and the loader's page tables active:
+ *   - all physical memory (and the framebuffer) mapped twice: identity-mapped,
+ *     which the loader needs while it switches page tables, and at
+ *     PHYS_WINDOW_BASE + physical address, which the kernel uses,
  *   - the kernel image mapped at its link address (KERNEL_VIRT_BASE).
- * Every address below is physical, and therefore also valid as an
- * identity-mapped pointer, unless its name says otherwise.
+ * The kernel removes the identity map, freeing the lower half of the address
+ * space for the public memory map (docs/memory-map.md).
+ * Every address below is physical unless its name says otherwise.
  */
 #ifndef C64OS_BOOT_INFO_H
 #define C64OS_BOOT_INFO_H
@@ -17,10 +20,14 @@
 #include <stdint.h>
 
 #define BOOT_INFO_MAGIC    0x4F464E4953363443ULL    /* "C64SINFO" */
-#define BOOT_INFO_VERSION  1
+#define BOOT_INFO_VERSION  2
 
 /* Where the kernel is linked and mapped (top 2 GiB of the address space). */
 #define KERNEL_VIRT_BASE   0xFFFFFFFF80000000ULL
+
+/* Where all physical memory is mapped for the kernel (start of the upper
+ * half; must be 512 GiB aligned). */
+#define PHYS_WINDOW_BASE   0xFFFF800000000000ULL
 
 /* ---- Memory map ------------------------------------------------------------
  * The UEFI memory map, passed through unchanged. Walk it with desc_size as

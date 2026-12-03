@@ -2,9 +2,11 @@
 #include "kernel/console.h"
 #include "kernel/panic.h"
 #include "kernel/pages.h"
+#include "kernel/memmap.h"
 #include "kernel/selftest.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/interrupts.h"
+#include "arch/x86_64/paging.h"
 #include "arch/x86_64/pic.h"
 #include "drivers/ps2kbd.h"
 #include "drivers/timer.h"
@@ -49,9 +51,11 @@ static void print_banner(bool have_keyboard) {
     console_puts("READY.\n");
 }
 
-void kernel_main(const boot_info_t *info) {
+void kernel_main(uint64_t boot_info_phys) {
+    const boot_info_t *info = phys_to_virt(boot_info_phys);
+
     /* Without valid boot info or a screen there is nowhere to report errors. */
-    if (!info || info->magic != BOOT_INFO_MAGIC || info->version != BOOT_INFO_VERSION) {
+    if (!boot_info_phys || info->magic != BOOT_INFO_MAGIC || info->version != BOOT_INFO_VERSION) {
         halt();
     }
     boot_info = info;
@@ -73,8 +77,10 @@ void kernel_main(const boot_info_t *info) {
     console_clear();
 
     /* Memory management. After gdt_init and idt_init: the firmware's tables
-     * were in boot-services memory, which the page allocator hands out. */
+     * were in boot-services memory, which the page allocator hands out, and
+     * identity-mapped, which memmap_init removes. */
     pages_init(info);
+    memmap_init(info);
     selftest_memory();
 
     print_banner(have_keyboard);

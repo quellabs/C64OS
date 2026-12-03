@@ -1,6 +1,7 @@
 #include "kernel/heap.h"
 #include "kernel/pages.h"
 #include "kernel/panic.h"
+#include "arch/x86_64/paging.h"
 #include <stdint.h>
 
 #define ALIGN       16
@@ -59,7 +60,7 @@ static int grow(size_t need) {
     if (!addr) {
         return 0;
     }
-    block_t *b = (block_t *)(uintptr_t)addr;
+    block_t *b = phys_to_virt(addr);
     b->size = pages * PAGE_SIZE;
     insert_free(b);
     return 1;

@@ -1,5 +1,6 @@
 #include "kernel/pages.h"
 #include "kernel/panic.h"
+#include "arch/x86_64/paging.h"
 #include "lib/lib.h"
 #include <stdbool.h>
 
@@ -33,8 +34,7 @@ static void mark(uint64_t first, uint64_t n, bool used) {
 }
 
 static const boot_memory_descriptor_t *descriptor(const boot_info_t *bi, uint64_t i) {
-    return (const boot_memory_descriptor_t *)(uintptr_t)
-        (bi->memory_map + i * bi->memory_map_desc_size);
+    return phys_to_virt(bi->memory_map + i * bi->memory_map_desc_size);
 }
 
 void pages_init(const boot_info_t *bi) {
@@ -67,7 +67,7 @@ void pages_init(const boot_info_t *bi) {
     if (bitmap_page == 0) {
         panic("?OUT OF MEMORY ERROR: NO ROOM FOR THE PAGE BITMAP");
     }
-    bitmap = (uint64_t *)(uintptr_t)(bitmap_page * PAGE_SIZE);
+    bitmap = phys_to_virt(bitmap_page * PAGE_SIZE);
 
     /* Everything starts out used; then free the usable regions, and take
      * back page 0 and the bitmap's own pages. */
