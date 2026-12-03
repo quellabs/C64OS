@@ -9,10 +9,14 @@
 #define MIB (1024ULL * 1024)
 #define GIB (1024 * MIB)
 
-/* Installed RAM, estimated from the memory map: every region that is RAM,
+/**
+ * Estimates the installed RAM from the memory map: every region that is RAM,
  * whoever uses it. The firmware keeps some RAM out of the map (and the
  * graphics chip may take some), so the sum is rounded up: to whole GiB from
- * 1 GiB, else to 64 MiB. */
+ * 1 GiB, else to 64 MiB.
+ *
+ * @return  installed RAM in bytes
+ */
 static uint64_t installed_ram(void) {
     uint64_t bytes = 0;
     for (uint64_t off = 0; off + boot_info->memory_map_desc_size <= boot_info->memory_map_size;
@@ -39,7 +43,11 @@ static uint64_t installed_ram(void) {
     return (bytes + unit - 1) / unit * unit;
 }
 
-/* Prints value with thousands separators: 16777216 -> 16,777,216. */
+/**
+ * Prints a number with thousands separators: 16777216 becomes 16,777,216.
+ *
+ * @param value  the number
+ */
 static void put_grouped(uint64_t value) {
     char digits[32];
     int  n = 0;
@@ -55,12 +63,22 @@ static void put_grouped(uint64_t value) {
     }
 }
 
+/**
+ * Prints a string in upper case.
+ *
+ * @param s  NUL-terminated string
+ */
 static void put_upper(const char *s) {
     for (; *s; s++) {
         console_putc(*s >= 'a' && *s <= 'z' ? (char)(*s - 'a' + 'A') : *s);
     }
 }
 
+/**
+ * Prints a size in whole GB, or in MB below 1 GiB.
+ *
+ * @param bytes  the size in bytes
+ */
 static void put_size(uint64_t bytes) {
     if (bytes >= GIB) {
         console_put_uint(bytes / GIB);
@@ -71,6 +89,12 @@ static void put_size(uint64_t bytes) {
     }
 }
 
+/**
+ * Prints the start-up banner: version, RAM and BASIC bytes, processor, screen
+ * and keyboard, followed by the first READY.
+ *
+ * @param have_keyboard  whether a PS/2 keyboard controller was found
+ */
 void banner_print(bool have_keyboard) {
     const video_info_t *vi = video_info();
     char cpu[CPU_NAME_MAX + 1];

@@ -53,7 +53,17 @@ typedef struct __attribute__((packed)) {
     uint32_t characteristics;
 } section_header_t;
 
-/* Locates the PE header, optional header and section table in file. */
+/**
+ * Locates the PE header, optional header and section table in a PE32+ file,
+ * checking that they lie within it.
+ *
+ * @param file       the file's contents
+ * @param file_size  its size in bytes
+ * @param pe         receives the PE header
+ * @param opt        receives the optional header
+ * @param sections   receives the section table
+ * @return           NULL on success, or an error message
+ */
 static const char *headers(const uint8_t *file, uint64_t file_size,
                            const pe_header_t **pe, const optional_header_t **opt,
                            const section_header_t **sections) {
@@ -86,6 +96,14 @@ static const char *headers(const uint8_t *file, uint64_t file_size,
     return NULL;
 }
 
+/**
+ * Validates a PE32+ x86-64 image in memory and describes it.
+ *
+ * @param file       the file's contents
+ * @param file_size  its size in bytes
+ * @param out        receives the image base, size and entry point
+ * @return           NULL on success, or a short error message
+ */
 const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out) {
     const pe_header_t       *pe;
     const optional_header_t *opt;
@@ -123,6 +141,14 @@ const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out)
     return NULL;
 }
 
+/**
+ * Lays out a validated image in memory: copies the headers and sections to
+ * dest and zeroes everything else, including .bss.
+ *
+ * @param file   the file's contents, already checked by pe_inspect
+ * @param image  what pe_inspect returned for it
+ * @param dest   image_size bytes to load the image into
+ */
 void pe_load(const uint8_t *file, const pe_image_t *image, uint8_t *dest) {
     const pe_header_t       *pe;
     const optional_header_t *opt;

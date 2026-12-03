@@ -16,6 +16,10 @@ static const char *const exception_names[32] = {
 
 #define PAGE_FAULT 14
 
+/**
+ * Switches the screen to the panic colours and prints the heading. Disables
+ * interrupts first.
+ */
 static void begin(void) {
     cpu_cli();
     video_set_border(COLOR_RED);
@@ -24,6 +28,9 @@ static void begin(void) {
     console_puts("\n *** KERNEL PANIC ***\n\n ");
 }
 
+/**
+ * Prints the final line, hides the cursor and stops the CPU for good.
+ */
 __attribute__((noreturn)) static void halt_forever(void) {
     console_puts("\n\n SYSTEM HALTED.");
     console_hide_cursor();
@@ -33,6 +40,12 @@ __attribute__((noreturn)) static void halt_forever(void) {
     }
 }
 
+/**
+ * Prints a register's name and value as one column of the register table.
+ *
+ * @param name   register name, padded to 3 characters
+ * @param value  register value
+ */
 static void reg(const char *name, uint64_t value) {
     console_puts(name);
     console_puts(" ");
@@ -40,12 +53,23 @@ static void reg(const char *name, uint64_t value) {
     console_puts("   ");
 }
 
+/**
+ * Stops the system with a red panic screen showing a message.
+ *
+ * @param message  what went wrong
+ */
 void panic(const char *message) {
     begin();
     console_puts(message);
     halt_forever();
 }
 
+/**
+ * Handler for CPU exceptions: shows a red panic screen with the exception's
+ * name, the faulting address for page faults, and all registers, then stops.
+ *
+ * @param f  the registers saved when the exception happened
+ */
 void panic_exception(const interrupt_frame_t *f) {
     begin();
     console_puts("?");

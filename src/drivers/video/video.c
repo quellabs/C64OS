@@ -27,6 +27,15 @@ static uint32_t  palette_px[16];        /* palette in the framebuffer's pixel fo
 static uint32_t cursor_col, cursor_row;
 static bool     cursor_visible;
 
+/**
+ * Fills a rectangle of the framebuffer with one colour.
+ *
+ * @param x   left edge in pixels
+ * @param y   top edge in pixels
+ * @param w   width in pixels
+ * @param h   height in pixels
+ * @param px  the colour, in the framebuffer's pixel format
+ */
 static void fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
     for (uint32_t j = 0; j < h; j++) {
         uint32_t *p = fb + (size_t)(y + j) * pitch + x;
@@ -36,7 +45,13 @@ static void fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t p
     }
 }
 
-/* Renders one cell from screen/colour RAM into the framebuffer. */
+/**
+ * Renders one cell from screen and colour RAM into the framebuffer, in
+ * reverse video if the cursor is on it.
+ *
+ * @param col  column
+ * @param row  row
+ */
 static void draw_cell(uint32_t col, uint32_t row) {
     size_t  idx  = (size_t)row * info.cols + col;
     uint8_t ch   = screen_ram[idx];
@@ -68,6 +83,9 @@ static void draw_cell(uint32_t col, uint32_t row) {
     }
 }
 
+/**
+ * Renders every cell of the text area.
+ */
 static void redraw_all(void) {
     for (uint32_t r = 0; r < info.rows; r++) {
         for (uint32_t c = 0; c < info.cols; c++) {
@@ -76,6 +94,15 @@ static void redraw_all(void) {
     }
 }
 
+/**
+ * Sets up the text display on a framebuffer: picks the glyph scale for the
+ * resolution, sizes the text grid with at least one cell of border on each
+ * side, and converts the palette to the framebuffer's pixel format. Draws
+ * nothing yet.
+ *
+ * @param framebuffer  the framebuffer the loader found
+ * @return             false if the screen is too small for a single cell
+ */
 bool video_init(const framebuffer_t *framebuffer) {
     fb          = phys_to_virt(framebuffer->base);
     pitch       = framebuffer->pitch;
@@ -116,10 +143,20 @@ bool video_init(const framebuffer_t *framebuffer) {
     return true;
 }
 
+/**
+ * The display's size in pixels and cells.
+ *
+ * @return  the display information, valid after video_init
+ */
 const video_info_t *video_info(void) {
     return &info;
 }
 
+/**
+ * Fills the border around the text area with a colour.
+ *
+ * @param color  palette index, 0-15
+ */
 void video_set_border(uint8_t color) {
     uint32_t px = palette_px[color & 0x0F];
     uint32_t text_w = info.cols * cell, text_h = info.rows * cell;
@@ -132,6 +169,15 @@ void video_set_border(uint8_t color) {
               info.width - origin_x - text_w, text_h, px);                      /* right */
 }
 
+/**
+ * Stores a character and its colours in a cell and draws it. Does nothing
+ * outside the text grid.
+ *
+ * @param col   column
+ * @param row   row
+ * @param ch    character code
+ * @param attr  colours: foreground in the low nibble, background in the high
+ */
 void video_put(uint32_t col, uint32_t row, uint8_t ch, uint8_t attr) {
     if (col >= info.cols || row >= info.rows) {
         return;
@@ -142,14 +188,33 @@ void video_put(uint32_t col, uint32_t row, uint8_t ch, uint8_t attr) {
     draw_cell(col, row);
 }
 
+/**
+ * The character in a cell.
+ *
+ * @param col  column
+ * @param row  row
+ * @return     the character code, or 0 outside the text grid
+ */
 uint8_t video_get_char(uint32_t col, uint32_t row) {
     return (col < info.cols && row < info.rows) ? screen_ram[row * info.cols + col] : 0;
 }
 
+/**
+ * The colours of a cell.
+ *
+ * @param col  column
+ * @param row  row
+ * @return     the attribute, or 0 outside the text grid
+ */
 uint8_t video_get_attr(uint32_t col, uint32_t row) {
     return (col < info.cols && row < info.rows) ? color_ram[row * info.cols + col] : 0;
 }
 
+/**
+ * Fills the whole text area with spaces in the given colours.
+ *
+ * @param attr  colours for every cell
+ */
 void video_clear(uint8_t attr) {
     size_t n = (size_t)info.cols * info.rows;
     memset(screen_ram, ' ', n);
@@ -157,6 +222,11 @@ void video_clear(uint8_t attr) {
     redraw_all();
 }
 
+/**
+ * Moves every row up by one and clears the bottom row.
+ *
+ * @param fill_attr  colours for the new bottom row
+ */
 void video_scroll_up(uint8_t fill_attr) {
     size_t row_bytes = info.cols;
     size_t keep      = (size_t)(info.rows - 1) * row_bytes;
@@ -168,6 +238,13 @@ void video_scroll_up(uint8_t fill_attr) {
     redraw_all();
 }
 
+/**
+ * Moves and shows or hides the cursor, redrawing the cells it leaves and enters.
+ *
+ * @param col      column
+ * @param row      row
+ * @param visible  draw the cell in reverse video
+ */
 void video_set_cursor(uint32_t col, uint32_t row, bool visible) {
     uint32_t old_col = cursor_col, old_row = cursor_row;
     bool     was_visible = cursor_visible;

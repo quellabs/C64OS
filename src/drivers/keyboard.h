@@ -24,7 +24,7 @@ enum {
     KEY_CLEAR,          /* ESC */
 };
 
-void keyboard_push(int key);        /* for drivers; called in interrupt context */
-int  keyboard_trygetkey(void);      /* returns KEY_NONE if the buffer is empty */
+void keyboard_push(int key);
+int  keyboard_trygetkey(void);
 
 #endif

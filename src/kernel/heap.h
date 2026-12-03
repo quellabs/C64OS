@@ -11,15 +11,10 @@
 
 #include <stddef.h>
 
-/* Returns a block of at least size bytes (contents not cleared), or NULL if
- * size is 0 or memory has run out. */
 void *kmalloc(size_t size);
 
-/* Frees a block from kmalloc. NULL is ignored; a pointer that is not a live
- * kmalloc block (including a second free of the same block) panics. */
 void kfree(void *ptr);
 
-/* Bytes in live blocks, headers included. */
 size_t heap_used(void);
 
 #endif

@@ -4,7 +4,6 @@
 
 #include <stdbool.h>
 
-/* Prints the banner and the first READY. on the console. */
 void banner_print(bool have_keyboard);
 
 #endif

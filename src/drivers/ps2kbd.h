@@ -4,6 +4,6 @@
 
 #include <stdbool.h>
 
-bool ps2kbd_init(void);     /* false if no PS/2 controller was found */
+bool ps2kbd_init(void);
 
 #endif

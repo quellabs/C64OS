@@ -6,37 +6,77 @@
 
 void gdt_init(void);
 
+/**
+ * Writes a byte to an I/O port.
+ *
+ * @param port   I/O port number
+ * @param value  the byte to write
+ */
 static inline void outb(uint16_t port, uint8_t value) {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
 
+/**
+ * Reads a byte from an I/O port.
+ *
+ * @param port  I/O port number
+ * @return      the byte read
+ */
 static inline uint8_t inb(uint16_t port) {
     uint8_t value;
     __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
     return value;
 }
 
+/**
+ * Writes 32 bits to an I/O port.
+ *
+ * @param port   I/O port number
+ * @param value  the value to write
+ */
 static inline void outl(uint16_t port, uint32_t value) {
     __asm__ volatile("outl %0, %1" : : "a"(value), "Nd"(port));
 }
 
+/**
+ * Reads 32 bits from an I/O port.
+ *
+ * @param port  I/O port number
+ * @return      the value read
+ */
 static inline uint32_t inl(uint16_t port) {
     uint32_t value;
     __asm__ volatile("inl %1, %0" : "=a"(value) : "Nd"(port));
     return value;
 }
 
-/* A short delay for slow legacy devices: port 0x80 is the POST diagnostic port. */
+/**
+ * A short delay for slow legacy devices, by writing to port 0x80 (the POST
+ * diagnostic port, which nothing else uses).
+ */
 static inline void io_wait(void) {
     outb(0x80, 0);
 }
 
+/**
+ * Disables interrupts.
+ */
 static inline void cpu_cli(void) { __asm__ volatile("cli" ::: "memory"); }
+/**
+ * Enables interrupts.
+ */
 static inline void cpu_sti(void) { __asm__ volatile("sti" ::: "memory"); }
 
-/* Sleeps until the next interrupt. */
+/**
+ * Sleeps until the next interrupt (forever if interrupts are disabled).
+ */
 static inline void cpu_halt(void) { __asm__ volatile("hlt" ::: "memory"); }
 
+/**
+ * Reads CR2, which holds the address of the last page fault.
+ *
+ * @return  the faulting address
+ */
 static inline uint64_t cpu_read_cr2(void) {
     uint64_t value;
     __asm__ volatile("mov %%cr2, %0" : "=r"(value));

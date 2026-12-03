@@ -14,8 +14,6 @@
 #define MEMMAP_DEVICES_BASE  0xF0000000ULL      /* device registers (not memory) */
 #define MEMMAP_DEVICES_SIZE  0x00100000ULL
 
-/* Takes over the page tables, removes the loader's identity map and maps the
- * areas above. Needs the page allocator; panics if memory runs out. */
 void memmap_init(const boot_info_t *bi);
 
 #endif

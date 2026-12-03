@@ -40,3 +40,32 @@ with `tools/check-style.py` before compiling; a violation stops the build.
        ...
    }
    ```
+
+3. **Every function has a docblock** *(checked)*, directly above its
+   definition: a brief description of what the function does, then an
+   `@param` line for every parameter and, if the function returns a value,
+   an `@return` line. This holds for every function, `static` ones and
+   `static inline` ones in headers included. The docblock lives at the
+   definition only; a header's declarations carry no per-function comments
+   (the header keeps a short overview of the module at the top).
+
+   ```c
+   /**
+    * Copies bytes between memory areas that may overlap.
+    *
+    * @param dst  where to copy to
+    * @param src  where to copy from
+    * @param n    number of bytes
+    * @return     dst
+    */
+   void *memmove(void *dst, const void *src, size_t n) {
+   ```
+
+   A function without parameters or return value still gets a description:
+
+   ```c
+   /**
+    * Enables interrupts.
+    */
+   static inline void cpu_sti(void) {
+   ```

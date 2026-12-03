@@ -25,8 +25,6 @@ typedef void (*exception_handler_t)(const interrupt_frame_t *frame);
 void idt_init(void);
 void irq_install(int irq, irq_handler_t handler);
 
-/* Exceptions are fatal for now: the handler must not return. Without a
- * handler, an exception halts the CPU. */
 void exception_set_handler(exception_handler_t handler);
 
 #endif

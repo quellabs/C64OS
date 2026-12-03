@@ -11,13 +11,30 @@
 #define MULTI_FUNCTION  0x80    /* in the header type: functions 1-7 exist */
 #define NO_DEVICE       0xFFFF  /* vendor ID read from an empty slot */
 
+/**
+ * Reads a 32-bit register from a device's configuration space.
+ *
+ * @param bus     bus number
+ * @param dev     device number, 0-31
+ * @param fn      function number, 0-7
+ * @param offset  register offset; rounded down to a multiple of 4
+ * @return        the register's value (all ones if there is no device)
+ */
 uint32_t pci_read32(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t offset) {
     outl(CONFIG_ADDRESS, 0x80000000U | (uint32_t)bus << 16 | (uint32_t)(dev & 31) << 11
                          | (uint32_t)(fn & 7) << 8 | (offset & 0xFC));
     return inl(CONFIG_DATA);
 }
 
-/* Fills d for bus:dev.fn; returns 0 if there is no device there. */
+/**
+ * Reads the IDs and class of the device at one address, if there is one.
+ *
+ * @param bus  bus number
+ * @param dev  device number, 0-31
+ * @param fn   function number, 0-7
+ * @param d    receives the device's details
+ * @return     0 if there is no device at that address, else 1
+ */
 static int probe(uint8_t bus, uint8_t dev, uint8_t fn, pci_device_t *d) {
     uint32_t id = pci_read32(bus, dev, fn, REG_ID);
     if ((id & 0xFFFF) == NO_DEVICE) {
@@ -36,7 +53,13 @@ static int probe(uint8_t bus, uint8_t dev, uint8_t fn, pci_device_t *d) {
     return 1;
 }
 
-/* Checks every possible slot: simple, and only a few thousand port reads. */
+/**
+ * Finds every PCI device by checking every possible address (only a few
+ * thousand port reads), and reports each one in bus:dev.fn order.
+ *
+ * @param visit    called for each device found
+ * @param context  passed on to visit
+ */
 void pci_enumerate(pci_visit_t visit, void *context) {
     for (unsigned bus = 0; bus < 256; bus++) {
         for (uint8_t dev = 0; dev < 32; dev++) {
@@ -101,6 +124,14 @@ static const class_name_t class_names[] = {
     { 0x11, 0xFF, -1,   "SIGNAL PROCESSING" },
 };
 
+/**
+ * A readable name for a device's type, from its class, subclass and
+ * programming interface.
+ *
+ * @param d  the device
+ * @return   a name such as "USB CONTROLLER (XHCI)", or NULL if the class is
+ *           not one we know
+ */
 const char *pci_class_name(const pci_device_t *d) {
     for (size_t i = 0; i < sizeof class_names / sizeof class_names[0]; i++) {
         const class_name_t *c = &class_names[i];
@@ -139,6 +170,12 @@ static const vendor_name_t vendor_names[] = {
     { 0x8086, "INTEL" },
 };
 
+/**
+ * The name of a well-known PCI vendor.
+ *
+ * @param vendor  the vendor ID
+ * @return        a name such as "INTEL", or NULL if the ID is not in the list
+ */
 const char *pci_vendor_name(uint16_t vendor) {
     for (size_t i = 0; i < sizeof vendor_names / sizeof vendor_names[0]; i++) {
         if (vendor_names[i].id == vendor) {

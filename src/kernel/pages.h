@@ -19,18 +19,12 @@
 
 #define PAGE_SIZE 4096
 
-/* Builds the bitmap from the boot memory map. Call once, after the kernel's
- * own GDT and IDT are loaded (the firmware's live in boot-services memory). */
 void pages_init(const boot_info_t *bi);
 
-/* Allocates count contiguous pages and returns the address of the first, or
- * 0 if no run that long is free. The contents are not cleared. */
 uint64_t page_alloc(uint64_t count);
 
-/* Returns count pages starting at addr. Panics if any of them is not in use. */
 void page_free(uint64_t addr, uint64_t count);
 
-/* Number of free pages. */
 uint64_t pages_free(void);
 
 #endif

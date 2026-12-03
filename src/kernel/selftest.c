@@ -9,16 +9,35 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/**
+ * Panics with a message if a self-test condition does not hold.
+ *
+ * @param ok    the condition
+ * @param what  the panic message
+ */
 static void check(bool ok, const char *what) {
     if (!ok) {
         panic(what);
     }
 }
 
+/**
+ * Whether two address ranges overlap.
+ *
+ * @param a       start of the first range
+ * @param a_size  its size
+ * @param b       start of the second range
+ * @param b_size  its size
+ * @return        true if they share at least one byte
+ */
 static bool overlap(uint64_t a, uint64_t a_size, uint64_t b, uint64_t b_size) {
     return a < b + b_size && b < a + a_size;
 }
 
+/**
+ * Tests the page allocator: single pages and a run are distinct, aligned and
+ * hold data; freeing gives everything back; over-allocating fails.
+ */
 static void test_pages(void) {
     uint64_t before = pages_free();
 
@@ -50,6 +69,10 @@ static void test_pages(void) {
 
 #define BLOCKS 64
 
+/**
+ * Tests the heap: blocks of mixed sizes, freed in a pattern and refilled,
+ * keep their contents apart; a large block works; nothing leaks.
+ */
 static void test_heap(void) {
     size_t before = heap_used();
     uint8_t *block[BLOCKS];
@@ -93,6 +116,11 @@ static void test_heap(void) {
     check(heap_used() == before, "HEAP SELF-TEST: MEMORY LEAKED");
 }
 
+/**
+ * Tests the public memory map: nothing at address 0, no identity map left,
+ * the BASIC area exactly MEMMAP_BASIC_SIZE of working RAM, the framebuffer
+ * in place, nothing at the device registers.
+ */
 static void test_memmap(void) {
     uint64_t phys;
 
@@ -123,6 +151,10 @@ static void test_memmap(void) {
           "MEMORY MAP SELF-TEST: DEVICE AREA IS MAPPED");
 }
 
+/**
+ * Runs the memory self-tests at boot. Leaves the allocators as it found them,
+ * except for pages the heap keeps for later use; panics on any failure.
+ */
 void selftest_memory(void) {
     test_pages();
     test_heap();

@@ -12,6 +12,10 @@
 #define OCW3_ISR   0x0B     /* next read of the command port returns the in-service register */
 #define CMD_EOI    0x20
 
+/**
+ * Initialises both 8259 PICs: remaps IRQ 0-15 to vectors 32-47 and masks
+ * every IRQ except the cascade line. Drivers unmask their own IRQ.
+ */
 void pic_init(void) {
     outb(PIC1_CMD, ICW1_INIT);  io_wait();
     outb(PIC2_CMD, ICW1_INIT);  io_wait();
@@ -27,16 +31,31 @@ void pic_init(void) {
     outb(PIC2_DATA, 0xFF);
 }
 
+/**
+ * Lets an IRQ through to the CPU.
+ *
+ * @param irq  IRQ number, 0-15
+ */
 void pic_unmask(int irq) {
     uint16_t port = irq < 8 ? PIC1_DATA : PIC2_DATA;
     outb(port, inb(port) & ~(1 << (irq & 7)));
 }
 
+/**
+ * Blocks an IRQ.
+ *
+ * @param irq  IRQ number, 0-15
+ */
 void pic_mask(int irq) {
     uint16_t port = irq < 8 ? PIC1_DATA : PIC2_DATA;
     outb(port, inb(port) | (1 << (irq & 7)));
 }
 
+/**
+ * Acknowledges an IRQ (end of interrupt), so the PIC can deliver the next one.
+ *
+ * @param irq  IRQ number, 0-15; IRQs 8-15 are acknowledged on both PICs
+ */
 void pic_eoi(int irq) {
     if (irq >= 8) {
         outb(PIC2_CMD, CMD_EOI);
@@ -44,8 +63,14 @@ void pic_eoi(int irq) {
     outb(PIC1_CMD, CMD_EOI);
 }
 
-/* IRQ 7 and 15 can fire spuriously (e.g. on electrical noise). A spurious IRQ
- * has no in-service bit set and must not be acknowledged on its own PIC. */
+/**
+ * Checks whether IRQ 7 or 15 was spurious (from electrical noise, for
+ * example). A spurious IRQ has no in-service bit set and must not be
+ * acknowledged on its own PIC; for IRQ 15 the master is acknowledged here.
+ *
+ * @param irq  IRQ number, 0-15
+ * @return     true if the IRQ was spurious and must be ignored
+ */
 bool pic_is_spurious(int irq) {
     if (irq == 7) {
         outb(PIC1_CMD, OCW3_ISR);

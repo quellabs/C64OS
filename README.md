@@ -4,8 +4,8 @@ A minimal x86-64 operating system for modern PCs, inspired by the Commodore 64.
 
 The idea is not to emulate a C64, but to recreate how it *felt*: switch on and you're
 straight at a `READY.` prompt, with a built-in BASIC and a hardware layer that stays
-close to the metal. C64 ideas such as fixed addresses, the 16-colour palette, the
-border and the full-screen editor are kept; C64 limits such as the 40×25 screen are
+close to the metal. C64 ideas such as fixed addresses, the border and the full-screen
+editor are kept; C64 limits such as the 40×25 screen and the 16-colour palette are
 not.
 
 ## Status

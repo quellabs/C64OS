@@ -18,9 +18,6 @@ void console_put_uint(uint64_t value);
 void console_put_hex(uint64_t value, int digits);
 void console_hide_cursor(void);
 
-/* Runs the screen editor until RETURN; copies the cursor's row (trailing spaces
- * stripped) into buf, NUL-terminated. Returns the length. The cursor blinks
- * while waiting for keys. */
 size_t console_read_line(char *buf, size_t size);
 
 #endif

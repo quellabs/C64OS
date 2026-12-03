@@ -8,10 +8,17 @@
 
 static volatile uint64_t ticks;
 
+/**
+ * IRQ 0 handler: counts one tick.
+ */
 static void timer_irq(void) {
     ticks++;
 }
 
+/**
+ * Programs the PIT to interrupt TIMER_HZ times a second and installs the tick
+ * handler.
+ */
 void timer_init(void) {
     uint32_t divisor = (PIT_BASE_HZ + TIMER_HZ / 2) / TIMER_HZ;
 
@@ -21,6 +28,11 @@ void timer_init(void) {
     irq_install(0, timer_irq);
 }
 
+/**
+ * Number of timer ticks since timer_init.
+ *
+ * @return  ticks, TIMER_HZ per second
+ */
 uint64_t timer_ticks(void) {
     return ticks;   /* a single aligned 64-bit load: atomic on x86-64 */
 }

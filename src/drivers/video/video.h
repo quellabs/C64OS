@@ -26,14 +26,12 @@ enum {
 
 #define ATTR(fg, bg) ((uint8_t)(((bg) << 4) | ((fg) & 0x0F)))
 
-
 typedef struct {
     uint32_t width, height;     /* framebuffer size in pixels */
     uint32_t cols, rows;        /* text grid size in cells */
     uint32_t scale;             /* glyph magnification (cell = 8*scale pixels) */
 } video_info_t;
 
-/* Sets up the text display on fb. Returns false if the screen is too small. */
 bool video_init(const framebuffer_t *fb);
 const video_info_t *video_info(void);
 

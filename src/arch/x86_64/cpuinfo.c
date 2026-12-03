@@ -2,6 +2,12 @@
 #include "lib/lib.h"
 #include <stdint.h>
 
+/**
+ * Runs the CPUID instruction.
+ *
+ * @param leaf  the CPUID function number (EAX); ECX (the sub-leaf) is 0
+ * @param regs  receives EAX, EBX, ECX and EDX, in that order
+ */
 static void cpuid(uint32_t leaf, uint32_t regs[4]) {
     uint32_t a, b, c, d;
     __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(leaf), "c"(0));
@@ -11,7 +17,11 @@ static void cpuid(uint32_t leaf, uint32_t regs[4]) {
     regs[3] = d;
 }
 
-/* Removes leading, trailing and repeated spaces, in place. */
+/**
+ * Removes leading, trailing and repeated spaces from a string, in place.
+ *
+ * @param s  NUL-terminated string to clean up
+ */
 static void squeeze_spaces(char *s) {
     char *out = s;
     for (const char *in = s; *in; in++) {
@@ -26,6 +36,13 @@ static void squeeze_spaces(char *s) {
     *out = '\0';
 }
 
+/**
+ * Copies the processor's name, as the CPU reports it: the brand string,
+ * such as "AMD Ryzen 7 5800X 8-Core Processor", or else the vendor, such as
+ * "GenuineIntel". Leading and repeated spaces are removed.
+ *
+ * @param out  receives the name, NUL-terminated, at most CPU_NAME_MAX characters
+ */
 void cpu_name(char out[CPU_NAME_MAX + 1]) {
     uint32_t regs[4];
 

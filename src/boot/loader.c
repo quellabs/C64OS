@@ -24,7 +24,11 @@ typedef __attribute__((ms_abi, noreturn)) void (*kernel_entry_t)(uint64_t boot_i
 static EFI_SYSTEM_TABLE  *st;
 static EFI_BOOT_SERVICES *bs;
 
-/* Prints an ASCII message on the firmware console. */
+/**
+ * Prints an ASCII message on the firmware console.
+ *
+ * @param s  the message; '\n' becomes a line break, at most 126 characters
+ */
 static void print(const char *s) {
     CHAR16 buf[128];
     size_t i = 0;
@@ -38,7 +42,14 @@ static void print(const char *s) {
     st->ConOut->OutputString(st->ConOut, buf);
 }
 
-/* Shows the error, waits so it can be read, then returns to the firmware. */
+/**
+ * Shows an error on the firmware console, waits 5 seconds so it can be read,
+ * and gives the status to return to the firmware.
+ *
+ * @param what    what failed
+ * @param detail  why, or NULL
+ * @return        EFI_LOAD_ERROR
+ */
 static EFI_STATUS fail(const char *what, const char *detail) {
     print("C64OS loader: ");
     print(what);
@@ -51,10 +62,24 @@ static EFI_STATUS fail(const char *what, const char *detail) {
     return EFI_LOAD_ERROR;
 }
 
+/**
+ * Compares two UEFI GUIDs.
+ *
+ * @param a  first GUID
+ * @param b  second GUID
+ * @return   true if they are the same
+ */
 static bool guid_equal(const EFI_GUID *a, const EFI_GUID *b) {
     return memcmp(a, b, sizeof *a) == 0;
 }
 
+/**
+ * Finds the graphics framebuffer through the firmware's Graphics Output
+ * Protocol, in its current mode.
+ *
+ * @param out  receives the framebuffer's address, size, resolution and pixel format
+ * @return     false if there is no GOP or its pixel format is not 32-bit RGB/BGR
+ */
 static bool find_framebuffer(framebuffer_t *out) {
     EFI_GUID gop_guid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
     EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
@@ -80,7 +105,12 @@ static bool find_framebuffer(framebuffer_t *out) {
     return true;
 }
 
-/* Prefers the ACPI 2.0+ XSDP over the ACPI 1.0 RSDP. */
+/**
+ * Finds the ACPI root table in the firmware's configuration table. Prefers
+ * the ACPI 2.0+ XSDP over the ACPI 1.0 RSDP.
+ *
+ * @param bi  receives acpi_rsdp and acpi_revision (left 0 if there is none)
+ */
 static void find_acpi(boot_info_t *bi) {
     EFI_GUID acpi20 = EFI_ACPI_20_TABLE_GUID;
     EFI_GUID acpi10 = EFI_ACPI_10_TABLE_GUID;
@@ -99,8 +129,16 @@ static void find_acpi(boot_info_t *bi) {
     }
 }
 
-/* Reads a whole file from the volume this loader was started from into
- * pool memory. Returns NULL on success, or an error message. */
+/**
+ * Reads a whole file from the volume this loader was started from into pool
+ * memory.
+ *
+ * @param image  the loader's image handle, which leads to the boot volume
+ * @param path   the file's path on that volume
+ * @param data   receives the file's contents (EfiLoaderData pool memory)
+ * @param size   receives the file's size in bytes
+ * @return       NULL on success, or an error message
+ */
 static const char *read_file(EFI_HANDLE image, const CHAR16 *path,
                              uint8_t **data, uint64_t *size) {
     EFI_GUID loaded_image_guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
@@ -147,7 +185,16 @@ static const char *read_file(EFI_HANDLE image, const CHAR16 *path,
     return error;
 }
 
-/* Highest physical address the identity map must cover. */
+/**
+ * The highest physical address the identity map must cover: the end of the
+ * last memory map region, or of the framebuffer if that is higher.
+ *
+ * @param map        the UEFI memory map
+ * @param map_size   its size in bytes
+ * @param desc_size  the size of one descriptor (the stride)
+ * @param fb         the framebuffer
+ * @return           the first address that needs no mapping
+ */
 static uint64_t physical_limit(const uint8_t *map, uint64_t map_size, uint64_t desc_size,
                                const framebuffer_t *fb) {
     uint64_t limit = fb->base + fb->size;
@@ -161,7 +208,16 @@ static uint64_t physical_limit(const uint8_t *map, uint64_t map_size, uint64_t d
     return limit;
 }
 
-/* Called from efi_main in boot.asm. */
+/**
+ * The loader: finds the framebuffer and ACPI, loads the kernel, builds page
+ * tables, leaves the firmware behind and jumps to the kernel. Called from
+ * efi_main in boot.asm.
+ *
+ * @param image         the loader's image handle
+ * @param system_table  the UEFI system table
+ * @return              an error status if something fails; on success it
+ *                      never returns
+ */
 EFI_STATUS loader_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system_table) {
     st = system_table;
     bs = st->BootServices;

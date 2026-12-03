@@ -12,14 +12,20 @@ static uint8_t  attr;
 static bool     cursor_on;      /* currently drawn in reverse video */
 static uint64_t blink_start;    /* tick at which the current "on" phase began */
 
-/* Shows the cursor at (col,row) and restarts its blink cycle, so it stays
- * solid while typing. */
+/**
+ * Shows the cursor at the current position and restarts its blink cycle, so
+ * it stays solid while typing.
+ */
 static void update_cursor(void) {
     cursor_on   = true;
     blink_start = timer_ticks();
     video_set_cursor(col, row, true);
 }
 
+/**
+ * Turns the cursor on or off as its blink cycle says; call regularly while
+ * waiting for input.
+ */
 static void blink(void) {
     bool on = ((timer_ticks() - blink_start) / BLINK_TICKS) % 2 == 0;
     if (on != cursor_on) {
@@ -28,11 +34,17 @@ static void blink(void) {
     }
 }
 
+/**
+ * Hides the cursor, for example on the panic screen.
+ */
 void console_hide_cursor(void) {
     cursor_on = false;
     video_set_cursor(col, row, false);
 }
 
+/**
+ * Moves to the start of the next row, scrolling the screen up at the bottom.
+ */
 static void newline(void) {
     col = 0;
     if (++row >= video_info()->rows) {
@@ -41,21 +53,43 @@ static void newline(void) {
     }
 }
 
+/**
+ * Sets the console's colours and moves to the top-left corner. Does not clear
+ * the screen.
+ *
+ * @param fg  text colour, palette index 0-15
+ * @param bg  background colour, palette index 0-15
+ */
 void console_init(uint8_t fg, uint8_t bg) {
     attr = ATTR(fg, bg);
     col = row = 0;
 }
 
+/**
+ * Sets the colours for text printed from now on.
+ *
+ * @param fg  text colour, palette index 0-15
+ * @param bg  background colour, palette index 0-15
+ */
 void console_set_color(uint8_t fg, uint8_t bg) {
     attr = ATTR(fg, bg);
 }
 
+/**
+ * Clears the screen in the current colours and moves to the top-left corner.
+ */
 void console_clear(void) {
     video_clear(attr);
     col = row = 0;
     update_cursor();
 }
 
+/**
+ * Prints one character without updating the cursor. Handles '\n' and '\r';
+ * wraps to the next row at the right edge.
+ *
+ * @param c  the character
+ */
 static void put_raw(char c) {
     switch (c) {
     case '\n':
@@ -73,11 +107,21 @@ static void put_raw(char c) {
     }
 }
 
+/**
+ * Prints one character.
+ *
+ * @param c  the character; '\n' starts a new row, '\r' returns to column 0
+ */
 void console_putc(char c) {
     put_raw(c);
     update_cursor();
 }
 
+/**
+ * Prints a string.
+ *
+ * @param s  NUL-terminated string; '\n' starts a new row
+ */
 void console_puts(const char *s) {
     while (*s) {
         put_raw(*s++);
@@ -85,6 +129,11 @@ void console_puts(const char *s) {
     update_cursor();
 }
 
+/**
+ * Prints a number in decimal.
+ *
+ * @param value  the number
+ */
 void console_put_uint(uint64_t value) {
     char buf[21];
     int  i = sizeof buf - 1;
@@ -96,6 +145,12 @@ void console_put_uint(uint64_t value) {
     console_puts(&buf[i]);
 }
 
+/**
+ * Prints a number in hexadecimal, with leading zeros.
+ *
+ * @param value   the number
+ * @param digits  how many digits, 1-16 (anything else means 16)
+ */
 void console_put_hex(uint64_t value, int digits) {
     char buf[17];
     if (digits < 1 || digits > 16) {
@@ -108,7 +163,12 @@ void console_put_hex(uint64_t value, int digits) {
     console_puts(buf);
 }
 
-/* Removes the character at column `from`, pulling the rest of the row left. */
+/**
+ * Removes the character at a column of the current row, pulling the rest of
+ * the row left.
+ *
+ * @param from  the column to delete
+ */
 static void delete_at(uint32_t from) {
     uint32_t cols = video_info()->cols;
     for (uint32_t c = from; c + 1 < cols; c++) {
@@ -117,7 +177,11 @@ static void delete_at(uint32_t from) {
     video_put(cols - 1, row, ' ', attr);
 }
 
-/* Returns the next key, blinking the cursor and sleeping until it arrives. */
+/**
+ * Waits for the next key, blinking the cursor and sleeping between timer ticks.
+ *
+ * @return  an ASCII character or a KEY_* code
+ */
 static int wait_key(void) {
     for (;;) {
         int key = keyboard_trygetkey();
@@ -129,6 +193,15 @@ static int wait_key(void) {
     }
 }
 
+/**
+ * Runs the screen editor until RETURN: the cursor can move anywhere, and the
+ * line returned is whatever text is on the cursor's row, as on the C64. The
+ * cursor blinks while waiting for keys.
+ *
+ * @param buf   receives the row's text, trailing spaces stripped, NUL-terminated
+ * @param size  size of buf in bytes
+ * @return      length of the text in buf
+ */
 size_t console_read_line(char *buf, size_t size) {
     const video_info_t *vi = video_info();
 

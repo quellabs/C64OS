@@ -21,12 +21,22 @@ typedef struct block {
 static block_t *free_list;
 static size_t   used_bytes;
 
+/**
+ * The address just past a block.
+ *
+ * @param b  the block
+ * @return   the first byte after it
+ */
 static uint8_t *end_of(block_t *b) {
     return (uint8_t *)b + b->size;
 }
 
-/* Puts b into the free list at its address-ordered place and merges it with
- * the free blocks directly before and after it. */
+/**
+ * Puts a block into the free list at its address-ordered place and merges it
+ * with free blocks directly before and after it.
+ *
+ * @param b  the block to free; its size must be set
+ */
 static void insert_free(block_t *b) {
     block_t *prev = NULL, *next = free_list;
     while (next && next < b) {
@@ -50,7 +60,13 @@ static void insert_free(block_t *b) {
     }
 }
 
-/* Adds fresh pages to the heap, at least enough for a block of need bytes. */
+/**
+ * Adds fresh pages to the heap: enough for a block of the given size, and at
+ * least GROW_PAGES.
+ *
+ * @param need  size of the block that did not fit, header included
+ * @return      0 if the page allocator is out of memory, else 1
+ */
 static int grow(size_t need) {
     uint64_t pages = (need + PAGE_SIZE - 1) / PAGE_SIZE;
     if (pages < GROW_PAGES) {
@@ -66,6 +82,13 @@ static int grow(size_t need) {
     return 1;
 }
 
+/**
+ * Allocates memory from the kernel heap, first fit. Blocks are 16-byte
+ * aligned; the contents are not cleared. Not for use in interrupt handlers.
+ *
+ * @param size  bytes needed
+ * @return      the block, or NULL if size is 0 or memory has run out
+ */
 void *kmalloc(size_t size) {
     if (size == 0 || size > SIZE_MAX / 2) {
         return NULL;
@@ -101,6 +124,12 @@ void *kmalloc(size_t size) {
     }
 }
 
+/**
+ * Frees a block from kmalloc. Panics on a pointer that is not a live heap
+ * block, including a second free of the same block.
+ *
+ * @param ptr  the block, or NULL (ignored)
+ */
 void kfree(void *ptr) {
     if (!ptr) {
         return;
@@ -113,6 +142,11 @@ void kfree(void *ptr) {
     insert_free(b);
 }
 
+/**
+ * Bytes in live heap blocks, headers included.
+ *
+ * @return  bytes in use
+ */
 size_t heap_used(void) {
     return used_bytes;
 }

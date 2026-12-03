@@ -11,18 +11,44 @@ static uint64_t          *pml4;
 static uint64_t           pml4_phys;
 static page_table_alloc_t alloc_table;
 
-static unsigned index_of(uint64_t va, int level) {   /* level 4 = PML4 ... 1 = PT */
+/**
+ * Index into one level of the page tables for a virtual address.
+ *
+ * @param va     virtual address
+ * @param level  4 = PML4, 3 = PDPT, 2 = PD, 1 = PT
+ * @return       entry index, 0-511
+ */
+static unsigned index_of(uint64_t va, int level) {
     return (unsigned)(va >> (12 + 9 * (level - 1))) % ENTRIES;
 }
 
+/**
+ * Kernel pointer to the page table a table entry points to.
+ *
+ * @param entry  a present page-table entry
+ * @return       the table, through the physical memory window
+ */
 static uint64_t *table_at(uint64_t entry) {
     return phys_to_virt(entry & PTE_ADDR_MASK);
 }
 
+/**
+ * Loads CR3, switching page tables and flushing all non-global translations.
+ *
+ * @param value  physical address of the PML4
+ */
 static void load_cr3(uint64_t value) {
     __asm__ volatile("mov %0, %%cr3" : : "r"(value) : "memory");
 }
 
+/**
+ * Takes over the loader's page tables and removes the identity map, leaving
+ * the lower half of the address space empty. Call only once nothing uses
+ * identity-mapped addresses any more.
+ *
+ * @param pml4_address  physical address of the loader's PML4
+ * @param alloc         supplies physical pages for new page tables
+ */
 void paging_init(uint64_t pml4_address, page_table_alloc_t alloc) {
     pml4_phys   = pml4_address;
     pml4        = phys_to_virt(pml4_address);
@@ -35,7 +61,16 @@ void paging_init(uint64_t pml4_address, page_table_alloc_t alloc) {
     load_cr3(pml4_phys);    /* flushes the old translations */
 }
 
-/* The table entry `index` of `table` points to; creates it if create is set. */
+/**
+ * The page table that an entry points to, optionally creating it. New tables
+ * allow user access and writes: the last level decides the permissions.
+ *
+ * @param table   the table holding the entry
+ * @param index   the entry's index in table
+ * @param create  allocate and link a zeroed table if the entry is empty
+ * @return        the next table, or NULL if the entry is empty (and create is
+ *                not set or allocation failed) or maps a large page
+ */
 static uint64_t *next_table(uint64_t *table, unsigned index, bool create) {
     if (!(table[index] & PTE_PRESENT)) {
         if (!create) {
@@ -54,6 +89,15 @@ static uint64_t *next_table(uint64_t *table, unsigned index, bool create) {
     return table_at(table[index]);
 }
 
+/**
+ * Maps one 4 KiB page in the lower half of the address space.
+ *
+ * @param virt   page-aligned virtual address, below the upper half
+ * @param phys   page-aligned physical address
+ * @param flags  PAGE_WRITABLE and/or PAGE_USER
+ * @return       false if virt is outside the lower half or already mapped, an
+ *               address is unaligned, or a page table could not be allocated
+ */
 bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags) {
     if (virt >= LOWER_HALF_END || virt % 4096 != 0 || phys % 4096 != 0) {
         return false;
@@ -70,6 +114,14 @@ bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags) {
     return true;
 }
 
+/**
+ * Looks up the physical address a virtual address maps to, following 4 KiB
+ * and large pages.
+ *
+ * @param virt  any virtual address
+ * @param phys  receives the physical address if virt is mapped
+ * @return      true if virt is mapped
+ */
 bool paging_translate(uint64_t virt, uint64_t *phys) {
     const uint64_t *table = pml4;
     for (int level = 4; level >= 1; level--) {

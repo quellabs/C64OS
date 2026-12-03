@@ -6,8 +6,6 @@
 #ifndef C64OS_COMMANDS_H
 #define C64OS_COMMANDS_H
 
-/* Runs one line. Prints ?SYNTAX ERROR for an unknown command; an empty line
- * does nothing. Prints READY. afterwards unless the line was empty. */
 void command_execute(const char *line);
 
 #endif

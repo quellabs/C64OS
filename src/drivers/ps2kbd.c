@@ -37,6 +37,11 @@ static bool shift_left, shift_right, caps_lock;
 static bool extended;           /* previous byte was the 0xE0 prefix */
 static int  skip_bytes;         /* remaining bytes of a Pause (0xE1) sequence */
 
+/**
+ * Waits until the controller can accept a byte (its input buffer is empty).
+ *
+ * @return  false if it did not become ready in time
+ */
 static bool wait_input_empty(void) {
     for (int i = 0; i < 100000; i++) {
         if (!(inb(PS2_STATUS) & STATUS_INPUT_FULL)) {
@@ -46,6 +51,11 @@ static bool wait_input_empty(void) {
     return false;
 }
 
+/**
+ * Waits until the controller has a byte for us (its output buffer is full).
+ *
+ * @return  false if no byte arrived in time
+ */
 static bool wait_output_full(void) {
     for (int i = 0; i < 100000; i++) {
         if (inb(PS2_STATUS) & STATUS_OUTPUT_FULL) {
@@ -55,16 +65,33 @@ static bool wait_output_full(void) {
     return false;
 }
 
+/**
+ * Sends a command to the i8042 controller itself.
+ *
+ * @param cmd  the command byte (written to port 0x64)
+ */
 static void controller_command(uint8_t cmd) {
     wait_input_empty();
     outb(PS2_COMMAND, cmd);
 }
 
+/**
+ * Sends a data byte: the argument of a controller command, or a command for
+ * the keyboard.
+ *
+ * @param value  the byte (written to port 0x60)
+ */
 static void controller_write(uint8_t value) {
     wait_input_empty();
     outb(PS2_DATA, value);
 }
 
+/**
+ * Translates the second byte of an 0xE0-prefixed scancode.
+ *
+ * @param code  the scancode without its release bit
+ * @return      a KEY_* code or character, or KEY_NONE for keys we ignore
+ */
 static int extended_key(uint8_t code) {
     switch (code) {
     case 0x48: return KEY_UP;
@@ -80,6 +107,12 @@ static int extended_key(uint8_t code) {
     }
 }
 
+/**
+ * Processes one byte from the keyboard: tracks Shift, Caps Lock and prefix
+ * bytes, and pushes a key into the key buffer for each key press.
+ *
+ * @param sc  a scancode-set-1 byte
+ */
 static void handle_scancode(uint8_t sc) {
     if (skip_bytes > 0) {
         skip_bytes--;
@@ -148,6 +181,9 @@ static void handle_scancode(uint8_t sc) {
     }
 }
 
+/**
+ * IRQ 1 handler: reads every byte the controller has waiting.
+ */
 static void ps2kbd_irq(void) {
     /* One byte per IRQ; drain anything else that is waiting too. */
     while (inb(PS2_STATUS) & STATUS_OUTPUT_FULL) {
@@ -155,6 +191,12 @@ static void ps2kbd_irq(void) {
     }
 }
 
+/**
+ * Sets up the i8042 controller and the keyboard: interrupts on, scancode
+ * translation to set 1 on, mouse port off; installs the IRQ 1 handler.
+ *
+ * @return  false if no PS/2 controller was found
+ */
 bool ps2kbd_init(void) {
     if (inb(PS2_STATUS) == 0xFF) {
         return false;               /* nothing decodes the port: no controller */

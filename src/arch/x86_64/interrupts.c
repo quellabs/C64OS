@@ -27,6 +27,10 @@ static idt_entry_t         idt[256] __attribute__((aligned(16)));
 static irq_handler_t       irq_handlers[16];
 static exception_handler_t exception_handler;
 
+/**
+ * Fills the IDT with the 48 interrupt stubs from cpu.asm (CPU exceptions 0-31
+ * and IRQ vectors 32-47) and loads it.
+ */
 void idt_init(void) {
     for (int v = 0; v < STUB_COUNT; v++) {
         uint64_t addr = isr_stub_table[v];
@@ -43,16 +47,37 @@ void idt_init(void) {
     __asm__ volatile("lidt %0" : : "m"(idtr));
 }
 
+/**
+ * Registers the handler for a legacy IRQ and unmasks that IRQ on the PIC.
+ *
+ * @param irq      IRQ number, 0-15
+ * @param handler  called on every interrupt of that IRQ, with interrupts
+ *                 disabled; the PIC is acknowledged afterwards
+ */
 void irq_install(int irq, irq_handler_t handler) {
     irq_handlers[irq] = handler;
     pic_unmask(irq);
 }
 
+/**
+ * Sets the function that handles CPU exceptions (vectors 0-31). Exceptions are
+ * fatal for now: the handler must not return. Without a handler, an exception
+ * halts the CPU.
+ *
+ * @param handler  receives the saved registers of the faulting code
+ */
 void exception_set_handler(exception_handler_t handler) {
     exception_handler = handler;
 }
 
-/* Called from isr_common in cpu.asm with interrupts disabled. */
+/**
+ * Handles every interrupt; called from isr_common in cpu.asm with interrupts
+ * disabled. Exceptions go to the exception handler (and stop the CPU if it
+ * returns); IRQs go to their handler, after which the PIC is acknowledged.
+ * Spurious IRQs are ignored.
+ *
+ * @param frame  the registers saved on entry, including the vector number
+ */
 void interrupt_dispatch(const interrupt_frame_t *frame) {
     if (frame->vector < IRQ_BASE_VECTOR) {
         if (exception_handler) {

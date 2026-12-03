@@ -4,7 +4,7 @@
 
 #include <stdbool.h>
 
-void pic_init(void);            /* remaps IRQ 0-15 to vectors 32-47, all masked */
+void pic_init(void);
 void pic_unmask(int irq);
 void pic_mask(int irq);
 void pic_eoi(int irq);

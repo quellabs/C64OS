@@ -11,6 +11,8 @@ Rules checked (numbers as in CLAUDE.md):
   1  every if / else / for / while / do body is a { } block
   2  an opening brace is never on a line of its own: it ends the line of the
      function definition (or statement) it belongs to
+  3  every function definition has a /** ... */ docblock: a description,
+     @param for each parameter, @return if it returns a value
 """
 import os
 import re
@@ -96,6 +98,96 @@ def check_braces(path, lines):
     return ['%s:%d: %s' % (path, line, msg) for line, msg in problems]
 
 
+ATTRIBUTE = re.compile(r'__attribute__\s*\(\(.*?\)\)')
+PARAM_TAG = re.compile(r'@param\s+(\w+)')
+BODY_START = re.compile(r'\)\s*\{')
+
+
+def function_definitions(code):
+    """Yields (first line, last line, signature text) for every function
+    definition: a line at file level ending in '{' after a parameter list."""
+    depth = 0
+    for i, c in enumerate(code):
+        s = c.strip()
+        if (depth == 0 and BODY_START.search(s) and '=' not in s
+                and not re.match(r'(#|typedef\b|struct\b|enum\b|union\b)', s)):
+            j = i
+            while j > 0:
+                prev = code[j - 1].strip()
+                if not prev or prev.endswith((';', '}', '{')) or prev.startswith('#'):
+                    break
+                j -= 1
+            yield j, i, ' '.join(x.strip() for x in code[j:i + 1])
+        depth += c.count('{') - c.count('}')
+
+
+def parse_signature(sig):
+    """Returns (is_void, parameter names) for a definition's signature."""
+    sig = sig[:BODY_START.search(sig).end() - 1]
+    close = sig.rindex(')')
+    depth, open_ = 0, close
+    while open_ >= 0:
+        depth += {')': 1, '(': -1}.get(sig[open_], 0)
+        if depth == 0:
+            break
+        open_ -= 1
+    params_text = sig[open_ + 1:close]
+    before = sig[:open_].rstrip()
+    name = re.search(r'(\w+)$', before).group(1)
+    prefix = ATTRIBUTE.sub(' ', before[:-len(name)])
+    words = [w for w in prefix.split() if w not in ('static', 'inline', 'extern')]
+    params, depth, part = [], 0, ''
+    for ch in params_text + ',':
+        if ch == ',' and depth == 0:
+            part = re.sub(r'\[.*?\]', '', part).strip()
+            if part and part not in ('void', '...'):
+                m = re.search(r'(\w+)\s*\)?\s*(\(.*\))?$', part)
+                params.append(m.group(1) if m else part)
+            part = ''
+            continue
+        depth += {'(': 1, ')': -1}.get(ch, 0)
+        part += ch
+    return words == ['void'], params
+
+
+def check_docblocks(path, lines):
+    """Rule 3: every function definition has a /** ... */ docblock right
+    above it, with a description, an @param per parameter and @return for
+    a function that returns a value."""
+    code, in_comment = [], False
+    for line in lines:
+        c, in_comment = code_of(line, in_comment)
+        code.append(c)
+
+    problems = []
+    for first, last, sig in function_definitions(code):
+        is_void, params = parse_signature(sig)
+        end = first - 1
+        start = end
+        while start >= 0 and not lines[start].lstrip().startswith('/*'):
+            start -= 1
+        if end < 0 or not lines[end].rstrip().endswith('*/') or start < 0 \
+                or not lines[start].lstrip().startswith('/**'):
+            problems.append((first + 1, 'function needs a /** ... */ docblock right above it'))
+            continue
+        block = '\n'.join(lines[start:end + 1])
+        text = re.sub(r'/\*\*|\*/|^\s*\*', '', block, flags=re.M)
+        if not text.split('@')[0].strip():
+            problems.append((start + 1, 'docblock needs a description before its tags'))
+        documented = PARAM_TAG.findall(block)
+        for p in params:
+            if p not in documented:
+                problems.append((start + 1, "docblock lacks '@param %s'" % p))
+        for p in documented:
+            if p not in params:
+                problems.append((start + 1, "docblock has '@param %s', which is not a parameter" % p))
+        if is_void and '@return' in block:
+            problems.append((start + 1, "docblock has '@return', but the function returns nothing"))
+        if not is_void and '@return' not in block:
+            problems.append((start + 1, "docblock lacks '@return'"))
+    return ['%s:%d: %s' % (path, line, msg) for line, msg in problems]
+
+
 def main():
     roots = sys.argv[1:] or ['src']
     problems = []
@@ -105,7 +197,9 @@ def main():
                 if name.endswith(('.c', '.h')):
                     path = os.path.join(directory, name)
                     with open(path, encoding='utf-8') as f:
-                        problems += check_braces(path, f.read().split('\n'))
+                        lines = f.read().split('\n')
+                    problems += check_braces(path, lines)
+                    problems += check_docblocks(path, lines)
     for p in problems:
         print(p)
     if problems:

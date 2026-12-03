@@ -4,11 +4,22 @@
 #include "arch/x86_64/paging.h"
 #include "lib/lib.h"
 
+/**
+ * Supplies a physical page for a new page table (callback for paging_init).
+ *
+ * @return  physical address of the page, or 0 if memory has run out
+ */
 static uint64_t alloc_page_table(void) {
     return page_alloc(1);
 }
 
-/* Backs [base, base + size) with fresh, zeroed pages. */
+/**
+ * Backs a range of the public map with fresh, zeroed, user-accessible RAM.
+ * Panics if memory runs out.
+ *
+ * @param base  start of the range, page-aligned
+ * @param size  size of the range in bytes
+ */
 static void map_ram(uint64_t base, uint64_t size) {
     for (uint64_t off = 0; off < size; off += PAGE_SIZE) {
         uint64_t page = page_alloc(1);
@@ -22,7 +33,12 @@ static void map_ram(uint64_t base, uint64_t size) {
     }
 }
 
-/* Maps the physical framebuffer at MEMMAP_FB_BASE. */
+/**
+ * Maps the physical framebuffer at MEMMAP_FB_BASE (at most MEMMAP_FB_MAX
+ * bytes). Panics if a page table cannot be allocated.
+ *
+ * @param fb  the framebuffer
+ */
 static void map_framebuffer(const framebuffer_t *fb) {
     uint64_t size = (fb->size + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1);
     if (size > MEMMAP_FB_MAX) {
@@ -36,6 +52,13 @@ static void map_framebuffer(const framebuffer_t *fb) {
     }
 }
 
+/**
+ * Takes over the page tables, removes the loader's identity map and maps the
+ * public areas: the BASIC area and the framebuffer. Needs the page allocator;
+ * panics if memory runs out.
+ *
+ * @param bi  the boot info
+ */
 void memmap_init(const boot_info_t *bi) {
     paging_init(bi->page_tables, alloc_page_table);
     map_ram(MEMMAP_BASIC_BASE, MEMMAP_BASIC_SIZE);

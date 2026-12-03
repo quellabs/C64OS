@@ -16,6 +16,10 @@
 
 const boot_info_t *boot_info;
 
+/**
+ * Stops the CPU for good, for errors that happen before there is a screen to
+ * report them on.
+ */
 __attribute__((noreturn)) static void halt(void) {
     for (;;) {
         cpu_cli();
@@ -23,6 +27,13 @@ __attribute__((noreturn)) static void halt(void) {
     }
 }
 
+/**
+ * The kernel: checks the boot info, sets up the screen, CPU tables,
+ * interrupts, devices and memory, shows the banner and runs the READY. loop.
+ * Called by kernel_entry (arch/x86_64/entry.asm) on the kernel stack.
+ *
+ * @param boot_info_phys  physical address of the boot info from the loader
+ */
 void kernel_main(uint64_t boot_info_phys) {
     const boot_info_t *info = phys_to_virt(boot_info_phys);
 

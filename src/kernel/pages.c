@@ -9,17 +9,38 @@ static uint64_t  page_count;    /* pages the bitmap covers */
 static uint64_t  free_count;
 static uint64_t  search_start;  /* there is no free page below this one */
 
+/**
+ * Whether the OS may use memory of a memory-map type: free memory, and the
+ * firmware's boot-services memory, which is free once the loader has left
+ * the firmware.
+ *
+ * @param type  a BOOT_MEM_* type
+ * @return      true if the page allocator may hand it out
+ */
 static bool is_usable(uint32_t type) {
     return type == BOOT_MEM_CONVENTIONAL
         || type == BOOT_MEM_BOOT_SERVICES_CODE
         || type == BOOT_MEM_BOOT_SERVICES_DATA;
 }
 
+/**
+ * Whether a page is in use, according to the bitmap.
+ *
+ * @param page  page number (physical address / PAGE_SIZE)
+ * @return      true if the page is in use or is not usable RAM
+ */
 static bool is_used(uint64_t page) {
     return (bitmap[page / 64] >> (page % 64)) & 1;
 }
 
-/* Marks pages [first, first + n) as used or free, keeping free_count right. */
+/**
+ * Marks a run of pages as used or free, keeping the free count right. Pages
+ * beyond the end of the bitmap are ignored.
+ *
+ * @param first  first page number
+ * @param n      number of pages
+ * @param used   true to mark them used, false to mark them free
+ */
 static void mark(uint64_t first, uint64_t n, bool used) {
     for (uint64_t p = first; p < first + n && p < page_count; p++) {
         if (is_used(p) != used) {
@@ -33,10 +54,24 @@ static void mark(uint64_t first, uint64_t n, bool used) {
     }
 }
 
+/**
+ * A descriptor of the boot memory map.
+ *
+ * @param bi  the boot info
+ * @param i   descriptor index
+ * @return    the descriptor, through the physical memory window
+ */
 static const boot_memory_descriptor_t *descriptor(const boot_info_t *bi, uint64_t i) {
     return phys_to_virt(bi->memory_map + i * bi->memory_map_desc_size);
 }
 
+/**
+ * Builds the bitmap from the boot memory map. The bitmap goes at the start
+ * of the first free region large enough for it. Call once, after the kernel's
+ * own GDT and IDT are loaded (the firmware's live in boot-services memory).
+ *
+ * @param bi  the boot info
+ */
 void pages_init(const boot_info_t *bi) {
     uint64_t count = bi->memory_map_size / bi->memory_map_desc_size;
 
@@ -84,6 +119,14 @@ void pages_init(const boot_info_t *bi) {
     search_start = 1;
 }
 
+/**
+ * Allocates physically contiguous pages, first fit. The contents are not
+ * cleared.
+ *
+ * @param count  number of pages
+ * @return       physical address of the first page, or 0 if no run of count
+ *               free pages exists (or count is 0)
+ */
 uint64_t page_alloc(uint64_t count) {
     if (count == 0 || count > free_count) {
         return 0;
@@ -113,6 +156,13 @@ uint64_t page_alloc(uint64_t count) {
     return 0;
 }
 
+/**
+ * Returns pages to the allocator. Panics if the address is bad or any page
+ * is not in use.
+ *
+ * @param addr   physical address of the first page, page-aligned
+ * @param count  number of pages
+ */
 void page_free(uint64_t addr, uint64_t count) {
     uint64_t first = addr / PAGE_SIZE;
     if (addr % PAGE_SIZE != 0 || first + count > page_count || first + count < first) {
@@ -129,6 +179,11 @@ void page_free(uint64_t addr, uint64_t count) {
     }
 }
 
+/**
+ * Number of free pages.
+ *
+ * @return  free pages, PAGE_SIZE bytes each
+ */
 uint64_t pages_free(void) {
     return free_count;
 }
