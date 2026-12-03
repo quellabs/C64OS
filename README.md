@@ -28,9 +28,10 @@ not.
   resolution (about 45 rows), C64 palette, border, blinking cursor
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
 - CPU exceptions show a red panic screen with the register contents
-- A first command interpreter: `HELP`, `CLS`, and `PCI`, which lists the PCI
-  devices (vendor, device ID and type, such as `USB CONTROLLER (XHCI)`).
-  Anything else gets `?SYNTAX ERROR`
+- A first command interpreter: `HELP`, `CLS`, and the `DEVICES` family:
+  `DEVICES PCI` lists the PCI devices (vendor, device ID and type, such as
+  `USB CONTROLLER (XHCI)`); `DEVICES` alone lists what it can show. Anything
+  else gets `?SYNTAX ERROR`
 
 **Keyboard on real hardware:** only PS/2 keyboards work for now. That covers QEMU and
 the built-in keyboard of many laptops, but most desktop USB keyboards won't work
@@ -112,7 +113,7 @@ src/
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
-│   ├── commands.c/h        command interpreter (HELP, CLS, PCI)
+│   ├── commands.c/h        command interpreter (HELP, CLS, DEVICES ...)
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
@@ -160,7 +161,7 @@ To check a change without opening a window:
 ```powershell
 python tools\qemu-test.py --keys "h e l l o ret" --shots 2 --gap 0.5
 python tools\qemu-test.py --memory 8G
-python tools\qemu-test.py --keys "p c i ret" --qemu-args "-device qemu-xhci"
+python tools\qemu-test.py --keys "d e v i c e s spc p c i ret" --qemu-args "-device qemu-xhci"
 ```
 
 ## Credits
