@@ -3,7 +3,7 @@
 
 #include "shared/boot_info.h"
 
-#define C64OS_VERSION "0.4"
+#define C64OS_VERSION "0.5"
 
 /* What the loader handed over; valid for the kernel's whole lifetime
  * (it lives in LOADER_DATA memory, which the kernel never reuses). */

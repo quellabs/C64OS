@@ -1,6 +1,8 @@
 #include "kernel/kernel.h"
 #include "kernel/console.h"
 #include "kernel/panic.h"
+#include "kernel/pages.h"
+#include "kernel/selftest.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/pic.h"
@@ -17,28 +19,11 @@ __attribute__((noreturn)) static void halt(void) {
     }
 }
 
-/* RAM the OS may use: free memory plus what the firmware's boot services
- * held. Loader data (kernel image, boot info, page tables) is not counted. */
-static uint64_t free_memory(const boot_info_t *bi) {
-    const uint8_t *map = (const uint8_t *)(uintptr_t)bi->memory_map;
-    uint64_t pages = 0;
-
-    for (uint64_t off = 0; off + bi->memory_map_desc_size <= bi->memory_map_size;
-         off += bi->memory_map_desc_size) {
-        const boot_memory_descriptor_t *d = (const boot_memory_descriptor_t *)(map + off);
-        if (d->type == BOOT_MEM_CONVENTIONAL || d->type == BOOT_MEM_BOOT_SERVICES_CODE
-            || d->type == BOOT_MEM_BOOT_SERVICES_DATA) {
-            pages += d->page_count;
-        }
-    }
-    return pages * 4096;
-}
-
 static void print_banner(bool have_keyboard) {
     const video_info_t *vi = video_info();
 
     console_puts("\n    **** C64OS V" C64OS_VERSION " ****\n\n ");
-    console_put_uint(free_memory(boot_info) / (1024 * 1024));
+    console_put_uint(pages_free() * PAGE_SIZE / (1024 * 1024));
     console_puts(" MB RAM FREE  ");
     console_put_uint(vi->width);
     console_puts("X");
@@ -86,6 +71,12 @@ void kernel_main(const boot_info_t *info) {
     video_set_border(COLOR_LIGHT_BLUE);
     console_init(COLOR_LIGHT_BLUE, COLOR_BLUE);
     console_clear();
+
+    /* Memory management. After gdt_init and idt_init: the firmware's tables
+     * were in boot-services memory, which the page allocator hands out. */
+    pages_init(info);
+    selftest_memory();
+
     print_banner(have_keyboard);
 
     /* Placeholder for the command interpreter: edit lines on screen, echo them back. */

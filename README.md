@@ -18,6 +18,9 @@ are not.
   image, but has no extension because nothing on Windows should ever run it
 - The kernel runs on its own: own GDT and IDT, 8259 PIC, 60 Hz PIT timer,
   PS/2 keyboard driver
+- Memory management: a physical page allocator (bitmap over all usable RAM,
+  including what the firmware used during boot) and a kernel heap
+  (`kmalloc`/`kfree`). Both are checked by a self-test at every boot
 - Draws its own character screen on the framebuffer: 8×8 font, scaled to the
   resolution (about 45 rows), C64 palette, border, blinking cursor
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
@@ -31,7 +34,7 @@ until there is a USB (xHCI) driver.
 ## Roadmap
 
 1. ~~Boot: separate UEFI loader and kernel, boot info, ExitBootServices~~
-2. Minimal kernel: physical page allocator and heap (console and prompt are done)
+2. ~~Minimal kernel: physical page allocator, heap, console, `READY.` prompt~~
 3. Interactive environment: minimal command interpreter, later a BASIC-like language
 4. Privilege separation: TSS, ring 3, system calls, page permissions
 5. Cooperative tasks
@@ -105,6 +108,9 @@ src/
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
 │   ├── console.c/h         screen editor
+│   ├── pages.c/h           physical page allocator
+│   ├── heap.c/h            kmalloc / kfree
+│   ├── selftest.c/h        boot-time checks of the allocators
 │   └── panic.c/h           panic screen
 ├── drivers/              hardware drivers
 │   ├── timer.c/h           8254 PIT at 60 Hz
