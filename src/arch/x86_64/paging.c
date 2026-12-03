@@ -90,6 +90,29 @@ static uint64_t *next_table(uint64_t *table, unsigned index, bool create) {
 }
 
 /**
+ * Maps one 4 KiB page anywhere in the address space.
+ *
+ * @param virt   page-aligned virtual address
+ * @param phys   page-aligned physical address
+ * @param flags  PAGE_WRITABLE, PAGE_USER and/or PAGE_NOCACHE
+ * @return       false if virt is already mapped or a page table could not be
+ *               allocated
+ */
+static bool map_page(uint64_t virt, uint64_t phys, uint64_t flags) {
+    uint64_t *table = pml4;
+    for (int level = 4; level > 1 && table; level--) {
+        table = next_table(table, index_of(virt, level), true);
+    }
+    if (!table || (table[index_of(virt, 1)] & PTE_PRESENT)) {
+        return false;
+    }
+    table[index_of(virt, 1)] = phys | PTE_PRESENT
+                             | (flags & (PAGE_WRITABLE | PAGE_USER | PAGE_NOCACHE));
+    __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
+    return true;
+}
+
+/**
  * Maps one 4 KiB page in the lower half of the address space.
  *
  * @param virt   page-aligned virtual address, below the upper half
@@ -102,16 +125,34 @@ bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags) {
     if (virt >= LOWER_HALF_END || virt % 4096 != 0 || phys % 4096 != 0) {
         return false;
     }
-    uint64_t *table = pml4;
-    for (int level = 4; level > 1 && table; level--) {
-        table = next_table(table, index_of(virt, level), true);
+    return map_page(virt, phys, flags);
+}
+
+/**
+ * Maps a device's registers into the kernel's MMIO area, uncached and
+ * supervisor-only. Mappings are never removed.
+ *
+ * @param phys  physical address of the registers (need not be page-aligned)
+ * @param size  bytes to map
+ * @return      kernel pointer to phys, or NULL if the MMIO area is full or a
+ *              page table could not be allocated
+ */
+void *paging_map_mmio(uint64_t phys, uint64_t size) {
+    static uint64_t next = MMIO_BASE;
+
+    uint64_t offset = phys % 4096;
+    uint64_t pages  = (offset + size + 4095) / 4096;
+    if (pages > (MMIO_END - next) / 4096) {
+        return NULL;
     }
-    if (!table || (table[index_of(virt, 1)] & PTE_PRESENT)) {
-        return false;
+    uint64_t base = next;
+    for (uint64_t i = 0; i < pages; i++) {
+        if (!map_page(base + i * 4096, phys - offset + i * 4096, PAGE_WRITABLE | PAGE_NOCACHE)) {
+            return NULL;
+        }
     }
-    table[index_of(virt, 1)] = phys | PTE_PRESENT | (flags & (PAGE_WRITABLE | PAGE_USER));
-    __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
-    return true;
+    next += pages * 4096;
+    return (void *)(uintptr_t)(base + offset);
 }
 
 /**

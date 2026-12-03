@@ -17,6 +17,12 @@ typedef struct {
 
 uint32_t pci_read32(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t offset);
 
+void pci_write32(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t offset, uint32_t value);
+
+uint64_t pci_bar_address(const pci_device_t *device, int index);
+
+void pci_enable_device(const pci_device_t *device);
+
 /* Called by pci_enumerate for each device; context is passed through. */
 typedef void (*pci_visit_t)(const pci_device_t *device, void *context);
 void pci_enumerate(pci_visit_t visit, void *context);

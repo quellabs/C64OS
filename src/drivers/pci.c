@@ -11,6 +11,27 @@
 #define MULTI_FUNCTION  0x80    /* in the header type: functions 1-7 exist */
 #define NO_DEVICE       0xFFFF  /* vendor ID read from an empty slot */
 
+#define REG_COMMAND     0x04    /* command (low 16 bits), status (high) */
+#define REG_BAR0        0x10
+#define CMD_MEMORY      0x0002  /* respond to memory accesses (MMIO) */
+#define CMD_BUS_MASTER  0x0004  /* allowed to access memory itself (DMA) */
+#define CMD_INTX_OFF    0x0400  /* no legacy interrupt line */
+#define BAR_IO          0x1     /* in a BAR: an I/O port range, not memory */
+#define BAR_64BIT       0x4     /* in a memory BAR: the next BAR holds bits 32-63 */
+
+/**
+ * Selects a configuration register for the next access through CONFIG_DATA.
+ *
+ * @param bus     bus number
+ * @param dev     device number, 0-31
+ * @param fn      function number, 0-7
+ * @param offset  register offset; rounded down to a multiple of 4
+ */
+static void select_register(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t offset) {
+    outl(CONFIG_ADDRESS, 0x80000000U | (uint32_t)bus << 16 | (uint32_t)(dev & 31) << 11
+                         | (uint32_t)(fn & 7) << 8 | (offset & 0xFC));
+}
+
 /**
  * Reads a 32-bit register from a device's configuration space.
  *
@@ -21,9 +42,56 @@
  * @return        the register's value (all ones if there is no device)
  */
 uint32_t pci_read32(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t offset) {
-    outl(CONFIG_ADDRESS, 0x80000000U | (uint32_t)bus << 16 | (uint32_t)(dev & 31) << 11
-                         | (uint32_t)(fn & 7) << 8 | (offset & 0xFC));
+    select_register(bus, dev, fn, offset);
     return inl(CONFIG_DATA);
+}
+
+/**
+ * Writes a 32-bit register in a device's configuration space.
+ *
+ * @param bus     bus number
+ * @param dev     device number, 0-31
+ * @param fn      function number, 0-7
+ * @param offset  register offset; rounded down to a multiple of 4
+ * @param value   the value to write
+ */
+void pci_write32(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t offset, uint32_t value) {
+    select_register(bus, dev, fn, offset);
+    outl(CONFIG_DATA, value);
+}
+
+/**
+ * The physical address of a device's memory-mapped registers, as set up by
+ * the firmware in one of its base address registers (BARs).
+ *
+ * @param d      the device
+ * @param index  BAR number, 0-5
+ * @return       the address, or 0 if the BAR is unused or is an I/O port range
+ */
+uint64_t pci_bar_address(const pci_device_t *d, int index) {
+    uint8_t  offset = (uint8_t)(REG_BAR0 + 4 * index);
+    uint32_t low    = pci_read32(d->bus, d->dev, d->fn, offset);
+    if (low & BAR_IO) {
+        return 0;
+    }
+    uint64_t address = low & ~0xFULL;
+    if ((low & 0x6) == BAR_64BIT && index < 5) {
+        address |= (uint64_t)pci_read32(d->bus, d->dev, d->fn, (uint8_t)(offset + 4)) << 32;
+    }
+    return address;
+}
+
+/**
+ * Lets a device respond to memory accesses and do DMA, and turns off its
+ * legacy interrupt line (drivers poll for now).
+ *
+ * @param d  the device
+ */
+void pci_enable_device(const pci_device_t *d) {
+    uint32_t command = pci_read32(d->bus, d->dev, d->fn, REG_COMMAND) & 0xFFFF;
+    command |= CMD_MEMORY | CMD_BUS_MASTER | CMD_INTX_OFF;
+    /* The status half is written as 0: its bits are cleared by writing 1. */
+    pci_write32(d->bus, d->dev, d->fn, REG_COMMAND, command);
 }
 
 /**

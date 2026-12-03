@@ -60,6 +60,7 @@ Not reachable by programs (once they run in ring 3, milestone 4).
 | Address | What |
 |---|---|
 | `0xFFFF800000000000` | All physical memory: physical address + this base. The kernel's only way to reach RAM, the framebuffer and the loader's data |
+| `0xFFFFC00000000000` | Device registers (MMIO), mapped uncached by drivers with `paging_map_mmio`, one after another. A device's registers may lie above the physical memory window, so drivers never reach them through it |
 | `0xFFFFFFFF80000000` | The kernel image (`KERNAL`), as linked |
 
 ## How it is built

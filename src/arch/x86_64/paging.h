@@ -3,7 +3,8 @@
  *
  * The kernel keeps the loader's tables and edits them:
  *   upper half   physical memory window (PHYS_WINDOW_BASE) and kernel image,
- *                from the loader; supervisor-only
+ *                from the loader; device registers (MMIO_BASE), mapped
+ *                uncached with paging_map_mmio; all supervisor-only
  *   lower half   the public memory map (docs/memory-map.md), built with
  *                paging_map in 4 KiB pages
  *
@@ -20,6 +21,11 @@
 /* Flags for paging_map. */
 #define PAGE_WRITABLE   0x002ULL
 #define PAGE_USER       0x004ULL    /* reachable from ring 3 (once there is one) */
+#define PAGE_NOCACHE    0x018ULL    /* write-through + cache disable: for device registers */
+
+/* Kernel area for device registers (one PML4 entry: 512 GiB). */
+#define MMIO_BASE       0xFFFFC00000000000ULL
+#define MMIO_END        0xFFFFC08000000000ULL
 
 /**
  * Kernel pointer to physical memory, through the physical memory window.
@@ -39,5 +45,7 @@ void paging_init(uint64_t pml4, page_table_alloc_t alloc);
 bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags);
 
 bool paging_translate(uint64_t virt, uint64_t *phys);
+
+void *paging_map_mmio(uint64_t phys, uint64_t size);
 
 #endif

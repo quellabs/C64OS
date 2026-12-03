@@ -1,6 +1,9 @@
 #include "kernel/commands.h"
 #include "kernel/console.h"
+#include "kernel/heap.h"
+#include "drivers/drives.h"
 #include "drivers/pci.h"
+#include "lib/lib.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -19,15 +22,17 @@ struct command {
 };
 
 #define COUNT(array) (sizeof (array) / sizeof (array)[0])
-#define HELP_WIDTH   15             /* column where HELP's explanations start */
+#define HELP_WIDTH   17             /* column where HELP's explanations start */
 
 static void cmd_cls(void);
+static void cmd_devices_drives(void);
 static void cmd_devices_pci(void);
 static void cmd_help(void);
 
 /* Tables in alphabetical order, as HELP lists them. */
 static const command_t devices_members[] = {
-    { "PCI", "LIST THE PCI DEVICES", cmd_devices_pci, NULL, 0 },
+    { "DRIVES", "LIST THE DRIVES (DISKS)", cmd_devices_drives, NULL, 0 },
+    { "PCI",    "LIST THE PCI DEVICES",    cmd_devices_pci,    NULL, 0 },
 };
 
 static const command_t commands[] = {
@@ -157,6 +162,105 @@ static void cmd_devices_pci(void) {
     console_puts(" ");
     console_put_uint(count);
     console_puts(count == 1 ? " DEVICE\n" : " DEVICES\n");
+}
+
+/**
+ * Writes a number in decimal.
+ *
+ * @param value  the number
+ * @param out    receives the digits, NUL-terminated (at least 21 bytes)
+ */
+static void uint_to_text(uint64_t value, char *out) {
+    char digits[20];
+    int  n = 0;
+    do {
+        digits[n++] = (char)('0' + value % 10);
+        value /= 10;
+    } while (value);
+    while (n > 0) {
+        *out++ = digits[--n];
+    }
+    *out = '\0';
+}
+
+/**
+ * Writes a drive size the way drive makers state it: in decimal units, so a
+ * "500 GB" drive shows as 500 GB.
+ *
+ * @param bytes  the size in bytes
+ * @param out    receives the text, NUL-terminated (at least 25 bytes)
+ */
+static void size_to_text(uint64_t bytes, char *out) {
+    static const char *const units[] = { " KB", " MB", " GB", " TB" };
+    uint64_t value = bytes / 1000;
+    size_t   unit  = 0;
+    while (value >= 10000 && unit + 1 < COUNT(units)) {
+        value /= 1000;
+        unit++;
+    }
+    uint_to_text(value, out);
+    size_t len = 0;
+    while (out[len]) {
+        len++;
+    }
+    memcpy(out + len, units[unit], 4);
+}
+
+/**
+ * Which partition table a drive has, judged from its first two sectors: a
+ * GPT (behind a protective MBR), an old-style MBR, or none.
+ *
+ * @param drive  the drive
+ * @return       "GPT", "MBR", "NONE" or "ERROR" (a read failed)
+ */
+static const char *partition_table(const drive_t *drive) {
+    uint8_t *sector = kmalloc(drive->sector_size);
+    if (!sector) {
+        return "ERROR";
+    }
+    const char *kind = "NONE";
+    if (!drive_read(drive, 0, 1, sector)) {
+        kind = "ERROR";
+    } else if (sector[510] == 0x55 && sector[511] == 0xAA) {
+        kind = "MBR";
+        if (sector[446 + 4] == 0xEE) {      /* first partition type: GPT protective */
+            if (!drive_read(drive, 1, 1, sector)) {
+                kind = "ERROR";
+            } else if (memcmp(sector, "EFI PART", 8) == 0) {
+                kind = "GPT";
+            }
+        }
+    }
+    kfree(sector);
+    return kind;
+}
+
+/**
+ * DEVICES DRIVES: lists the drives with their number, controller type, size,
+ * partition table and model.
+ */
+static void cmd_devices_drives(void) {
+    size_t count = drives_count();
+    if (count == 0) {
+        console_puts(" NO DRIVES FOUND\n");
+        return;
+    }
+    console_puts(" DRIVE  TYPE  SIZE      TABLE  MODEL\n");
+    for (size_t i = 0; i < count; i++) {
+        const drive_t *drive = drives_get(i);
+        char text[32];
+        console_puts(" ");
+        uint_to_text(i, text);
+        put_padded(text, 7);
+        put_padded(drive->type, 6);
+        size_to_text(drive->sector_count * drive->sector_size, text);
+        put_padded(text, 10);
+        put_padded(partition_table(drive), 7);
+        for (const char *m = drive->model; *m; m++) {
+            console_putc(to_upper(*m));
+        }
+        console_puts("\n");
+    }
 }
 
 /* ---- Interpreter ----------------------------------------------------------- */

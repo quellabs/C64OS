@@ -10,6 +10,7 @@
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/pic.h"
+#include "drivers/nvme.h"
 #include "drivers/ps2kbd.h"
 #include "drivers/timer.h"
 #include "drivers/video/video.h"
@@ -65,6 +66,9 @@ void kernel_main(uint64_t boot_info_phys) {
     pages_init(info);
     memmap_init(info);
     selftest_memory();
+
+    /* Disk drivers: need memory management (queues, buffers) and the timer. */
+    nvme_init(page_alloc);
 
     banner_print(have_keyboard);
 

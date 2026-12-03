@@ -30,8 +30,12 @@ not.
 - CPU exceptions show a red panic screen with the register contents
 - A first command interpreter: `HELP`, `CLS`, and the `DEVICES` family:
   `DEVICES PCI` lists the PCI devices (vendor, device ID and type, such as
-  `USB CONTROLLER (XHCI)`); `DEVICES` alone lists what it can show. Anything
+  `USB CONTROLLER (XHCI)`); `DEVICES DRIVES` lists the drives (type, size,
+  partition table, model); `DEVICES` alone lists what it can show. Anything
   else gets `?SYNTAX ERROR`
+- NVMe driver (M.2 SSDs): finds every NVMe controller and reads its drives,
+  polled, read-only for now. A FAT32 reader comes next; other filesystems may
+  follow later, but C64OS will not have a filesystem of its own
 
 **Keyboard on real hardware:** only PS/2 keyboards work for now. That covers QEMU and
 the built-in keyboard of many laptops, but most desktop USB keyboards won't work
@@ -125,7 +129,9 @@ src/
 │   ├── timer.c/h           8254 PIT at 60 Hz
 │   ├── keyboard.c/h        key buffer shared by keyboard drivers
 │   ├── ps2kbd.c/h          PS/2 keyboard (US layout)
-│   ├── pci.c/h             PCI bus: find devices, read configuration space
+│   ├── pci.c/h             PCI bus: find devices, configuration space, BARs
+│   ├── drives.c/h          list of drives (disks) and a common way to read them
+│   ├── nvme.c/h            NVMe SSDs
 │   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
 │       ├── video.c/h
 │       └── font8x8.c, font.h
@@ -162,6 +168,7 @@ To check a change without opening a window:
 python tools\qemu-test.py --keys "h e l l o ret" --shots 2 --gap 0.5
 python tools\qemu-test.py --memory 8G
 python tools\qemu-test.py --keys "d e v i c e s spc p c i ret" --qemu-args "-device qemu-xhci"
+python tools\qemu-test.py --keys "d e v i c e s spc d r i v e s ret" --qemu-args "-drive file=disk.img,if=none,id=d0,format=raw -device nvme,serial=c64os,drive=d0"
 ```
 
 ## Credits
