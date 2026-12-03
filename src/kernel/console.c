@@ -14,15 +14,13 @@ static uint64_t blink_start;    /* tick at which the current "on" phase began */
 
 /* Shows the cursor at (col,row) and restarts its blink cycle, so it stays
  * solid while typing. */
-static void update_cursor(void)
-{
+static void update_cursor(void) {
     cursor_on   = true;
     blink_start = timer_ticks();
     video_set_cursor(col, row, true);
 }
 
-static void blink(void)
-{
+static void blink(void) {
     bool on = ((timer_ticks() - blink_start) / BLINK_TICKS) % 2 == 0;
     if (on != cursor_on) {
         cursor_on = on;
@@ -30,14 +28,12 @@ static void blink(void)
     }
 }
 
-void console_hide_cursor(void)
-{
+void console_hide_cursor(void) {
     cursor_on = false;
     video_set_cursor(col, row, false);
 }
 
-static void newline(void)
-{
+static void newline(void) {
     col = 0;
     if (++row >= video_info()->rows) {
         video_scroll_up(attr);
@@ -45,26 +41,22 @@ static void newline(void)
     }
 }
 
-void console_init(uint8_t fg, uint8_t bg)
-{
+void console_init(uint8_t fg, uint8_t bg) {
     attr = ATTR(fg, bg);
     col = row = 0;
 }
 
-void console_set_color(uint8_t fg, uint8_t bg)
-{
+void console_set_color(uint8_t fg, uint8_t bg) {
     attr = ATTR(fg, bg);
 }
 
-void console_clear(void)
-{
+void console_clear(void) {
     video_clear(attr);
     col = row = 0;
     update_cursor();
 }
 
-static void put_raw(char c)
-{
+static void put_raw(char c) {
     switch (c) {
     case '\n':
         newline();
@@ -74,27 +66,26 @@ static void put_raw(char c)
         break;
     default:
         video_put(col, row, (uint8_t)c, attr);
-        if (++col >= video_info()->cols)
+        if (++col >= video_info()->cols) {
             newline();
+        }
         break;
     }
 }
 
-void console_putc(char c)
-{
+void console_putc(char c) {
     put_raw(c);
     update_cursor();
 }
 
-void console_puts(const char *s)
-{
-    while (*s)
+void console_puts(const char *s) {
+    while (*s) {
         put_raw(*s++);
+    }
     update_cursor();
 }
 
-void console_put_uint(uint64_t value)
-{
+void console_put_uint(uint64_t value) {
     char buf[21];
     int  i = sizeof buf - 1;
     buf[i] = '\0';
@@ -105,40 +96,40 @@ void console_put_uint(uint64_t value)
     console_puts(&buf[i]);
 }
 
-void console_put_hex(uint64_t value, int digits)
-{
+void console_put_hex(uint64_t value, int digits) {
     char buf[17];
-    if (digits < 1 || digits > 16)
+    if (digits < 1 || digits > 16) {
         digits = 16;
+    }
     buf[digits] = '\0';
-    for (int i = digits - 1; i >= 0; i--, value >>= 4)
+    for (int i = digits - 1; i >= 0; i--, value >>= 4) {
         buf[i] = "0123456789ABCDEF"[value & 0xF];
+    }
     console_puts(buf);
 }
 
 /* Removes the character at column `from`, pulling the rest of the row left. */
-static void delete_at(uint32_t from)
-{
+static void delete_at(uint32_t from) {
     uint32_t cols = video_info()->cols;
-    for (uint32_t c = from; c + 1 < cols; c++)
+    for (uint32_t c = from; c + 1 < cols; c++) {
         video_put(c, row, video_get_char(c + 1, row), video_get_attr(c + 1, row));
+    }
     video_put(cols - 1, row, ' ', attr);
 }
 
 /* Returns the next key, blinking the cursor and sleeping until it arrives. */
-static int wait_key(void)
-{
+static int wait_key(void) {
     for (;;) {
         int key = keyboard_trygetkey();
-        if (key != KEY_NONE)
+        if (key != KEY_NONE) {
             return key;
+        }
         blink();
         cpu_halt();     /* the 60 Hz timer guarantees we wake up again soon */
     }
 }
 
-size_t console_read_line(char *buf, size_t size)
-{
+size_t console_read_line(char *buf, size_t size) {
     const video_info_t *vi = video_info();
 
     for (;;) {
@@ -147,54 +138,62 @@ size_t console_read_line(char *buf, size_t size)
         switch (key) {
         case KEY_RETURN: {
             size_t len = 0;
-            for (uint32_t c = 0; c < vi->cols && len + 1 < size; c++)
+            for (uint32_t c = 0; c < vi->cols && len + 1 < size; c++) {
                 buf[len++] = (char)video_get_char(c, row);
-            while (len > 0 && buf[len - 1] == ' ')
+            }
+            while (len > 0 && buf[len - 1] == ' ') {
                 len--;
+            }
             buf[len] = '\0';
             newline();
             update_cursor();
             return len;
         }
         case KEY_BACKSPACE:
-            if (col > 0)
+            if (col > 0) {
                 delete_at(--col);
+            }
             break;
         case KEY_DELETE:
             delete_at(col);
             break;
         case KEY_LEFT:
-            if (col > 0)
+            if (col > 0) {
                 col--;
-            else if (row > 0)
+            } else if (row > 0) {
                 col = vi->cols - 1, row--;
+            }
             break;
         case KEY_RIGHT:
             if (++col >= vi->cols) {
                 col = 0;
-                if (row + 1 < vi->rows)
+                if (row + 1 < vi->rows) {
                     row++;
-                else
+                } else {
                     col = vi->cols - 1;
+                }
             }
             break;
         case KEY_UP:
-            if (row > 0)
+            if (row > 0) {
                 row--;
+            }
             break;
         case KEY_DOWN:
-            if (row + 1 < vi->rows)
+            if (row + 1 < vi->rows) {
                 row++;
-            else
+            } else {
                 video_scroll_up(attr);
+            }
             break;
         case KEY_HOME:
             col = 0;
             break;
         case KEY_END: {
             uint32_t end = vi->cols;
-            while (end > 0 && video_get_char(end - 1, row) == ' ')
+            while (end > 0 && video_get_char(end - 1, row) == ' ') {
                 end--;
+            }
             col = end < vi->cols ? end : vi->cols - 1;
             break;
         }
@@ -202,8 +201,9 @@ size_t console_read_line(char *buf, size_t size)
             console_clear();
             break;
         default:
-            if (key >= 0x20 && key < 0x7F)
+            if (key >= 0x20 && key < 0x7F) {
                 put_raw((char)key);
+            }
             break;
         }
         update_cursor();

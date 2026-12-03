@@ -1,17 +1,23 @@
-# Builds build/esp/EFI/BOOT/BOOTX64.EFI (the default UEFI boot path on removable media).
-#   src/*.asm -> NASM (win64 COFF objects)
-#   src/*.c   -> MinGW-w64 GCC, freestanding
-#   link      -> PE32+ with subsystem 10 (EFI application), entry efi_main
+# Builds the two boot images into build/esp (the root of the boot volume):
+#   EFI/BOOT/BOOTX64.EFI  loader: src/boot + src/lib, a UEFI application
+#                         (PE32+, subsystem 10), entry efi_main
+#   C64OS/KERNAL          kernel: src/kernel, src/drivers, src/arch, src/lib,
+#                         PE32+ linked at KERNEL_VIRT_BASE, entry kernel_entry
+# src/shared holds headers used by both (boot_info.h).
 #
-# -Analyze: also run the static analysers (cppcheck, and GCC's -fanalyzer on
-# every C file); any finding stops the build.
-param([switch]$Analyze)
+# Static analysis runs before every compile, and any finding stops the build:
+#   1. tools/check-style.py  code style rules from CLAUDE.md (e.g. braces)
+#   2. cppcheck              bugs and suspicious code
+#   3. GCC -fanalyzer        path-sensitive bug finding, while compiling;
+#                            compiler warnings are errors too (-Werror)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $src  = Join-Path $root 'src'
 $obj  = Join-Path $root 'build\obj'
-$out  = Join-Path $root 'build\esp\EFI\BOOT'
-New-Item -ItemType Directory -Force $obj, $out | Out-Null
+$esp  = Join-Path $root 'build\esp'
+
+# Must match KERNEL_VIRT_BASE in src/shared/boot_info.h.
+$kernelBase = '0xFFFFFFFF80000000'
 
 function Find-Tool($name, $fallbackGlob) {
     $cmd = Get-Command $name -ErrorAction SilentlyContinue
@@ -25,6 +31,8 @@ function Find-Tool($name, $fallbackGlob) {
 $winlibs = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.*\mingw64\bin"
 $gcc  = Find-Tool 'x86_64-w64-mingw32-gcc' "$winlibs\x86_64-w64-mingw32-gcc.exe"
 $nasm = Find-Tool 'nasm' 'C:\Program Files\NASM\nasm.exe'
+$cppcheck = Find-Tool 'cppcheck' "$winlibs\cppcheck.exe"
+$python   = Find-Tool 'python' 'C:\Python3*\python.exe'
 
 $cflags = @(
     '-std=c11', '-O2', '-Wall', '-Wextra',
@@ -33,7 +41,9 @@ $cflags = @(
     '-mno-stack-arg-probe',     # no ___chkstk_ms calls for large stack frames
     '-mno-red-zone',            # safe for future interrupt handlers
     '-fno-asynchronous-unwind-tables',
-    '-I', $src                  # includes are written from src/: "drivers/timer.h"
+    '-I', $src,                 # includes are written from src/: "drivers/timer.h"
+    '-fanalyzer',               # static analysis while compiling
+    '-Werror'                   # any warning or analyser finding stops the build
 )
 
 function Invoke-Tool($exe, $toolArgs) {
@@ -41,43 +51,60 @@ function Invoke-Tool($exe, $toolArgs) {
     if ($LASTEXITCODE -ne 0) { throw "$(Split-Path $exe -Leaf) failed ($LASTEXITCODE)" }
 }
 
-if ($Analyze) {
-    $cppcheck = Find-Tool 'cppcheck' "$winlibs\cppcheck.exe"
-    Write-Host 'Running cppcheck...'
-    Invoke-Tool $cppcheck @(
-        '--enable=warning,style,performance,portability',
-        '--std=c11', '--platform=win64', '--check-level=exhaustive',
-        '--inline-suppr', '--quiet', '--error-exitcode=1',
-        # Structs that mirror hardware layouts (IDT, UEFI tables, ...) have fields
-        # only the CPU or firmware reads; this check reports all of them.
-        '--suppress=unusedStructMember',
-        '-I', $src, $src
-    )
-    Write-Host 'Running GCC -fanalyzer while compiling...'
-    $cflags += @('-fanalyzer', '-Werror')
+Write-Host 'Checking code style...'
+Invoke-Tool $python @('-I', (Join-Path $root 'tools\check-style.py'), $src)
+
+Write-Host 'Running cppcheck...'
+Invoke-Tool $cppcheck @(
+    '--enable=warning,style,performance,portability',
+    '--std=c11', '--platform=win64', '--check-level=exhaustive',
+    '--inline-suppr', '--quiet', '--error-exitcode=1',
+    # Structs that mirror hardware layouts (IDT, UEFI tables, ...) have fields
+    # only the CPU or firmware reads; this check reports all of them.
+    '--suppress=unusedStructMember',
+    '-I', $src, $src
+)
+
+Write-Host 'Compiling (with GCC -fanalyzer)...'
+
+# Compiles every .asm/.c file under the given src/ subdirectories (once, even
+# if several images use them) and returns the object paths. Objects mirror the
+# source tree (build/obj/drivers/timer.c.o), so equal names don't collide.
+$compiled = @{}
+function Build-Objects([string[]]$dirs) {
+    $objects = @()
+    foreach ($dir in $dirs) {
+        foreach ($f in Get-ChildItem (Join-Path $src $dir) -Recurse -Include *.asm, *.c) {
+            $o = Join-Path $obj ($f.FullName.Substring($src.Length + 1) + '.o')
+            if (-not $compiled.ContainsKey($o)) {
+                New-Item -ItemType Directory -Force (Split-Path $o) | Out-Null
+                if ($f.Extension -eq '.asm') {
+                    Invoke-Tool $nasm @('-f', 'win64', $f.FullName, '-o', $o)
+                } else {
+                    Invoke-Tool $gcc ($cflags + @('-c', $f.FullName, '-o', $o))
+                }
+                $compiled[$o] = $true
+            }
+            $objects += $o
+        }
+    }
+    return $objects
 }
 
-# Object files mirror the source tree (build/obj/drivers/timer.c.o), so files
-# with the same name in different directories don't collide.
-function Get-ObjectPath($file) {
-    $rel = $file.FullName.Substring($src.Length + 1)
-    $o   = Join-Path $obj ($rel + '.o')
-    New-Item -ItemType Directory -Force (Split-Path $o) | Out-Null
-    return $o
+# Links into build/obj first, then copies to the final name: MinGW GCC appends
+# ".exe" to an output name without an extension (like KERNAL).
+function Link-Image($path, $objects, $ldflags) {
+    $linked = Join-Path $obj ((Split-Path $path -Leaf) + '.linked.exe')
+    Invoke-Tool $gcc (@('-nostdlib', '-o', $linked) + $ldflags + $objects + @('-lgcc'))
+    New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
+    Copy-Item $linked $path -Force
+    Write-Host "Built $path ($((Get-Item $path).Length) bytes)"
 }
 
-$objects = @()
-foreach ($f in Get-ChildItem $src -Recurse -Filter *.asm) {
-    $o = Get-ObjectPath $f
-    Invoke-Tool $nasm @('-f', 'win64', $f.FullName, '-o', $o)
-    $objects += $o
-}
-foreach ($f in Get-ChildItem $src -Recurse -Filter *.c) {
-    $o = Get-ObjectPath $f
-    Invoke-Tool $gcc ($cflags + @('-c', $f.FullName, '-o', $o))
-    $objects += $o
-}
+$loader = Build-Objects @('boot', 'lib')
+Link-Image (Join-Path $esp 'EFI\BOOT\BOOTX64.EFI') $loader @(
+    '-Wl,--subsystem,10', '-e', 'efi_main')
 
-$efi = Join-Path $out 'BOOTX64.EFI'
-Invoke-Tool $gcc (@('-nostdlib', '-Wl,--subsystem,10', '-e', 'efi_main', '-o', $efi) + $objects + @('-lgcc'))
-Write-Host "Built $efi ($((Get-Item $efi).Length) bytes)"
+$kernel = Build-Objects @('kernel', 'drivers', 'arch', 'lib')
+Link-Image (Join-Path $esp 'C64OS\KERNAL') $kernel @(
+    '-Wl,--subsystem,native', '-e', 'kernel_entry', "-Wl,--image-base,$kernelBase")

@@ -16,8 +16,7 @@ static const char *const exception_names[32] = {
 
 #define PAGE_FAULT 14
 
-static void begin(void)
-{
+static void begin(void) {
     cpu_cli();
     video_set_border(COLOR_RED);
     console_set_color(COLOR_WHITE, COLOR_RED);
@@ -25,8 +24,7 @@ static void begin(void)
     console_puts("\n *** KERNEL PANIC ***\n\n ");
 }
 
-__attribute__((noreturn)) static void halt_forever(void)
-{
+__attribute__((noreturn)) static void halt_forever(void) {
     console_puts("\n\n SYSTEM HALTED.");
     console_hide_cursor();
     for (;;) {
@@ -35,23 +33,20 @@ __attribute__((noreturn)) static void halt_forever(void)
     }
 }
 
-static void reg(const char *name, uint64_t value)
-{
+static void reg(const char *name, uint64_t value) {
     console_puts(name);
     console_puts(" ");
     console_put_hex(value, 16);
     console_puts("   ");
 }
 
-void panic(const char *message)
-{
+void panic(const char *message) {
     begin();
     console_puts(message);
     halt_forever();
 }
 
-void panic_exception(const interrupt_frame_t *f)
-{
+void panic_exception(const interrupt_frame_t *f) {
     begin();
     console_puts("?");
     console_puts(exception_names[f->vector & 31]);
@@ -60,8 +55,9 @@ void panic_exception(const interrupt_frame_t *f)
     console_puts(")\n\n ");
 
     reg("RIP", f->rip);  reg("ERR", f->error_code);
-    if (f->vector == PAGE_FAULT)
+    if (f->vector == PAGE_FAULT) {
         reg("CR2", cpu_read_cr2());
+    }
     console_puts("\n ");
     reg("RSP", f->rsp);  reg("RFL", f->rflags);  reg("CS ", f->cs);  console_puts("\n\n ");
     reg("RAX", f->rax);  reg("RBX", f->rbx);  reg("RCX", f->rcx);  console_puts("\n ");

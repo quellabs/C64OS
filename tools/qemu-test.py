@@ -83,6 +83,7 @@ def main():
     ap.add_argument('--shots', type=int, default=1, help='number of screenshots')
     ap.add_argument('--gap', type=float, default=0.5, help='seconds between screenshots')
     ap.add_argument('--out', default=os.path.join(ROOT, 'build', 'test'))
+    ap.add_argument('--memory', default='256M', help='guest RAM, e.g. 256M or 8G')
     args = ap.parse_args()
 
     esp = os.path.join(ROOT, 'build', 'esp')
@@ -93,7 +94,7 @@ def main():
     qemu, firmware = find_qemu()
     port = free_port()
     proc = subprocess.Popen([
-        qemu, '-machine', 'q35', '-m', '256M', '-net', 'none', '-display', 'none',
+        qemu, '-machine', 'q35', '-m', args.memory, '-net', 'none', '-display', 'none',
         '-drive', 'if=pflash,format=raw,readonly=on,file=' + firmware,
         '-drive', 'format=raw,file=fat:rw:' + esp.replace('\\', '/'),
         '-monitor', 'tcp:127.0.0.1:%d,server,nowait' % port,

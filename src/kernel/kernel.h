@@ -1,20 +1,15 @@
 #ifndef C64OS_KERNEL_H
 #define C64OS_KERNEL_H
 
-#include <stdint.h>
-#include "drivers/video/video.h"
+#include "shared/boot_info.h"
 
-#define C64OS_VERSION "0.3"
+#define C64OS_VERSION "0.4"
 
-/* What the boot stage (boot/efi_boot.c) hands over to the kernel. */
-typedef struct {
-    framebuffer_t framebuffer;
-    uint64_t      free_memory;  /* bytes of RAM available to the OS after ExitBootServices */
-} boot_info_t;
+/* What the loader handed over; valid for the kernel's whole lifetime
+ * (it lives in LOADER_DATA memory, which the kernel never reuses). */
+extern const boot_info_t *boot_info;
 
-extern boot_info_t boot_info;
-
-/* Kernel entry after leaving UEFI: runs on the kernel stack, never returns. */
-__attribute__((noreturn)) void kernel_start(void);
+/* Called by kernel_entry (arch/x86_64/entry.asm) on the kernel stack. */
+__attribute__((noreturn)) void kernel_main(const boot_info_t *info);
 
 #endif

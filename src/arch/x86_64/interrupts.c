@@ -27,8 +27,7 @@ static idt_entry_t         idt[256] __attribute__((aligned(16)));
 static irq_handler_t       irq_handlers[16];
 static exception_handler_t exception_handler;
 
-void idt_init(void)
-{
+void idt_init(void) {
     for (int v = 0; v < STUB_COUNT; v++) {
         uint64_t addr = isr_stub_table[v];
         idt[v] = (idt_entry_t){
@@ -44,31 +43,32 @@ void idt_init(void)
     __asm__ volatile("lidt %0" : : "m"(idtr));
 }
 
-void irq_install(int irq, irq_handler_t handler)
-{
+void irq_install(int irq, irq_handler_t handler) {
     irq_handlers[irq] = handler;
     pic_unmask(irq);
 }
 
-void exception_set_handler(exception_handler_t handler)
-{
+void exception_set_handler(exception_handler_t handler) {
     exception_handler = handler;
 }
 
 /* Called from isr_common in cpu.asm with interrupts disabled. */
-void interrupt_dispatch(const interrupt_frame_t *frame)
-{
+void interrupt_dispatch(const interrupt_frame_t *frame) {
     if (frame->vector < IRQ_BASE_VECTOR) {
-        if (exception_handler)
+        if (exception_handler) {
             exception_handler(frame);
-        for (;;)            /* no handler, or it returned: stop here */
+        }
+        for (;;) {          /* no handler, or it returned: stop here */
             cpu_halt();     /* interrupts are disabled, so this never wakes */
+        }
     }
 
     int irq = (int)(frame->vector - IRQ_BASE_VECTOR);
-    if (pic_is_spurious(irq))
+    if (pic_is_spurious(irq)) {
         return;
-    if (irq_handlers[irq])
+    }
+    if (irq_handlers[irq]) {
         irq_handlers[irq]();
+    }
     pic_eoi(irq);
 }

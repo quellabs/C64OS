@@ -12,8 +12,7 @@
 #define OCW3_ISR   0x0B     /* next read of the command port returns the in-service register */
 #define CMD_EOI    0x20
 
-void pic_init(void)
-{
+void pic_init(void) {
     outb(PIC1_CMD, ICW1_INIT);  io_wait();
     outb(PIC2_CMD, ICW1_INIT);  io_wait();
     outb(PIC1_DATA, IRQ_BASE_VECTOR);       io_wait();  /* master: IRQ 0-7  -> 32-39 */
@@ -28,29 +27,26 @@ void pic_init(void)
     outb(PIC2_DATA, 0xFF);
 }
 
-void pic_unmask(int irq)
-{
+void pic_unmask(int irq) {
     uint16_t port = irq < 8 ? PIC1_DATA : PIC2_DATA;
     outb(port, inb(port) & ~(1 << (irq & 7)));
 }
 
-void pic_mask(int irq)
-{
+void pic_mask(int irq) {
     uint16_t port = irq < 8 ? PIC1_DATA : PIC2_DATA;
     outb(port, inb(port) | (1 << (irq & 7)));
 }
 
-void pic_eoi(int irq)
-{
-    if (irq >= 8)
+void pic_eoi(int irq) {
+    if (irq >= 8) {
         outb(PIC2_CMD, CMD_EOI);
+    }
     outb(PIC1_CMD, CMD_EOI);
 }
 
 /* IRQ 7 and 15 can fire spuriously (e.g. on electrical noise). A spurious IRQ
  * has no in-service bit set and must not be acknowledged on its own PIC. */
-bool pic_is_spurious(int irq)
-{
+bool pic_is_spurious(int irq) {
     if (irq == 7) {
         outb(PIC1_CMD, OCW3_ISR);
         return !(inb(PIC1_CMD) & 0x80);

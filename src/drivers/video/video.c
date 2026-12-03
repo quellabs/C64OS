@@ -26,24 +26,24 @@ static uint32_t  palette_px[16];        /* palette in the framebuffer's pixel fo
 static uint32_t cursor_col, cursor_row;
 static bool     cursor_visible;
 
-static void fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px)
-{
+static void fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
     for (uint32_t j = 0; j < h; j++) {
         uint32_t *p = fb + (size_t)(y + j) * pitch + x;
-        for (uint32_t i = 0; i < w; i++)
+        for (uint32_t i = 0; i < w; i++) {
             p[i] = px;
+        }
     }
 }
 
 /* Renders one cell from screen/colour RAM into the framebuffer. */
-static void draw_cell(uint32_t col, uint32_t row)
-{
+static void draw_cell(uint32_t col, uint32_t row) {
     size_t  idx  = (size_t)row * info.cols + col;
     uint8_t ch   = screen_ram[idx];
     uint8_t attr = color_ram[idx];
 
-    if (cursor_visible && col == cursor_col && row == cursor_row)
+    if (cursor_visible && col == cursor_col && row == cursor_row) {
         attr = (uint8_t)((attr << 4) | (attr >> 4));   /* reverse video */
+    }
 
     uint32_t fg = palette_px[attr & 0x0F];
     uint32_t bg = palette_px[attr >> 4];
@@ -56,8 +56,9 @@ static void draw_cell(uint32_t col, uint32_t row)
         uint8_t bits = glyph[gy];
         for (uint32_t gx = 0; gx < 8; gx++) {
             uint32_t px = (bits >> gx) & 1 ? fg : bg;
-            for (uint32_t s = 0; s < info.scale; s++)
+            for (uint32_t s = 0; s < info.scale; s++) {
                 line[gx * info.scale + s] = px;
+            }
         }
         for (uint32_t s = 0; s < info.scale; s++) {
             memcpy(dst, line, cell * sizeof(uint32_t));
@@ -66,37 +67,42 @@ static void draw_cell(uint32_t col, uint32_t row)
     }
 }
 
-static void redraw_all(void)
-{
-    for (uint32_t r = 0; r < info.rows; r++)
-        for (uint32_t c = 0; c < info.cols; c++)
+static void redraw_all(void) {
+    for (uint32_t r = 0; r < info.rows; r++) {
+        for (uint32_t c = 0; c < info.cols; c++) {
             draw_cell(c, r);
+        }
+    }
 }
 
-bool video_init(const framebuffer_t *framebuffer)
-{
+bool video_init(const framebuffer_t *framebuffer) {
     fb          = (uint32_t *)(uintptr_t)framebuffer->base;
     pitch       = framebuffer->pitch;
     info.width  = framebuffer->width;
     info.height = framebuffer->height;
 
     info.scale = info.height / TARGET_LINES;
-    if (info.scale < 1)
+    if (info.scale < 1) {
         info.scale = 1;
-    if (info.scale > MAX_SCALE)
+    }
+    if (info.scale > MAX_SCALE) {
         info.scale = MAX_SCALE;
+    }
     cell = 8 * info.scale;
 
-    if (info.width < 3 * cell || info.height < 3 * cell)
+    if (info.width < 3 * cell || info.height < 3 * cell) {
         return false;   /* no room for a border plus at least one cell */
+    }
 
     /* Leave at least one cell of border on every side; centre the text area. */
     info.cols = info.width / cell - 2;
     info.rows = info.height / cell - 2;
-    if (info.cols > MAX_COLS)
+    if (info.cols > MAX_COLS) {
         info.cols = MAX_COLS;
-    if (info.rows > MAX_ROWS)
+    }
+    if (info.rows > MAX_ROWS) {
         info.rows = MAX_ROWS;
+    }
     origin_x = (info.width - info.cols * cell) / 2;
     origin_y = (info.height - info.rows * cell) / 2;
 
@@ -109,13 +115,11 @@ bool video_init(const framebuffer_t *framebuffer)
     return true;
 }
 
-const video_info_t *video_info(void)
-{
+const video_info_t *video_info(void) {
     return &info;
 }
 
-void video_set_border(uint8_t color)
-{
+void video_set_border(uint8_t color) {
     uint32_t px = palette_px[color & 0x0F];
     uint32_t text_w = info.cols * cell, text_h = info.rows * cell;
 
@@ -127,36 +131,32 @@ void video_set_border(uint8_t color)
               info.width - origin_x - text_w, text_h, px);                      /* right */
 }
 
-void video_put(uint32_t col, uint32_t row, uint8_t ch, uint8_t attr)
-{
-    if (col >= info.cols || row >= info.rows)
+void video_put(uint32_t col, uint32_t row, uint8_t ch, uint8_t attr) {
+    if (col >= info.cols || row >= info.rows) {
         return;
+    }
     size_t idx = (size_t)row * info.cols + col;
     screen_ram[idx] = ch;
     color_ram[idx]  = attr;
     draw_cell(col, row);
 }
 
-uint8_t video_get_char(uint32_t col, uint32_t row)
-{
+uint8_t video_get_char(uint32_t col, uint32_t row) {
     return (col < info.cols && row < info.rows) ? screen_ram[row * info.cols + col] : 0;
 }
 
-uint8_t video_get_attr(uint32_t col, uint32_t row)
-{
+uint8_t video_get_attr(uint32_t col, uint32_t row) {
     return (col < info.cols && row < info.rows) ? color_ram[row * info.cols + col] : 0;
 }
 
-void video_clear(uint8_t attr)
-{
+void video_clear(uint8_t attr) {
     size_t n = (size_t)info.cols * info.rows;
     memset(screen_ram, ' ', n);
     memset(color_ram, attr, n);
     redraw_all();
 }
 
-void video_scroll_up(uint8_t fill_attr)
-{
+void video_scroll_up(uint8_t fill_attr) {
     size_t row_bytes = info.cols;
     size_t keep      = (size_t)(info.rows - 1) * row_bytes;
 
@@ -167,8 +167,7 @@ void video_scroll_up(uint8_t fill_attr)
     redraw_all();
 }
 
-void video_set_cursor(uint32_t col, uint32_t row, bool visible)
-{
+void video_set_cursor(uint32_t col, uint32_t row, bool visible) {
     uint32_t old_col = cursor_col, old_row = cursor_row;
     bool     was_visible = cursor_visible;
 
@@ -176,8 +175,10 @@ void video_set_cursor(uint32_t col, uint32_t row, bool visible)
     cursor_row     = row;
     cursor_visible = visible;
 
-    if (was_visible && old_col < info.cols && old_row < info.rows)
+    if (was_visible && old_col < info.cols && old_row < info.rows) {
         draw_cell(old_col, old_row);
-    if (col < info.cols && row < info.rows)
+    }
+    if (col < info.cols && row < info.rows) {
         draw_cell(col, row);
+    }
 }

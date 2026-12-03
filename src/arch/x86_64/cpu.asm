@@ -1,5 +1,5 @@
 ; =============================================================================
-;  C64OS - CPU setup: GDT, interrupt entry stubs, stack switch (x86-64)
+;  C64OS - CPU setup: GDT and interrupt entry stubs (x86-64)
 ;  All functions use the Microsoft x64 calling convention (like the C code).
 ; =============================================================================
 
@@ -51,18 +51,6 @@ gdt_init:
     retfq
 .reload_cs:
     ret
-
-; void cpu_switch_stack(void *stack_top, void (*entry)(void))   -- never returns
-global cpu_switch_stack
-cpu_switch_stack:
-    mov rsp, rcx
-    and rsp, -16
-    sub rsp, 32                     ; shadow space for entry()
-    call rdx
-.halt:
-    cli
-    hlt
-    jmp .halt
 
 ; -----------------------------------------------------------------------------
 ;  Interrupt entry stubs for vectors 0-47 (CPU exceptions 0-31, IRQs 32-47).

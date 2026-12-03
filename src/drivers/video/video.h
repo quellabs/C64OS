@@ -15,6 +15,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "shared/boot_info.h"   /* framebuffer_t, pixel_format_t */
 
 enum {
     COLOR_BLACK, COLOR_WHITE, COLOR_RED, COLOR_CYAN,
@@ -25,19 +26,6 @@ enum {
 
 #define ATTR(fg, bg) ((uint8_t)(((bg) << 4) | ((fg) & 0x0F)))
 
-/* Byte order of a 32-bit pixel in memory. */
-typedef enum {
-    PIXEL_RGBX,     /* byte 0 = red */
-    PIXEL_BGRX,     /* byte 0 = blue */
-} pixel_format_t;
-
-/* A linear framebuffer, as handed over by the boot stage. */
-typedef struct {
-    uint64_t       base;            /* physical address */
-    uint32_t       width, height;   /* visible pixels */
-    uint32_t       pitch;           /* pixels per scan line (>= width) */
-    pixel_format_t format;
-} framebuffer_t;
 
 typedef struct {
     uint32_t width, height;     /* framebuffer size in pixels */

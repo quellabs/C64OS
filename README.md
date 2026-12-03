@@ -10,14 +10,19 @@ are not.
 
 ## Status
 
-- Boots on UEFI PCs (x86-64) as a single `BOOTX64.EFI`, then leaves the firmware
-  behind (`ExitBootServices`) and runs on its own: own GDT and IDT, 8259 PIC,
-  60 Hz PIT timer, PS/2 keyboard driver
+- Boots on UEFI PCs (x86-64). A small loader (`BOOTX64.EFI`) loads the kernel
+  (`C64OS\KERNAL`), collects the framebuffer, memory map and ACPI RSDP, builds
+  page tables (identity map + kernel at `0xFFFFFFFF80000000`), leaves the firmware
+  behind (`ExitBootServices`) and jumps to the kernel. The kernel file is named
+  after the C64's ROM operating system, famously spelled "KERNAL"; it is a PE32+
+  image, but has no extension because nothing on Windows should ever run it
+- The kernel runs on its own: own GDT and IDT, 8259 PIC, 60 Hz PIT timer,
+  PS/2 keyboard driver
 - Draws its own character screen on the framebuffer: 8×8 font, scaled to the
   resolution (about 45 rows), C64 palette, border, blinking cursor
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
 - CPU exceptions show a red panic screen with the register contents
-- The BASIC interpreter is a placeholder that replies `?SYNTAX ERROR`
+- The command interpreter is a placeholder that replies `?SYNTAX ERROR`
 
 **Keyboard on real hardware:** only PS/2 keyboards work for now. That covers QEMU and
 the built-in keyboard of many laptops, but most desktop USB keyboards won't work
@@ -25,10 +30,14 @@ until there is a USB (xHCI) driver.
 
 ## Roadmap
 
-1. ~~Leave UEFI: own GDT/IDT, exception screen, PIC, timer, PS/2 keyboard, blinking cursor~~
-2. BASIC interpreter
-3. USB (xHCI) keyboard support for PCs without PS/2
-4. APIC/ACPI instead of the legacy PIC, for machines where the PIC is not wired up
+1. ~~Boot: separate UEFI loader and kernel, boot info, ExitBootServices~~
+2. Minimal kernel: physical page allocator and heap (console and prompt are done)
+3. Interactive environment: minimal command interpreter, later a BASIC-like language
+4. Privilege separation: TSS, ring 3, system calls, page permissions
+5. Cooperative tasks
+6. Hardware abstraction: PCI, USB (xHCI) keyboard, virtual device registers
+7. Graphics and an optional desktop
+8. Preemptive multitasking (and APIC instead of the legacy PIC)
 
 ## Requirements (Windows)
 
@@ -41,18 +50,22 @@ until there is a USB (xHCI) driver.
 ## Build and run
 
 ```powershell
-# Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI
+# Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI and build\esp\C64OS\KERNAL
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and boot in QEMU
 powershell -ExecutionPolicy Bypass -File .\run.ps1
-
-# Build with static analysis (cppcheck + GCC -fanalyzer); any finding fails the build
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Analyze
 ```
 
-Both analysers come with the WinLibs GCC package. To silence a finding that has been
-checked and is a false positive, put `// cppcheck-suppress <id>` on the line above it.
+Every build runs static analysis before compiling, and any finding stops it:
+
+1. `tools/check-style.py`: the code style rules in [CLAUDE.md](CLAUDE.md)
+2. cppcheck
+3. GCC `-fanalyzer` while compiling, with all warnings treated as errors
+
+cppcheck and GCC come with the WinLibs package; the style check needs Python 3.
+To silence a cppcheck finding that has been checked and is a false positive, put
+`// cppcheck-suppress <id>` on the line above it.
 
 (After `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` you can run `.\build.ps1`
 and `.\run.ps1` directly.)
@@ -60,7 +73,8 @@ and `.\run.ps1` directly.)
 ### On a real PC
 
 1. Format a USB stick (or a small partition on it) as **FAT32**.
-2. Copy `build\esp\EFI` to the root of the stick, so it contains `EFI\BOOT\BOOTX64.EFI`.
+2. Copy the contents of `build\esp` (the `EFI` and `C64OS` folders) to the root of
+   the stick, so it contains `EFI\BOOT\BOOTX64.EFI` and `C64OS\KERNAL`.
 3. In the PC's firmware setup, disable **Secure Boot** and make sure it boots in
    **UEFI** mode (not Legacy/CSM).
 4. Pick the `UEFI: <USB stick>` entry in the boot menu (usually F12, F11, F8 or Esc).
@@ -80,12 +94,16 @@ and `.\run.ps1` directly.)
 
 ```
 src/
-├── boot/                 UEFI stage: the only code that talks to the firmware
+├── shared/               headers shared by loader and kernel
+│   └── boot_info.h         boot protocol: what the loader hands to the kernel
+├── boot/                 the loader, BOOTX64.EFI: the only code that talks to the firmware
 │   ├── boot.asm            efi_main entry point
-│   ├── efi_boot.c          framebuffer, memory map, ExitBootServices, kernel stack
+│   ├── loader.c            framebuffer, ACPI, load kernel, memory map, ExitBootServices
+│   ├── pe.c/h              PE32+ image loader for the kernel
+│   ├── paging.c/h          initial page tables (identity map + kernel)
 │   └── efi.h               minimal UEFI type definitions
-├── kernel/               the OS proper
-│   ├── kernel.c/h          kernel_start and the READY. loop
+├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
+│   ├── kernel.c/h          kernel_main and the READY. loop
 │   ├── console.c/h         screen editor
 │   └── panic.c/h           panic screen
 ├── drivers/              hardware drivers
@@ -96,23 +114,31 @@ src/
 │       ├── video.c/h
 │       └── font8x8.c, font.h
 ├── arch/x86_64/          CPU-specific code
-│   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, stack switch, port I/O
+│   ├── entry.asm           kernel_entry: kernel stack, calls kernel_main
+│   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, port I/O
 │   ├── interrupts.c/h      IDT, exception and IRQ dispatch
 │   └── pic.c/h             8259 interrupt controllers
 └── lib/                  freestanding C library bits (memset, memcpy, ...)
 tools/
+├── check-style.py        code style check, run by build.ps1
 └── qemu-test.py          boot headless, type keys, save screenshots to build/test/
 ```
 
-Includes are written relative to `src/` (`#include "drivers/timer.h"`) and only point
-down the layers: `boot` → `kernel` → `drivers` → `arch` → `lib`. Lower layers reach
-higher ones only through registered callbacks (for example, the kernel registers its
-panic screen as the exception handler).
+Includes are written relative to `src/` (`#include "drivers/timer.h"`). The loader
+(`boot/`) and the kernel are separate programs that share only `shared/` and `lib/`.
+Within the kernel, includes only point down the layers: `kernel` → `drivers` → `arch`
+→ `lib` → `shared`. Lower layers reach higher ones only through registered callbacks
+(for example, the kernel registers its panic screen as the exception handler).
+
+The loader passes a `boot_info_t` (see `src/shared/boot_info.h`) to
+`kernel_entry` in RCX, with interrupts off and its own page tables active: all
+physical memory identity-mapped, and the kernel mapped at `0xFFFFFFFF80000000`.
 
 To check a change without opening a window:
 
 ```powershell
 python tools\qemu-test.py --keys "h e l l o ret" --shots 2 --gap 0.5
+python tools\qemu-test.py --memory 8G
 ```
 
 ## Credits

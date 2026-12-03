@@ -20,6 +20,7 @@ typedef uint8_t  BOOLEAN;
 
 #define EFI_ERROR_BIT        0x8000000000000000ULL
 #define EFI_SUCCESS          0ULL
+#define EFI_LOAD_ERROR       (EFI_ERROR_BIT | 1)
 #define EFI_UNSUPPORTED      (EFI_ERROR_BIT | 3)
 #define EFI_NOT_READY        (EFI_ERROR_BIT | 6)
 #define EFI_ERROR(status)    (((status) & EFI_ERROR_BIT) != 0)
@@ -111,19 +112,26 @@ typedef struct {
     uint64_t Attribute;
 } EFI_MEMORY_DESCRIPTOR;
 
+typedef enum {
+    AllocateAnyPages,
+    AllocateMaxAddress,
+    AllocateAddress,
+} EFI_ALLOCATE_TYPE;
+
 /* ---- Boot Services ------------------------------------------------------- */
 
 typedef struct {
     EFI_TABLE_HEADER Hdr;
     void *RaiseTPL;
     void *RestoreTPL;
-    void *AllocatePages;
-    void *FreePages;
+    EFI_STATUS (EFIAPI *AllocatePages)(EFI_ALLOCATE_TYPE Type, EFI_MEMORY_TYPE MemoryType,
+                                       uint64_t Pages, uint64_t *Memory);
+    EFI_STATUS (EFIAPI *FreePages)(uint64_t Memory, uint64_t Pages);
     EFI_STATUS (EFIAPI *GetMemoryMap)(uint64_t *MemoryMapSize, EFI_MEMORY_DESCRIPTOR *MemoryMap,
                                       uint64_t *MapKey, uint64_t *DescriptorSize,
                                       uint32_t *DescriptorVersion);
-    void *AllocatePool;
-    void *FreePool;
+    EFI_STATUS (EFIAPI *AllocatePool)(EFI_MEMORY_TYPE PoolType, uint64_t Size, void **Buffer);
+    EFI_STATUS (EFIAPI *FreePool)(void *Buffer);
     void *CreateEvent;
     void *SetTimer;
     EFI_STATUS (EFIAPI *WaitForEvent)(uint64_t NumberOfEvents, EFI_EVENT *Event, uint64_t *Index);
@@ -133,7 +141,7 @@ typedef struct {
     void *InstallProtocolInterface;
     void *ReinstallProtocolInterface;
     void *UninstallProtocolInterface;
-    void *HandleProtocol;
+    EFI_STATUS (EFIAPI *HandleProtocol)(EFI_HANDLE Handle, const EFI_GUID *Protocol, void **Interface);
     void *Reserved;
     void *RegisterProtocolNotify;
     void *LocateHandle;
@@ -167,6 +175,16 @@ typedef struct {
 /* ---- System Table -------------------------------------------------------- */
 
 typedef struct {
+    EFI_GUID VendorGuid;
+    void    *VendorTable;
+} EFI_CONFIGURATION_TABLE;
+
+#define EFI_ACPI_20_TABLE_GUID \
+    { 0x8868e871, 0xe4f1, 0x11d3, { 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 } }
+#define EFI_ACPI_10_TABLE_GUID \
+    { 0xeb9d2d30, 0x2d88, 0x11d3, { 0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } }
+
+typedef struct {
     EFI_TABLE_HEADER                 Hdr;
     CHAR16                          *FirmwareVendor;
     uint32_t                         FirmwareRevision;
@@ -179,8 +197,58 @@ typedef struct {
     void                            *RuntimeServices;
     EFI_BOOT_SERVICES               *BootServices;
     uint64_t                         NumberOfTableEntries;
-    void                            *ConfigurationTable;
+    EFI_CONFIGURATION_TABLE         *ConfigurationTable;
 } EFI_SYSTEM_TABLE;
+
+/* ---- Loaded Image Protocol ----------------------------------------------- */
+
+#define EFI_LOADED_IMAGE_PROTOCOL_GUID \
+    { 0x5b1b31a1, 0x9562, 0x11d2, { 0x8e, 0x3f, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
+
+typedef struct {
+    uint32_t          Revision;
+    EFI_HANDLE        ParentHandle;
+    EFI_SYSTEM_TABLE *SystemTable;
+    EFI_HANDLE        DeviceHandle;     /* the device the image was loaded from */
+    void             *FilePath;
+    void             *Reserved;
+    uint32_t          LoadOptionsSize;
+    void             *LoadOptions;
+    void             *ImageBase;
+    uint64_t          ImageSize;
+    EFI_MEMORY_TYPE   ImageCodeType;
+    EFI_MEMORY_TYPE   ImageDataType;
+    void             *Unload;
+} EFI_LOADED_IMAGE_PROTOCOL;
+
+/* ---- File access --------------------------------------------------------- */
+
+#define EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID \
+    { 0x964e5b22, 0x6459, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
+
+#define EFI_FILE_MODE_READ  0x0000000000000001ULL
+
+typedef struct EFI_FILE_PROTOCOL EFI_FILE_PROTOCOL;
+struct EFI_FILE_PROTOCOL {
+    uint64_t Revision;
+    EFI_STATUS (EFIAPI *Open)(EFI_FILE_PROTOCOL *This, EFI_FILE_PROTOCOL **NewHandle,
+                              const CHAR16 *FileName, uint64_t OpenMode, uint64_t Attributes);
+    EFI_STATUS (EFIAPI *Close)(EFI_FILE_PROTOCOL *This);
+    void *Delete;
+    EFI_STATUS (EFIAPI *Read)(EFI_FILE_PROTOCOL *This, uint64_t *BufferSize, void *Buffer);
+    void *Write;
+    EFI_STATUS (EFIAPI *GetPosition)(EFI_FILE_PROTOCOL *This, uint64_t *Position);
+    EFI_STATUS (EFIAPI *SetPosition)(EFI_FILE_PROTOCOL *This, uint64_t Position);
+    void *GetInfo;
+    void *SetInfo;
+    void *Flush;
+};
+
+typedef struct EFI_SIMPLE_FILE_SYSTEM_PROTOCOL EFI_SIMPLE_FILE_SYSTEM_PROTOCOL;
+struct EFI_SIMPLE_FILE_SYSTEM_PROTOCOL {
+    uint64_t Revision;
+    EFI_STATUS (EFIAPI *OpenVolume)(EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *This, EFI_FILE_PROTOCOL **Root);
+};
 
 /* ---- Graphics Output Protocol (GOP) -------------------------------------- */
 

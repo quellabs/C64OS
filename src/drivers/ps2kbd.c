@@ -37,36 +37,35 @@ static bool shift_left, shift_right, caps_lock;
 static bool extended;           /* previous byte was the 0xE0 prefix */
 static int  skip_bytes;         /* remaining bytes of a Pause (0xE1) sequence */
 
-static bool wait_input_empty(void)
-{
-    for (int i = 0; i < 100000; i++)
-        if (!(inb(PS2_STATUS) & STATUS_INPUT_FULL))
+static bool wait_input_empty(void) {
+    for (int i = 0; i < 100000; i++) {
+        if (!(inb(PS2_STATUS) & STATUS_INPUT_FULL)) {
             return true;
+        }
+    }
     return false;
 }
 
-static bool wait_output_full(void)
-{
-    for (int i = 0; i < 100000; i++)
-        if (inb(PS2_STATUS) & STATUS_OUTPUT_FULL)
+static bool wait_output_full(void) {
+    for (int i = 0; i < 100000; i++) {
+        if (inb(PS2_STATUS) & STATUS_OUTPUT_FULL) {
             return true;
+        }
+    }
     return false;
 }
 
-static void controller_command(uint8_t cmd)
-{
+static void controller_command(uint8_t cmd) {
     wait_input_empty();
     outb(PS2_COMMAND, cmd);
 }
 
-static void controller_write(uint8_t value)
-{
+static void controller_write(uint8_t value) {
     wait_input_empty();
     outb(PS2_DATA, value);
 }
 
-static int extended_key(uint8_t code)
-{
+static int extended_key(uint8_t code) {
     switch (code) {
     case 0x48: return KEY_UP;
     case 0x50: return KEY_DOWN;
@@ -81,13 +80,12 @@ static int extended_key(uint8_t code)
     }
 }
 
-static void handle_scancode(uint8_t sc)
-{
+static void handle_scancode(uint8_t sc) {
     if (skip_bytes > 0) {
         skip_bytes--;
         return;
     }
-    if (sc == 0xE1) {               /* Pause: E1 1D 45 E1 9D C5 */
+    if (sc == 0xE1) {             /* Pause: E1 1D 45 E1 9D C5 */
         skip_bytes = 5;
         return;
     }
@@ -110,8 +108,9 @@ static void handle_scancode(uint8_t sc)
         extended = false;
         if (!released) {
             int key = extended_key(code);
-            if (key != KEY_NONE)
+            if (key != KEY_NONE) {
                 keyboard_push(key);
+            }
         }
         return;
     }
@@ -120,49 +119,57 @@ static void handle_scancode(uint8_t sc)
     case SC_LSHIFT: shift_left  = !released; return;
     case SC_RSHIFT: shift_right = !released; return;
     case SC_CAPSLOCK:
-        if (!released)
+        if (!released) {
             caps_lock = !caps_lock;
+        }
         return;
     }
-    if (released)
+    if (released) {
         return;
+    }
     if (code == SC_ESC) {
         keyboard_push(KEY_CLEAR);
         return;
     }
-    if (code >= sizeof keymap_normal - 1)
+    if (code >= sizeof keymap_normal - 1) {
         return;     /* F-keys, keypad, ... not mapped yet */
+    }
 
     bool shift = shift_left || shift_right;
     char c     = keymap_normal[code];
-    if (c >= 'a' && c <= 'z' && caps_lock)
+    if (c >= 'a' && c <= 'z' && caps_lock) {
         shift = !shift;
-    if (shift)
+    }
+    if (shift) {
         c = keymap_shift[code];
-    if (c)
+    }
+    if (c) {
         keyboard_push((unsigned char)c);
+    }
 }
 
-static void ps2kbd_irq(void)
-{
+static void ps2kbd_irq(void) {
     /* One byte per IRQ; drain anything else that is waiting too. */
-    while (inb(PS2_STATUS) & STATUS_OUTPUT_FULL)
+    while (inb(PS2_STATUS) & STATUS_OUTPUT_FULL) {
         handle_scancode(inb(PS2_DATA));
+    }
 }
 
-bool ps2kbd_init(void)
-{
-    if (inb(PS2_STATUS) == 0xFF)
+bool ps2kbd_init(void) {
+    if (inb(PS2_STATUS) == 0xFF) {
         return false;               /* nothing decodes the port: no controller */
+    }
 
     controller_command(0xAD);       /* disable port 1 (keyboard) */
     controller_command(0xA7);       /* disable port 2 (mouse) */
-    while (inb(PS2_STATUS) & STATUS_OUTPUT_FULL)
+    while (inb(PS2_STATUS) & STATUS_OUTPUT_FULL) {
         inb(PS2_DATA);              /* flush stale bytes */
+    }
 
     controller_command(0x20);       /* read configuration byte */
-    if (!wait_output_full())
+    if (!wait_output_full()) {
         return false;
+    }
     uint8_t cfg = inb(PS2_DATA);
     cfg |= CFG_PORT1_IRQ | CFG_TRANSLATE;
     cfg &= ~(CFG_PORT2_IRQ | CFG_PORT1_CLOCK_OFF);

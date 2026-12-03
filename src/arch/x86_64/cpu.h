@@ -5,23 +5,19 @@
 #include <stdint.h>
 
 void gdt_init(void);
-__attribute__((noreturn)) void cpu_switch_stack(void *stack_top, void (*entry)(void));
 
-static inline void outb(uint16_t port, uint8_t value)
-{
+static inline void outb(uint16_t port, uint8_t value) {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
 
-static inline uint8_t inb(uint16_t port)
-{
+static inline uint8_t inb(uint16_t port) {
     uint8_t value;
     __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
     return value;
 }
 
 /* A short delay for slow legacy devices: port 0x80 is the POST diagnostic port. */
-static inline void io_wait(void)
-{
+static inline void io_wait(void) {
     outb(0x80, 0);
 }
 
@@ -31,8 +27,7 @@ static inline void cpu_sti(void) { __asm__ volatile("sti" ::: "memory"); }
 /* Sleeps until the next interrupt. */
 static inline void cpu_halt(void) { __asm__ volatile("hlt" ::: "memory"); }
 
-static inline uint64_t cpu_read_cr2(void)
-{
+static inline uint64_t cpu_read_cr2(void) {
     uint64_t value;
     __asm__ volatile("mov %%cr2, %0" : "=r"(value));
     return value;
