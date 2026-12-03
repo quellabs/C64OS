@@ -5,8 +5,8 @@
 #include "fs/volumes.h"
 #include "lib/lib.h"
 
-#define NAME_WIDTH      40      /* DIR: column for the name */
-#define SIZE_WIDTH      12      /* DIR: column for the size, right-aligned */
+#define NAME_WIDTH      32      /* DIR: column for the name */
+#define SIZE_WIDTH      13      /* DIR: column for the size, right-aligned */
 #define FIRST_CAPACITY  64      /* DIR: entries allocated at first */
 #define TAB_WIDTH       8
 
@@ -95,18 +95,13 @@ static volume_t *selected_drive(void) {
 /**
  * Prints a volume's letter and label: B "DATA".
  *
- * @param v    the volume
- * @param pad  pad the label to its full length, as DIR's header does
+ * @param v  the volume
  */
-static void put_volume(const volume_t *v, bool pad) {
+static void put_volume(const volume_t *v) {
     console_putc(v->letter);
     console_puts(" \"");
-    size_t n = 0;
-    for (; v->fs.label[n]; n++) {
+    for (size_t n = 0; v->fs.label[n]; n++) {
         console_putc(to_upper(v->fs.label[n]));
-    }
-    for (; pad && n < FAT32_LABEL_MAX; n++) {
-        console_putc(' ');
     }
     console_putc('"');
 }
@@ -127,7 +122,7 @@ void cmd_drive(const char *args) {
         const volume_t *v = selected_drive();
         if (v) {
             console_puts(" CURRENT DRIVE: ");
-            put_volume(v, false);
+            put_volume(v);
             console_puts("\n");
         }
         return;
@@ -260,16 +255,19 @@ static void sort_entries(fat32_entry_t *items, size_t count) {
 }
 
 /**
- * Prints one row of DIR: the name (with '/' for a directory, cut short with
- * "..." if too long) and the size, or <DIR>.
+ * Prints one row of DIR, CP/M style: the drive letter, the name (with '/'
+ * for a directory, cut short with "..." if too long) and the size in bytes,
+ * or <DIR>.
  *
- * @param e  the entry
+ * @param letter  the drive letter
+ * @param e       the entry
  */
-static void put_entry(const fat32_entry_t *e) {
+static void put_entry(char letter, const fat32_entry_t *e) {
     bool   directory = e->attributes & FAT32_ATTR_DIRECTORY;
     size_t len       = strlen(e->name) + (directory ? 1 : 0);
     size_t shown     = len < NAME_WIDTH ? len : NAME_WIDTH - 4;
-    console_puts(" ");
+    console_putc(letter);
+    console_puts(": ");
     for (size_t i = 0; i < shown; i++) {
         console_putc(e->name[i] ? to_upper(e->name[i]) : '/');
     }
@@ -281,9 +279,10 @@ static void put_entry(const fat32_entry_t *e) {
         console_putc(' ');
     }
     if (directory) {
-        console_puts("       <DIR>");
+        console_puts("              <DIR>");    /* ends where " BYTES" ends */
     } else {
         console_put_grouped(e->size, SIZE_WIDTH);
+        console_puts(" BYTES");
     }
     console_puts("\n");
 }
@@ -314,16 +313,10 @@ void cmd_dir(const char *args) {
         put_error("DISK");
     } else {
         sort_entries(list.items, list.count);
-        console_puts(" ");
-        console_reverse(true);
-        put_volume(v, true);
-        console_reverse(false);
-        console_puts("\n");
-
         size_t files = 0, directories = 0;
         bool stopped = false;
         for (size_t i = 0; i < list.count && !stopped; i++) {
-            put_entry(&list.items[i]);
+            put_entry(v->letter, &list.items[i]);
             if (list.items[i].attributes & FAT32_ATTR_DIRECTORY) {
                 directories++;
             } else {
@@ -333,15 +326,16 @@ void cmd_dir(const char *args) {
         }
         if (!stopped) {
             uint64_t free;
-            console_puts(" ");
             console_put_uint(files);
-            console_puts(files == 1 ? " FILE  " : " FILES  ");
+            console_puts(files == 1 ? " FILE, " : " FILES, ");
             console_put_uint(directories);
             console_puts(directories == 1 ? " DIRECTORY" : " DIRECTORIES");
             if (fat32_free_bytes(&v->fs, &free) == FAT32_OK) {
-                console_puts("  ");
+                console_puts(", ");
                 console_put_grouped(free / 1000000, 0);
-                console_puts(" MB FREE");
+                console_puts(" MB FREE ON ");
+                console_putc(v->letter);
+                console_puts(":");
             }
             console_puts("\n");
         }

@@ -17,7 +17,6 @@ void console_putc(char c);
 void console_puts(const char *s);
 void console_put_uint(uint64_t value);
 void console_put_grouped(uint64_t value, int width);
-void console_reverse(bool on);
 void console_put_hex(uint64_t value, int digits);
 void console_hide_cursor(void);
 
