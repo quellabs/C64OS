@@ -28,7 +28,9 @@ not.
   resolution (about 45 rows), C64 palette, border, blinking cursor
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
 - CPU exceptions show a red panic screen with the register contents
-- The command interpreter is a placeholder that replies `?SYNTAX ERROR`
+- A first command interpreter: `HELP`, `CLS`, and `PCI`, which lists the PCI
+  devices (vendor, device ID and type, such as `USB CONTROLLER (XHCI)`).
+  Anything else gets `?SYNTAX ERROR`
 
 **Keyboard on real hardware:** only PS/2 keyboards work for now. That covers QEMU and
 the built-in keyboard of many laptops, but most desktop USB keyboards won't work
@@ -38,7 +40,7 @@ until there is a USB (xHCI) driver.
 
 1. ~~Boot: separate UEFI loader and kernel, boot info, ExitBootServices~~
 2. ~~Minimal kernel: physical page allocator, heap, console, `READY.` prompt~~
-3. Interactive environment: minimal command interpreter, later a BASIC-like language
+3. Interactive environment: minimal command interpreter (started), later a BASIC-like language
 4. Privilege separation: TSS, ring 3, system calls, page permissions
 5. Cooperative tasks
 6. Hardware abstraction: PCI, USB (xHCI) keyboard, virtual device registers
@@ -110,6 +112,7 @@ src/
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
+│   ├── commands.c/h        command interpreter (HELP, CLS, PCI)
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
@@ -121,6 +124,7 @@ src/
 │   ├── timer.c/h           8254 PIT at 60 Hz
 │   ├── keyboard.c/h        key buffer shared by keyboard drivers
 │   ├── ps2kbd.c/h          PS/2 keyboard (US layout)
+│   ├── pci.c/h             PCI bus: find devices, read configuration space
 │   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
 │       ├── video.c/h
 │       └── font8x8.c, font.h
@@ -156,6 +160,7 @@ To check a change without opening a window:
 ```powershell
 python tools\qemu-test.py --keys "h e l l o ret" --shots 2 --gap 0.5
 python tools\qemu-test.py --memory 8G
+python tools\qemu-test.py --keys "p c i ret" --qemu-args "-device qemu-xhci"
 ```
 
 ## Credits

@@ -84,6 +84,8 @@ def main():
     ap.add_argument('--gap', type=float, default=0.5, help='seconds between screenshots')
     ap.add_argument('--out', default=os.path.join(ROOT, 'build', 'test'))
     ap.add_argument('--memory', default='256M', help='guest RAM, e.g. 256M or 8G')
+    ap.add_argument('--qemu-args', default='',
+                    help='extra QEMU arguments, e.g. "-device qemu-xhci"')
     args = ap.parse_args()
 
     esp = os.path.join(ROOT, 'build', 'esp')
@@ -98,7 +100,7 @@ def main():
         '-drive', 'if=pflash,format=raw,readonly=on,file=' + firmware,
         '-drive', 'format=raw,file=fat:rw:' + esp.replace('\\', '/'),
         '-monitor', 'tcp:127.0.0.1:%d,server,nowait' % port,
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    ] + args.qemu_args.split(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
     pngs = []
     try:

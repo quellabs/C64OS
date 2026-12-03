@@ -1,5 +1,6 @@
 #include "kernel/kernel.h"
 #include "kernel/banner.h"
+#include "kernel/commands.h"
 #include "kernel/console.h"
 #include "kernel/panic.h"
 #include "kernel/pages.h"
@@ -56,13 +57,10 @@ void kernel_main(uint64_t boot_info_phys) {
 
     banner_print(have_keyboard);
 
-    /* Placeholder for the command interpreter: edit lines on screen, echo them back. */
+    /* The READY. loop: edit a line on screen, RETURN runs it. */
     char line[256];
     for (;;) {
-        if (console_read_line(line, sizeof line) > 0) {
-            console_puts("?SYNTAX ERROR: ");
-            console_puts(line);
-            console_puts("\nREADY.\n");
-        }
+        console_read_line(line, sizeof line);
+        command_execute(line);
     }
 }
