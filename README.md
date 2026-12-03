@@ -37,12 +37,14 @@ not.
   polled, read-only for now
 - Drives and files, inspired by CP/M: every FAT32 partition (GPT, MBR, or a
   drive without a partition table) gets a drive letter, A, B, ... `DRIVE B`
-  selects a drive, `DRIVE` shows which one is selected. `DIR` lists the
-  selected drive (`DIR *.TXT` for a selection), `TYPE NAME` shows a text
-  file; both work only on the selected drive. ESC stops a long listing.
-  Long file names are supported. Read-only for now; directories (`CD`) come
-  next. Other existing filesystems may follow, but C64OS will not have a
-  filesystem of its own
+  selects a drive, `DRIVE` shows which one is selected. Each drive has its
+  own current directory: `CD GAMES`, `CD ..`, `CD /`, and `CD` alone shows
+  it. `DIR` lists it (`DIR *.TXT` for a selection, `DIR GAMES/` for another
+  directory), `TYPE NAME` shows a text file (`TYPE GAMES/README.TXT`). These
+  commands work only on the selected drive; paths use `/` and never carry a
+  drive letter. ESC stops a long listing. Long file names are supported.
+  Read-only for now. Other existing filesystems may follow, but C64OS will
+  not have a filesystem of its own
 
 **Keyboard on real hardware:** only PS/2 keyboards work for now. That covers QEMU and
 the built-in keyboard of many laptops, but most desktop USB keyboards won't work
@@ -131,7 +133,7 @@ src/
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
 │   ├── commands.c/h        command interpreter (HELP, CLS, DEVICES ...)
-│   ├── disk_commands.c/h   DRIVE, DIR, TYPE
+│   ├── disk_commands.c/h   DRIVE, CD, DIR, TYPE
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
@@ -142,7 +144,7 @@ src/
 ├── fs/                   filesystems
 │   ├── partitions.c/h      GPT and MBR partition tables
 │   ├── fat32.c/h           FAT32 (read-only)
-│   └── volumes.c/h         drive letters and the selected drive
+│   └── volumes.c/h         drive letters, selected drive, current directories, paths
 ├── drivers/              hardware drivers
 │   ├── timer.c/h           8254 PIT at 60 Hz
 │   ├── keyboard.c/h        key buffer shared by keyboard drivers

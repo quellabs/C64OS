@@ -95,13 +95,18 @@ static volume_t *selected_drive(void) {
 /**
  * Prints a volume's letter and label: B "DATA".
  *
- * @param v  the volume
+ * @param v    the volume
+ * @param pad  pad the label to its full length, as DIR's header does
  */
-static void put_volume(const volume_t *v) {
+static void put_volume(const volume_t *v, bool pad) {
     console_putc(v->letter);
     console_puts(" \"");
-    for (size_t n = 0; v->fs.label[n]; n++) {
+    size_t n = 0;
+    for (; v->fs.label[n]; n++) {
         console_putc(to_upper(v->fs.label[n]));
+    }
+    for (; pad && n < FAT32_LABEL_MAX; n++) {
+        console_putc(' ');
     }
     console_putc('"');
 }
@@ -122,7 +127,7 @@ void cmd_drive(const char *args) {
         const volume_t *v = selected_drive();
         if (v) {
             console_puts(" CURRENT DRIVE: ");
-            put_volume(v);
+            put_volume(v, false);
             console_puts("\n");
         }
         return;
@@ -255,19 +260,15 @@ static void sort_entries(fat32_entry_t *items, size_t count) {
 }
 
 /**
- * Prints one row of DIR, CP/M style: the drive letter, the name (with '/'
- * for a directory, cut short with "..." if too long) and the size in bytes,
- * or <DIR>.
+ * Prints one row of DIR: the name (with '/' for a directory, cut short with
+ * "..." if too long) and the size in bytes, or <DIR>.
  *
- * @param letter  the drive letter
- * @param e       the entry
+ * @param e  the entry
  */
-static void put_entry(char letter, const fat32_entry_t *e) {
+static void put_entry(const fat32_entry_t *e) {
     bool   directory = e->attributes & FAT32_ATTR_DIRECTORY;
     size_t len       = strlen(e->name) + (directory ? 1 : 0);
     size_t shown     = len < NAME_WIDTH ? len : NAME_WIDTH - 4;
-    console_putc(letter);
-    console_puts(": ");
     for (size_t i = 0; i < shown; i++) {
         console_putc(e->name[i] ? to_upper(e->name[i]) : '/');
     }
@@ -288,15 +289,52 @@ static void put_entry(char letter, const fat32_entry_t *e) {
 }
 
 /**
+ * Prints a string in upper case.
+ *
+ * @param s  NUL-terminated string
+ */
+static void put_upper(const char *s) {
+    for (; *s; s++) {
+        console_putc(to_upper(*s));
+    }
+}
+
+/**
+ * Prints the error for a path that could not be followed.
+ *
+ * @param result  why it failed (not PATH_OK)
+ */
+static void put_path_error(path_result_t result) {
+    switch (result) {
+    case PATH_NOT_DIRECTORY:
+        put_error("FILE TYPE MISMATCH");
+        break;
+    case PATH_TOO_LONG:
+        put_error("STRING TOO LONG");
+        break;
+    case PATH_DISK_ERROR:
+        put_error("DISK");
+        break;
+    case PATH_NOT_FOUND:
+    case PATH_OK:
+    default:
+        put_error("FILE NOT FOUND");
+        break;
+    }
+}
+
+/**
  * DIR: lists the files and directories in the selected drive's current
  * directory, directories first, each sorted by name. An optional pattern
- * (DIR *.TXT) limits the list. Hidden and system files are left out.
+ * (DIR *.TXT) limits the list; it may start with a path to list another
+ * directory (DIR GAMES/S*.BAS, DIR GAMES/). Hidden and system files are left
+ * out.
  *
  * @param args  the rest of the line: an optional pattern
  */
 void cmd_dir(const char *args) {
-    char pattern[FAT32_NAME_MAX + 1];
-    if (!get_argument(args, pattern, sizeof pattern)) {
+    char argument[VOLUME_PATH_MAX + 1];
+    if (!get_argument(args, argument, sizeof argument)) {
         put_error("SYNTAX");
         return;
     }
@@ -305,18 +343,53 @@ void cmd_dir(const char *args) {
         return;
     }
 
+    /* A path before the last '/' picks the directory; the rest is the pattern. */
+    static fat32_entry_t directory;
+    static char full_path[VOLUME_PATH_MAX + 1];
+    const char *pattern   = argument;
+    const char *path      = v->path;
+    uint32_t    cluster   = v->directory;
+    char       *slash     = NULL;
+    for (char *p = argument; *p; p++) {
+        if (*p == '/') {
+            slash = p;
+        }
+    }
+    if (slash) {
+        pattern = slash + 1;
+        *slash  = '\0';
+        path_result_t found = volumes_resolve(v, slash == argument ? "/" : argument,
+                                              &directory, full_path);
+        if (found == PATH_OK && !(directory.attributes & FAT32_ATTR_DIRECTORY)) {
+            found = PATH_NOT_DIRECTORY;
+        }
+        if (found != PATH_OK) {
+            put_path_error(found);
+            return;
+        }
+        path    = full_path;
+        cluster = directory.first_cluster;
+    }
+
     listing_t list = { pattern[0] ? pattern : "*", NULL, 0, 0, false };
-    fat32_result_t result = fat32_list(&v->fs, v->directory, collect, &list);
+    fat32_result_t result = fat32_list(&v->fs, cluster, collect, &list);
     if (list.out_of_memory) {
         put_error("OUT OF MEMORY");
     } else if (result != FAT32_OK) {
         put_error("DISK");
     } else {
         sort_entries(list.items, list.count);
+        console_reverse(true);              /* the header, as in the C64's LOAD"$" */
+        put_volume(v, true);
+        console_reverse(false);
+        console_puts(" ");
+        put_upper(path);
+        console_puts("\n");
+
         size_t files = 0, directories = 0;
         bool stopped = false;
         for (size_t i = 0; i < list.count && !stopped; i++) {
-            put_entry(v->letter, &list.items[i]);
+            put_entry(&list.items[i]);
             if (list.items[i].attributes & FAT32_ATTR_DIRECTORY) {
                 directories++;
             } else {
@@ -333,9 +406,7 @@ void cmd_dir(const char *args) {
             if (fat32_free_bytes(&v->fs, &free) == FAT32_OK) {
                 console_puts(", ");
                 console_put_grouped(free / 1000000, 0);
-                console_puts(" MB FREE ON ");
-                console_putc(v->letter);
-                console_puts(":");
+                console_puts(" MB FREE");
             }
             console_puts("\n");
         }
@@ -386,12 +457,13 @@ static bool show_text(const uint8_t *data, uint32_t length, void *context) {
 }
 
 /**
- * TYPE: shows a text file from the selected drive's current directory.
+ * TYPE: shows a text file from the selected drive: TYPE README.TXT, or with
+ * a path, TYPE GAMES/README.TXT.
  *
  * @param args  the rest of the line: the file name
  */
 void cmd_type(const char *args) {
-    char name[FAT32_NAME_MAX + 1];
+    char name[VOLUME_PATH_MAX + 1];
     if (!get_argument(args, name, sizeof name)) {
         put_error("SYNTAX");
         return;
@@ -406,23 +478,49 @@ void cmd_type(const char *args) {
     }
 
     static fat32_entry_t file;
-    fat32_result_t result = fat32_find(&v->fs, v->directory, name, &file);
-    if (result == FAT32_NOT_FOUND) {
-        put_error("FILE NOT FOUND");
-        return;
+    static char full_path[VOLUME_PATH_MAX + 1];
+    path_result_t found = volumes_resolve(v, name, &file, full_path);
+    if (found == PATH_OK && (file.attributes & FAT32_ATTR_DIRECTORY)) {
+        found = PATH_NOT_DIRECTORY;
     }
-    if (result == FAT32_OK && (file.attributes & FAT32_ATTR_DIRECTORY)) {
-        put_error("FILE TYPE MISMATCH");
+    if (found != PATH_OK) {
+        put_path_error(found);
         return;
     }
     typing_t typing = { 0, false };
-    if (result == FAT32_OK) {
-        result = fat32_read(&v->fs, &file, show_text, &typing);
-    }
+    fat32_result_t result = fat32_read(&v->fs, &file, show_text, &typing);
     if (typing.column > 0) {
         console_puts("\n");
     }
     if (result != FAT32_OK) {
         put_error("DISK");
+    }
+}
+
+/**
+ * CD: without an argument, shows the selected drive's current directory;
+ * with a path, changes it (CD GAMES, CD .., CD /).
+ *
+ * @param args  the rest of the line: an optional path
+ */
+void cmd_cd(const char *args) {
+    char path[VOLUME_PATH_MAX + 1];
+    if (!get_argument(args, path, sizeof path)) {
+        put_error("SYNTAX");
+        return;
+    }
+    volume_t *v = selected_drive();
+    if (!v) {
+        return;
+    }
+    if (path[0] == '\0') {
+        console_puts(" CURRENT DIRECTORY: ");
+        put_upper(v->path);
+        console_puts("\n");
+        return;
+    }
+    path_result_t result = volumes_change_directory(v, path);
+    if (result != PATH_OK) {
+        put_path_error(result);
     }
 }

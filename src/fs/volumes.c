@@ -1,7 +1,9 @@
 #include "fs/volumes.h"
 #include "fs/partitions.h"
+#include "lib/lib.h"
 
 #define MAX_VOLUMES 26                      /* one per letter */
+#define MAX_DEPTH   64                      /* directories in a path */
 
 static volume_t  volumes[MAX_VOLUMES];
 static size_t    volume_total;
@@ -33,6 +35,8 @@ static void add_partition(uint64_t start, uint64_t sectors, void *context) {
         v->letter    = (char)('A' + volume_total);
         v->drive     = scan->index;
         v->directory = v->fs.root_cluster;
+        v->path[0]   = '/';
+        v->path[1]   = '\0';
         volume_total++;
     }
 }
@@ -100,4 +104,138 @@ volume_t *volumes_selected(void) {
  */
 void volumes_select(volume_t *volume) {
     selected = volume;
+}
+
+/**
+ * Splits a path, taken from the volume's current directory unless it starts
+ * with '/', into the names of the directories from the top down, with "."
+ * and ".." worked out. ".." at the top stays at the top.
+ *
+ * @param v      the volume
+ * @param path   the path
+ * @param names  receives pointers to the names (into a static buffer that
+ *               the next call overwrites)
+ * @param depth  receives the number of names
+ * @return       PATH_OK, or PATH_TOO_LONG
+ */
+static path_result_t split_path(const volume_t *v, const char *path,
+                                const char *names[MAX_DEPTH], size_t *depth) {
+    static char buffer[2 * (VOLUME_PATH_MAX + 1)];
+    size_t given = strlen(path);
+    size_t total = 0;
+    if (given > VOLUME_PATH_MAX) {
+        return PATH_TOO_LONG;
+    }
+    if (path[0] != '/') {
+        total = strlen(v->path);
+        memcpy(buffer, v->path, total);
+        buffer[total++] = '/';
+    }
+    memcpy(buffer + total, path, given + 1);
+    total += given;
+
+    for (size_t i = 0; i < total; i++) {
+        if (buffer[i] == '/') {
+            buffer[i] = '\0';
+        }
+    }
+    *depth = 0;
+    for (size_t i = 0; i < total; i += strlen(buffer + i) + 1) {
+        const char *name = buffer + i;
+        if (name[0] == '\0' || strcmp(name, ".") == 0) {
+            continue;
+        }
+        if (strcmp(name, "..") == 0) {
+            if (*depth > 0) {
+                (*depth)--;
+            }
+            continue;
+        }
+        if (*depth == MAX_DEPTH) {
+            return PATH_TOO_LONG;
+        }
+        names[(*depth)++] = name;
+    }
+    return PATH_OK;
+}
+
+/**
+ * Finds the file or directory a path leads to on a volume.
+ *
+ * @param volume     the volume
+ * @param path       the path; relative to the current directory unless it
+ *                   starts with '/'
+ * @param entry      receives the entry; for the top directory, a directory
+ *                   entry with an empty name. A directory's first_cluster is
+ *                   always a valid cluster (also for the top directory)
+ * @param full_path  receives the path from the top as stored on the disk,
+ *                   such as "/Games/Elite" (VOLUME_PATH_MAX + 1 bytes)
+ * @return           PATH_OK or the reason it failed
+ */
+path_result_t volumes_resolve(const volume_t *volume, const char *path, fat32_entry_t *entry,
+                              char *full_path) {
+    const char *names[MAX_DEPTH];
+    size_t depth;
+    path_result_t result = split_path(volume, path, names, &depth);
+    if (result != PATH_OK) {
+        return result;
+    }
+
+    entry->name[0]       = '\0';
+    entry->attributes    = FAT32_ATTR_DIRECTORY;
+    entry->first_cluster = volume->fs.root_cluster;
+    entry->size          = 0;
+    size_t len = 1;
+    full_path[0] = '/';
+    for (size_t i = 0; i < depth; i++) {
+        if (!(entry->attributes & FAT32_ATTR_DIRECTORY)) {
+            return PATH_NOT_DIRECTORY;
+        }
+        switch (fat32_find(&volume->fs, entry->first_cluster, names[i], entry)) {
+        case FAT32_NOT_FOUND:
+            return PATH_NOT_FOUND;
+        case FAT32_ERROR:
+            return PATH_DISK_ERROR;
+        case FAT32_OK:
+        default:
+            break;
+        }
+        if ((entry->attributes & FAT32_ATTR_DIRECTORY) && entry->first_cluster == 0) {
+            entry->first_cluster = volume->fs.root_cluster;   /* how ".." names the top */
+        }
+        size_t n = strlen(entry->name);
+        if (len + (len > 1) + n > VOLUME_PATH_MAX) {
+            return PATH_TOO_LONG;
+        }
+        if (len > 1) {
+            full_path[len++] = '/';
+        }
+        memcpy(full_path + len, entry->name, n);
+        len += n;
+    }
+    full_path[len] = '\0';
+    return PATH_OK;
+}
+
+/**
+ * Changes a volume's current directory.
+ *
+ * @param volume  the volume
+ * @param path    the new directory, as for volumes_resolve
+ * @return        PATH_OK, PATH_NOT_DIRECTORY if the path leads to a file, or
+ *                why the path could not be followed
+ */
+path_result_t volumes_change_directory(volume_t *volume, const char *path) {
+    static fat32_entry_t entry;
+    static char full_path[VOLUME_PATH_MAX + 1];
+    path_result_t result = volumes_resolve(volume, path, &entry, full_path);
+    if (result != PATH_OK) {
+        return result;
+    }
+    if (!(entry.attributes & FAT32_ATTR_DIRECTORY)) {
+        return PATH_NOT_DIRECTORY;
+    }
+    volume->directory = entry.first_cluster;
+    memcpy(volume->path, full_path, strlen(full_path) + 1);
+    return PATH_OK;
 }

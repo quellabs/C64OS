@@ -42,6 +42,7 @@ static const command_t devices_members[] = {
 };
 
 static const command_t commands[] = {
+    { "CD",      "[PATH]",    "SHOW OR CHANGE THE DIRECTORY", cmd_cd,   NULL, 0 },
     { "CLS",     NULL,        "CLEAR THE SCREEN",            cmd_cls,   NULL, 0 },
     { "DEVICES", NULL,        NULL,                          NULL,      devices_members,
                                                                         COUNT(devices_members) },

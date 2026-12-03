@@ -8,6 +8,7 @@
 
 static uint32_t col, row;
 static uint8_t  attr;
+static bool     reversed;       /* attr has fg and bg swapped (console_reverse) */
 
 static bool     cursor_on;      /* currently drawn in reverse video */
 static uint64_t blink_start;    /* tick at which the current "on" phase began */
@@ -72,7 +73,8 @@ void console_init(uint8_t fg, uint8_t bg) {
  * @param bg  background colour, palette index 0-15
  */
 void console_set_color(uint8_t fg, uint8_t bg) {
-    attr = ATTR(fg, bg);
+    attr     = ATTR(fg, bg);
+    reversed = false;
 }
 
 /**
@@ -168,6 +170,20 @@ void console_put_grouped(uint64_t value, int width) {
         buf[--i] = ' ';
     }
     console_puts(&buf[i]);
+}
+
+/**
+ * Switches reverse video on or off for the text that follows, like the
+ * C64's RVS ON and RVS OFF: text and background colours swap.
+ *
+ * @param on  true for reverse video
+ */
+void console_reverse(bool on) {
+    uint8_t fg = attr & 0x0F, bg = attr >> 4;
+    if (on != reversed) {
+        attr     = ATTR(bg, fg);
+        reversed = on;
+    }
 }
 
 /**
