@@ -2,6 +2,10 @@
 #   src/*.asm -> NASM (win64 COFF objects)
 #   src/*.c   -> MinGW-w64 GCC, freestanding
 #   link      -> PE32+ with subsystem 10 (EFI application), entry efi_main
+#
+# -Analyze: also run the static analysers (cppcheck, and GCC's -fanalyzer on
+# every C file); any finding stops the build.
+param([switch]$Analyze)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $src  = Join-Path $root 'src'
@@ -18,7 +22,8 @@ function Find-Tool($name, $fallbackGlob) {
 }
 
 # The 64-bit cross-compiler name avoids picking up an old 32-bit gcc.exe from PATH.
-$gcc  = Find-Tool 'x86_64-w64-mingw32-gcc' "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.*\mingw64\bin\x86_64-w64-mingw32-gcc.exe"
+$winlibs = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.*\mingw64\bin"
+$gcc  = Find-Tool 'x86_64-w64-mingw32-gcc' "$winlibs\x86_64-w64-mingw32-gcc.exe"
 $nasm = Find-Tool 'nasm' 'C:\Program Files\NASM\nasm.exe'
 
 $cflags = @(
@@ -33,6 +38,22 @@ $cflags = @(
 function Invoke-Tool($exe, $toolArgs) {
     & $exe @toolArgs
     if ($LASTEXITCODE -ne 0) { throw "$(Split-Path $exe -Leaf) failed ($LASTEXITCODE)" }
+}
+
+if ($Analyze) {
+    $cppcheck = Find-Tool 'cppcheck' "$winlibs\cppcheck.exe"
+    Write-Host 'Running cppcheck...'
+    Invoke-Tool $cppcheck @(
+        '--enable=warning,style,performance,portability',
+        '--std=c11', '--platform=win64', '--check-level=exhaustive',
+        '--inline-suppr', '--quiet', '--error-exitcode=1',
+        # Structs that mirror hardware layouts (IDT, UEFI tables, ...) have fields
+        # only the CPU or firmware reads; this check reports all of them.
+        '--suppress=unusedStructMember',
+        '-I', $src, $src
+    )
+    Write-Host 'Running GCC -fanalyzer while compiling...'
+    $cflags += @('-fanalyzer', '-Werror')
 }
 
 $objects = @()

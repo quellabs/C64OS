@@ -81,7 +81,7 @@ bool video_init(EFI_SYSTEM_TABLE *st)
     if (EFI_ERROR(st->BootServices->LocateProtocol(&gop_guid, NULL, (void **)&gop)) || !gop)
         return false;
 
-    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = gop->Mode->Info;
+    const EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = gop->Mode->Info;
     bool bgr = mi->PixelFormat == PixelBlueGreenRedReserved8BitPerColor;
     bool rgb = mi->PixelFormat == PixelRedGreenBlueReserved8BitPerColor;
     if (!bgr && !rgb)

@@ -46,7 +46,13 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and boot in QEMU
 powershell -ExecutionPolicy Bypass -File .\run.ps1
+
+# Build with static analysis (cppcheck + GCC -fanalyzer); any finding fails the build
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Analyze
 ```
+
+Both analysers come with the WinLibs GCC package. To silence a finding that has been
+checked and is a false positive, put `// cppcheck-suppress <id>` on the line above it.
 
 (After `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` you can run `.\build.ps1`
 and `.\run.ps1` directly.)

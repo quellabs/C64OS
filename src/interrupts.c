@@ -50,7 +50,7 @@ void irq_install(int irq, irq_handler_t handler)
 }
 
 /* Called from isr_common in cpu.asm with interrupts disabled. */
-void interrupt_dispatch(interrupt_frame_t *frame)
+void interrupt_dispatch(const interrupt_frame_t *frame)
 {
     if (frame->vector < IRQ_BASE_VECTOR)
         panic_exception(frame);
