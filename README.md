@@ -77,6 +77,12 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\run.ps1
 ```
 
+In QEMU, C64OS gets an NVMe drive, `build\disk.img`, which shows up as drive A.
+It is a FAT32 disk built from the `disk\` folder the first time `run.ps1` runs;
+add files there and run `.\run.ps1 -NewDisk` to rebuild it. (The boot drive
+itself is on SATA, which C64OS has no driver for yet.) QEMU's UEFI firmware
+stores its settings in a file `NVVARS` on that disk; that is normal.
+
 Every build runs static analysis before compiling, and any finding stops it:
 
 1. `tools/check-style.py`: the code style rules in [CLAUDE.md](CLAUDE.md)
