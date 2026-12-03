@@ -1,6 +1,6 @@
-#include "pic.h"
-#include "cpu.h"
-#include "interrupts.h"
+#include "arch/x86_64/pic.h"
+#include "arch/x86_64/cpu.h"
+#include "arch/x86_64/interrupts.h"
 
 #define PIC1_CMD   0x20
 #define PIC1_DATA  0x21

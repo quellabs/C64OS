@@ -1,6 +1,6 @@
-#include "timer.h"
-#include "cpu.h"
-#include "interrupts.h"
+#include "drivers/timer.h"
+#include "arch/x86_64/cpu.h"
+#include "arch/x86_64/interrupts.h"
 
 #define PIT_CHANNEL0   0x40
 #define PIT_COMMAND    0x43

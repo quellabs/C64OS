@@ -1,7 +1,7 @@
-#include "ps2kbd.h"
-#include "cpu.h"
-#include "interrupts.h"
-#include "keyboard.h"
+#include "drivers/ps2kbd.h"
+#include "arch/x86_64/cpu.h"
+#include "arch/x86_64/interrupts.h"
+#include "drivers/keyboard.h"
 
 #define PS2_DATA      0x60
 #define PS2_STATUS    0x64      /* read */

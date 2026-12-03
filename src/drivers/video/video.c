@@ -1,6 +1,6 @@
-#include "video.h"
-#include "font.h"
-#include "lib.h"
+#include "drivers/video/video.h"
+#include "drivers/video/font.h"
+#include "lib/lib.h"
 
 #define MAX_COLS      256
 #define MAX_ROWS      160
@@ -73,24 +73,12 @@ static void redraw_all(void)
             draw_cell(c, r);
 }
 
-bool video_init(EFI_SYSTEM_TABLE *st)
+bool video_init(const framebuffer_t *framebuffer)
 {
-    EFI_GUID gop_guid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
-    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
-
-    if (EFI_ERROR(st->BootServices->LocateProtocol(&gop_guid, NULL, (void **)&gop)) || !gop)
-        return false;
-
-    const EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = gop->Mode->Info;
-    bool bgr = mi->PixelFormat == PixelBlueGreenRedReserved8BitPerColor;
-    bool rgb = mi->PixelFormat == PixelRedGreenBlueReserved8BitPerColor;
-    if (!bgr && !rgb)
-        return false;   /* bit-mask and Blt-only modes are not supported (yet) */
-
-    fb          = (uint32_t *)(uintptr_t)gop->Mode->FrameBufferBase;
-    pitch       = mi->PixelsPerScanLine;
-    info.width  = mi->HorizontalResolution;
-    info.height = mi->VerticalResolution;
+    fb          = (uint32_t *)(uintptr_t)framebuffer->base;
+    pitch       = framebuffer->pitch;
+    info.width  = framebuffer->width;
+    info.height = framebuffer->height;
 
     info.scale = info.height / TARGET_LINES;
     if (info.scale < 1)
@@ -98,6 +86,9 @@ bool video_init(EFI_SYSTEM_TABLE *st)
     if (info.scale > MAX_SCALE)
         info.scale = MAX_SCALE;
     cell = 8 * info.scale;
+
+    if (info.width < 3 * cell || info.height < 3 * cell)
+        return false;   /* no room for a border plus at least one cell */
 
     /* Leave at least one cell of border on every side; centre the text area. */
     info.cols = info.width / cell - 2;
@@ -111,8 +102,9 @@ bool video_init(EFI_SYSTEM_TABLE *st)
 
     for (int i = 0; i < 16; i++) {
         uint32_t c = palette_rgb[i];
-        palette_px[i] = bgr ? c   /* bytes B,G,R,x == 0x00RRGGBB little-endian */
-                            : ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+        palette_px[i] = framebuffer->format == PIXEL_BGRX
+            ? c     /* bytes B,G,R,x == 0x00RRGGBB little-endian */
+            : ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
     }
     return true;
 }

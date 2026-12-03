@@ -2,7 +2,7 @@
 #ifndef C64OS_PANIC_H
 #define C64OS_PANIC_H
 
-#include "interrupts.h"
+#include "arch/x86_64/interrupts.h"
 
 __attribute__((noreturn)) void panic(const char *message);
 __attribute__((noreturn)) void panic_exception(const interrupt_frame_t *frame);

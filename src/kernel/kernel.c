@@ -1,17 +1,24 @@
-#include "kernel.h"
-#include "console.h"
-#include "cpu.h"
-#include "interrupts.h"
-#include "pic.h"
-#include "ps2kbd.h"
-#include "timer.h"
-#include "video.h"
+#include "kernel/kernel.h"
+#include "kernel/console.h"
+#include "kernel/panic.h"
+#include "arch/x86_64/cpu.h"
+#include "arch/x86_64/interrupts.h"
+#include "arch/x86_64/pic.h"
+#include "drivers/ps2kbd.h"
+#include "drivers/timer.h"
+#include "drivers/video/video.h"
 
 void kernel_start(void)
 {
-    /* Own CPU tables first, so any crash from here on shows the panic screen. */
+    /* The screen first, so everything after it can report errors. */
+    if (!video_init(&boot_info.framebuffer))
+        for (;;)
+            cpu_halt();     /* nowhere to show an error */
+
+    /* Own CPU tables next, so any crash from here on shows the panic screen. */
     gdt_init();
     idt_init();
+    exception_set_handler(panic_exception);
     pic_init();
     timer_init();
     bool have_keyboard = ps2kbd_init();

@@ -1,5 +1,6 @@
 /*
- * Video "chip": a character display drawn on the UEFI framebuffer.
+ * Video "chip": a character display drawn on a linear 32-bit framebuffer
+ * (found by the boot stage; on UEFI machines via GOP).
  *
  * Like the C64's VIC-II, the display is driven by two memories:
  *   screen RAM - one character code per cell
@@ -12,7 +13,8 @@
 #ifndef C64OS_VIDEO_H
 #define C64OS_VIDEO_H
 
-#include "efi.h"
+#include <stdbool.h>
+#include <stdint.h>
 
 enum {
     COLOR_BLACK, COLOR_WHITE, COLOR_RED, COLOR_CYAN,
@@ -23,14 +25,28 @@ enum {
 
 #define ATTR(fg, bg) ((uint8_t)(((bg) << 4) | ((fg) & 0x0F)))
 
+/* Byte order of a 32-bit pixel in memory. */
+typedef enum {
+    PIXEL_RGBX,     /* byte 0 = red */
+    PIXEL_BGRX,     /* byte 0 = blue */
+} pixel_format_t;
+
+/* A linear framebuffer, as handed over by the boot stage. */
+typedef struct {
+    uint64_t       base;            /* physical address */
+    uint32_t       width, height;   /* visible pixels */
+    uint32_t       pitch;           /* pixels per scan line (>= width) */
+    pixel_format_t format;
+} framebuffer_t;
+
 typedef struct {
     uint32_t width, height;     /* framebuffer size in pixels */
     uint32_t cols, rows;        /* text grid size in cells */
     uint32_t scale;             /* glyph magnification (cell = 8*scale pixels) */
 } video_info_t;
 
-/* Finds the framebuffer via UEFI GOP. Returns false if no usable one exists. */
-bool video_init(EFI_SYSTEM_TABLE *st);
+/* Sets up the text display on fb. Returns false if the screen is too small. */
+bool video_init(const framebuffer_t *fb);
 const video_info_t *video_info(void);
 
 void    video_set_border(uint8_t color);

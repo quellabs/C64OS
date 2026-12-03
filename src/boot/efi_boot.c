@@ -3,10 +3,9 @@
  * Gathers what the kernel needs (framebuffer, memory map), calls
  * ExitBootServices, and switches to the kernel's own stack.
  */
-#include "efi.h"
-#include "cpu.h"
-#include "kernel.h"
-#include "video.h"
+#include "boot/efi.h"
+#include "arch/x86_64/cpu.h"
+#include "kernel/kernel.h"
 
 #define KERNEL_STACK_SIZE (64 * 1024)
 
@@ -19,6 +18,30 @@ static void fail(EFI_SYSTEM_TABLE *st, const CHAR16 *message)
 {
     st->ConOut->OutputString(st->ConOut, message);
     st->BootServices->Stall(5 * 1000 * 1000);
+}
+
+/* Finds the framebuffer of the current graphics mode via GOP. */
+static bool find_framebuffer(EFI_SYSTEM_TABLE *st, framebuffer_t *out)
+{
+    EFI_GUID gop_guid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
+
+    if (EFI_ERROR(st->BootServices->LocateProtocol(&gop_guid, NULL, (void **)&gop)) || !gop)
+        return false;
+
+    const EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = gop->Mode->Info;
+    if (mi->PixelFormat == PixelRedGreenBlueReserved8BitPerColor)
+        out->format = PIXEL_RGBX;
+    else if (mi->PixelFormat == PixelBlueGreenRedReserved8BitPerColor)
+        out->format = PIXEL_BGRX;
+    else
+        return false;   /* bit-mask and Blt-only modes are not supported (yet) */
+
+    out->base   = gop->Mode->FrameBufferBase;
+    out->width  = mi->HorizontalResolution;
+    out->height = mi->VerticalResolution;
+    out->pitch  = mi->PixelsPerScanLine;
+    return true;
 }
 
 /* Memory that becomes ours once boot services are gone. */
@@ -40,7 +63,7 @@ EFI_STATUS kernel_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     /* Disable the firmware's 5-minute watchdog, which would reset the machine. */
     st->BootServices->SetWatchdogTimer(0, 0, 0, NULL);
 
-    if (!video_init(st)) {
+    if (!find_framebuffer(st, &boot_info.framebuffer)) {
         fail(st, u"C64OS: no usable graphics framebuffer (UEFI GOP) found.\r\n");
         return EFI_UNSUPPORTED;     /* back to the firmware boot manager */
     }

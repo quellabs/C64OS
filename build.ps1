@@ -32,7 +32,8 @@ $cflags = @(
     '-fno-stack-protector',     # no __stack_chk_* runtime
     '-mno-stack-arg-probe',     # no ___chkstk_ms calls for large stack frames
     '-mno-red-zone',            # safe for future interrupt handlers
-    '-fno-asynchronous-unwind-tables'
+    '-fno-asynchronous-unwind-tables',
+    '-I', $src                  # includes are written from src/: "drivers/timer.h"
 )
 
 function Invoke-Tool($exe, $toolArgs) {
@@ -56,14 +57,23 @@ if ($Analyze) {
     $cflags += @('-fanalyzer', '-Werror')
 }
 
+# Object files mirror the source tree (build/obj/drivers/timer.c.o), so files
+# with the same name in different directories don't collide.
+function Get-ObjectPath($file) {
+    $rel = $file.FullName.Substring($src.Length + 1)
+    $o   = Join-Path $obj ($rel + '.o')
+    New-Item -ItemType Directory -Force (Split-Path $o) | Out-Null
+    return $o
+}
+
 $objects = @()
-foreach ($f in Get-ChildItem $src -Filter *.asm) {
-    $o = Join-Path $obj ($f.BaseName + '.asm.o')
+foreach ($f in Get-ChildItem $src -Recurse -Filter *.asm) {
+    $o = Get-ObjectPath $f
     Invoke-Tool $nasm @('-f', 'win64', $f.FullName, '-o', $o)
     $objects += $o
 }
-foreach ($f in Get-ChildItem $src -Filter *.c) {
-    $o = Join-Path $obj ($f.BaseName + '.o')
+foreach ($f in Get-ChildItem $src -Recurse -Filter *.c) {
+    $o = Get-ObjectPath $f
     Invoke-Tool $gcc ($cflags + @('-c', $f.FullName, '-o', $o))
     $objects += $o
 }

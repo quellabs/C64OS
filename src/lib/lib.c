@@ -1,4 +1,4 @@
-#include "lib.h"
+#include "lib/lib.h"
 #include <stdint.h>
 
 void *memset(void *dst, int value, size_t n)

@@ -1,7 +1,8 @@
 /*
  * Interrupts: IDT, exception handling and IRQ dispatch.
- * Vectors 0-31 are CPU exceptions (shown on the panic screen),
- * vectors 32-47 are the 16 legacy IRQs from the 8259 PICs.
+ * Vectors 0-31 are CPU exceptions (passed to the handler the kernel registers,
+ * which shows the panic screen), vectors 32-47 are the 16 legacy IRQs from the
+ * 8259 PICs.
  */
 #ifndef C64OS_INTERRUPTS_H
 #define C64OS_INTERRUPTS_H
@@ -19,8 +20,13 @@ typedef struct {
 } interrupt_frame_t;
 
 typedef void (*irq_handler_t)(void);
+typedef void (*exception_handler_t)(const interrupt_frame_t *frame);
 
 void idt_init(void);
 void irq_install(int irq, irq_handler_t handler);
+
+/* Exceptions are fatal for now: the handler must not return. Without a
+ * handler, an exception halts the CPU. */
+void exception_set_handler(exception_handler_t handler);
 
 #endif

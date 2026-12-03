@@ -78,23 +78,42 @@ and `.\run.ps1` directly.)
 
 ## Source layout
 
-| File | Purpose |
-|---|---|
-| `src/boot.asm` | UEFI entry point `efi_main`; calls `kernel_main` |
-| `src/efi_boot.c` | UEFI stage: framebuffer, memory map, `ExitBootServices`, switch to the kernel stack |
-| `src/kernel.c/h` | Kernel start-up (`kernel_start`) and the `READY.` loop |
-| `src/cpu.asm`, `cpu.h` | GDT, interrupt entry stubs, stack switch, port I/O |
-| `src/interrupts.c/h` | IDT, exception and IRQ dispatch |
-| `src/pic.c/h` | 8259 interrupt controllers |
-| `src/timer.c/h` | 8254 PIT at 60 Hz |
-| `src/keyboard.c/h` | Key buffer shared by keyboard drivers |
-| `src/ps2kbd.c/h` | PS/2 keyboard driver (US layout) |
-| `src/panic.c/h` | Panic screen |
-| `src/video.c/h` | Video "chip": screen RAM, colour RAM, palette, border, cursor |
-| `src/console.c/h` | Screen editor |
-| `src/efi.h` | Minimal UEFI type definitions |
-| `src/font8x8.c` | 8×8 font |
-| `src/lib.c/h` | `memset`, `memcpy`, `memmove`, `memcmp` |
+```
+src/
+├── boot/                 UEFI stage: the only code that talks to the firmware
+│   ├── boot.asm            efi_main entry point
+│   ├── efi_boot.c          framebuffer, memory map, ExitBootServices, kernel stack
+│   └── efi.h               minimal UEFI type definitions
+├── kernel/               the OS proper
+│   ├── kernel.c/h          kernel_start and the READY. loop
+│   ├── console.c/h         screen editor
+│   └── panic.c/h           panic screen
+├── drivers/              hardware drivers
+│   ├── timer.c/h           8254 PIT at 60 Hz
+│   ├── keyboard.c/h        key buffer shared by keyboard drivers
+│   ├── ps2kbd.c/h          PS/2 keyboard (US layout)
+│   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
+│       ├── video.c/h
+│       └── font8x8.c, font.h
+├── arch/x86_64/          CPU-specific code
+│   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, stack switch, port I/O
+│   ├── interrupts.c/h      IDT, exception and IRQ dispatch
+│   └── pic.c/h             8259 interrupt controllers
+└── lib/                  freestanding C library bits (memset, memcpy, ...)
+tools/
+└── qemu-test.py          boot headless, type keys, save screenshots to build/test/
+```
+
+Includes are written relative to `src/` (`#include "drivers/timer.h"`) and only point
+down the layers: `boot` → `kernel` → `drivers` → `arch` → `lib`. Lower layers reach
+higher ones only through registered callbacks (for example, the kernel registers its
+panic screen as the exception handler).
+
+To check a change without opening a window:
+
+```powershell
+python tools\qemu-test.py --keys "h e l l o ret" --shots 2 --gap 0.5
+```
 
 ## Credits
 

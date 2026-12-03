@@ -2,12 +2,14 @@
 #define C64OS_KERNEL_H
 
 #include <stdint.h>
+#include "drivers/video/video.h"
 
 #define C64OS_VERSION "0.3"
 
-/* What the UEFI stage (efi_boot.c) hands over to the kernel. */
+/* What the boot stage (boot/efi_boot.c) hands over to the kernel. */
 typedef struct {
-    uint64_t free_memory;   /* bytes of RAM available to the OS after ExitBootServices */
+    framebuffer_t framebuffer;
+    uint64_t      free_memory;  /* bytes of RAM available to the OS after ExitBootServices */
 } boot_info_t;
 
 extern boot_info_t boot_info;

@@ -1,8 +1,8 @@
-#include "console.h"
-#include "cpu.h"
-#include "keyboard.h"
-#include "timer.h"
-#include "video.h"
+#include "kernel/console.h"
+#include "arch/x86_64/cpu.h"
+#include "drivers/keyboard.h"
+#include "drivers/timer.h"
+#include "drivers/video/video.h"
 
 #define BLINK_TICKS 20      /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
 

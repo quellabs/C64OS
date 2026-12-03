@@ -1,7 +1,7 @@
-#include "panic.h"
-#include "console.h"
-#include "cpu.h"
-#include "video.h"
+#include "kernel/panic.h"
+#include "kernel/console.h"
+#include "arch/x86_64/cpu.h"
+#include "drivers/video/video.h"
 
 static const char *const exception_names[32] = {
     "DIVIDE ERROR", "DEBUG", "NMI", "BREAKPOINT",

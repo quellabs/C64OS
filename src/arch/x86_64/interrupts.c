@@ -1,6 +1,6 @@
-#include "interrupts.h"
-#include "panic.h"
-#include "pic.h"
+#include "arch/x86_64/interrupts.h"
+#include "arch/x86_64/cpu.h"
+#include "arch/x86_64/pic.h"
 
 typedef struct __attribute__((packed)) {
     uint16_t offset_low;
@@ -23,8 +23,9 @@ typedef struct __attribute__((packed)) {
 
 extern const uint64_t isr_stub_table[STUB_COUNT];   /* cpu.asm */
 
-static idt_entry_t   idt[256] __attribute__((aligned(16)));
-static irq_handler_t irq_handlers[16];
+static idt_entry_t         idt[256] __attribute__((aligned(16)));
+static irq_handler_t       irq_handlers[16];
+static exception_handler_t exception_handler;
 
 void idt_init(void)
 {
@@ -49,11 +50,20 @@ void irq_install(int irq, irq_handler_t handler)
     pic_unmask(irq);
 }
 
+void exception_set_handler(exception_handler_t handler)
+{
+    exception_handler = handler;
+}
+
 /* Called from isr_common in cpu.asm with interrupts disabled. */
 void interrupt_dispatch(const interrupt_frame_t *frame)
 {
-    if (frame->vector < IRQ_BASE_VECTOR)
-        panic_exception(frame);
+    if (frame->vector < IRQ_BASE_VECTOR) {
+        if (exception_handler)
+            exception_handler(frame);
+        for (;;)            /* no handler, or it returned: stop here */
+            cpu_halt();     /* interrupts are disabled, so this never wakes */
+    }
 
     int irq = (int)(frame->vector - IRQ_BASE_VECTOR);
     if (pic_is_spurious(irq))
