@@ -1,4 +1,5 @@
 #include "kernel/kernel.h"
+#include "kernel/banner.h"
 #include "kernel/console.h"
 #include "kernel/panic.h"
 #include "kernel/pages.h"
@@ -19,36 +20,6 @@ __attribute__((noreturn)) static void halt(void) {
         cpu_cli();
         cpu_halt();
     }
-}
-
-static void print_banner(bool have_keyboard) {
-    const video_info_t *vi = video_info();
-
-    console_puts("\n    **** C64OS V" C64OS_VERSION " ****\n\n ");
-    console_put_uint(pages_free() * PAGE_SIZE / (1024 * 1024));
-    console_puts(" MB RAM FREE  ");
-    console_put_uint(vi->width);
-    console_puts("X");
-    console_put_uint(vi->height);
-    console_puts(" PIXELS  ");
-    console_put_uint(vi->cols);
-    console_puts("X");
-    console_put_uint(vi->rows);
-    console_puts(" CHARACTERS\n KERNEL AT ");
-    console_put_hex(boot_info->kernel_virt_base, 16);
-    if (boot_info->acpi_rsdp) {
-        console_puts("  ACPI ");
-        console_puts(boot_info->acpi_revision >= 2 ? "2.0+" : "1.0");
-        console_puts(" RSDP AT ");
-        console_put_hex(boot_info->acpi_rsdp, 8);
-    } else {
-        console_puts("  NO ACPI");
-    }
-    console_puts("\n\n");
-    if (!have_keyboard) {
-        console_puts("?NO PS/2 KEYBOARD CONTROLLER FOUND\n\n");
-    }
-    console_puts("READY.\n");
 }
 
 void kernel_main(uint64_t boot_info_phys) {
@@ -83,7 +54,7 @@ void kernel_main(uint64_t boot_info_phys) {
     memmap_init(info);
     selftest_memory();
 
-    print_banner(have_keyboard);
+    banner_print(have_keyboard);
 
     /* Placeholder for the command interpreter: edit lines on screen, echo them back. */
     char line[256];

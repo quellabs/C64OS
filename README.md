@@ -110,6 +110,7 @@ src/
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
+│   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
 │   ├── heap.c/h            kmalloc / kfree
@@ -128,6 +129,7 @@ src/
 │   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, port I/O
 │   ├── interrupts.c/h      IDT, exception and IRQ dispatch
 │   ├── paging.c/h          page tables: map pages, physical memory window
+│   ├── cpuinfo.c/h         processor name (CPUID)
 │   └── pic.c/h             8259 interrupt controllers
 └── lib/                  freestanding C library bits (memset, memcpy, ...)
 docs/
