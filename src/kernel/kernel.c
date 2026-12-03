@@ -14,6 +14,7 @@
 #include "drivers/ps2kbd.h"
 #include "drivers/timer.h"
 #include "drivers/video/video.h"
+#include "fs/volumes.h"
 
 const boot_info_t *boot_info;
 
@@ -67,8 +68,10 @@ void kernel_main(uint64_t boot_info_phys) {
     memmap_init(info);
     selftest_memory();
 
-    /* Disk drivers: need memory management (queues, buffers) and the timer. */
+    /* Disk drivers: need memory management (queues, buffers) and the timer.
+     * Then the drive letters, for the filesystems found on the drives. */
     nvme_init(page_alloc);
+    volumes_init();
 
     banner_print(have_keyboard);
 

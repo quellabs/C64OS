@@ -31,11 +31,18 @@ not.
 - A first command interpreter: `HELP`, `CLS`, and the `DEVICES` family:
   `DEVICES PCI` lists the PCI devices (vendor, device ID and type, such as
   `USB CONTROLLER (XHCI)`); `DEVICES DRIVES` lists the drives (type, size,
-  partition table, model); `DEVICES` alone lists what it can show. Anything
-  else gets `?SYNTAX ERROR`
+  partition table, drive letters, model); `DEVICES` alone lists what it can
+  show. Anything else gets `?SYNTAX ERROR`
 - NVMe driver (M.2 SSDs): finds every NVMe controller and reads its drives,
-  polled, read-only for now. A FAT32 reader comes next; other filesystems may
-  follow later, but C64OS will not have a filesystem of its own
+  polled, read-only for now
+- Drives and files, inspired by CP/M: every FAT32 partition (GPT, MBR, or a
+  drive without a partition table) gets a drive letter, A, B, ... `DRIVE B`
+  selects a drive, `DRIVE` shows which one is selected. `DIR` lists the
+  selected drive (`DIR *.TXT` for a selection), `TYPE NAME` shows a text
+  file; both work only on the selected drive. ESC stops a long listing.
+  Long file names are supported. Read-only for now; directories (`CD`) come
+  next. Other existing filesystems may follow, but C64OS will not have a
+  filesystem of its own
 
 **Keyboard on real hardware:** only PS/2 keyboards work for now. That covers QEMU and
 the built-in keyboard of many laptops, but most desktop USB keyboards won't work
@@ -118,6 +125,7 @@ src/
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
 │   ├── commands.c/h        command interpreter (HELP, CLS, DEVICES ...)
+│   ├── disk_commands.c/h   DRIVE, DIR, TYPE
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
@@ -125,6 +133,10 @@ src/
 │   ├── memmap.c/h          public memory map (BASIC area, framebuffer)
 │   ├── selftest.c/h        boot-time checks of memory management
 │   └── panic.c/h           panic screen
+├── fs/                   filesystems
+│   ├── partitions.c/h      GPT and MBR partition tables
+│   ├── fat32.c/h           FAT32 (read-only)
+│   └── volumes.c/h         drive letters and the selected drive
 ├── drivers/              hardware drivers
 │   ├── timer.c/h           8254 PIT at 60 Hz
 │   ├── keyboard.c/h        key buffer shared by keyboard drivers
@@ -147,13 +159,14 @@ docs/
 └── memory-map.md         the address space: what lives where
 tools/
 ├── check-style.py        code style check, run by build.ps1
+├── make-disk.py          build a FAT32 disk image from a folder, for testing
 └── qemu-test.py          boot headless, type keys, save screenshots to build/test/
 ```
 
 Includes are written relative to `src/` (`#include "drivers/timer.h"`). The loader
 (`boot/`) and the kernel are separate programs that share only `shared/` and `lib/`.
-Within the kernel, includes only point down the layers: `kernel` → `drivers` → `arch`
-→ `lib` → `shared`. Lower layers reach higher ones only through registered callbacks
+Within the kernel, includes only point down the layers: `kernel` → `fs` → `drivers`
+→ `arch` → `lib` → `shared`. Lower layers reach higher ones only through registered callbacks
 (for example, the kernel registers its panic screen as the exception handler).
 
 The loader passes the physical address of a `boot_info_t` (see
@@ -168,7 +181,8 @@ To check a change without opening a window:
 python tools\qemu-test.py --keys "h e l l o ret" --shots 2 --gap 0.5
 python tools\qemu-test.py --memory 8G
 python tools\qemu-test.py --keys "d e v i c e s spc p c i ret" --qemu-args "-device qemu-xhci"
-python tools\qemu-test.py --keys "d e v i c e s spc d r i v e s ret" --qemu-args "-drive file=disk.img,if=none,id=d0,format=raw -device nvme,serial=c64os,drive=d0"
+python tools\make-disk.py build\disk.img --from some\folder --label MYDISK
+python tools\qemu-test.py --keys "d i r ret" --qemu-args "-drive file=build/disk.img,if=none,id=d0,format=raw -device nvme,serial=c64os,drive=d0"
 ```
 
 ## Credits

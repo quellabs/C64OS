@@ -6,6 +6,7 @@
 #ifndef C64OS_CONSOLE_H
 #define C64OS_CONSOLE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -15,6 +16,8 @@ void console_set_color(uint8_t fg, uint8_t bg);
 void console_putc(char c);
 void console_puts(const char *s);
 void console_put_uint(uint64_t value);
+void console_put_grouped(uint64_t value, int width);
+void console_reverse(bool on);
 void console_put_hex(uint64_t value, int digits);
 void console_hide_cursor(void);
 

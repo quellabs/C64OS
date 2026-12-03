@@ -1,8 +1,10 @@
 #include "kernel/commands.h"
 #include "kernel/console.h"
-#include "kernel/heap.h"
+#include "kernel/disk_commands.h"
 #include "drivers/drives.h"
 #include "drivers/pci.h"
+#include "fs/partitions.h"
+#include "fs/volumes.h"
 #include "lib/lib.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -10,13 +12,17 @@
 /*
  * A command is either a single keyword (CLS) or a family: a keyword whose
  * members are picked by a second word (DEVICES PCI, later DEVICES USB).
+ * A command with a syntax text takes arguments: the rest of the line is
+ * passed to it as is. Others get an empty string, and ?SYNTAX ERROR if the
+ * line has more words.
  */
 typedef struct command command_t;
 
 struct command {
     const char      *name;
+    const char      *syntax;        /* arguments for HELP ("[LETTER]"), or NULL: none */
     const char      *help;          /* one line for HELP; NULL for a family */
-    void           (*run)(void);    /* NULL for a family */
+    void           (*run)(const char *args);    /* NULL for a family */
     const command_t *members;       /* a family's commands, else NULL */
     size_t           member_count;
 };
@@ -24,21 +30,25 @@ struct command {
 #define COUNT(array) (sizeof (array) / sizeof (array)[0])
 #define HELP_WIDTH   17             /* column where HELP's explanations start */
 
-static void cmd_cls(void);
-static void cmd_devices_drives(void);
-static void cmd_devices_pci(void);
-static void cmd_help(void);
+static void cmd_cls(const char *args);
+static void cmd_devices_drives(const char *args);
+static void cmd_devices_pci(const char *args);
+static void cmd_help(const char *args);
 
 /* Tables in alphabetical order, as HELP lists them. */
 static const command_t devices_members[] = {
-    { "DRIVES", "LIST THE DRIVES (DISKS)", cmd_devices_drives, NULL, 0 },
-    { "PCI",    "LIST THE PCI DEVICES",    cmd_devices_pci,    NULL, 0 },
+    { "DRIVES", NULL, "LIST THE DRIVES (DISKS)", cmd_devices_drives, NULL, 0 },
+    { "PCI",    NULL, "LIST THE PCI DEVICES",    cmd_devices_pci,    NULL, 0 },
 };
 
 static const command_t commands[] = {
-    { "CLS",     "CLEAR THE SCREEN",  cmd_cls,  NULL, 0 },
-    { "DEVICES", NULL,                NULL,     devices_members, COUNT(devices_members) },
-    { "HELP",    "LIST THE COMMANDS", cmd_help, NULL, 0 },
+    { "CLS",     NULL,        "CLEAR THE SCREEN",            cmd_cls,   NULL, 0 },
+    { "DEVICES", NULL,        NULL,                          NULL,      devices_members,
+                                                                        COUNT(devices_members) },
+    { "DIR",     "[PATTERN]", "LIST THE FILES ON THE DRIVE", cmd_dir,   NULL, 0 },
+    { "DRIVE",   "[LETTER]",  "SHOW OR SELECT THE DRIVE",    cmd_drive, NULL, 0 },
+    { "HELP",    NULL,        "LIST THE COMMANDS",           cmd_help,  NULL, 0 },
+    { "TYPE",    "NAME",      "SHOW A TEXT FILE",            cmd_type,  NULL, 0 },
 };
 
 /**
@@ -78,7 +88,12 @@ static size_t put_padded(const char *s, size_t width) {
 static void put_help(const command_t *command) {
     if (!command->members) {
         console_puts(" ");
-        put_padded(command->name, HELP_WIDTH - 1);
+        size_t n = put_padded(command->name, 0);
+        if (command->syntax) {
+            console_puts(" ");
+            n += 1 + put_padded(command->syntax, 0);
+        }
+        put_padded("", HELP_WIDTH - 1 - n);
         console_puts(command->help);
         console_puts("\n");
         return;
@@ -98,16 +113,22 @@ static void put_help(const command_t *command) {
 
 /**
  * CLS: clears the screen.
+ *
+ * @param args  unused (always empty)
  */
-static void cmd_cls(void) {
+static void cmd_cls(const char *args) {
+    (void)args;
     console_clear();
 }
 
 /**
  * HELP: lists every command, and every member of each family, with a line
  * of explanation each.
+ *
+ * @param args  unused (always empty)
  */
-static void cmd_help(void) {
+static void cmd_help(const char *args) {
+    (void)args;
     console_puts("COMMANDS:\n");
     for (size_t i = 0; i < COUNT(commands); i++) {
         put_help(&commands[i]);
@@ -154,8 +175,11 @@ static void print_pci_device(const pci_device_t *d, void *context) {
 /**
  * DEVICES PCI: lists the PCI devices with their address, vendor, device ID
  * and type.
+ *
+ * @param args  unused (always empty)
  */
-static void cmd_devices_pci(void) {
+static void cmd_devices_pci(const char *args) {
+    (void)args;
     unsigned count = 0;
     console_puts(" ADDRESS  VENDOR          DEVICE  TYPE\n");
     pci_enumerate(print_pci_device, &count);
@@ -199,63 +223,55 @@ static void size_to_text(uint64_t bytes, char *out) {
         unit++;
     }
     uint_to_text(value, out);
-    size_t len = 0;
-    while (out[len]) {
-        len++;
-    }
-    memcpy(out + len, units[unit], 4);
+    memcpy(out + strlen(out), units[unit], 4);
 }
 
 /**
- * Which partition table a drive has, judged from its first two sectors: a
- * GPT (behind a protective MBR), an old-style MBR, or none.
+ * Writes the letters of the volumes on a drive, such as "A B".
  *
- * @param drive  the drive
- * @return       "GPT", "MBR", "NONE" or "ERROR" (a read failed)
+ * @param drive  the drive's number
+ * @param out    receives the text, NUL-terminated (at least 53 bytes)
  */
-static const char *partition_table(const drive_t *drive) {
-    uint8_t *sector = kmalloc(drive->sector_size);
-    if (!sector) {
-        return "ERROR";
-    }
-    const char *kind = "NONE";
-    if (!drive_read(drive, 0, 1, sector)) {
-        kind = "ERROR";
-    } else if (sector[510] == 0x55 && sector[511] == 0xAA) {
-        kind = "MBR";
-        if (sector[446 + 4] == 0xEE) {      /* first partition type: GPT protective */
-            if (!drive_read(drive, 1, 1, sector)) {
-                kind = "ERROR";
-            } else if (memcmp(sector, "EFI PART", 8) == 0) {
-                kind = "GPT";
+static void drive_letters(size_t drive, char *out) {
+    size_t n = 0;
+    for (size_t i = 0; i < volumes_count(); i++) {
+        const volume_t *v = volumes_get(i);
+        if (v->drive == drive) {
+            if (n > 0) {
+                out[n++] = ' ';
             }
+            out[n++] = v->letter;
         }
     }
-    kfree(sector);
-    return kind;
+    out[n] = '\0';
 }
 
 /**
  * DEVICES DRIVES: lists the drives with their number, controller type, size,
- * partition table and model.
+ * partition table, drive letters and model.
+ *
+ * @param args  unused (always empty)
  */
-static void cmd_devices_drives(void) {
+static void cmd_devices_drives(const char *args) {
+    (void)args;
     size_t count = drives_count();
     if (count == 0) {
         console_puts(" NO DRIVES FOUND\n");
         return;
     }
-    console_puts(" DRIVE  TYPE  SIZE      TABLE  MODEL\n");
+    console_puts(" DRIVE  TYPE  SIZE      TABLE  LETTERS  MODEL\n");
     for (size_t i = 0; i < count; i++) {
         const drive_t *drive = drives_get(i);
-        char text[32];
+        char text[64];
         console_puts(" ");
         uint_to_text(i, text);
         put_padded(text, 7);
         put_padded(drive->type, 6);
         size_to_text(drive->sector_count * drive->sector_size, text);
         put_padded(text, 10);
-        put_padded(partition_table(drive), 7);
+        put_padded(partitions_table_name(partitions_scan(drive, NULL, NULL)), 7);
+        drive_letters(i, text);
+        put_padded(text[0] ? text : "-", 9);
         for (const char *m = drive->model; *m; m++) {
             console_putc(to_upper(*m));
         }
@@ -340,10 +356,11 @@ void command_execute(const char *line) {
         command = find_command(family->members, family->member_count, word, len);
     }
 
-    if (!command || next_word(&line, &len)) {
+    const char *rest = line;
+    if (!command || (!command->syntax && next_word(&line, &len))) {
         console_puts("?SYNTAX ERROR\n");
     } else {
-        command->run();
+        command->run(command->syntax ? rest : "");
     }
     console_puts("READY.\n");
 }

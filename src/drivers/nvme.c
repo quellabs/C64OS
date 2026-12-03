@@ -411,7 +411,7 @@ static void add_namespaces(controller_t *c) {
         memcpy(&format, info + 128 + 4 * (info[26] & 0xF), 4);  /* LBAF[FLBAS] */
         uint32_t shift = (format >> 16) & 0xFF;             /* LBADS: log2(sector size) */
         if (sectors == 0 || shift < 9 || shift > 12) {
-            continue;                       /* empty, or a sector size we can't bounce */
+            continue;                       /* empty, or not 512 B to DRIVE_SECTOR_MAX */
         }
 
         namespace_t *ns = &namespaces[namespace_count++];

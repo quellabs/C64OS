@@ -10,7 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DRIVE_MODEL_MAX 40
+#define DRIVE_MODEL_MAX  40
+#define DRIVE_SECTOR_MAX 4096           /* largest sector size a driver may report */
 
 typedef struct drive drive_t;
 

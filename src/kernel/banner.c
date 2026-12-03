@@ -44,26 +44,6 @@ static uint64_t installed_ram(void) {
 }
 
 /**
- * Prints a number with thousands separators: 16777216 becomes 16,777,216.
- *
- * @param value  the number
- */
-static void put_grouped(uint64_t value) {
-    char digits[32];
-    int  n = 0;
-    do {
-        if (n % 4 == 3) {
-            digits[n++] = ',';
-        }
-        digits[n++] = (char)('0' + value % 10);
-        value /= 10;
-    } while (value);
-    while (n > 0) {
-        console_putc(digits[--n]);
-    }
-}
-
-/**
  * Prints a string in upper case.
  *
  * @param s  NUL-terminated string
@@ -102,7 +82,7 @@ void banner_print(bool have_keyboard) {
     console_puts("\n    **** C64OS V" C64OS_VERSION " ****\n\n ");
     put_size(installed_ram());
     console_puts(" RAM SYSTEM  ");
-    put_grouped(MEMMAP_BASIC_SIZE);
+    console_put_grouped(MEMMAP_BASIC_SIZE, 0);
     console_puts(" BASIC BYTES FREE\n");
 
     cpu_name(cpu);

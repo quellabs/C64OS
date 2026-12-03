@@ -81,3 +81,32 @@ int memcmp(const void *a, const void *b, size_t n) {
     }
     return 0;
 }
+
+/**
+ * Length of a string.
+ *
+ * @param s  NUL-terminated string
+ * @return   number of characters before the NUL
+ */
+size_t strlen(const char *s) {
+    size_t n = 0;
+    while (s[n]) {
+        n++;
+    }
+    return n;
+}
+
+/**
+ * Compares two strings byte by byte.
+ *
+ * @param a  first string
+ * @param b  second string
+ * @return   0 if equal, else negative or positive as for memcmp
+ */
+int strcmp(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+}

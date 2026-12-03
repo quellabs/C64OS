@@ -8,6 +8,7 @@
 
 static uint32_t col, row;
 static uint8_t  attr;
+static bool     reversed;       /* attr has fg and bg swapped (console_reverse) */
 
 static bool     cursor_on;      /* currently drawn in reverse video */
 static uint64_t blink_start;    /* tick at which the current "on" phase began */
@@ -72,7 +73,8 @@ void console_init(uint8_t fg, uint8_t bg) {
  * @param bg  background colour, palette index 0-15
  */
 void console_set_color(uint8_t fg, uint8_t bg) {
-    attr = ATTR(fg, bg);
+    attr     = ATTR(fg, bg);
+    reversed = false;
 }
 
 /**
@@ -143,6 +145,45 @@ void console_put_uint(uint64_t value) {
         value /= 10;
     } while (value);
     console_puts(&buf[i]);
+}
+
+/**
+ * Prints a number with thousands separators: 16777216 becomes 16,777,216.
+ *
+ * @param value  the number
+ * @param width  minimum width: shorter numbers get leading spaces (0: none)
+ */
+void console_put_grouped(uint64_t value, int width) {
+    char buf[32];
+    int  i = sizeof buf - 1;
+    int  n = 0;
+    buf[i] = '\0';
+    do {
+        if (n > 0 && n % 3 == 0) {
+            buf[--i] = ',';
+        }
+        buf[--i] = (char)('0' + value % 10);
+        value /= 10;
+        n++;
+    } while (value);
+    while (i > 0 && (int)(sizeof buf - 1) - i < width) {
+        buf[--i] = ' ';
+    }
+    console_puts(&buf[i]);
+}
+
+/**
+ * Switches reverse video on or off for the text that follows, like the
+ * C64's RVS ON and RVS OFF: text and background colours swap.
+ *
+ * @param on  true for reverse video
+ */
+void console_reverse(bool on) {
+    uint8_t fg = attr & 0x0F, bg = attr >> 4;
+    if (on != reversed) {
+        attr     = ATTR(bg, fg);
+        reversed = on;
+    }
 }
 
 /**

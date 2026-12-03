@@ -1,7 +1,7 @@
 # Builds the two boot images into build/esp (the root of the boot volume):
 #   EFI/BOOT/BOOTX64.EFI  loader: src/boot + src/lib, a UEFI application
 #                         (PE32+, subsystem 10), entry efi_main
-#   C64OS/KERNAL          kernel: src/kernel, src/drivers, src/arch, src/lib,
+#   C64OS/KERNAL          kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib,
 #                         PE32+ linked at KERNEL_VIRT_BASE, entry kernel_entry
 # src/shared holds headers used by both (boot_info.h).
 #
@@ -105,6 +105,6 @@ $loader = Build-Objects @('boot', 'lib')
 Link-Image (Join-Path $esp 'EFI\BOOT\BOOTX64.EFI') $loader @(
     '-Wl,--subsystem,10', '-e', 'efi_main')
 
-$kernel = Build-Objects @('kernel', 'drivers', 'arch', 'lib')
+$kernel = Build-Objects @('kernel', 'fs', 'drivers', 'arch', 'lib')
 Link-Image (Join-Path $esp 'C64OS\KERNAL') $kernel @(
     '-Wl,--subsystem,native', '-e', 'kernel_entry', "-Wl,--image-base,$kernelBase")

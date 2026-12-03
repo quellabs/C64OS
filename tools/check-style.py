@@ -163,6 +163,10 @@ def check_docblocks(path, lines):
     for first, last, sig in function_definitions(code):
         is_void, params = parse_signature(sig)
         end = first - 1
+        # A cppcheck suppression must sit right above the code it is for, so
+        # it may come between the docblock and the function.
+        while end >= 0 and lines[end].lstrip().startswith('// cppcheck-suppress'):
+            end -= 1
         start = end
         while start >= 0 and not lines[start].lstrip().startswith('/*'):
             start -= 1

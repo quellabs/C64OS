@@ -1,0 +1,15 @@
+/*
+ * Disk commands for the READY. prompt: DRIVE selects the drive, DIR lists
+ * it, TYPE shows a text file. DIR and TYPE always work on the selected
+ * drive; names never carry a drive letter. Long output stops on STOP (ESC).
+ */
+#ifndef C64OS_DISK_COMMANDS_H
+#define C64OS_DISK_COMMANDS_H
+
+void cmd_drive(const char *args);
+
+void cmd_dir(const char *args);
+
+void cmd_type(const char *args);
+
+#endif
