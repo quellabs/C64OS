@@ -1,9 +1,10 @@
 # Programs (.PRG)
 
 A C64OS program is a file with the extension `.PRG`, started with
-`RUN "NAME"` (`RUN HELLO` also finds `HELLO.PRG`). `RUN` is a temporary
-command; once BASIC takes over the `READY.` prompt it becomes a BASIC
-statement.
+`RUN "NAME"` (`RUN HELLO` also finds `HELLO.PRG`). The rest of the line is
+the program's argument string: `RUN COPY A.TXT B.TXT` passes `A.TXT B.TXT`.
+`RUN` is a temporary command; once BASIC takes over the `READY.` prompt it
+becomes a BASIC statement.
 
 ## The model
 
@@ -13,7 +14,8 @@ a **fixed address**:
 | Address | Size | What |
 |---|---|---|
 | `0x0000F000` | 4 KiB | KERNAL jump table (read-only for programs) |
-| `0x04000000` | up to 191 MiB | The program's image |
+| `0x04000000` | up to 191 MiB | The program's image, then its heap |
+| `0x0FEFF000` | 4 KiB | Guard page: never mapped, so the stack cannot run into the heap |
 | `0x0FF00000` | 1 MiB | The program's stack (top at `0x10000000`) |
 
 The program runs in **ring 3**. It can reach its own image, its stack, the
@@ -83,6 +85,10 @@ later versions of C64OS. The list is in `src/shared/kernal.h`:
 | 20 | `k_drive_get()` | the selected drive's letter |
 | 21 | `k_drive_set(letter)` | select a drive (as `DRIVE B`) |
 | 22 | `k_drive_info(letter, &info)` | a drive's label, size and free space |
+| 23 | `k_mem_grow(bytes)` | grow or shrink the heap: its old end |
+| 24 | `k_mem_info(&info)` | where the heap is, how far it can grow, free RAM |
+| 25 | `k_run(path, args, &info)` | run a program and come back when it ends |
+| 26 | `k_args(buf, size)` | the program's argument string |
 
 Pointers passed to the kernel are checked: a pointer to memory the program
 cannot reach makes the call fail (it returns -1); it never makes the kernel
@@ -120,6 +126,9 @@ A call that fails returns a negative error code (`shared/kernal.h`):
 | -7 | `KERNAL_ERR_TOO_MANY_FILES` | all 16 handles are in use |
 | -8 | `KERNAL_ERR_NO_DRIVE` | no drive with that letter, or no drives at all |
 | -9 | `KERNAL_ERR_BAD_HANDLE` | not an open handle, or the wrong kind |
+| -10 | `KERNAL_ERR_NO_MEMORY` | not enough RAM, or no room left in the heap |
+| -11 | `KERNAL_ERR_NOT_PROGRAM` | not a `.PRG` for the program area |
+| -12 | `KERNAL_ERR_BUSY` | the program area is in use (by the caller itself) |
 
 ```c
 kernal_file_info_t info;
@@ -130,6 +139,48 @@ while (k_readdir(dir, &info) == 1) {
 }
 k_close(dir);
 ```
+
+## Memory
+
+A program's **heap** lies between its image and its stack. It starts empty,
+at the first page after the image, and `k_mem_grow` moves its end, like
+`sbrk` on Unix: a positive size adds memory (zeroed) and returns where it
+starts, a negative one gives memory back. Whole pages are mapped and freed
+as the end crosses them. The heap can grow up to the guard page below the
+stack, about 190 MiB minus the image, as far as RAM allows; past that
+`k_mem_grow` returns `NULL`. A `malloc` for a program is built on top of
+it. Everything is freed when the program ends.
+
+`k_mem_info` tells where the heap starts and ends now, how far it can
+grow (`heap_limit`), and how much RAM is free.
+
+```c
+char *buffer = k_mem_grow(64 * 1024);  /* 64 KiB, zeroed */
+if (!buffer) {
+    k_puts("?OUT OF MEMORY ERROR\n");
+    return 1;
+}
+k_mem_grow(-64 * 1024);                /* give it back */
+```
+
+The BASIC area (`0x00010000`, 16 MiB) is not part of this: it belongs to
+BASIC, which divides it up itself.
+
+## Running a program from a program
+
+`k_run(path, args, &info)` loads a program from the selected drive, runs it
+with `args` as its argument string (`NULL` for none), and returns when it
+ends: 0 if it ran, with `info` saying how (`exit_code`, or `crashed` with
+the exception's `vector`, `address` and, for a page fault,
+`fault_address`), or a negative error if it could not be started. The
+program gets its own file handles; the caller's stay open meanwhile.
+
+There is only one program area, so a `.PRG` cannot start another: it gets
+`KERNAL_ERR_BUSY`. `k_run` is there for BASIC, which runs from its own
+memory outside the program area and will start programs this way.
+
+A program reads its argument string with `k_args`: at most 255 characters,
+as typed after the program's name.
 
 ## Writing a program
 
@@ -149,7 +200,8 @@ int main(void) {
 
 Every folder in `src/programs/` is built by `build.ps1` into
 `build/programs/NAME.PRG`, and `run.ps1 -NewDisk` puts them on drive A.
-Three examples come with it: `HELLO` (colours, input, the timer), `CRASH`
-(tries to read kernel memory, to show that a crash ends only the program)
-and `FILES` (lists the drives and directories, reads `README.TXT`, and
-checks every file call, also the ones that must fail).
+Four examples come with it: `HELLO` (colours, input, the timer), `CRASH`
+(tries to read kernel memory, to show that a crash ends only the program),
+`FILES` (lists the drives and directories, reads `README.TXT`, and
+checks every file call, also the ones that must fail) and `MEMORY` (prints
+its arguments and checks the heap, `k_args` and `k_run`).

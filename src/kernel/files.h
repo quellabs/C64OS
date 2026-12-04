@@ -24,6 +24,8 @@ int64_t files_seek(int64_t handle, uint64_t position);
 int64_t files_close(int64_t handle);
 
 void files_close_all(void);
+void files_suspend(void);
+void files_resume(void);
 
 int64_t files_stat(const char *path, kernal_file_info_t *info);
 

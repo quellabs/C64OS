@@ -693,17 +693,64 @@ static void put_program_result(program_result_t result) {
 }
 
 /**
- * RUN: loads a program (.PRG) from the selected drive and runs it; RUN HELLO
- * finds HELLO.PRG. A temporary command, until BASIC takes over the prompt.
+ * Takes the program's name from the start of RUN's line: the first word, or
+ * a name in quotes ("MY GAME"). Prints the error if there is none or it is
+ * malformed.
  *
- * @param args  the rest of the line: the program's name
+ * @param line  the rest of the line after RUN
+ * @param name  receives the name (VOLUME_PATH_MAX + 1 bytes)
+ * @return      the arguments after the name, without leading spaces; NULL
+ *              after printing an error
+ */
+static const char *take_program_name(const char *line, char *name) {
+    while (*line == ' ') {
+        line++;
+    }
+
+    /* The name ends at the closing quote, or else at the first space. */
+    char        end   = *line == '"' ? '"' : ' ';
+    const char *start = end == '"' ? line + 1 : line;
+    const char *stop  = start;
+    while (*stop && *stop != end) {
+        stop++;
+    }
+    if ((end == '"' && *stop != '"') || (size_t)(stop - start) > VOLUME_PATH_MAX) {
+        put_error("SYNTAX");
+        return NULL;
+    }
+    if (stop == start) {
+        put_error("MISSING FILE NAME");
+        return NULL;
+    }
+    memcpy(name, start, (size_t)(stop - start));
+    name[stop - start] = '\0';
+
+    /* What follows, past the quote and the spaces, is the arguments. */
+    const char *rest = end == '"' ? stop + 1 : stop;
+    while (*rest == ' ') {
+        rest++;
+    }
+    return rest;
+}
+
+/**
+ * RUN: loads a program (.PRG) from the selected drive and runs it; RUN HELLO
+ * finds HELLO.PRG. The rest of the line goes to the program as its
+ * arguments. A temporary command, until BASIC takes over the prompt.
+ *
+ * @param args  the rest of the line: the program's name, then its arguments
  */
 void cmd_run(const char *args) {
-    char name[VOLUME_PATH_MAX + 1];
-    if (!get_file_name(args, name) || !selected_drive()) {
+    char        name[VOLUME_PATH_MAX + 1];
+    const char *program_args = take_program_name(args, name);
+    if (!program_args || !selected_drive()) {
+        return;
+    }
+    if (strlen(program_args) > KERNAL_ARGS_MAX) {
+        put_error("STRING TOO LONG");
         return;
     }
 
     uint64_t code;
-    put_program_result(program_run(name, &code));
+    put_program_result(program_run(name, program_args, &code));
 }

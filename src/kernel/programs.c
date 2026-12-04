@@ -16,6 +16,7 @@
 #define STACK_TOP  (MEMMAP_PROGRAM_BASE + MEMMAP_PROGRAM_SIZE)
 #define STACK_BASE (STACK_TOP - MEMMAP_STACK_SIZE)
 #define IMAGE_MAX  (MEMMAP_PROGRAM_SIZE - MEMMAP_STACK_SIZE)
+#define HEAP_LIMIT (STACK_BASE - PAGE_SIZE) /* an unmapped guard page below the stack */
 
 /* A file being read into memory. */
 typedef struct {
@@ -23,8 +24,27 @@ typedef struct {
     uint32_t length;
 } file_buffer_t;
 
+/* The running program. */
+typedef struct {
+    bool     running;
+    uint64_t heap_start; /* just after the image, page-aligned */
+    uint64_t heap_end;   /* pages are mapped up to this, rounded up */
+    char     args[KERNAL_ARGS_MAX + 1];
+} program_t;
+
+static program_t       program;
 static program_crash_t crash;
 static bool            crashed;
+
+/**
+ * Rounds an address up to the start of the next page, if it is not at one.
+ *
+ * @param address  the address
+ * @return         the address, page-aligned
+ */
+static uint64_t page_up(uint64_t address) {
+    return (address + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1);
+}
 
 /**
  * Writes the KERNAL jump table and maps it read-only for programs: entry n
@@ -262,11 +282,64 @@ static program_result_t load_image(const file_buffer_t *file, pe_image_t *image)
  * @param exit_code  receives the program's exit code if it exited
  * @return           how it went
  */
-program_result_t program_run(const char *path, uint64_t *exit_code) {
+/**
+ * Sets up the state of a program about to start: an empty heap after its
+ * image, its arguments, and a fresh set of file handles (the caller's are
+ * put aside).
+ *
+ * @param image  the loaded image
+ * @param args   the argument string; cut off after KERNAL_ARGS_MAX characters
+ */
+static void start_program(const pe_image_t *image, const char *args) {
+    program.running    = true;
+    program.heap_start = page_up(MEMMAP_PROGRAM_BASE + image->image_size);
+    program.heap_end   = program.heap_start;
+
+    size_t len = strlen(args);
+    if (len > KERNAL_ARGS_MAX) {
+        len = KERNAL_ARGS_MAX;
+    }
+    memcpy(program.args, args, len);
+    program.args[len] = '\0';
+
+    files_suspend();
+    crashed = false;
+}
+
+/**
+ * Cleans up after a program, however it ended: closes its files, gives the
+ * caller's back, and frees its image, heap and stack.
+ *
+ * @param image  the image it was loaded from
+ */
+static void end_program(const pe_image_t *image) {
+    files_close_all();
+    files_resume();
+
+    unmap_range(MEMMAP_PROGRAM_BASE, image->image_size);
+    unmap_range(program.heap_start, page_up(program.heap_end) - program.heap_start);
+    unmap_range(STACK_BASE, MEMMAP_STACK_SIZE);
+    program.running = false;
+}
+
+/**
+ * Loads a program from the selected drive into the program area and runs
+ * it in ring 3 until it exits or crashes; then frees its memory. Only one
+ * program runs at a time: a program cannot start another.
+ *
+ * @param path       the file (see read_program)
+ * @param args       the argument string the program gets with KERNAL_ARGS
+ * @param exit_code  receives the program's exit code if it exited
+ * @return           how it went
+ */
+program_result_t program_run(const char *path, const char *args, uint64_t *exit_code) {
     file_buffer_t    file;
     pe_image_t       image;
     program_result_t result;
 
+    if (program.running) {
+        return PROGRAM_BUSY;
+    }
     if (!read_program(path, &file, &result)) {
         return result;
     }
@@ -278,19 +351,85 @@ program_result_t program_run(const char *path, uint64_t *exit_code) {
 
     /* The entry point is called like a function: a return address (0, so
      * returning crashes) and 32 bytes of shadow space above it. */
-    crashed       = false;
+    start_program(&image, args);
     uint64_t code = usermode_enter(MEMMAP_PROGRAM_BASE + image.entry_rva, STACK_TOP - 40);
     cpu_sti(); /* a crash returns with interrupts off */
 
-    /* Whichever way it ended, clean up after it. */
-    files_close_all();
-    unmap_range(MEMMAP_PROGRAM_BASE, image.image_size);
-    unmap_range(STACK_BASE, MEMMAP_STACK_SIZE);
+    end_program(&image);
     if (crashed) {
         return PROGRAM_CRASHED;
     }
     *exit_code = code;
     return PROGRAM_EXITED;
+}
+
+/**
+ * KERNAL_MEM_GROW: moves the end of the running program's heap, mapping
+ * fresh zeroed pages as it grows and freeing whole pages as it shrinks.
+ *
+ * @param bytes  how far to move it: positive to grow, negative to shrink
+ * @return       the old end, or KERNAL_ERR_NO_MEMORY (out of RAM, or past
+ *               the heap's limit), or KERNAL_ERR_BAD_ARGUMENT (below its start)
+ */
+int64_t programs_mem_grow(int64_t bytes) {
+    uint64_t old_end = program.heap_end;
+    if (!program.running) {
+        return KERNAL_ERR_NO_MEMORY;
+    }
+
+    /* The new end must stay between the heap's start and its limit. */
+    uint64_t in_use = old_end - program.heap_start;
+    uint64_t room   = HEAP_LIMIT - old_end;
+    if (bytes < 0 && (uint64_t)(-(bytes + 1)) >= in_use) { /* -bytes > in_use, safely */
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    if (bytes > 0 && (uint64_t)bytes > room) {
+        return KERNAL_ERR_NO_MEMORY;
+    }
+
+    /* Map or unmap the pages between the old end and the new one. */
+    uint64_t new_end = old_end + (uint64_t)bytes;
+    uint64_t mapped  = page_up(old_end);
+    uint64_t wanted  = page_up(new_end);
+    if (wanted > mapped && !map_range(mapped, wanted - mapped)) {
+        return KERNAL_ERR_NO_MEMORY;
+    }
+    if (wanted < mapped) {
+        unmap_range(wanted, mapped - wanted);
+    }
+    program.heap_end = new_end;
+    return (int64_t)old_end;
+}
+
+/**
+ * KERNAL_MEM_INFO: describes the running program's heap and the free RAM.
+ *
+ * @param info  filled in
+ * @return      0
+ */
+int64_t programs_mem_info(kernal_mem_info_t *info) {
+    info->heap_start = program.heap_start;
+    info->heap_end   = program.heap_end;
+    info->heap_limit = HEAP_LIMIT;
+    info->free_bytes = pages_free() * PAGE_SIZE;
+    return 0;
+}
+
+/**
+ * KERNAL_ARGS: the running program's argument string.
+ *
+ * @param buf   receives the arguments, NUL-terminated (checked by the caller)
+ * @param size  size of buf
+ * @return      their length, or KERNAL_ERR_TOO_LONG if buf is too small
+ */
+int64_t programs_args(char *buf, uint64_t size) {
+    size_t len = strlen(program.args);
+    if (len >= size) {
+        return KERNAL_ERR_TOO_LONG;
+    }
+
+    memcpy(buf, program.args, len + 1);
+    return (int64_t)len;
 }
 
 /**

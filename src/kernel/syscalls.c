@@ -1,6 +1,7 @@
 #include "kernel/syscalls.h"
 #include "kernel/console.h"
 #include "kernel/files.h"
+#include "kernel/programs.h"
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
@@ -77,17 +78,18 @@ static uint64_t put_string(uint64_t address) {
 }
 
 /**
- * Copies a path (a NUL-terminated string) from program memory.
+ * Copies a NUL-terminated string, such as a path, from program memory.
  *
  * @param address  the string, in program memory
- * @param out      receives it (PATH_SIZE bytes)
+ * @param out      receives it
+ * @param size     size of out, including room for the NUL
  * @return         0, KERNAL_ERR_BAD_ARGUMENT if it is not readable memory,
  *                 or KERNAL_ERR_TOO_LONG
  */
-static int64_t copy_path(uint64_t address, char *out) {
+static int64_t copy_string(uint64_t address, char *out, size_t size) {
     user_string_t s = { address, address };
 
-    for (size_t i = 0; i < PATH_SIZE; i++) {
+    for (size_t i = 0; i < size; i++) {
         if (!next_user_char(&s, &out[i])) {
             return KERNAL_ERR_BAD_ARGUMENT;
         }
@@ -194,7 +196,7 @@ static uint64_t console_call(uint64_t number, uint64_t a1, uint64_t a2) {
 static int64_t path_call(uint64_t number, uint64_t path, uint64_t info) {
     static char buffer[PATH_SIZE];
 
-    int64_t error = copy_path(path, buffer);
+    int64_t error = copy_string(path, buffer, sizeof buffer);
     if (error) {
         return error;
     }
@@ -261,6 +263,106 @@ static int64_t file_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3)
 }
 
 /**
+ * Turns the way a program run ended into KERNAL_RUN's result, filling in
+ * the caller's description if it ran at all.
+ *
+ * @param result  what program_run said
+ * @param code    the exit code, if it exited
+ * @param info    the caller's kernal_run_info_t (checked already)
+ * @return        0 if the program ran, else a KERNAL_ERR_* code
+ */
+static int64_t run_result(program_result_t result, uint64_t code, kernal_run_info_t *info) {
+    switch (result) {
+    case PROGRAM_EXITED:
+    case PROGRAM_CRASHED:
+        break;
+    case PROGRAM_NOT_FOUND:
+        return KERNAL_ERR_NOT_FOUND;
+    case PROGRAM_NOT_A_PROGRAM:
+        return KERNAL_ERR_NOT_PROGRAM;
+    case PROGRAM_TOO_BIG:
+    case PROGRAM_OUT_OF_MEMORY:
+        return KERNAL_ERR_NO_MEMORY;
+    case PROGRAM_BUSY:
+        return KERNAL_ERR_BUSY;
+    case PROGRAM_DISK_ERROR:
+    default:
+        return KERNAL_ERR_DISK;
+    }
+
+    /* KERNAL_EXIT's code is a 32-bit int: keep its sign. */
+    const program_crash_t *crash   = programs_crash();
+    bool                   crashed = result == PROGRAM_CRASHED;
+    info->exit_code                = crashed ? 0 : (int64_t)(int32_t)(uint32_t)code;
+    info->crashed                  = crashed;
+    info->vector                   = crashed ? (uint32_t)crash->vector : 0;
+    info->address                  = crashed ? crash->rip : 0;
+    info->fault_address            = crashed ? crash->address : 0;
+    return 0;
+}
+
+/**
+ * KERNAL_RUN: copies in the path and the arguments (a null pointer for no
+ * arguments), runs the program and describes how it ended.
+ *
+ * @param path  the program's path, in program memory
+ * @param args  the argument string, in program memory, or 0
+ * @param info  the caller's kernal_run_info_t
+ * @return      0 if the program ran, else a KERNAL_ERR_* code
+ */
+static int64_t run_call(uint64_t path, uint64_t args, uint64_t info) {
+    static char path_buffer[PATH_SIZE];
+    static char args_buffer[KERNAL_ARGS_MAX + 1];
+
+    int64_t error  = copy_string(path, path_buffer, sizeof path_buffer);
+    args_buffer[0] = '\0';
+    if (!error && args) {
+        error = copy_string(args, args_buffer, sizeof args_buffer);
+    }
+    if (error) {
+        return error;
+    }
+    if (!user_memory(info, sizeof(kernal_run_info_t), true)) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+
+    uint64_t         code   = 0;
+    program_result_t result = program_run(path_buffer, args_buffer, &code);
+    return run_result(result, code, (kernal_run_info_t *)(uintptr_t)info);
+}
+
+/**
+ * The program calls: memory, running a program, the arguments. Buffers the
+ * kernel writes to are checked first.
+ *
+ * @param number  which KERNAL function
+ * @param a1      first argument
+ * @param a2      second argument
+ * @param a3      third argument
+ * @return        the call's result
+ */
+static int64_t program_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3) {
+    switch (number) {
+    case KERNAL_MEM_GROW:
+        return programs_mem_grow((int64_t)a1);
+    case KERNAL_MEM_INFO:
+        if (!user_memory(a1, sizeof(kernal_mem_info_t), true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return programs_mem_info((kernal_mem_info_t *)(uintptr_t)a1);
+    case KERNAL_RUN:
+        return run_call(a1, a2, a3);
+    case KERNAL_ARGS:
+        if (a2 == 0 || !user_memory(a1, a2, true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return programs_args((char *)(uintptr_t)a1, a2);
+    default:
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+}
+
+/**
  * Handles a system call from a program (the syscall handler registered with
  * usermode_init). Runs with interrupts on, on the kernel stack.
  *
@@ -292,6 +394,11 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
     case KERNAL_DRIVE_SET:
     case KERNAL_DRIVE_INFO:
         return (uint64_t)file_call(number, a1, a2, a3);
+    case KERNAL_MEM_GROW:
+    case KERNAL_MEM_INFO:
+    case KERNAL_RUN:
+    case KERNAL_ARGS:
+        return (uint64_t)program_call(number, a1, a2, a3);
     default:
         return FAILED;
     }

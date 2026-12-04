@@ -39,8 +39,10 @@ most BASIC programs; a BASIC-style way to get more memory may come later.
 ### Program area: `0x04000000`, 192 MiB
 
 The one program (`.PRG`) that runs at a time, like CP/M's transient program
-area: its image from `0x04000000`, its 1 MiB stack ending at `0x10000000`.
-Mapped when the program starts and freed when it ends. See
+area: its image from `0x04000000`, then its heap, which the program grows
+with `k_mem_grow`; an unmapped guard page at `0x0FEFF000`; its 1 MiB stack
+ending at `0x10000000`. Mapped as the program starts and grows, and freed
+when it ends. See
 [programs.md](programs.md).
 
 ### Native application regions: from `0x40000000`

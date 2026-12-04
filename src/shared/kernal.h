@@ -44,25 +44,33 @@ enum kernal_call {
     KERNAL_DRIVE_GET,  /* int64 drive_get(void): the selected drive's letter, or an error */
     KERNAL_DRIVE_SET,  /* int64 drive_set(int letter): 0, or an error */
     KERNAL_DRIVE_INFO, /* int64 drive_info(int letter, kernal_drive_info_t *info) */
+    KERNAL_MEM_GROW,   /* int64 mem_grow(int64 bytes): the heap's old end, or an error */
+    KERNAL_MEM_INFO,   /* int64 mem_info(kernal_mem_info_t *info): 0, or an error */
+    KERNAL_RUN,        /* int64 run(const char *path, const char *args, kernal_run_info_t *info) */
+    KERNAL_ARGS,       /* int64 args(char *buf, uint64 size): the arguments' length, or an error */
     KERNAL_CALL_COUNT
 };
 
 /* What calls return when they fail: always negative. */
 enum kernal_error {
-    KERNAL_ERR_BAD_ARGUMENT   = -1, /* a pointer the program cannot use, a bad value */
-    KERNAL_ERR_NOT_FOUND      = -2, /* no such file or directory */
-    KERNAL_ERR_NOT_DIRECTORY  = -3, /* a directory was needed, it is a file */
-    KERNAL_ERR_IS_DIRECTORY   = -4, /* a file was needed, it is a directory */
-    KERNAL_ERR_TOO_LONG       = -5, /* a path too long, or a buffer too small for it */
-    KERNAL_ERR_DISK           = -6, /* the drive could not be read, or is damaged */
-    KERNAL_ERR_TOO_MANY_FILES = -7, /* all handles are in use */
-    KERNAL_ERR_NO_DRIVE       = -8, /* no drive with that letter, or no drives at all */
-    KERNAL_ERR_BAD_HANDLE     = -9, /* not an open handle, or the wrong kind */
+    KERNAL_ERR_BAD_ARGUMENT   = -1,  /* a pointer the program cannot use, a bad value */
+    KERNAL_ERR_NOT_FOUND      = -2,  /* no such file or directory */
+    KERNAL_ERR_NOT_DIRECTORY  = -3,  /* a directory was needed, it is a file */
+    KERNAL_ERR_IS_DIRECTORY   = -4,  /* a file was needed, it is a directory */
+    KERNAL_ERR_TOO_LONG       = -5,  /* a path too long, or a buffer too small for it */
+    KERNAL_ERR_DISK           = -6,  /* the drive could not be read, or is damaged */
+    KERNAL_ERR_TOO_MANY_FILES = -7,  /* all handles are in use */
+    KERNAL_ERR_NO_DRIVE       = -8,  /* no drive with that letter, or no drives at all */
+    KERNAL_ERR_BAD_HANDLE     = -9,  /* not an open handle, or the wrong kind */
+    KERNAL_ERR_NO_MEMORY      = -10, /* not enough memory, or no room left in the area */
+    KERNAL_ERR_NOT_PROGRAM    = -11, /* not a program (.PRG) for the program area */
+    KERNAL_ERR_BUSY           = -12, /* the program area is in use by the caller itself */
 };
 
 #define KERNAL_FILES_MAX 16  /* handles open at once */
 #define KERNAL_NAME_MAX  255 /* longest file name, and longest path */
 #define KERNAL_LABEL_MAX 11  /* longest drive label */
+#define KERNAL_ARGS_MAX  255 /* longest argument string for KERNAL_RUN */
 
 /* File attributes (kernal_file_info_t.attributes). */
 #define KERNAL_ATTR_READ_ONLY 0x01
@@ -84,5 +92,24 @@ typedef struct {
     char     letter;
     char     label[KERNAL_LABEL_MAX + 1]; /* may be empty */
 } kernal_drive_info_t;
+
+/* The program's memory, as KERNAL_MEM_INFO describes it. The heap lies
+ * between the program's image and its stack, from heap_start to heap_end;
+ * KERNAL_MEM_GROW moves heap_end, up to heap_limit at most. */
+typedef struct {
+    uint64_t heap_start; /* just after the image, page-aligned */
+    uint64_t heap_end;   /* the end now: the next byte KERNAL_MEM_GROW hands out */
+    uint64_t heap_limit; /* the furthest heap_end can go (a guard page below the stack) */
+    uint64_t free_bytes; /* RAM not in use: the heap may not reach heap_limit */
+} kernal_mem_info_t;
+
+/* How a program started with KERNAL_RUN ended. */
+typedef struct {
+    int64_t  exit_code;     /* the code it passed to KERNAL_EXIT, if it did not crash */
+    uint32_t crashed;       /* 1 if a CPU exception ended it */
+    uint32_t vector;        /* if it crashed: the exception number */
+    uint64_t address;       /* if it crashed: the instruction's address */
+    uint64_t fault_address; /* if it crashed on a page fault: the address it touched */
+} kernal_run_info_t;
 
 #endif

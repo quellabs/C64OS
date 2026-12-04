@@ -35,8 +35,10 @@ not.
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
   and C64OS carries on. Programs can read files and directories, change
   directory and select drives through handles (`k_open`, `k_read`,
-  `k_readdir`, ...). A small SDK (`src/sdk`) and three example programs
-  come with it
+  `k_readdir`, ...), grow a heap (`k_mem_grow`), and read their arguments
+  (`RUN NAME ARGS`, `k_args`). `k_run` runs a program and returns, for
+  BASIC later. A small SDK (`src/sdk`) and four example programs come with
+  it
 - A first command interpreter: `HELP`, `CLS`, and the `SHOW` family:
   `SHOW PCI` lists the PCI devices (vendor, device ID and type, such as
   `USB CONTROLLER (XHCI)`); `SHOW DRIVES` lists the drives (type, size,
@@ -65,7 +67,7 @@ until there is a USB (xHCI) driver.
 2. ~~Minimal kernel: physical page allocator, heap, console, `READY.` prompt~~
 3. Interactive environment: minimal command interpreter (started), later a BASIC-like language
 4. Privilege separation: TSS, ring 3, system calls, page permissions
-   (started: programs run in ring 3; file and memory calls to come)
+   (started: programs run in ring 3, with file, memory and run calls)
 5. Cooperative tasks
 6. Hardware abstraction: PCI, USB (xHCI) keyboard, virtual device registers
 7. Graphics and an optional desktop

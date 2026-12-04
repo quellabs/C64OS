@@ -28,7 +28,7 @@ struct command {
 };
 
 #define COUNT(array) (sizeof(array) / sizeof(array)[0])
-#define HELP_WIDTH   17 /* column where HELP's explanations start */
+#define HELP_WIDTH   18 /* column where HELP's explanations start */
 
 static void cmd_cls(const char *args);
 static void cmd_show_drives(const char *args);
@@ -42,14 +42,14 @@ static const command_t show_members[] = {
 };
 
 static const command_t commands[] = {
-    { "CD",    "[PATH]",    "SHOW OR CHANGE THE DIRECTORY", cmd_cd,    NULL,         0                   },
-    { "CLS",   NULL,        "CLEAR THE SCREEN",             cmd_cls,   NULL,         0                   },
-    { "DIR",   "[PATTERN]", "LIST THE FILES ON THE DRIVE",  cmd_dir,   NULL,         0                   },
-    { "DRIVE", "[LETTER]",  "SHOW OR SELECT THE DRIVE",     cmd_drive, NULL,         0                   },
-    { "HELP",  NULL,        "LIST THE COMMANDS",            cmd_help,  NULL,         0                   },
-    { "RUN",   "NAME",      "RUN A PROGRAM (.PRG)",         cmd_run,   NULL,         0                   },
-    { "SHOW",  NULL,        NULL,                           NULL,      show_members, COUNT(show_members) },
-    { "TYPE",  "NAME",      "SHOW A TEXT FILE",             cmd_type,  NULL,         0                   },
+    { "CD",    "[PATH]",      "SHOW OR CHANGE THE DIRECTORY", cmd_cd,    NULL,         0                   },
+    { "CLS",   NULL,          "CLEAR THE SCREEN",             cmd_cls,   NULL,         0                   },
+    { "DIR",   "[PATTERN]",   "LIST THE FILES ON THE DRIVE",  cmd_dir,   NULL,         0                   },
+    { "DRIVE", "[LETTER]",    "SHOW OR SELECT THE DRIVE",     cmd_drive, NULL,         0                   },
+    { "HELP",  NULL,          "LIST THE COMMANDS",            cmd_help,  NULL,         0                   },
+    { "RUN",   "NAME [ARGS]", "RUN A PROGRAM (.PRG)",         cmd_run,   NULL,         0                   },
+    { "SHOW",  NULL,          NULL,                           NULL,      show_members, COUNT(show_members) },
+    { "TYPE",  "NAME",        "SHOW A TEXT FILE",             cmd_type,  NULL,         0                   },
 };
 
 /**

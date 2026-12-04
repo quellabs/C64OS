@@ -1,13 +1,16 @@
 /*
  * Programs (.PRG): loading one from the selected drive into the program
  * area, running it in ring 3 until it exits or crashes, and cleaning up.
- * One program runs at a time. See docs/programs.md.
+ * One program runs at a time. A running program has a heap between its
+ * image and its stack, which it grows with KERNAL_MEM_GROW, and an argument
+ * string. See docs/programs.md.
  */
 #ifndef C64OS_PROGRAMS_H
 #define C64OS_PROGRAMS_H
 
 #include <stdint.h>
 #include "arch/x86_64/interrupts.h"
+#include "shared/kernal.h"
 
 typedef enum {
     PROGRAM_EXITED,  /* ran and ended with KERNAL_EXIT */
@@ -17,6 +20,7 @@ typedef enum {
     PROGRAM_TOO_BIG,
     PROGRAM_OUT_OF_MEMORY,
     PROGRAM_DISK_ERROR,
+    PROGRAM_BUSY, /* a program is running already */
 } program_result_t;
 
 /* What made a program crash. */
@@ -28,7 +32,11 @@ typedef struct {
 
 void programs_init(void);
 
-program_result_t program_run(const char *path, uint64_t *exit_code);
+program_result_t program_run(const char *path, const char *args, uint64_t *exit_code);
+
+int64_t programs_mem_grow(int64_t bytes);
+int64_t programs_mem_info(kernal_mem_info_t *info);
+int64_t programs_args(char *buf, uint64_t size);
 
 const program_crash_t *programs_crash(void);
 

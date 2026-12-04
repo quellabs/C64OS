@@ -13,6 +13,7 @@
 #ifndef C64OS_SDK_H
 #define C64OS_SDK_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "shared/kernal.h"
 #include "shared/keys.h"
@@ -283,6 +284,64 @@ static inline int64_t k_drive_set(int letter) {
 static inline int64_t k_drive_info(int letter, kernal_drive_info_t *info) {
     return KERNAL_FUNCTION(int64_t (*)(int, kernal_drive_info_t *), KERNAL_DRIVE_INFO)(letter,
                                                                                        info);
+}
+
+/* ---- Memory and programs --------------------------------------------------
+ * A program's heap lies between its image and its stack, and starts empty;
+ * k_mem_grow moves its end, like sbrk. Only one program runs at a time, so
+ * a program cannot start another (k_run returns KERNAL_ERR_BUSY): k_run is
+ * for BASIC, which lives outside the program area. */
+
+/**
+ * Grows or shrinks the heap. Memory it adds is zeroed.
+ *
+ * @param bytes  how much to add, or to give back if negative
+ * @return       the heap's old end (with a positive bytes: the start of the
+ *               new memory), or NULL if there is not enough memory, or the
+ *               heap would shrink below its start
+ */
+static inline void *k_mem_grow(int64_t bytes) {
+    int64_t end = KERNAL_FUNCTION(int64_t (*)(int64_t), KERNAL_MEM_GROW)(bytes);
+    return end < 0 ? NULL : (void *)(uintptr_t)end;
+}
+
+/**
+ * Describes the heap: where it starts and ends, how far it can grow, and how
+ * much RAM is free.
+ *
+ * @param info  receives the description
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT
+ */
+static inline int64_t k_mem_info(kernal_mem_info_t *info) {
+    return KERNAL_FUNCTION(int64_t (*)(kernal_mem_info_t *), KERNAL_MEM_INFO)(info);
+}
+
+/**
+ * Runs a program (.PRG) from the selected drive and comes back when it
+ * ends. "HELLO" also finds HELLO.PRG. Its open files are its own; the
+ * caller's stay open.
+ *
+ * @param path  the program's path
+ * @param args  the argument string it gets with k_args (at most
+ *              KERNAL_ARGS_MAX characters), or NULL for none
+ * @param info  receives its exit code, or how it crashed
+ * @return      0 if it ran (exited or crashed), else a KERNAL_ERR_* code
+ */
+static inline int64_t k_run(const char *path, const char *args, kernal_run_info_t *info) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *, const char *, kernal_run_info_t *),
+                           KERNAL_RUN)(path, args, info);
+}
+
+/**
+ * The program's arguments: the rest of the line after RUN NAME, or the
+ * string passed to k_run.
+ *
+ * @param buf   receives the arguments, NUL-terminated
+ * @param size  size of buf (KERNAL_ARGS_MAX + 1 is always enough)
+ * @return      their length, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_args(char *buf, uint64_t size) {
+    return KERNAL_FUNCTION(int64_t (*)(char *, uint64_t), KERNAL_ARGS)(buf, size);
 }
 
 #endif

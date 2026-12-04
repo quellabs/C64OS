@@ -22,8 +22,10 @@ typedef struct {
     fat32_cursor_t cursor;   /* HANDLE_DIRECTORY */
 } handle_t;
 
-/* Handle n (from 1) is handles[n - 1]. */
+/* Handle n (from 1) is handles[n - 1]. While a program started with
+ * KERNAL_RUN runs, its caller's handles wait in saved_handles. */
 static handle_t handles[KERNAL_FILES_MAX];
+static handle_t saved_handles[KERNAL_FILES_MAX];
 
 /**
  * Turns the result of following a path into a KERNAL error code.
@@ -211,6 +213,23 @@ void files_close_all(void) {
     for (size_t i = 0; i < KERNAL_FILES_MAX; i++) {
         handles[i].kind = HANDLE_FREE;
     }
+}
+
+/**
+ * Puts the open handles aside, for a program that is about to start: it
+ * gets all handles free, and the caller's stay open for when it ends.
+ */
+void files_suspend(void) {
+    memcpy(saved_handles, handles, sizeof handles);
+    files_close_all();
+}
+
+/**
+ * Brings back the handles files_suspend put aside, replacing the current
+ * ones (close those first).
+ */
+void files_resume(void) {
+    memcpy(handles, saved_handles, sizeof handles);
 }
 
 /**
