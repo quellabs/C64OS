@@ -13,8 +13,8 @@
  * and a USB 2 hub on the matching USB 2 root port. Each is found and
  * scanned on its own; slower devices plug into the USB 2 half.
  */
-#ifndef C64OS_USBHUB_H
-#define C64OS_USBHUB_H
+#ifndef SIXTYFOUR_USBHUB_H
+#define SIXTYFOUR_USBHUB_H
 
 #include <stdbool.h>
 #include "drivers/usb/usb.h"

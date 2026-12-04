@@ -6,8 +6,8 @@
  * Everything is supervisor-only, read/write, executable; the kernel replaces
  * these tables with its own once it manages memory itself.
  */
-#ifndef C64OS_PAGING_H
-#define C64OS_PAGING_H
+#ifndef SIXTYFOUR_PAGING_H
+#define SIXTYFOUR_PAGING_H
 
 #include "boot/efi.h"
 

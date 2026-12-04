@@ -1,7 +1,7 @@
 # Builds the two boot images into build/esp (the root of the boot volume):
 #   EFI/BOOT/BOOTX64.EFI  loader: src/boot + src/lib, a UEFI application
 #                         (PE32+, subsystem 10), entry efi_main
-#   C64OS/KERNAL          kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib,
+#   SIXTYFOUR/KERNAL          kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib,
 #                         PE32+ linked at KERNEL_VIRT_BASE, entry kernel_entry
 # src/shared holds headers used by both (boot_info.h).
 #
@@ -148,7 +148,7 @@ Link-Image (Join-Path $esp 'EFI\BOOT\BOOTX64.EFI') $loader @(
     '-Wl,--subsystem,10', '-e', 'efi_main')
 
 $kernel = Build-Objects @('kernel', 'fs', 'drivers', 'arch', 'lib')
-Link-Image (Join-Path $esp 'C64OS\KERNAL') $kernel @(
+Link-Image (Join-Path $esp 'SIXTYFOUR\KERNAL') $kernel @(
     '-Wl,--subsystem,native', '-e', 'kernel_entry', "-Wl,--image-base,$kernelBase")
 
 # Programs: every folder in src/programs becomes build/programs/NAME.PRG,
@@ -164,13 +164,13 @@ foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
         '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$programBase")
 }
 
-# BASIC: src/basic becomes BASIC's "ROM", \C64OS\BASIC next to the KERNAL,
+# BASIC: src/basic becomes BASIC's "ROM", \SIXTYFOUR\BASIC next to the KERNAL,
 # linked like a program but at MEMMAP_ROM_BASE (src/kernel/memmap.h); the
 # loader reads it and the kernel runs it. Its host-side tests (tests/basic)
 # run after it is built.
 $romBase      = '0x02000000'
 $basicObjects = Build-Objects @('basic')
-Link-Image (Join-Path $esp 'C64OS\BASIC') (@($startup) + @($basicObjects) + @($libObject)) @(
+Link-Image (Join-Path $esp 'SIXTYFOUR\BASIC') (@($startup) + @($basicObjects) + @($libObject)) @(
     '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$romBase")
 
 Write-Host 'Running BASIC tests...'

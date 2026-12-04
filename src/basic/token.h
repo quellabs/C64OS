@@ -7,8 +7,8 @@
  * cannot be names", docs/basic.md). Built-in functions that give a string
  * may also be written with "$" (LEFT$ is LEFT), as FreeBASIC allows.
  */
-#ifndef C64OS_BASIC_TOKEN_H
-#define C64OS_BASIC_TOKEN_H
+#ifndef SIXTYFOUR_BASIC_TOKEN_H
+#define SIXTYFOUR_BASIC_TOKEN_H
 
 #include <stdbool.h>
 #include <stdint.h>

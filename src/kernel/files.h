@@ -9,8 +9,8 @@
  * closed when the program ends. Results are KERNAL_ERR_* codes when they
  * are negative.
  */
-#ifndef C64OS_FILES_H
-#define C64OS_FILES_H
+#ifndef SIXTYFOUR_FILES_H
+#define SIXTYFOUR_FILES_H
 
 #include <stdint.h>
 #include "shared/kernal.h"

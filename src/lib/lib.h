@@ -1,6 +1,6 @@
 /* Freestanding replacements for the C library functions GCC may call implicitly. */
-#ifndef C64OS_LIB_H
-#define C64OS_LIB_H
+#ifndef SIXTYFOUR_LIB_H
+#define SIXTYFOUR_LIB_H
 
 #include <stddef.h>
 

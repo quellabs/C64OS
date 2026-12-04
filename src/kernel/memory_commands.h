@@ -5,8 +5,8 @@
  * may use: the BASIC area and screen memory. Anything else, the kernel's own
  * memory included, is ?ILLEGAL QUANTITY ERROR.
  */
-#ifndef C64OS_MEMORY_COMMANDS_H
-#define C64OS_MEMORY_COMMANDS_H
+#ifndef SIXTYFOUR_MEMORY_COMMANDS_H
+#define SIXTYFOUR_MEMORY_COMMANDS_H
 
 void cmd_peek(const char *args);
 

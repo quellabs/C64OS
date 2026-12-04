@@ -1,6 +1,6 @@
 /* The start-up screen: version, memory, processor, screen and keyboard. */
-#ifndef C64OS_BANNER_H
-#define C64OS_BANNER_H
+#ifndef SIXTYFOUR_BANNER_H
+#define SIXTYFOUR_BANNER_H
 
 #include <stdbool.h>
 

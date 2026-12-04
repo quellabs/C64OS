@@ -1,10 +1,10 @@
 /*
- * Minimal UEFI definitions (x86-64): only what C64OS uses.
+ * Minimal UEFI definitions (x86-64): only what SIXTYFOUR OS uses.
  * Layouts follow the UEFI 2.x specification. Unused function pointers are
  * kept as void * so the offsets of the ones we do use stay correct.
  */
-#ifndef C64OS_EFI_H
-#define C64OS_EFI_H
+#ifndef SIXTYFOUR_EFI_H
+#define SIXTYFOUR_EFI_H
 
 #include <stdint.h>
 #include <stddef.h>

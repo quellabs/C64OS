@@ -4,8 +4,8 @@
  * without a table that hold one filesystem from sector 0 (some USB sticks).
  * Whether a partition really holds FAT32 is for fat32_mount to decide.
  */
-#ifndef C64OS_FS_PARTITIONS_H
-#define C64OS_FS_PARTITIONS_H
+#ifndef SIXTYFOUR_FS_PARTITIONS_H
+#define SIXTYFOUR_FS_PARTITIONS_H
 
 #include "drivers/drives.h"
 

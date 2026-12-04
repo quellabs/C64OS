@@ -7,8 +7,8 @@
  * characters are drawn with the 8x8 font. Each keeps its own cursor and
  * colours. Over graphics the cursor only shows while a line is edited.
  */
-#ifndef C64OS_CONSOLE_H
-#define C64OS_CONSOLE_H
+#ifndef SIXTYFOUR_CONSOLE_H
+#define SIXTYFOUR_CONSOLE_H
 
 #include <stdbool.h>
 #include <stdint.h>

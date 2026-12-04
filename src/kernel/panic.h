@@ -1,6 +1,6 @@
 /* Fatal errors: show a red panic screen and halt the machine. */
-#ifndef C64OS_PANIC_H
-#define C64OS_PANIC_H
+#ifndef SIXTYFOUR_PANIC_H
+#define SIXTYFOUR_PANIC_H
 
 #include "arch/x86_64/interrupts.h"
 

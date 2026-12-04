@@ -3,8 +3,8 @@
  * does: '*' stands for any run of characters, '?' for exactly one, and
  * case does not count. The kernel's DIR and BASIC's DIR and DIR() share it.
  */
-#ifndef C64OS_LIB_WILDCARD_H
-#define C64OS_LIB_WILDCARD_H
+#ifndef SIXTYFOUR_LIB_WILDCARD_H
+#define SIXTYFOUR_LIB_WILDCARD_H
 
 #include <stdbool.h>
 

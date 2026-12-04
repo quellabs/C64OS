@@ -1,6 +1,6 @@
 /* CPU-level helpers: implemented in cpu.asm, plus inline port I/O. */
-#ifndef C64OS_CPU_H
-#define C64OS_CPU_H
+#ifndef SIXTYFOUR_CPU_H
+#define SIXTYFOUR_CPU_H
 
 #include <stdint.h>
 

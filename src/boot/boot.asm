@@ -1,5 +1,5 @@
 ; =============================================================================
-;  C64OS loader - UEFI entry point (x86-64)
+;  SIXTYFOUR OS loader - UEFI entry point (x86-64)
 ;
 ;  The firmware calls efi_main with the Microsoft x64 calling convention:
 ;      rcx = EFI_HANDLE        ImageHandle

@@ -8,8 +8,8 @@
  * BASIC is run the same way, but from its own area (MEMMAP_ROM_BASE), so
  * that the program area is free for the programs it runs.
  */
-#ifndef C64OS_PROGRAMS_H
-#define C64OS_PROGRAMS_H
+#ifndef SIXTYFOUR_PROGRAMS_H
+#define SIXTYFOUR_PROGRAMS_H
 
 #include <stdint.h>
 #include "arch/x86_64/interrupts.h"

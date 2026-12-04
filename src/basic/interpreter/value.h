@@ -13,8 +13,8 @@
  * in the heap too, owned by one cell. A BYREF parameter's cell refers to
  * the cell it stands for, and so does an array parameter's.
  */
-#ifndef C64OS_BASIC_VALUE_H
-#define C64OS_BASIC_VALUE_H
+#ifndef SIXTYFOUR_BASIC_VALUE_H
+#define SIXTYFOUR_BASIC_VALUE_H
 
 #include <stdint.h>
 #include "basic/ast/ast.h"

@@ -1,9 +1,9 @@
 /*
- * C64OS loader (BOOTX64.EFI): the only code that talks to the firmware.
+ * SIXTYFOUR OS loader (BOOTX64.EFI): the only code that talks to the firmware.
  *
  *  1. Finds the GOP framebuffer and the ACPI RSDP.
- *  2. Loads \C64OS\KERNAL (a PE32+ image) from the volume it was started
- *     from, into fresh pages, and \C64OS\BASIC (BASIC's "ROM") as it is,
+ *  2. Loads \SIXTYFOUR\KERNAL (a PE32+ image) from the volume it was started
+ *     from, into fresh pages, and \SIXTYFOUR\BASIC (BASIC's "ROM") as it is,
  *     for the kernel to map.
  *  3. Builds page tables: physical memory identity-mapped and again at
  *     PHYS_WINDOW_BASE, plus the kernel at its link address.
@@ -16,8 +16,8 @@
 #include "lib/lib.h"
 #include "shared/boot_info.h"
 
-#define KERNEL_PATH u"\\C64OS\\KERNAL"
-#define BASIC_PATH  u"\\C64OS\\BASIC"
+#define KERNEL_PATH u"\\SIXTYFOUR\\KERNAL"
+#define BASIC_PATH  u"\\SIXTYFOUR\\BASIC"
 #define PAGE_SIZE   4096ULL
 #define MAP_SLACK   32 /* extra descriptors: allocations grow the map */
 
@@ -65,7 +65,7 @@ static void print(const char *s) {
  * @return        EFI_LOAD_ERROR
  */
 static EFI_STATUS fail(const char *what, const char *detail) {
-    print("C64OS loader: ");
+    print("SIXTYFOUR OS loader: ");
     print(what);
     if (detail) {
         print(": ");
@@ -282,7 +282,7 @@ static EFI_STATUS load_kernel(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe)
     uint64_t    file_size;
     const char *error = read_file(image, KERNEL_PATH, &file, &file_size);
     if (error) {
-        return fail("cannot load \\C64OS\\KERNAL", error);
+        return fail("cannot load \\SIXTYFOUR\\KERNAL", error);
     }
 
     /* It must be a PE32+ image linked at the kernel's address. */

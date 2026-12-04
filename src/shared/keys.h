@@ -1,9 +1,9 @@
 /*
- * Key codes, shared by the keyboard drivers and programs (sdk/c64os.h):
+ * Key codes, shared by the keyboard drivers and programs (sdk/sixtyfour.h):
  * printable keys are their ASCII code, the others these values.
  */
-#ifndef C64OS_SHARED_KEYS_H
-#define C64OS_SHARED_KEYS_H
+#ifndef SIXTYFOUR_SHARED_KEYS_H
+#define SIXTYFOUR_SHARED_KEYS_H
 
 enum {
     KEY_NONE      = -1,

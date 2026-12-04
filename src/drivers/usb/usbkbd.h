@@ -10,8 +10,8 @@
  * repeat keys themselves, so a held key is repeated here: after half a
  * second, 30 times a second.
  */
-#ifndef C64OS_USBKBD_H
-#define C64OS_USBKBD_H
+#ifndef SIXTYFOUR_USBKBD_H
+#define SIXTYFOUR_USBKBD_H
 
 #include <stdbool.h>
 #include <stddef.h>

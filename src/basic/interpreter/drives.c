@@ -105,7 +105,7 @@ static void put_grouped(interp_t *in, uint64_t value, int width) {
 }
 
 /**
- * Prints the selected drive's letter and label: A "C64OS", the label
+ * Prints the selected drive's letter and label: A "SIXTYFOUR", the label
  * padded to its full length when asked.
  *
  * @param in    the interpreter

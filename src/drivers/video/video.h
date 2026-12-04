@@ -26,8 +26,8 @@
  * video.c holds the framebuffer, text memory and the refresh; bitmap.c the
  * bitmap.
  */
-#ifndef C64OS_VIDEO_H
-#define C64OS_VIDEO_H
+#ifndef SIXTYFOUR_VIDEO_H
+#define SIXTYFOUR_VIDEO_H
 
 #include <stdbool.h>
 #include <stdint.h>

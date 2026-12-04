@@ -13,8 +13,8 @@
  * aside and brought back when it ends, so READY. always comes back in text
  * mode.
  */
-#ifndef C64OS_GRAPHICS_H
-#define C64OS_GRAPHICS_H
+#ifndef SIXTYFOUR_GRAPHICS_H
+#define SIXTYFOUR_GRAPHICS_H
 
 #include <stdint.h>
 #include "shared/kernal.h"

@@ -1,4 +1,4 @@
-# C64OS
+# SIXTYFOUR OS
 
 A minimal x86-64 operating system for modern PCs, inspired by the Commodore 64.
 
@@ -11,7 +11,7 @@ not.
 ## Status
 
 - Boots on UEFI PCs (x86-64). A small loader (`BOOTX64.EFI`) loads the kernel
-  (`C64OS\KERNAL`), collects the framebuffer, memory map and ACPI RSDP, builds
+  (`SIXTYFOUR\KERNAL`), collects the framebuffer, memory map and ACPI RSDP, builds
   page tables (all physical memory + kernel in the upper half), leaves the firmware
   behind (`ExitBootServices`) and jumps to the kernel. The kernel file is named
   after the C64's ROM operating system, famously spelled "KERNAL"; it is a PE32+
@@ -43,7 +43,7 @@ not.
   `RUN`, checked as a whole before they start. Files, drives (`DIR`, `CD`,
   `DRIVE`, `TYPE`), graphics (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE`
   and `SHOW` are BASIC statements. Like the C64's BASIC ROM it comes with
-  the system: the loader reads `\C64OS\BASIC` and the kernel runs it in
+  the system: the loader reads `\SIXTYFOUR\BASIC` and the kernel runs it in
   ring 3 at `0x02000000`, outside the program area
 - Programs ([docs/programs.md](docs/programs.md)): `LOAD "HELLO.PRG"` and
   `RUN` load `HELLO.PRG` (a PE32+ file) into the program area at
@@ -51,13 +51,13 @@ not.
   to BASIC. Programs call the kernel through a
   KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
-  and C64OS carries on. Programs can read files and directories, change
+  and SIXTYFOUR OS carries on. Programs can read files and directories, change
   directory and select drives through handles (`k_open`, `k_read`,
   `k_readdir`, ...), grow a heap (`k_mem_grow`), and read their arguments
   (`k_args`). `k_run` runs a program and returns, which is how BASIC runs
   them. A small SDK (`src/sdk`) and four example programs come with
   it
-- The kernel's own small prompt, used only when `\C64OS\BASIC` is
+- The kernel's own small prompt, used only when `\SIXTYFOUR\BASIC` is
   missing: `HELP`, `CLS`, `RUN NAME ARGS`, and the `SHOW` family:
   `SHOW PCI` lists the PCI devices (vendor, device ID and type, such as
   `USB CONTROLLER (XHCI)`); `SHOW DRIVES` lists the drives (type, size,
@@ -83,11 +83,11 @@ not.
   directory), `TYPE NAME` shows a text file (`TYPE GAMES/README.TXT`). These
   commands work only on the selected drive; paths use `/` and never carry a
   drive letter. ESC stops a long listing. Long file names are supported.
-  Read-only for now. Other existing filesystems may follow, but C64OS will
+  Read-only for now. Other existing filesystems may follow, but SIXTYFOUR OS will
   not have a filesystem of its own
 
 **Keyboard on real hardware:** PS/2 keyboards and USB keyboards work, also behind
-a hub, such as the one in a monitor. Plug the keyboard in before C64OS starts:
+a hub, such as the one in a monitor. Plug the keyboard in before SIXTYFOUR OS starts:
 devices plugged in later are not seen yet.
 
 ## Roadmap
@@ -113,17 +113,17 @@ devices plugged in later are not seen yet.
 ## Build and run
 
 ```powershell
-# Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI and build\esp\C64OS\KERNAL
+# Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI and build\esp\SIXTYFOUR\KERNAL
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and boot in QEMU
 powershell -ExecutionPolicy Bypass -File .\run.ps1
 ```
 
-In QEMU, C64OS gets an NVMe drive, `build\disk.img`, which shows up as drive A.
+In QEMU, SIXTYFOUR OS gets an NVMe drive, `build\disk.img`, which shows up as drive A.
 It is a FAT32 disk built from the `disk\` folder the first time `run.ps1` runs;
 add files there and run `.\run.ps1 -NewDisk` to rebuild it. (The boot drive
-itself is on SATA, which C64OS has no driver for yet.) QEMU's UEFI firmware
+itself is on SATA, which SIXTYFOUR OS has no driver for yet.) QEMU's UEFI firmware
 stores its settings in a file `NVVARS` on that disk; that is normal.
 
 Every build runs static analysis before compiling, and any finding stops it:
@@ -142,8 +142,8 @@ and `.\run.ps1` directly.)
 ### On a real PC
 
 1. Format a USB stick (or a small partition on it) as **FAT32**.
-2. Copy the contents of `build\esp` (the `EFI` and `C64OS` folders) to the root of
-   the stick, so it contains `EFI\BOOT\BOOTX64.EFI` and `C64OS\KERNAL`.
+2. Copy the contents of `build\esp` (the `EFI` and `SIXTYFOUR` folders) to the root of
+   the stick, so it contains `EFI\BOOT\BOOTX64.EFI` and `SIXTYFOUR\KERNAL`.
 3. In the PC's firmware setup, disable **Secure Boot** and make sure it boots in
    **UEFI** mode (not Legacy/CSM).
 4. Pick the `UEFI: <USB stick>` entry in the boot menu (usually F12, F11, F8 or Esc).
@@ -186,7 +186,7 @@ src/
 │   ├── memmap.c/h          public memory map (BASIC area, framebuffer)
 │   ├── selftest.c/h        boot-time checks of memory management
 │   └── panic.c/h           panic screen
-├── basic/                BASIC, the READY. prompt (\C64OS\BASIC, at 0x02000000)
+├── basic/                BASIC, the READY. prompt (\SIXTYFOUR\BASIC, at 0x02000000)
 │   ├── lexer, parser, rules/, ast/   reading a program into a syntax tree
 │   ├── semantic, visitors/, symbols  checking it before it runs
 │   ├── interpreter/        running the tree: values, heap, statements, files, graphics
@@ -216,7 +216,7 @@ src/
 │   ├── cpuinfo.c/h         processor name (CPUID)
 │   └── pic.c/h             8259 interrupt controllers
 ├── lib/                  freestanding C library bits (memset, memcpy, ...), PE32+ loader
-├── sdk/                  for programs: c64os.h (k_* functions), start.c (entry point)
+├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point)
 └── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
 ├── memory-map.md         the address space: what lives where
@@ -246,7 +246,7 @@ python tools\qemu-test.py --keys "h e l l o ret" --shots 2 --gap 0.5
 python tools\qemu-test.py --memory 8G
 python tools\qemu-test.py --keys "d e v i c e s spc p c i ret" --qemu-args "-device qemu-xhci"
 python tools\make-disk.py build\disk.img --from some\folder --label MYDISK
-python tools\qemu-test.py --keys "d i r ret" --qemu-args "-drive file=build/disk.img,if=none,id=d0,format=raw -device nvme,serial=c64os,drive=d0"
+python tools\qemu-test.py --keys "d i r ret" --qemu-args "-drive file=build/disk.img,if=none,id=d0,format=raw -device nvme,serial=sixtyfour,drive=d0"
 ```
 
 ## Credits

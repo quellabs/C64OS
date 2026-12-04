@@ -1,7 +1,7 @@
 /* Minimal PE32+ image loader (x86-64, no imports): the boot loader uses it
  * for the kernel, the kernel for programs (.PRG). */
-#ifndef C64OS_PE_H
-#define C64OS_PE_H
+#ifndef SIXTYFOUR_PE_H
+#define SIXTYFOUR_PE_H
 
 #include <stdint.h>
 

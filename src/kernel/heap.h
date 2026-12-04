@@ -6,8 +6,8 @@
  * never gives them back. Blocks are 16-byte aligned. Not for use from
  * interrupt handlers.
  */
-#ifndef C64OS_HEAP_H
-#define C64OS_HEAP_H
+#ifndef SIXTYFOUR_HEAP_H
+#define SIXTYFOUR_HEAP_H
 
 #include <stddef.h>
 

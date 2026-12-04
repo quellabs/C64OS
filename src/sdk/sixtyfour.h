@@ -1,5 +1,5 @@
 /*
- * C64OS program SDK: include this in a program (.PRG).
+ * SIXTYFOUR OS program SDK: include this in a program (.PRG).
  *
  * The k_* functions are the KERNAL jump table (shared/kernal.h): each calls
  * a fixed address in the table, which passes the call to the kernel. A
@@ -10,8 +10,8 @@
  * Build: each folder in src/programs becomes a .PRG of that name (see
  * build.ps1).
  */
-#ifndef C64OS_SDK_H
-#define C64OS_SDK_H
+#ifndef SIXTYFOUR_SDK_H
+#define SIXTYFOUR_SDK_H
 
 #include <stddef.h>
 #include <stdint.h>

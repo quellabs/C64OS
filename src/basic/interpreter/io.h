@@ -1,7 +1,7 @@
 /*
  * What the interpreter needs from the machine: the screen, the keyboard,
  * the clock, memory, drives and files, and graphics. BASIC (main.c) fills it in
- * with KERNAL calls (sdk/c64os.h), which most of these mirror one for
+ * with KERNAL calls (sdk/sixtyfour.h), which most of these mirror one for
  * one: the same arguments, the same negative KERNAL_ERR_* codes. The
  * host-side tests fill it in with a pretend screen that records what is
  * printed, a keyboard that types what the test says, and a drive whose
@@ -10,8 +10,8 @@
  * Rows and columns count from 0 here; BASIC's LOCATE, CSRLIN and POS count
  * from 1, and the interpreter converts.
  */
-#ifndef C64OS_BASIC_IO_H
-#define C64OS_BASIC_IO_H
+#ifndef SIXTYFOUR_BASIC_IO_H
+#define SIXTYFOUR_BASIC_IO_H
 
 #include <stdint.h>
 #include "shared/kernal.h"

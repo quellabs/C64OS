@@ -1,5 +1,5 @@
 ; =============================================================================
-;  C64OS kernel - entry point (x86-64)
+;  SIXTYFOUR OS kernel - entry point (x86-64)
 ;
 ;  The loader jumps here (see shared/boot_info.h) with:
 ;      rcx = physical address of the boot_info_t   (Microsoft x64 ABI)

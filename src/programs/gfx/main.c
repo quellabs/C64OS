@@ -9,7 +9,7 @@
  * shown: the kernel brings back text mode and the old bitmap for READY.
  */
 #include <stdbool.h>
-#include "sdk/c64os.h"
+#include "sdk/sixtyfour.h"
 
 static const uint32_t colors[] = {
     K_WHITE,  K_RED,       K_CYAN, K_PURPLE,      K_GREEN,      K_YELLOW,

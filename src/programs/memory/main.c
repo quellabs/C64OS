@@ -6,7 +6,7 @@
  * on every run from the second on (the first run's page tables stay).
  * Each check prints OK or FAIL; the exit code is the number of failures.
  */
-#include "sdk/c64os.h"
+#include "sdk/sixtyfour.h"
 #include "lib/lib.h"
 
 #define KERNEL_IMAGE 0xFFFFFFFF80000000ULL /* kernel memory: out of reach */

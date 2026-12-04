@@ -10,8 +10,8 @@
  * back, so basic_setjmp seems to return a second time, with the given value.
  * As with setjmp, local variables changed between the two must be volatile.
  */
-#ifndef C64OS_BASIC_JUMP_H
-#define C64OS_BASIC_JUMP_H
+#ifndef SIXTYFOUR_BASIC_JUMP_H
+#define SIXTYFOUR_BASIC_JUMP_H
 
 #include <stdint.h>
 

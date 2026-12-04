@@ -4,7 +4,7 @@
  * types what the test says, 256 bytes of memory for PEEK and POKE, a drive
  * whose files are strings, and a small bitmap.
  *
- * The drive, A "C64OS", holds:
+ * The drive, A "SIXTYFOUR", holds:
  *   README.TXT      "HELLO\nWORLD\n"
  *   SCORES.TXT      "ANN, 12\r\n\"BOB, JR\", 7\r\nCY,3"
  *   GUESS.BAS       a program that #INCLUDEs UTILS.BAS
@@ -19,8 +19,8 @@
  *   GAMES/          a directory, with GAMES/MAZE.BAS
  *   .HIDDEN         a hidden file
  */
-#ifndef C64OS_TEST_MACHINE_H
-#define C64OS_TEST_MACHINE_H
+#ifndef SIXTYFOUR_TEST_MACHINE_H
+#define SIXTYFOUR_TEST_MACHINE_H
 
 #include <stdint.h>
 #include "basic/interpreter/io.h"

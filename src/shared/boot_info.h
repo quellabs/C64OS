@@ -14,8 +14,8 @@
  * space for the public memory map (docs/memory-map.md).
  * Every address below is physical unless its name says otherwise.
  */
-#ifndef C64OS_BOOT_INFO_H
-#define C64OS_BOOT_INFO_H
+#ifndef SIXTYFOUR_BOOT_INFO_H
+#define SIXTYFOUR_BOOT_INFO_H
 
 #include <stdint.h>
 
@@ -102,7 +102,7 @@ typedef struct {
 
     uint64_t page_tables; /* PML4 the loader built; page-table pages are LOADER_DATA */
 
-    uint64_t basic_phys; /* \C64OS\BASIC as read from the disk (LOADER_DATA pages) */
+    uint64_t basic_phys; /* \SIXTYFOUR\BASIC as read from the disk (LOADER_DATA pages) */
     uint64_t basic_size; /* its size in bytes; 0 if there is none */
 } boot_info_t;
 

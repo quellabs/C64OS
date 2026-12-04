@@ -10,8 +10,8 @@
  * program's text, its tree and symbols while it runs, and the heap for
  * strings, arrays and the frames of calls.
  */
-#ifndef C64OS_BASIC_SESSION_H
-#define C64OS_BASIC_SESSION_H
+#ifndef SIXTYFOUR_BASIC_SESSION_H
+#define SIXTYFOUR_BASIC_SESSION_H
 
 #include "basic/interpreter/interpreter.h"
 #include "basic/program.h"

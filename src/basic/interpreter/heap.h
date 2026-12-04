@@ -14,8 +14,8 @@
  * take those back, the interpreter marks every block still in use
  * (heap_mark) and then lets heap_sweep free all the others.
  */
-#ifndef C64OS_BASIC_HEAP_H
-#define C64OS_BASIC_HEAP_H
+#ifndef SIXTYFOUR_BASIC_HEAP_H
+#define SIXTYFOUR_BASIC_HEAP_H
 
 #include <stdbool.h>
 #include <stddef.h>

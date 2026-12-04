@@ -4,8 +4,8 @@
  * palette, and text drawn into it). Not for the rest of the kernel, which
  * uses video.h.
  */
-#ifndef C64OS_VIDEO_INTERNAL_H
-#define C64OS_VIDEO_INTERNAL_H
+#ifndef SIXTYFOUR_VIDEO_INTERNAL_H
+#define SIXTYFOUR_VIDEO_INTERNAL_H
 
 #include <stdbool.h>
 #include <stdint.h>

@@ -9,8 +9,8 @@
  * Numbers are shown with up to 15 significant digits, in C's %g style:
  * 0.5, 1234567, 1e+20, 1e-05 (docs/basic.md, "Known differences").
  */
-#ifndef C64OS_BASIC_NUMBER_H
-#define C64OS_BASIC_NUMBER_H
+#ifndef SIXTYFOUR_BASIC_NUMBER_H
+#define SIXTYFOUR_BASIC_NUMBER_H
 
 #include <stdbool.h>
 #include <stdint.h>

@@ -1,11 +1,11 @@
 /*
- * C64OS BASIC, the READY. prompt (session.h does the work). This file
+ * SIXTYFOUR OS BASIC, the READY. prompt (session.h does the work). This file
  * is the machine: the io hooks the interpreter uses, made of KERNAL calls
  * and the screen registers. BASIC is the kernel's "ROM": the loader reads
  * it and the kernel runs it at start-up, at MEMMAP_ROM_BASE, outside the
  * program area, so it can run programs (docs/memory-map.md).
  */
-#include "sdk/c64os.h"
+#include "sdk/sixtyfour.h"
 #include "basic/session.h"
 
 #define LINE_MAX 256

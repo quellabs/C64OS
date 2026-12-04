@@ -3,8 +3,8 @@
  * them (the FAT32 boot sector and directory entries, the MBR and GPT
  * partition tables). Byte by byte, so the bytes need no alignment.
  */
-#ifndef C64OS_LIB_BYTES_H
-#define C64OS_LIB_BYTES_H
+#ifndef SIXTYFOUR_LIB_BYTES_H
+#define SIXTYFOUR_LIB_BYTES_H
 
 #include <stdint.h>
 

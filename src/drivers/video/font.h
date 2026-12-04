@@ -1,5 +1,5 @@
-#ifndef C64OS_FONT_H
-#define C64OS_FONT_H
+#ifndef SIXTYFOUR_FONT_H
+#define SIXTYFOUR_FONT_H
 
 #include <stdint.h>
 

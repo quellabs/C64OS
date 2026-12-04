@@ -7,8 +7,8 @@
  * the token that follows for whoever called it. Rules raise SYNTAX through
  * lexer_match and parser_raise.
  */
-#ifndef C64OS_BASIC_RULES_H
-#define C64OS_BASIC_RULES_H
+#ifndef SIXTYFOUR_BASIC_RULES_H
+#define SIXTYFOUR_BASIC_RULES_H
 
 #include "basic/parser.h"
 

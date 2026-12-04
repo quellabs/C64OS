@@ -1,6 +1,6 @@
 /* What the processor says about itself (CPUID). */
-#ifndef C64OS_CPUINFO_H
-#define C64OS_CPUINFO_H
+#ifndef SIXTYFOUR_CPUINFO_H
+#define SIXTYFOUR_CPUINFO_H
 
 #define CPU_NAME_MAX 48
 

@@ -1,5 +1,5 @@
 ; =============================================================================
-;  C64OS - CPU setup: GDT and interrupt entry stubs (x86-64)
+;  SIXTYFOUR OS - CPU setup: GDT and interrupt entry stubs (x86-64)
 ;  All functions use the Microsoft x64 calling convention (like the C code).
 ; =============================================================================
 

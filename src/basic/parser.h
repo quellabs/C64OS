@@ -14,8 +14,8 @@
  * declared, types fit and calls have the right arguments is for the
  * semantic analysis.
  */
-#ifndef C64OS_BASIC_PARSER_H
-#define C64OS_BASIC_PARSER_H
+#ifndef SIXTYFOUR_BASIC_PARSER_H
+#define SIXTYFOUR_BASIC_PARSER_H
 
 #include <stdbool.h>
 #include <stdint.h>

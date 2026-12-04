@@ -4,8 +4,8 @@
  * every PC has. (The memory-mapped PCI Express interface, which reaches the
  * extended configuration space, can come later.)
  */
-#ifndef C64OS_PCI_H
-#define C64OS_PCI_H
+#ifndef SIXTYFOUR_PCI_H
+#define SIXTYFOUR_PCI_H
 
 #include <stdint.h>
 

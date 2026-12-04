@@ -7,8 +7,8 @@
  * time, without interrupts. Data goes through a small bounce buffer, so the
  * caller's buffer can be any kernel memory.
  */
-#ifndef C64OS_NVME_H
-#define C64OS_NVME_H
+#ifndef SIXTYFOUR_NVME_H
+#define SIXTYFOUR_NVME_H
 
 #include <stdint.h>
 

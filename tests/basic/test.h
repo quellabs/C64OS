@@ -3,8 +3,8 @@
  * failure with its file and line and carries on, and every test file adds
  * its tests to the list in test_main.c.
  */
-#ifndef C64OS_TEST_H
-#define C64OS_TEST_H
+#ifndef SIXTYFOUR_TEST_H
+#define SIXTYFOUR_TEST_H
 
 #include <stdbool.h>
 

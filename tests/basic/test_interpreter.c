@@ -412,14 +412,14 @@ static const char *dir_row(const char *name, const char *size) {
  */
 static void test_drives(void) {
     char wanted[512];
-    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"C64OS      \"<FFFFFF/000000> /\n%s",
+    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"SIXTYFOUR  \"<FFFFFF/000000> /\n%s",
              dir_row("README.TXT", "12"));
     strcat(wanted, dir_row("SCORES.TXT", "27"));
     strcat(wanted, "2 FILES, 0 DIRECTORIES, 64 MB FREE\n");
     CHECK(prints("DIR \"*.TXT\"", wanted));
     CHECK(machine_open_handles() == 0);
 
-    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"C64OS      \"<FFFFFF/000000> GAMES\n%s",
+    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"SIXTYFOUR  \"<FFFFFF/000000> GAMES\n%s",
              dir_row("MAZE.BAS", "41"));
     strcat(wanted, "1 FILE, 0 DIRECTORIES, 64 MB FREE\n");
     CHECK(prints("DIR \"games/\"", wanted));
@@ -427,7 +427,7 @@ static void test_drives(void) {
     CHECK(machine_open_handles() == 0);
     CHECK(prints("CD \"GAMES\": CD: PRINT CURDIR: CHDIR \"..\": PRINT CURDIR",
                  " CURRENT DIRECTORY: /GAMES\n/GAMES\n/\n"));
-    CHECK(prints("DRIVE: DRIVE \"a\"", " CURRENT DRIVE: A \"C64OS\"\n"));
+    CHECK(prints("DRIVE: DRIVE \"a\"", " CURRENT DRIVE: A \"SIXTYFOUR\"\n"));
     CHECK(prints("SHOW USB: SHOW DRIVES", "<SHOW 2><SHOW 0>"));
     CHECK(prints("DIM f AS STRING = DIR(\"*.BAS\")\nDO WHILE f <> \"\"\n    PRINT f; \" \";\n"
                  "    f = DIR()\nLOOP",

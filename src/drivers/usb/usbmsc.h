@@ -12,8 +12,8 @@
  * Read-only, like the rest of the drives; only the first LUN is used.
  * Devices that speak only UAS (USB Attached SCSI) are not supported.
  */
-#ifndef C64OS_USBMSC_H
-#define C64OS_USBMSC_H
+#ifndef SIXTYFOUR_USBMSC_H
+#define SIXTYFOUR_USBMSC_H
 
 #include <stdbool.h>
 #include "drivers/usb/usb.h"

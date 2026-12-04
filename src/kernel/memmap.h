@@ -2,8 +2,8 @@
  * The public memory map: the lower half of the address space, with the same
  * areas at the same addresses on every PC. See docs/memory-map.md.
  */
-#ifndef C64OS_MEMMAP_H
-#define C64OS_MEMMAP_H
+#ifndef SIXTYFOUR_MEMMAP_H
+#define SIXTYFOUR_MEMMAP_H
 
 #include "shared/boot_info.h"
 #include "shared/kernal.h"

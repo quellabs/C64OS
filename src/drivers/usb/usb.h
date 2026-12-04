@@ -15,8 +15,8 @@
  * Nothing interrupts: a timer tick hook polls the controllers 60 times a
  * second and passes incoming reports to the class drivers.
  */
-#ifndef C64OS_USB_H
-#define C64OS_USB_H
+#ifndef SIXTYFOUR_USB_H
+#define SIXTYFOUR_USB_H
 
 #include <stdbool.h>
 #include <stddef.h>

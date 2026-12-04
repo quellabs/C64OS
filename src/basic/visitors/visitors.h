@@ -21,8 +21,8 @@
  *
  * The other passes are the semantic analysis's (semantic.h).
  */
-#ifndef C64OS_BASIC_VISITORS_H
-#define C64OS_BASIC_VISITORS_H
+#ifndef SIXTYFOUR_BASIC_VISITORS_H
+#define SIXTYFOUR_BASIC_VISITORS_H
 
 #include <stdbool.h>
 #include <stdint.h>

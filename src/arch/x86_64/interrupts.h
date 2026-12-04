@@ -4,8 +4,8 @@
  * which ends the faulting program or shows the panic screen), vectors 32-47
  * are the 16 legacy IRQs from the 8259 PICs.
  */
-#ifndef C64OS_INTERRUPTS_H
-#define C64OS_INTERRUPTS_H
+#ifndef SIXTYFOUR_INTERRUPTS_H
+#define SIXTYFOUR_INTERRUPTS_H
 
 #include <stdint.h>
 

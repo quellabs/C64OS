@@ -1,6 +1,6 @@
 /* Legacy 8259 programmable interrupt controllers (master + slave). */
-#ifndef C64OS_PIC_H
-#define C64OS_PIC_H
+#ifndef SIXTYFOUR_PIC_H
+#define SIXTYFOUR_PIC_H
 
 #include <stdbool.h>
 

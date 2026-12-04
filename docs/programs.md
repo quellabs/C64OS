@@ -1,6 +1,6 @@
 # Programs (.PRG)
 
-A C64OS program is a file with the extension `.PRG`, started from BASIC
+A SIXTYFOUR OS program is a file with the extension `.PRG`, started from BASIC
 with `LOAD "HELLO.PRG"` and `RUN` (docs/basic.md). BASIC runs it with
 `k_run` and no arguments. The kernel's own prompt, which is only there
 when BASIC is missing, still has `RUN NAME ARGS`: `RUN HELLO` also finds
@@ -22,7 +22,7 @@ The program runs in **ring 3**. It can reach its own image, its stack, the
 jump table, the BASIC area and screen memory (registers, text memory, bitmap);
 kernel memory and the framebuffer are out of reach. When the program ends, its memory is freed.
 
-If the program crashes (a CPU exception), only the program ends. C64OS
+If the program crashes (a CPU exception), only the program ends. SIXTYFOUR OS
 prints a C64-style error with the address of the instruction, and returns to
 `READY.`:
 
@@ -58,7 +58,7 @@ ret
 ```
 
 Entries are only ever added at the end, so a program keeps working with
-later versions of C64OS. The list is in `src/shared/kernal.h`:
+later versions of SIXTYFOUR OS. The list is in `src/shared/kernal.h`:
 
 | n | Function | |
 |---|---|---|
@@ -198,13 +198,13 @@ as typed after the program's name.
 
 ## Writing a program
 
-The SDK is `src/sdk/c64os.h` (the `k_*` functions) and `src/sdk/start.c`
+The SDK is `src/sdk/sixtyfour.h` (the `k_*` functions) and `src/sdk/start.c`
 (the entry point, which calls `main()` and passes its result to `k_exit`).
 There is no C library; `src/lib/lib.h` has `memset`, `memcpy`, `strlen` and
 the like.
 
 ```c
-#include "sdk/c64os.h"
+#include "sdk/sixtyfour.h"
 
 int main(void) {
     k_puts("HELLO!\n");

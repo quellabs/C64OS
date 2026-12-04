@@ -11,8 +11,8 @@
  * says which of these files it is in (BASIC_LINE), so that an error can
  * name the file: "?SYNTAX ERROR IN UTILS.BAS LINE 3".
  */
-#ifndef C64OS_BASIC_PROGRAM_H
-#define C64OS_BASIC_PROGRAM_H
+#ifndef SIXTYFOUR_BASIC_PROGRAM_H
+#define SIXTYFOUR_BASIC_PROGRAM_H
 
 #include <stdbool.h>
 #include <stdint.h>

@@ -14,8 +14,8 @@
  *   graphics.c     graphics modes, drawing and colours;
  *   data.c         DATA, READ and RESTORE.
  */
-#ifndef C64OS_BASIC_RUNTIME_H
-#define C64OS_BASIC_RUNTIME_H
+#ifndef SIXTYFOUR_BASIC_RUNTIME_H
+#define SIXTYFOUR_BASIC_RUNTIME_H
 
 #include "basic/interpreter/interpreter.h"
 #include "basic/symbols.h"

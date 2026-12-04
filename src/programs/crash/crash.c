@@ -1,9 +1,9 @@
 /*
  * CRASH.PRG: shows that a program cannot harm the kernel. It tries to read
- * kernel memory, which ring 3 may not touch; C64OS ends the program with
+ * kernel memory, which ring 3 may not touch; SIXTYFOUR OS ends the program with
  * ?ILLEGAL ADDRESS ERROR and carries on.
  */
-#include "sdk/c64os.h"
+#include "sdk/sixtyfour.h"
 
 #define KERNEL_IMAGE 0xFFFFFFFF80000000ULL /* where the KERNAL is loaded */
 

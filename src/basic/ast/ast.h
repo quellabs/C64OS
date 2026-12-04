@@ -81,8 +81,8 @@
  *   FUNCTION  text: the name; a: the parameters; op: the result's type;
  *             body
  */
-#ifndef C64OS_BASIC_AST_H
-#define C64OS_BASIC_AST_H
+#ifndef SIXTYFOUR_BASIC_AST_H
+#define SIXTYFOUR_BASIC_AST_H
 
 #include <stddef.h>
 #include <stdint.h>

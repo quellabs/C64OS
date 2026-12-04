@@ -12,8 +12,8 @@
  * reports). Everything is polled, without interrupts: during setup one
  * command or transfer at a time, afterwards xhci_poll on every timer tick.
  */
-#ifndef C64OS_XHCI_H
-#define C64OS_XHCI_H
+#ifndef SIXTYFOUR_XHCI_H
+#define SIXTYFOUR_XHCI_H
 
 #include "drivers/usb/usb.h"
 

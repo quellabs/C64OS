@@ -4,8 +4,8 @@
  * always work on the selected drive; paths never carry a drive letter.
  * Long output stops on STOP (ESC).
  */
-#ifndef C64OS_DISK_COMMANDS_H
-#define C64OS_DISK_COMMANDS_H
+#ifndef SIXTYFOUR_DISK_COMMANDS_H
+#define SIXTYFOUR_DISK_COMMANDS_H
 
 #include "kernel/programs.h"
 

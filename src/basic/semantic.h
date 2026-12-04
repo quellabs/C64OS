@@ -21,8 +21,8 @@
  *                          built-ins' arguments.
  * The first error raises (errors.h), with its line.
  */
-#ifndef C64OS_BASIC_SEMANTIC_H
-#define C64OS_BASIC_SEMANTIC_H
+#ifndef SIXTYFOUR_BASIC_SEMANTIC_H
+#define SIXTYFOUR_BASIC_SEMANTIC_H
 
 #include <stdbool.h>
 #include "basic/ast/ast.h"

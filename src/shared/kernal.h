@@ -9,11 +9,11 @@
  *
  * The numbers below are the interface: new functions are only ever added at
  * the end, so programs keep working with newer kernels. Programs use the
- * k_* names from sdk/c64os.h. Calls that can fail return a negative
+ * k_* names from sdk/sixtyfour.h. Calls that can fail return a negative
  * KERNAL_ERR_* code.
  */
-#ifndef C64OS_SHARED_KERNAL_H
-#define C64OS_SHARED_KERNAL_H
+#ifndef SIXTYFOUR_SHARED_KERNAL_H
+#define SIXTYFOUR_SHARED_KERNAL_H
 
 #include <stdint.h>
 #include "shared/screen.h"

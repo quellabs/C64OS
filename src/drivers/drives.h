@@ -3,8 +3,8 @@
  * a common way to read them, whatever the controller (NVMe and USB mass
  * storage now; AHCI later). Drives are numbered 0, 1, ... in the order they were found.
  */
-#ifndef C64OS_DRIVES_H
-#define C64OS_DRIVES_H
+#ifndef SIXTYFOUR_DRIVES_H
+#define SIXTYFOUR_DRIVES_H
 
 #include <stdbool.h>
 #include <stddef.h>

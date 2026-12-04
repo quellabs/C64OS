@@ -11,8 +11,8 @@
  * Addresses are physical. The kernel reaches the memory through
  * phys_to_virt (arch/x86_64/paging.h).
  */
-#ifndef C64OS_PAGES_H
-#define C64OS_PAGES_H
+#ifndef SIXTYFOUR_PAGES_H
+#define SIXTYFOUR_PAGES_H
 
 #include <stdint.h>
 #include "shared/boot_info.h"

@@ -15,8 +15,8 @@
  * the whole program, or, for a SUB's or FUNCTION's own variables, one in
  * its frame, new on every call. STATIC variables keep a global slot.
  */
-#ifndef C64OS_BASIC_SYMBOLS_H
-#define C64OS_BASIC_SYMBOLS_H
+#ifndef SIXTYFOUR_BASIC_SYMBOLS_H
+#define SIXTYFOUR_BASIC_SYMBOLS_H
 
 #include <stdbool.h>
 #include <stdint.h>

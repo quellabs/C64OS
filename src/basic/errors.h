@@ -17,8 +17,8 @@
  *         ... work that may call basic_raise(&err, ...) ...
  *     }
  */
-#ifndef C64OS_BASIC_ERRORS_H
-#define C64OS_BASIC_ERRORS_H
+#ifndef SIXTYFOUR_BASIC_ERRORS_H
+#define SIXTYFOUR_BASIC_ERRORS_H
 
 #include <stdint.h>
 #include "basic/jump.h"

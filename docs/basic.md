@@ -1,6 +1,6 @@
-# C64OS BASIC
+# SIXTYFOUR OS BASIC
 
-C64OS BASIC is the language of the `READY.` prompt. It is not the C64's
+SIXTYFOUR OS BASIC is the language of the `READY.` prompt. It is not the C64's
 BASIC V2: it is a small dialect of **FreeBASIC** (whose roots are in
 QuickBASIC), so that FreeBASIC code written within its limits runs here
 too. What it takes from the C64 is the feel: switch on, get `READY.`, type
@@ -336,7 +336,7 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
 | `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. Coordinates may be off the screen, up to ±65535 |
-| `BORDER colour` | the border around the screen (an RGB colour; C64OS's own) |
+| `BORDER colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own) |
 | `SCREENINFO w, h, depth` | puts the graphics mode's width, height and depth into the variables named; any may be left out. 0 in text mode |
 
 | Function | Gives |
@@ -504,7 +504,7 @@ others while it runs.
 ## How it works
 
 - **BASIC is a "ROM"**: a program loaded with the KERNAL at start-up
-  (`\C64OS\BASIC` on the boot volume), at its own address, `0x02000000`
+  (`\SIXTYFOUR\BASIC` on the boot volume), at its own address, `0x02000000`
   (see [memory-map.md](memory-map.md)), using only the KERNAL jump table,
   like any `.PRG`. The kernel knows nothing of the language. Because BASIC
   is outside the program area, `RUN` can start a `.PRG` there and come back.
@@ -526,7 +526,7 @@ others while it runs.
 
 ## Design rules
 
-- C64OS BASIC is a subset of FreeBASIC's own dialect (`-lang fb`), so
+- SIXTYFOUR OS BASIC is a subset of FreeBASIC's own dialect (`-lang fb`), so
   FreeBASIC code within its limits loads and runs unchanged; where both
   FreeBASIC and QuickBASIC have a form, FreeBASIC's wins. From
   FreeBASIC come: declared, typed variables without type marks (`DIM ... AS`,
@@ -537,7 +537,7 @@ others while it runs.
 - Where FreeBASIC keeps a QuickBASIC leftover only in its QuickBASIC mode
   (`-lang qb`), it is left out: no `LET`, no `CALL`, no `GOSUB`, no assigning
   a `FUNCTION`'s result to its name.
-- C64OS's own additions are kept few, and never take away a FreeBASIC form:
+- SIXTYFOUR OS's own additions are kept few, and never take away a FreeBASIC form:
   `$` and `0x` hex next to `&H`, `CD` next to `CHDIR`, `BORDER`, `DRIVE`,
   `SHOW`, `HELP`, `CLR`, and `LOAD`/`RUN`/`NEW` as described.
 - `TIMER` and `TIME` count from start-up until there is a real clock.

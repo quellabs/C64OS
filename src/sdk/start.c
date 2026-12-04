@@ -2,7 +2,7 @@
  * Start-up code linked into every program: the entry point calls main() and
  * ends the program with its return value.
  */
-#include "sdk/c64os.h"
+#include "sdk/sixtyfour.h"
 
 int main(void);
 

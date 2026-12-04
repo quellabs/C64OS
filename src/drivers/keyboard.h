@@ -4,8 +4,8 @@
  * keyboard_push() from their interrupt handler; the rest of the system reads
  * ASCII for printable keys and KEY_* codes (shared/keys.h) for the others.
  */
-#ifndef C64OS_KEYBOARD_H
-#define C64OS_KEYBOARD_H
+#ifndef SIXTYFOUR_KEYBOARD_H
+#define SIXTYFOUR_KEYBOARD_H
 
 #include <stdint.h>
 #include "shared/keys.h"

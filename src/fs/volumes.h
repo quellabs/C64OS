@@ -7,8 +7,8 @@
  * "GAMES/SNAKE.BAS" starts in the current directory, "/GAMES" at the top;
  * ".." is the directory above, "." the directory itself.
  */
-#ifndef C64OS_FS_VOLUMES_H
-#define C64OS_FS_VOLUMES_H
+#ifndef SIXTYFOUR_FS_VOLUMES_H
+#define SIXTYFOUR_FS_VOLUMES_H
 
 #include <stddef.h>
 #include "fs/fat32.h"

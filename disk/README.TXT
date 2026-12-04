@@ -1,7 +1,7 @@
-WELCOME TO C64OS.
+WELCOME TO SIXTYFOUR OS.
 
 This file is on drive A: the disk run.ps1 gives the virtual machine. It is
-built from the disk/ folder of the C64OS source. Put your own files there,
+built from the disk/ folder of the SIXTYFOUR OS source. Put your own files there,
 then start run.ps1 with -NewDisk to rebuild the disk.
 
 Try:

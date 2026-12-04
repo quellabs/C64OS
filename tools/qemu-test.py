@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Boots C64OS in a headless QEMU, optionally types keys, and saves screenshots.
+Boots SIXTYFOUR OS in a headless QEMU, optionally types keys, and saves screenshots.
 
     python tools/qemu-test.py
     python tools/qemu-test.py --keys "shift-p shift-r shift-i shift-n shift-t ret"

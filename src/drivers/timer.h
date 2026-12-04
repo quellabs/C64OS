@@ -1,6 +1,6 @@
 /* System timer: the 8254 PIT on IRQ 0, ticking at a fixed rate ("jiffies"). */
-#ifndef C64OS_TIMER_H
-#define C64OS_TIMER_H
+#ifndef SIXTYFOUR_TIMER_H
+#define SIXTYFOUR_TIMER_H
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -21,8 +21,8 @@
  * the caller, session.c: the statement stops the line and says what it
  * wants in interp_t.request.
  */
-#ifndef C64OS_BASIC_INTERPRETER_H
-#define C64OS_BASIC_INTERPRETER_H
+#ifndef SIXTYFOUR_BASIC_INTERPRETER_H
+#define SIXTYFOUR_BASIC_INTERPRETER_H
 
 #include "basic/ast/ast.h"
 #include "basic/errors.h"

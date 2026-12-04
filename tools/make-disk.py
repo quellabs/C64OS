@@ -3,10 +3,10 @@
     python tools/make-disk.py OUT.img --from FOLDER [--from FOLDER ...] [--size 64M] [--label NAME]
                               [--table gpt|mbr|none] [--sector 512|4096]
 
-For testing C64OS's drive support in QEMU, as an NVMe drive:
+For testing SIXTYFOUR OS's drive support in QEMU, as an NVMe drive:
 
     python tools/qemu-test.py --qemu-args "-drive file=OUT.img,if=none,id=d0,format=raw
-                                           -device nvme,serial=c64os,drive=d0"
+                                           -device nvme,serial=sixtyfour,drive=d0"
 
 Files and folders keep their long names. On Windows, the hidden and system
 attributes are copied. Test options: --fragment interleaves the clusters of
@@ -233,7 +233,7 @@ def put_data(fs, clusters, data):
 def boot_sector(fs, hidden, label):
     b = bytearray(fs.ss)
     b[0:3] = b'\xEB\x58\x90'
-    b[3:11] = b'C64OS   '
+    b[3:11] = b'SIXTY64 '
     struct.pack_into('<HBHBHHBHHHII', b, 11, fs.ss, fs.spc, RESERVED_SECTORS, 2, 0, 0,
                      0xF8, 0, 32, 64, hidden, fs.total)
     struct.pack_into('<IHHIHH', b, 36, fs.fat_size, 0, 0, 2, 1, 6)
@@ -281,7 +281,8 @@ def write_gpt(img, sectors, ss, first, last):
     entries[0:16] = BASIC_DATA.bytes_le
     entries[16:32] = uuid.uuid4().bytes_le
     struct.pack_into('<QQQ', entries, 32, first, last, 0)
-    entries[56:56 + 10] = 'C64OS'.encode('utf-16-le')
+    name = 'SIXTYFOUR'.encode('utf-16-le')
+    entries[56:56 + len(name)] = name
 
     def header(current, backup, table):
         h = bytearray(92)
@@ -321,7 +322,7 @@ def main():
     ap.add_argument('--from', dest='sources', action='append', required=True,
                     help='folder to copy onto the disk; may be given more than once')
     ap.add_argument('--size', default='64M')
-    ap.add_argument('--label', default='C64OS')
+    ap.add_argument('--label', default='SIXTYFOUR')
     ap.add_argument('--table', choices=('gpt', 'mbr', 'none'), default='gpt')
     ap.add_argument('--sector', type=int, choices=(512, 4096), default=512)
     ap.add_argument('--cluster', type=int, help='cluster size in bytes')

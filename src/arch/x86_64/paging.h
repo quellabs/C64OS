@@ -11,8 +11,8 @@
  * This layer allocates no memory itself: page-table pages come from a
  * callback, so the kernel's page allocator stays above it.
  */
-#ifndef C64OS_ARCH_PAGING_H
-#define C64OS_ARCH_PAGING_H
+#ifndef SIXTYFOUR_ARCH_PAGING_H
+#define SIXTYFOUR_ARCH_PAGING_H
 
 #include <stdbool.h>
 #include <stdint.h>

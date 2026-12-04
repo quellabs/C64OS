@@ -8,8 +8,8 @@
  * module works with static buffers, so it is not reentrant: callbacks must
  * not call fat32 functions themselves.
  */
-#ifndef C64OS_FS_FAT32_H
-#define C64OS_FS_FAT32_H
+#ifndef SIXTYFOUR_FS_FAT32_H
+#define SIXTYFOUR_FS_FAT32_H
 
 #include <stdbool.h>
 #include <stdint.h>

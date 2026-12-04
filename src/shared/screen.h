@@ -17,8 +17,8 @@
  *    8 bits: an index into the palette in the registers, 256 colours as
  *            0x00RRGGBB, which starts as the VGA's (and FreeBASIC's) default.
  */
-#ifndef C64OS_SHARED_SCREEN_H
-#define C64OS_SHARED_SCREEN_H
+#ifndef SIXTYFOUR_SHARED_SCREEN_H
+#define SIXTYFOUR_SHARED_SCREEN_H
 
 #include <stdint.h>
 

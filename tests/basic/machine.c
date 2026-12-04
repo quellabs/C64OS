@@ -533,7 +533,7 @@ static int64_t io_drive_set(basic_io_t *io, int letter) {
 }
 
 /**
- * Describes a drive: A "C64OS", 64 MB free.
+ * Describes a drive: A "SIXTYFOUR", 64 MB free.
  *
  * @param io      the machine
  * @param letter  its letter
@@ -545,7 +545,7 @@ static int64_t io_drive_info(basic_io_t *io, int letter, kernal_drive_info_t *in
     if (letter != 'A') {
         return KERNAL_ERR_NO_DRIVE;
     }
-    *info = (kernal_drive_info_t){ 67108864, 64000000, 'A', "C64OS" };
+    *info = (kernal_drive_info_t){ 67108864, 64000000, 'A', "SIXTYFOUR" };
     return 0;
 }
 

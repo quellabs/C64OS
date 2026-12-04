@@ -2,8 +2,8 @@
  * Writing a whole number with a comma between every three digits, as DIR
  * shows sizes: "1,234,567". The kernel's console and BASIC's DIR share it.
  */
-#ifndef C64OS_LIB_GROUPED_H
-#define C64OS_LIB_GROUPED_H
+#ifndef SIXTYFOUR_LIB_GROUPED_H
+#define SIXTYFOUR_LIB_GROUPED_H
 
 #include <stdint.h>
 

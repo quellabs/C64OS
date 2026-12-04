@@ -4,7 +4,7 @@
  * goes into GAMES and back, and tries calls that must fail. Each check
  * prints OK or FAIL; the exit code is the number of failures.
  */
-#include "sdk/c64os.h"
+#include "sdk/sixtyfour.h"
 
 #define KERNEL_IMAGE 0xFFFFFFFF80000000ULL /* kernel memory: out of reach */
 

@@ -3,10 +3,10 @@
 #   powershell -ExecutionPolicy Bypass -File .\run.ps1 [-NewDisk] [extra QEMU arguments]
 #
 # build/esp is exposed to the VM as a FAT drive to boot from, so no boot image
-# is needed. QEMU puts that drive on the SATA (AHCI) controller, which C64OS
-# has no driver for yet, so C64OS itself doesn't see it.
+# is needed. QEMU puts that drive on the SATA (AHCI) controller, which SIXTYFOUR OS
+# has no driver for yet, so SIXTYFOUR OS itself doesn't see it.
 #
-# For C64OS there is a second drive: build/disk.img, a FAT32 disk on NVMe,
+# For SIXTYFOUR OS there is a second drive: build/disk.img, a FAT32 disk on NVMe,
 # built by tools/make-disk.py from the disk/ folder and the programs that
 # build.ps1 made (build/programs/*.PRG). It shows up as drive A.
 # It is built only if it doesn't exist (or with -NewDisk), so changes made to
@@ -25,7 +25,7 @@ $root = $PSScriptRoot
 
 $disk = Join-Path $root 'build\disk.img'
 if ($NewDisk -or -not (Test-Path $disk)) {
-    & python -I (Join-Path $root 'tools\make-disk.py') $disk --label C64OS `
+    & python -I (Join-Path $root 'tools\make-disk.py') $disk --label SIXTYFOUR `
         --from (Join-Path $root 'disk') --from (Join-Path $root 'build\programs')
     if ($LASTEXITCODE -ne 0) { throw 'make-disk.py failed' }
 }
@@ -40,7 +40,7 @@ $diskPath = $disk -replace '\\', '/'
     -drive "if=pflash,format=raw,readonly=on,file=$firmware" `
     -drive "format=raw,file=fat:rw:$esp" `
     -drive "if=none,id=disk0,format=raw,file=$diskPath" `
-    -device "nvme,serial=c64os,drive=disk0" `
+    -device "nvme,serial=sixtyfour,drive=disk0" `
     -device "nec-usb-xhci,id=xhci" -device "usb-tablet,bus=xhci.0" `
     -net none `
     @QemuArgs

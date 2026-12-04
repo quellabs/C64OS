@@ -1,8 +1,8 @@
 /*
- * HELLO.PRG: the first C64OS program. Prints a greeting in colour, asks for
+ * HELLO.PRG: the first SIXTYFOUR OS program. Prints a greeting in colour, asks for
  * a name, and shows how long the user took to answer.
  */
-#include "sdk/c64os.h"
+#include "sdk/sixtyfour.h"
 
 /**
  * Prints a number in decimal.

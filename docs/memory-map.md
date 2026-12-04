@@ -1,6 +1,6 @@
-# C64OS memory map
+# SIXTYFOUR OS memory map
 
-On the C64 every address had a fixed meaning. C64OS keeps that idea for the
+On the C64 every address had a fixed meaning. SIXTYFOUR OS keeps that idea for the
 part of the address space that programs see, but the addresses are
 **virtual**: the kernel builds them with page tables, so they are the same on
 every PC, whatever its RAM size or hardware. Physical addresses never appear
@@ -54,7 +54,7 @@ most BASIC programs; a BASIC-style way to get more memory may come later.
 ### BASIC's "ROM": `0x02000000`, 32 MiB
 
 BASIC itself, the `READY.` prompt. Like the C64's BASIC ROM it comes with
-the system: the loader reads `\C64OS\BASIC` from the boot volume next to
+the system: the loader reads `\SIXTYFOUR\BASIC` from the boot volume next to
 the KERNAL, and the kernel maps it here and runs it in ring 3 at start-up,
 with a 1 MiB stack at the top of the area (an unmapped guard page below
 it). It uses only the KERNAL jump table, like any program, but lives

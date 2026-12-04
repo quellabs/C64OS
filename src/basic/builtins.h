@@ -10,8 +10,8 @@
  *   A  a whole array, written as its name: UBOUND(scores)
  *   V  a numeric variable, which the statement fills (SCREENINFO w, h)
  */
-#ifndef C64OS_BASIC_BUILTINS_H
-#define C64OS_BASIC_BUILTINS_H
+#ifndef SIXTYFOUR_BASIC_BUILTINS_H
+#define SIXTYFOUR_BASIC_BUILTINS_H
 
 #include <stdint.h>
 #include "basic/ast/ast.h"

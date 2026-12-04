@@ -120,7 +120,7 @@ void banner_print(bool have_keyboard) {
     char cpu[CPU_NAME_MAX + 1];
 
     /* The C64's opening lines, with this machine's numbers. */
-    console_puts("\n    **** C64OS V" C64OS_VERSION " ****\n\n ");
+    console_puts("\n    **** SIXTYFOUR OS V" SIXTYFOUR_VERSION " ****\n\n ");
     put_size(installed_ram());
     console_puts(" RAM SYSTEM  ");
     console_put_grouped(MEMMAP_BASIC_SIZE, 0);

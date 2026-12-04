@@ -3,8 +3,8 @@
  * do in the kernel. Arguments from programs are checked before use: a bad
  * pointer makes the call fail, it never reaches kernel memory.
  */
-#ifndef C64OS_SYSCALLS_H
-#define C64OS_SYSCALLS_H
+#ifndef SIXTYFOUR_SYSCALLS_H
+#define SIXTYFOUR_SYSCALLS_H
 
 #include <stdint.h>
 

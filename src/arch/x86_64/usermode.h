@@ -5,8 +5,8 @@
  * System calls go to the handler the kernel registers with usermode_init,
  * so this layer stays below the kernel.
  */
-#ifndef C64OS_ARCH_USERMODE_H
-#define C64OS_ARCH_USERMODE_H
+#ifndef SIXTYFOUR_ARCH_USERMODE_H
+#define SIXTYFOUR_ARCH_USERMODE_H
 
 #include <stdint.h>
 

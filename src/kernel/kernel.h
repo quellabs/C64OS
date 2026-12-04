@@ -1,9 +1,9 @@
-#ifndef C64OS_KERNEL_H
-#define C64OS_KERNEL_H
+#ifndef SIXTYFOUR_KERNEL_H
+#define SIXTYFOUR_KERNEL_H
 
 #include "shared/boot_info.h"
 
-#define C64OS_VERSION "0.6"
+#define SIXTYFOUR_VERSION "0.6"
 
 /* What the loader handed over, through the physical memory window; valid
  * for the kernel's whole lifetime (it lives in LOADER_DATA memory, which the

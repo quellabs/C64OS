@@ -18,8 +18,8 @@
  *   - " _" at the end of a line, which joins the next line to it;
  *   - ? as PRINT, and the operators and punctuation in token.h.
  */
-#ifndef C64OS_BASIC_LEXER_H
-#define C64OS_BASIC_LEXER_H
+#ifndef SIXTYFOUR_BASIC_LEXER_H
+#define SIXTYFOUR_BASIC_LEXER_H
 
 #include <stdbool.h>
 #include <stdint.h>
