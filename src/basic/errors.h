@@ -88,7 +88,9 @@
     X(UNDEFINED_TYPE, "UNDEFINED TYPE", 0)                                    \
     X(ELEMENT_NOT_DEFINED, "ELEMENT NOT DEFINED", 0)                          \
     X(RECURSIVE_TYPE, "RECURSIVE TYPE NOT ALLOWED", 0)                        \
-    X(EXPECTED_CONSTANT, "EXPECTED CONSTANT", 0)
+    X(EXPECTED_CONSTANT, "EXPECTED CONSTANT", 0)                              \
+    X(END_WITH_WITHOUT_WITH, "END WITH WITHOUT WITH", 0)                      \
+    X(EXPECTED_END_WITH, "EXPECTED 'END WITH'", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

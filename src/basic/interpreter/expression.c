@@ -66,11 +66,23 @@ basic_string_t *number_text(interp_t *in, double x, uint32_t line) {
  * @return     its cell
  */
 cell_t *variable_cell(interp_t *in, const symbol_t *sym) {
-    cell_t *c = (sym->flags & SYM_LOCAL) ? &in->frame->cells[sym->slot] : &in->globals[sym->slot];
+    cell_t *c = slot_cell(in, sym);
     while (c->tag == CELL_REF) {
         c = c->ref;
     }
     return c;
+}
+
+/**
+ * A variable's own slot: in the current frame or a global one. It may
+ * hold a reference to the cell the variable stands for (variable_cell).
+ *
+ * @param in   the interpreter
+ * @param sym  the variable
+ * @return     its slot
+ */
+cell_t *slot_cell(interp_t *in, const symbol_t *sym) {
+    return (sym->flags & SYM_LOCAL) ? &in->frame->cells[sym->slot] : &in->globals[sym->slot];
 }
 
 /**

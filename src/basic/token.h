@@ -18,6 +18,7 @@
 #define BASIC_KEYWORDS(X)          \
     X(ABS, "ABS", 0)               \
     X(AND, "AND", 0)               \
+    X(ANY, "ANY", 0)               \
     X(APPEND, "APPEND", 0)         \
     X(AS, "AS", 0)                 \
     X(ASC, "ASC", 0)               \
@@ -154,6 +155,7 @@
     X(VAR, "VAR", 0)               \
     X(WEND, "WEND", 0)             \
     X(WHILE, "WHILE", 0)           \
+    X(WITH, "WITH", 0)             \
     X(WRITE, "WRITE", 0)           \
     X(XOR, "XOR", 0)
 

@@ -237,6 +237,21 @@ static void test_records(void) {
     CHECK(fails(VEC "PRINT TYPE<Nope>(1).x", BASIC_ERR_UNDEFINED_TYPE, 5));
     CHECK(fails(VEC "PRINT TYPE(1, 2).x", BASIC_ERR_TYPE_MISMATCH, 5));
 
+    /* WITH: the innermost one's record; its own scope. */
+    CHECK(passes(ROOM "FUNCTION f() AS Room\nEND FUNCTION\nDIM m(2) AS Room\nWITH m(1)\n"
+                      "    .title = \"A\"\n    WITH .spot\n        .x = 1\n    END WITH\n"
+                      "    PRINT .title\nEND WITH\nWITH f()\n    PRINT .title\nEND WITH\n"
+                      "WITH TYPE<Vec>(1, 2)\n    PRINT .x\nEND WITH"));
+    CHECK(fails(VEC "PRINT .x", BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+    CHECK(fails(VEC "DIM x AS DOUBLE\nWITH x\nEND WITH", BASIC_ERR_TYPE_MISMATCH, 6));
+    CHECK(fails(VEC "DIM m(2) AS Vec\nWITH m\nEND WITH", BASIC_ERR_ARRAY_INDEX_EXPECTED, 6));
+    CHECK(fails(VEC "WITH (1, 2)\nEND WITH", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "DIM v AS Vec\nWITH v\n    .z = 1\nEND WITH", BASIC_ERR_ELEMENT_NOT_DEFINED, 7));
+    CHECK(fails(VEC "DIM v AS Vec\nWITH v\n    DIM k AS DOUBLE\nEND WITH\nPRINT k",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 9));
+    CHECK(fails(VEC "DIM v AS Vec\nGOTO in\nWITH v\nin:\nEND WITH", BASIC_ERR_SYNTAX, 6));
+    CHECK(passes(VEC "FUNCTION f() AS Vec\nEND FUNCTION\nWITH f()\n    .x = 1\nEND WITH"));
+
     /* Whole records: only put or passed, and only as the same TYPE. */
     CHECK(fails(ROOM "DIM r AS Room, v AS Vec\nr = v", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM r AS Room\nPRINT r", BASIC_ERR_TYPE_MISMATCH, 11));

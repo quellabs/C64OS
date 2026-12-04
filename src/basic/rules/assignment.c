@@ -44,12 +44,32 @@ static ast_node_t *assignment(parser_t *p, ast_node_t *target) {
 }
 
 /**
- * Reads a statement that starts with a name.
+ * Reads an assignment to a field: the fields after the record, then the
+ * rest.
+ *
+ * @param p       the parser
+ * @param record  the NAME the first field belongs to
+ * @return        its ASSIGN node
+ */
+static ast_node_t *field_assignment(parser_t *p, ast_node_t *record) {
+    ast_node_t *target = rule_members(p, record);
+    if (!is_assignment(lexer_peek(&p->lx).type)) {
+        parser_unexpected(p);
+    }
+    return assignment(p, target);
+}
+
+/**
+ * Reads a statement that starts with a name, or with ".field" inside a
+ * WITH block.
  *
  * @param p  the parser
  * @return   its ASSIGN or CALL node
  */
 ast_node_t *rule_assignment(parser_t *p) {
+    if (lexer_peek(&p->lx).type == TOK_DOT) {
+        return field_assignment(p, rule_with_record(p));
+    }
     ast_node_t   *name  = parser_name(p, AST_NAME);
     lexer_state_t after = lexer_save(&p->lx);
 
@@ -57,11 +77,7 @@ ast_node_t *rule_assignment(parser_t *p) {
      * element if "=" follows ... */
     name->a = rule_arguments(p, &name->flags);
     if (lexer_peek(&p->lx).type == TOK_DOT) {
-        ast_node_t *target = rule_members(p, name);
-        if (!is_assignment(lexer_peek(&p->lx).type)) {
-            parser_unexpected(p);
-        }
-        return assignment(p, target);
+        return field_assignment(p, name);
     }
     if (is_assignment(lexer_peek(&p->lx).type)) {
         return assignment(p, name);

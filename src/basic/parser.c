@@ -196,6 +196,8 @@ block_end_t parser_block_end(const parser_t *p) {
         return BLOCK_END_SUB;
     case TOK_FUNCTION:
         return BLOCK_END_FUNCTION;
+    case TOK_WITH:
+        return BLOCK_END_WITH;
     default:
         return BLOCK_END_NONE;
     }
@@ -222,6 +224,8 @@ static basic_error_code_t unopened_error(block_end_t end) {
         return BASIC_ERR_END_IF_WITHOUT_IF;
     case BLOCK_END_SELECT:
         return BASIC_ERR_END_SELECT_WITHOUT_SELECT;
+    case BLOCK_END_WITH:
+        return BASIC_ERR_END_WITH_WITHOUT_WITH;
     default:
         return BASIC_ERR_SYNTAX; /* CASE, END SUB and END FUNCTION out of place */
     }
@@ -372,6 +376,10 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_do(p);
     case TOK_WHILE:
         return rule_while(p);
+    case TOK_WITH:
+        return rule_with(p);
+    case TOK_DOT:
+        return rule_assignment(p);
     case TOK_SELECT:
         return rule_select(p);
     case TOK_FUNCTION:

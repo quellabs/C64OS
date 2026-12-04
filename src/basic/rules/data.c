@@ -62,9 +62,7 @@ ast_node_t *rule_targets(parser_t *p, bool one) {
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_node_t *target = parser_name(p, AST_NAME);
-        target->a          = rule_arguments(p, &target->flags);
-        ast_list_add(&list, rule_members(p, target));
+        ast_list_add(&list, rule_named(p));
     } while (!one && lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
 }

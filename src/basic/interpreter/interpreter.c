@@ -145,6 +145,13 @@ void interp_recover(interp_t *in) {
     in->depth      = 0;
     in->data       = NULL;
     in->data_count = 0;
+
+    /* A WITH the error left leaves a reference in its global slot. */
+    for (uint32_t i = 0; in->globals && i < in->global_count; i++) {
+        if (in->globals[i].tag == CELL_REF) {
+            in->globals[i] = cell_number(0);
+        }
+    }
     mark_globals(in->globals, in->global_count);
     mark_globals(in->outer_globals, in->outer_count);
     heap_sweep(in->heap);

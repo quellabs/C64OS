@@ -92,6 +92,9 @@
  *   FUNCTION  text: the name; a: the parameters; op: the result's type,
  *             and c its name as in DECL; body
  *   TYPE      text: the name; a: the fields (DECLs)
+ *   WITH      a: the record; body; text of length 0: the name of the
+ *             block's variable for the record, which ".field" uses (a
+ *             NAME of length 0 before the MEMBER)
  */
 #ifndef SIXTYFOUR_BASIC_AST_H
 #define SIXTYFOUR_BASIC_AST_H
@@ -150,6 +153,7 @@ typedef enum {
     AST_SHOW,
     AST_INCLUDE,
     AST_TYPE,
+    AST_WITH,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). FreeBASIC's whole-number

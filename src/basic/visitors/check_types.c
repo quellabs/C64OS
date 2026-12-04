@@ -611,6 +611,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_FOR:
         check_for(s, node);
         break;
+    case AST_WITH:
+        expect(s, node->a, TYPE_RECORD);
+        break;
     case AST_SELECT:
         check_select(s, node);
         break;

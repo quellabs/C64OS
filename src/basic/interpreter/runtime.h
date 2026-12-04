@@ -6,7 +6,7 @@
  *   statements.c   statements and blocks: control flow and declarations;
  *   expression.c   expressions and operators, variables and array
  *                  elements, putting values into them;
- *   record.c       records: their fields' cells, made when first used;
+ *   record.c       records: making them, their fields' cells, WITH;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
  *   print.c        PRINT and INPUT, on the screen and from files;
@@ -60,6 +60,7 @@ double          checked(interp_t *in, double x, uint32_t line);
 double          operate(interp_t *in, token_type_t op, double a, double b, uint32_t line);
 int64_t         to_integer(interp_t *in, double x, uint32_t line);
 basic_string_t *number_text(interp_t *in, double x, uint32_t line);
+cell_t         *slot_cell(interp_t *in, const symbol_t *sym);
 cell_t         *variable_cell(interp_t *in, const symbol_t *sym);
 cell_t         *element_cell(interp_t *in, const ast_node_t *name);
 uint32_t        eval_indexes(interp_t *in, const ast_node_t *list, int64_t *index, uint32_t line);
@@ -77,6 +78,7 @@ void           make_elements(interp_t *in, basic_array_t *a, uint64_t from, cons
 cell_t        *target_cell(interp_t *in, const ast_node_t *node);
 cell_t         eval_member(interp_t *in, const ast_node_t *node);
 cell_t         eval_record(interp_t *in, const ast_node_t *node);
+flow_t         exec_with(interp_t *in, const ast_node_t *node);
 
 /* functions.c */
 cell_t call_builtin(interp_t *in, const ast_node_t *node);

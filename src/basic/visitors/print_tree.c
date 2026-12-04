@@ -324,13 +324,16 @@ static void put_declaration(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes a loop: FOR, DO or WHILE.
+ * Writes a loop, FOR, DO or WHILE, or a WITH block.
  *
  * @param w     the writer
  * @param node  the node
  */
 static void put_loop(writer_t *w, const ast_node_t *node) {
-    put_head(w, node->kind == AST_FOR ? "FOR" : node->kind == AST_DO ? "DO" : "WHILE");
+    put_head(w, node->kind == AST_FOR     ? "FOR"
+                : node->kind == AST_DO    ? "DO"
+                : node->kind == AST_WHILE ? "WHILE"
+                                          : "WITH");
     if (node->kind == AST_FOR) {
         put_part(w, node->a);
         put_part(w, node->b);
@@ -602,6 +605,7 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     case AST_FOR:
     case AST_DO:
     case AST_WHILE:
+    case AST_WITH:
         put_loop(w, node);
         break;
     case AST_IF:

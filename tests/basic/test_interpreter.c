@@ -387,6 +387,21 @@ static void test_records(void) {
                       "PRINT v.x; v.y; r.title; at(4).y; TYPE<Vec>(v).x; TYPE<Vec>(7).y\n"
                       "PRINT mk(\"X\").spot.y; mk(\"Y\").title; mk(\"Z\").exits(1)",
                  " 1.5 3HALL 8 1.5 0\n 2Y 0\n"));
+    CHECK(prints(ROOM "SUB fill(r AS Room)\n    WITH r\n        .title = \"HALL\": .exits(2) = 7\n"
+                      "        WITH .spot\n            .x = 3: .y = .x * 2\n        END WITH\n"
+                      "    END WITH\nEND SUB\nFUNCTION f() AS Vec\n    RETURN (5, 6)\nEND FUNCTION\n"
+                      "DIM m(2) AS Room\nfill m(1)\nWITH m(1)\n"
+                      "    PRINT .title; .exits(2); .spot.x; .spot.y\nEND WITH\n"
+                      "WITH f()\n    .x += 1: PRINT .x; .y\nEND WITH\n"
+                      "FOR i AS INTEGER = 0 TO 2\n    WITH m(i)\n        IF i = 1 THEN EXIT FOR\n"
+                      "        .title = \"E\"\n    END WITH\nNEXT\n"
+                      "PRINT m(0).title; m(1).title; m(2).title; \"|\"",
+                 "HALL 7 3 6\n 6 6\nEHALL|\n"));
+    CHECK(stops(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nWITH f()\n    PRINT 1 / .x\nEND WITH",
+                BASIC_ERR_DIVISION_BY_ZERO, 13));
+    CHECK(stops(ROOM "DIM r AS Room\nWITH r\n    WITH .spot\n        PRINT 1 / .x\n"
+                     "    END WITH\nEND WITH",
+                BASIC_ERR_DIVISION_BY_ZERO, 13));
     CHECK(prints(ROOM "FOR i AS INTEGER = 1 TO 2\n    DIM r AS Room\n    PRINT r.title; \"|\";\n"
                       "    r.title = \"X\"\nNEXT",
                  "||"));

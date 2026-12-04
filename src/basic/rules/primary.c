@@ -73,6 +73,38 @@ static ast_node_t *literal(parser_t *p, token_t t) {
 }
 
 /**
+ * Reads the start of ".field" inside a WITH block: the "." stands for the
+ * block's record, held in a variable without a name (rule_with).
+ *
+ * @param p  the parser
+ * @return   a NAME of length 0, the fields to follow it
+ */
+ast_node_t *rule_with_record(parser_t *p) {
+    token_t     dot  = lexer_peek(&p->lx);
+    ast_node_t *node = parser_node(p, AST_NAME, dot.line);
+    node->text       = p->lx.source + dot.offset;
+    node->length     = 0;
+    return node;
+}
+
+/**
+ * Reads a name with its arguments or indexes and the fields after it, or
+ * ".field" inside a WITH block: a variable, an array element, a call or a
+ * field.
+ *
+ * @param p  the parser
+ * @return   the NAME, or the last MEMBER
+ */
+ast_node_t *rule_named(parser_t *p) {
+    if (lexer_peek(&p->lx).type == TOK_DOT) {
+        return rule_members(p, rule_with_record(p));
+    }
+    ast_node_t *node = parser_name(p, AST_NAME);
+    node->a          = rule_arguments(p, &node->flags);
+    return rule_members(p, node);
+}
+
+/**
  * Reads what stands in parentheses: an expression, or the values of a
  * record's fields, "(1, "A")", which make a record of the TYPE the place
  * it goes to has (as in DIM r AS Vec = (1, 2)).
@@ -145,10 +177,8 @@ ast_node_t *rule_primary(parser_t *p) {
     }
 
     /* A name, with or without arguments, and any fields after it. */
-    if (t.type == TOK_IDENTIFIER) {
-        ast_node_t *node = parser_name(p, AST_NAME);
-        node->a          = rule_arguments(p, &node->flags);
-        return rule_members(p, node);
+    if (t.type == TOK_IDENTIFIER || t.type == TOK_DOT) {
+        return rule_named(p);
     }
 
     /* A built-in function. */

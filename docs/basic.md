@@ -241,11 +241,28 @@ map(1).spot.x += 1
   x AS DOUBLE)` changes the caller's record. `BYVAL r AS Room` gives the
   `SUB` a copy of its own. An array of records is passed by reference, like
   any array: `SUB draw_map (rooms() AS Room)`.
+- `WITH record ... END WITH` shortens a block that uses one record: in it,
+  `.field` is that record's field, as values and as targets alike.
+  A `WITH` inside another uses its own record (`WITH .spot`). When the
+  record is a variable, an element or a field, the block changes it;
+  `WITH origin()` works on a copy. A variable declared inside the block
+  is the block's own, as in a loop.
+
+  ```basic
+  WITH map(1)
+      .title = "TOWER"
+      .exits(3) = 2
+      WITH .spot
+          .x = 4: .y = .x * 2
+      END WITH
+  END WITH
+  ```
+
 - The bounds of an array field are numbers or `CONST`s written above the
   `TYPE`: `cells(1 TO SIZE) AS STRING`.
 - A `TYPE` cannot hold itself, not even through another `TYPE`.
-- Not yet: methods, constructors and operators of a `TYPE`, `WITH`,
-  `UNION`, and fixed-length strings.
+- Not yet: methods, constructors and operators of a `TYPE`, `UNION`, and
+  fixed-length strings.
 
 ### Operators
 
@@ -602,8 +619,8 @@ keeps high numbers free for them). The numbers never change.
 | Error | When |
 |---|---|
 | `SYNTAX` | the line cannot be read as BASIC; also, *before*: `DIM SHARED` inside a block, a `RETURN` of the wrong kind inside a `SUB` or `FUNCTION`, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
-| `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST` (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record where a number or string belongs, or a record of another `TYPE`; a variable used as an array, a `SUB` used as a value (*before*) |
+| `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, or `.field` outside a `WITH` (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a variable used as an array, a `SUB` used as a value (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` or `RESTORE` to a missing label (*before*) |
@@ -615,8 +632,8 @@ keeps high numbers free for them). The numbers never change.
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
 | `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB`; `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |
-| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT` | a block closed that was not opened (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END TYPE'` | a block left open (*before*) |
+| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH` | a block closed that was not opened (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'` | a block left open (*before*) |
 
 Errors while the program runs, with FreeBASIC's numbers:
 

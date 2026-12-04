@@ -183,6 +183,17 @@ static void test_records(void) {
                   "(DIM (v Vec = TYPE(1, (* (+ 2 3) 4))))"));
     CHECK(tree_is("PRINT f(1).x; TYPE<Vec>().y; r.spot.x", "(PRINT f(1).x ; TYPE<Vec>().y ; r.spot.x)"));
     CHECK(fails("r = TYPE<Vec>", false, BASIC_ERR_SYNTAX, 1));
+
+    /* WITH, and ".field" for the fields of its record. */
+    CHECK(tree_is("WITH r\n    .title = \"X\": .spot.x += 1\n    PRINT .title; f(.exits(1))\n"
+                  "    INPUT .title\nEND WITH",
+                  "(WITH r {(= .title \"X\") (+= .spot.x 1) (PRINT .title ; f(.exits(1))) "
+                  "(INPUT .title)})"));
+    CHECK(tree_is("WITH m(1).spot: WITH TYPE<Vec>(1): END WITH: END WITH",
+                  "(WITH m(1).spot {(WITH TYPE<Vec>(1) {})})"));
+    CHECK(fails("WITH r\n.x = 1", false, BASIC_ERR_EXPECTED_END_WITH, 1));
+    CHECK(fails("END WITH", false, BASIC_ERR_END_WITH_WITHOUT_WITH, 1));
+    CHECK(fails("WITH r\n.x\nEND WITH", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("r = TYPE<Vec(1)", false, BASIC_ERR_SYNTAX, 1));
 
     /* A TYPE stands in the program itself, with at least one field. */

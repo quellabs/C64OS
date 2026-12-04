@@ -221,6 +221,24 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Starts a WITH block: its record, then a scope of its own with the
+ * block's variable for the record. That has no name: ".field" in the block
+ * is a field of it (rule_with_record), of the innermost WITH's.
+ *
+ * @param r     the pass
+ * @param node  the WITH
+ */
+static void with_statement(resolver_t *r, ast_node_t *node) {
+    ast_walk(&r->base, node->a);
+    const symbol_t *sym = node->a->symbol;
+    if (!sym || !sym->record) {
+        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    push(r, false, node->line);
+    declare(r, node, SYM_VARIABLE, TYPE_RECORD, sym->record, 0);
+}
+
+/**
  * Whether a parameter changes the caller's variable: when written BYREF,
  * and, as FreeBASIC passes them by default, a STRING or a record unless
  * written BYVAL. Arrays are always passed by reference.
@@ -435,6 +453,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_FOR:
         for_statement(r, node);
         return false;
+    case AST_WITH:
+        with_statement(r, node);
+        return false;
     case AST_TYPE:
         type_statement(r, node);
         return false;
@@ -477,7 +498,7 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
     if (node->kind == AST_SUB || node->kind == AST_FUNCTION) {
         pop(r);
         r->procedure = NULL;
-    } else if (node->kind == AST_FOR) {
+    } else if (node->kind == AST_FOR || node->kind == AST_WITH) {
         pop(r);
     }
 }
