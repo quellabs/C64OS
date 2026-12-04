@@ -636,13 +636,12 @@ static void put_crash(const program_crash_t *crash) {
  */
 void put_program_result(program_result_t result) {
     switch (result) {
+    /* Ended, or stopped with STOP: either way it just stops, silently. */
     case PROGRAM_EXITED:
+    case PROGRAM_STOPPED:
         break;
     case PROGRAM_CRASHED:
         put_crash(programs_crash());
-        break;
-    case PROGRAM_STOPPED:
-        console_puts("?BREAK\n");
         break;
     case PROGRAM_NOT_FOUND:
         put_error("FILE NOT FOUND");

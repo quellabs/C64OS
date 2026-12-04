@@ -14,6 +14,7 @@
  *                   its line 3
  *   LOOP.BAS        a program that loops for ever
  *   OPENS.BAS       a program that leaves a file open and graphics shown
+ *   WAIT.BAS        a program that waits for a key with SLEEP
  *   HELLO.PRG       a native program: RUN prints <RUN HELLO.PRG>
  *   CRASH.PRG       a native program that crashes on a page fault
  *   SPIN.PRG        a native program that is stopped with STOP

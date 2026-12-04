@@ -32,5 +32,6 @@ $exe = Join-Path $out 'basic-tests.exe'
 & $gcc -std=c11 -O2 -Wall -Wextra -Werror -I $src -I $tests -o $exe @($sources.FullName) $jump
 if ($LASTEXITCODE -ne 0) { throw 'compiling the BASIC tests failed' }
 
-& $exe
+# The sample programs for drive A are run too, from the disk/ folder.
+& $exe (Join-Path $root 'disk')
 if ($LASTEXITCODE -ne 0) { exit 1 }

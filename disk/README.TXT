@@ -12,3 +12,9 @@ Try:
   DRIVE        show the selected drive
   DRIVE B      select drive B
   HELP         list all commands
+
+Sample BASIC programs: LOAD "NAME.BAS", then RUN.
+  GUESS.BAS    guess the number the computer is thinking of
+  PRIMES.BAS   the prime numbers up to 1000
+  COLORS.BAS   the 256 colours of the palette, in SCREEN 13
+  LINES.BAS    fans of lines on a 640x480, 32-bit screen

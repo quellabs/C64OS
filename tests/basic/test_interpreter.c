@@ -122,6 +122,35 @@ static bool stops(const char *src, basic_error_code_t code, uint32_t line) {
 }
 
 /**
+ * Starts afresh, as reset does, for another test file: after it, that file
+ * gives the lines and keys to type, then runs a program with
+ * interpreter_runs.
+ */
+void interpreter_reset(void) {
+    reset();
+}
+
+/**
+ * Runs a whole program, as RUN does, on the machine as it is; says what
+ * went wrong if it raised an error or kept part of the heap.
+ *
+ * @param name  the program's name, for the message
+ * @param src   the program
+ * @return      true if it ran without an error and gave back the heap
+ */
+bool interpreter_runs(const char *name, const char *src) {
+    bool ran = execute(src, false);
+    interp_clear(&interp);
+    bool ok = ran && heap_empty();
+    if (!ok) {
+        printf("  %s: error %d line %u, heap %s\n  output: [%s]\n", name,
+               ran ? 0 : (int)errors.code, errors.line, heap_empty() ? "empty" : "NOT EMPTY",
+               machine_output());
+    }
+    return ok;
+}
+
+/**
  * Runs a line at READY., keeping the variables of the lines before, and
  * does what it asks for (CLR, NEW).
  *
@@ -432,7 +461,7 @@ static void test_drives(void) {
     CHECK(prints("SHOW USB: SHOW DRIVES", "<SHOW 2><SHOW 0>"));
     CHECK(prints("DIM f AS STRING = DIR(\"*.BAS\")\nDO WHILE f <> \"\"\n    PRINT f; \" \";\n"
                  "    f = DIR()\nLOOP",
-                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS OPENS.BAS "));
+                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS OPENS.BAS WAIT.BAS "));
     CHECK(prints("PRINT DIR(\"NOWHERE/*\") = \"\"; DIR() = \"\"", "-1-1\n"));
     CHECK(prints("PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
                  "-1 0 0\n"));

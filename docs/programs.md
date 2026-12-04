@@ -24,7 +24,8 @@ kernel memory and the framebuffer are out of reach. When the program ends, its m
 
 STOP, which is CTRL+ESC (the C64's RUN/STOP), ends the running program at
 once, wherever it is, as RUN/STOP-RESTORE did: the program cannot catch it.
-BASIC says `?BREAK IN HELLO.PRG`; `k_run` gives `stopped` = 1. The keys
+It just stops: BASIC prints no message, only `READY.`; `k_run` gives
+`stopped` = 1. The keys
 typed are dropped. Plain ESC is an ordinary key (`KEY_CLEAR`).
 
 If the program crashes (a CPU exception), only the program ends. SIXTYFOUR OS

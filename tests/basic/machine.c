@@ -34,6 +34,7 @@ static const file_t files[] = {
     { "BADINC.BAS", "' A FILE WITH AN ERROR\n\nPRINT nope\n", 0 },
     { "LOOP.BAS", "PRINT 1\nDO\nLOOP\n", 0 },
     { "OPENS.BAS", "OPEN \"README.TXT\" FOR INPUT AS #1\nSCREEN 13\nPALETTE 1, 9, 9, 9\n", 0 },
+    { "WAIT.BAS", "SLEEP\n", 0 },
     { "HELLO.PRG", "MZ", 0 },
     { "CRASH.PRG", "MZ", 0 },
     { "SPIN.PRG", "MZ", 0 },

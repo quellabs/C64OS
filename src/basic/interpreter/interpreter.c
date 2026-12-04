@@ -161,7 +161,7 @@ void interp_clear(interp_t *in) {
 
 /**
  * Sets up for a program run from READY.: global cells of its own, with
- * the prompt's put aside, and no files open.
+ * the prompt's put aside, no files open and no keys waiting.
  *
  * @param in  the interpreter
  */
@@ -171,12 +171,14 @@ void interp_enter_program(interp_t *in) {
     in->globals       = NULL;
     in->global_count  = 0;
     in->in_program    = true;
+    in->key_count     = 0;
     interp_close_files(in);
 }
 
 /**
- * Cleans up after a program: its variables and files go, the prompt's
- * variables come back, and the screen goes back to text.
+ * Cleans up after a program: its variables, files and the keys it left
+ * (the one that ended a SLEEP) go, the prompt's variables come back, and
+ * the screen goes back to text.
  *
  * @param in  the interpreter
  */
@@ -187,6 +189,7 @@ void interp_leave_program(interp_t *in) {
     in->outer_globals = NULL;
     in->outer_count   = 0;
     in->in_program    = false;
+    in->key_count     = 0;
     interp_close_files(in);
     graphics_text(in);
     graphics_reset_palette(in);

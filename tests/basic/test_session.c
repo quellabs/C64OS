@@ -112,6 +112,14 @@ static void test_program_errors(void) {
     CHECK(gives("RUN", "<GFX 320x200x8><MODE 1><00000F/000000><P1=090909><MODE 0>"
                        "<FFFFFF/000000><P1=010101>"));
     CHECK(machine_open_handles() == 0);
+
+    /* The key that ends a SLEEP goes with the program, so neither the
+     * prompt nor the next RUN finds it waiting. */
+    CHECK(gives("LOAD \"WAIT.BAS\"", ""));
+    machine_add_key(' ');
+    CHECK(gives("RUN", ""));
+    CHECK(gives("PRINT LEN(INKEY)", " 0\n"));
+
     CHECK(gives("CLR: LOAD \"X\"", ""));
 }
 
@@ -125,7 +133,7 @@ static void test_native(void) {
     CHECK(gives("LOAD \"CRASH.PRG\"", ""));
     CHECK(gives("RUN", "<RUN CRASH.PRG>?ILLEGAL ADDRESS ERROR AT 04001020 (ADDRESS 00000000)\n"));
     CHECK(gives("LOAD \"SPIN.PRG\"", ""));
-    CHECK(gives("RUN", "<RUN SPIN.PRG>?BREAK IN SPIN.PRG\n"));
+    CHECK(gives("RUN", "<RUN SPIN.PRG>"));
     CHECK(gives("LOAD \"NONE.PRG\"", "?FILE NOT FOUND ERROR\n"));
 }
 

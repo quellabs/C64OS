@@ -167,12 +167,7 @@ static void run_native(session_t *s) {
         report(s, false);
         return;
     }
-    if (info.stopped) {
-        put(s, "?BREAK IN ");
-        put(s, s->program.files[0].name);
-        put(s, "\n");
-        return;
-    }
+    /* Ended, or stopped with STOP: either way it just stops, silently. */
     if (!info.crashed) {
         return;
     }

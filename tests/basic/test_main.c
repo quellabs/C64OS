@@ -26,9 +26,11 @@ void test_check(bool ok, const char *what, const char *file, int line) {
 /**
  * Runs every test.
  *
- * @return  0 if all checks passed, 1 otherwise
+ * @param argc  the number of arguments
+ * @param argv  the arguments: the folder with the disk's sample programs
+ * @return      0 if all checks passed, 1 otherwise
  */
-int main(void) {
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0); /* every line out at once, also before a hang */
 
     test_lexer();
@@ -36,6 +38,11 @@ int main(void) {
     test_semantic();
     test_interpreter();
     test_session();
+
+    /* The samples are only run when the runner says where they are. */
+    if (argc > 1) {
+        test_samples(argv[1]);
+    }
 
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

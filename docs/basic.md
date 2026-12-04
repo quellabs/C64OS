@@ -62,7 +62,7 @@ screen back in text mode and the palette as it was.
 
 STOP, which is CTRL+ESC (the C64's RUN/STOP; PCs have no such key),
 stops a running program: `?BREAK IN GUESS.BAS LINE 14`. A native `.PRG`
-is stopped too: `?BREAK IN HELLO.PRG`.
+is stopped too, without a message: it just stops, and `READY.` comes back.
 
 ## An example
 
