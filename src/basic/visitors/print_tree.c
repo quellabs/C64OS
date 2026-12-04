@@ -92,7 +92,7 @@ static void put_fixed(writer_t *w, double x) {
 
 /**
  * Writes a number: plainly if it is moderate, else as mantissa E exponent.
- * Good enough to show a tree; PRINT's own formatting is the VM's.
+ * Good enough to show a tree; PRINT's own formatting is interpreter/number.c's.
  *
  * @param w  the writer
  * @param x  the number

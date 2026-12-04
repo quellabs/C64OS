@@ -148,8 +148,10 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
  *
  * @param v      the pass
  * @param owner  the statement it belongs to
+ * @param list   its statements
  */
-static void enter_block(ast_visitor_t *v, const ast_node_t *owner) {
+static void enter_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
+    (void)list;
     (void)owner;
     ((placement_t *)v)->blocks++;
 }
@@ -159,8 +161,10 @@ static void enter_block(ast_visitor_t *v, const ast_node_t *owner) {
  *
  * @param v      the pass
  * @param owner  the statement it belongs to
+ * @param list   its statements
  */
-static void leave_block(ast_visitor_t *v, const ast_node_t *owner) {
+static void leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
+    (void)list;
     (void)owner;
     ((placement_t *)v)->blocks--;
 }

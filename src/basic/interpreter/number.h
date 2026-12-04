@@ -1,0 +1,36 @@
+/*
+ * Numbers for the interpreter: the mathematical functions, rounding, and
+ * turning numbers into text and back.
+ *
+ * BASIC.PRG has no C library, so the functions are built on the x87 FPU's
+ * own instructions (fsin, fyl2x, f2xm1 and so on), worked out in its 80-bit
+ * long double and rounded to double at the end.
+ *
+ * Numbers are shown with up to 15 significant digits, in C's %g style:
+ * 0.5, 1234567, 1e+20, 1e-05 (docs/basic.md, "Known differences").
+ */
+#ifndef C64OS_BASIC_NUMBER_H
+#define C64OS_BASIC_NUMBER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "basic/errors.h"
+
+#define NUMBER_TEXT_MAX 24 /* the longest text number_format makes, "-1.23456789012345e-308" */
+
+bool     number_is_finite(double x);
+double   number_round(double x);
+double   number_floor(double x);
+double   number_fix(double x);
+double   number_sqrt(double x);
+double   number_sin(double x);
+double   number_cos(double x);
+double   number_tan(double x);
+double   number_atn(double x);
+double   number_exp(double x);
+double   number_log(double x);
+double   number_power(double x, double y);
+uint32_t number_format(double x, char *out);
+double   number_parse(const char *text, uint32_t length, basic_error_t *errors, uint32_t line);
+
+#endif

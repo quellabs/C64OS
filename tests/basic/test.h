@@ -15,5 +15,6 @@ void test_check(bool ok, const char *what, const char *file, int line);
 void test_lexer(void);
 void test_parser(void);
 void test_semantic(void);
+void test_interpreter(void);
 
 #endif

@@ -34,8 +34,8 @@ typedef struct ast_visitor ast_visitor_t;
 struct ast_visitor {
     bool (*enter)(ast_visitor_t *v, ast_node_t *node);
     void (*leave)(ast_visitor_t *v, const ast_node_t *node);
-    void (*enter_block)(ast_visitor_t *v, const ast_node_t *owner);
-    void (*leave_block)(ast_visitor_t *v, const ast_node_t *owner);
+    void (*enter_block)(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list);
+    void (*leave_block)(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list);
 };
 
 void     ast_walk(ast_visitor_t *v, ast_node_t *list);
@@ -46,6 +46,7 @@ void         validate_placement(semantic_t *s, ast_node_t *program);
 void         collect_procedures(semantic_t *s, ast_node_t *program);
 void         collect_labels(semantic_t *s, ast_node_t *program);
 void         resolve_symbols(semantic_t *s, ast_node_t *program);
+void         validate_jumps(semantic_t *s, ast_node_t *program);
 void         check_types(semantic_t *s, ast_node_t *program);
 basic_type_t check_expression(semantic_t *s, ast_node_t *node);
 

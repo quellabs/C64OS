@@ -29,9 +29,12 @@ void test_check(bool ok, const char *what, const char *file, int line) {
  * @return  0 if all checks passed, 1 otherwise
  */
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0); /* every line out at once, also before a hang */
+
     test_lexer();
     test_parser();
     test_semantic();
+    test_interpreter();
 
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

@@ -1,0 +1,526 @@
+/*
+ * Statements: running blocks one statement after the other, the control
+ * flow (IF, loops, SELECT, GOTO, EXIT, CONTINUE, RETURN, END), and
+ * declarations and assignments.
+ *
+ * Every statement, and every round of a loop (an empty one runs no
+ * statement), looks for ESC now and then.
+ *
+ * A statement tells its block how it ended (flow_t): most go on with the
+ * next statement; EXIT, CONTINUE and RETURN pass up until the loop or call
+ * they belong to; a GOTO passes up until the block that holds its label,
+ * which the semantic analysis made sure is one around it.
+ */
+#include "basic/interpreter/runtime.h"
+
+static flow_t exec_statement(interp_t *in, const ast_node_t *node);
+
+/**
+ * Whether a list of statements holds a node.
+ *
+ * @param list  the list
+ * @param node  the node
+ * @return      true if it does
+ */
+static bool holds(const ast_node_t *list, const ast_node_t *node) {
+    for (; list; list = list->next) {
+        if (list == node) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Runs a block's statements in order. A GOTO to a label in it goes on
+ * from there; anything else that leaves the block passes up.
+ *
+ * @param in    the interpreter
+ * @param list  the statements
+ * @return      how the block ended
+ */
+flow_t exec_block(interp_t *in, const ast_node_t *list) {
+    const ast_node_t *node = list;
+    while (node) {
+        flow_t flow = exec_statement(in, node);
+        if (flow == FLOW_NEXT) {
+            node = node->next;
+        } else if (flow == FLOW_GOTO && holds(list, in->target)) {
+            node = in->target;
+        } else {
+            return flow;
+        }
+    }
+    return FLOW_NEXT;
+}
+
+/**
+ * Whether a condition holds: anything but 0 counts as true.
+ *
+ * @param in    the interpreter
+ * @param cond  the condition
+ * @return      true if it holds
+ */
+static bool truth(interp_t *in, const ast_node_t *cond) {
+    return eval_number(in, cond) != 0;
+}
+
+/**
+ * What a loop does with how its body ended: go round again, stop, or pass
+ * it up.
+ *
+ * @param flow       how the body ended
+ * @param exit       the EXIT that leaves this kind of loop
+ * @param next       the CONTINUE that goes round this kind again
+ * @param pass       receives how the loop itself ends, if it stops
+ * @return           true to go round again
+ */
+static bool loop_goes_on(flow_t flow, flow_t exit, flow_t next, flow_t *pass) {
+    if (flow == FLOW_NEXT || flow == next) {
+        return true;
+    }
+    *pass = flow == exit ? FLOW_NEXT : flow;
+    return false;
+}
+
+/**
+ * Runs a FOR loop. The end and step are worked out once; the variable is
+ * read back every round, so the body may change it.
+ *
+ * @param in    the interpreter
+ * @param node  the FOR
+ * @return      how it ended
+ */
+static flow_t exec_for(interp_t *in, const ast_node_t *node) {
+    const ast_node_t *var  = node->a;
+    const symbol_t   *sym  = var->symbol;
+    double            from = eval_number(in, node->b);
+    double            to   = eval_number(in, node->c);
+    double            step = node->d ? eval_number(in, node->d) : 1;
+    cell_t           *cell = variable_cell(in, sym);
+    store(in, sym, cell, cell_number(from), node->line);
+
+    flow_t pass = FLOW_NEXT;
+    for (;;) {
+        interp_poll(in, node->line);
+        double value = variable_cell(in, sym)->number;
+        if (step >= 0 ? value > to : value < to) {
+            return FLOW_NEXT;
+        }
+        flow_t flow = exec_block(in, node->body);
+        if (!loop_goes_on(flow, FLOW_EXIT_FOR, FLOW_CONTINUE_FOR, &pass)) {
+            return pass;
+        }
+        cell = variable_cell(in, sym);
+        store(in, sym, cell, cell_number(checked(in, cell->number + step, node->line)), node->line);
+    }
+}
+
+/**
+ * Whether a DO loop's condition lets it go on: DO WHILE while it holds,
+ * DO UNTIL until it does, plain DO for ever.
+ *
+ * @param in    the interpreter
+ * @param node  the DO
+ * @return      true to go on
+ */
+static bool do_test(interp_t *in, const ast_node_t *node) {
+    if (node->op == TOK_NONE) {
+        return true;
+    }
+    return truth(in, node->a) == (node->op == TOK_WHILE);
+}
+
+/**
+ * Runs a DO loop, testing before every round or, with LOOP WHILE or LOOP
+ * UNTIL, after it.
+ *
+ * @param in    the interpreter
+ * @param node  the DO
+ * @return      how it ended
+ */
+static flow_t exec_do(interp_t *in, const ast_node_t *node) {
+    bool   at_end = node->flags & AST_TEST_AT_END;
+    flow_t pass   = FLOW_NEXT;
+    for (;;) {
+        interp_poll(in, node->line);
+        if (!at_end && !do_test(in, node)) {
+            return FLOW_NEXT;
+        }
+        flow_t flow = exec_block(in, node->body);
+        if (!loop_goes_on(flow, FLOW_EXIT_DO, FLOW_CONTINUE_DO, &pass)) {
+            return pass;
+        }
+        if (at_end && !do_test(in, node)) {
+            return FLOW_NEXT;
+        }
+    }
+}
+
+/**
+ * Runs a WHILE loop.
+ *
+ * @param in    the interpreter
+ * @param node  the WHILE
+ * @return      how it ended
+ */
+static flow_t exec_while(interp_t *in, const ast_node_t *node) {
+    flow_t pass = FLOW_NEXT;
+    while (truth(in, node->a)) {
+        interp_poll(in, node->line);
+        flow_t flow = exec_block(in, node->body);
+        if (!loop_goes_on(flow, FLOW_EXIT_WHILE, FLOW_CONTINUE_WHILE, &pass)) {
+            return pass;
+        }
+    }
+    return FLOW_NEXT;
+}
+
+/**
+ * Compares a SELECT's value with a CASE's value.
+ *
+ * @param in     the interpreter
+ * @param value  the SELECT's value
+ * @param node   the CASE's expression, of the same type
+ * @return       below 0, 0 or above 0 as value is below, equal to or above it
+ */
+static int case_compare(interp_t *in, const cell_t *value, const ast_node_t *node) {
+    cell_t other = eval(in, node);
+    int    order;
+    if (node->type == TYPE_STRING) {
+        order = string_compare(value->string, other.string);
+        string_release(in->heap, other.string);
+    } else {
+        order = value->number < other.number ? -1 : value->number > other.number ? 1 : 0;
+    }
+    return order;
+}
+
+/**
+ * Whether one test of a CASE matches: a value, a range (x TO y), or a
+ * comparison (IS < x).
+ *
+ * @param in     the interpreter
+ * @param value  the SELECT's value
+ * @param test   the test
+ * @return       true if it matches
+ */
+static bool case_matches(interp_t *in, const cell_t *value, const ast_node_t *test) {
+    if (test->kind == AST_RANGE) {
+        return case_compare(in, value, test->a) >= 0 && case_compare(in, value, test->b) <= 0;
+    }
+    if (test->kind != AST_CASE_IS) {
+        return case_compare(in, value, test) == 0;
+    }
+
+    int order = case_compare(in, value, test->a);
+    switch (test->op) {
+    case TOK_EQUAL:
+        return order == 0;
+    case TOK_UNEQUAL:
+        return order != 0;
+    case TOK_LESS:
+        return order < 0;
+    case TOK_GREATER:
+        return order > 0;
+    case TOK_LESS_EQUAL:
+        return order <= 0;
+    default:
+        return order >= 0;
+    }
+}
+
+/**
+ * Runs a SELECT CASE: the first CASE that matches, or CASE ELSE.
+ *
+ * @param in    the interpreter
+ * @param node  the SELECT
+ * @return      how the chosen CASE ended
+ */
+static flow_t exec_select(interp_t *in, const ast_node_t *node) {
+    cell_t value = eval(in, node->a);
+
+    /* Find the CASE; its body runs after the value is given back. */
+    const ast_node_t *chosen = NULL;
+    for (const ast_node_t *c = node->body; c && !chosen; c = c->next) {
+        bool match = c->flags & AST_CASE_ELSE;
+        for (const ast_node_t *test = c->a; test && !match; test = test->next) {
+            match = case_matches(in, &value, test);
+        }
+        chosen = match ? c : NULL;
+    }
+    cell_clear(in->heap, &value);
+    return chosen ? exec_block(in, chosen->body) : FLOW_NEXT;
+}
+
+/**
+ * Works out an array's bounds from its RANGEs: (10) is 0 to 10, (1 TO 8)
+ * is 1 to 8.
+ *
+ * @param in     the interpreter
+ * @param range  the first RANGE
+ * @param shape  receives the dimensions and bounds
+ * @param line   the program line, for the error
+ */
+static void array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape,
+                        uint32_t line) {
+    shape->dimensions = 0;
+    for (; range; range = range->next) {
+        if (shape->dimensions == ARRAY_DIMENSIONS_MAX) {
+            interp_raise(in, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, line);
+        }
+        uint32_t d      = shape->dimensions++;
+        shape->lower[d] = range->a ? eval_integer(in, range->a) : 0;
+        shape->upper[d] = eval_integer(in, range->b);
+    }
+}
+
+/**
+ * Sizes an array (DIM with bounds, REDIM): a new one, or with PRESERVE
+ * the old one reshaped.
+ *
+ * @param in        the interpreter
+ * @param decl      the DECL, with its bounds
+ * @param preserve  whether to keep the elements
+ */
+static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
+    basic_array_t shape;
+    array_shape(in, decl->a, &shape, decl->line);
+
+    cell_t        *cell = variable_cell(in, decl->symbol);
+    basic_array_t *a;
+    if (preserve && cell->array) {
+        a           = array_resize(in->heap, cell->array, &shape, decl->line);
+        cell->array = NULL;
+    } else {
+        a = array_new(in->heap, shape.dimensions, shape.lower, shape.upper, decl->line);
+    }
+    cell_t value = { .tag = CELL_ARRAY, .array = a };
+    cell_move(in->heap, cell, value);
+}
+
+/**
+ * Runs DIM or STATIC: every name starts again at its starting value, 0 or
+ * "", or as a new array. A STATIC variable starts only the first time.
+ *
+ * @param in    the interpreter
+ * @param node  the DIM
+ */
+static void exec_dim(interp_t *in, ast_node_t *node) {
+    if (node->flags & AST_DONE) {
+        return;
+    }
+    if (node->flags & AST_STATIC) {
+        node->flags |= AST_DONE;
+    }
+
+    for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+        const symbol_t *sym = decl->symbol;
+        if (sym->kind == SYM_ARRAY && decl->a) {
+            size_array(in, decl, false);
+        } else if (sym->kind == SYM_ARRAY) {
+            cell_clear(in->heap, variable_cell(in, sym));
+        } else {
+            cell_t value = decl->b ? eval(in, decl->b) : cell_number(0);
+            store(in, sym, variable_cell(in, sym), value, decl->line);
+        }
+    }
+}
+
+/**
+ * Runs VAR or CONST: every name gets its value.
+ *
+ * @param in    the interpreter
+ * @param node  the VAR or CONST
+ */
+static void exec_valued(interp_t *in, const ast_node_t *node) {
+    for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+        cell_t value = eval(in, decl->b);
+        store(in, decl->symbol, variable_cell(in, decl->symbol), value, decl->line);
+    }
+}
+
+/**
+ * Works out a compound assignment's new value from the target's value:
+ * x += 1 is x = x + 1.
+ *
+ * @param in    the interpreter
+ * @param node  the ASSIGN
+ * @param old   the target's value, given back here
+ * @param add   the value on the right, given back here
+ * @return      the new value
+ */
+static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t add) {
+    if (node->a->type == TYPE_STRING) {
+        basic_string_t *right =
+            add.tag == CELL_STRING ? add.string : number_text(in, add.number, node->line);
+        cell_t result = cell_string(string_join(in->heap, old.string, right, node->line));
+        string_release(in->heap, old.string);
+        string_release(in->heap, right);
+        return result;
+    }
+
+    token_type_t op;
+    switch (node->op) {
+    case TOK_PLUS_ASSIGN:
+        op = TOK_PLUS;
+        break;
+    case TOK_MINUS_ASSIGN:
+        op = TOK_MINUS;
+        break;
+    case TOK_STAR_ASSIGN:
+        op = TOK_STAR;
+        break;
+    case TOK_SLASH_ASSIGN:
+        op = TOK_SLASH;
+        break;
+    case TOK_CARET_ASSIGN:
+        op = TOK_CARET;
+        break;
+    default:
+        op = TOK_BACKSLASH;
+        break;
+    }
+    return cell_number(operate(in, op, old.number, add.number, node->line));
+}
+
+/**
+ * Runs an assignment, plain or compound.
+ *
+ * @param in    the interpreter
+ * @param node  the ASSIGN
+ */
+static void exec_assign(interp_t *in, const ast_node_t *node) {
+    cell_t value = eval(in, node->b);
+    if (node->op != TOK_EQUAL) {
+        const ast_node_t *t = node->a;
+        cell_t old = cell_copy(t->symbol->kind == SYM_ARRAY ? element_cell(in, t)
+                                                            : variable_cell(in, t->symbol));
+        value      = compound(in, node, old, value);
+    }
+    assign(in, node->a, value);
+}
+
+/**
+ * Runs a statement that always goes on with the next one.
+ *
+ * @param in    the interpreter
+ * @param node  the statement (DIM marks a STATIC done on it)
+ */
+static void exec_simple(interp_t *in, ast_node_t *node) {
+    switch (node->kind) {
+    case AST_ASSIGN:
+        exec_assign(in, node);
+        break;
+    case AST_PRINT:
+        exec_print(in, node);
+        break;
+    case AST_INPUT:
+        exec_input(in, node);
+        break;
+    case AST_COMMAND:
+        exec_command(in, node);
+        break;
+    case AST_DIM:
+        exec_dim(in, node);
+        break;
+    case AST_VAR:
+    case AST_CONST:
+        exec_valued(in, node);
+        break;
+    case AST_READ:
+        exec_read(in, node);
+        break;
+    case AST_RESTORE:
+        exec_restore(in, node);
+        break;
+    case AST_REDIM:
+        for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+            size_array(in, decl, node->flags & AST_PRESERVE);
+        }
+        break;
+    case AST_CALL: {
+        cell_t result = call_procedure(in, node->symbol, node->a, node->line);
+        cell_clear(in->heap, &result);
+        break;
+    }
+    case AST_RESULT: {
+        cell_t value = eval(in, node->a);
+        store(in, in->frame->procedure, &in->frame->result, value, node->line);
+        break;
+    }
+    case AST_PSET:
+    case AST_LINE:
+    case AST_OPEN:
+    case AST_CLOSE:
+    case AST_SHOW:
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+    default: /* LABEL, DATA, SUB, FUNCTION, INCLUDE: nothing to do here */
+        break;
+    }
+}
+
+/**
+ * Runs a statement that leaves its block: EXIT, CONTINUE, RETURN, GOTO,
+ * END.
+ *
+ * @param in    the interpreter
+ * @param node  the statement
+ * @return      how it leaves
+ */
+static flow_t exec_jump(interp_t *in, const ast_node_t *node) {
+    switch (node->kind) {
+    case AST_EXIT:
+        return node->op == TOK_FOR     ? FLOW_EXIT_FOR
+               : node->op == TOK_DO    ? FLOW_EXIT_DO
+               : node->op == TOK_WHILE ? FLOW_EXIT_WHILE
+                                       : FLOW_RETURN;
+    case AST_CONTINUE:
+        return node->op == TOK_FOR  ? FLOW_CONTINUE_FOR
+               : node->op == TOK_DO ? FLOW_CONTINUE_DO
+                                    : FLOW_CONTINUE_WHILE;
+    case AST_RETURN:
+        if (node->a) {
+            cell_t value = eval(in, node->a);
+            store(in, in->frame->procedure, &in->frame->result, value, node->line);
+        }
+        return FLOW_RETURN;
+    case AST_GOTO:
+        in->target = node->symbol->node;
+        return FLOW_GOTO;
+    default: /* END */
+        basic_longjmp(&in->end, 1);
+    }
+}
+
+/**
+ * Runs one statement.
+ *
+ * @param in    the interpreter
+ * @param node  the statement
+ * @return      how it ended
+ */
+static flow_t exec_statement(interp_t *in, const ast_node_t *node) {
+    interp_poll(in, node->line);
+    switch (node->kind) {
+    case AST_IF:
+        return exec_block(in, truth(in, node->a) ? node->body : node->b);
+    case AST_FOR:
+        return exec_for(in, node);
+    case AST_DO:
+        return exec_do(in, node);
+    case AST_WHILE:
+        return exec_while(in, node);
+    case AST_SELECT:
+        return exec_select(in, node);
+    case AST_EXIT:
+    case AST_CONTINUE:
+    case AST_RETURN:
+    case AST_GOTO:
+    case AST_END:
+        return exec_jump(in, node);
+    default:
+        exec_simple(in, (ast_node_t *)node);
+        return FLOW_NEXT;
+    }
+}

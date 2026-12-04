@@ -1,0 +1,300 @@
+/*
+ * The interpreter (interpreter.h): running a program or a line, the
+ * global cells, calls of SUBs and FUNCTIONs, and the keyboard.
+ */
+#include "basic/interpreter/runtime.h"
+#include "shared/keys.h"
+
+#define CALL_DEPTH_MAX 200 /* calls within calls; each takes C stack */
+#define POLL_EVERY     256 /* statements between looks for ESC */
+
+/**
+ * Sets up an interpreter with no variables yet.
+ *
+ * @param in      the interpreter
+ * @param heap    where strings, arrays and frames are taken from
+ * @param io      the screen, keyboard, clock and memory
+ * @param errors  where errors are raised to
+ */
+void interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors) {
+    *in           = (interp_t){ 0 };
+    in->heap      = heap;
+    in->io        = io;
+    in->errors    = errors;
+    in->fg        = io->fg;
+    in->bg        = io->bg;
+    in->random    = 0x2545F4914F6CDD1DULL;
+    in->countdown = POLL_EVERY;
+}
+
+/**
+ * Raises an error found while running.
+ *
+ * @param in    the interpreter
+ * @param code  what went wrong
+ * @param line  the program line
+ */
+__attribute__((noreturn)) void interp_raise(interp_t *in, basic_error_code_t code, uint32_t line) {
+    basic_raise(in->errors, code, line);
+}
+
+/**
+ * Makes room for more global cells, keeping the ones there are. At
+ * READY. every line may declare new variables.
+ *
+ * @param in     the interpreter
+ * @param count  how many are needed
+ */
+static void reserve_globals(interp_t *in, uint32_t count) {
+    if (count <= in->global_count) {
+        return;
+    }
+    cell_t *cells = heap_alloc_zero(in->heap, count * sizeof(cell_t), 0);
+    for (uint32_t i = 0; i < in->global_count; i++) {
+        cells[i] = in->globals[i];
+    }
+    heap_free(in->heap, in->globals);
+    in->globals      = cells;
+    in->global_count = count;
+}
+
+/**
+ * Runs a program, or a line typed at READY.
+ *
+ * @param in       the interpreter
+ * @param program  its statements, checked by the semantic analysis
+ * @param globals  how many global cells it uses (symbols_t.globals)
+ */
+void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
+    reserve_globals(in, globals);
+    in->frame   = NULL;
+    in->depth   = 0;
+    in->request = REQUEST_NONE;
+    data_init(in, program);
+
+    /* END may come from inside calls, leaving their frames behind. */
+    if (basic_setjmp(&in->end) != 0) {
+        interp_recover(in);
+        return;
+    }
+    exec_block(in, program);
+    heap_free(in->heap, in->data);
+    in->data       = NULL;
+    in->data_count = 0;
+}
+
+/**
+ * Marks a cell's string or array as still in use, and recounts the
+ * string's users.
+ *
+ * @param cell  the cell
+ */
+static void mark_cell(cell_t *cell) {
+    if (cell->tag == CELL_STRING && cell->string) {
+        basic_string_t *s = cell->string;
+        s->refs           = heap_mark(s) ? s->refs + 1 : 1;
+    } else if (cell->tag == CELL_ARRAY && cell->array) {
+        heap_mark(cell->array);
+        for (uint64_t i = 0; i < cell->array->count; i++) {
+            mark_cell(&cell->array->cells[i]);
+        }
+    }
+}
+
+/**
+ * Cleans up after an error or an END inside calls: keeps what the global
+ * cells hold, and frees everything else in the heap (the frames of the
+ * calls, the values being worked on, the list of DATA statements).
+ *
+ * @param in  the interpreter
+ */
+void interp_recover(interp_t *in) {
+    in->frame      = NULL;
+    in->depth      = 0;
+    in->data       = NULL;
+    in->data_count = 0;
+    if (in->globals) {
+        heap_mark(in->globals);
+        for (uint32_t i = 0; i < in->global_count; i++) {
+            mark_cell(&in->globals[i]);
+        }
+    }
+    heap_sweep(in->heap);
+}
+
+/**
+ * Forgets all global variables (CLR, NEW).
+ *
+ * @param in  the interpreter
+ */
+void interp_clear(interp_t *in) {
+    for (uint32_t i = 0; i < in->global_count; i++) {
+        cell_clear(in->heap, &in->globals[i]);
+    }
+    heap_free(in->heap, in->globals);
+    in->globals      = NULL;
+    in->global_count = 0;
+}
+
+/**
+ * The cell a BYREF argument refers to: a variable or an array element.
+ *
+ * @param in   the interpreter
+ * @param arg  the argument
+ * @return     its cell, or NULL if it is some other expression, which is
+ *             then passed by value
+ */
+static cell_t *reference(interp_t *in, const ast_node_t *arg) {
+    if (arg->kind != AST_NAME) {
+        return NULL;
+    }
+    if (arg->symbol->kind == SYM_VARIABLE) {
+        return variable_cell(in, arg->symbol);
+    }
+    if (arg->symbol->kind == SYM_ARRAY && arg->a) {
+        return element_cell(in, arg);
+    }
+    return NULL;
+}
+
+/**
+ * Fills in the parameters of a new frame from the arguments, worked out
+ * while the caller's cells are still the ones seen.
+ *
+ * @param in      the interpreter
+ * @param params  the parameters (DECLs)
+ * @param args    the arguments, as many
+ * @param cells   the new frame's cells
+ */
+static void pass_arguments(interp_t *in, const ast_node_t *params, const ast_node_t *args,
+                           cell_t *cells) {
+    for (; params; params = params->next, args = args->next) {
+        const symbol_t *sym  = params->symbol;
+        cell_t         *cell = &cells[sym->slot];
+
+        /* Arrays, and variables passed BYREF, are referred to. */
+        cell_t *target = NULL;
+        if (sym->kind == SYM_ARRAY) {
+            target = variable_cell(in, args->symbol);
+        } else if (sym->flags & SYM_BYREF) {
+            target = reference(in, args);
+        }
+        if (target) {
+            cell->tag = CELL_REF;
+            cell->ref = target;
+            continue;
+        }
+        store(in, sym, cell, eval(in, args), args->line);
+    }
+}
+
+/**
+ * Calls a SUB or FUNCTION: a new frame for its own cells, the arguments
+ * in its parameters, then its body.
+ *
+ * @param in    the interpreter
+ * @param proc  its symbol
+ * @param args  the arguments
+ * @param line  the line of the call, for errors
+ * @return      a FUNCTION's result (a SUB's is 0), which the caller owns
+ */
+cell_t call_procedure(interp_t *in, const symbol_t *proc, const ast_node_t *args, uint32_t line) {
+    if (in->depth >= CALL_DEPTH_MAX) {
+        interp_raise(in, BASIC_ERR_OUT_OF_MEMORY, line);
+    }
+    frame_t f = { NULL, cell_number(0), proc, in->frame };
+    if (proc->frame > 0) {
+        f.cells = heap_alloc_zero(in->heap, proc->frame * sizeof(cell_t), line);
+    }
+    pass_arguments(in, proc->node->a, args, f.cells);
+
+    in->frame = &f;
+    in->depth++;
+    exec_block(in, proc->node->body);
+    in->frame = f.caller;
+    in->depth--;
+
+    /* Give back the frame's cells; the references are not its own. */
+    for (uint32_t i = 0; i < proc->frame; i++) {
+        if (f.cells[i].tag != CELL_REF) {
+            cell_clear(in->heap, &f.cells[i]);
+        }
+    }
+    heap_free(in->heap, f.cells);
+    return f.result;
+}
+
+/**
+ * Takes a key read from the keyboard: ESC stops the program, others wait
+ * in the queue for INKEY.
+ *
+ * @param in    the interpreter
+ * @param key   the key, or KEY_NONE
+ * @param line  the program line, for BREAK
+ */
+static void take_key(interp_t *in, int key, uint32_t line) {
+    if (key == KEY_CLEAR) {
+        in->key_count = 0;
+        interp_raise(in, BASIC_ERR_BREAK, line);
+    }
+    if (key != KEY_NONE && in->key_count < KEY_QUEUE) {
+        in->keys[in->key_count++] = key;
+    }
+}
+
+/**
+ * Looks for ESC now and then, as statements run.
+ *
+ * @param in    the interpreter
+ * @param line  the statement's line, for BREAK
+ */
+void interp_poll(interp_t *in, uint32_t line) {
+    if (--in->countdown > 0) {
+        return;
+    }
+    in->countdown = POLL_EVERY;
+    take_key(in, in->io->try_key(in->io), line);
+}
+
+/**
+ * The next key: one in the queue, or from the keyboard.
+ *
+ * @param in    the interpreter
+ * @param wait  whether to wait for one
+ * @param line  the program line, for BREAK
+ * @return      the key, or KEY_NONE if not waiting and none was pressed
+ */
+int interp_key(interp_t *in, bool wait, uint32_t line) {
+    if (in->key_count == 0) {
+        take_key(in, wait ? in->io->get_key(in->io) : in->io->try_key(in->io), line);
+    }
+    if (in->key_count == 0) {
+        return KEY_NONE;
+    }
+
+    int key = in->keys[0];
+    in->key_count--;
+    for (uint32_t i = 0; i < in->key_count; i++) {
+        in->keys[i] = in->keys[i + 1];
+    }
+    return key;
+}
+
+/**
+ * Waits a while, or until a key is pressed (SLEEP). The key stays for
+ * INKEY, as in FreeBASIC.
+ *
+ * @param in    the interpreter
+ * @param ms    how many milliseconds; below 0: until a key
+ * @param line  the program line, for BREAK
+ */
+void interp_sleep(interp_t *in, int64_t ms, uint32_t line) {
+    uint64_t start = in->io->ticks(in->io);
+    uint64_t wait  = (uint64_t)(ms < 0 ? 0 : ms) * 60 / 1000;
+    while (in->key_count == 0) {
+        if (ms >= 0 && in->io->ticks(in->io) - start >= wait) {
+            return;
+        }
+        take_key(in, in->io->try_key(in->io), line);
+    }
+}

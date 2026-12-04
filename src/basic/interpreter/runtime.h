@@ -1,0 +1,74 @@
+/*
+ * The interpreter's parts, as they use each other (interpreter.h for the
+ * whole):
+ *   interpreter.c  running a program, the global cells, calls and frames,
+ *                  the keyboard and ESC;
+ *   statements.c   statements and blocks: control flow and declarations;
+ *   expression.c   expressions and operators, variables and array
+ *                  elements, putting values into them;
+ *   functions.c    the built-in functions;
+ *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
+ *   print.c        PRINT and INPUT;
+ *   data.c         DATA, READ and RESTORE.
+ */
+#ifndef C64OS_BASIC_RUNTIME_H
+#define C64OS_BASIC_RUNTIME_H
+
+#include "basic/interpreter/interpreter.h"
+#include "basic/symbols.h"
+
+/* How a statement ends: going on with the next one, or leaving a loop,
+ * a call or a block. */
+typedef enum {
+    FLOW_NEXT,
+    FLOW_EXIT_FOR,
+    FLOW_EXIT_DO,
+    FLOW_EXIT_WHILE,
+    FLOW_CONTINUE_FOR,
+    FLOW_CONTINUE_DO,
+    FLOW_CONTINUE_WHILE,
+    FLOW_RETURN, /* EXIT SUB, EXIT FUNCTION, RETURN */
+    FLOW_GOTO,   /* to interp_t.target */
+} flow_t;
+
+/* interpreter.c */
+__attribute__((noreturn)) void interp_raise(interp_t *in, basic_error_code_t code, uint32_t line);
+cell_t call_procedure(interp_t *in, const symbol_t *proc, const ast_node_t *args, uint32_t line);
+void   interp_poll(interp_t *in, uint32_t line);
+int    interp_key(interp_t *in, bool wait, uint32_t line);
+void   interp_sleep(interp_t *in, int64_t ms, uint32_t line);
+
+/* statements.c */
+flow_t exec_block(interp_t *in, const ast_node_t *list);
+
+/* expression.c */
+cell_t          eval(interp_t *in, const ast_node_t *node);
+double          eval_number(interp_t *in, const ast_node_t *node);
+int64_t         eval_integer(interp_t *in, const ast_node_t *node);
+basic_string_t *eval_string(interp_t *in, const ast_node_t *node);
+double          checked(interp_t *in, double x, uint32_t line);
+double          operate(interp_t *in, token_type_t op, double a, double b, uint32_t line);
+int64_t         to_integer(interp_t *in, double x, uint32_t line);
+basic_string_t *number_text(interp_t *in, double x, uint32_t line);
+cell_t         *variable_cell(interp_t *in, const symbol_t *sym);
+cell_t         *element_cell(interp_t *in, const ast_node_t *name);
+void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line);
+void            assign(interp_t *in, const ast_node_t *target, cell_t value);
+
+/* functions.c */
+cell_t call_builtin(interp_t *in, const ast_node_t *node);
+void   random_seed(interp_t *in, double seed);
+
+/* commands.c */
+void exec_command(interp_t *in, const ast_node_t *node);
+
+/* print.c */
+void exec_print(interp_t *in, const ast_node_t *node);
+void exec_input(interp_t *in, const ast_node_t *node);
+
+/* data.c */
+void data_init(interp_t *in, ast_node_t *program);
+void exec_read(interp_t *in, const ast_node_t *node);
+void exec_restore(interp_t *in, const ast_node_t *node);
+
+#endif

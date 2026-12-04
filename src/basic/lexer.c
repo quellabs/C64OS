@@ -240,7 +240,7 @@ static token_t scan_radix(lexer_t *lx, uint32_t start, uint32_t line, uint32_t r
  * @param e  the power, within +/-EXPONENT_MAX plus the digits of a number
  * @return   m * 10^e; above DBL_MAX if it does not fit a double
  */
-static long double scale10(long double m, int e) {
+long double lexer_scale10(long double m, int e) {
     while (e > POWER_MAX && m <= DBL_MAX) {
         m *= powers_of_ten[POWER_MAX];
         e -= POWER_MAX;
@@ -325,7 +325,7 @@ static token_t scan_decimal(lexer_t *lx) {
     }
 
     /* The value: the significant digits, scaled by the place and exponent. */
-    long double value = scale10((long double)mant, exponent + scan_exponent(lx));
+    long double value = lexer_scale10((long double)mant, exponent + scan_exponent(lx));
     if (value > DBL_MAX) {
         return make_error(lx, BASIC_ERR_OVERFLOW, start, line);
     }

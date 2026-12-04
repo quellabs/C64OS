@@ -1,7 +1,7 @@
 /*
  * Non-local jumps, like the C library's setjmp and longjmp (which a
  * freestanding program does not have). BASIC uses them as the C version of
- * exceptions: an error deep inside the lexer, parser or virtual machine
+ * exceptions: an error deep inside the lexer, parser or interpreter
  * jumps straight back to whoever started the work (see errors.h).
  *
  * basic_setjmp saves the registers the Microsoft x64 calling convention

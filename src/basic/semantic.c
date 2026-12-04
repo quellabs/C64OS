@@ -56,5 +56,6 @@ void semantic_analyze(semantic_t *s, ast_node_t *program) {
     collect_procedures(s, program);
     collect_labels(s, program);
     resolve_symbols(s, program);
+    validate_jumps(s, program);
     check_types(s, program);
 }

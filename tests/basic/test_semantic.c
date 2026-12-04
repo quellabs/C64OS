@@ -271,6 +271,14 @@ static void test_labels(void) {
     CHECK(fails("top:\nSUB s\nGOTO top\nEND SUB", BASIC_ERR_LABEL_NOT_DEFINED, 3));
     CHECK(passes("SUB s\ntop:\nGOTO top\nEND SUB\ntop:"));
     CHECK(passes("levels:\nDATA 1\nSUB s\nRESTORE levels\nEND SUB"));
+
+    /* GOTO out of blocks, or within one, but never into one. */
+    CHECK(passes("again:\nFOR i AS INTEGER = 1 TO 3\nIF i = 2 THEN GOTO again\nNEXT"));
+    CHECK(passes("FOR i AS INTEGER = 1 TO 3\nGOTO skip\nPRINT i\nskip:\nNEXT"));
+    CHECK(passes("DO\nIF INKEY <> \"\" THEN GOTO done\nLOOP\ndone:"));
+    CHECK(fails("GOTO inside\nFOR i AS INTEGER = 1 TO 3\ninside:\nNEXT", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("IF 1 THEN\na:\nELSE\nGOTO a\nEND IF", BASIC_ERR_SYNTAX, 4));
+    CHECK(fails("WHILE 1\nx:\nWEND\nWHILE 1\nGOTO x\nWEND", BASIC_ERR_SYNTAX, 5));
 }
 
 /**
@@ -335,7 +343,7 @@ static void test_example(void) {
                  "END\n"
                  "SUB celebrate (n AS DOUBLE)\n"
                  "    BORDER RGB(255, 0, 0)\n"
-                 "    PRINT \"GOT IT IN\"; n; \"TRIES!\"\n"
+                 "    PRINT \"GOT IT IN\"; n; \" TRIES!\"\n"
                  "END SUB\n"));
 
     /* Types are noted on the tree: secret = INT(RND * TOP) + 1 */

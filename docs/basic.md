@@ -80,7 +80,7 @@ END
 
 SUB celebrate (n AS DOUBLE)
     BORDER RGB(255, 0, 0)
-    PRINT "GOT IT IN"; n; "TRIES!"
+    PRINT "GOT IT IN"; n; " TRIES!"
 END SUB
 ```
 
@@ -241,7 +241,10 @@ WEND
 - `CONTINUE FOR`, `CONTINUE DO`, `CONTINUE WHILE` go on with the next
   round.
 - `GOTO label` jumps to `label:` on a line of its own, in the same `SUB`,
-  `FUNCTION` or main program. There is no `GOSUB`: what it did is a `SUB`.
+  `FUNCTION` or main program, and in the same block as the `GOTO` or one
+  around it: a `GOTO` can leave a loop, but cannot jump into one (that would
+  skip the `FOR` or `DO` that starts it). There is no `GOSUB`: what it did
+  is a `SUB`.
 - A `FOR` loop's variable must be declared, like any other, before the
   loop or in it: `FOR i AS INTEGER = 1 TO 10`.
 - `END` ends the program.
@@ -315,7 +318,7 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 | `SCREEN mode [, depth]` | opens a FreeBASIC graphics mode, from the table below, at 8 bits unless `depth` (8, 16 or 32) says otherwise |
 | `SCREENRES width, height [, depth]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise |
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette; `PALETTE` alone puts the default back |
-| `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. `?` is short for `PRINT` |
+| `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT` |
 | `CLS` | clears the screen shown to the background colour |
 | `LOCATE row, col` | moves the cursor (from 1) |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
@@ -359,14 +362,16 @@ screen and for data a program puts in the BASIC area on purpose.
 
 | Statement / function | Does |
 |---|---|
-| `INPUT "PROMPT"; a, b` | asks for values, typed with the screen editor; `INPUT a` prints `? ` |
-| `LINE INPUT "PROMPT"; s` | a whole line, commas included |
+| `INPUT "PROMPT"; a, b` | asks for values, typed with the screen editor and separated by commas; `;` after the prompt adds `? `, `,` adds nothing; `INPUT a` prints `? `. A number is read as `VAL` reads it; values not typed are `0` or `""` |
+| `LINE INPUT "PROMPT"; s` | a whole line, commas included; no `? ` is added |
 | `INKEY` | the key pressed, or `""` if none; does not wait |
 | `SLEEP` / `SLEEP ms` | waits for a key / for ms milliseconds or a key |
 
-`INKEY` gives a character for ordinary keys, `CHR(27)` for ESC, `CHR(13)`
-for RETURN, and for the others two characters: `CHR(255)` followed by the
-key's code: 72 up, 80 down, 75 left, 77 right, 71 HOME, 79 END, 83 DELETE.
+`INKEY` gives a character for ordinary keys, `CHR(13)` for RETURN, and for
+the others two characters: `CHR(255)` followed by the key's code: 72 up,
+80 down, 75 left, 77 right, 71 HOME, 79 END, 83 DELETE. ESC never reaches
+`INKEY`: it stops the program (`?BREAK`). `SLEEP` leaves the key that ends
+it for `INKEY`.
 
 ## Drives and files
 
@@ -428,7 +433,7 @@ DATA "EASY", 1, "NORMAL", 2, "HARD", 4
 |---|---|
 | Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `SQR`, `SIN`, `COS`, `TAN`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1; `RANDOMIZE seed` restarts it) |
 | Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
-| Converting | `STR(n)`, `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
+| Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`), `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
 | System | `FRE` (free bytes in the BASIC area) |
 
@@ -486,11 +491,12 @@ others while it runs.
   its own address (see [memory-map.md](memory-map.md)), using only the
   KERNAL jump table, like any `.PRG`. The kernel knows nothing of the
   language.
-- **Translated before it runs**: `RUN` (or a prompt line) reads the program
-  once, checks it, and translates it into compact code for a small virtual
-  machine, which then runs it. That is why typing errors show up before the
-  program starts, and why it runs much faster than reading the text line by
-  line, as the C64 did.
+- **Checked before it runs**: `RUN` (or a prompt line) reads the whole
+  program once into a syntax tree and checks it: declarations, types,
+  arguments, labels and blocks. That is why typing errors show up before
+  the program starts. The interpreter then runs the checked tree directly,
+  with every name already bound to its variable, instead of reading the
+  text line by line as the C64 did.
 - **The BASIC area** (`0x01000000`, 16 MiB) holds the loaded text, the
   translated program, variables, arrays and strings, managed by BASIC
   itself.
@@ -526,6 +532,11 @@ others while it runs.
   (it needs pointers).
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
   mode only has 16 colours).
+- A `GOTO` cannot jump into a block (see "Control flow").
+- ESC stops the program, so `INKEY` never gives `CHR(27)`.
+- Numbers are shown with up to 15 significant digits, as `0.5`, `1e+20`
+  and `1e-05` (C's `%g` style). FreeBASIC's documentation does not say how
+  it shows them, so this may differ in detail.
 - Only what this document lists exists; anything else from FreeBASIC is a
   `?SYNTAX ERROR` at `RUN`.
 

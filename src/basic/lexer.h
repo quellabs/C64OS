@@ -53,5 +53,6 @@ bool          lexer_optional_match(lexer_t *lx, token_type_t type, token_t *out)
 uint32_t      lexer_line(const lexer_t *lx);
 lexer_state_t lexer_save(const lexer_t *lx);
 void          lexer_restore(lexer_t *lx, lexer_state_t state);
+long double   lexer_scale10(long double m, int e);
 
 #endif

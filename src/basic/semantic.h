@@ -15,7 +15,9 @@
  *                          symbol (VARIABLE NOT DECLARED, DUPLICATE
  *                          DEFINITION, ARGUMENT-COUNT MISMATCH, LABEL NOT
  *                          DEFINED);
- *   5. check_types         the types of values (TYPE MISMATCH), and the
+ *   5. validate_jumps      GOTO only to a label in its own block or one
+ *                          around it, never into a block;
+ *   6. check_types         the types of values (TYPE MISMATCH), and the
  *                          built-ins' arguments.
  * The first error raises (errors.h), with its line.
  */

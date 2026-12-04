@@ -1,0 +1,79 @@
+/*
+ * The interpreter's values: numbers, strings and arrays, and the cells
+ * that hold them.
+ *
+ * A cell holds one value: a variable's, an array element's, or a result
+ * being worked out. A cell of zeros is the number 0, and also the empty
+ * string, so new variables need nothing but clearing. The tag says what
+ * the cell owns, for giving it back: the type of a variable's value is
+ * known from its symbol.
+ *
+ * Strings are immutable text in the heap with a count of their users, so
+ * copying a string value only counts one more; NULL is "". An array lives
+ * in the heap too, owned by one cell. A BYREF parameter's cell refers to
+ * the cell it stands for, and so does an array parameter's.
+ */
+#ifndef C64OS_BASIC_VALUE_H
+#define C64OS_BASIC_VALUE_H
+
+#include <stdint.h>
+#include "basic/ast/ast.h"
+#include "basic/interpreter/heap.h"
+
+#define ARRAY_DIMENSIONS_MAX 8 /* as in FreeBASIC */
+
+typedef enum {
+    CELL_NUMBER,
+    CELL_STRING,
+    CELL_ARRAY,
+    CELL_REF,
+} cell_tag_t;
+
+typedef struct {
+    uint32_t refs; /* how many cells hold it */
+    uint32_t length;
+    char     text[];
+} basic_string_t;
+
+typedef struct basic_array basic_array_t;
+typedef struct cell        cell_t;
+
+struct cell {
+    cell_tag_t tag;
+
+    union {
+        double          number;
+        basic_string_t *string;
+        basic_array_t  *array;
+        cell_t         *ref;
+    };
+};
+
+struct basic_array {
+    uint32_t dimensions;
+    int64_t  lower[ARRAY_DIMENSIONS_MAX];
+    int64_t  upper[ARRAY_DIMENSIONS_MAX];
+    uint64_t count; /* the number of elements */
+    cell_t   cells[];
+};
+
+cell_t          cell_number(double number);
+cell_t          cell_string(basic_string_t *string);
+void            cell_clear(heap_t *heap, cell_t *cell);
+void            cell_move(heap_t *heap, cell_t *dst, cell_t value);
+cell_t          cell_copy(const cell_t *cell);
+basic_string_t *string_new(heap_t *heap, const char *text, uint64_t length, uint32_t line);
+basic_string_t *string_join(heap_t *heap, const basic_string_t *a, const basic_string_t *b,
+                            uint32_t line);
+basic_string_t *string_retain(basic_string_t *s);
+void            string_release(heap_t *heap, basic_string_t *s);
+uint32_t        string_length(const basic_string_t *s);
+const char     *string_text(const basic_string_t *s);
+int             string_compare(const basic_string_t *a, const basic_string_t *b);
+basic_array_t  *array_new(heap_t *heap, uint32_t dimensions, const int64_t *lower,
+                          const int64_t *upper, uint32_t line);
+basic_array_t  *array_resize(heap_t *heap, basic_array_t *old, const basic_array_t *shape,
+                             uint32_t line);
+void            array_free(heap_t *heap, basic_array_t *array);
+
+#endif

@@ -13,11 +13,11 @@
  */
 static void walk_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
     if (v->enter_block) {
-        v->enter_block(v, owner);
+        v->enter_block(v, owner, list);
     }
     ast_walk(v, list);
     if (v->leave_block) {
-        v->leave_block(v, owner);
+        v->leave_block(v, owner, list);
     }
 }
 

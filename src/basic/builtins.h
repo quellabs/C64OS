@@ -2,7 +2,8 @@
  * The signatures of BASIC's built-in functions and command statements
  * (docs/basic.md, the tables of functions and statements): how many
  * arguments each takes, of which types, and what a function gives. The
- * semantic analysis checks calls against them; what they do is the VM's.
+ * semantic analysis checks calls against them; what they do is the
+ * interpreter's (interpreter/functions.c and commands.c).
  *
  * Argument types are written one letter per argument:
  *   D  a number           S  a string           X  either

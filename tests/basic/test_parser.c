@@ -349,7 +349,7 @@ static void test_example(void) {
                   "\n"
                   "SUB celebrate (n AS DOUBLE)\n"
                   "    BORDER RGB(255, 0, 0)\n"
-                  "    PRINT \"GOT IT IN\"; n; \"TRIES!\"\n"
+                  "    PRINT \"GOT IT IN\"; n; \" TRIES!\"\n"
                   "END SUB\n",
                   "(CONST (TOP = 100)) (DIM (secret DOUBLE) (guess DOUBLE) (tries DOUBLE)) "
                   "(RANDOMIZE TIMER) (= secret (+ INT((* RND TOP)) 1)) "
@@ -359,7 +359,7 @@ static void test_example(void) {
                   "{(ELSEIF (> guess secret) {(PRINT \"LOWER\")})})} LOOP UNTIL (= guess secret)) "
                   "(CALL celebrate tries) (END) "
                   "(SUB celebrate ((n DOUBLE)) {(BORDER RGB(255, 0, 0)) "
-                  "(PRINT \"GOT IT IN\" ; n ; \"TRIES!\")})"));
+                  "(PRINT \"GOT IT IN\" ; n ; \" TRIES!\")})"));
 }
 
 /**

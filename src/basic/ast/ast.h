@@ -162,6 +162,7 @@ enum {
     AST_LINE_INPUT  = 1 << 12,
     AST_BOX         = 1 << 13,
     AST_FILLED      = 1 << 14,
+    AST_DONE        = 1 << 15, /* set by the interpreter: a STATIC DIM has run */
 };
 
 typedef struct ast_node ast_node_t;
