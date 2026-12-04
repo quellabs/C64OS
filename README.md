@@ -14,8 +14,7 @@ not.
   (`SIXTYFOUR\KERNAL`), collects the framebuffer, memory map and ACPI RSDP, builds
   page tables (all physical memory + kernel in the upper half), leaves the firmware
   behind (`ExitBootServices`) and jumps to the kernel. The kernel file is named
-  after the C64's ROM operating system, famously spelled "KERNAL"; it is a PE32+
-  image, but has no extension because nothing on Windows should ever run it
+  after the C64's ROM operating system, famously spelled "KERNAL"
 - The kernel runs on its own: own GDT and IDT, 8259 PIC, 60 Hz PIT timer,
   PS/2 keyboard driver
 - Memory management: a physical page allocator (bitmap over all usable RAM,
