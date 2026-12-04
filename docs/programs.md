@@ -217,8 +217,9 @@ int main(void) {
 
 Every folder in `src/programs/` is built by `build.ps1` into
 `build/programs/NAME.PRG`, and `run.ps1 -NewDisk` puts them on drive A.
-Four examples come with it: `HELLO` (colours, input, the timer), `CRASH`
+Five examples come with it: `HELLO` (colours, input, the timer), `CRASH`
 (tries to read kernel memory, to show that a crash ends only the program),
 `FILES` (lists the drives and directories, reads `README.TXT`, and
-checks every file call, also the ones that must fail) and `MEMORY` (checks
-the heap and `k_run`).
+checks every file call, also the ones that must fail), `MEMORY` (checks
+the heap and `k_run`) and `GFX` (four graphics screens, drawn with
+`src/gfx`).

@@ -54,9 +54,9 @@ not.
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
   and SIXTYFOUR OS carries on. Programs can read files and directories, change
   directory and select drives through handles (`k_open`, `k_read`,
-  `k_readdir`, ...), and grow a heap (`k_mem_grow`). `k_run` runs a program and returns, which is how BASIC runs
-  them. A small SDK (`src/sdk`) and four example programs come with
-  it
+  `k_readdir`, ...), and grow a heap (`k_mem_grow`). `k_run` runs a
+  program and returns, which is how BASIC runs them. A small SDK
+  (`src/sdk`) and five example programs come with it
 - No prompt in the kernel: BASIC is the shell, and without
   `\SIXTYFOUR\BASIC` the kernel says `?BASIC NOT FOUND ERROR` and stops.
   What goes in the kernel and what stays out is set in
@@ -214,7 +214,7 @@ src/
 │   └── pic.c/h             8259 interrupt controllers
 ├── lib/                  freestanding C library bits (memset, memcpy, ...), PE32+ loader
 ├── gfx/                  drawing into the bitmap (plot, line, box, fill), linked into BASIC and programs
-├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point)
+├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point), check.c (test helpers)
 └── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
 ├── memory-map.md         the address space: what lives where
@@ -242,7 +242,7 @@ To check a change without opening a window:
 ```powershell
 python tools\qemu-test.py --keys "h e l l o ret" --shots 2 --gap 0.5
 python tools\qemu-test.py --memory 8G
-python tools\qemu-test.py --keys "d e v i c e s spc p c i ret" --qemu-args "-device qemu-xhci"
+python tools\qemu-test.py --keys "s h o w spc p c i ret" --qemu-args "-device qemu-xhci"
 python tools\make-disk.py build\disk.img --from some\folder --label MYDISK
 python tools\qemu-test.py --keys "d i r ret" --qemu-args "-drive file=build/disk.img,if=none,id=d0,format=raw -device nvme,serial=sixtyfour,drive=d0"
 ```
