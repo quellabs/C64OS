@@ -343,6 +343,11 @@ static void test_records(void) {
                       "b = a: a = a\nb.title = \"B\": b.exits(1) = 2: b.spot.x = 6\n"
                       "PRINT a.title; a.exits(1); a.spot.x; b.title; b.exits(1); b.spot.x",
                  "A 1 5B 2 6\n"));
+    CHECK(prints(ROOM "SUB keep(BYVAL r AS Room, BYVAL t AS STRING)\n    r.title = t: t = \"\"\nEND SUB\n"
+                      "SUB change(t AS STRING, n AS INTEGER)\n    t = \"NEW\": n = 5\nEND SUB\n"
+                      "DIM r AS Room, t AS STRING = \"OLD\", n AS INTEGER = 1\nkeep r, t\n"
+                      "change t, n\nchange r.title, r.exits(1)\nPRINT t; n; r.title; r.exits(1)",
+                 "NEW 1NEW 0\n"));
     CHECK(prints(ROOM "SUB rename(r AS Room)\n    r.title = \"LOST\"\nEND SUB\n"
                       "SUB move(BYREF r AS Room, x AS DOUBLE)\n    r.spot.x = x\nEND SUB\n"
                       "FUNCTION make(t AS STRING) AS Room\n    DIM r AS Room\n    r.title = t\n"
@@ -350,7 +355,7 @@ static void test_records(void) {
                       "DIM m(2) AS Room\nm(1) = make(\"TOWER\")\nrename m(1)\n"
                       "move m(1), 3: move m(2), 4\n"
                       "PRINT m(1).title; m(1).exits(4); m(1).spot.x; m(2).spot.x; m(0).spot.x",
-                 "TOWER 9 3 4 0\n"));
+                 "LOST 9 3 4 0\n"));
     CHECK(prints(ROOM "DIM m() AS Room\nREDIM m(1)\nm(1).title = \"KEEP\"\nREDIM PRESERVE m(3)\n"
                       "SUB fill(list() AS Room)\n"
                       "    FOR i AS INTEGER = LBOUND(list) TO UBOUND(list)\n"
@@ -364,6 +369,18 @@ static void test_records(void) {
     CHECK(prints("CONST N = 2\nTYPE Grid\n    cells(1 TO N, 1 TO N) AS STRING\nEND TYPE\n"
                  "DIM g AS Grid\ng.cells(2, 2) = \"X\"\nPRINT g.cells(2, 2); g.cells(1, 1); \"|\"",
                  "X|\n"));
+    CHECK(prints("DIM SHARED made AS INTEGER\nFUNCTION count() AS INTEGER\n    made += 1\n"
+                 "    RETURN made\nEND FUNCTION\nTYPE Inner\n    n AS INTEGER = count()\nEND TYPE\n"
+                 "TYPE Outer\n    AS STRING a = \"A\", b\n    in AS Inner\n    k AS DOUBLE = 2.5\n"
+                 "END TYPE\nDIM o AS Outer, list() AS Outer\nREDIM list(1 TO 2)\n"
+                 "PRINT o.a; o.b; \"|\"; o.in.n; list(2).in.n; o.k; made\n"
+                 "REDIM PRESERVE list(1 TO 3)\nPRINT list(3).in.n; list(1).in.n",
+                 "A| 1 3 2.5 3\n 4 2\n"));
+    CHECK(prints("TYPE T\n    n AS INTEGER = 7\nEND TYPE\n"
+                 "FUNCTION make() AS T\nEND FUNCTION\n"
+                 "SUB bump(t AS T)\n    t.n += 1\nEND SUB\n"
+                 "DIM r AS T\nbump r\nr = make()\nPRINT r.n: bump r: PRINT r.n",
+                 " 7\n 8\n"));
     CHECK(prints(ROOM "FOR i AS INTEGER = 1 TO 2\n    DIM r AS Room\n    PRINT r.title; \"|\";\n"
                       "    r.title = \"X\"\nNEXT",
                  "||"));

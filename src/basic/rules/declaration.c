@@ -105,6 +105,28 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name) {
 }
 
 /**
+ * Reads the names of a DIM, or of a TYPE's field statement, in either
+ * form: "a AS DOUBLE, b AS STRING" or "AS DOUBLE a, b".
+ *
+ * @param p  the parser
+ * @return   their DECLs, as a list
+ */
+static ast_node_t *dim_names(parser_t *p) {
+    token_type_t type = TOK_NONE;
+    ast_node_t  *name = NULL;
+    if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+        type = rule_type(p, &name);
+    }
+
+    ast_list_t list;
+    ast_list_init(&list);
+    do {
+        ast_list_add(&list, dim_name(p, type, name));
+    } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+    return list.first;
+}
+
+/**
  * Reads DIM [SHARED] or STATIC, in either form: "DIM a AS DOUBLE, b AS
  * STRING" or "DIM AS DOUBLE a, b".
  *
@@ -119,19 +141,7 @@ ast_node_t *rule_dim(parser_t *p) {
     } else if (lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
         node->flags |= AST_SHARED;
     }
-
-    /* The type once for all names, or with each name. */
-    token_type_t type = TOK_NONE;
-    ast_node_t  *name = NULL;
-    if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-        type = rule_type(p, &name);
-    }
-    ast_list_t list;
-    ast_list_init(&list);
-    do {
-        ast_list_add(&list, dim_name(p, type, name));
-    } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
-    node->a = list.first;
+    node->a = dim_names(p);
     return node;
 }
 
@@ -212,7 +222,8 @@ ast_node_t *rule_const(parser_t *p) {
 }
 
 /**
- * Reads one parameter: [BYREF | BYVAL] name [()] AS type.
+ * Reads one parameter: [BYREF | BYVAL] name [()] AS type. An array is
+ * always passed BYREF, and takes neither word (as in FreeBASIC).
  *
  * @param p  the parser
  * @return   its DECL node
@@ -230,6 +241,9 @@ static ast_node_t *parameter(parser_t *p) {
     decl->flags      = flags;
     if (lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
+        if (flags) {
+            parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
+        }
         decl->flags |= AST_ARRAY;
     }
     lexer_match(&p->lx, TOK_AS);
@@ -260,24 +274,39 @@ ast_node_t *rule_parameters(parser_t *p) {
 }
 
 /**
- * Reads one field of a TYPE: name [(dimensions)] AS type, a statement of
- * its own. An array field has its bounds; no field has a starting value.
+ * Reads one statement of a TYPE's fields, in either of DIM's forms:
+ * "name [(dimensions)] AS type [= value], ..." or "AS type name [= value],
+ * ...". An array field has its bounds, and no starting value.
  *
  * @param p  the parser
- * @return   its DECL node
+ * @return   the fields' DECLs, as a list
  */
-static ast_node_t *field(parser_t *p) {
-    ast_node_t *decl = parser_name(p, AST_DECL);
-    dimensions(p, decl);
-    if ((decl->flags & AST_ARRAY) && !decl->a) {
-        parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
+static ast_node_t *fields(parser_t *p) {
+    ast_node_t *list = dim_names(p);
+    for (const ast_node_t *decl = list; decl; decl = decl->next) {
+        if ((decl->flags & AST_ARRAY) && (!decl->a || decl->b)) {
+            parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
+        }
     }
-    lexer_match(&p->lx, TOK_AS);
-    decl->op = rule_type(p, &decl->c);
     if (!parser_at_statement_end(p)) {
         parser_unexpected(p);
     }
-    return decl;
+    return list;
+}
+
+/**
+ * Adds a list of nodes to the end of another list.
+ *
+ * @param list   the list
+ * @param nodes  the first of the nodes, chained through next
+ */
+static void add_all(ast_list_t *list, ast_node_t *nodes) {
+    while (nodes) {
+        ast_node_t *next = nodes->next;
+        nodes->next      = NULL;
+        ast_list_add(list, nodes);
+        nodes = next;
+    }
 }
 
 /**
@@ -305,7 +334,7 @@ ast_node_t *rule_type_declaration(parser_t *p) {
         if (next == TOK_SOURCE_END) {
             parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, node->line);
         }
-        ast_list_add(&list, field(p));
+        add_all(&list, fields(p));
     }
     if (!list.first) {
         parser_unexpected(p);

@@ -200,6 +200,14 @@ static void test_records(void) {
                 BASIC_ERR_EXPECTED_CONSTANT, 3));
     CHECK(fails("TYPE T\n    a(\"X\") AS DOUBLE\nEND TYPE", BASIC_ERR_TYPE_MISMATCH, 2));
 
+    /* Starting values see what a SUB sees. */
+    CHECK(passes("CONST N = 2\nDIM SHARED s AS STRING\nFUNCTION f() AS DOUBLE\n    RETURN 1\n"
+                 "END FUNCTION\nTYPE T\n    a AS DOUBLE = N + f()\n    AS STRING b = s, c\nEND TYPE"));
+    CHECK(fails("DIM n AS DOUBLE\nTYPE T\n    a AS DOUBLE = n\nEND TYPE",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(fails("TYPE T\n    a AS DOUBLE = \"X\"\nEND TYPE", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(VEC "TYPE T\n    v AS Vec = 1\nEND TYPE", BASIC_ERR_TYPE_MISMATCH, 6));
+
     /* Fields. */
     CHECK(fails(ROOM "DIM r AS Room\nr.z = 1", BASIC_ERR_ELEMENT_NOT_DEFINED, 11));
     CHECK(fails(ROOM "DIM r AS Room\nr.title = 1", BASIC_ERR_TYPE_MISMATCH, 11));

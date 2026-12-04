@@ -211,12 +211,17 @@ map(1) = here                     ' copies the whole record
 map(1).spot.x += 1
 ```
 
-- `TYPE name ... END TYPE` lists the fields, one per line: `name AS type`,
-  or `name(bounds) AS type` for an array field. A field's type is any of
+- `TYPE name ... END TYPE` lists the fields, as `DIM` does: `name AS type`,
+  `name(bounds) AS type` for an array field, several to a line
+  (`x AS DOUBLE, y AS DOUBLE` or `AS DOUBLE x, y`). A field's type is any of
   the types above, or another `TYPE`. A `TYPE` stands in the program
   itself, not inside a block or at `READY.`, and like a `SUB` it may be
   used above where it is written.
-- A record starts with every field `0` or `""`; `DIM` starts it afresh.
+- A field may have a starting value: `hp AS INTEGER = 10`. A record is made
+  with every field at its starting value, else `0`, `""` or a new record;
+  `DIM` makes it afresh, and every element of an array of records is made
+  so too. A starting value may use `CONST`s, `DIM SHARED` variables and
+  `FUNCTION`s.
 - `record.field` reads or changes a field wherever a variable can stand:
   in expressions, assignments (`+=` too), `INPUT`, `READ`, and as a `BYREF`
   argument. Fields of fields and of array elements work alike:
@@ -225,10 +230,10 @@ map(1).spot.x += 1
   copies it), passed to a `SUB` or `FUNCTION`, given back by a `FUNCTION`
   (`FUNCTION origin () AS Spot`), or give a `VAR` its value. It cannot be
   printed, compared or used with operators: `?TYPE MISMATCH ERROR`.
-- Records are passed by value, like everything else: a `SUB` changes the
-  caller's record only through a `BYREF` parameter,
-  `SUB move (BYREF r AS Room, x AS DOUBLE)`. An array of records is passed
-  by reference, like any array: `SUB draw_map (rooms() AS Room)`.
+- Records are passed by reference, as strings are: `SUB move (r AS Room,
+  x AS DOUBLE)` changes the caller's record. `BYVAL r AS Room` gives the
+  `SUB` a copy of its own. An array of records is passed by reference, like
+  any array: `SUB draw_map (rooms() AS Room)`.
 - The bounds of an array field are numbers or `CONST`s written above the
   `TYPE`: `cells(1 TO SIZE) AS STRING`.
 - A `TYPE` cannot hold itself, not even through another `TYPE`.
@@ -335,10 +340,12 @@ PRINT max(3, 7)
   there is no `DECLARE`.
 - A `FUNCTION` gives its result with `RETURN value`, which also leaves it.
   `FUNCTION = value` sets the result without leaving.
-- **Arguments are passed by value**: a `SUB` cannot change the caller's
+- **Numbers are passed by value**: a `SUB` cannot change the caller's
   variable, unless the parameter is marked `BYREF`:
-  `SUB swap (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. Arrays are always passed
-  by reference: `SUB total (list() AS DOUBLE)`.
+  `SUB swap (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. **Strings and records
+  are passed by reference**, unless the parameter is marked `BYVAL`. Arrays
+  are always passed by reference, and take neither word:
+  `SUB total (list() AS DOUBLE)`.
 - **Variables declared inside a `SUB` or `FUNCTION` are its own**, new on
   every call. It sees the main program's variables only if they were
   declared `DIM SHARED`. `STATIC count AS DOUBLE` keeps a variable's value
@@ -700,8 +707,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
   mode only has 16 colours).
 - A `GOTO` cannot jump into a block (see "Control flow").
-- Records are passed by value unless the parameter is `BYREF`, like
-  everything else here; FreeBASIC passes them by reference by default.
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
 - Numbers are shown with up to 15 significant digits, as `0.5`, `1e+20`
   and `1e-05` (C's `%g` style). FreeBASIC's documentation does not say how

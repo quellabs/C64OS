@@ -221,6 +221,21 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Whether a parameter changes the caller's variable: when written BYREF,
+ * and, as FreeBASIC passes them by default, a STRING or a record unless
+ * written BYVAL. Arrays are always passed by reference.
+ *
+ * @param param  the parameter's DECL
+ * @return       true if it is passed by reference
+ */
+static bool passed_byref(const ast_node_t *param) {
+    if (param->flags & AST_BYREF) {
+        return true;
+    }
+    return !(param->flags & AST_BYVAL) && (param->op == TOK_STRING || param->op == TOK_IDENTIFIER);
+}
+
+/**
  * Starts a SUB or FUNCTION: its scope, with its parameters, which take
  * the first slots of its frame.
  *
@@ -234,7 +249,7 @@ static void procedure(resolver_t *r, ast_node_t *node) {
     for (ast_node_t *param = node->a; param; param = param->next) {
         bool     array = param->flags & AST_ARRAY;
         uint32_t flags = SYM_PARAMETER | (array ? SYM_DYNAMIC : 0);
-        flags |= (param->flags & AST_BYREF) ? SYM_BYREF : 0;
+        flags |= passed_byref(param) ? SYM_BYREF : 0;
         declare_typed(r, param, array ? SYM_ARRAY : SYM_VARIABLE, flags);
     }
 }
@@ -333,8 +348,11 @@ static void expect_constant(semantic_t *s, const ast_node_t *list) {
 }
 
 /**
- * Resolves a TYPE where it stands: the bounds of its array fields. The
- * TYPE and its fields were entered by collect_types.
+ * Resolves a TYPE where it stands: the bounds of its array fields and the
+ * fields' starting values. The TYPE and its fields were entered by
+ * collect_types. The values are worked out whenever a record is made,
+ * wherever that is, so they see what a SUB would see: SUBs, FUNCTIONs,
+ * CONSTs and DIM SHARED variables.
  *
  * @param r     the pass
  * @param node  the TYPE
@@ -344,6 +362,12 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
         ast_walk(&r->base, decl->a);
         expect_constant(r->s, decl->a);
     }
+
+    push(r, true, node->line);
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        ast_walk(&r->base, decl->b);
+    }
+    pop(r);
 }
 
 /**

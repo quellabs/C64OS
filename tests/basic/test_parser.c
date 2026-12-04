@@ -180,7 +180,10 @@ static void test_records(void) {
     /* A TYPE stands in the program itself, with at least one field. */
     CHECK(fails("TYPE P\n    x AS DOUBLE", false, BASIC_ERR_EXPECTED_END_TYPE, 1));
     CHECK(fails("TYPE P\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("TYPE P\n    x AS DOUBLE = 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(tree_is("TYPE P\n    x AS DOUBLE = 1\n    AS STRING a, b = \"B\"\nEND TYPE",
+                  "(TYPE P {(x DOUBLE = 1) (a STRING) (b STRING = \"B\")})"));
+    CHECK(fails("TYPE P\n    x(2) AS DOUBLE = 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("SUB s(BYVAL a() AS DOUBLE)\nEND SUB", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("TYPE P\n    x() AS DOUBLE\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("TYPE P\n    PRINT 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("IF 1 THEN\nTYPE P\n    x AS DOUBLE\nEND TYPE\nEND IF", false, BASIC_ERR_SYNTAX,

@@ -267,7 +267,8 @@ static void pass_arguments(interp_t *in, const ast_node_t *params, const ast_nod
 
 /**
  * Calls a SUB or FUNCTION: a new frame for its own cells, the arguments
- * in its parameters, then its body.
+ * in its parameters, a FUNCTION's result made if it is a record, then the
+ * body.
  *
  * @param in    the interpreter
  * @param proc  its symbol
@@ -284,6 +285,9 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, const ast_node_t *args
         f.cells = heap_alloc_zero(in->heap, proc->frame * sizeof(cell_t), line);
     }
     pass_arguments(in, proc->node->a, args, f.cells);
+    if (proc->type == TYPE_RECORD) {
+        f.result = record_make(in, proc->record, line);
+    }
 
     in->frame = &f;
     in->depth++;

@@ -283,24 +283,34 @@ void array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, ui
  * @param preserve  whether to keep the elements
  */
 static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
-    basic_array_t shape;
+    const symbol_t *record = decl->symbol->record;
+    basic_array_t   shape;
     array_shape(in, decl->a, &shape, decl->line);
 
-    cell_t        *cell = variable_cell(in, decl->symbol);
-    basic_array_t *a;
-    if (preserve && cell->array) {
-        a           = array_resize(in->heap, cell->array, &shape, decl->line);
-        cell->array = NULL;
-    } else {
-        a = array_new(in->heap, shape.dimensions, shape.lower, shape.upper, decl->line);
+    /* A new array is made, records and all, before the cell is looked up:
+     * making a record may run a FUNCTION (a field's starting value). */
+    cell_t value = { .tag = CELL_ARRAY, .array = NULL };
+    if (!preserve) {
+        value.array = array_make(in, &shape, record, decl->line);
     }
-    cell_t value = { .tag = CELL_ARRAY, .array = a };
+
+    /* PRESERVE keeps the elements, and makes records for the new ones. */
+    cell_t *cell = variable_cell(in, decl->symbol);
+    if (preserve && cell->array) {
+        uint64_t kept = cell->array->count;
+        value.array   = array_resize(in->heap, cell->array, &shape, decl->line);
+        cell->array   = NULL;
+        make_elements(in, value.array, kept, record, decl->line);
+    } else if (preserve) {
+        value.array = array_make(in, &shape, record, decl->line);
+    }
     cell_move(in->heap, cell, value);
 }
 
 /**
- * Runs DIM or STATIC: every name starts again at its starting value, 0 or
- * "", or as a new array. A STATIC variable starts only the first time.
+ * Runs DIM or STATIC: every name starts again at its starting value, 0,
+ * "", a new record, or as a new array. A STATIC variable starts only the
+ * first time.
  *
  * @param in    the interpreter
  * @param node  the DIM
@@ -320,7 +330,9 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
         } else if (sym->kind == SYM_ARRAY) {
             cell_clear(in->heap, variable_cell(in, sym));
         } else {
-            cell_t value = decl->b ? eval(in, decl->b) : cell_number(0);
+            cell_t value = decl->b       ? eval(in, decl->b)
+                           : sym->record ? record_make(in, sym->record, decl->line)
+                                         : cell_number(0);
             store(in, sym, variable_cell(in, sym), value, decl->line);
         }
     }

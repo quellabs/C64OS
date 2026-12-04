@@ -69,7 +69,12 @@ void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t val
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 
 /* record.c */
-cell_t *target_cell(interp_t *in, const ast_node_t *node);
+cell_t         record_make(interp_t *in, const symbol_t *type, uint32_t line);
+basic_array_t *array_make(interp_t *in, const basic_array_t *shape, const symbol_t *record,
+                          uint32_t line);
+void           make_elements(interp_t *in, basic_array_t *a, uint64_t from, const symbol_t *record,
+                             uint32_t line);
+cell_t        *target_cell(interp_t *in, const ast_node_t *node);
 
 /* functions.c */
 cell_t call_builtin(interp_t *in, const ast_node_t *node);

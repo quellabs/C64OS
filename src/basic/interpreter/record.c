@@ -2,15 +2,91 @@
  * Records (value.h): the cells of their fields, and of whatever else a
  * value can be put into.
  *
- * A record variable, element or field starts as a cell of zeros: an empty
- * record. Using one of its fields, to read it or to put a value into it,
- * makes the record, every field 0, "" or an empty record in turn, and
- * every array field an array of the bounds its TYPE gives.
+ * A record is made whole, as FreeBASIC makes it: by DIM, for every element
+ * of an array, and for a FUNCTION's result. Every field gets its starting
+ * value: the one its TYPE gives, else 0, "" or a new record; an array
+ * field gets its elements.
  */
 #include "basic/interpreter/runtime.h"
 
 /**
- * The record a cell holds, made first if the cell holds an empty one.
+ * Makes an array field's array: of the bounds its TYPE gives, or none yet
+ * for a field sized later (ANY).
+ *
+ * @param in     the interpreter
+ * @param field  the field
+ * @param line   the program line, for errors
+ * @return       the cell for the field
+ */
+static cell_t field_array(interp_t *in, const symbol_t *field, uint32_t line) {
+    cell_t value = { .tag = CELL_ARRAY, .array = NULL };
+    if (!(field->flags & SYM_DYNAMIC)) {
+        basic_array_t shape;
+        array_shape(in, field->node->a, &shape, line);
+        value.array = array_make(in, &shape, field->record, line);
+    }
+    return value;
+}
+
+/**
+ * Makes a record of a TYPE, every field at its starting value. The record
+ * is new, so no FUNCTION that a starting value calls can reach it.
+ *
+ * @param in    the interpreter
+ * @param type  the TYPE
+ * @param line  the program line, for errors
+ * @return      the record, which the caller owns
+ */
+cell_t record_make(interp_t *in, const symbol_t *type, uint32_t line) {
+    cell_t value = { .tag = CELL_RECORD, .record = record_new(in->heap, type->frame, line) };
+    for (const symbol_t *f = type->fields; f; f = f->next) {
+        cell_t *cell = &value.record->cells[f->slot];
+        if (f->kind == SYM_ARRAY) {
+            *cell = field_array(in, f, line);
+        } else if (f->node->b) {
+            store(in, f, cell, eval(in, f->node->b), line);
+        } else if (f->record) {
+            *cell = record_make(in, f->record, line);
+        }
+    }
+    return value;
+}
+
+/**
+ * Makes the records of an array of them, from an element on.
+ *
+ * @param in      the interpreter
+ * @param a       the array
+ * @param from    the first element to make
+ * @param record  the elements' TYPE; NULL for an array of no records
+ * @param line    the program line, for errors
+ */
+void make_elements(interp_t *in, basic_array_t *a, uint64_t from, const symbol_t *record,
+                   uint32_t line) {
+    for (uint64_t i = from; record && i < a->count; i++) {
+        a->cells[i] = record_make(in, record, line);
+    }
+}
+
+/**
+ * Makes an array, every element 0, "" or a new record.
+ *
+ * @param in      the interpreter
+ * @param shape   its dimensions and bounds
+ * @param record  the elements' TYPE; NULL for an array of no records
+ * @param line    the program line, for errors
+ * @return        the array
+ */
+basic_array_t *array_make(interp_t *in, const basic_array_t *shape, const symbol_t *record,
+                          uint32_t line) {
+    basic_array_t *a = array_new(in->heap, shape->dimensions, shape->lower, shape->upper, line);
+    make_elements(in, a, 0, record, line);
+    return a;
+}
+
+/**
+ * The record a cell holds, made first if the cell holds none (a variable
+ * a GOTO went past the DIM of).
  *
  * @param in    the interpreter
  * @param cell  the cell: a record variable's, element's or field's
@@ -20,26 +96,10 @@
  */
 static basic_record_t *open_record(interp_t *in, cell_t *cell, const symbol_t *type,
                                    uint32_t line) {
-    if (cell->tag == CELL_RECORD) {
-        return cell->record;
+    if (cell->tag != CELL_RECORD) {
+        cell_move(in->heap, cell, record_make(in, type, line));
     }
-    basic_record_t *r = record_new(in->heap, type->frame, line);
-    cell->tag         = CELL_RECORD;
-    cell->record      = r;
-
-    /* Array fields get their elements now; their bounds name only CONSTs
-     * (resolve_symbols), so they are the same wherever this happens. */
-    for (const symbol_t *f = type->fields; f; f = f->next) {
-        if (f->kind != SYM_ARRAY) {
-            continue;
-        }
-        basic_array_t shape;
-        array_shape(in, f->node->a, &shape, line);
-        r->cells[f->slot].array =
-            array_new(in->heap, shape.dimensions, shape.lower, shape.upper, line);
-        r->cells[f->slot].tag = CELL_ARRAY;
-    }
-    return r;
+    return cell->record;
 }
 
 /**
