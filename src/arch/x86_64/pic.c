@@ -1,6 +1,7 @@
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/interrupts.h"
+#include <stddef.h>
 
 #define PIC1_CMD   0x20
 #define PIC1_DATA  0x21
@@ -17,14 +18,25 @@
  * every IRQ except the cascade line. Drivers unmask their own IRQ.
  */
 void pic_init(void) {
-    outb(PIC1_CMD, ICW1_INIT);  io_wait();
-    outb(PIC2_CMD, ICW1_INIT);  io_wait();
-    outb(PIC1_DATA, IRQ_BASE_VECTOR);       io_wait();  /* master: IRQ 0-7  -> 32-39 */
-    outb(PIC2_DATA, IRQ_BASE_VECTOR + 8);   io_wait();  /* slave:  IRQ 8-15 -> 40-47 */
-    outb(PIC1_DATA, 0x04);      io_wait();  /* slave is attached to master IRQ 2 */
-    outb(PIC2_DATA, 0x02);      io_wait();  /* slave's cascade identity */
-    outb(PIC1_DATA, ICW4_8086); io_wait();
-    outb(PIC2_DATA, ICW4_8086); io_wait();
+    /* The initialisation sequence: ICW1 on the command ports, then ICW2-4
+     * on the data ports, each followed by a short delay for old chips. */
+    static const struct {
+        uint16_t port;
+        uint8_t  value;
+    } sequence[] = {
+        { PIC1_CMD, ICW1_INIT },
+        { PIC2_CMD, ICW1_INIT },
+        { PIC1_DATA, IRQ_BASE_VECTOR },     /* master: IRQ 0-7  -> 32-39 */
+        { PIC2_DATA, IRQ_BASE_VECTOR + 8 }, /* slave:  IRQ 8-15 -> 40-47 */
+        { PIC1_DATA, 0x04 },                /* slave is attached to master IRQ 2 */
+        { PIC2_DATA, 0x02 },                /* slave's cascade identity */
+        { PIC1_DATA, ICW4_8086 },
+        { PIC2_DATA, ICW4_8086 },
+    };
+    for (size_t i = 0; i < sizeof sequence / sizeof sequence[0]; i++) {
+        outb(sequence[i].port, sequence[i].value);
+        io_wait();
+    }
 
     /* Mask everything except the cascade line; drivers unmask their own IRQ. */
     outb(PIC1_DATA, 0xFF & ~(1 << 2));

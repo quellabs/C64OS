@@ -38,18 +38,22 @@ static uint8_t *end_of(block_t *b) {
  * @param b  the block to free; its size must be set
  */
 static void insert_free(block_t *b) {
+    /* Find the free blocks on either side of it. */
     block_t *prev = NULL, *next = free_list;
     while (next && next < b) {
         prev = next;
         next = next->next;
     }
 
+    /* Link it in before next, swallowing next if they touch. */
     b->magic = MAGIC_FREE;
     b->next  = next;
     if (next && end_of(b) == (uint8_t *)next) {
         b->size += next->size;
         b->next  = next->next;
     }
+
+    /* Link prev to it, or let prev swallow it if they touch. */
     if (prev && end_of(prev) == (uint8_t *)b) {
         prev->size += b->size;
         prev->next  = b->next;
@@ -72,14 +76,43 @@ static int grow(size_t need) {
     if (pages < GROW_PAGES) {
         pages = GROW_PAGES;
     }
+
     uint64_t addr = page_alloc(pages);
     if (!addr) {
         return 0;
     }
+
+    /* The pages become one free block. */
     block_t *b = phys_to_virt(addr);
     b->size = pages * PAGE_SIZE;
     insert_free(b);
     return 1;
+}
+
+/**
+ * Takes a free block out of the free list for use. If it is bigger than
+ * needed by at least MIN_BLOCK, the rest is split off and stays free.
+ *
+ * @param link  the free-list link that points to the block
+ * @param need  bytes needed, header included
+ * @return      the block's payload
+ */
+static void *take_block(block_t **link, size_t need) {
+    block_t *b = *link;
+    if (b->size - need >= MIN_BLOCK) {
+        block_t *rest = (block_t *)((uint8_t *)b + need);
+        rest->size    = b->size - need;
+        rest->magic   = MAGIC_FREE;
+        rest->next    = b->next;
+        *link         = rest;
+        b->size       = need;
+    } else {
+        *link = b->next;
+    }
+
+    b->magic = MAGIC_USED;
+    used_bytes += b->size;
+    return (uint8_t *)b + HEADER;
 }
 
 /**
@@ -93,30 +126,19 @@ void *kmalloc(size_t size) {
     if (size == 0 || size > SIZE_MAX / 2) {
         return NULL;
     }
+
+    /* The block holds a header and the payload, rounded up to ALIGN. */
     size_t need = (size + HEADER + ALIGN - 1) & ~(size_t)(ALIGN - 1);
     if (need < MIN_BLOCK) {
         need = MIN_BLOCK;
     }
 
+    /* The first free block that fits; if none does, grow and try again. */
     for (;;) {
         for (block_t **link = &free_list; *link; link = &(*link)->next) {
-            block_t *b = *link;
-            if (b->size < need) {
-                continue;
+            if ((*link)->size >= need) {
+                return take_block(link, need);
             }
-            if (b->size - need >= MIN_BLOCK) {      /* split: the rest stays free */
-                block_t *rest = (block_t *)((uint8_t *)b + need);
-                rest->size  = b->size - need;
-                rest->magic = MAGIC_FREE;
-                rest->next  = b->next;
-                *link       = rest;
-                b->size     = need;
-            } else {
-                *link = b->next;
-            }
-            b->magic    = MAGIC_USED;
-            used_bytes += b->size;
-            return (uint8_t *)b + HEADER;
         }
         if (!grow(need)) {
             return NULL;
@@ -138,6 +160,7 @@ void kfree(void *ptr) {
     if ((uintptr_t)ptr % ALIGN != 0 || b->magic != MAGIC_USED) {
         panic("KFREE: NOT A HEAP BLOCK, OR FREED TWICE");
     }
+
     used_bytes -= b->size;
     insert_free(b);
 }

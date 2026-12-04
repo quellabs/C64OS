@@ -144,10 +144,11 @@ static void cmd_help(const char *args) {
  * @param context  the row counter (unsigned *), incremented
  */
 static void print_pci_device(const pci_device_t *d, void *context) {
-    unsigned *count = context;
+    unsigned   *count  = context;
     const char *vendor = pci_vendor_name(d->vendor);
     const char *type   = pci_class_name(d);
 
+    /* Address (bus:device.function), vendor and device ID. */
     console_puts(" ");
     console_put_hex(d->bus, 2);
     console_puts(":");
@@ -160,6 +161,8 @@ static void print_pci_device(const pci_device_t *d, void *context) {
     put_padded(vendor ? vendor : "", 11);
     console_put_hex(d->device, 4);
     console_puts("    ");
+
+    /* The type by name if it is known, else the raw class code. */
     if (type) {
         console_puts(type);
     } else {
@@ -171,6 +174,7 @@ static void print_pci_device(const pci_device_t *d, void *context) {
         console_put_hex(d->prog_if, 2);
     }
     console_puts("\n");
+
     (*count)++;
 }
 
@@ -183,8 +187,10 @@ static void print_pci_device(const pci_device_t *d, void *context) {
 static void cmd_show_pci(const char *args) {
     (void)args;
     unsigned count = 0;
+
     console_puts(" ADDRESS  VENDOR          DEVICE  TYPE\n");
     pci_enumerate(print_pci_device, &count);
+
     console_puts(" ");
     console_put_uint(count);
     console_puts(count == 1 ? " DEVICE\n" : " DEVICES\n");
@@ -199,6 +205,8 @@ static void cmd_show_pci(const char *args) {
 static void uint_to_text(uint64_t value, char *out) {
     char digits[20];
     int  n = 0;
+
+    /* The digits come out last first; turn them round. */
     do {
         digits[n++] = (char)('0' + value % 10);
         value /= 10;
@@ -220,6 +228,8 @@ static void size_to_text(uint64_t bytes, char *out) {
     static const char *const units[] = { " KB", " MB", " GB", " TB" };
     uint64_t value = bytes / 1000;
     size_t   unit  = 0;
+
+    /* The largest unit that still leaves four digits or fewer. */
     while (value >= 10000 && unit + 1 < COUNT(units)) {
         value /= 1000;
         unit++;
@@ -261,10 +271,12 @@ static void cmd_show_drives(const char *args) {
         console_puts(" NO DRIVES FOUND\n");
         return;
     }
+
+    /* One row per drive, in the columns of the header. */
     console_puts(" DRIVE  TYPE  SIZE      TABLE  LETTERS  MODEL\n");
     for (size_t i = 0; i < count; i++) {
         const drive_t *drive = drives_get(i);
-        char text[64];
+        char           text[64];
         console_puts(" ");
         uint_to_text(i, text);
         put_padded(text, 7);
@@ -291,6 +303,7 @@ static void cmd_show_drives(const char *args) {
  * @return        start of the word, or NULL if only spaces are left
  */
 static const char *next_word(const char **cursor, size_t *len) {
+    /* Skip the spaces before it. */
     const char *p = *cursor;
     while (*p == ' ') {
         p++;
@@ -298,6 +311,8 @@ static const char *next_word(const char **cursor, size_t *len) {
     if (*p == '\0') {
         return NULL;
     }
+
+    /* The word runs up to the next space or the end. */
     const char *word = p;
     while (*p && *p != ' ') {
         p++;
@@ -340,12 +355,14 @@ static const command_t *find_command(const command_t *table, size_t count,
  * @param line  the line, NUL-terminated
  */
 void command_execute(const char *line) {
-    size_t len;
+    size_t      len;
     const char *word = next_word(&line, &len);
     if (!word) {
         return;
     }
 
+    /* The first word picks the command; for a family, the second word
+     * picks the member, and without one the family's members are listed. */
     const command_t *command = find_command(commands, COUNT(commands), word, len);
     if (command && command->members) {
         const command_t *family = command;
@@ -358,6 +375,7 @@ void command_execute(const char *line) {
         command = find_command(family->members, family->member_count, word, len);
     }
 
+    /* A command without a syntax text takes no more words. */
     const char *rest = line;
     if (!command || (!command->syntax && next_word(&line, &len))) {
         console_puts("?SYNTAX ERROR\n");

@@ -18,6 +18,13 @@ static const uint8_t gpt_efi_system[16] = {     /* C12A7328-F81F-11D2-BA4B-00A0C
     0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B,
 };
 
+/* What a GPT header says about its entry array. */
+typedef struct {
+    uint64_t table;      /* first sector of the entries */
+    uint32_t count;      /* number of entries (at most GPT_MAX_ENTRIES) */
+    uint32_t entry_size; /* bytes per entry */
+} gpt_header_t;
+
 static uint8_t sector[DRIVE_SECTOR_MAX];
 
 /**
@@ -69,8 +76,39 @@ static void report(const drive_t *drive, uint64_t start, uint64_t sectors,
 }
 
 /**
- * Reports the FAT partitions in a GPT. The header is at sector 1. The CRCs
- * are not checked, and neither is the backup copy at the end of the drive.
+ * Reads the GPT header at sector 1. It says where the entry array starts
+ * (offset 72), how many entries it has (80) and how big each is (84);
+ * entries must not straddle sectors. The CRCs are not checked, and neither
+ * is the backup copy at the end of the drive.
+ *
+ * @param drive   the drive
+ * @param header  receives what the header says
+ * @return        TABLE_GPT, TABLE_MBR if there is no valid GPT header, or
+ *                TABLE_ERROR
+ */
+static partition_table_t read_gpt_header(const drive_t *drive, gpt_header_t *header) {
+    if (!drive_read(drive, 1, 1, sector)) {
+        return TABLE_ERROR;
+    }
+    if (memcmp(sector, "EFI PART", 8) != 0) {
+        return TABLE_MBR;
+    }
+
+    header->table      = get64(sector + 72);
+    header->count      = get32(sector + 80);
+    header->entry_size = get32(sector + 84);
+    uint32_t size      = drive->sector_size;
+    if (header->entry_size < 128 || header->entry_size > size || size % header->entry_size != 0) {
+        return TABLE_MBR;
+    }
+    if (header->count > GPT_MAX_ENTRIES) {
+        header->count = GPT_MAX_ENTRIES;
+    }
+    return TABLE_GPT;
+}
+
+/**
+ * Reports the FAT partitions in a GPT.
  *
  * @param drive    the drive
  * @param visit    the callback
@@ -79,29 +117,19 @@ static void report(const drive_t *drive, uint64_t start, uint64_t sectors,
  *                 TABLE_ERROR
  */
 static partition_table_t scan_gpt(const drive_t *drive, partition_visit_t visit, void *context) {
-    if (!drive_read(drive, 1, 1, sector)) {
-        return TABLE_ERROR;
-    }
-    if (memcmp(sector, "EFI PART", 8) != 0) {
-        return TABLE_MBR;
-    }
-    uint64_t table      = get64(sector + 72);
-    uint32_t count      = get32(sector + 80);
-    uint32_t entry_size = get32(sector + 84);
-    uint32_t size       = drive->sector_size;
-    if (entry_size < 128 || entry_size > size || size % entry_size != 0) {
-        return TABLE_MBR;
-    }
-    if (count > GPT_MAX_ENTRIES) {
-        count = GPT_MAX_ENTRIES;
+    gpt_header_t      h;
+    partition_table_t result = read_gpt_header(drive, &h);
+    if (result != TABLE_GPT) {
+        return result;
     }
 
-    uint32_t per_sector = size / entry_size;
-    for (uint32_t i = 0; i < count; i++) {
-        if (i % per_sector == 0 && !drive_read(drive, table + i / per_sector, 1, sector)) {
+    /* An entry: type GUID at 0, first and last sector at 32 and 40. */
+    uint32_t per_sector = drive->sector_size / h.entry_size;
+    for (uint32_t i = 0; i < h.count; i++) {
+        if (i % per_sector == 0 && !drive_read(drive, h.table + i / per_sector, 1, sector)) {
             return TABLE_ERROR;
         }
-        const uint8_t *e = sector + (i % per_sector) * entry_size;
+        const uint8_t *e = sector + (i % per_sector) * h.entry_size;
         if (memcmp(e, gpt_basic_data, 16) == 0 || memcmp(e, gpt_efi_system, 16) == 0) {
             uint64_t first = get64(e + 32), last = get64(e + 40);
             if (last >= first) {
@@ -110,6 +138,40 @@ static partition_table_t scan_gpt(const drive_t *drive, partition_visit_t visit,
         }
     }
     return TABLE_GPT;
+}
+
+/**
+ * Whether the MBR in the sector buffer has a protective entry, which says
+ * the drive has a GPT.
+ *
+ * @return  true if one of the four entries has type 0xEE
+ */
+static bool has_protective_entry(void) {
+    for (int i = 0; i < 4; i++) {
+        if (sector[MBR_ENTRIES + 16 * i + 4] == MBR_TYPE_GPT) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Reports the FAT32 partitions in the MBR in the sector buffer. An entry
+ * has its type at offset 4, its first sector at 8 and its length at 12.
+ *
+ * @param drive    the drive
+ * @param visit    the callback
+ * @param context  passed to the callback
+ */
+static void scan_mbr(const drive_t *drive, partition_visit_t visit, void *context) {
+    for (int i = 0; i < 4; i++) {
+        const uint8_t *e = sector + MBR_ENTRIES + 16 * i;
+        for (size_t t = 0; t < sizeof mbr_fat32_types; t++) {
+            if (e[4] == mbr_fat32_types[t]) {
+                report(drive, get32(e + 8), get32(e + 12), visit, context);
+            }
+        }
+    }
 }
 
 /**
@@ -128,34 +190,27 @@ partition_table_t partitions_scan(const drive_t *drive, partition_visit_t visit,
     if (sector[510] != 0x55 || sector[511] != 0xAA) {
         return TABLE_NONE;
     }
+
+    /* No table at all: a filesystem on the whole drive. */
     if (is_fat32_boot_sector(sector)) {
         if (visit) {
-            visit(0, drive->sector_count, context);   /* the whole drive */
+            visit(0, drive->sector_count, context);
         }
         return TABLE_NONE;
     }
 
-    for (int i = 0; i < 4; i++) {
-        if (sector[MBR_ENTRIES + 16 * i + 4] == MBR_TYPE_GPT) {
-            partition_table_t gpt = scan_gpt(drive, visit, context);
-            if (gpt != TABLE_MBR) {
-                return gpt;
-            }
-            if (!drive_read(drive, 0, 1, sector)) {     /* scan_gpt overwrote it */
-                return TABLE_ERROR;
-            }
-            break;
+    /* A GPT, unless its header turns out to be missing: then the MBR,
+     * read again because scan_gpt used the buffer. */
+    if (has_protective_entry()) {
+        partition_table_t gpt = scan_gpt(drive, visit, context);
+        if (gpt != TABLE_MBR) {
+            return gpt;
+        }
+        if (!drive_read(drive, 0, 1, sector)) {
+            return TABLE_ERROR;
         }
     }
-
-    for (int i = 0; i < 4; i++) {
-        const uint8_t *e = sector + MBR_ENTRIES + 16 * i;
-        for (size_t t = 0; t < sizeof mbr_fat32_types; t++) {
-            if (e[4] == mbr_fat32_types[t]) {
-                report(drive, get32(e + 8), get32(e + 12), visit, context);
-            }
-        }
-    }
+    scan_mbr(drive, visit, context);
     return TABLE_MBR;
 }
 

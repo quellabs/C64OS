@@ -7,8 +7,10 @@
 #
 # Static analysis runs before every compile, and any finding stops the build:
 #   1. tools/check-style.py  code style rules from CLAUDE.md (e.g. braces)
-#   2. cppcheck              bugs and suspicious code
-#   3. GCC -fanalyzer        path-sensitive bug finding, while compiling;
+#   2. clang-format          layout as in .clang-format (tools/format.ps1 fixes
+#                            it); skipped with a warning if not installed
+#   3. cppcheck              bugs and suspicious code
+#   4. GCC -fanalyzer        path-sensitive bug finding, while compiling;
 #                            compiler warnings are errors too (-Werror)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -53,6 +55,22 @@ function Invoke-Tool($exe, $toolArgs) {
 
 Write-Host 'Checking code style...'
 Invoke-Tool $python @('-I', (Join-Path $root 'tools\check-style.py'), $src)
+
+$clangFormat = Get-Command 'clang-format' -ErrorAction SilentlyContinue
+$llvmFormat  = 'C:\Program Files\LLVM\bin\clang-format.exe'
+if ($clangFormat) {
+    $clangFormat = $clangFormat.Source
+} elseif (Test-Path $llvmFormat) {
+    $clangFormat = $llvmFormat
+}
+if ($clangFormat) {
+    Write-Host 'Checking layout...'
+    $sources = Get-ChildItem $src -Recurse -Include '*.c', '*.h'
+    & $clangFormat --dry-run -Werror --style=file @($sources.FullName)
+    if ($LASTEXITCODE -ne 0) { throw 'layout differs from .clang-format: run tools\format.ps1' }
+} else {
+    Write-Warning 'clang-format not found: layout not checked (winget install LLVM.LLVM)'
+}
 
 Write-Host 'Running cppcheck...'
 Invoke-Tool $cppcheck @(

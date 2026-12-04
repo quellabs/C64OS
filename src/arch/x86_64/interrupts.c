@@ -43,6 +43,7 @@ void idt_init(void) {
             .offset_high = (uint32_t)(addr >> 32),
         };
     }
+
     idt_pointer_t idtr = { sizeof idt - 1, (uint64_t)(uintptr_t)idt };
     __asm__ volatile("lidt %0" : : "m"(idtr));
 }
@@ -79,15 +80,18 @@ void exception_set_handler(exception_handler_t handler) {
  * @param frame  the registers saved on entry, including the vector number
  */
 void interrupt_dispatch(const interrupt_frame_t *frame) {
+    /* An exception. With no handler, or if it returned, stop here:
+     * interrupts are disabled, so the halt never wakes. */
     if (frame->vector < IRQ_BASE_VECTOR) {
         if (exception_handler) {
             exception_handler(frame);
         }
-        for (;;) {          /* no handler, or it returned: stop here */
-            cpu_halt();     /* interrupts are disabled, so this never wakes */
+        for (;;) {
+            cpu_halt();
         }
     }
 
+    /* An IRQ: run its handler, then acknowledge it. */
     int irq = (int)(frame->vector - IRQ_BASE_VECTOR);
     if (pic_is_spurious(irq)) {
         return;

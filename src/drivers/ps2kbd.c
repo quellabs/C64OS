@@ -94,17 +94,101 @@ static void controller_write(uint8_t value) {
  */
 static int extended_key(uint8_t code) {
     switch (code) {
-    case 0x48: return KEY_UP;
-    case 0x50: return KEY_DOWN;
-    case 0x4B: return KEY_LEFT;
-    case 0x4D: return KEY_RIGHT;
-    case 0x47: return KEY_HOME;
-    case 0x4F: return KEY_END;
-    case 0x53: return KEY_DELETE;
-    case 0x1C: return KEY_RETURN;   /* keypad Enter */
-    case 0x35: return '/';          /* keypad / */
-    default:   return KEY_NONE;     /* right Ctrl/Alt, fake shifts, ... */
+    case 0x48:
+        return KEY_UP;
+    case 0x50:
+        return KEY_DOWN;
+    case 0x4B:
+        return KEY_LEFT;
+    case 0x4D:
+        return KEY_RIGHT;
+    case 0x47:
+        return KEY_HOME;
+    case 0x4F:
+        return KEY_END;
+    case 0x53:
+        return KEY_DELETE;
+    case 0x1C:
+        return KEY_RETURN; /* keypad Enter */
+    case 0x35:
+        return '/'; /* keypad / */
+    default:
+        return KEY_NONE; /* right Ctrl/Alt, fake shifts, ... */
     }
+}
+
+/**
+ * Deals with the bytes that are not keys themselves: the 0xE0 prefix, the
+ * Pause sequence, and the keyboard's replies.
+ *
+ * @param sc  a scancode-set-1 byte
+ * @return    true if the byte was one of those and is dealt with
+ */
+static bool handle_special_byte(uint8_t sc) {
+    /* Pause sends E1 1D 45 E1 9D C5 and has no release: skip all of it. */
+    if (skip_bytes > 0) {
+        skip_bytes--;
+        return true;
+    }
+    if (sc == 0xE1) {
+        skip_bytes = 5;
+        return true;
+    }
+
+    if (sc == 0xE0) {
+        extended = true;
+        return true;
+    }
+
+    /* Keyboard replies, not keys: ACK, resend, errors. (0xAA, the self-test
+     * reply, is deliberately not here: it is also the left-Shift release
+     * code, and we never reset the keyboard.) */
+    if (sc == 0xFA || sc == 0xFE || sc == 0x00 || sc == 0xFF) {
+        extended = false;
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Keeps track of Shift and Caps Lock.
+ *
+ * @param code      the scancode without its release bit
+ * @param released  whether the key was released
+ * @return          true if the key was Shift or Caps Lock
+ */
+static bool track_modifier(uint8_t code, bool released) {
+    switch (code) {
+    case SC_LSHIFT:
+        shift_left = !released;
+        return true;
+    case SC_RSHIFT:
+        shift_right = !released;
+        return true;
+    case SC_CAPSLOCK:
+        if (!released) {
+            caps_lock = !caps_lock;
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * The character a key gives with the current Shift and Caps Lock state.
+ * Caps Lock only affects letters, and Shift undoes it.
+ *
+ * @param code  the scancode, below sizeof keymap_normal - 1
+ * @return      the character, or 0 if the key has none
+ */
+static char key_character(uint8_t code) {
+    bool shift = shift_left || shift_right;
+    char c     = keymap_normal[code];
+    if (c >= 'a' && c <= 'z' && caps_lock) {
+        shift = !shift;
+    }
+    return shift ? keymap_shift[code] : c;
 }
 
 /**
@@ -114,70 +198,34 @@ static int extended_key(uint8_t code) {
  * @param sc  a scancode-set-1 byte
  */
 static void handle_scancode(uint8_t sc) {
-    if (skip_bytes > 0) {
-        skip_bytes--;
+    if (handle_special_byte(sc)) {
         return;
     }
-    if (sc == 0xE1) {             /* Pause: E1 1D 45 E1 9D C5 */
-        skip_bytes = 5;
-        return;
-    }
-    if (sc == 0xE0) {
-        extended = true;
-        return;
-    }
-    /* Keyboard replies, not keys: ACK, resend, errors. (0xAA, the self-test
-     * reply, is deliberately not here: it is also the left-Shift release code,
-     * and we never reset the keyboard.) */
-    if (sc == 0xFA || sc == 0xFE || sc == 0x00 || sc == 0xFF) {
-        extended = false;
-        return;
-    }
-
     bool    released = sc & SC_RELEASE;
     uint8_t code     = sc & ~SC_RELEASE;
 
+    /* The second byte of an 0xE0 pair: cursor keys and the like. */
     if (extended) {
         extended = false;
-        if (!released) {
-            int key = extended_key(code);
-            if (key != KEY_NONE) {
-                keyboard_push(key);
-            }
+        int key  = released ? KEY_NONE : extended_key(code);
+        if (key != KEY_NONE) {
+            keyboard_push(key);
         }
         return;
     }
 
-    switch (code) {
-    case SC_LSHIFT: shift_left  = !released; return;
-    case SC_RSHIFT: shift_right = !released; return;
-    case SC_CAPSLOCK:
-        if (!released) {
-            caps_lock = !caps_lock;
-        }
-        return;
-    }
-    if (released) {
+    /* A plain key: only presses count. F-keys, the keypad and others above
+     * the map are not mapped yet. */
+    if (track_modifier(code, released) || released) {
         return;
     }
     if (code == SC_ESC) {
         keyboard_push(KEY_CLEAR);
-        return;
-    }
-    if (code >= sizeof keymap_normal - 1) {
-        return;     /* F-keys, keypad, ... not mapped yet */
-    }
-
-    bool shift = shift_left || shift_right;
-    char c     = keymap_normal[code];
-    if (c >= 'a' && c <= 'z' && caps_lock) {
-        shift = !shift;
-    }
-    if (shift) {
-        c = keymap_shift[code];
-    }
-    if (c) {
-        keyboard_push((unsigned char)c);
+    } else if (code < sizeof keymap_normal - 1) {
+        char c = key_character(code);
+        if (c) {
+            keyboard_push((unsigned char)c);
+        }
     }
 }
 
@@ -192,35 +240,50 @@ static void ps2kbd_irq(void) {
 }
 
 /**
+ * Rewrites the controller's configuration byte: keyboard interrupts and
+ * translation to scancode set 1 on, mouse interrupts off, keyboard clock on.
+ *
+ * @return  false if the controller did not answer
+ */
+static bool configure_controller(void) {
+    controller_command(0x20); /* read configuration byte */
+    if (!wait_output_full()) {
+        return false;
+    }
+
+    uint8_t cfg = inb(PS2_DATA);
+    cfg |= CFG_PORT1_IRQ | CFG_TRANSLATE;
+    cfg &= ~(CFG_PORT2_IRQ | CFG_PORT1_CLOCK_OFF);
+    controller_command(0x60); /* write configuration byte */
+    controller_write(cfg);
+    return true;
+}
+
+/**
  * Sets up the i8042 controller and the keyboard: interrupts on, scancode
  * translation to set 1 on, mouse port off; installs the IRQ 1 handler.
  *
  * @return  false if no PS/2 controller was found
  */
 bool ps2kbd_init(void) {
+    /* Nothing decodes the port: no controller. */
     if (inb(PS2_STATUS) == 0xFF) {
-        return false;               /* nothing decodes the port: no controller */
-    }
-
-    controller_command(0xAD);       /* disable port 1 (keyboard) */
-    controller_command(0xA7);       /* disable port 2 (mouse) */
-    while (inb(PS2_STATUS) & STATUS_OUTPUT_FULL) {
-        inb(PS2_DATA);              /* flush stale bytes */
-    }
-
-    controller_command(0x20);       /* read configuration byte */
-    if (!wait_output_full()) {
         return false;
     }
-    uint8_t cfg = inb(PS2_DATA);
-    cfg |= CFG_PORT1_IRQ | CFG_TRANSLATE;
-    cfg &= ~(CFG_PORT2_IRQ | CFG_PORT1_CLOCK_OFF);
-    controller_command(0x60);       /* write configuration byte */
-    controller_write(cfg);
 
-    controller_command(0xAE);       /* enable port 1 */
-    controller_write(0xF4);         /* keyboard: enable scanning (its ACK is ignored) */
+    /* Both ports off while configuring, and no stale bytes left over. */
+    controller_command(0xAD); /* disable port 1 (keyboard) */
+    controller_command(0xA7); /* disable port 2 (mouse) */
+    while (inb(PS2_STATUS) & STATUS_OUTPUT_FULL) {
+        inb(PS2_DATA);
+    }
+    if (!configure_controller()) {
+        return false;
+    }
 
+    /* The keyboard back on, scanning (its ACK is ignored). */
+    controller_command(0xAE); /* enable port 1 */
+    controller_write(0xF4);   /* keyboard: enable scanning */
     irq_install(1, ps2kbd_irq);
     return true;
 }

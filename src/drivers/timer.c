@@ -20,9 +20,10 @@ static void timer_irq(void) {
  * handler.
  */
 void timer_init(void) {
+    /* The PIT counts down from the divisor at PIT_BASE_HZ, rounded. */
     uint32_t divisor = (PIT_BASE_HZ + TIMER_HZ / 2) / TIMER_HZ;
 
-    outb(PIT_COMMAND, 0x36);        /* channel 0, lo/hi byte, mode 3 (square wave) */
+    outb(PIT_COMMAND, 0x36); /* channel 0, lo/hi byte, mode 3 (square wave) */
     outb(PIT_CHANNEL0, (uint8_t)divisor);
     outb(PIT_CHANNEL0, (uint8_t)(divisor >> 8));
     irq_install(0, timer_irq);

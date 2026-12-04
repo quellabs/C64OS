@@ -65,6 +65,39 @@ void panic(const char *message) {
 }
 
 /**
+ * Prints one row of the register table: three registers.
+ *
+ * @param names   the three names, each padded to 3 characters
+ * @param values  their values
+ */
+static void reg_row(const char *const names[3], const uint64_t values[3]) {
+    console_puts("\n ");
+    for (int i = 0; i < 3; i++) {
+        reg(names[i], values[i]);
+    }
+}
+
+/**
+ * Prints the general-purpose registers, three to a row.
+ *
+ * @param f  the registers saved when the exception happened
+ */
+static void put_general_registers(const interrupt_frame_t *f) {
+    static const char *const names[5][3] = {
+        { "RAX", "RBX", "RCX" }, { "RDX", "RSI", "RDI" }, { "RBP", "R8 ", "R9 " },
+        { "R10", "R11", "R12" }, { "R13", "R14", "R15" },
+    };
+    const uint64_t values[5][3] = {
+        { f->rax, f->rbx, f->rcx }, { f->rdx, f->rsi, f->rdi }, { f->rbp, f->r8, f->r9 },
+        { f->r10, f->r11, f->r12 }, { f->r13, f->r14, f->r15 },
+    };
+
+    for (int row = 0; row < 5; row++) {
+        reg_row(names[row], values[row]);
+    }
+}
+
+/**
  * Handler for CPU exceptions: shows a red panic screen with the exception's
  * name, the faulting address for page faults, and all registers, then stops.
  *
@@ -78,16 +111,17 @@ void panic_exception(const interrupt_frame_t *f) {
     console_put_hex(f->vector, 2);
     console_puts(")\n\n ");
 
-    reg("RIP", f->rip);  reg("ERR", f->error_code);
+    /* Where it happened, and for a page fault, the address it touched. */
+    reg("RIP", f->rip);
+    reg("ERR", f->error_code);
     if (f->vector == PAGE_FAULT) {
         reg("CR2", cpu_read_cr2());
     }
-    console_puts("\n ");
-    reg("RSP", f->rsp);  reg("RFL", f->rflags);  reg("CS ", f->cs);  console_puts("\n\n ");
-    reg("RAX", f->rax);  reg("RBX", f->rbx);  reg("RCX", f->rcx);  console_puts("\n ");
-    reg("RDX", f->rdx);  reg("RSI", f->rsi);  reg("RDI", f->rdi);  console_puts("\n ");
-    reg("RBP", f->rbp);  reg("R8 ", f->r8);   reg("R9 ", f->r9);   console_puts("\n ");
-    reg("R10", f->r10);  reg("R11", f->r11);  reg("R12", f->r12);  console_puts("\n ");
-    reg("R13", f->r13);  reg("R14", f->r14);  reg("R15", f->r15);
+
+    static const char *const names[3] = { "RSP", "RFL", "CS " };
+    const uint64_t           values[3] = { f->rsp, f->rflags, f->cs };
+    reg_row(names, values);
+    console_puts("\n");
+    put_general_registers(f);
     halt_forever();
 }

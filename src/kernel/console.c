@@ -139,6 +139,8 @@ void console_puts(const char *s) {
 void console_put_uint(uint64_t value) {
     char buf[21];
     int  i = sizeof buf - 1;
+
+    /* The digits from the right. */
     buf[i] = '\0';
     do {
         buf[--i] = (char)('0' + value % 10);
@@ -157,6 +159,8 @@ void console_put_grouped(uint64_t value, int width) {
     char buf[32];
     int  i = sizeof buf - 1;
     int  n = 0;
+
+    /* The digits from the right, with a comma before every third. */
     buf[i] = '\0';
     do {
         if (n > 0 && n % 3 == 0) {
@@ -166,6 +170,8 @@ void console_put_grouped(uint64_t value, int width) {
         value /= 10;
         n++;
     } while (value);
+
+    /* Spaces in front, up to the width. */
     while (i > 0 && (int)(sizeof buf - 1) - i < width) {
         buf[--i] = ' ';
     }
@@ -197,6 +203,8 @@ void console_put_hex(uint64_t value, int digits) {
     if (digits < 1 || digits > 16) {
         digits = 16;
     }
+
+    /* Fill from the right, four bits per digit. */
     buf[digits] = '\0';
     for (int i = digits - 1; i >= 0; i--, value >>= 4) {
         buf[i] = "0123456789ABCDEF"[value & 0xF];
@@ -235,6 +243,95 @@ int console_getkey(void) {
 }
 
 /**
+ * Copies the text of the cursor's row, for RETURN, and moves to the next
+ * row.
+ *
+ * @param buf    receives the text, trailing spaces stripped, NUL-terminated
+ * @param size   size of buf in bytes
+ * @param first  the column the text starts at
+ * @return       length of the text in buf
+ */
+static size_t take_row(char *buf, size_t size, uint32_t first) {
+    uint32_t cols = video_info()->cols;
+
+    size_t len = 0;
+    for (uint32_t c = first; c < cols && len + 1 < size; c++) {
+        buf[len++] = (char)video_get_char(c, row);
+    }
+    while (len > 0 && buf[len - 1] == ' ') {
+        len--;
+    }
+    buf[len] = '\0';
+
+    newline();
+    update_cursor();
+    return len;
+}
+
+/**
+ * Moves the cursor for a cursor key. LEFT and RIGHT wrap to the row above
+ * and below; DOWN on the bottom row scrolls the screen up; END goes to just
+ * after the row's last character.
+ *
+ * @param key  KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_HOME or KEY_END
+ */
+static void move_cursor(int key) {
+    const video_info_t *vi = video_info();
+    if (key == KEY_LEFT && col > 0) {
+        col--;
+    } else if (key == KEY_LEFT && row > 0) {
+        col = vi->cols - 1;
+        row--;
+    } else if (key == KEY_RIGHT && col + 1 < vi->cols) {
+        col++;
+    } else if (key == KEY_RIGHT && row + 1 < vi->rows) {
+        col = 0;
+        row++;
+    } else if (key == KEY_UP && row > 0) {
+        row--;
+    } else if (key == KEY_DOWN && row + 1 < vi->rows) {
+        row++;
+    } else if (key == KEY_DOWN) {
+        video_scroll_up(attr);
+    } else if (key == KEY_HOME) {
+        col = 0;
+    } else if (key == KEY_END) {
+        uint32_t end = vi->cols;
+        while (end > 0 && video_get_char(end - 1, row) == ' ') {
+            end--;
+        }
+        col = end < vi->cols ? end : vi->cols - 1;
+    }
+}
+
+/**
+ * Handles a key that changes the screen: BACKSPACE, DELETE, CLEAR, or a
+ * character to type. Other keys are ignored.
+ *
+ * @param key  the key
+ */
+static void edit_key(int key) {
+    switch (key) {
+    case KEY_BACKSPACE:
+        if (col > 0) {
+            delete_at(--col);
+        }
+        break;
+    case KEY_DELETE:
+        delete_at(col);
+        break;
+    case KEY_CLEAR: /* ESC clears the screen, like SHIFT+CLR/HOME */
+        console_clear();
+        break;
+    default:
+        if (key >= 0x20 && key < 0x7F) {
+            put_raw((char)key);
+        }
+        break;
+    }
+}
+
+/**
  * Runs the screen editor until RETURN: the cursor can move anywhere, and the
  * line returned is whatever text is on the cursor's row, as on the C64. The
  * cursor blinks while waiting for keys.
@@ -247,83 +344,19 @@ int console_getkey(void) {
  * @return            length of the text in buf
  */
 static size_t edit_line(char *buf, size_t size, bool from_start) {
-    const video_info_t *vi = video_info();
     uint32_t start_col = col, start_row = row;
 
     for (;;) {
         int key = console_getkey();
+        if (key == KEY_RETURN) {
+            return take_row(buf, size, from_start && row == start_row ? start_col : 0);
+        }
 
-        switch (key) {
-        case KEY_RETURN: {
-            size_t len = 0;
-            uint32_t first = from_start && row == start_row ? start_col : 0;
-            for (uint32_t c = first; c < vi->cols && len + 1 < size; c++) {
-                buf[len++] = (char)video_get_char(c, row);
-            }
-            while (len > 0 && buf[len - 1] == ' ') {
-                len--;
-            }
-            buf[len] = '\0';
-            newline();
-            update_cursor();
-            return len;
-        }
-        case KEY_BACKSPACE:
-            if (col > 0) {
-                delete_at(--col);
-            }
-            break;
-        case KEY_DELETE:
-            delete_at(col);
-            break;
-        case KEY_LEFT:
-            if (col > 0) {
-                col--;
-            } else if (row > 0) {
-                col = vi->cols - 1, row--;
-            }
-            break;
-        case KEY_RIGHT:
-            if (++col >= vi->cols) {
-                col = 0;
-                if (row + 1 < vi->rows) {
-                    row++;
-                } else {
-                    col = vi->cols - 1;
-                }
-            }
-            break;
-        case KEY_UP:
-            if (row > 0) {
-                row--;
-            }
-            break;
-        case KEY_DOWN:
-            if (row + 1 < vi->rows) {
-                row++;
-            } else {
-                video_scroll_up(attr);
-            }
-            break;
-        case KEY_HOME:
-            col = 0;
-            break;
-        case KEY_END: {
-            uint32_t end = vi->cols;
-            while (end > 0 && video_get_char(end - 1, row) == ' ') {
-                end--;
-            }
-            col = end < vi->cols ? end : vi->cols - 1;
-            break;
-        }
-        case KEY_CLEAR:     /* ESC clears the screen, like SHIFT+CLR/HOME */
-            console_clear();
-            break;
-        default:
-            if (key >= 0x20 && key < 0x7F) {
-                put_raw((char)key);
-            }
-            break;
+        if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN
+            || key == KEY_HOME || key == KEY_END) {
+            move_cursor(key);
+        } else {
+            edit_key(key);
         }
         update_cursor();
     }

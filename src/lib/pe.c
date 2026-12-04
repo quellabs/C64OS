@@ -67,6 +67,7 @@ typedef struct __attribute__((packed)) {
 static const char *headers(const uint8_t *file, uint64_t file_size,
                            const pe_header_t **pe, const optional_header_t **opt,
                            const section_header_t **sections) {
+    /* The DOS header ("MZ") says where the PE header is. */
     const dos_header_t *dos = (const dos_header_t *)file;
     if (file_size < sizeof *dos || dos->e_magic != 0x5A4D) {
         return "not an MZ/PE file";
@@ -75,6 +76,7 @@ static const char *headers(const uint8_t *file, uint64_t file_size,
         return "truncated PE header";
     }
 
+    /* "PE\0\0", for x86-64, followed by a PE32+ optional header. */
     *pe = (const pe_header_t *)(file + dos->e_lfanew);
     if ((*pe)->signature != 0x00004550) {
         return "missing PE signature";
@@ -88,11 +90,37 @@ static const char *headers(const uint8_t *file, uint64_t file_size,
         return "not a PE32+ image";
     }
 
+    /* The section table follows the optional header, whatever its size. */
     uint64_t table = dos->e_lfanew + sizeof(pe_header_t) + (*pe)->size_of_optional_header;
     if (table + (uint64_t)(*pe)->number_of_sections * sizeof(section_header_t) > file_size) {
         return "truncated section table";
     }
     *sections = (const section_header_t *)(file + table);
+    return NULL;
+}
+
+/**
+ * Checks that every section's data lies within the file and its place in
+ * memory within the image.
+ *
+ * @param sec         the section table
+ * @param count       number of sections
+ * @param file_size   the file's size in bytes
+ * @param image_size  the image's size in memory
+ * @return            NULL if they do, or an error message
+ */
+static const char *check_sections(const section_header_t *sec, int count, uint64_t file_size,
+                                  uint64_t image_size) {
+    for (int i = 0; i < count; i++) {
+        uint64_t raw_end = (uint64_t)sec[i].pointer_to_raw_data + sec[i].size_of_raw_data;
+        uint64_t mem_end = (uint64_t)sec[i].virtual_address + sec[i].virtual_size;
+        if (sec[i].size_of_raw_data && raw_end > file_size) {
+            return "section data beyond end of file";
+        }
+        if (mem_end > image_size) {
+            return "section beyond SizeOfImage";
+        }
+    }
     return NULL;
 }
 
@@ -108,12 +136,14 @@ const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out)
     const pe_header_t       *pe;
     const optional_header_t *opt;
     const section_header_t  *sec;
-    const char *error = headers(file, file_size, &pe, &opt, &sec);
+    const char              *error = headers(file, file_size, &pe, &opt, &sec);
     if (error) {
         return error;
     }
 
-    uint64_t image_size = ((uint64_t)opt->size_of_image + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1);
+    /* The image is loaded in whole pages, at a page-aligned base. */
+    uint64_t image_size = ((uint64_t)opt->size_of_image + PAGE_SIZE - 1)
+                        & ~(uint64_t)(PAGE_SIZE - 1);
     if (opt->image_base & (PAGE_SIZE - 1)) {
         return "image base not page-aligned";
     }
@@ -123,16 +153,8 @@ const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out)
     if (opt->address_of_entry_point >= image_size) {
         return "entry point outside the image";
     }
-
-    for (int i = 0; i < pe->number_of_sections; i++) {
-        uint64_t raw_end = (uint64_t)sec[i].pointer_to_raw_data + sec[i].size_of_raw_data;
-        uint64_t mem_end = (uint64_t)sec[i].virtual_address + sec[i].virtual_size;
-        if (sec[i].size_of_raw_data && raw_end > file_size) {
-            return "section data beyond end of file";
-        }
-        if (mem_end > image_size) {
-            return "section beyond SizeOfImage";
-        }
+    if ((error = check_sections(sec, pe->number_of_sections, file_size, image_size)) != NULL) {
+        return error;
     }
 
     out->image_base = opt->image_base;
@@ -153,13 +175,14 @@ void pe_load(const uint8_t *file, const pe_image_t *image, uint8_t *dest) {
     const pe_header_t       *pe;
     const optional_header_t *opt;
     const section_header_t  *sec;
-    headers(file, (uint64_t)-1, &pe, &opt, &sec);      /* already validated */
+    headers(file, (uint64_t)-1, &pe, &opt, &sec); /* already validated */
 
+    /* Zero everything, then copy the headers and each section's data. Raw
+     * data is padded to FileAlignment; copy only what the section uses.
+     * The rest of VirtualSize (e.g. .bss) stays zero. */
     memset(dest, 0, image->image_size);
     memcpy(dest, file, opt->size_of_headers);
     for (int i = 0; i < pe->number_of_sections; i++) {
-        /* Raw data is padded to FileAlignment; copy only what the section uses.
-         * The rest of VirtualSize (e.g. .bss) stays zero. */
         uint32_t n = sec[i].size_of_raw_data;
         if (sec[i].virtual_size && sec[i].virtual_size < n) {
             n = sec[i].virtual_size;

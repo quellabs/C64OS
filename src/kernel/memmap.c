@@ -26,6 +26,7 @@ static void map_ram(uint64_t base, uint64_t size) {
         if (!page) {
             panic("?OUT OF MEMORY ERROR: CANNOT MAP THE BASIC AREA");
         }
+
         memset(phys_to_virt(page), 0, PAGE_SIZE);
         if (!paging_map(base + off, page, PAGE_WRITABLE | PAGE_USER)) {
             panic("?OUT OF MEMORY ERROR: CANNOT MAP THE BASIC AREA");
@@ -44,6 +45,7 @@ static void map_framebuffer(const framebuffer_t *fb) {
     if (size > MEMMAP_FB_MAX) {
         size = MEMMAP_FB_MAX;
     }
+
     for (uint64_t off = 0; off < size; off += PAGE_SIZE) {
         if (!paging_map(MEMMAP_FB_BASE + off, (fb->base & ~(uint64_t)(PAGE_SIZE - 1)) + off,
                         PAGE_WRITABLE | PAGE_USER)) {

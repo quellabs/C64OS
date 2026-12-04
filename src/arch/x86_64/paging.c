@@ -80,8 +80,9 @@ static uint64_t *next_table(uint64_t *table, unsigned index, bool create) {
         if (!page) {
             return NULL;
         }
-        memset(phys_to_virt(page), 0, 4096);
+
         /* Permissions are decided by the last level; the upper ones allow all. */
+        memset(phys_to_virt(page), 0, 4096);
         table[index] = page | PTE_PRESENT | PAGE_WRITABLE | PAGE_USER;
     } else if (table[index] & PTE_LARGE) {
         return NULL;
@@ -99,6 +100,7 @@ static uint64_t *next_table(uint64_t *table, unsigned index, bool create) {
  *               allocated
  */
 static bool map_page(uint64_t virt, uint64_t phys, uint64_t flags) {
+    /* Walk down to the last level, creating tables on the way. */
     uint64_t *table = pml4;
     for (int level = 4; level > 1 && table; level--) {
         table = next_table(table, index_of(virt, level), true);
@@ -106,6 +108,8 @@ static bool map_page(uint64_t virt, uint64_t phys, uint64_t flags) {
     if (!table || (table[index_of(virt, 1)] & PTE_PRESENT)) {
         return false;
     }
+
+    /* Map it, and drop any stale translation the CPU still holds. */
     table[index_of(virt, 1)] = phys | PTE_PRESENT
                              | (flags & (PAGE_WRITABLE | PAGE_USER | PAGE_NOCACHE));
     __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
@@ -140,6 +144,7 @@ bool paging_unmap(uint64_t virt, uint64_t *phys) {
     if (virt >= LOWER_HALF_END || virt % 4096 != 0) {
         return false;
     }
+
     uint64_t *table = pml4;
     for (int level = 4; level > 1 && table; level--) {
         table = next_table(table, index_of(virt, level), false);
@@ -147,9 +152,33 @@ bool paging_unmap(uint64_t virt, uint64_t *phys) {
     if (!table || !(table[index_of(virt, 1)] & PTE_PRESENT)) {
         return false;
     }
+
     *phys = table[index_of(virt, 1)] & PTE_ADDR_MASK;
     table[index_of(virt, 1)] = 0;
     __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
+    return true;
+}
+
+/**
+ * Whether every level of the page tables that maps a page has the given
+ * flags set. The CPU combines the levels, so all of them count.
+ *
+ * @param page  a virtual address
+ * @param need  the flags (PTE_PRESENT, PAGE_USER, PAGE_WRITABLE)
+ * @return      true if all levels down to the page have them
+ */
+static bool page_has(uint64_t page, uint64_t need) {
+    const uint64_t *table = pml4;
+    for (int level = 4; level >= 1; level--) {
+        uint64_t entry = table[index_of(page, level)];
+        if ((entry & need) != need) {
+            return false;
+        }
+        if (level == 1 || (entry & PTE_LARGE)) {
+            return true;
+        }
+        table = table_at(entry);
+    }
     return true;
 }
 
@@ -169,18 +198,11 @@ bool paging_user_accessible(uint64_t virt, uint64_t size, bool write) {
     if (virt >= LOWER_HALF_END || size > LOWER_HALF_END - virt) {
         return false;
     }
+
     uint64_t need = PTE_PRESENT | PAGE_USER | (write ? PAGE_WRITABLE : 0);
     for (uint64_t page = virt & ~0xFFFULL; page < virt + size; page += 4096) {
-        const uint64_t *table = pml4;
-        for (int level = 4; level >= 1; level--) {
-            uint64_t entry = table[index_of(page, level)];
-            if ((entry & need) != need) {
-                return false;
-            }
-            if (level == 1 || (entry & PTE_LARGE)) {
-                break;
-            }
-            table = table_at(entry);
+        if (!page_has(page, need)) {
+            return false;
         }
     }
     return true;
@@ -198,11 +220,13 @@ bool paging_user_accessible(uint64_t virt, uint64_t size, bool write) {
 void *paging_map_mmio(uint64_t phys, uint64_t size) {
     static uint64_t next = MMIO_BASE;
 
+    /* Whole pages, from the one that holds phys. */
     uint64_t offset = phys % 4096;
     uint64_t pages  = (offset + size + 4095) / 4096;
     if (pages > (MMIO_END - next) / 4096) {
         return NULL;
     }
+
     uint64_t base = next;
     for (uint64_t i = 0; i < pages; i++) {
         if (!map_page(base + i * 4096, phys - offset + i * 4096, PAGE_WRITABLE | PAGE_NOCACHE)) {
@@ -228,6 +252,7 @@ bool paging_translate(uint64_t virt, uint64_t *phys) {
         if (!(entry & PTE_PRESENT)) {
             return false;
         }
+        /* A page at this level: 4 KiB at level 1, 2 MiB or 1 GiB above. */
         if (level == 1 || (entry & PTE_LARGE)) {
             uint64_t page_size = 1ULL << (12 + 9 * (level - 1));
             *phys = (entry & PTE_ADDR_MASK & ~(page_size - 1)) + virt % page_size;

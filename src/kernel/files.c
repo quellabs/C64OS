@@ -3,8 +3,10 @@
 #include "lib/lib.h"
 #include <stdbool.h>
 
-#define ATTRIBUTE_MASK  (KERNAL_ATTR_READ_ONLY | KERNAL_ATTR_HIDDEN | KERNAL_ATTR_SYSTEM \
-                         | KERNAL_ATTR_DIRECTORY)
+/* The FAT attribute bits programs get to see; they have the same values as
+ * the KERNAL_ATTR_* bits. */
+#define ATTRIBUTE_MASK                                                                     \
+    (KERNAL_ATTR_READ_ONLY | KERNAL_ATTR_HIDDEN | KERNAL_ATTR_SYSTEM | KERNAL_ATTR_DIRECTORY)
 
 typedef enum {
     HANDLE_FREE,
@@ -14,12 +16,13 @@ typedef enum {
 
 typedef struct {
     handle_kind_t  kind;
-    volume_t      *volume;
-    fat32_file_t   file;        /* HANDLE_FILE */
-    uint64_t       position;    /* HANDLE_FILE: where the next read starts */
-    fat32_cursor_t cursor;      /* HANDLE_DIRECTORY */
+    volume_t      *volume;   /* the drive it was opened on */
+    fat32_file_t   file;     /* HANDLE_FILE */
+    uint64_t       position; /* HANDLE_FILE: where the next read starts */
+    fat32_cursor_t cursor;   /* HANDLE_DIRECTORY */
 } handle_t;
 
+/* Handle n (from 1) is handles[n - 1]. */
 static handle_t handles[KERNAL_FILES_MAX];
 
 /**
@@ -53,7 +56,8 @@ static int64_t path_error(path_result_t result) {
  * @return        0, or a KERNAL_ERR_* code
  */
 static int64_t find(const char *path, fat32_entry_t *entry, volume_t **volume) {
-    static char full_path[VOLUME_PATH_MAX + 1];
+    static char full_path[VOLUME_PATH_MAX + 1]; /* not needed, but resolve fills it in */
+
     *volume = volumes_selected();
     if (!*volume) {
         return KERNAL_ERR_NO_DRIVE;
@@ -114,7 +118,8 @@ static void describe(const fat32_entry_t *entry, kernal_file_info_t *info) {
  */
 int64_t files_open(const char *path) {
     static fat32_entry_t entry;
-    volume_t *volume;
+    volume_t            *volume;
+
     int64_t error = find(path, &entry, &volume);
     if (error) {
         return error;
@@ -122,6 +127,8 @@ int64_t files_open(const char *path) {
     if (entry.attributes & FAT32_ATTR_DIRECTORY) {
         return KERNAL_ERR_IS_DIRECTORY;
     }
+
+    /* The handle starts reading at the first byte. */
     int64_t handle = take_handle(HANDLE_FILE, volume);
     if (handle > 0) {
         handle_t *h = &handles[handle - 1];
@@ -146,12 +153,15 @@ int64_t files_read(int64_t handle, uint8_t *buf, uint64_t size) {
     if (!h) {
         return KERNAL_ERR_BAD_HANDLE;
     }
+
+    /* At or past the end there is nothing to read: not an error. */
     if (h->position >= h->file.size) {
         return 0;
     }
+
+    /* Read from the position on, and move it past what was read. */
     uint64_t got;
-    if (fat32_read_at(&h->volume->fs, &h->file, (uint32_t)h->position, buf, size, &got)
-        != FAT32_OK) {
+    if (fat32_read_at(&h->volume->fs, &h->file, h->position, buf, size, &got) != FAT32_OK) {
         return KERNAL_ERR_DISK;
     }
     h->position += got;
@@ -174,6 +184,7 @@ int64_t files_seek(int64_t handle, uint64_t position) {
     if (position > h->file.size) {
         return KERNAL_ERR_BAD_ARGUMENT;
     }
+
     h->position = position;
     return 0;
 }
@@ -188,6 +199,7 @@ int64_t files_close(int64_t handle) {
     if (handle < 1 || handle > KERNAL_FILES_MAX || handles[handle - 1].kind == HANDLE_FREE) {
         return KERNAL_ERR_BAD_HANDLE;
     }
+
     handles[handle - 1].kind = HANDLE_FREE;
     return 0;
 }
@@ -211,7 +223,8 @@ void files_close_all(void) {
  */
 int64_t files_stat(const char *path, kernal_file_info_t *info) {
     static fat32_entry_t entry;
-    volume_t *volume;
+    volume_t            *volume;
+
     int64_t error = find(path, &entry, &volume);
     if (!error) {
         describe(&entry, info);
@@ -229,7 +242,8 @@ int64_t files_stat(const char *path, kernal_file_info_t *info) {
  */
 int64_t files_opendir(const char *path) {
     static fat32_entry_t entry;
-    volume_t *volume;
+    volume_t            *volume;
+
     int64_t error = find(path, &entry, &volume);
     if (error) {
         return error;
@@ -237,6 +251,8 @@ int64_t files_opendir(const char *path) {
     if (!(entry.attributes & FAT32_ATTR_DIRECTORY)) {
         return KERNAL_ERR_NOT_DIRECTORY;
     }
+
+    /* The handle starts at the directory's first entry. */
     int64_t handle = take_handle(HANDLE_DIRECTORY, volume);
     if (handle > 0) {
         fat32_dir_start(entry.first_cluster, &handles[handle - 1].cursor);
@@ -254,10 +270,12 @@ int64_t files_opendir(const char *path) {
  */
 int64_t files_readdir(int64_t handle, kernal_file_info_t *info) {
     static fat32_entry_t entry;
+
     handle_t *h = get_handle(handle, HANDLE_DIRECTORY);
     if (!h) {
         return KERNAL_ERR_BAD_HANDLE;
     }
+
     switch (fat32_dir_next(&h->volume->fs, &h->cursor, &entry)) {
     case FAT32_OK:
         describe(&entry, info);
@@ -298,6 +316,7 @@ int64_t files_getcwd(char *buf, uint64_t size) {
     if (!volume) {
         return KERNAL_ERR_NO_DRIVE;
     }
+
     size_t len = strlen(volume->path);
     if (len >= size) {
         return KERNAL_ERR_TOO_LONG;
@@ -340,6 +359,7 @@ int64_t files_drive_set(int64_t letter) {
     if (!volume) {
         return KERNAL_ERR_NO_DRIVE;
     }
+
     volumes_select(volume);
     return 0;
 }
@@ -357,10 +377,12 @@ int64_t files_drive_info(int64_t letter, kernal_drive_info_t *info) {
     if (!volume) {
         return KERNAL_ERR_NO_DRIVE;
     }
+
     uint64_t free;
     if (fat32_free_bytes(&volume->fs, &free) != FAT32_OK) {
         return KERNAL_ERR_DISK;
     }
+
     info->total_bytes = (uint64_t)volume->fs.cluster_count * volume->fs.cluster_bytes;
     info->free_bytes  = free;
     info->letter      = volume->letter;

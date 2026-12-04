@@ -46,15 +46,19 @@ extern void     syscall_entry(void);    /* cpu.asm */
  * @param handler  handles every system call
  */
 void usermode_init(syscall_handler_t handler) {
-    uint64_t base  = (uint64_t)(uintptr_t)&usermode_tss;
-    uint64_t limit = sizeof usermode_tss - 1;
+    uint64_t base           = (uint64_t)(uintptr_t)&usermode_tss;
+    uint64_t limit          = sizeof usermode_tss - 1;
     usermode_tss.iomap_base = sizeof usermode_tss;
-    /* The limit (103) fits in the descriptor's low 16 limit bits. */
+
+    /* The TSS descriptor takes two GDT slots: base and limit scattered over
+     * the first, the base's high half in the second. The limit (103) fits
+     * in the low 16 limit bits. */
     gdt_tss[0] = limit | (base & 0xFFFFFF) << 16 | (uint64_t)TSS_TYPE << 40
                | ((base >> 24) & 0xFF) << 56;
     gdt_tss[1] = base >> 32;
     __asm__ volatile("ltr %w0" : : "r"(TSS_SELECTOR));
 
+    /* syscall: which segments, where to enter, which flags to clear. */
     syscall_handler = handler;
     cpu_write_msr(MSR_STAR, STAR_USER_BASE << 48 | STAR_KERNEL << 32);
     cpu_write_msr(MSR_LSTAR, (uint64_t)(uintptr_t)syscall_entry);

@@ -1,0 +1,48 @@
+# Layout of the C sources in src/ (rule 5 in CLAUDE.md). build.ps1 checks
+# that every file matches; tools/format.ps1 reformats them in place.
+# clang-format leaves blank lines and comments alone: paragraphs and
+# comments inside functions (rules 6 and 7) are up to whoever writes them.
+Language: Cpp
+BasedOnStyle: LLVM
+
+# Indentation and line length
+IndentWidth: 4
+ContinuationIndentWidth: 4
+ColumnLimit: 100
+IndentCaseLabels: false
+UseTab: Never
+
+# Braces: always there (rule 1), at the end of the line (rule 2)
+BreakBeforeBraces: Attach
+InsertBraces: true
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+Cpp11BracedListStyle: false
+
+# Blank lines: one between functions; at most one in a row
+SeparateDefinitionBlocks: Always
+MaxEmptyLinesToKeep: 1
+KeepEmptyLinesAtTheStartOfBlocks: false
+
+# Alignment: columns within a group of lines that belong together
+AlignAfterOpenBracket: Align
+AlignConsecutiveAssignments: Consecutive
+AlignConsecutiveDeclarations: Consecutive
+AlignConsecutiveMacros: Consecutive
+AlignEscapedNewlines: Left
+AlignOperands: Align
+AlignTrailingComments: true
+PointerAlignment: Right
+
+# Long expressions break before the operator
+BreakBeforeBinaryOperators: NonAssignment
+BreakBeforeTernaryOperators: true
+
+# Leave alone what is arranged by hand
+ReflowComments: false
+SortIncludes: Never
+IncludeBlocks: Preserve

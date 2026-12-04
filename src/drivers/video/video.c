@@ -61,13 +61,14 @@ static void draw_cell(uint32_t col, uint32_t row) {
         attr = (uint8_t)((attr << 4) | (attr >> 4));   /* reverse video */
     }
 
-    uint32_t fg = palette_px[attr & 0x0F];
-    uint32_t bg = palette_px[attr >> 4];
+    uint32_t       fg    = palette_px[attr & 0x0F];
+    uint32_t       bg    = palette_px[attr >> 4];
     const uint8_t *glyph = font8x8[ch < 128 ? ch : '?'];
-
-    uint32_t  line[8 * MAX_SCALE];
+    uint32_t       line[8 * MAX_SCALE];
     uint32_t *dst = fb + (size_t)(origin_y + row * cell) * pitch + origin_x + col * cell;
 
+    /* Each glyph row becomes one scaled pixel line, copied scale times;
+     * bit 0 of a glyph byte is its leftmost pixel. */
     for (uint32_t gy = 0; gy < 8; gy++) {
         uint8_t bits = glyph[gy];
         for (uint32_t gx = 0; gx < 8; gx++) {
@@ -95,6 +96,22 @@ static void redraw_all(void) {
 }
 
 /**
+ * Converts the palette to the framebuffer's pixel format.
+ *
+ * @param format  PIXEL_BGRX or PIXEL_RGBX
+ */
+static void convert_palette(pixel_format_t format) {
+    for (int i = 0; i < 16; i++) {
+        uint32_t c = palette_rgb[i];
+        if (format == PIXEL_BGRX) {
+            palette_px[i] = c; /* bytes B,G,R,x == 0x00RRGGBB little-endian */
+        } else {
+            palette_px[i] = ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+        }
+    }
+}
+
+/**
  * Sets up the text display on a framebuffer: picks the glyph scale for the
  * resolution, sizes the text grid with at least one cell of border on each
  * side, and converts the palette to the framebuffer's pixel format. Draws
@@ -109,6 +126,7 @@ bool video_init(const framebuffer_t *framebuffer) {
     info.width  = framebuffer->width;
     info.height = framebuffer->height;
 
+    /* The glyph scale gives about TARGET_LINES pixel lines of text. */
     info.scale = info.height / TARGET_LINES;
     if (info.scale < 1) {
         info.scale = 1;
@@ -117,9 +135,8 @@ bool video_init(const framebuffer_t *framebuffer) {
         info.scale = MAX_SCALE;
     }
     cell = 8 * info.scale;
-
     if (info.width < 3 * cell || info.height < 3 * cell) {
-        return false;   /* no room for a border plus at least one cell */
+        return false; /* no room for a border plus at least one cell */
     }
 
     /* Leave at least one cell of border on every side; centre the text area. */
@@ -134,12 +151,7 @@ bool video_init(const framebuffer_t *framebuffer) {
     origin_x = (info.width - info.cols * cell) / 2;
     origin_y = (info.height - info.rows * cell) / 2;
 
-    for (int i = 0; i < 16; i++) {
-        uint32_t c = palette_rgb[i];
-        palette_px[i] = framebuffer->format == PIXEL_BGRX
-            ? c     /* bytes B,G,R,x == 0x00RRGGBB little-endian */
-            : ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
-    }
+    convert_palette(framebuffer->format);
     return true;
 }
 
@@ -158,15 +170,14 @@ const video_info_t *video_info(void) {
  * @param color  palette index, 0-15
  */
 void video_set_border(uint8_t color) {
-    uint32_t px = palette_px[color & 0x0F];
+    uint32_t px     = palette_px[color & 0x0F];
     uint32_t text_w = info.cols * cell, text_h = info.rows * cell;
 
-    fill_rect(0, 0, info.width, origin_y, px);                                  /* top */
-    fill_rect(0, origin_y + text_h, info.width,
-              info.height - origin_y - text_h, px);                             /* bottom */
-    fill_rect(0, origin_y, origin_x, text_h, px);                               /* left */
-    fill_rect(origin_x + text_w, origin_y,
-              info.width - origin_x - text_w, text_h, px);                      /* right */
+    /* Top and bottom over the full width, left and right beside the text. */
+    fill_rect(0, 0, info.width, origin_y, px);
+    fill_rect(0, origin_y + text_h, info.width, info.height - origin_y - text_h, px);
+    fill_rect(0, origin_y, origin_x, text_h, px);
+    fill_rect(origin_x + text_w, origin_y, info.width - origin_x - text_w, text_h, px);
 }
 
 /**
@@ -182,6 +193,7 @@ void video_put(uint32_t col, uint32_t row, uint8_t ch, uint8_t attr) {
     if (col >= info.cols || row >= info.rows) {
         return;
     }
+
     size_t idx = (size_t)row * info.cols + col;
     screen_ram[idx] = ch;
     color_ram[idx]  = attr;
@@ -253,6 +265,7 @@ void video_set_cursor(uint32_t col, uint32_t row, bool visible) {
     cursor_row     = row;
     cursor_visible = visible;
 
+    /* Redraw where it was (now without it) and where it is. */
     if (was_visible && old_col < info.cols && old_row < info.rows) {
         draw_cell(old_col, old_row);
     }

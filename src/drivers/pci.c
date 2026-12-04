@@ -74,6 +74,8 @@ uint64_t pci_bar_address(const pci_device_t *d, int index) {
     if (low & BAR_IO) {
         return 0;
     }
+
+    /* The low 4 bits are flags; a 64-bit BAR has the high half next. */
     uint64_t address = low & ~0xFULL;
     if ((low & 0x6) == BAR_64BIT && index < 5) {
         address |= (uint64_t)pci_read32(d->bus, d->dev, d->fn, (uint8_t)(offset + 4)) << 32;
@@ -90,6 +92,7 @@ uint64_t pci_bar_address(const pci_device_t *d, int index) {
 void pci_enable_device(const pci_device_t *d) {
     uint32_t command = pci_read32(d->bus, d->dev, d->fn, REG_COMMAND) & 0xFFFF;
     command |= CMD_MEMORY | CMD_BUS_MASTER | CMD_INTX_OFF;
+
     /* The status half is written as 0: its bits are cleared by writing 1. */
     pci_write32(d->bus, d->dev, d->fn, REG_COMMAND, command);
 }
@@ -108,6 +111,7 @@ static int probe(uint8_t bus, uint8_t dev, uint8_t fn, pci_device_t *d) {
     if ((id & 0xFFFF) == NO_DEVICE) {
         return 0;
     }
+
     uint32_t class_reg = pci_read32(bus, dev, fn, REG_CLASS);
     d->bus        = bus;
     d->dev        = dev;
@@ -131,11 +135,14 @@ static int probe(uint8_t bus, uint8_t dev, uint8_t fn, pci_device_t *d) {
 void pci_enumerate(pci_visit_t visit, void *context) {
     for (unsigned bus = 0; bus < 256; bus++) {
         for (uint8_t dev = 0; dev < 32; dev++) {
+            /* Function 0 always exists if the device does. */
             pci_device_t d;
             if (!probe((uint8_t)bus, dev, 0, &d)) {
                 continue;
             }
             visit(&d, context);
+
+            /* Functions 1-7 only on a multi-function device. */
             uint8_t header = (uint8_t)(pci_read32((uint8_t)bus, dev, 0, REG_HEADER) >> 16);
             if (!(header & MULTI_FUNCTION)) {
                 continue;

@@ -30,6 +30,8 @@ static void squeeze_spaces(char *s) {
         }
         *out++ = *in;
     }
+
+    /* At most one space can be left at the end. */
     if (out > s && out[-1] == ' ') {
         out--;
     }

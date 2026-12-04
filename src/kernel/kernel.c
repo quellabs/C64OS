@@ -44,6 +44,42 @@ static void exception_handler(const interrupt_frame_t *frame) {
 }
 
 /**
+ * Sets up the kernel's own CPU tables, interrupts, the timer and the
+ * keyboard, so any crash from here on shows the panic screen.
+ *
+ * @return  whether a PS/2 keyboard was found
+ */
+static bool init_cpu(void) {
+    gdt_init();
+    idt_init();
+    exception_set_handler(exception_handler);
+    pic_init();
+    timer_init();
+    bool have_keyboard = ps2kbd_init();
+    cpu_sti();
+    return have_keyboard;
+}
+
+/**
+ * Sets up memory management, programs and the drives. Memory management
+ * comes after init_cpu: the firmware's tables were in boot-services memory,
+ * which the page allocator hands out, and identity-mapped, which
+ * memmap_init removes. The disk drivers need memory (queues, buffers) and
+ * the timer; the drive letters need the drives.
+ *
+ * @param info  the boot info
+ */
+static void init_memory_and_drives(const boot_info_t *info) {
+    pages_init(info);
+    memmap_init(info);
+    selftest_memory();
+    programs_init();
+
+    nvme_init(page_alloc);
+    volumes_init();
+}
+
+/**
  * The kernel: checks the boot info, sets up the screen, CPU tables,
  * interrupts, devices and memory, shows the banner and runs the READY. loop.
  * Called by kernel_entry (arch/x86_64/entry.asm) on the kernel stack.
@@ -62,32 +98,11 @@ void kernel_main(uint64_t boot_info_phys) {
         halt();
     }
 
-    /* Own CPU tables next, so any crash from here on shows the panic screen. */
-    gdt_init();
-    idt_init();
-    exception_set_handler(exception_handler);
-    pic_init();
-    timer_init();
-    bool have_keyboard = ps2kbd_init();
-    cpu_sti();
-
+    bool have_keyboard = init_cpu();
     video_set_border(COLOR_LIGHT_BLUE);
     console_init(COLOR_LIGHT_BLUE, COLOR_BLUE);
     console_clear();
-
-    /* Memory management. After gdt_init and idt_init: the firmware's tables
-     * were in boot-services memory, which the page allocator hands out, and
-     * identity-mapped, which memmap_init removes. */
-    pages_init(info);
-    memmap_init(info);
-    selftest_memory();
-    programs_init();
-
-    /* Disk drivers: need memory management (queues, buffers) and the timer.
-     * Then the drive letters, for the filesystems found on the drives. */
-    nvme_init(page_alloc);
-    volumes_init();
-
+    init_memory_and_drives(info);
     banner_print(have_keyboard);
 
     /* The READY. loop: edit a line on screen, RETURN runs it. */

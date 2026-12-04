@@ -185,6 +185,52 @@ static void queue_setup(const controller_t *c, queue_t *q, uint16_t id, uint64_t
 }
 
 /**
+ * Puts a command in a submission queue and rings its doorbell.
+ *
+ * @param q    the queue pair
+ * @param cmd  the command; its command ID is filled in here
+ * @return     the command ID, to find its completion by
+ */
+static uint16_t submit(queue_t *q, command_t *cmd) {
+    uint16_t id = q->next_id++;
+    cmd->cdw0   = (cmd->cdw0 & 0xFFFF) | (uint32_t)id << 16;
+
+    q->sq[q->sq_tail] = *cmd;
+    q->sq_tail        = (uint16_t)((q->sq_tail + 1) % q->size);
+    __asm__ volatile("" ::: "memory"); /* the entry is written before the doorbell */
+    *q->sq_doorbell = q->sq_tail;
+    return id;
+}
+
+/**
+ * Takes the next completion from a completion queue, if the device has
+ * written one: its phase tag then matches the one expected. The phase
+ * expected flips each time the queue wraps around.
+ *
+ * @param q      the queue pair
+ * @param entry  receives a copy of the completion
+ * @return       false if there is no new completion yet
+ */
+static bool take_completion(queue_t *q, completion_t *entry) {
+    volatile const completion_t *e = &q->cq[q->cq_head];
+    if ((e->status & 1) != q->phase) {
+        return false;
+    }
+
+    entry->status     = e->status;
+    entry->command_id = e->command_id;
+    entry->result     = e->result;
+
+    /* Tell the device the entry may be reused. */
+    q->cq_head = (uint16_t)((q->cq_head + 1) % q->size);
+    if (q->cq_head == 0) {
+        q->phase ^= 1;
+    }
+    *q->cq_doorbell = q->cq_head;
+    return true;
+}
+
+/**
  * Submits a command and waits for its completion.
  *
  * @param q       the queue pair to use
@@ -193,38 +239,25 @@ static void queue_setup(const controller_t *c, queue_t *q, uint16_t id, uint64_t
  * @return        false if the command failed or timed out
  */
 static bool run_command(queue_t *q, command_t *cmd, uint32_t *result) {
-    uint16_t id = q->next_id++;
-    cmd->cdw0 = (cmd->cdw0 & 0xFFFF) | (uint32_t)id << 16;
-    q->sq[q->sq_tail] = *cmd;
-    q->sq_tail = (uint16_t)((q->sq_tail + 1) % q->size);
-    __asm__ volatile("" ::: "memory");     /* the entry is written before the doorbell */
-    *q->sq_doorbell = q->sq_tail;
-
+    uint16_t id       = submit(q, cmd);
     uint64_t deadline = timer_ticks() + COMMAND_TIMEOUT;
-    for (;;) {
-        volatile const completion_t *e = &q->cq[q->cq_head];
-        uint16_t status = e->status;
-        if ((status & 1) == q->phase) {
-            uint16_t done_id = e->command_id;
-            uint32_t value   = e->result;
-            q->cq_head = (uint16_t)((q->cq_head + 1) % q->size);
-            if (q->cq_head == 0) {
-                q->phase ^= 1;
-            }
-            *q->cq_doorbell = q->cq_head;
-            if (done_id == id) {
-                if (result) {
-                    *result = value;
-                }
-                return (status >> 1) == 0;
-            }
-            continue;                       /* a late completion of an older command */
+
+    /* Completions of older commands that timed out may still turn up:
+     * skip them until ours comes. */
+    while (timer_ticks() <= deadline) {
+        completion_t done;
+        if (!take_completion(q, &done)) {
+            __asm__ volatile("pause");
+            continue;
         }
-        if (timer_ticks() > deadline) {
-            return false;
+        if (done.command_id == id) {
+            if (result) {
+                *result = done.result;
+            }
+            return (done.status >> 1) == 0;
         }
-        __asm__ volatile("pause");
     }
+    return false;
 }
 
 /**
@@ -312,15 +345,17 @@ static uint64_t zeroed_pages(nvme_page_alloc_t alloc, uint64_t count) {
 }
 
 /**
- * Resets and starts a controller: admin queues, enable, Identify, and one
- * I/O queue pair.
+ * Maps a controller's registers and reads what its capabilities register
+ * says about queues and timeouts.
  *
- * @param c      the controller to fill in
- * @param d      its PCI device
- * @param alloc  the page allocator
- * @return       false if the controller could not be started
+ * @param c       the controller to fill in
+ * @param d       its PCI device
+ * @param size    receives the entries per queue to use
+ * @param stride  receives the doorbell stride in bytes
+ * @return        false if it cannot be used
  */
-static bool controller_start(controller_t *c, const pci_device_t *d, nvme_page_alloc_t alloc) {
+static bool map_controller(controller_t *c, const pci_device_t *d, uint16_t *size,
+                           uint32_t *stride) {
     uint64_t bar = pci_bar_address(d, 0);
     if (!bar) {
         return false;
@@ -331,53 +366,168 @@ static bool controller_start(controller_t *c, const pci_device_t *d, nvme_page_a
         return false;
     }
 
-    uint64_t cap    = read64(c, REG_CAP);
-    uint16_t size   = (uint16_t)((cap & 0xFFFF) + 1 < QUEUE_ENTRIES ? (cap & 0xFFFF) + 1
-                                                                    : QUEUE_ENTRIES);
-    uint32_t stride = 4U << ((cap >> 32) & 0xF);
-    c->ready_timeout = ((cap >> 24) & 0xFF) * TIMER_HZ / 2 + TIMER_HZ;  /* CAP.TO: 500 ms units */
-    if ((cap >> 48) & 0xF) {
-        return false;                       /* does not support 4 KiB pages */
-    }
+    /* CAP: MQES (bits 0-15) is the largest queue minus one, DSTRD (32-35)
+     * the doorbell stride, TO (24-31) the ready timeout in 500 ms units,
+     * MPSMIN (48-51) the smallest page size, which must be 4 KiB. */
+    uint64_t cap     = read64(c, REG_CAP);
+    uint64_t largest = (cap & 0xFFFF) + 1;
+    *size            = (uint16_t)(largest < QUEUE_ENTRIES ? largest : QUEUE_ENTRIES);
+    *stride          = 4U << ((cap >> 32) & 0xF);
+    c->ready_timeout = ((cap >> 24) & 0xFF) * TIMER_HZ / 2 + TIMER_HZ;
+    return ((cap >> 48) & 0xF) == 0;
+}
 
-    /* Stop the controller (the firmware may have used it), then set up the
-     * admin queues and start it again. */
+/**
+ * Stops a controller (the firmware may have used it), gives it fresh admin
+ * queues and starts it again.
+ *
+ * @param c       the controller
+ * @param size    entries per queue
+ * @param stride  doorbell stride in bytes
+ * @param alloc   the page allocator
+ * @return        false if it did not come back ready
+ */
+static bool reset_controller(controller_t *c, uint16_t size, uint32_t stride,
+                             nvme_page_alloc_t alloc) {
     write32(c, REG_CC, read32(c, REG_CC) & ~CC_ENABLE);
     if (!wait_ready(c, false)) {
         return false;
     }
-    uint64_t admin_sq = zeroed_pages(alloc, 1), admin_cq = zeroed_pages(alloc, 1);
-    uint64_t io_sq    = zeroed_pages(alloc, 1), io_cq    = zeroed_pages(alloc, 1);
-    c->bounce = zeroed_pages(alloc, BOUNCE_PAGES);
-    if (!admin_sq || !admin_cq || !io_sq || !io_cq || !c->bounce) {
+
+    /* The admin queues' sizes and addresses go in registers. */
+    uint64_t sq = zeroed_pages(alloc, 1), cq = zeroed_pages(alloc, 1);
+    if (!sq || !cq) {
         return false;
     }
-    queue_setup(c, &c->admin, 0, admin_sq, admin_cq, size, stride);
+    queue_setup(c, &c->admin, 0, sq, cq, size, stride);
     write32(c, REG_AQA, (uint32_t)(size - 1) << 16 | (uint32_t)(size - 1));
-    write64(c, REG_ASQ, admin_sq);
-    write64(c, REG_ACQ, admin_cq);
+    write64(c, REG_ASQ, sq);
+    write64(c, REG_ACQ, cq);
+
     write32(c, REG_CC, CC_ENABLE | CC_IOSQES_64 | CC_IOCQES_16);
-    if (!wait_ready(c, true)) {
+    return wait_ready(c, true);
+}
+
+/**
+ * Creates the I/O queue pair (ID 1): the completion queue first, as the
+ * submission queue refers to it.
+ *
+ * @param c       a controller with working admin queues
+ * @param size    entries per queue
+ * @param stride  doorbell stride in bytes
+ * @param alloc   the page allocator
+ * @return        false if the controller refused
+ */
+static bool create_io_queues(controller_t *c, uint16_t size, uint32_t stride,
+                             nvme_page_alloc_t alloc) {
+    uint64_t sq = zeroed_pages(alloc, 1), cq = zeroed_pages(alloc, 1);
+    if (!sq || !cq) {
         return false;
     }
 
+    /* CDW10: size minus one, queue ID. CDW11: physically contiguous, and
+     * for the submission queue, the completion queue it uses. */
+    uint32_t  cdw10     = (uint32_t)(size - 1) << 16 | 1;
+    command_t create_cq = { .cdw0 = ADMIN_CREATE_CQ, .prp1 = cq, .cdw10 = cdw10, .cdw11 = 1 };
+    command_t create_sq = {
+        .cdw0 = ADMIN_CREATE_SQ, .prp1 = sq, .cdw10 = cdw10, .cdw11 = 1U << 16 | 1
+    };
+    if (!run_command(&c->admin, &create_cq, NULL) || !run_command(&c->admin, &create_sq, NULL)) {
+        return false;
+    }
+    queue_setup(c, &c->io, 1, sq, cq, size, stride);
+    return true;
+}
+
+/**
+ * Resets and starts a controller: admin queues, enable, Identify, and one
+ * I/O queue pair.
+ *
+ * @param c      the controller to fill in
+ * @param d      its PCI device
+ * @param alloc  the page allocator
+ * @return       false if the controller could not be started
+ */
+static bool controller_start(controller_t *c, const pci_device_t *d, nvme_page_alloc_t alloc) {
+    uint16_t size;
+    uint32_t stride;
+    if (!map_controller(c, d, &size, &stride)) {
+        return false;
+    }
+
+    /* The bounce buffer takes all transfers, Identify data included. */
+    c->bounce = zeroed_pages(alloc, BOUNCE_PAGES);
+    if (!c->bounce || !reset_controller(c, size, stride, alloc)) {
+        return false;
+    }
+
+    /* The model name is at offset 24 of the controller's Identify data. */
     const uint8_t *info = identify(c, IDENTIFY_CONTROLLER, 0);
     if (!info) {
         return false;
     }
     copy_trimmed(c->model, info + 24, DRIVE_MODEL_MAX);
+    return create_io_queues(c, size, stride, alloc);
+}
 
-    /* One I/O queue pair (ID 1): the completion queue first, as the
-     * submission queue refers to it. */
-    command_t create_cq = { .cdw0 = ADMIN_CREATE_CQ, .prp1 = io_cq,
-                            .cdw10 = (uint32_t)(size - 1) << 16 | 1, .cdw11 = 1 };
-    command_t create_sq = { .cdw0 = ADMIN_CREATE_SQ, .prp1 = io_sq,
-                            .cdw10 = (uint32_t)(size - 1) << 16 | 1, .cdw11 = 1U << 16 | 1 };
-    if (!run_command(&c->admin, &create_cq, NULL) || !run_command(&c->admin, &create_sq, NULL)) {
-        return false;
+/**
+ * Lists a controller's active namespaces.
+ *
+ * @param c    a started controller
+ * @param ids  receives the namespace IDs (MAX_NAMESPACES of them at most)
+ * @return     how many there are
+ */
+static size_t list_namespaces(controller_t *c, uint32_t ids[MAX_NAMESPACES]) {
+    const uint8_t *list = identify(c, IDENTIFY_NS_LIST, 0);
+    if (!list) {
+        return 0;
     }
-    queue_setup(c, &c->io, 1, io_sq, io_cq, size, stride);
-    return true;
+
+    /* A list of 32-bit IDs, ended by a 0. */
+    size_t found = 0;
+    for (; found < MAX_NAMESPACES; found++) {
+        memcpy(&ids[found], list + 4 * found, 4);
+        if (ids[found] == 0) {
+            break;
+        }
+    }
+    return found;
+}
+
+/**
+ * Adds one namespace to the drive list, if its sector size is supported.
+ *
+ * @param c     a started controller
+ * @param nsid  the namespace's ID
+ */
+static void add_namespace(controller_t *c, uint32_t nsid) {
+    const uint8_t *info = identify(c, IDENTIFY_NAMESPACE, nsid);
+    if (!info) {
+        return;
+    }
+
+    /* NSZE is the size in sectors; the format in use, LBAF[FLBAS], gives
+     * LBADS: log2 of the sector size. Skip empty namespaces and sector
+     * sizes outside 512 bytes to DRIVE_SECTOR_MAX. */
+    uint64_t sectors;
+    uint32_t format;
+    memcpy(&sectors, info, 8);
+    memcpy(&format, info + 128 + 4 * (info[26] & 0xF), 4);
+    uint32_t shift = (format >> 16) & 0xFF;
+    if (sectors == 0 || shift < 9 || shift > 12) {
+        return;
+    }
+
+    namespace_t *ns        = &namespaces[namespace_count++];
+    ns->controller         = c;
+    ns->nsid               = nsid;
+    ns->drive.type         = "NVME";
+    ns->drive.sector_size  = 1U << shift;
+    ns->drive.sector_count = sectors;
+    ns->drive.read         = namespace_read;
+    ns->drive.driver_data  = ns;
+    memcpy(ns->drive.model, c->model, sizeof ns->drive.model);
+    drives_add(&ns->drive);
 }
 
 /**
@@ -386,44 +536,10 @@ static bool controller_start(controller_t *c, const pci_device_t *d, nvme_page_a
  * @param c  a started controller
  */
 static void add_namespaces(controller_t *c) {
-    const uint8_t *list = identify(c, IDENTIFY_NS_LIST, 0);
-    if (!list) {
-        return;
-    }
     uint32_t ids[MAX_NAMESPACES];
-    size_t   found = 0;
-    for (size_t i = 0; i < MAX_NAMESPACES; i++) {
-        memcpy(&ids[i], list + 4 * i, 4);
-        if (ids[i] == 0) {
-            break;
-        }
-        found++;
-    }
-
+    size_t   found = list_namespaces(c, ids);
     for (size_t i = 0; i < found && namespace_count < MAX_CONTROLLERS * MAX_NAMESPACES; i++) {
-        const uint8_t *info = identify(c, IDENTIFY_NAMESPACE, ids[i]);
-        if (!info) {
-            continue;
-        }
-        uint64_t sectors;
-        uint32_t format;
-        memcpy(&sectors, info, 8);                          /* NSZE */
-        memcpy(&format, info + 128 + 4 * (info[26] & 0xF), 4);  /* LBAF[FLBAS] */
-        uint32_t shift = (format >> 16) & 0xFF;             /* LBADS: log2(sector size) */
-        if (sectors == 0 || shift < 9 || shift > 12) {
-            continue;                       /* empty, or not 512 B to DRIVE_SECTOR_MAX */
-        }
-
-        namespace_t *ns = &namespaces[namespace_count++];
-        ns->controller         = c;
-        ns->nsid               = ids[i];
-        ns->drive.type         = "NVME";
-        ns->drive.sector_size  = 1U << shift;
-        ns->drive.sector_count = sectors;
-        ns->drive.read         = namespace_read;
-        ns->drive.driver_data  = ns;
-        memcpy(ns->drive.model, c->model, sizeof ns->drive.model);
-        drives_add(&ns->drive);
+        add_namespace(c, ids[i]);
     }
 }
 

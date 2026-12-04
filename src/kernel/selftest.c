@@ -70,34 +70,40 @@ static void test_pages(void) {
 #define BLOCKS 64
 
 /**
+ * Allocates heap blocks of mixed sizes, each filled with its own number.
+ *
+ * @param block  receives the blocks
+ * @param size   receives their sizes
+ * @param round  0 for all blocks, 1 for the odd ones only (to refill gaps)
+ */
+static void fill_blocks(uint8_t *block[BLOCKS], size_t size[BLOCKS], int round) {
+    for (int i = round; i < BLOCKS; i += round + 1) {
+        size[i]  = 1 + (size_t)(i * 37 + round * 11) % 700 * (i % 5 == 0 ? 9 : 1);
+        block[i] = kmalloc(size[i]);
+        check(block[i] != NULL, "HEAP SELF-TEST: OUT OF MEMORY");
+        check((uintptr_t)block[i] % 16 == 0, "HEAP SELF-TEST: UNALIGNED BLOCK");
+        memset(block[i], i, size[i]);
+    }
+}
+
+/**
  * Tests the heap: blocks of mixed sizes, freed in a pattern and refilled,
  * keep their contents apart; a large block works; nothing leaks.
  */
 static void test_heap(void) {
-    size_t before = heap_used();
+    size_t   before = heap_used();
     uint8_t *block[BLOCKS];
     size_t   size[BLOCKS];
 
     check(kmalloc(0) == NULL, "HEAP SELF-TEST: KMALLOC(0) GAVE A BLOCK");
 
-    /* Blocks of mixed sizes, each filled with its own number. */
-    for (int round = 0; round < 2; round++) {
-        for (int i = 0; i < BLOCKS; i++) {
-            if (round == 1 && i % 2 == 0) {
-                continue;               /* round 2 refills the gaps left below */
-            }
-            size[i]  = 1 + (size_t)(i * 37 + round * 11) % 700 * (i % 5 == 0 ? 9 : 1);
-            block[i] = kmalloc(size[i]);
-            check(block[i] != NULL, "HEAP SELF-TEST: OUT OF MEMORY");
-            check((uintptr_t)block[i] % 16 == 0, "HEAP SELF-TEST: UNALIGNED BLOCK");
-            memset(block[i], i, size[i]);
-        }
-        if (round == 0) {
-            for (int i = 1; i < BLOCKS; i += 2) {
-                kfree(block[i]);
-            }
-        }
+    /* Fill, free every other block, and fill those gaps again with blocks
+     * of other sizes; then every block must still hold its own number. */
+    fill_blocks(block, size, 0);
+    for (int i = 1; i < BLOCKS; i += 2) {
+        kfree(block[i]);
     }
+    fill_blocks(block, size, 1);
     for (int i = 0; i < BLOCKS; i++) {
         for (size_t j = 0; j < size[i]; j++) {
             check(block[i][j] == (uint8_t)i, "HEAP SELF-TEST: BLOCKS OVERLAP");
@@ -124,6 +130,7 @@ static void test_heap(void) {
 static void test_memmap(void) {
     uint64_t phys;
 
+    /* Null pointers fault, and the loader's identity map is gone. */
     check(!paging_translate(0, &phys), "MEMORY MAP SELF-TEST: ADDRESS 0 IS MAPPED");
     check(!paging_translate(boot_info->kernel_phys_base, &phys)
           || phys != boot_info->kernel_phys_base,
@@ -145,6 +152,8 @@ static void test_memmap(void) {
     *first = 0;
     *last  = 0;
 
+    /* The framebuffer is at its public address; device registers are not
+     * memory. */
     check(paging_translate(MEMMAP_FB_BASE, &phys) && phys == boot_info->framebuffer.base,
           "MEMORY MAP SELF-TEST: FRAMEBUFFER");
     check(!paging_translate(MEMMAP_DEVICES_BASE, &phys),

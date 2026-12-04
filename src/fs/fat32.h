@@ -85,7 +85,7 @@ fat32_result_t fat32_dir_next(const fat32_t *fs, fat32_cursor_t *cursor, fat32_e
 
 void fat32_file_start(const fat32_entry_t *entry, fat32_file_t *file);
 
-fat32_result_t fat32_read_at(const fat32_t *fs, fat32_file_t *file, uint32_t offset, uint8_t *out,
+fat32_result_t fat32_read_at(const fat32_t *fs, fat32_file_t *file, uint64_t offset, uint8_t *out,
                              uint64_t length, uint64_t *got);
 
 fat32_result_t fat32_free_bytes(fat32_t *fs, uint64_t *bytes);

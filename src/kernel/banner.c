@@ -18,6 +18,7 @@
  * @return  installed RAM in bytes
  */
 static uint64_t installed_ram(void) {
+    /* Everything that is RAM counts, whoever uses it. */
     uint64_t bytes = 0;
     for (uint64_t off = 0; off + boot_info->memory_map_desc_size <= boot_info->memory_map_size;
          off += boot_info->memory_map_desc_size) {
@@ -39,6 +40,7 @@ static uint64_t installed_ram(void) {
             break;
         }
     }
+
     uint64_t unit = bytes >= GIB ? GIB : 64 * MIB;
     return (bytes + unit - 1) / unit * unit;
 }
@@ -70,26 +72,11 @@ static void put_size(uint64_t bytes) {
 }
 
 /**
- * Prints the start-up banner: version, RAM and BASIC bytes, processor, screen
- * and keyboard, followed by the first READY.
- *
- * @param have_keyboard  whether a PS/2 keyboard controller was found
+ * Prints the banner's screen line: "SCREEN   1280X800  78X48 CHARACTERS".
  */
-void banner_print(bool have_keyboard) {
+static void put_screen(void) {
     const video_info_t *vi = video_info();
-    char cpu[CPU_NAME_MAX + 1];
-
-    console_puts("\n    **** C64OS V" C64OS_VERSION " ****\n\n ");
-    put_size(installed_ram());
-    console_puts(" RAM SYSTEM  ");
-    console_put_grouped(MEMMAP_BASIC_SIZE, 0);
-    console_puts(" BASIC BYTES FREE\n");
-
-    cpu_name(cpu);
-    console_puts(" CPU      ");
-    put_upper(cpu);
-
-    console_puts("\n SCREEN   ");
+    console_puts(" SCREEN   ");
     console_put_uint(vi->width);
     console_puts("X");
     console_put_uint(vi->height);
@@ -97,7 +84,32 @@ void banner_print(bool have_keyboard) {
     console_put_uint(vi->cols);
     console_puts("X");
     console_put_uint(vi->rows);
-    console_puts(" CHARACTERS\n KEYBOARD ");
+    console_puts(" CHARACTERS\n");
+}
+
+/**
+ * Prints the start-up banner: version, RAM and BASIC bytes, processor, screen
+ * and keyboard, followed by the first READY.
+ *
+ * @param have_keyboard  whether a PS/2 keyboard controller was found
+ */
+void banner_print(bool have_keyboard) {
+    char cpu[CPU_NAME_MAX + 1];
+
+    /* The C64's opening lines, with this machine's numbers. */
+    console_puts("\n    **** C64OS V" C64OS_VERSION " ****\n\n ");
+    put_size(installed_ram());
+    console_puts(" RAM SYSTEM  ");
+    console_put_grouped(MEMMAP_BASIC_SIZE, 0);
+    console_puts(" BASIC BYTES FREE\n");
+
+    /* Then what it is running on. */
+    cpu_name(cpu);
+    console_puts(" CPU      ");
+    put_upper(cpu);
+    console_puts("\n");
+    put_screen();
+    console_puts(" KEYBOARD ");
     console_puts(have_keyboard ? "PS/2" : "NONE FOUND");
     console_puts("\n\nREADY.\n");
 }
