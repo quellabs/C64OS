@@ -177,3 +177,8 @@ Link-Image (Join-Path $esp 'SIXTYFOUR\BASIC') (@($startup) + @($basicObjects) + 
 Write-Host 'Running BASIC tests...'
 & (Join-Path $root 'tools\test-basic.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'BASIC tests failed' }
+
+# The FAT32 code, on disk images on the PC (tools/test-fs.ps1).
+Write-Host 'Running filesystem tests...'
+& (Join-Path $root 'tools\test-fs.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'filesystem tests failed' }

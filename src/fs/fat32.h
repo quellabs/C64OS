@@ -1,12 +1,21 @@
 /*
- * FAT32 filesystem, read-only for now.
+ * FAT32 filesystem.
  *
- * Long file names are supported; characters outside ASCII read as '?'.
- * Directory entries are delivered in on-disk order, through a callback or
- * one at a time with a cursor; files are read whole through a callback, or
- * in pieces from any offset. The
- * module works with static buffers, so it is not reentrant: callbacks must
- * not call fat32 functions themselves.
+ * Long file names are supported for reading; characters outside ASCII read
+ * as '?'. Files and directories are created and renamed with 8.3 short
+ * names only, for now. Directory entries are delivered in on-disk order,
+ * through a callback or one at a time with a cursor; files are read whole
+ * through a callback, or in pieces from any offset, and written in pieces
+ * at any offset up to their end.
+ *
+ * Every change goes to the drive at once (both copies of the FAT kept in
+ * step), in an order that leaves the filesystem usable if it is cut off:
+ * at worst some clusters are lost, never in use twice. fat32_sync brings the
+ * free-space count on disk up to date and empties the drive's write cache.
+ * There is no clock yet, so new entries are dated 1 January 1980.
+ *
+ * The module works with static buffers, so it is not reentrant: callbacks
+ * must not call fat32 functions themselves.
  */
 #ifndef SIXTYFOUR_FS_FAT32_H
 #define SIXTYFOUR_FS_FAT32_H
@@ -17,7 +26,9 @@
 
 #define FAT32_NAME_MAX  255
 #define FAT32_LABEL_MAX 11
+#define FAT32_FILE_MAX  0xFFFFFFFFULL /* largest file size */
 
+#define FAT32_ATTR_READ_ONLY 0x01
 #define FAT32_ATTR_HIDDEN    0x02
 #define FAT32_ATTR_SYSTEM    0x04
 #define FAT32_ATTR_DIRECTORY 0x10
@@ -25,7 +36,13 @@
 typedef enum {
     FAT32_OK,
     FAT32_NOT_FOUND,
-    FAT32_ERROR, /* a read failed, or the filesystem is damaged */
+    FAT32_ERROR,      /* a read or write failed, or the filesystem is damaged */
+    FAT32_EXISTS,     /* the name is taken in that directory */
+    FAT32_FULL,       /* no free cluster left, the directory is full, or the file
+                         would pass FAT32_FILE_MAX */
+    FAT32_BAD_NAME,   /* not a valid 8.3 name */
+    FAT32_NOT_EMPTY,  /* the directory still holds entries */
+    FAT32_BAD_TARGET, /* a directory cannot move into itself */
 } fat32_result_t;
 
 typedef struct {
@@ -33,11 +50,15 @@ typedef struct {
     uint32_t       sector_size;
     uint32_t       cluster_sectors;
     uint32_t       cluster_bytes;
-    uint64_t       fat_start;     /* first sector of the first FAT, on the drive */
+    uint64_t       fat_start;     /* first sector of the FAT in use, on the drive */
+    uint32_t       fat_size;      /* sectors per FAT */
+    uint32_t       fat_copies;    /* FATs that are written: 1 or 2, one after the other */
     uint64_t       data_start;    /* first sector of cluster 2, on the drive */
     uint32_t       cluster_count; /* clusters 2 .. cluster_count + 1 exist */
     uint32_t       root_cluster;
+    uint64_t       fsinfo_lba;                 /* the FSInfo sector, or 0 if there is none */
     uint64_t       free_clusters;              /* UINT64_MAX until known */
+    uint32_t       next_free;                  /* where to look for a free cluster first */
     char           label[FAT32_LABEL_MAX + 1]; /* volume name, trimmed; may be empty */
 } fat32_t;
 
@@ -46,6 +67,12 @@ typedef struct {
     uint8_t  attributes; /* FAT32_ATTR_* */
     uint32_t first_cluster;
     uint32_t size; /* bytes; 0 for a directory */
+
+    /* Where the entry is: its short entry (cluster 0 for the top directory,
+     * which has none), and its first slot, which is its first long-name
+     * piece or else the short entry itself. */
+    uint32_t entry_cluster, entry_offset;
+    uint32_t first_slot_cluster, first_slot_offset;
 } fat32_entry_t;
 
 /* A place in a directory, for reading it an entry at a time. */
@@ -55,12 +82,14 @@ typedef struct {
     bool     done;   /* the end was reached */
 } fat32_cursor_t;
 
-/* A file being read in pieces. */
+/* A file being read or written in pieces. */
 typedef struct {
-    uint32_t first_cluster;
+    uint32_t first_cluster; /* 0 while the file is empty */
     uint32_t size;
-    uint32_t cluster;       /* the cluster read last... */
+    uint32_t cluster;       /* the cluster used last... */
     uint64_t cluster_start; /* ...and where it starts in the file */
+    uint32_t entry_cluster; /* where its directory entry is */
+    uint32_t entry_offset;
 } fat32_file_t;
 
 /* Return false to stop the listing early. */
@@ -90,5 +119,20 @@ fat32_result_t fat32_read_at(const fat32_t *fs, fat32_file_t *file, uint64_t off
                              uint64_t length, uint64_t *got);
 
 fat32_result_t fat32_free_bytes(fat32_t *fs, uint64_t *bytes);
+
+fat32_result_t fat32_create(fat32_t *fs, uint32_t directory, const char *name, bool is_directory,
+                            fat32_entry_t *entry);
+
+fat32_result_t fat32_write_at(fat32_t *fs, fat32_file_t *file, uint64_t offset, const uint8_t *data,
+                              uint64_t length, uint64_t *written);
+
+fat32_result_t fat32_truncate(fat32_t *fs, fat32_file_t *file, uint32_t size);
+
+fat32_result_t fat32_delete(fat32_t *fs, const fat32_entry_t *entry);
+
+fat32_result_t fat32_rename(fat32_t *fs, const fat32_entry_t *entry, uint32_t directory,
+                            const char *name, fat32_entry_t *renamed);
+
+fat32_result_t fat32_sync(const fat32_t *fs);
 
 #endif

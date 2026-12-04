@@ -84,8 +84,10 @@ not.
   directory), `TYPE NAME` shows a text file (`TYPE GAMES/README.TXT`). These
   commands work only on the selected drive; paths use `/` and never carry a
   drive letter. STOP (CTRL+ESC) stops a long listing. Long file names are supported.
-  The filesystem is read-only for now (the drivers can write). Other existing filesystems may follow, but SIXTYFOUR OS will
-  not have a filesystem of its own
+  The FAT32 code can create, write, truncate, delete, rename and move files
+  and directories (new names in 8.3 form), but programs cannot write files
+  yet: the KERNAL calls come next. Other existing filesystems may follow,
+  but SIXTYFOUR OS will not have a filesystem of its own
 
 **Keyboard on real hardware:** PS/2 keyboards and USB keyboards work, also behind
 a hub, such as the one in a monitor. Plug the keyboard in before SIXTYFOUR OS starts:
@@ -133,6 +135,12 @@ Every build runs static analysis before compiling, and any finding stops it:
 1. `tools/check-style.py`: the code style rules in [CLAUDE.md](CLAUDE.md)
 2. cppcheck
 3. GCC `-fanalyzer` while compiling, with all warnings treated as errors
+
+After compiling, the build runs the host-side tests: BASIC's (`tests/basic`)
+and the FAT32 code's (`tests/fs`), which change a disk image made by
+`make-disk.py` and then have `tools/check-fat.py` check it. `check-fat.py`
+works on any image (`python tools\check-fat.py build\disk.img --list`), and
+`.\tools\test-fs.ps1 -Large` also tests 4 KiB sectors.
 
 cppcheck and GCC come with the WinLibs package; the style check needs Python 3.
 To silence a cppcheck finding that has been checked and is a false positive, put
@@ -197,14 +205,16 @@ src/
 │   └── main.c              the KERNAL calls BASIC uses
 ├── fs/                   filesystems
 │   ├── partitions.c/h      GPT and MBR partition tables
-│   ├── fat32.c/h           FAT32 (read-only)
+│   ├── fat32.c/h           FAT32: mounting and reading
+│   ├── fat32_write.c       FAT32: creating, writing, deleting, renaming
+│   ├── fat32_internal.h    what the two FAT32 files share
 │   └── volumes.c/h         drive letters, selected drive, current directories, paths
 ├── drivers/              hardware drivers
 │   ├── timer.c/h           8254 PIT at 60 Hz
 │   ├── keyboard.c/h        key buffer shared by keyboard drivers
 │   ├── ps2kbd.c/h          PS/2 keyboard (US layout)
 │   ├── pci.c/h             PCI bus: find devices, configuration space, BARs
-│   ├── drives.c/h          list of drives (disks) and a common way to read them
+│   ├── drives.c/h          list of drives (disks) and a common way to read and write them
 │   ├── nvme.c/h            NVMe SSDs
 │   ├── ahci.c/h            SATA disks (AHCI)
 │   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
@@ -225,9 +235,15 @@ src/
 docs/
 ├── memory-map.md         the address space: what lives where
 └── programs.md           .PRG files, the KERNAL jump table, writing a program
+tests/
+├── basic/                BASIC's host-side tests (tools/test-basic.ps1)
+└── fs/                   the FAT32 code's host-side tests, on disk images (tools/test-fs.ps1)
 tools/
 ├── check-style.py        code style check, run by build.ps1
+├── check-fat.py          checks the FAT32 filesystem on a disk image, as a disk checker would
 ├── make-disk.py          build a FAT32 disk image from folders, for testing
+├── test-basic.ps1        build and run tests/basic, run by build.ps1
+├── test-fs.ps1           build and run tests/fs and check the image, run by build.ps1
 └── qemu-test.py          boot headless, type keys, save screenshots to build/test/
 ```
 

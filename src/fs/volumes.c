@@ -265,6 +265,7 @@ path_result_t volumes_resolve(const volume_t *volume, const char *path, fat32_en
     entry->attributes    = FAT32_ATTR_DIRECTORY;
     entry->first_cluster = volume->fs.root_cluster;
     entry->size          = 0;
+    entry->entry_cluster = 0; /* it has no entry of its own */
     full_path[0]         = '/';
     size_t len           = 1;
 
