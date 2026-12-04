@@ -406,7 +406,7 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
         return time_text(in, node);
     case TOK_CURDIR:
     case TOK_DIR:
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+        return drive_function(in, node);
     default: /* UCASE, LCASE and the TRIMs */
         return transform(in, node);
     }
@@ -439,7 +439,13 @@ static double number_function(interp_t *in, const ast_node_t *node) {
     case TOK_TIMER:
         return (double)in->io->ticks(in->io) / 60;
     case TOK_FREEFILE:
-        return 1;
+    case TOK_EOF:
+    case TOK_LOF:
+        return file_function(in, node);
+    case TOK_POINT:
+        return graphics_point(in, node);
+    case TOK_FILEEXISTS:
+        return file_exists(in, node);
     case TOK_LEN: {
         basic_string_t *s = eval_string(in, node->a);
         double          n = string_length(s);
@@ -461,12 +467,6 @@ static double number_function(interp_t *in, const ast_node_t *node) {
     case TOK_POS:
         in->io->cursor_get(in->io, &col, &row);
         return node->op == TOK_CSRLIN ? row + 1 : col + 1;
-    case TOK_EOF:
-    case TOK_LOF:
-        interp_raise(in, BASIC_ERR_BAD_FILE_NUMBER, node->line);
-    case TOK_POINT:
-    case TOK_FILEEXISTS:
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     default:
         return maths(in, node->op, eval_number(in, node->a), node->line);
     }

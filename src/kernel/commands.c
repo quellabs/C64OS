@@ -326,6 +326,20 @@ static void drive_letters(size_t drive, char *out) {
 }
 
 /**
+ * Lists hardware as SHOW does, for KERNAL_SHOW.
+ *
+ * @param what  KERNAL_SHOW_DRIVES, KERNAL_SHOW_PCI or KERNAL_SHOW_USB
+ * @return      0, or -1 for anything else
+ */
+int command_show(int what) {
+    if (what < 0 || what >= (int)COUNT(show_members)) {
+        return -1;
+    }
+    show_members[what].run("");
+    return 0;
+}
+
+/**
  * SHOW DRIVES: lists the drives with their number, controller type, size,
  * partition table, drive letters and model.
  *

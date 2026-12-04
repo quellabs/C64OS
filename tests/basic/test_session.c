@@ -1,0 +1,137 @@
+/*
+ * Tests for BASIC's session (src/basic/session.c) and the program in
+ * memory (src/basic/program.c): lines typed at READY., LOAD and RUN of
+ * BASIC and native programs, #INCLUDE, and how errors are reported.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "test.h"
+#include "basic/session.h"
+#include "machine.h"
+#include "shared/keys.h"
+
+#define AREA_SIZE (4 * 1024 * 1024)
+
+static uint8_t   area[AREA_SIZE] __attribute__((aligned(16)));
+static session_t session;
+
+static const session_sizes_t sizes = {
+    .symbols = 64 * 1024,
+    .line    = 256 * 1024,
+    .text    = 64 * 1024,
+    .program = 512 * 1024,
+};
+
+/**
+ * Starts a new session on a fresh machine.
+ */
+static void start(void) {
+    machine_reset();
+    session_init(&session, &machine_io, area, AREA_SIZE, &sizes);
+}
+
+/**
+ * Types a line at READY.
+ *
+ * @param line  the line
+ * @return      what it printed
+ */
+static const char *typed(const char *line) {
+    machine_clear_output();
+    session_line(&session, line, (uint32_t)strlen(line));
+    return machine_output();
+}
+
+/**
+ * Whether a line prints what is expected; says what it printed if not.
+ *
+ * @param line    the line
+ * @param wanted  what it should print
+ * @return        true if it does
+ */
+static bool gives(const char *line, const char *wanted) {
+    const char *got = typed(line);
+    if (strcmp(got, wanted) != 0) {
+        printf("  line:   %s\n  wanted: [%s]\n  got:    [%s]\n", line, wanted, got);
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Whether all of the session's heap is free.
+ *
+ * @return  true if it is
+ */
+static bool heap_empty(void) {
+    return heap_available(&session.heap) == session.heap.size;
+}
+
+/**
+ * Tests LOAD and RUN of BASIC programs: #INCLUDE, running again, the
+ * prompt's variables kept apart, NEW.
+ */
+static void test_load_and_run(void) {
+    start();
+    CHECK(gives("RUN", "?NO PROGRAM ERROR\n"));
+    CHECK(gives("VAR n = 1", ""));
+    CHECK(gives("LOAD \"GUESS.BAS\": PRINT \"NOT HERE\"", ""));
+    CHECK(gives("RUN", "HI 3\nDONE\n"));
+    CHECK(gives("RUN", "HI 3\nDONE\n"));
+    CHECK(gives("PRINT n", " 1\n"));
+    CHECK(gives("NEW", ""));
+    CHECK(gives("RUN", "?NO PROGRAM ERROR\n"));
+    CHECK(gives("PRINT n", "?VARIABLE NOT DECLARED ERROR\n"));
+    CHECK(heap_empty());
+
+    CHECK(gives("LOAD \"NONE.BAS\"", "?FILE NOT FOUND ERROR\n"));
+    CHECK(gives("RUN", "?NO PROGRAM ERROR\n"));
+    CHECK(gives("LOAD \"GAMES\"", "?FILE TYPE MISMATCH ERROR\n"));
+    CHECK(gives("#INCLUDE \"UTILS.BAS\"", "?SYNTAX ERROR\n"));
+}
+
+/**
+ * Tests how a program's errors are reported: with the file and line,
+ * before it runs or while it runs, in a file it includes; and that the
+ * program's files, graphics and palette go when it ends.
+ */
+static void test_program_errors(void) {
+    start();
+    CHECK(gives("LOAD \"BAD.BAS\"", ""));
+    CHECK(gives("RUN", "?SYNTAX ERROR IN BAD.BAS LINE 2\n"));
+    CHECK(gives("LOAD \"ERRINC.BAS\"", ""));
+    CHECK(gives("RUN", "?VARIABLE NOT DECLARED ERROR IN BADINC.BAS LINE 3\n"));
+    CHECK(gives("LOAD \"GAMES/MAZE.BAS\"", ""));
+    CHECK(gives("RUN", "MAZE\n?SUBSCRIPT OUT OF RANGE ERROR IN GAMES/MAZE.BAS LINE 3\n"));
+    CHECK(gives("LOAD \"LOOP.BAS\"", ""));
+    machine_add_key(KEY_CLEAR);
+    CHECK(gives("RUN", " 1\n?BREAK IN LOOP.BAS LINE 2\n"));
+    CHECK(heap_empty());
+
+    CHECK(gives("LOAD \"OPENS.BAS\"", ""));
+    CHECK(gives("RUN", "<GFX 320x200x8><MODE 1><00000F/000000><P1=090909><MODE 0>"
+                       "<FFFFFF/000000><P1=010101>"));
+    CHECK(machine_open_handles() == 0);
+    CHECK(gives("CLR: LOAD \"X\"", ""));
+}
+
+/**
+ * Tests LOAD and RUN of native programs.
+ */
+static void test_native(void) {
+    start();
+    CHECK(gives("LOAD \"hello.prg\"", ""));
+    CHECK(gives("RUN", "<RUN hello.prg>"));
+    CHECK(gives("LOAD \"CRASH.PRG\"", ""));
+    CHECK(gives("RUN", "<RUN CRASH.PRG>?ILLEGAL ADDRESS ERROR AT 04001020 (ADDRESS 00000000)\n"));
+    CHECK(gives("LOAD \"NONE.PRG\"", "?FILE NOT FOUND ERROR\n"));
+}
+
+/**
+ * Runs the session's tests.
+ */
+void test_session(void) {
+    test_load_and_run();
+    test_program_errors();
+    test_native();
+}

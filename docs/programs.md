@@ -97,6 +97,7 @@ later versions of C64OS. The list is in `src/shared/kernal.h`:
 | 32 | `k_gfx_clear(colour)` | fill the bitmap |
 | 33 | `k_gfx_pixel(x, y)` | a pixel's colour |
 | 34 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
+| 35 | `k_show(what)` | list hardware as `SHOW DRIVES`, `SHOW PCI` or `SHOW USB` does (`KERNAL_SHOW_*`) |
 
 Bitmap colours are palette indexes in an 8-bit bitmap, otherwise
 `0x00RRGGBB`. When a program ends, the screen goes back to the mode and

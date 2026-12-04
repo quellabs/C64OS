@@ -7,5 +7,6 @@
 #define C64OS_COMMANDS_H
 
 void command_execute(const char *line);
+int  command_show(int what);
 
 #endif

@@ -45,6 +45,8 @@ typedef struct {
 } lexer_t;
 
 void          lexer_init(lexer_t *lx, const char *source, uint32_t length, basic_error_t *errors);
+void          lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t first_line,
+                            basic_error_t *errors);
 token_t       lexer_peek(const lexer_t *lx);
 token_type_t  lexer_lookahead(const lexer_t *lx);
 token_t       lexer_next(lexer_t *lx);

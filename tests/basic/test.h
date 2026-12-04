@@ -16,5 +16,6 @@ void test_lexer(void);
 void test_parser(void);
 void test_semantic(void);
 void test_interpreter(void);
+void test_session(void);
 
 #endif

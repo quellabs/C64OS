@@ -1,32 +1,26 @@
 /*
- * BASIC.PRG: C64OS BASIC at READY. Each line typed is parsed, checked and
- * run at once (docs/basic.md, "The prompt and programs"), and variables
- * are kept from line to line. LOAD and RUN of program files come next.
- * Until BASIC replaces the kernel's own READY., an empty line goes back
- * to it.
- *
- * BASIC divides the BASIC area up itself (docs/memory-map.md): the
- * prompt's symbols, the syntax tree of the line being run, and the heap
- * for strings, arrays and the frames of calls.
+ * BASIC.PRG: C64OS BASIC at READY. (session.h does the work). This file
+ * is the machine: the io hooks the interpreter uses, made of KERNAL calls
+ * and the screen registers. Until BASIC replaces the kernel's own READY.,
+ * an empty line goes back to it.
  */
 #include "sdk/c64os.h"
-#include "basic/interpreter/interpreter.h"
-#include "basic/parser.h"
-#include "basic/semantic.h"
+#include "basic/session.h"
 
 #define LINE_MAX 256
 
-#define BASIC_AREA   0x01000000ULL
-#define BASIC_SIZE   0x01000000ULL /* 16 MiB */
-#define SYMBOLS_SIZE 0x00080000ULL /* the prompt's symbols, kept between lines */
-#define TREE_SIZE    0x00400000ULL /* the syntax tree of one line */
-#define HEAP_BASE    (BASIC_AREA + SYMBOLS_SIZE + TREE_SIZE)
+#define BASIC_AREA 0x01000000ULL
+#define BASIC_SIZE 0x01000000ULL /* 16 MiB */
 
-static basic_error_t errors;
-static ast_arena_t   symbol_arena;
-static symbols_t     symbols;
-static heap_t        heap;
-static interp_t      interp;
+static session_t session;
+
+/* The BASIC area's parts; the heap gets the rest, about 9 MiB. */
+static const session_sizes_t sizes = {
+    .symbols = 0x00080000, /* 512 KiB */
+    .line    = 0x00100000, /* 1 MiB */
+    .text    = 0x00200000, /* 2 MiB */
+    .program = 0x00400000, /* 4 MiB */
+};
 
 /**
  * Prints text at the cursor.
@@ -182,66 +176,316 @@ static uint8_t *io_memory(basic_io_t *io, uint64_t address, uint64_t size) {
     return ok ? (uint8_t *)(uintptr_t)address : NULL;
 }
 
+/**
+ * Opens a file.
+ *
+ * @param io    the machine
+ * @param path  its path
+ * @return      a handle, or a KERNAL_ERR_* code
+ */
+static int64_t io_open(basic_io_t *io, const char *path) {
+    (void)io;
+    return k_open(path);
+}
+
+/**
+ * Reads from a file.
+ *
+ * @param io      the machine
+ * @param handle  the file
+ * @param buf     receives the bytes
+ * @param size    how many at most
+ * @return        bytes read, 0 at the end, or a KERNAL_ERR_* code
+ */
+static int64_t io_read(basic_io_t *io, int64_t handle, void *buf, uint64_t size) {
+    (void)io;
+    return k_read(handle, buf, size);
+}
+
+/**
+ * Closes a file or directory.
+ *
+ * @param io      the machine
+ * @param handle  the handle
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t io_close(basic_io_t *io, int64_t handle) {
+    (void)io;
+    return k_close(handle);
+}
+
+/**
+ * Describes a file or directory.
+ *
+ * @param io    the machine
+ * @param path  its path
+ * @param info  receives its size, attributes and name
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_stat(basic_io_t *io, const char *path, kernal_file_info_t *info) {
+    (void)io;
+    return k_stat(path, info);
+}
+
+/**
+ * Opens a directory.
+ *
+ * @param io    the machine
+ * @param path  its path
+ * @return      a handle, or a KERNAL_ERR_* code
+ */
+static int64_t io_opendir(basic_io_t *io, const char *path) {
+    (void)io;
+    return k_opendir(path);
+}
+
+/**
+ * The next entry of a directory.
+ *
+ * @param io      the machine
+ * @param handle  the directory
+ * @param info    receives the entry
+ * @return        1, 0 after the last, or a KERNAL_ERR_* code
+ */
+static int64_t io_readdir(basic_io_t *io, int64_t handle, kernal_file_info_t *info) {
+    (void)io;
+    return k_readdir(handle, info);
+}
+
+/**
+ * Changes the current directory.
+ *
+ * @param io    the machine
+ * @param path  the new one
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_chdir(basic_io_t *io, const char *path) {
+    (void)io;
+    return k_chdir(path);
+}
+
+/**
+ * The current directory.
+ *
+ * @param io    the machine
+ * @param buf   receives its path
+ * @param size  size of buf
+ * @return      the path's length, or a KERNAL_ERR_* code
+ */
+static int64_t io_getcwd(basic_io_t *io, char *buf, uint64_t size) {
+    (void)io;
+    return k_getcwd(buf, size);
+}
+
+/**
+ * The selected drive.
+ *
+ * @param io  the machine
+ * @return    its letter, or a KERNAL_ERR_* code
+ */
+static int64_t io_drive_get(basic_io_t *io) {
+    (void)io;
+    return k_drive_get();
+}
+
+/**
+ * Selects a drive.
+ *
+ * @param io      the machine
+ * @param letter  its letter
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t io_drive_set(basic_io_t *io, int letter) {
+    (void)io;
+    return k_drive_set(letter);
+}
+
+/**
+ * Describes a drive.
+ *
+ * @param io      the machine
+ * @param letter  its letter
+ * @param info    receives the description
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t io_drive_info(basic_io_t *io, int letter, kernal_drive_info_t *info) {
+    (void)io;
+    return k_drive_info(letter, info);
+}
+
+/**
+ * Runs a native program.
+ *
+ * @param io    the machine
+ * @param path  its file
+ * @param info  receives how it ended
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_run(basic_io_t *io, const char *path, kernal_run_info_t *info) {
+    (void)io;
+    return k_run(path, "", info);
+}
+
+/**
+ * Lists hardware.
+ *
+ * @param io    the machine
+ * @param what  KERNAL_SHOW_*
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_show(basic_io_t *io, int what) {
+    (void)io;
+    return k_show(what);
+}
+
+/**
+ * Shows text or the bitmap.
+ *
+ * @param io    the machine
+ * @param mode  SCREEN_MODE_*
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_gfx_mode(basic_io_t *io, int mode) {
+    (void)io;
+    return k_gfx_mode(mode);
+}
+
+/**
+ * Gives the bitmap a new size and depth.
+ *
+ * @param io      the machine
+ * @param width   pixels across
+ * @param height  pixels down
+ * @param depth   bits per pixel
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t io_gfx_set(basic_io_t *io, uint32_t width, uint32_t height, uint32_t depth) {
+    (void)io;
+    return k_gfx_set(width, height, depth);
+}
+
+/**
+ * Describes the screen.
+ *
+ * @param io    the machine
+ * @param info  receives the description
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_gfx_info(basic_io_t *io, kernal_gfx_info_t *info) {
+    (void)io;
+    return k_gfx_info(info);
+}
+
+/**
+ * Sets the drawing colour.
+ *
+ * @param io      the machine
+ * @param colour  the colour
+ */
+static void io_gfx_pen(basic_io_t *io, uint32_t colour) {
+    (void)io;
+    k_gfx_pen(colour);
+}
+
+/**
+ * Sets a pixel.
+ *
+ * @param io  the machine
+ * @param x   column
+ * @param y   row
+ */
+static void io_gfx_plot(basic_io_t *io, int x, int y) {
+    (void)io;
+    k_gfx_plot(x, y);
+}
+
+/**
+ * Draws a line.
+ *
+ * @param io  the machine
+ * @param x0  start column
+ * @param y0  start row
+ * @param x1  end column
+ * @param y1  end row
+ * @return    0, or a KERNAL_ERR_* code
+ */
+static int64_t io_gfx_line(basic_io_t *io, int x0, int y0, int x1, int y1) {
+    (void)io;
+    return k_gfx_line(x0, y0, x1, y1);
+}
+
+/**
+ * A pixel's colour.
+ *
+ * @param io  the machine
+ * @param x   column
+ * @param y   row
+ * @return    the colour, or a KERNAL_ERR_* code off the bitmap
+ */
+static int64_t io_gfx_pixel(basic_io_t *io, int x, int y) {
+    (void)io;
+    return k_gfx_pixel(x, y);
+}
+
+/**
+ * One colour of the 8-bit palette, from the screen registers.
+ *
+ * @param io     the machine
+ * @param index  which, 0-255
+ * @return       the colour, 0x00RRGGBB
+ */
+static uint32_t io_palette_get(basic_io_t *io, uint32_t index) {
+    (void)io;
+    return K_SCREEN_REGS->palette[index & 255];
+}
+
+/**
+ * Changes one colour of the 8-bit palette, in the screen registers.
+ *
+ * @param io      the machine
+ * @param index   which, 0-255
+ * @param colour  the colour, 0x00RRGGBB
+ */
+static void io_palette_set(basic_io_t *io, uint32_t index, uint32_t colour) {
+    (void)io;
+    K_SCREEN_REGS->palette[index & 255] = colour;
+}
+
 static basic_io_t machine = {
-    io_write,  io_read_line, io_get_key, io_try_key, io_cursor_get, io_cursor_set, io_clear,
-    io_colors, io_border,    io_ticks,   io_memory,  K_WHITE,       K_BLACK,
+    .write       = io_write,
+    .read_line   = io_read_line,
+    .get_key     = io_get_key,
+    .try_key     = io_try_key,
+    .cursor_get  = io_cursor_get,
+    .cursor_set  = io_cursor_set,
+    .clear       = io_clear,
+    .colors      = io_colors,
+    .border      = io_border,
+    .ticks       = io_ticks,
+    .memory      = io_memory,
+    .open        = io_open,
+    .read        = io_read,
+    .close       = io_close,
+    .stat        = io_stat,
+    .opendir     = io_opendir,
+    .readdir     = io_readdir,
+    .chdir       = io_chdir,
+    .getcwd      = io_getcwd,
+    .drive_get   = io_drive_get,
+    .drive_set   = io_drive_set,
+    .drive_info  = io_drive_info,
+    .run         = io_run,
+    .show        = io_show,
+    .gfx_mode    = io_gfx_mode,
+    .gfx_set     = io_gfx_set,
+    .gfx_info    = io_gfx_info,
+    .gfx_pen     = io_gfx_pen,
+    .gfx_plot    = io_gfx_plot,
+    .gfx_line    = io_gfx_line,
+    .gfx_pixel   = io_gfx_pixel,
+    .palette_get = io_palette_get,
+    .palette_set = io_palette_set,
 };
-
-/**
- * Prints an error, as ?DIVISION BY ZERO ERROR; at READY. there is no
- * line to name. ESC prints ?BREAK.
- *
- * @param code  the error
- */
-static void report(basic_error_code_t code) {
-    k_puts("?");
-    k_puts(basic_error_message(code));
-    k_puts(code == BASIC_ERR_BREAK ? "\n" : " ERROR\n");
-}
-
-/**
- * Forgets the prompt's variables and symbols (CLR, NEW).
- */
-static void forget(void) {
-    interp_clear(&interp);
-    interp.request = REQUEST_NONE;
-    ast_arena_init(&symbol_arena, (void *)(uintptr_t)BASIC_AREA, SYMBOLS_SIZE, &errors);
-    symbols_init(&symbols, &symbol_arena);
-}
-
-/**
- * Parses, checks and runs one line. An error found before it runs
- * declares nothing; one while it runs keeps what was done until then.
- *
- * @param line    the line
- * @param length  its length
- */
-static void run_line(const char *line, uint32_t length) {
-    static ast_arena_t    arena;
-    static parser_t       p;
-    static semantic_t     s;
-    static symbols_mark_t mark;
-    static bool           running;
-
-    mark    = symbols_mark(&symbols);
-    running = false;
-    if (basic_setjmp(&errors.jump) != 0) {
-        if (!running) {
-            symbols_rollback(&symbols, mark);
-        }
-        interp_recover(&interp);
-        report(errors.code);
-        return;
-    }
-
-    ast_arena_init(&arena, (void *)(uintptr_t)(BASIC_AREA + SYMBOLS_SIZE), TREE_SIZE, &errors);
-    parser_init(&p, line, length, true, &arena, &errors);
-    semantic_init(&s, &symbols, &arena, true, &errors);
-    ast_node_t *program = parser_parse(&p);
-    semantic_analyze(&s, program);
-    running = true;
-    interp_run(&interp, program, symbols.globals);
-}
 
 /**
  * Takes the colours BASIC starts with from the cell under the cursor: the
@@ -264,9 +508,7 @@ int main(void) {
     char line[LINE_MAX];
 
     take_colours();
-    heap_init(&heap, (void *)(uintptr_t)HEAP_BASE, BASIC_AREA + BASIC_SIZE - HEAP_BASE, &errors);
-    interp_init(&interp, &heap, &machine, &errors);
-    forget();
+    session_init(&session, &machine, (uint8_t *)(uintptr_t)BASIC_AREA, BASIC_SIZE, &sizes);
     k_puts("C64OS BASIC. AN EMPTY LINE GOES BACK TO THE KERNEL.\nREADY.\n");
 
     for (;;) {
@@ -274,10 +516,7 @@ int main(void) {
         if (length <= 0) {
             return 0;
         }
-        run_line(line, (uint32_t)length);
-        if (interp.request != REQUEST_NONE) {
-            forget();
-        }
+        session_line(&session, line, (uint32_t)length);
         k_puts("READY.\n");
     }
 }

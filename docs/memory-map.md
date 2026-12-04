@@ -36,8 +36,18 @@ like the C64's KERNAL jump table at `$FF81`. See [programs.md](programs.md).
 ### BASIC area: `0x01000000`, 16 MiB
 
 RAM for BASIC. BASIC divides it up itself, the way C64 BASIC divided its
-memory: program text, variables, arrays and strings. Programs use it with
-`PEEK`/`POKE`; nothing in it is allocated by the kernel. 16 MiB is enough for
+memory (`src/basic/main.c`):
+
+| Offset | Size | What |
+|---|---|---|
+| `0x000000` | 512 KiB | the prompt's variable names and types |
+| `0x080000` | 1 MiB | the syntax tree of the line being run |
+| `0x180000` | 4 MiB | the running program's syntax tree, names and types |
+| `0x580000` | 2 MiB | the loaded program's text and the files it includes |
+| `0x780000` | 8.5 MiB | the heap: variables, arrays, strings, calls |
+
+Programs use it with `PEEK`/`POKE`; nothing in it is allocated by the
+kernel. 16 MiB is enough for
 most BASIC programs; a BASIC-style way to get more memory may come later.
 
 ### Program area: `0x04000000`, 192 MiB

@@ -1,8 +1,11 @@
 /*
  * What the interpreter needs from the machine: the screen, the keyboard,
- * the clock and memory. BASIC.PRG fills it in with KERNAL calls; the
- * host-side tests with a pretend screen that records what is printed and
- * a keyboard that types what the test says.
+ * the clock, memory, drives and files, and graphics. BASIC.PRG fills it in
+ * with KERNAL calls (sdk/c64os.h), which most of these mirror one for
+ * one: the same arguments, the same negative KERNAL_ERR_* codes. The
+ * host-side tests fill it in with a pretend screen that records what is
+ * printed, a keyboard that types what the test says, and a drive whose
+ * files are strings.
  *
  * Rows and columns count from 0 here; BASIC's LOCATE, CSRLIN and POS count
  * from 1, and the interpreter converts.
@@ -11,6 +14,7 @@
 #define C64OS_BASIC_IO_H
 
 #include <stdint.h>
+#include "shared/kernal.h"
 
 typedef struct basic_io basic_io_t;
 
@@ -25,8 +29,9 @@ struct basic_io {
     void (*cursor_get)(basic_io_t *io, int *col, int *row);
     /* Moves the cursor; returns -1 if the place is off the screen. */
     int (*cursor_set)(basic_io_t *io, int col, int row);
-    /* Clears the screen to the background colour, cursor top left. */
+    /* Clears the screen shown to the background colour, cursor top left. */
     void (*clear)(basic_io_t *io);
+    /* Text colours: 0x00RRGGBB, or palette indexes in an 8-bit bitmap. */
     void (*colors)(basic_io_t *io, uint32_t fg, uint32_t bg);
     void (*border)(basic_io_t *io, uint32_t colour);
     /* The 60 Hz tick counter. */
@@ -34,6 +39,35 @@ struct basic_io {
     /* Memory PEEK and POKE may reach: a pointer to size bytes at the
      * address, or NULL if they are outside what BASIC may reach. */
     uint8_t *(*memory)(basic_io_t *io, uint64_t address, uint64_t size);
+
+    /* Files and drives, as k_open, k_read, ... */
+    int64_t (*open)(basic_io_t *io, const char *path);
+    int64_t (*read)(basic_io_t *io, int64_t handle, void *buf, uint64_t size);
+    int64_t (*close)(basic_io_t *io, int64_t handle);
+    int64_t (*stat)(basic_io_t *io, const char *path, kernal_file_info_t *info);
+    int64_t (*opendir)(basic_io_t *io, const char *path);
+    int64_t (*readdir)(basic_io_t *io, int64_t handle, kernal_file_info_t *info);
+    int64_t (*chdir)(basic_io_t *io, const char *path);
+    int64_t (*getcwd)(basic_io_t *io, char *buf, uint64_t size);
+    int64_t (*drive_get)(basic_io_t *io);
+    int64_t (*drive_set)(basic_io_t *io, int letter);
+    int64_t (*drive_info)(basic_io_t *io, int letter, kernal_drive_info_t *info);
+    /* Runs a native program (.PRG), as k_run, without arguments. */
+    int64_t (*run)(basic_io_t *io, const char *path, kernal_run_info_t *info);
+    /* Lists hardware, as k_show. */
+    int64_t (*show)(basic_io_t *io, int what);
+
+    /* Graphics, as k_gfx_mode, k_gfx_set, ... */
+    int64_t (*gfx_mode)(basic_io_t *io, int mode);
+    int64_t (*gfx_set)(basic_io_t *io, uint32_t width, uint32_t height, uint32_t depth);
+    int64_t (*gfx_info)(basic_io_t *io, kernal_gfx_info_t *info);
+    void    (*gfx_pen)(basic_io_t *io, uint32_t colour);
+    void    (*gfx_plot)(basic_io_t *io, int x, int y);
+    int64_t (*gfx_line)(basic_io_t *io, int x0, int y0, int x1, int y1);
+    int64_t (*gfx_pixel)(basic_io_t *io, int x, int y);
+    /* The 8-bit palette in the screen registers, 0x00RRGGBB. */
+    uint32_t (*palette_get)(basic_io_t *io, uint32_t index);
+    void     (*palette_set)(basic_io_t *io, uint32_t index, uint32_t colour);
 
     uint32_t fg, bg; /* the text colours when BASIC starts */
 };

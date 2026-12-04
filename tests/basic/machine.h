@@ -1,0 +1,40 @@
+/*
+ * The pretend machine BASIC's tests run on: a screen that records what is
+ * printed (and notes colours, CLS and the like as <...>), a keyboard that
+ * types what the test says, 256 bytes of memory for PEEK and POKE, a drive
+ * whose files are strings, and a small bitmap.
+ *
+ * The drive, A "C64OS", holds:
+ *   README.TXT      "HELLO\nWORLD\n"
+ *   SCORES.TXT      "ANN, 12\r\n\"BOB, JR\", 7\r\nCY,3"
+ *   GUESS.BAS       a program that #INCLUDEs UTILS.BAS
+ *   UTILS.BAS       a SUB, and an #INCLUDE of itself (read once)
+ *   BAD.BAS         a program with an error on line 2
+ *   ERRINC.BAS      a program that #INCLUDEs BADINC.BAS, with an error on
+ *                   its line 3
+ *   LOOP.BAS        a program that loops for ever
+ *   OPENS.BAS       a program that leaves a file open and graphics shown
+ *   HELLO.PRG       a native program: RUN prints <RUN HELLO.PRG>
+ *   CRASH.PRG       a native program that crashes on a page fault
+ *   GAMES/          a directory, with GAMES/MAZE.BAS
+ *   .HIDDEN         a hidden file
+ */
+#ifndef C64OS_TEST_MACHINE_H
+#define C64OS_TEST_MACHINE_H
+
+#include <stdint.h>
+#include "basic/interpreter/io.h"
+
+#define MACHINE_MEMORY 0x1000 /* where PEEK and POKE may reach, 256 bytes */
+
+extern basic_io_t machine_io;
+
+void        machine_reset(void);
+const char *machine_output(void);
+void        machine_clear_output(void);
+void        machine_add_line(const char *line);
+void        machine_add_key(int key);
+uint32_t    machine_open_handles(void);
+int64_t     machine_pixel(int x, int y);
+
+#endif

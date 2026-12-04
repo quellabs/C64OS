@@ -5,6 +5,7 @@
 #include "drivers/keyboard.h"
 #include "fs/volumes.h"
 #include "lib/lib.h"
+#include "lib/wildcard.h"
 
 #define NAME_WIDTH     32 /* DIR: column for the name */
 #define SIZE_WIDTH     13 /* DIR: column for the size, right-aligned */
@@ -232,41 +233,6 @@ void cmd_drive(const char *args) {
 }
 
 /**
- * Matches a name against a pattern with wildcards, ignoring case: '*'
- * stands for any run of characters, '?' for exactly one.
- *
- * @param pattern  the pattern
- * @param name     the name
- * @return         true if the name matches
- */
-static bool matches(const char *pattern, const char *name) {
-    const char *star = NULL, *retry = NULL;
-
-    /* On a mismatch after a '*', let the '*' take one more character and
-     * try again from there. */
-    while (*name) {
-        if (*pattern == '*') {
-            star  = ++pattern;
-            retry = name;
-        } else if (*pattern == '?' || to_upper(*pattern) == to_upper(*name)) {
-            pattern++;
-            name++;
-        } else if (star) {
-            pattern = star;
-            name    = ++retry;
-        } else {
-            return false;
-        }
-    }
-
-    /* The name is used up: only '*'s may be left of the pattern. */
-    while (*pattern == '*') {
-        pattern++;
-    }
-    return *pattern == '\0';
-}
-
-/**
  * Adds an entry to DIR's list if it is visible and matches the pattern
  * (fat32_list callback).
  *
@@ -277,7 +243,7 @@ static bool matches(const char *pattern, const char *name) {
 static bool collect(const fat32_entry_t *entry, void *context) {
     listing_t *list = context;
     if ((entry->attributes & (FAT32_ATTR_HIDDEN | FAT32_ATTR_SYSTEM))
-        || !matches(list->pattern, entry->name)) {
+        || !wildcard_match(list->pattern, entry->name)) {
         return true;
     }
 

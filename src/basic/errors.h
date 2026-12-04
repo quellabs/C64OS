@@ -55,6 +55,9 @@
     X(FILE_NOT_FOUND, "FILE NOT FOUND")                               \
     X(PATH_NOT_FOUND, "PATH NOT FOUND")                               \
     X(DISK, "DISK")                                                   \
+    X(DRIVE_NOT_READY, "DRIVE NOT READY")                             \
+    X(FILE_TYPE_MISMATCH, "FILE TYPE MISMATCH")                       \
+    X(TOO_MANY_FILES, "TOO MANY FILES")                               \
     X(BAD_FILE_NUMBER, "BAD FILE NUMBER")                             \
     X(FILE_ALREADY_OPEN, "FILE ALREADY OPEN")                         \
     X(INPUT_PAST_END_OF_FILE, "INPUT PAST END OF FILE")               \
@@ -74,7 +77,15 @@ typedef struct {
     uint32_t           line; /* 0: no line (an error at the prompt) */
 } basic_error_t;
 
+/* A program's line numbers say which of its files they are in: the
+ * program's own file is 0, the files it #INCLUDEs 1 and up. */
+#define BASIC_FILE_SHIFT     24
+#define BASIC_LINE(file, n)  ((uint32_t)(file) << BASIC_FILE_SHIFT | (n))
+#define BASIC_LINE_FILE(l)   ((l) >> BASIC_FILE_SHIFT)
+#define BASIC_LINE_NUMBER(l) ((l) & ((1u << BASIC_FILE_SHIFT) - 1))
+
 const char                    *basic_error_message(basic_error_code_t code);
+basic_error_code_t             basic_kernal_error(int64_t code);
 __attribute__((noreturn)) void basic_raise(basic_error_t *error, basic_error_code_t code,
                                            uint32_t line);
 

@@ -57,6 +57,7 @@ enum kernal_call {
     KERNAL_GFX_CLEAR,  /* void gfx_clear(uint32 colour): fill the bitmap */
     KERNAL_GFX_PIXEL,  /* int64 gfx_pixel(int x, int y): its colour, or an error */
     KERNAL_GFX_SET, /* int64 gfx_set(uint32 width, uint32 height, uint32 depth): 0, or an error */
+    KERNAL_SHOW,    /* int64 show(int what): lists hardware (KERNAL_SHOW_*), 0 or an error */
     KERNAL_CALL_COUNT
 };
 
@@ -80,6 +81,11 @@ enum kernal_error {
 #define KERNAL_NAME_MAX  255 /* longest file name, and longest path */
 #define KERNAL_LABEL_MAX 11  /* longest drive label */
 #define KERNAL_ARGS_MAX  255 /* longest argument string for KERNAL_RUN */
+
+/* What KERNAL_SHOW lists, as SHOW DRIVES, SHOW PCI and SHOW USB do. */
+#define KERNAL_SHOW_DRIVES 0
+#define KERNAL_SHOW_PCI    1
+#define KERNAL_SHOW_USB    2
 
 /* File attributes (kernal_file_info_t.attributes). */
 #define KERNAL_ATTR_READ_ONLY 0x01

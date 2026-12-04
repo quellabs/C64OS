@@ -1,42 +1,22 @@
 /*
  * The command statements (docs/basic.md, the tables of statements): the
  * screen's colours and cursor, waiting, memory, random numbers, and the
- * prompt's own CLR, NEW and HELP. Arguments left out (COLOR , 2) are
- * OMITTED nodes and keep what was there.
+ * prompt's own LOAD, RUN, CLR, NEW and HELP; the drive and graphics
+ * commands are handed on to drives.c and graphics.c. Arguments left out
+ * (COLOR , 2) are OMITTED nodes and keep what was there.
  */
 #include "basic/interpreter/runtime.h"
-
-/* FreeBASIC's 16 text colours (the EGA's), for COLOR 0 to 15. */
-static const uint32_t text_colors[16] = {
-    0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
-    0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
-};
 
 static const char help_text[] =
     "STATEMENTS: PRINT INPUT LINE INPUT DIM VAR CONST REDIM IF SELECT FOR\n"
     "DO WHILE GOTO EXIT CONTINUE END SUB FUNCTION RETURN DATA READ RESTORE\n"
-    "CLS COLOR LOCATE BORDER SLEEP RANDOMIZE POKE POKE32 CLR NEW HELP\n"
+    "CLS COLOR LOCATE BORDER SLEEP RANDOMIZE POKE POKE32 SCREEN SCREENRES\n"
+    "PALETTE SCREENINFO PSET LINE OPEN CLOSE DIR CD CHDIR DRIVE TYPE LOAD\n"
+    "RUN CLR NEW SHOW HELP #INCLUDE\n"
     "FUNCTIONS: ABS SGN INT FIX SQR SIN COS TAN ATN EXP LOG RND LEN LEFT\n"
     "RIGHT MID INSTR UCASE LCASE LTRIM RTRIM TRIM SPACE STRING STR VAL CHR\n"
-    "ASC HEX OCT BIN LBOUND UBOUND CSRLIN POS RGB PEEK PEEK32 FRE INKEY\n"
-    "TIME TIMER\n";
-
-/**
- * A colour as COLOR and BORDER take it: 0 to 15 FreeBASIC's text colours,
- * anything above an RGB colour.
- *
- * @param in    the interpreter
- * @param node  the colour's expression
- * @return      the colour, 0x00RRGGBB; raises ILLEGAL FUNCTION CALL if
- *              negative or above &HFFFFFF
- */
-static uint32_t colour(interp_t *in, const ast_node_t *node) {
-    int64_t n = eval_integer(in, node);
-    if (n < 0 || n > 0xFFFFFF) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
-    }
-    return n < 16 ? text_colors[n] : (uint32_t)n;
-}
+    "ASC HEX OCT BIN LBOUND UBOUND CSRLIN POS RGB POINT PEEK PEEK32 FRE\n"
+    "INKEY TIME TIMER EOF LOF FREEFILE DIR CURDIR FILEEXISTS\n";
 
 /**
  * COLOR fg, bg: the text colours; one left out stays as it is.
@@ -46,12 +26,12 @@ static uint32_t colour(interp_t *in, const ast_node_t *node) {
  */
 static void color(interp_t *in, const ast_node_t *node) {
     if (argument(node, 0)) {
-        in->fg = colour(in, argument(node, 0));
+        in->fg = colour_value(in, argument(node, 0));
     }
     if (argument(node, 1)) {
-        in->bg = colour(in, argument(node, 1));
+        in->bg = colour_value(in, argument(node, 1));
     }
-    in->io->colors(in->io, in->fg, in->bg);
+    graphics_colors(in);
 }
 
 /**
@@ -100,13 +80,22 @@ static void poke(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Stops the line, and asks its caller to forget the variables (CLR) or
- * the program too (NEW): they cannot go while the line still runs.
+ * Stops the line, and asks its caller to forget the variables (CLR), the
+ * program too (NEW), to load a program (LOAD) or run it (RUN): they cannot
+ * be done while the line still runs. A program cannot ask for them.
  *
  * @param in       the interpreter
+ * @param node     the COMMAND
  * @param request  what to ask for
  */
-__attribute__((noreturn)) static void stop_for(interp_t *in, interp_request_t request) {
+__attribute__((noreturn)) static void stop_for(interp_t *in, const ast_node_t *node,
+                                               interp_request_t request) {
+    if (in->in_program) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+    }
+    if (request == REQUEST_LOAD) {
+        eval_path(in, required(in, node, 0), in->request_name);
+    }
     in->request = request;
     basic_longjmp(&in->end, 1);
 }
@@ -129,7 +118,7 @@ void exec_command(interp_t *in, const ast_node_t *node) {
         locate(in, node);
         break;
     case TOK_BORDER:
-        in->io->border(in->io, colour(in, required(in, node, 0)));
+        in->io->border(in->io, rgb_value(in, required(in, node, 0)));
         break;
     case TOK_RANDOMIZE:
         random_seed(in, argument(node, 0) ? eval_number(in, argument(node, 0))
@@ -146,10 +135,21 @@ void exec_command(interp_t *in, const ast_node_t *node) {
         in->io->write(in->io, help_text, sizeof help_text - 1);
         break;
     case TOK_CLR:
-        stop_for(in, REQUEST_CLR);
+        stop_for(in, node, REQUEST_CLR);
     case TOK_NEW:
-        stop_for(in, REQUEST_NEW);
-    default: /* drives, files, programs and graphics: not yet */
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+        stop_for(in, node, REQUEST_NEW);
+    case TOK_LOAD:
+        stop_for(in, node, REQUEST_LOAD);
+    case TOK_RUN:
+        stop_for(in, node, REQUEST_RUN);
+    case TOK_SCREEN:
+    case TOK_SCREENRES:
+    case TOK_PALETTE:
+    case TOK_SCREENINFO:
+        exec_graphics_command(in, node);
+        break;
+    default: /* DIR, CD, CHDIR, DRIVE, TYPE */
+        exec_drive_command(in, node);
+        break;
     }
 }

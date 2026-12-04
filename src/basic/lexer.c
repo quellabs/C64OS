@@ -564,11 +564,26 @@ static token_t scan_token(lexer_t *lx) {
  * @param errors  where lexer_next and lexer_match raise errors to
  */
 void lexer_init(lexer_t *lx, const char *source, uint32_t length, basic_error_t *errors) {
+    lexer_init_at(lx, source, length, 1, errors);
+}
+
+/**
+ * Starts reading a text whose first line has a number other than 1 (a
+ * file a program #INCLUDEs: BASIC_LINE).
+ *
+ * @param lx          the lexer
+ * @param source      the text
+ * @param length      its length
+ * @param first_line  the first line's number
+ * @param errors      where errors are raised to
+ */
+void lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t first_line,
+                   basic_error_t *errors) {
     lx->source      = source;
     lx->length      = length;
     lx->errors      = errors;
     lx->state       = (lexer_state_t){ 0 };
-    lx->state.line  = 1;
+    lx->state.line  = first_line;
     lx->state.next  = scan_token(lx);
     lx->state.after = scan_token(lx);
 }

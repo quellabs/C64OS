@@ -15,8 +15,11 @@
  * the rest.
  *
  * At READY. the interpreter runs one line at a time, keeping the global
- * cells from line to line; CLR and NEW are left to the caller, which also
- * forgets the symbols (interp_t.request).
+ * cells from line to line. A program run from there gets global cells of
+ * its own (interp_enter_program), and the prompt's come back when it ends.
+ * What changes the program or the symbols (LOAD, RUN, NEW, CLR) is left to
+ * the caller, session.c: the statement stops the line and says what it
+ * wants in interp_t.request.
  */
 #ifndef C64OS_BASIC_INTERPRETER_H
 #define C64OS_BASIC_INTERPRETER_H
@@ -28,14 +31,39 @@
 #include "basic/interpreter/value.h"
 #include "basic/symbols.h"
 
-#define KEY_QUEUE 16 /* keys read while looking for ESC, kept for INKEY */
+#define KEY_QUEUE   16  /* keys read while looking for ESC, kept for INKEY */
+#define FILES_MAX   15  /* files open at once (the KERNAL has 16 handles) */
+#define FILE_BUFFER 512 /* bytes read from a file at a time */
 
-/* What a line asks of its caller once it has run. */
+/* What a line asks of its caller once it has stopped. */
 typedef enum {
     REQUEST_NONE,
-    REQUEST_CLR, /* forget the prompt's variables */
-    REQUEST_NEW, /* forget them and the loaded program */
+    REQUEST_CLR,  /* forget the prompt's variables */
+    REQUEST_NEW,  /* forget them and the loaded program */
+    REQUEST_LOAD, /* load the program in request_name */
+    REQUEST_RUN,  /* run the loaded program */
 } interp_request_t;
+
+/* A file opened with OPEN, read through a buffer. */
+typedef struct {
+    uint32_t number; /* its #number; 0: not in use */
+    int64_t  handle;
+    uint64_t size;
+    uint64_t position; /* of the next byte to take */
+    uint32_t buffered; /* bytes in the buffer */
+    uint32_t next;     /* the next of them */
+    uint8_t  buffer[FILE_BUFFER];
+} basic_file_t;
+
+/* The graphics statements' state. */
+typedef struct {
+    bool     shown;            /* a graphics mode (SCREEN, SCREENRES) is shown */
+    uint32_t depth;            /* its bits per pixel */
+    uint32_t width, height;    /* its size in pixels */
+    int64_t  x, y;             /* where drawing ended, for LINE -(x, y) */
+    uint32_t text_fg, text_bg; /* text mode's colours, while graphics are shown */
+    uint32_t palette[256];     /* the default palette, for PALETTE on its own */
+} graphics_t;
 
 /* The cells of one call of a SUB or FUNCTION. */
 typedef struct frame frame_t;
@@ -66,13 +94,25 @@ typedef struct {
     int                keys[KEY_QUEUE];
     uint32_t           key_count;
     uint32_t           countdown; /* statements until the next look for ESC */
-    uint32_t           fg, bg;    /* the text colours */
+    uint32_t           fg, bg;    /* the colours of the screen shown (text or graphics) */
+    graphics_t         graphics;
+    basic_file_t       files[FILES_MAX];
+    int64_t            dir_handle;  /* DIR()'s search; 0: none */
+    int64_t            work_handle; /* the file or directory DIR or TYPE reads; 0: none */
+    bool               in_program;  /* a program runs, not a line at READY. */
+    char               dir_pattern[KERNAL_NAME_MAX + 1];
+    cell_t            *outer_globals; /* the prompt's, while a program runs */
+    uint32_t           outer_count;
     interp_request_t   request;
+    char               request_name[KERNAL_NAME_MAX + 1];
 } interp_t;
 
 void interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors);
 void interp_run(interp_t *in, ast_node_t *program, uint32_t globals);
 void interp_recover(interp_t *in);
 void interp_clear(interp_t *in);
+void interp_enter_program(interp_t *in);
+void interp_leave_program(interp_t *in);
+void interp_close_files(interp_t *in);
 
 #endif

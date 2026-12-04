@@ -9,22 +9,8 @@
 #include "basic/interpreter/interpreter.h"
 #include "basic/parser.h"
 #include "basic/semantic.h"
+#include "machine.h"
 #include "shared/keys.h"
-
-#define SCREEN_COLS 80
-#define SCREEN_ROWS 25
-#define MEMORY_BASE 0x1000 /* where PEEK and POKE may reach, 256 bytes */
-
-/* The pretend machine: what was printed, the lines and keys to type. */
-static char        output[8192];
-static uint32_t    output_length;
-static int         col, row;
-static const char *lines[4];
-static uint32_t    line_count, line_next;
-static int         keys[8];
-static uint32_t    key_count, key_next;
-static uint64_t    tick;
-static uint8_t     memory[256];
 
 /* What a program runs with. */
 static uint8_t       tree_memory[256 * 1024];
@@ -37,175 +23,13 @@ static symbols_t     symbols;
 static ast_arena_t   symbol_arena;
 
 /**
- * Prints text on the pretend screen, keeping track of the cursor.
- *
- * @param io      the machine
- * @param text    the text
- * @param length  its length
- */
-static void io_write(basic_io_t *io, const char *text, uint32_t length) {
-    (void)io;
-    for (uint32_t i = 0; i < length && output_length < sizeof output - 1; i++) {
-        output[output_length++] = text[i];
-        col                     = text[i] == '\n' ? 0 : col + 1;
-        row += text[i] == '\n';
-    }
-    output[output_length] = 0;
-}
-
-/**
- * Types the next line the test gave, echoing it as the screen would.
- *
- * @param io    the machine
- * @param buf   receives the line
- * @param size  size of buf
- * @return      its length; 0 when there are no more
- */
-static int io_read_line(basic_io_t *io, char *buf, int size) {
-    if (line_next >= line_count) {
-        return 0;
-    }
-    int length = (int)strlen(lines[line_next]);
-    length     = length < size ? length : size - 1;
-    memcpy(buf, lines[line_next++], (size_t)length);
-    io_write(io, buf, (uint32_t)length);
-    io_write(io, "\n", 1);
-    return length;
-}
-
-/**
- * The next key the test gave, without waiting.
- *
- * @param io  the machine
- * @return    the key, or KEY_NONE
- */
-static int io_try_key(basic_io_t *io) {
-    (void)io;
-    return key_next < key_count ? keys[key_next++] : KEY_NONE;
-}
-
-/**
- * The next key the test gave; with none left, ESC, so that a test cannot
- * wait for ever.
- *
- * @param io  the machine
- * @return    the key
- */
-static int io_get_key(basic_io_t *io) {
-    int key = io_try_key(io);
-    return key == KEY_NONE ? KEY_CLEAR : key;
-}
-
-/**
- * Where the cursor is.
- *
- * @param io  the machine
- * @param c   receives the column
- * @param r   receives the row
- */
-static void io_cursor_get(basic_io_t *io, int *c, int *r) {
-    (void)io;
-    *c = col;
-    *r = row;
-}
-
-/**
- * Moves the cursor.
- *
- * @param io  the machine
- * @param c   the column
- * @param r   the row
- * @return    0, or -1 off the screen
- */
-static int io_cursor_set(basic_io_t *io, int c, int r) {
-    (void)io;
-    if (c >= SCREEN_COLS || r >= SCREEN_ROWS) {
-        return -1;
-    }
-    col = c;
-    row = r;
-    return 0;
-}
-
-/**
- * Clears the screen, noted in the output as <CLS>.
- *
- * @param io  the machine
- */
-static void io_clear(basic_io_t *io) {
-    io_write(io, "<CLS>", 5);
-    col = row = 0;
-}
-
-/**
- * Sets the text colours, noted in the output.
- *
- * @param io  the machine
- * @param fg  the text colour
- * @param bg  the background colour
- */
-static void io_colors(basic_io_t *io, uint32_t fg, uint32_t bg) {
-    char text[32];
-    snprintf(text, sizeof text, "<%06X/%06X>", (unsigned)fg, (unsigned)bg);
-    io_write(io, text, (uint32_t)strlen(text));
-}
-
-/**
- * Sets the border colour, noted in the output.
- *
- * @param io      the machine
- * @param colour  the colour
- */
-static void io_border(basic_io_t *io, uint32_t colour) {
-    char text[32];
-    snprintf(text, sizeof text, "<B%06X>", (unsigned)colour);
-    io_write(io, text, (uint32_t)strlen(text));
-}
-
-/**
- * The tick counter, which moves on by one every time it is read.
- *
- * @param io  the machine
- * @return    the ticks
- */
-static uint64_t io_ticks(basic_io_t *io) {
-    (void)io;
-    return tick++;
-}
-
-/**
- * The memory PEEK and POKE may reach: 256 bytes at MEMORY_BASE.
- *
- * @param io       the machine
- * @param address  the address
- * @param size     how many bytes
- * @return         a pointer to them, or NULL outside
- */
-static uint8_t *io_memory(basic_io_t *io, uint64_t address, uint64_t size) {
-    (void)io;
-    if (address < MEMORY_BASE || address + size > MEMORY_BASE + sizeof memory) {
-        return NULL;
-    }
-    return &memory[address - MEMORY_BASE];
-}
-
-static basic_io_t io = {
-    io_write,   io_read_line, io_get_key, io_try_key, io_cursor_get, io_cursor_set, io_clear,
-    io_colors,  io_border,    io_ticks,   io_memory,  0xFFFFFF,      0x000000,
-};
-
-/**
  * Starts afresh: an empty screen, nothing to type, a new heap and
  * interpreter, and new symbols.
  */
 static void reset(void) {
-    output_length = 0;
-    output[0]     = 0;
-    col = row  = 0;
-    line_count = line_next = 0;
-    key_count = key_next = 0;
+    machine_reset();
     heap_init(&heap, heap_memory, sizeof heap_memory, &errors);
-    interp_init(&interp, &heap, &io, &errors);
+    interp_init(&interp, &heap, &machine_io, &errors);
     ast_arena_init(&symbol_arena, symbol_memory, sizeof symbol_memory, &errors);
     symbols_init(&symbols, &symbol_arena);
 }
@@ -267,10 +91,10 @@ static bool prints(const char *src, const char *wanted) {
     reset();
     bool ran = execute(src, false);
     interp_clear(&interp);
-    bool ok = ran && strcmp(output, wanted) == 0 && heap_empty();
+    bool ok = ran && strcmp(machine_output(), wanted) == 0 && heap_empty();
     if (!ok) {
         printf("  source: %s\n  wanted: [%s]\n  got:    [%s]\n  error %d line %u, heap %s\n", src,
-               wanted, output, ran ? 0 : (int)errors.code, errors.line,
+               wanted, machine_output(), ran ? 0 : (int)errors.code, errors.line,
                heap_empty() ? "empty" : "NOT EMPTY");
     }
     return ok;
@@ -305,15 +129,14 @@ static bool stops(const char *src, basic_error_code_t code, uint32_t line) {
  * @return     what it printed
  */
 static const char *prompt_line(const char *src) {
-    output_length = 0;
-    output[0]     = 0;
+    machine_clear_output();
     execute(src, true);
     if (interp.request != REQUEST_NONE) {
         interp_clear(&interp);
         ast_arena_init(&symbol_arena, symbol_memory, sizeof symbol_memory, &errors);
         symbols_init(&symbols, &symbol_arena);
     }
-    return output;
+    return machine_output();
 }
 
 /**
@@ -489,20 +312,18 @@ static void test_data(void) {
  */
 static void test_machine(void) {
     reset();
-    lines[0]   = "42, HELLO";
-    lines[1]   = "A, B";
-    line_count = 2;
+    machine_add_line("42, HELLO");
+    machine_add_line("A, B");
     execute("DIM n AS DOUBLE, s AS STRING\nINPUT \"NUMBER\"; n, s\nPRINT n * 2; s\n"
             "LINE INPUT \"NAME: \", s\nPRINT s",
             false);
-    CHECK(strcmp(output, "NUMBER? 42, HELLO\n 84HELLO\nNAME: A, B\nA, B\n") == 0);
+    CHECK(strcmp(machine_output(), "NUMBER? 42, HELLO\n 84HELLO\nNAME: A, B\nA, B\n") == 0);
 
     reset();
-    keys[0]   = 'A';
-    keys[1]   = KEY_UP;
-    key_count = 2;
+    machine_add_key('A');
+    machine_add_key(KEY_UP);
     execute("PRINT INKEY; ASC(INKEY, 2); INKEY; \"|\"", false);
-    CHECK(strcmp(output, "A 72|\n") == 0);
+    CHECK(strcmp(machine_output(), "A 72|\n") == 0);
 
     CHECK(prints("COLOR 14, 1: COLOR , &H123456: BORDER 2: CLS: LOCATE 3, 5: PRINT CSRLIN",
                  "<FFFF55/0000AA><FFFF55/123456><B00AA00><CLS> 3\n"));
@@ -516,8 +337,7 @@ static void test_machine(void) {
 
     /* ESC stops a program, even a loop that runs no statements. */
     reset();
-    keys[0]   = KEY_CLEAR;
-    key_count = 1;
+    machine_add_key(KEY_CLEAR);
     CHECK(!execute("PRINT 1\nDO\nLOOP", false) && errors.code == BASIC_ERR_BREAK && errors.line == 2);
 }
 
@@ -544,6 +364,125 @@ static void test_prompt(void) {
 }
 
 /**
+ * Tests reading files: OPEN, LINE INPUT #, INPUT #, EOF, LOF, FREEFILE,
+ * CLOSE, and their errors.
+ */
+static void test_files(void) {
+    CHECK(prints("DIM t AS STRING\nOPEN \"README.TXT\" FOR INPUT AS #1\nDO UNTIL EOF(1)\n"
+                 "    LINE INPUT #1, t\n    PRINT \"[\"; t; \"]\"\nLOOP\nPRINT LOF(1)\nCLOSE #1",
+                 "[HELLO]\n[WORLD]\n 12\n"));
+    CHECK(machine_open_handles() == 0);
+    CHECK(prints("DIM n AS STRING, s AS DOUBLE\nOPEN \"scores.txt\" FOR INPUT AS #2\n"
+                 "DO UNTIL EOF(2)\n    INPUT #2, n, s\n    PRINT n; \"=\"; s\nLOOP\nCLOSE",
+                 "ANN= 12\nBOB, JR= 7\nCY= 3\n"));
+    CHECK(machine_open_handles() == 0);
+    CHECK(prints("PRINT FREEFILE: OPEN \"README.TXT\" FOR INPUT AS #1: PRINT FREEFILE: CLOSE 1, 5",
+                 " 1\n 2\n"));
+
+    CHECK(stops("OPEN \"NONE.TXT\" FOR INPUT AS #1", BASIC_ERR_FILE_NOT_FOUND, 1));
+    CHECK(stops("OPEN \"GAMES\" FOR INPUT AS #1", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
+    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #0", BASIC_ERR_BAD_FILE_NUMBER, 1));
+    CHECK(stops("PRINT EOF(3)", BASIC_ERR_BAD_FILE_NUMBER, 1));
+    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nPRINT #1, 5", BASIC_ERR_BAD_FILE_NUMBER, 2));
+    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nOPEN \"SCORES.TXT\" FOR INPUT AS #1",
+                BASIC_ERR_FILE_ALREADY_OPEN, 2));
+    CHECK(stops("DIM t AS STRING\nOPEN \"README.TXT\" FOR INPUT AS #1\nLINE INPUT #1, t\n"
+                "LINE INPUT #1, t\nLINE INPUT #1, t",
+                BASIC_ERR_INPUT_PAST_END_OF_FILE, 5));
+}
+
+/**
+ * The text of one of DIR's rows.
+ *
+ * @param name  the name as shown
+ * @param size  the size as shown, or "<DIR>"
+ * @return      the row (in a buffer the next call reuses)
+ */
+static const char *dir_row(const char *name, const char *size) {
+    static char text[80];
+    bool        directory = strcmp(size, "<DIR>") == 0;
+    snprintf(text, sizeof text, "%-32s%*s%s\n", name, directory ? 19 : 13, size,
+             directory ? "" : " BYTES");
+    return text;
+}
+
+/**
+ * Tests the drive statements and functions: DIR, TYPE, CD, DRIVE, SHOW,
+ * DIR(), CURDIR and FILEEXISTS.
+ */
+static void test_drives(void) {
+    char wanted[512];
+    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"C64OS      \"<FFFFFF/000000> /\n%s",
+             dir_row("README.TXT", "12"));
+    strcat(wanted, dir_row("SCORES.TXT", "27"));
+    strcat(wanted, "2 FILES, 0 DIRECTORIES, 64 MB FREE\n");
+    CHECK(prints("DIR \"*.TXT\"", wanted));
+    CHECK(machine_open_handles() == 0);
+
+    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"C64OS      \"<FFFFFF/000000> GAMES\n%s",
+             dir_row("MAZE.BAS", "41"));
+    strcat(wanted, "1 FILE, 0 DIRECTORIES, 64 MB FREE\n");
+    CHECK(prints("DIR \"games/\"", wanted));
+    CHECK(prints("TYPE \"README.TXT\"", "HELLO\nWORLD\n"));
+    CHECK(machine_open_handles() == 0);
+    CHECK(prints("CD \"GAMES\": CD: PRINT CURDIR: CHDIR \"..\": PRINT CURDIR",
+                 " CURRENT DIRECTORY: /GAMES\n/GAMES\n/\n"));
+    CHECK(prints("DRIVE: DRIVE \"a\"", " CURRENT DRIVE: A \"C64OS\"\n"));
+    CHECK(prints("SHOW USB: SHOW DRIVES", "<SHOW 2><SHOW 0>"));
+    CHECK(prints("DIM f AS STRING = DIR(\"*.BAS\")\nDO WHILE f <> \"\"\n    PRINT f; \" \";\n"
+                 "    f = DIR()\nLOOP",
+                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS OPENS.BAS "));
+    CHECK(prints("PRINT DIR(\"NOWHERE/*\") = \"\"; DIR() = \"\"", "-1-1\n"));
+    CHECK(prints("PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
+                 "-1 0 0\n"));
+
+    CHECK(stops("TYPE \"NONE.TXT\"", BASIC_ERR_FILE_NOT_FOUND, 1));
+    CHECK(stops("CHDIR \"NOWHERE\"", BASIC_ERR_PATH_NOT_FOUND, 1));
+    CHECK(stops("CD \"README.TXT\"", BASIC_ERR_PATH_NOT_FOUND, 1));
+    CHECK(stops("DRIVE \"B\"", BASIC_ERR_DRIVE_NOT_READY, 1));
+    CHECK(stops("DRIVE \"AB\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+
+    /* ESC stops a listing, and the directory is closed. */
+    reset();
+    machine_add_key(KEY_CLEAR);
+    CHECK(!execute("PRINT 1\nDIR", false) && errors.code == BASIC_ERR_BREAK && errors.line == 2);
+    CHECK(machine_open_handles() == 0);
+}
+
+/**
+ * Tests graphics: SCREEN, SCREENRES, PSET, LINE, POINT, COLOR in a
+ * graphics mode, PALETTE, SCREENINFO, and back to text.
+ */
+static void test_graphics(void) {
+    CHECK(prints("SCREEN 13: PSET (1, 2), 4: PRINT POINT(1, 2); POINT(0, 0); POINT(400, 0)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000> 4 0-1\n"));
+    CHECK(prints("SCREENRES 20, 20: LINE (2, 2)-(5, 5), 3, BF: PRINT POINT(3, 3); POINT(6, 6)",
+                 "<GFX 20x20x8><MODE 1><00000F/000000> 3 0\n"));
+    CHECK(prints("SCREENRES 20, 20: LINE (2, 2)-(5, 5), 3, B: PRINT POINT(5, 3); POINT(3, 3)",
+                 "<GFX 20x20x8><MODE 1><00000F/000000> 3 0\n"));
+    CHECK(prints("SCREEN 13: PSET (0, 0), 1: LINE -(3, 0), 2: PRINT POINT(2, 0); POINT(0, 0)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000> 2 2\n"));
+    CHECK(prints("SCREEN 13: COLOR 5: PSET (0, 0): PRINT POINT(0, 0)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><000005/000000> 5\n"));
+    CHECK(prints("SCREENRES 10, 10, 32: PSET (0, 0), &HFF8000: PRINT HEX(POINT(0, 0))",
+                 "<GFX 10x10x32><MODE 1><FFFFFF/000000>FF8000\n"));
+    CHECK(prints("COLOR 14, 1: SCREEN 13: SCREEN 0",
+                 "<FFFF55/0000AA><GFX 320x200x8><MODE 1><00000F/000000><MODE 0><FFFF55/0000AA>"));
+    CHECK(prints("PALETTE 1, 255, 0, 0: PALETTE 1, &H3F0000: PALETTE",
+                 "<P1=FF0000><P1=0000FF><P1=010101>"));
+    CHECK(prints("DIM w AS DOUBLE, h AS DOUBLE, d AS DOUBLE\nSCREENINFO w, h, d\nPRINT w; h; d\n"
+                 "SCREENRES 64, 48, 16\nSCREENINFO w, , d\nPRINT w; h; d",
+                 " 0 0 0\n<GFX 64x48x16><MODE 1><FFFFFF/000000> 64 0 16\n"));
+
+    CHECK(stops("PSET (0, 0)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SCREEN 3", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SCREEN 13, 24", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SCREEN 13\nCOLOR 256", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 2));
+    CHECK(stops("SCREEN 13\nPSET (70000, 0)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 2));
+    CHECK(stops("PALETTE 1, 64", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -556,4 +495,7 @@ void test_interpreter(void) {
     test_data();
     test_machine();
     test_prompt();
+    test_files();
+    test_drives();
+    test_graphics();
 }

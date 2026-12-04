@@ -35,6 +35,7 @@ int main(void) {
     test_parser();
     test_semantic();
     test_interpreter();
+    test_session();
 
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

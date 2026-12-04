@@ -49,7 +49,16 @@ There are two ways to use BASIC:
 
 `LOAD` takes the whole file name, extension included: `LOAD "GUESS.BAS"`
 loads a BASIC program, `LOAD "HELLO.PRG"` a native program (see
-[programs.md](programs.md)). Nothing is guessed. `RUN` runs either kind.
+[programs.md](programs.md)). Nothing is guessed: a name ending in `.PRG` is
+a native program, any other a BASIC one. `RUN` runs either kind; a native
+program that crashes says how, as the kernel did:
+`?ILLEGAL ADDRESS ERROR AT 04001020`. If `LOAD` fails, no program is left
+in memory.
+
+`LOAD`, `RUN`, `CLR` and `NEW` end the line they are on (what follows them
+does not run), and only work at `READY.`: in a program they are
+`?ILLEGAL FUNCTION CALL ERROR`. A program ends with its files closed, the
+screen back in text mode and the palette as it was.
 
 ESC stops a running program: `?BREAK IN GUESS.BAS LINE 14`.
 
@@ -96,6 +105,9 @@ END SUB
   of lines.
 - `#INCLUDE "UTILS.BAS"` reads another file in at that point, so programs
   can share code. A file is included only once, however often it is named.
+  `#INCLUDE` goes at the top level of a file, not inside a `SUB` or a block,
+  and only in programs: at `READY.` it is a `?SYNTAX ERROR`. An error in an
+  included file names that file: `?SYNTAX ERROR IN UTILS.BAS LINE 3`.
 
 ### Names
 
@@ -317,19 +329,19 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 | `SCREEN 0` | shows text mode |
 | `SCREEN mode [, depth]` | opens a FreeBASIC graphics mode, from the table below, at 8 bits unless `depth` (8, 16 or 32) says otherwise |
 | `SCREENRES width, height [, depth]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise |
-| `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette; `PALETTE` alone puts the default back |
+| `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT` |
 | `CLS` | clears the screen shown to the background colour |
 | `LOCATE row, col` | moves the cursor (from 1) |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
-| `PSET (x, y), colour` | sets a pixel; the colour may be left out |
-| `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box |
+| `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
+| `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. Coordinates may be off the screen, up to ±65535 |
 | `BORDER colour` | the border around the screen (an RGB colour; C64OS's own) |
-| `SCREENINFO w, h, depth` | puts the graphics mode's width, height and depth into the variables named |
+| `SCREENINFO w, h, depth` | puts the graphics mode's width, height and depth into the variables named; any may be left out. 0 in text mode |
 
 | Function | Gives |
 |---|---|
-| `POINT(x, y)` | a pixel's colour (a palette number at 8 bits) |
+| `POINT(x, y)` | a pixel's colour (a palette number at 8 bits); -1 off the screen |
 | `CSRLIN`, `POS` | the cursor's row and column |
 | `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255 |
 
@@ -381,7 +393,7 @@ statements work on the selected drive.
 
 | Statement | Does |
 |---|---|
-| `DIR` / `DIR "*.BAS"` | lists the current directory, or matching entries |
+| `DIR` / `DIR "*.BAS"` / `DIR "GAMES/"` | lists the current directory, or matching entries, or another directory; ESC stops it |
 | `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `CD` is the same statement, and `CD` alone prints the current directory |
 | `DRIVE "B"` | selects a drive; `DRIVE` alone prints it |
 | `TYPE "README.TXT"` | shows a text file |
@@ -392,7 +404,7 @@ statements work on the selected drive.
 
 | Function | Gives |
 |---|---|
-| `DIR("*.BAS")` then `DIR()` | the first matching name, then the next ones; `""` at the end |
+| `DIR("*.BAS")` then `DIR()` | the first matching file, then the next ones, in the order on the disk; `""` at the end. Directories, hidden and system files are left out |
 | `CURDIR` | the current directory, such as `/GAMES` |
 | `FILEEXISTS("NAME.TXT")` | true if the file exists |
 
@@ -408,10 +420,14 @@ LOOP
 CLOSE #1
 ```
 
-`INPUT #n` reads comma-separated values, `LINE INPUT #n` a whole line,
-`EOF(n)` tells whether the end is reached, `LOF(n)` gives the size,
-`FREEFILE` a free file number. Drives are read-only for now, so there is no
-`FOR OUTPUT` yet.
+`INPUT #n` reads values separated by commas or line ends (a string may be
+between quotes, commas and all), `LINE INPUT #n` a whole line (ending in
+LF or CR LF), `EOF(n)` tells whether the end is reached, `LOF(n)` gives the
+size, `FREEFILE` a free file number. File numbers go from 1 to 255, and up
+to 15 files can be open at once. `CLOSE` closes the files named, or all of
+them. Reading past the end is `?INPUT PAST END OF FILE ERROR`. Drives are
+read-only for now, so there is no `FOR OUTPUT` yet, and `PRINT #` is
+`?BAD FILE NUMBER ERROR`.
 
 ## Data in the program
 
@@ -482,7 +498,7 @@ others while it runs.
 | `OUT OF MEMORY` | the BASIC area is full |
 | `OUT OF DATA` | `READ` after the last `DATA` |
 | `NO PROGRAM` | `RUN` without a loaded program |
-| `FILE NOT FOUND`, `PATH NOT FOUND`, `DISK`, `BAD FILE NUMBER`, `FILE ALREADY OPEN`, `INPUT PAST END OF FILE` | file and drive errors |
+| `FILE NOT FOUND`, `PATH NOT FOUND`, `DISK`, `DRIVE NOT READY`, `FILE TYPE MISMATCH` (a directory where a file belongs), `TOO MANY FILES`, `BAD FILE NUMBER`, `FILE ALREADY OPEN`, `INPUT PAST END OF FILE` | file and drive errors |
 | `BREAK` | ESC was pressed |
 
 ## How it works
@@ -499,7 +515,10 @@ others while it runs.
   text line by line as the C64 did.
 - **The BASIC area** (`0x01000000`, 16 MiB) holds the loaded text, the
   translated program, variables, arrays and strings, managed by BASIC
-  itself.
+  itself (see memory-map.md for how it is divided).
+- **Drives, files, graphics and native programs** go through the KERNAL's
+  calls (programs.md); `SHOW` asks the kernel to list the hardware
+  (`k_show`).
 - **At milestone 5**, BASIC becomes one application among others, with its
   own screen memory (see the milestone 5 plan).
 

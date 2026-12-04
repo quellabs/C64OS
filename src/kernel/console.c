@@ -3,6 +3,7 @@
 #include "drivers/keyboard.h"
 #include "drivers/timer.h"
 #include "drivers/video/video.h"
+#include "lib/grouped.h"
 
 #define BLINK_TICKS 20 /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
 
@@ -235,26 +236,8 @@ void console_put_uint(uint64_t value) {
  * @param width  minimum width: shorter numbers get leading spaces (0: none)
  */
 void console_put_grouped(uint64_t value, int width) {
-    char buf[32];
-    int  i = sizeof buf - 1;
-    int  n = 0;
-
-    /* The digits from the right, with a comma before every third. */
-    buf[i] = '\0';
-    do {
-        if (n > 0 && n % 3 == 0) {
-            buf[--i] = ',';
-        }
-        buf[--i] = (char)('0' + value % 10);
-        value /= 10;
-        n++;
-    } while (value);
-
-    /* Spaces in front, up to the width. */
-    while (i > 0 && (int)(sizeof buf - 1) - i < width) {
-        buf[--i] = ' ';
-    }
-    console_puts(&buf[i]);
+    char buf[GROUPED_MAX];
+    console_puts(format_grouped(value, width, buf));
 }
 
 /**

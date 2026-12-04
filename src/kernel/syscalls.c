@@ -1,4 +1,5 @@
 #include "kernel/syscalls.h"
+#include "kernel/commands.h"
 #include "kernel/console.h"
 #include "kernel/files.h"
 #include "kernel/graphics.h"
@@ -448,6 +449,9 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
     case KERNAL_GFX_PIXEL:
     case KERNAL_GFX_SET:
         return (uint64_t)graphics_call(number, a1, a2, a3, a4);
+    case KERNAL_SHOW:
+        /* The table's order is KERNAL_SHOW_*'s. */
+        return command_show((int)a1) == 0 ? 0 : (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;
     default:
         return FAILED;
     }

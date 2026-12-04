@@ -8,7 +8,10 @@
  *                  elements, putting values into them;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
- *   print.c        PRINT and INPUT;
+ *   print.c        PRINT and INPUT, on the screen and from files;
+ *   files.c        OPEN, CLOSE and reading open files;
+ *   drives.c       DIR, CD, DRIVE, TYPE, SHOW and the drive functions;
+ *   graphics.c     graphics modes, drawing and colours;
  *   data.c         DATA, READ and RESTORE.
  */
 #ifndef C64OS_BASIC_RUNTIME_H
@@ -35,6 +38,7 @@ typedef enum {
 __attribute__((noreturn)) void interp_raise(interp_t *in, basic_error_code_t code, uint32_t line);
 cell_t call_procedure(interp_t *in, const symbol_t *proc, const ast_node_t *args, uint32_t line);
 void   interp_poll(interp_t *in, uint32_t line);
+void   interp_check_break(interp_t *in, uint32_t line);
 int    interp_key(interp_t *in, bool wait, uint32_t line);
 void   interp_sleep(interp_t *in, int64_t ms, uint32_t line);
 const ast_node_t *argument(const ast_node_t *node, uint32_t i);
@@ -67,6 +71,33 @@ void exec_command(interp_t *in, const ast_node_t *node);
 /* print.c */
 void exec_print(interp_t *in, const ast_node_t *node);
 void exec_input(interp_t *in, const ast_node_t *node);
+
+/* files.c */
+void            exec_open(interp_t *in, const ast_node_t *node);
+void            exec_close(interp_t *in, const ast_node_t *node);
+basic_file_t   *file_for(interp_t *in, const ast_node_t *number);
+basic_string_t *file_read_line(interp_t *in, basic_file_t *f, uint32_t line);
+basic_string_t *file_read_field(interp_t *in, basic_file_t *f, uint32_t line);
+double          file_function(interp_t *in, const ast_node_t *node);
+
+/* drives.c */
+__attribute__((noreturn)) void kernal_error(interp_t *in, int64_t code, uint32_t line);
+void                           eval_path(interp_t *in, const ast_node_t *node, char *path);
+void                           exec_drive_command(interp_t *in, const ast_node_t *node);
+void                           exec_show(interp_t *in, const ast_node_t *node);
+basic_string_t                *drive_function(interp_t *in, const ast_node_t *node);
+double                         file_exists(interp_t *in, const ast_node_t *node);
+
+/* graphics.c */
+uint32_t rgb_value(interp_t *in, const ast_node_t *node);
+uint32_t colour_value(interp_t *in, const ast_node_t *node);
+void     graphics_text(interp_t *in);
+void     graphics_reset_palette(interp_t *in);
+void     graphics_colors(interp_t *in);
+void     exec_graphics_command(interp_t *in, const ast_node_t *node);
+void     exec_pset(interp_t *in, const ast_node_t *node);
+void     exec_line(interp_t *in, const ast_node_t *node);
+double   graphics_point(interp_t *in, const ast_node_t *node);
 
 /* data.c */
 void data_init(interp_t *in, ast_node_t *program);

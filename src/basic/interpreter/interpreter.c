@@ -25,6 +25,11 @@ void interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *erro
     in->bg        = io->bg;
     in->random    = 0x2545F4914F6CDD1DULL;
     in->countdown = POLL_EVERY;
+
+    /* The palette as the kernel set it up, for PALETTE on its own. */
+    for (uint32_t i = 0; i < 256; i++) {
+        in->graphics.palette[i] = io->palette_get(io, i);
+    }
 }
 
 /**
@@ -102,6 +107,22 @@ static void mark_cell(cell_t *cell) {
 }
 
 /**
+ * Marks a set of global cells, and what they hold, as still in use.
+ *
+ * @param cells  the cells, or NULL
+ * @param count  how many
+ */
+static void mark_globals(cell_t *cells, uint32_t count) {
+    if (!cells) {
+        return;
+    }
+    heap_mark(cells);
+    for (uint32_t i = 0; i < count; i++) {
+        mark_cell(&cells[i]);
+    }
+}
+
+/**
  * Cleans up after an error or an END inside calls: keeps what the global
  * cells hold, and frees everything else in the heap (the frames of the
  * calls, the values being worked on, the list of DATA statements).
@@ -113,13 +134,15 @@ void interp_recover(interp_t *in) {
     in->depth      = 0;
     in->data       = NULL;
     in->data_count = 0;
-    if (in->globals) {
-        heap_mark(in->globals);
-        for (uint32_t i = 0; i < in->global_count; i++) {
-            mark_cell(&in->globals[i]);
-        }
-    }
+    mark_globals(in->globals, in->global_count);
+    mark_globals(in->outer_globals, in->outer_count);
     heap_sweep(in->heap);
+
+    /* A directory or file DIR or TYPE was reading when stopped. */
+    if (in->work_handle > 0) {
+        in->io->close(in->io, in->work_handle);
+        in->work_handle = 0;
+    }
 }
 
 /**
@@ -134,6 +157,39 @@ void interp_clear(interp_t *in) {
     heap_free(in->heap, in->globals);
     in->globals      = NULL;
     in->global_count = 0;
+}
+
+/**
+ * Sets up for a program run from READY.: global cells of its own, with
+ * the prompt's put aside, and no files open.
+ *
+ * @param in  the interpreter
+ */
+void interp_enter_program(interp_t *in) {
+    in->outer_globals = in->globals;
+    in->outer_count   = in->global_count;
+    in->globals       = NULL;
+    in->global_count  = 0;
+    in->in_program    = true;
+    interp_close_files(in);
+}
+
+/**
+ * Cleans up after a program: its variables and files go, the prompt's
+ * variables come back, and the screen goes back to text.
+ *
+ * @param in  the interpreter
+ */
+void interp_leave_program(interp_t *in) {
+    interp_clear(in);
+    in->globals       = in->outer_globals;
+    in->global_count  = in->outer_count;
+    in->outer_globals = NULL;
+    in->outer_count   = 0;
+    in->in_program    = false;
+    interp_close_files(in);
+    graphics_text(in);
+    graphics_reset_palette(in);
 }
 
 /**
@@ -253,6 +309,16 @@ void interp_poll(interp_t *in, uint32_t line) {
         return;
     }
     in->countdown = POLL_EVERY;
+    take_key(in, in->io->try_key(in->io), line);
+}
+
+/**
+ * Looks for ESC at once, as a listing prints each line.
+ *
+ * @param in    the interpreter
+ * @param line  the statement's line, for BREAK
+ */
+void interp_check_break(interp_t *in, uint32_t line) {
     take_key(in, in->io->try_key(in->io), line);
 }
 

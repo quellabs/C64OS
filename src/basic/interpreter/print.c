@@ -1,6 +1,7 @@
 /*
- * PRINT and INPUT on the screen (docs/basic.md, "The screen" and "The
- * keyboard"). Files come with OPEN; until then no file number is open.
+ * PRINT and INPUT (docs/basic.md, "The screen", "The keyboard" and "Drives
+ * and files"): on the screen, and INPUT # and LINE INPUT # from a file.
+ * Files only open FOR INPUT, so PRINT # finds no file it can write to.
  */
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
@@ -68,7 +69,9 @@ static void next_zone(interp_t *in) {
  * @param node  the PRINT
  */
 void exec_print(interp_t *in, const ast_node_t *node) {
+    /* No file is open for writing yet. */
     if (node->c) {
+        file_for(in, node->c);
         interp_raise(in, BASIC_ERR_BAD_FILE_NUMBER, node->line);
     }
 
@@ -149,6 +152,34 @@ static void prompt(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Runs INPUT # or LINE INPUT # : values, or a whole line, from a file.
+ * INPUT # reads values separated by commas or line ends, numbers as VAL
+ * reads them.
+ *
+ * @param in    the interpreter
+ * @param node  the INPUT
+ */
+static void input_file(interp_t *in, const ast_node_t *node) {
+    basic_file_t *f = file_for(in, node->c);
+    if (node->flags & AST_LINE_INPUT) {
+        assign(in, node->b, cell_string(file_read_line(in, f, node->line)));
+        return;
+    }
+
+    /* A number's text is let go once it is read. */
+    for (const ast_node_t *target = node->b; target; target = target->next) {
+        basic_string_t *text = file_read_field(in, f, node->line);
+        if (target->type == TYPE_STRING) {
+            assign(in, target, cell_string(text));
+            continue;
+        }
+        double x = number_parse(string_text(text), string_length(text), in->errors, node->line);
+        string_release(in->heap, text);
+        assign(in, target, cell_number(x));
+    }
+}
+
+/**
  * Runs INPUT or LINE INPUT: the prompt, then a line typed with the screen
  * editor, its values put into the variables. LINE INPUT takes the whole
  * line; INPUT values separated by commas, numbers read as VAL reads them,
@@ -159,7 +190,8 @@ static void prompt(interp_t *in, const ast_node_t *node) {
  */
 void exec_input(interp_t *in, const ast_node_t *node) {
     if (node->c) {
-        interp_raise(in, BASIC_ERR_BAD_FILE_NUMBER, node->line);
+        input_file(in, node);
+        return;
     }
     prompt(in, node);
     char     line[INPUT_MAX];

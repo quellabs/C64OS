@@ -450,12 +450,24 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     }
     case AST_PSET:
+        exec_pset(in, node);
+        break;
     case AST_LINE:
+        exec_line(in, node);
+        break;
     case AST_OPEN:
+        exec_open(in, node);
+        break;
     case AST_CLOSE:
+        exec_close(in, node);
+        break;
     case AST_SHOW:
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
-    default: /* LABEL, DATA, SUB, FUNCTION, INCLUDE: nothing to do here */
+        exec_show(in, node);
+        break;
+    case AST_INCLUDE:
+        /* The loader replaces those at the top level of a program's files. */
+        interp_raise(in, BASIC_ERR_SYNTAX, node->line);
+    default: /* LABEL, DATA, SUB, FUNCTION: nothing to do here */
         break;
     }
 }

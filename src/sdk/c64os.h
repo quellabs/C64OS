@@ -456,4 +456,16 @@ static inline int64_t k_gfx_pixel(int x, int y) {
     return KERNAL_FUNCTION(int64_t (*)(int, int), KERNAL_GFX_PIXEL)(x, y);
 }
 
+/* ---- Hardware ------------------------------------------------------------ */
+
+/**
+ * Lists hardware on the screen, as SHOW DRIVES, SHOW PCI and SHOW USB do.
+ *
+ * @param what  KERNAL_SHOW_DRIVES, KERNAL_SHOW_PCI or KERNAL_SHOW_USB
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT
+ */
+static inline int64_t k_show(int what) {
+    return KERNAL_FUNCTION(int64_t (*)(int), KERNAL_SHOW)(what);
+}
+
 #endif
