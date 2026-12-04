@@ -7,11 +7,12 @@ then start run.ps1 with -NewDisk to rebuild the disk.
 Try:
   DIR          list the files in the current directory
   DIR *.TXT    list only the text files
-  TYPE NAME    show a text file
   CD NAME      go into a directory (CD .. goes back up, CD / to the top)
   DRIVE        show the selected drive
   DRIVE B      select drive B
   HELP         list all commands
+
+To read or change a text file: LOAD "EDIT.PRG", then RUN.
 
 Sample BASIC programs: LOAD "NAME.BAS", then RUN.
   GUESS.BAS    guess the number the computer is thinking of

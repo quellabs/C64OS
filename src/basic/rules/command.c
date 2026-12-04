@@ -5,7 +5,7 @@
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
  * PRINT) have rules of their own. DRIVE also takes a bare letter, as at
  * the kernel's prompt: DRIVE B is DRIVE "B". The commands that take paths
- * (CD, CHDIR, DIR, TYPE, KILL, MKDIR, RMDIR, NAME, FILECOPY) take them
+ * (CD, CHDIR, DIR, KILL, MKDIR, RMDIR, NAME, FILECOPY) take them
  * bare: CD GAMES is CD "GAMES", NAME A.TXT, B.TXT is NAME "A.TXT",
  * "B.TXT".
  */
@@ -74,7 +74,6 @@ static bool takes_paths(token_type_t type) {
     case TOK_CD:
     case TOK_CHDIR:
     case TOK_DIR:
-    case TOK_TYPE:
     case TOK_KILL:
     case TOK_MKDIR:
     case TOK_RMDIR:
@@ -87,7 +86,7 @@ static bool takes_paths(token_type_t type) {
 }
 
 /**
- * Reads a bare path (TYPE README.TXT) as a string. A single word up to a
+ * Reads a bare path (KILL OLD.TXT) as a string. A single word up to a
  * comma or the end of the statement is always the path, never a variable;
  * a string, or anything with a space, quote or parenthesis, is an
  * expression.

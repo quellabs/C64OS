@@ -44,7 +44,7 @@ not.
   of FreeBASIC, structured and without line numbers. A line typed runs at
   once; programs are `.BAS` text files, run with `LOAD "GUESS.BAS"` and
   `RUN`, checked as a whole before they start. Files, drives (`DIR`, `CD`,
-  `DRIVE`, `TYPE`), graphics (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE`
+  `DRIVE`), graphics (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE`
   and `SHOW` are BASIC statements. Like the C64's BASIC ROM it comes with
   the system: the loader reads `\SIXTYFOUR\BASIC` and the kernel runs it in
   ring 3 at `0x02000000`, outside the program area
@@ -90,7 +90,7 @@ not.
   selects a drive, `DRIVE` shows which one is selected. Each drive has its
   own current directory: `CD GAMES`, `CD ..`, `CD /`, and `CD` alone shows
   it. `DIR` lists it (`DIR *.TXT` for a selection, `DIR GAMES/` for another
-  directory), `TYPE NAME` shows a text file (`TYPE GAMES/README.TXT`). These
+  directory); text files are read in the editor (`EDIT.PRG`). These
   commands work only on the selected drive; paths use `/` and never carry a
   drive letter. STOP (CTRL+ESC) stops a long listing. Long file names are supported.
   Files and directories can be created, written, truncated, deleted, renamed

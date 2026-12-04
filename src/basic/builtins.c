@@ -103,7 +103,6 @@ static const builtin_t commands[] = {
     { TOK_SCREENINFO, N, 1, 3, "VVV",  BUILTIN_OMIT },
     { TOK_SCREENRES,  N, 2, 3, "DDD",  0            },
     { TOK_SLEEP,      N, 0, 1, "D",    0            },
-    { TOK_TYPE,       N, 1, 1, "S",    0            },
 };
 
 /**

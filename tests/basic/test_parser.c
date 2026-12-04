@@ -113,8 +113,6 @@ static void test_simple_statements(void) {
     CHECK(tree_is("DRIVE b: DRIVE disk", "(DRIVE \"b\") (DRIVE disk)"));
     CHECK(tree_is("CD games/2024: CD ..: CD /", "(CD \"games/2024\") (CD \"..\") (CD \"/\")"));
     CHECK(tree_is("DIR *.TXT ' text files", "(DIR \"*.TXT\")"));
-    CHECK(tree_is("TYPE README.TXT: TYPE file + \".TXT\"",
-                  "(TYPE \"README.TXT\") (TYPE (+ file \".TXT\"))"));
     CHECK(tree_is("NAME a.txt, games/b.txt: FILECOPY a.txt , \"B\" + x: KILL old.txt",
                   "(NAME \"a.txt\" \"games/b.txt\") (FILECOPY \"a.txt\" (+ \"B\" x)) "
                   "(KILL \"old.txt\")"));

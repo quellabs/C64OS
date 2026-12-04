@@ -12,7 +12,7 @@
  *   files.c        OPEN, CLOSE and writing open files;
  *   file_read.c    reading open files;
  *   file_manage.c  KILL, NAME, MKDIR, RMDIR and FILECOPY;
- *   drives.c       DIR, CD, DRIVE, TYPE, SHOW and the drive functions;
+ *   drives.c       DIR, CD, DRIVE, SHOW and the drive functions;
  *   graphics.c     graphics modes, drawing and colours;
  *   data.c         DATA, READ and RESTORE.
  */

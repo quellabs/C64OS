@@ -501,19 +501,27 @@ static void test_writing(void) {
     CHECK(stops_read_only("OPEN \"README.TXT\" FOR OUTPUT AS #1", BASIC_ERR_FILE_IS_READ_ONLY));
 }
 
+/* Prints a text file, line by line (there is no TYPE command): a program
+ * that does it has DIM t AS STRING first. */
+#define SHOW_FILE(path)                                                         \
+    "OPEN \"" path "\" FOR INPUT AS #1\nDO UNTIL EOF(1)\nLINE INPUT #1, t\nPRINT t\n" \
+    "LOOP\nCLOSE #1\n"
+
 /**
  * Tests KILL, NAME, MKDIR, RMDIR and FILECOPY as statements, their errors,
  * and their function forms with ERR.
  */
 static void test_manage(void) {
     /* The statements, with bare paths. */
-    CHECK(prints("MKDIR NEW\nFILECOPY README.TXT, NEW/COPY.TXT\nNAME NEW/COPY.TXT, NEW/C.TXT\n"
-                 "TYPE NEW/C.TXT\nKILL NEW/C.TXT\nRMDIR NEW\nPRINT FILEEXISTS(\"NEW\")",
+    CHECK(prints("DIM t AS STRING\nMKDIR NEW\nFILECOPY README.TXT, NEW/COPY.TXT\n"
+                 "NAME NEW/COPY.TXT, NEW/C.TXT\n" SHOW_FILE("NEW/C.TXT")
+                 "KILL NEW/C.TXT\nRMDIR NEW\nPRINT FILEEXISTS(\"NEW\")",
                  "HELLO\nWORLD\n 0\n"));
     CHECK(!drive_has("NEW"));
-    CHECK(prints("NAME GAMES, PLAY: TYPE PLAY/MAZE.BAS", "DIM a(3) AS DOUBLE\nPRINT \"MAZE\"\n"
-                                                         "a(5) = 1\n"));
-    CHECK(prints("FILECOPY \"README.TXT\", \"SCORES.TXT\": TYPE SCORES.TXT", "HELLO\nWORLD\n"));
+    CHECK(prints("DIM t AS STRING\nNAME GAMES, PLAY\n" SHOW_FILE("PLAY/MAZE.BAS"),
+                 "DIM a(3) AS DOUBLE\nPRINT \"MAZE\"\na(5) = 1\n"));
+    CHECK(prints("DIM t AS STRING\nFILECOPY \"README.TXT\", \"SCORES.TXT\"\n" SHOW_FILE("SCORES.TXT"),
+                 "HELLO\nWORLD\n"));
 
     /* The statements stop the program when they fail. */
     CHECK(stops("KILL NONE.TXT", BASIC_ERR_FILE_NOT_FOUND, 1));
@@ -535,7 +543,9 @@ static void test_manage(void) {
                  " 0 2 2 0 0\n"));
     CHECK(prints("PRINT RMDIR(\"GAMES\"); NAME(\"README.TXT\", \"SCORES.TXT\"); ERR",
                  " 1016 1013 1013\n"));
-    CHECK(prints("IF FILECOPY(\"README.TXT\", \"R2.TXT\") = 0 THEN TYPE R2.TXT", "HELLO\nWORLD\n"));
+    CHECK(prints("DIM t AS STRING\nIF FILECOPY(\"README.TXT\", \"R2.TXT\") = 0 THEN\n"
+                 SHOW_FILE("R2.TXT") "END IF",
+                 "HELLO\nWORLD\n"));
 }
 
 /**
@@ -570,8 +580,6 @@ static void test_drives(void) {
              dir_row("MAZE.BAS", "41"));
     strcat(wanted, "1 FILE, 0 DIRECTORIES, 64 MB FREE\n");
     CHECK(prints("DIR \"games/\"", wanted));
-    CHECK(prints("TYPE \"README.TXT\"", "HELLO\nWORLD\n"));
-    CHECK(machine_open_handles() == 0);
     CHECK(prints("CD \"GAMES\": CD: PRINT CURDIR: CHDIR \"..\": PRINT CURDIR",
                  " CURRENT DIRECTORY: /GAMES\n/GAMES\n/\n"));
     CHECK(prints("DRIVE: DRIVE \"a\"", " CURRENT DRIVE: A \"SIXTYFOUR\"\n"));
@@ -582,13 +590,11 @@ static void test_drives(void) {
     CHECK(prints("PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
                  "-1 0 0\n"));
 
-    CHECK(stops("TYPE \"NONE.TXT\"", BASIC_ERR_FILE_NOT_FOUND, 1));
     CHECK(stops("CHDIR \"NOWHERE\"", BASIC_ERR_PATH_NOT_FOUND, 1));
     CHECK(stops("CD \"README.TXT\"", BASIC_ERR_PATH_NOT_FOUND, 1));
     CHECK(stops("DRIVE \"B\"", BASIC_ERR_DRIVE_NOT_READY, 1));
     CHECK(stops("DRIVE b", BASIC_ERR_DRIVE_NOT_READY, 1));
     CHECK(prints("CD GAMES: PRINT CURDIR: CD ..: PRINT CURDIR", "/GAMES\n/\n"));
-    CHECK(stops("TYPE NOPE.TXT", BASIC_ERR_FILE_NOT_FOUND, 1));
     CHECK(prints("VAR a = 5: DRIVE a: PRINT a", " 5\n"));
     CHECK(stops("DRIVE \"AB\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 

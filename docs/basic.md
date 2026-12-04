@@ -400,7 +400,6 @@ statements work on the selected drive.
 | `DIR` / `DIR "*.BAS"` / `DIR "GAMES/"` | lists the current directory, or matching entries, or another directory; STOP (CTRL+ESC) stops it |
 | `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `CD` is the same statement, and `CD` alone prints the current directory |
 | `DRIVE "B"` / `DRIVE B` | selects a drive; `DRIVE` alone prints it. A bare letter is the drive, never a variable |
-| `TYPE "README.TXT"` | shows a text file |
 | `MKDIR "SAVES"` | makes a directory; the directory it goes in must exist |
 | `RMDIR "SAVES"` | removes an empty directory |
 | `KILL "OLD.TXT"` | deletes a file (not a directory: that is `RMDIR`) |
@@ -411,9 +410,9 @@ statements work on the selected drive.
 | `NEW` | removes the loaded program and forgets the prompt's variables |
 | `CLR` | forgets the prompt's variables, keeping the loaded program (as on the C64) |
 
-`CD`, `CHDIR`, `DIR`, `TYPE`, `MKDIR`, `RMDIR`, `KILL`, `NAME` and
+`CD`, `CHDIR`, `DIR`, `MKDIR`, `RMDIR`, `KILL`, `NAME` and
 `FILECOPY` also take bare paths, as at the old prompt: `CD GAMES`,
-`CD ..`, `DIR *.TXT`, `TYPE README.TXT`, `KILL OLD.TXT`,
+`CD ..`, `DIR *.TXT`, `KILL OLD.TXT`,
 `NAME A.TXT, B.TXT`. A single word with no quotes, spaces or parentheses
 is always the path, never a variable; write `KILL (file)` or
 `KILL file + ""` to use a variable, and quotes for a name with spaces.

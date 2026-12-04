@@ -99,7 +99,7 @@ typedef struct {
     graphics_t         graphics;
     basic_file_t       files[FILES_MAX];
     int64_t            dir_handle;  /* DIR()'s search; 0: none */
-    int64_t            work_handle; /* the file or directory DIR or TYPE reads; 0: none */
+    int64_t            work_handle; /* the file or directory DIR reads; 0: none */
     bool               in_program;  /* a program runs, not a line at READY. */
     char               dir_pattern[KERNAL_NAME_MAX + 1];
     cell_t            *outer_globals; /* the prompt's, while a program runs */

@@ -1,6 +1,6 @@
 /*
  * Drives and directories (docs/basic.md, "Drives and files" and "At
- * READY."): DIR, CD and CHDIR, DRIVE and TYPE, and the functions DIR(),
+ * READY."): DIR, CD and CHDIR, DRIVE, and the functions DIR(),
  * CURDIR and FILEEXISTS, through the KERNAL's file calls. SHOW is in
  * show.c.
  */
@@ -8,11 +8,9 @@
 #include "lib/grouped.h"
 #include "lib/wildcard.h"
 
-#define NAME_WIDTH  32  /* DIR: the column the size starts in */
-#define SIZE_WIDTH  13  /* DIR: the size, right-aligned */
-#define TAB_WIDTH   8   /* TYPE: tab stops */
-#define TYPE_CHUNK  512 /* TYPE: bytes read at a time */
-#define ENTRY_FIRST 64  /* DIR: entries room is made for at first */
+#define NAME_WIDTH  32 /* DIR: the column the size starts in */
+#define SIZE_WIDTH  13 /* DIR: the size, right-aligned */
+#define ENTRY_FIRST 64 /* DIR: entries room is made for at first */
 
 /* One entry DIR lists. */
 typedef struct {
@@ -398,73 +396,6 @@ static void dir(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Prints a piece of a text file for TYPE. Line ends may be LF or CR LF;
- * tabs become spaces; each UTF-8 character outside ASCII shows as '?', and
- * other control characters are left out. STOP is looked for at each line's
- * end.
- *
- * @param in      the interpreter
- * @param data    the piece
- * @param length  its length
- * @param column  the column printed to; updated
- * @param line    the program line, for BREAK
- */
-static void type_text(interp_t *in, const uint8_t *data, int64_t length, uint32_t *column,
-                      uint32_t line) {
-    for (int64_t i = 0; i < length; i++) {
-        uint8_t c = data[i];
-        if (c == '\n') {
-            put(in, "\n");
-            *column = 0;
-            interp_check_break(in, line);
-        } else if (c == '\t') {
-            do {
-                put(in, " ");
-                (*column)++;
-            } while (*column % TAB_WIDTH != 0);
-        } else if ((c >= 0x20 && c < 0x7F) || c >= 0xC0) {
-            /* 0xC0 and up starts a UTF-8 character: one '?' for it. */
-            char shown = c < 0x7F ? (char)c : '?';
-            in->io->write(in->io, &shown, 1);
-            (*column)++;
-        }
-    }
-}
-
-/**
- * TYPE "README.TXT": shows a text file, ending with a new line if the
- * text did not.
- *
- * @param in    the interpreter
- * @param node  the COMMAND
- */
-static void type(interp_t *in, const ast_node_t *node) {
-    char path[KERNAL_NAME_MAX + 1];
-    eval_path(in, required(in, node, 0), path);
-    int64_t handle = in->io->open(in->io, path, KERNAL_MODE_READ);
-    if (handle < 0) {
-        kernal_error(in, handle, node->line);
-    }
-
-    /* The handle is closed after an error or BREAK too (interp_recover). */
-    static uint8_t data[TYPE_CHUNK];
-    uint32_t       column = 0;
-    int64_t        got;
-    in->work_handle = handle;
-    while ((got = in->io->read(in->io, handle, data, TYPE_CHUNK)) > 0) {
-        type_text(in, data, got, &column, node->line);
-    }
-    in->io->close(in->io, handle);
-    in->work_handle = 0;
-    if (column > 0) {
-        put(in, "\n");
-    }
-    if (got < 0) {
-        kernal_error(in, got, node->line);
-    }
-}
-
-/**
  * CD and CHDIR: change the directory; CD alone prints it.
  *
  * @param in    the interpreter
@@ -518,7 +449,7 @@ static void drive(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Runs DIR, CD, CHDIR, DRIVE or TYPE.
+ * Runs DIR, CD, CHDIR or DRIVE.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
@@ -527,9 +458,6 @@ void exec_drive_command(interp_t *in, const ast_node_t *node) {
     switch (node->op) {
     case TOK_DIR:
         dir(in, node);
-        break;
-    case TOK_TYPE:
-        type(in, node);
         break;
     case TOK_DRIVE:
         drive(in, node);
