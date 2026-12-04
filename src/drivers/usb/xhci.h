@@ -5,7 +5,9 @@
  *
  * Takes each controller over from the firmware, resets it, and finds the
  * devices on its root ports: resets each port that has one, gives the
- * device a slot and an address, and hands it to usb_setup_device. Class
+ * device a slot and an address, and hands it to usb_setup_device. The hub
+ * driver brings the devices behind a hub back here (attach_child), to be
+ * set up with their route and, if they need one, a hub's TT. Class
  * drivers may open an interrupt IN endpoint on a device (a keyboard's
  * reports). Everything is polled, without interrupts: during setup one
  * command or transfer at a time, afterwards xhci_poll on every timer tick.

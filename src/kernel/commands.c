@@ -211,12 +211,11 @@ static void cmd_show_pci(const char *args) {
  */
 static void print_usb_device(const usb_device_t *d) {
     const char *type = usb_class_name(d);
+    char        port[USB_PORT_NAME + 1];
 
+    usb_port_name(d, port);
     console_puts(" ");
-    console_put_uint(d->controller);
-    console_puts("-");
-    console_put_uint(d->port);
-    console_puts(d->port < 10 ? "    " : "   ");
+    put_padded(port, 9);
     put_padded(usb_speed_name(d->speed), 7);
     console_put_hex(d->vendor, 4);
     console_puts(":");
@@ -236,8 +235,8 @@ static void print_usb_device(const usb_device_t *d) {
 }
 
 /**
- * SHOW USB: lists the USB devices with their place, speed, IDs, type and
- * name. Devices behind a hub are not found yet.
+ * SHOW USB: lists the USB devices with their place (controller, root port
+ * and the hub ports on the way), speed, IDs, type and name.
  *
  * @param args  unused (always empty)
  */
@@ -251,7 +250,7 @@ static void cmd_show_usb(const char *args) {
 
     /* One row per device, then the totals. */
     if (count > 0) {
-        console_puts(" PORT   SPEED  ID         TYPE            NAME\n");
+        console_puts(" PORT     SPEED  ID         TYPE            NAME\n");
     }
     for (size_t i = 0; i < count; i++) {
         print_usb_device(usb_device_get(i));

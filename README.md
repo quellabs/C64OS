@@ -56,10 +56,10 @@ not.
 - NVMe driver (M.2 SSDs): finds every NVMe controller and reads its drives,
   polled, read-only for now
 - USB driver (xHCI): takes every xHCI controller over from the firmware and
-  finds the devices on its ports, with their descriptors. Polled, 60 times
-  a second. USB keyboards work (boot protocol, US layout, with key repeat),
-  next to a PS/2 one. Devices behind a hub are not found yet, and mice and
-  storage are listed but not used yet
+  finds the devices on its ports and behind hubs (hubs in hubs too), with
+  their descriptors. Polled, 60 times a second. USB keyboards work (boot
+  protocol, US layout, with key repeat), next to a PS/2 one. Devices are
+  found at start-up only; mice and storage are listed but not used yet
 - Drives and files, inspired by CP/M: every FAT32 partition (GPT, MBR, or a
   drive without a partition table) gets a drive letter, A, B, ... `DRIVE B`
   selects a drive, `DRIVE` shows which one is selected. Each drive has its
@@ -71,9 +71,9 @@ not.
   Read-only for now. Other existing filesystems may follow, but C64OS will
   not have a filesystem of its own
 
-**Keyboard on real hardware:** PS/2 keyboards and USB keyboards plugged straight
-into the PC work. A USB keyboard behind a hub does not yet, and that includes
-the hub inside some monitors and keyboards with a USB port of their own.
+**Keyboard on real hardware:** PS/2 keyboards and USB keyboards work, also behind
+a hub, such as the one in a monitor. Plug the keyboard in before C64OS starts:
+devices plugged in later are not seen yet.
 
 ## Roadmap
 

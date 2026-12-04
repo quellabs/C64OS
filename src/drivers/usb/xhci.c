@@ -140,10 +140,19 @@ typedef struct {
     void        *driver;
 } interrupt_t;
 
-/* A device: its slot, its contexts, its control endpoint's ring, and the
- * interrupt endpoint a class driver opened, if any. */
+/* A device: where it is plugged in, its slot, its contexts, its control
+ * endpoint's ring, and the interrupt endpoint a class driver opened, if
+ * any. A full- or low-speed device behind a high-speed hub is reached
+ * through that hub's transaction translator (TT), which the controller
+ * must be told about (4.5.2). */
 struct device {
     controller_t *c;
+    uint32_t      root_port; /* from 1 */
+    uint32_t      route;     /* hub ports on the way, 4 bits each (8.9) */
+    uint32_t      tier;      /* hubs on the way */
+    uint32_t      speed;     /* USB_SPEED_* */
+    uint32_t      tt_slot;   /* the high-speed hub whose TT it goes through; 0: none */
+    uint32_t      tt_port;   /* the port of that hub it is behind */
     uint32_t      slot;
     uint8_t      *input; /* input context */
     uint64_t      input_phys;
@@ -162,6 +171,7 @@ static device_t     devices[USB_MAX_DEVICES];
 static size_t       device_count;
 
 static void handle_event(controller_t *c, const trb_t *e);
+static void attach_child(void *context, uint8_t port, uint8_t speed);
 
 /**
  * Reads a 32-bit register.
@@ -719,12 +729,10 @@ static uint32_t first_packet_size(uint32_t speed) {
  * Gives a device on a slot its contexts and control endpoint ring, and an
  * address (Address Device command, 4.6.5).
  *
- * @param d      the device, with its slot
- * @param port   its root port
- * @param speed  its speed, USB_SPEED_*
- * @return       false if memory ran out or the controller refused
+ * @param d  the device, with its place, speed and slot
+ * @return   false if memory ran out or the controller refused
  */
-static bool address_device(device_t *d, uint32_t port, uint32_t speed) {
+static bool address_device(device_t *d) {
     controller_t *c      = d->c;
     uint64_t      output = zeroed_pages(c, 1);
     d->input_phys        = zeroed_pages(c, 1);
@@ -735,14 +743,15 @@ static bool address_device(device_t *d, uint32_t port, uint32_t speed) {
     c->dcbaa[d->slot] = output;
 
     /* Add the slot and the control endpoint (6.2.5.1). The slot context
-     * (6.2.2): speed, one endpoint context, the root port. The endpoint
-     * context (6.2.3): 3 retries, type control (4), the packet size, the
-     * ring and its cycle bit, and an average TRB length of 8. */
+     * (6.2.2): route, speed, one endpoint context, the root port, the TT.
+     * The endpoint context (6.2.3): 3 retries, type control (4), the packet
+     * size, the ring and its cycle bit, and an average TRB length of 8. */
     uint32_t *ep0          = input_context(d, 2);
     input_context(d, 0)[1] = 0x3;
-    input_context(d, 1)[0] = speed << 20 | 1u << 27;
-    input_context(d, 1)[1] = port << 16;
-    ep0[1]                 = 3u << 1 | 4u << 3 | first_packet_size(speed) << 16;
+    input_context(d, 1)[0] = d->route | d->speed << 20 | 1u << 27;
+    input_context(d, 1)[1] = d->root_port << 16;
+    input_context(d, 1)[2] = d->tt_slot | d->tt_port << 8;
+    ep0[1]                 = 3u << 1 | 4u << 3 | first_packet_size(d->speed) << 16;
     ep0[2]                 = (uint32_t)d->ep0.phys | 1;
     ep0[3]                 = (uint32_t)(d->ep0.phys >> 32);
     ep0[4]                 = 8;
@@ -754,11 +763,10 @@ static bool address_device(device_t *d, uint32_t port, uint32_t speed) {
  * endpoint's real packet size, and tells the controller if it differs from
  * the size guessed (Evaluate Context command, 4.6.7).
  *
- * @param d      an addressed device
- * @param speed  its speed, USB_SPEED_*
- * @return       false if the device or the controller failed
+ * @param d  an addressed device
+ * @return   false if the device or the controller failed
  */
-static bool set_packet_size(device_t *d, uint32_t speed) {
+static bool set_packet_size(device_t *d) {
     usb_setup_t setup = { .request_type = 0x80, .request = 6, .value = 1 << 8, .length = 8 };
     uint8_t     head[8];
     if (!control_transfer(d, &setup, head)) {
@@ -766,7 +774,7 @@ static bool set_packet_size(device_t *d, uint32_t speed) {
     }
 
     /* bMaxPacketSize0: bytes, or for USB 3 the power of two. */
-    uint32_t  size = speed >= USB_SPEED_SUPER ? 1u << (head[7] & 0xF) : head[7];
+    uint32_t  size = d->speed >= USB_SPEED_SUPER ? 1u << (head[7] & 0xF) : head[7];
     uint32_t *ep0  = input_context(d, 2);
     if (size == ep0[1] >> 16) {
         return true;
@@ -911,23 +919,54 @@ static bool interrupt_in(void *context, const usb_endpoint_t *endpoint, usb_repo
 }
 
 /**
- * Sets up the device on a port, if there is one, and adds it to the USB
- * device list: enable the port, get a slot, address the device, fix the
- * packet size, and read its descriptors.
+ * Tells the controller a device is a hub: its number of ports and, for a
+ * high-speed hub, its TT think time, in the slot context (Configure
+ * Endpoint command with only the slot context added, 4.6.6 and 6.2.2).
+ * (usb_bus_t's set_hub.)
  *
- * @param c     the controller
- * @param port  the port, from 1
+ * @param context     the device (device_t *)
+ * @param ports       its number of downstream ports
+ * @param think_time  from its hub descriptor (wHubCharacteristics bits 5-6)
+ * @return            false if the controller refused
  */
-static void setup_port(controller_t *c, uint32_t port) {
-    if (device_count == USB_MAX_DEVICES || !port_enable(c, port)) {
+static bool set_hub(void *context, uint8_t ports, uint8_t think_time) {
+    device_t *d    = context;
+    uint32_t *slot = input_context(d, 1);
+
+    input_context(d, 0)[0] = 0;
+    input_context(d, 0)[1] = 1; /* the slot context only */
+    slot[0] |= 1u << 26;        /* Hub */
+    slot[1] = (slot[1] & 0x00FFFFFF) | (uint32_t)ports << 24;
+    if (d->speed == USB_SPEED_HIGH) {
+        slot[2] = (slot[2] & ~(3u << 16)) | (uint32_t)think_time << 16;
+    }
+
+    d->c->busy++;
+    bool ok =
+        run_command(d->c, d->input_phys, TRB_TYPE(TRB_CONFIGURE_EP) | TRB_SLOT(d->slot), NULL);
+    d->c->busy--;
+    return ok;
+}
+
+/**
+ * Sets up a device whose place and speed are known: gets it a slot,
+ * addresses it, fixes its packet size, and hands it to USB, which reads
+ * its descriptors and offers it to the class drivers (a hub's driver comes
+ * back here for the devices behind it).
+ *
+ * @param c      the controller
+ * @param place  the device's root port, route, tier, speed and TT
+ */
+static void setup_device(controller_t *c, const device_t *place) {
+    if (device_count == USB_MAX_DEVICES) {
         return;
     }
-    uint32_t speed = PORT_SPEED(rd(c->op, port_offset(port)));
 
     device_t *d = &devices[device_count];
-    *d          = (device_t){ .c = c };
+    *d          = *place;
+    d->c        = c;
     if (!run_command(c, 0, TRB_TYPE(TRB_ENABLE_SLOT), &d->slot) || d->slot == 0
-        || d->slot > c->slots || !address_device(d, port, speed) || !set_packet_size(d, speed)) {
+        || d->slot > c->slots || !address_device(d) || !set_packet_size(d)) {
         return;
     }
     device_count++;
@@ -935,10 +974,59 @@ static void setup_port(controller_t *c, uint32_t port) {
 
     /* The controller's part is done; the descriptors and class drivers are USB's business. */
     usb_device_t device = { .controller = c->number,
-                            .port       = (uint8_t)port,
-                            .speed      = (uint8_t)speed };
-    usb_bus_t    bus    = { control_in, interrupt_in, d };
+                            .port       = (uint8_t)d->root_port,
+                            .route      = d->route,
+                            .speed      = (uint8_t)d->speed };
+    usb_bus_t    bus    = { control_in, interrupt_in, set_hub, attach_child, d };
     usb_setup_device(&bus, &device);
+}
+
+/**
+ * Sets up the device on a hub's port, which the hub driver has reset.
+ * Its route is the hub's plus this port; a full- or low-speed device
+ * directly behind a high-speed hub uses that hub's TT, one further down
+ * the TT the hub itself uses. (usb_bus_t's attach_child.)
+ *
+ * @param context  the hub (device_t *); not const because the callback type
+ *                 says void *
+ * @param port     the hub's port, from 1 (at most 15)
+ * @param speed    the device's speed, USB_SPEED_*
+ */
+// cppcheck-suppress constParameterCallback
+static void attach_child(void *context, uint8_t port, uint8_t speed) {
+    const device_t *hub = context;
+    if (hub->tier >= USB_MAX_TIERS || port == 0 || port > 15) {
+        return;
+    }
+
+    device_t place = { .root_port = hub->root_port,
+                       .route     = hub->route | (uint32_t)port << (4 * hub->tier),
+                       .tier      = hub->tier + 1,
+                       .speed     = speed,
+                       .tt_slot   = hub->tt_slot,
+                       .tt_port   = hub->tt_port };
+    if (hub->speed == USB_SPEED_HIGH && (speed == USB_SPEED_FULL || speed == USB_SPEED_LOW)) {
+        place.tt_slot = hub->slot;
+        place.tt_port = port;
+    }
+    hub->c->busy++;
+    setup_device(hub->c, &place);
+    hub->c->busy--;
+}
+
+/**
+ * Sets up the device on a root port, if there is one: enables the port and
+ * reads the device's speed from it.
+ *
+ * @param c     the controller
+ * @param port  the port, from 1
+ */
+static void setup_port(controller_t *c, uint32_t port) {
+    if (!port_enable(c, port)) {
+        return;
+    }
+    device_t place = { .root_port = port, .speed = PORT_SPEED(rd(c->op, port_offset(port))) };
+    setup_device(c, &place);
 }
 
 /**

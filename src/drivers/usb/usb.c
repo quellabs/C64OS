@@ -1,4 +1,5 @@
 #include "drivers/usb/usb.h"
+#include "drivers/usb/usbhub.h"
 #include "drivers/usb/usbkbd.h"
 #include "drivers/usb/xhci.h"
 #include "drivers/timer.h"
@@ -249,8 +250,47 @@ void usb_setup_device(const usb_bus_t *bus, usb_device_t *device) {
     if (device_count == USB_MAX_DEVICES || !describe(bus, device)) {
         return;
     }
-    device->in_use          = usbkbd_attach(bus);
-    devices[device_count++] = *device;
+
+    /* Listed before a hub driver adds the devices behind it, so that a hub
+     * comes before its devices. */
+    usb_device_t *listed = &devices[device_count++];
+    *listed              = *device;
+    listed->in_use       = usbkbd_attach(bus) || usbhub_attach(bus, listed);
+}
+
+/**
+ * Writes a number of at most two digits.
+ *
+ * @param out    where to write it
+ * @param value  the number, below 100
+ * @return       just past the last digit
+ */
+static char *put_small(char *out, uint32_t value) {
+    if (value >= 10) {
+        *out++ = (char)('0' + value / 10);
+    }
+    *out++ = (char)('0' + value % 10);
+    return out;
+}
+
+/**
+ * Names where a device is plugged in, for SHOW USB: the controller, the
+ * root port, and the hub ports on the way, such as "1-4.2".
+ *
+ * @param device  the device
+ * @param out     receives the name (USB_PORT_NAME + 1 bytes)
+ */
+void usb_port_name(const usb_device_t *device, char *out) {
+    out    = put_small(out, device->controller);
+    *out++ = '-';
+    out    = put_small(out, device->port);
+
+    /* One hub port per 4 bits of the route, nearest the root first. */
+    for (uint32_t route = device->route; route & 0xF; route >>= 4) {
+        *out++ = '.';
+        out    = put_small(out, route & 0xF);
+    }
+    *out = 0;
 }
 
 /**

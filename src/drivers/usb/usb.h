@@ -6,9 +6,11 @@
  * give each device an address, and hand it to usb_setup_device as a
  * usb_bus_t: the device's control endpoint, plus a way to open interrupt
  * endpoints. usb_setup_device reads its descriptors into the device list
- * (for SHOW USB) and offers it to the class drivers; so far there is one,
- * for keyboards (usbkbd.c). Devices behind a hub are not found yet (the
- * hub itself is listed).
+ * (for SHOW USB) and offers it to the class drivers: keyboards (usbkbd.c)
+ * and hubs (usbhub.c). The hub driver finds the devices on a hub's ports
+ * and has the controller driver set each one up the same way, so hubs
+ * behind hubs work too. All of this happens once, at start-up: devices
+ * plugged in later are not seen.
  *
  * Nothing interrupts: a timer tick hook polls the controllers 60 times a
  * second and passes incoming reports to the class drivers.
@@ -23,6 +25,8 @@
 #define USB_MAX_DEVICES 32
 #define USB_NAME_MAX    40   /* longest product or manufacturer name kept */
 #define USB_CONFIG_MAX  1024 /* the most of a configuration descriptor read */
+#define USB_MAX_TIERS   5    /* hubs in a row below a root port (USB 2.0 spec, 4.1.1) */
+#define USB_PORT_NAME   20   /* longest usb_port_name, such as "4-15.15.15.15.15" */
 
 /* Port speeds, as xHCI reports them in PORTSC (xHCI spec, table 7-13). */
 enum {
@@ -40,10 +44,11 @@ enum {
 #define USB_DESC_INTERFACE     4
 #define USB_DESC_ENDPOINT      5
 
-/* A device found on a root port. */
+/* A device found on a root port or behind hubs. */
 typedef struct {
     uint8_t  controller;                     /* which host controller, from 1 */
-    uint8_t  port;                           /* which of its ports, from 1 */
+    uint8_t  port;                           /* which of its root ports, from 1 */
+    uint32_t route;                          /* hub ports on the way, 4 bits each, nearest first */
     uint8_t  speed;                          /* USB_SPEED_* */
     uint16_t usb_version;                    /* bcdUSB from the device descriptor, such as 0x0200 */
     uint16_t vendor, product;                /* IDs */
@@ -77,11 +82,17 @@ typedef void (*usb_report_t)(void *driver, const uint8_t *data, uint32_t length)
  * control_in runs a control transfer that reads (or moves no data) and
  * copies what came in to data, at most setup->length bytes (4096 at most).
  * interrupt_in opens an interrupt IN endpoint: from then on, each report
- * that comes in is passed to report. Both return false on failure. */
+ * that comes in is passed to report. set_hub tells the controller the
+ * device is a hub, with its number of ports and its TT think time (from
+ * the hub descriptor). attach_child sets up the device on one of the hub's
+ * ports, once the hub driver has reset that port, and passes it on to
+ * usb_setup_device. All but attach_child return false on failure. */
 typedef struct {
     bool  (*control_in)(void *context, const usb_setup_t *setup, void *data);
     bool  (*interrupt_in)(void *context, const usb_endpoint_t *endpoint, usb_report_t report,
                           void *driver);
+    bool  (*set_hub)(void *context, uint8_t ports, uint8_t think_time);
+    void  (*attach_child)(void *context, uint8_t port, uint8_t speed);
     void *context;
 } usb_bus_t;
 
@@ -99,6 +110,7 @@ bool usb_read_config(const usb_bus_t *bus, uint8_t *buf, uint16_t *total);
 bool usb_request(const usb_bus_t *bus, uint8_t type, uint8_t request, uint16_t value,
                  uint16_t index);
 
+void        usb_port_name(const usb_device_t *device, char *out);
 const char *usb_class_name(const usb_device_t *device);
 const char *usb_speed_name(uint8_t speed);
 
