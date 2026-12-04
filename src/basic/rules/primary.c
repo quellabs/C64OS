@@ -1,37 +1,11 @@
 /*
  * The primary rule: the operands of expressions. A number, a string, an
  * expression in parentheses, a name (a variable, an array element or a
- * call of one's own FUNCTION, all written alike), or a built-in function.
+ * call of one's own FUNCTION, all written alike), or a built-in function
+ * (builtins.c lists them).
  */
+#include "basic/builtins.h"
 #include "basic/rules/rules.h"
-
-/* The keywords that are built-in functions (docs/basic.md, "Built-in
- * functions" and the tables of functions). Those that take no arguments
- * (INKEY, TIMER) are written without parentheses. */
-static const token_type_t functions[] = {
-    TOK_ABS,      TOK_ASC,    TOK_ATN,   TOK_BIN,   TOK_CHR,        TOK_COS,    TOK_CSRLIN,
-    TOK_CURDIR,   TOK_DIR,    TOK_EOF,   TOK_EXP,   TOK_FILEEXISTS, TOK_FIX,    TOK_FRE,
-    TOK_FREEFILE, TOK_HEX,    TOK_INKEY, TOK_INSTR, TOK_INT,        TOK_LBOUND, TOK_LCASE,
-    TOK_LEFT,     TOK_LEN,    TOK_LOF,   TOK_LOG,   TOK_LTRIM,      TOK_MID,    TOK_OCT,
-    TOK_PEEK,     TOK_PEEK32, TOK_POINT, TOK_POS,   TOK_RGB,        TOK_RIGHT,  TOK_RND,
-    TOK_RTRIM,    TOK_SGN,    TOK_SIN,   TOK_SPACE, TOK_SQR,        TOK_STR,    TOK_STRING,
-    TOK_TAN,      TOK_TIME,   TOK_TIMER, TOK_TRIM,  TOK_UBOUND,     TOK_UCASE,  TOK_VAL,
-};
-
-/**
- * Whether a token is a built-in function's keyword.
- *
- * @param type  the token
- * @return      true if it is
- */
-static bool is_function(token_type_t type) {
-    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
-        if (functions[i] == type) {
-            return true;
-        }
-    }
-    return false;
-}
 
 /**
  * Reads arguments in parentheses: "(a, b)", or "()" for none.
@@ -107,7 +81,7 @@ ast_node_t *rule_primary(parser_t *p) {
     }
 
     /* A built-in function. */
-    if (!is_function(t.type)) {
+    if (!builtin_function(t.type)) {
         parser_unexpected(p);
     }
     lexer_next(&p->lx);

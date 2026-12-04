@@ -5,29 +5,17 @@
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
  * PRINT) have rules of their own.
  */
+#include "basic/builtins.h"
 #include "basic/rules/rules.h"
 
-/* The command statements (docs/basic.md, the tables of statements). */
-static const token_type_t commands[] = {
-    TOK_BORDER,     TOK_CD,        TOK_CHDIR,  TOK_CLR,       TOK_CLS,    TOK_COLOR,
-    TOK_DIR,        TOK_DRIVE,     TOK_HELP,   TOK_LOAD,      TOK_LOCATE, TOK_NEW,
-    TOK_PALETTE,    TOK_POKE,      TOK_POKE32, TOK_RANDOMIZE, TOK_RUN,    TOK_SCREEN,
-    TOK_SCREENINFO, TOK_SCREENRES, TOK_SLEEP,  TOK_TYPE,
-};
-
 /**
- * Whether a keyword starts a command statement.
+ * Whether a keyword starts a command statement (builtins.c lists them).
  *
  * @param type  the keyword
  * @return      true if it does
  */
 bool rule_is_command(token_type_t type) {
-    for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++) {
-        if (commands[i] == type) {
-            return true;
-        }
-    }
-    return false;
+    return builtin_command(type) != NULL;
 }
 
 /**

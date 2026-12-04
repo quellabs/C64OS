@@ -1,6 +1,13 @@
 /*
  * The passes over the syntax tree (objectquel's Visitors), one per file in
- * this directory.
+ * this directory, and the walk they share (walk.c).
+ *
+ * A visitor is a set of hooks that ast_walk calls as it goes through a
+ * list of statements: enter and leave around every node, and enter_block
+ * and leave_block around every block of statements (a body, an IF's ELSE
+ * part). Any hook may be NULL. When enter returns false the walk skips the
+ * node's operands, but still goes into its blocks: a pass can handle a
+ * statement's expressions itself and leave its blocks to the walk.
  *
  * print_tree writes a tree as text, one bracketed form per node, for tests
  * and for looking at what the parser made of a line:
@@ -11,13 +18,35 @@
  * Expressions are (operator operands), names and numbers as written,
  * calls and indexes name(arguments); statements are (KEYWORD parts), with
  * a block's statements in { }.
+ *
+ * The other passes are the semantic analysis's (semantic.h).
  */
 #ifndef C64OS_BASIC_VISITORS_H
 #define C64OS_BASIC_VISITORS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "basic/ast/ast.h"
+#include "basic/semantic.h"
 
+typedef struct ast_visitor ast_visitor_t;
+
+struct ast_visitor {
+    bool (*enter)(ast_visitor_t *v, ast_node_t *node);
+    void (*leave)(ast_visitor_t *v, const ast_node_t *node);
+    void (*enter_block)(ast_visitor_t *v, const ast_node_t *owner);
+    void (*leave_block)(ast_visitor_t *v, const ast_node_t *owner);
+};
+
+void     ast_walk(ast_visitor_t *v, ast_node_t *list);
 uint32_t print_tree(const ast_node_t *list, char *out, uint32_t size);
+
+/* The semantic analysis's passes, in the order they run. */
+void         validate_placement(semantic_t *s, ast_node_t *program);
+void         collect_procedures(semantic_t *s, ast_node_t *program);
+void         collect_labels(semantic_t *s, ast_node_t *program);
+void         resolve_symbols(semantic_t *s, ast_node_t *program);
+void         check_types(semantic_t *s, ast_node_t *program);
+basic_type_t check_expression(semantic_t *s, ast_node_t *node);
 
 #endif

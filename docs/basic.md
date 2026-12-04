@@ -148,12 +148,16 @@ NEXT                                    ' for this loop only
 
 A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
 one declared in the main program belongs to the main program, and to
-procedures only if declared `DIM SHARED`.
+procedures only if declared `DIM SHARED`. As in FreeBASIC, a variable
+declared inside a block (the statements of an `IF`, `FOR`, `DO`, `WHILE` or
+`CASE`) is seen only in that block, and may hide one of the same name
+outside it.
 
 **At `READY.`** the rule is the same, with one leniency for re-running an
 edited line: declaring a name again **with the same type** just assigns the
 new value, so `VAR a = 5: PRINT a * 2` can be run as often as you like.
 Declaring it again with another type is `?DUPLICATE DEFINITION ERROR`.
+A line with an error declares nothing, even what comes before the error.
 
 ### Arrays
 
@@ -458,18 +462,18 @@ others while it runs.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC (*before*) |
+| `SYNTAX` | the line cannot be read as BASIC; also, *before*: a statement out of place (`EXIT FOR` outside a `FOR`, `RETURN` outside a `SUB` or `FUNCTION`, `DIM SHARED` inside a block), a value put into a `CONST`, a call of a `SUB` that does not exist |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST` (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a variable used as an array, an array without indexes outside a call, a `SUB` used as a value (*before*) |
 | `DUPLICATE DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
-| `ARGUMENT-COUNT MISMATCH` | a `SUB` or `FUNCTION` called with the wrong number of arguments (*before*) |
+| `ARGUMENT-COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (*before*) |
 | `LABEL NOT DEFINED` | a `GOTO` or `RESTORE` to a missing label (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `FOR WITHOUT NEXT`, `DO WITHOUT LOOP`, `BLOCK IF WITHOUT END IF`, ... | unbalanced blocks (*before*) |
 | `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
 | `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)` or `POKE` outside its memory |
 | `DIVISION BY ZERO` | |
 | `OVERFLOW` | a number too big for where it goes |
-| `SUBSCRIPT OUT OF RANGE` | an array index outside its bounds |
+| `SUBSCRIPT OUT OF RANGE` | an array index outside its bounds; *before*, an array used with the wrong number of indexes |
 | `OUT OF MEMORY` | the BASIC area is full |
 | `OUT OF DATA` | `READ` after the last `DATA` |
 | `NO PROGRAM` | `RUN` without a loaded program |

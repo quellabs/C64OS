@@ -31,6 +31,7 @@ void test_check(bool ok, const char *what, const char *file, int line) {
 int main(void) {
     test_lexer();
     test_parser();
+    test_semantic();
 
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

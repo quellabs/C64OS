@@ -1,0 +1,131 @@
+/*
+ * The built-ins' signatures (builtins.h).
+ */
+#include "basic/builtins.h"
+
+#define D TYPE_DOUBLE
+#define S TYPE_STRING
+#define N TYPE_NONE
+
+static const builtin_t builtins[] = {
+    /* Functions on numbers. */
+    { TOK_ABS,        D, 1, 1, "D",   0                      },
+    { TOK_ATN,        D, 1, 1, "D",   0                      },
+    { TOK_COS,        D, 1, 1, "D",   0                      },
+    { TOK_EXP,        D, 1, 1, "D",   0                      },
+    { TOK_FIX,        D, 1, 1, "D",   0                      },
+    { TOK_INT,        D, 1, 1, "D",   0                      },
+    { TOK_LOG,        D, 1, 1, "D",   0                      },
+    { TOK_RND,        D, 0, 1, "D",   0                      },
+    { TOK_SGN,        D, 1, 1, "D",   0                      },
+    { TOK_SIN,        D, 1, 1, "D",   0                      },
+    { TOK_SQR,        D, 1, 1, "D",   0                      },
+    { TOK_TAN,        D, 1, 1, "D",   0                      },
+
+    /* Functions on strings, and conversions. */
+    { TOK_ASC,        D, 1, 2, "SD",  0                      },
+    { TOK_BIN,        S, 1, 2, "DD",  0                      },
+    { TOK_CHR,        S, 1, 1, "D",   0                      },
+    { TOK_HEX,        S, 1, 2, "DD",  0                      },
+    { TOK_INSTR,      D, 2, 3, "DSS", BUILTIN_OPTIONAL_FIRST },
+    { TOK_LCASE,      S, 1, 1, "S",   0                      },
+    { TOK_LEFT,       S, 2, 2, "SD",  0                      },
+    { TOK_LEN,        D, 1, 1, "S",   0                      },
+    { TOK_LTRIM,      S, 1, 1, "S",   0                      },
+    { TOK_MID,        S, 2, 3, "SDD", 0                      },
+    { TOK_OCT,        S, 1, 2, "DD",  0                      },
+    { TOK_RIGHT,      S, 2, 2, "SD",  0                      },
+    { TOK_RTRIM,      S, 1, 1, "S",   0                      },
+    { TOK_SPACE,      S, 1, 1, "D",   0                      },
+    { TOK_STR,        S, 1, 1, "D",   0                      },
+    { TOK_STRING,     S, 2, 2, "DX",  0                      },
+    { TOK_TRIM,       S, 1, 1, "S",   0                      },
+    { TOK_UCASE,      S, 1, 1, "S",   0                      },
+    { TOK_VAL,        D, 1, 1, "S",   0                      },
+
+    /* Arrays, the screen, memory, the keyboard, time. */
+    { TOK_LBOUND,     D, 1, 2, "AD",  0                      },
+    { TOK_UBOUND,     D, 1, 2, "AD",  0                      },
+    { TOK_CSRLIN,     D, 0, 0, "",    0                      },
+    { TOK_POS,        D, 0, 1, "D",   0                      },
+    { TOK_POINT,      D, 2, 2, "DD",  0                      },
+    { TOK_RGB,        D, 3, 3, "DDD", 0                      },
+    { TOK_PEEK,       D, 1, 1, "D",   0                      },
+    { TOK_PEEK32,     D, 1, 1, "D",   0                      },
+    { TOK_FRE,        D, 0, 1, "D",   0                      },
+    { TOK_INKEY,      S, 0, 0, "",    0                      },
+    { TOK_TIME,       S, 0, 0, "",    0                      },
+    { TOK_TIMER,      D, 0, 0, "",    0                      },
+
+    /* Files and drives. */
+    { TOK_CURDIR,     S, 0, 0, "",    0                      },
+    { TOK_DIR,        S, 0, 1, "S",   0                      },
+    { TOK_EOF,        D, 1, 1, "D",   0                      },
+    { TOK_FILEEXISTS, D, 1, 1, "S",   0                      },
+    { TOK_FREEFILE,   D, 0, 0, "",    0                      },
+    { TOK_LOF,        D, 1, 1, "D",   0                      },
+};
+
+/* The command statements. DIR is both: the statement lists a directory,
+ * the function gives one name at a time. */
+static const builtin_t commands[] = {
+    { TOK_BORDER,     N, 1, 1, "D",    0            },
+    { TOK_CD,         N, 0, 1, "S",    0            },
+    { TOK_CHDIR,      N, 1, 1, "S",    0            },
+    { TOK_CLR,        N, 0, 0, "",     0            },
+    { TOK_CLS,        N, 0, 1, "D",    0            },
+    { TOK_COLOR,      N, 1, 2, "DD",   BUILTIN_OMIT },
+    { TOK_DIR,        N, 0, 1, "S",    0            },
+    { TOK_DRIVE,      N, 0, 1, "S",    0            },
+    { TOK_HELP,       N, 0, 0, "",     0            },
+    { TOK_LOAD,       N, 1, 1, "S",    0            },
+    { TOK_LOCATE,     N, 1, 3, "DDD",  BUILTIN_OMIT },
+    { TOK_NEW,        N, 0, 0, "",     0            },
+    { TOK_PALETTE,    N, 0, 4, "DDDD", 0            },
+    { TOK_POKE,       N, 2, 2, "DD",   0            },
+    { TOK_POKE32,     N, 2, 2, "DD",   0            },
+    { TOK_RANDOMIZE,  N, 0, 1, "D",    0            },
+    { TOK_RUN,        N, 0, 0, "",     0            },
+    { TOK_SCREEN,     N, 1, 2, "DD",   0            },
+    { TOK_SCREENINFO, N, 1, 3, "VVV",  BUILTIN_OMIT },
+    { TOK_SCREENRES,  N, 2, 3, "DDD",  0            },
+    { TOK_SLEEP,      N, 0, 1, "D",    0            },
+    { TOK_TYPE,       N, 1, 1, "S",    0            },
+};
+
+/**
+ * Finds a keyword in a table.
+ *
+ * @param table    the table
+ * @param count    how many entries it has
+ * @param keyword  the keyword
+ * @return         its entry, or NULL
+ */
+static const builtin_t *find(const builtin_t *table, size_t count, token_type_t keyword) {
+    for (size_t i = 0; i < count; i++) {
+        if (table[i].keyword == keyword) {
+            return &table[i];
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Finds a built-in function's signature.
+ *
+ * @param keyword  the function's keyword, such as TOK_LEFT
+ * @return         its signature, or NULL if it is no function
+ */
+const builtin_t *builtin_function(token_type_t keyword) {
+    return find(builtins, sizeof builtins / sizeof builtins[0], keyword);
+}
+
+/**
+ * Finds a command statement's signature.
+ *
+ * @param keyword  the statement's keyword, such as TOK_COLOR
+ * @return         its signature, or NULL if it is no command
+ */
+const builtin_t *builtin_command(token_type_t keyword) {
+    return find(commands, sizeof commands / sizeof commands[0], keyword);
+}

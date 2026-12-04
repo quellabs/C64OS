@@ -1,0 +1,134 @@
+/*
+ * BASIC's symbol table (symbols.h).
+ */
+#include "basic/symbols.h"
+
+/**
+ * Sets up an empty table for a main program.
+ *
+ * @param table  the table
+ * @param arena  where the main program's symbols are taken from
+ */
+void symbols_init(symbols_t *table, ast_arena_t *arena) {
+    table->arena   = arena;
+    table->main    = (scope_t){ NULL, NULL, false };
+    table->globals = 0;
+}
+
+/**
+ * Notes where the main program's symbols stand.
+ *
+ * @param table  the table
+ * @return       the mark, for symbols_rollback
+ */
+symbols_mark_t symbols_mark(const symbols_t *table) {
+    return (symbols_mark_t){ table->arena->used, table->main.symbols, table->globals };
+}
+
+/**
+ * Forgets every symbol of the main program added after a mark.
+ *
+ * @param table  the table
+ * @param mark   what symbols_mark gave
+ */
+void symbols_rollback(symbols_t *table, symbols_mark_t mark) {
+    table->arena->used  = mark.used;
+    table->main.symbols = mark.first;
+    table->globals      = mark.globals;
+}
+
+/**
+ * Whether two names are the same; case does not matter.
+ *
+ * @param a       one name
+ * @param b       the other
+ * @param length  their length
+ * @return        true if they are
+ */
+static bool same_name(const char *a, const char *b, uint32_t length) {
+    for (uint32_t i = 0; i < length; i++) {
+        char x = (a[i] >= 'a' && a[i] <= 'z') ? (char)(a[i] - 32) : a[i];
+        char y = (b[i] >= 'a' && b[i] <= 'z') ? (char)(b[i] - 32) : b[i];
+        if (x != y) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Finds a name in one list of symbols.
+ *
+ * @param list    the list
+ * @param name    the name
+ * @param length  its length
+ * @return        the symbol, or NULL if the list does not have it
+ */
+symbol_t *symbols_find(symbol_t *list, const char *name, uint32_t length) {
+    for (symbol_t *s = list; s; s = s->next) {
+        if (s->length == length && same_name(s->name, name, length)) {
+            return s;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Adds a symbol to a list, named after a node. The name is copied, so the
+ * symbol outlives the source text (a line typed at READY.).
+ *
+ * @param arena  where the symbol is taken from
+ * @param list   the list, which gets it in front
+ * @param named  the node whose text is the name
+ * @param kind   what the symbol is
+ * @return       the symbol, everything else zero
+ */
+symbol_t *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
+                      symbol_kind_t kind) {
+    symbol_t *s = ast_alloc(arena, sizeof(symbol_t), named->line);
+    *s          = (symbol_t){ 0 };
+    s->kind     = kind;
+    s->line     = named->line;
+
+    /* The lexer keeps names to BASIC_NAME_MAX characters. */
+    s->length = named->length;
+    for (uint32_t i = 0; i < named->length && i < BASIC_NAME_MAX; i++) {
+        s->name[i] = named->text[i];
+    }
+    s->next = *list;
+    *list   = s;
+    return s;
+}
+
+/**
+ * Whether a symbol of the main program is seen inside a SUB or FUNCTION.
+ *
+ * @param s  the symbol
+ * @return   true for SUBs, FUNCTIONs, CONSTs and DIM SHARED variables
+ */
+static bool seen_inside(const symbol_t *s) {
+    return s->kind == SYM_SUB || s->kind == SYM_FUNCTION || s->kind == SYM_CONST
+           || (s->flags & SYM_SHARED);
+}
+
+/**
+ * Finds what a name stands for where it is used: in the innermost scope
+ * that has it, going outwards.
+ *
+ * @param scope   the scope it is used in
+ * @param name    the name
+ * @param length  its length
+ * @return        the symbol, or NULL if the name is not declared there
+ */
+symbol_t *symbols_lookup(const scope_t *scope, const char *name, uint32_t length) {
+    bool inside = false; /* past a SUB's or FUNCTION's own scope */
+
+    for (; scope; scope = scope->outer) {
+        symbol_t *s = symbols_find(scope->symbols, name, length);
+        if (s && (!inside || seen_inside(s))) {
+            return s;
+        }
+        inside = inside || scope->procedure;
+    }
+    return NULL;
+}

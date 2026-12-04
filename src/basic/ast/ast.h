@@ -9,6 +9,9 @@
  * One shape for all keeps the passes over the tree (visitors/) short: they
  * can walk any node the same way.
  *
+ * The semantic analysis adds two things to the nodes: the symbol a name
+ * stands for (symbol), and the type of every expression's value (type).
+ *
  *   Expressions
  *   NUMBER    number
  *   STRING    text (between the quotes, as written; flags QUOTES if it has
@@ -134,6 +137,14 @@ typedef enum {
     AST_INCLUDE,
 } ast_kind_t;
 
+/* The types of values (docs/basic.md, "Types"). FreeBASIC's whole-number
+ * types are DOUBLE here; the symbol keeps the type as declared. */
+typedef enum {
+    TYPE_NONE,
+    TYPE_DOUBLE,
+    TYPE_STRING,
+} basic_type_t;
+
 /* Node flags; which apply depends on the kind (see above). */
 enum {
     AST_PARENS      = 1 << 0,
@@ -154,6 +165,7 @@ enum {
 };
 
 typedef struct ast_node ast_node_t;
+typedef struct symbol   symbol_t;
 
 struct ast_node {
     ast_kind_t   kind;
@@ -165,7 +177,9 @@ struct ast_node {
     uint32_t     length; /* how long text is */
     ast_node_t  *a, *b, *c, *d;
     ast_node_t  *body;
-    ast_node_t  *next; /* the next node of a list */
+    ast_node_t  *next;   /* the next node of a list */
+    symbol_t    *symbol; /* what a name stands for (semantic analysis) */
+    basic_type_t type;   /* an expression's type (semantic analysis) */
 };
 
 /* The memory nodes are taken from, in order, all freed together. Running
@@ -184,8 +198,10 @@ typedef struct {
 } ast_list_t;
 
 void        ast_arena_init(ast_arena_t *arena, void *base, size_t size, basic_error_t *errors);
+void       *ast_alloc(ast_arena_t *arena, size_t size, uint32_t line);
 ast_node_t *ast_new(ast_arena_t *arena, ast_kind_t kind, uint32_t line);
 void        ast_list_init(ast_list_t *list);
 void        ast_list_add(ast_list_t *list, ast_node_t *node);
+uint32_t    ast_list_count(const ast_node_t *list);
 
 #endif

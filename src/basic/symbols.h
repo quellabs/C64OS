@@ -1,0 +1,93 @@
+/*
+ * BASIC's symbol table: what every name in a program stands for, and where
+ * it is seen (objectquel's EntityStore, for BASIC's names).
+ *
+ * Names live in scopes. The main program has one, kept in symbols_t; at
+ * READY. it holds the prompt's variables and lives from line to line. A
+ * SUB or FUNCTION has its own scope, and so does every block (a FOR loop,
+ * an IF's THEN part), as in FreeBASIC: a name declared in a block is seen
+ * only in it, and may hide one outside.
+ *
+ * Inside a SUB or FUNCTION, the main program's names are seen only if
+ * they are SUBs, FUNCTIONs, CONSTs or declared DIM SHARED.
+ *
+ * Every variable gets a slot for its value: a global one, numbered across
+ * the whole program, or, for a SUB's or FUNCTION's own variables, one in
+ * its frame, new on every call. STATIC variables keep a global slot.
+ */
+#ifndef C64OS_BASIC_SYMBOLS_H
+#define C64OS_BASIC_SYMBOLS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "basic/ast/ast.h"
+#include "basic/lexer.h"
+
+typedef enum {
+    SYM_VARIABLE,
+    SYM_ARRAY,
+    SYM_CONST,
+    SYM_SUB,
+    SYM_FUNCTION,
+    SYM_LABEL,
+} symbol_kind_t;
+
+/* Symbol flags. */
+enum {
+    SYM_SHARED    = 1 << 0, /* DIM SHARED: seen inside SUBs and FUNCTIONs */
+    SYM_STATIC    = 1 << 1, /* STATIC: a procedure's, in a global slot */
+    SYM_LOCAL     = 1 << 2, /* its slot is in the procedure's frame */
+    SYM_PARAMETER = 1 << 3,
+    SYM_BYREF     = 1 << 4, /* a parameter that changes the caller's variable */
+    SYM_DYNAMIC   = 1 << 5, /* an array sized by REDIM: names() */
+};
+
+struct symbol {
+    symbol_kind_t     kind;
+    basic_type_t      type;       /* a variable's, an array's elements', a FUNCTION's result */
+    token_type_t      declared;   /* the type as written (TOK_INTEGER); TOK_NONE: from the value */
+    uint32_t          flags;      /* SYM_SHARED and the others */
+    uint32_t          dimensions; /* an array's; 0 while a dynamic array has none yet */
+    uint32_t          slot;       /* a variable's or array's value: global, or in the frame */
+    uint32_t          line;       /* where it is declared */
+    const ast_node_t *node;       /* a SUB's or FUNCTION's node, or a LABEL */
+    symbol_t         *labels;     /* a SUB's or FUNCTION's labels */
+    uint32_t          parameters; /* a SUB's or FUNCTION's parameter count */
+    uint32_t          frame;      /* a SUB's or FUNCTION's local slots */
+    uint32_t          length;
+    char              name[BASIC_NAME_MAX + 1];
+    symbol_t         *next; /* the next symbol of its scope */
+};
+
+typedef struct scope scope_t;
+
+struct scope {
+    scope_t  *outer;
+    symbol_t *symbols;
+    bool      procedure; /* a SUB's or FUNCTION's own scope */
+};
+
+/* The main program's symbols. */
+typedef struct {
+    ast_arena_t *arena;   /* where they live; at READY., kept between lines */
+    scope_t      main;    /* the main program's scope */
+    uint32_t     globals; /* global slots handed out */
+} symbols_t;
+
+/* Where the main program's symbols stood, to go back to after a line at
+ * READY. that has an error. */
+typedef struct {
+    size_t    used;
+    symbol_t *first;
+    uint32_t  globals;
+} symbols_mark_t;
+
+void           symbols_init(symbols_t *table, ast_arena_t *arena);
+symbols_mark_t symbols_mark(const symbols_t *table);
+void           symbols_rollback(symbols_t *table, symbols_mark_t mark);
+symbol_t      *symbols_find(symbol_t *list, const char *name, uint32_t length);
+symbol_t      *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
+                           symbol_kind_t kind);
+symbol_t      *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
+
+#endif

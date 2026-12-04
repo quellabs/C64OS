@@ -1,0 +1,46 @@
+/*
+ * BASIC's semantic analysis (objectquel's SemanticAnalyzer): checks that a
+ * parsed program makes sense, before any of it runs, and notes on the
+ * tree what each name stands for and the type of every expression.
+ *
+ * It runs a series of passes over the tree, each one a visitor in
+ * visitors/ with a single concern:
+ *   1. validate_placement  statements where they may stand: EXIT FOR in a
+ *                          FOR, RETURN value in a FUNCTION, DIM SHARED in
+ *                          the main program;
+ *   2. collect_procedures  the SUBs and FUNCTIONs, which may be used
+ *                          before they are written;
+ *   3. collect_labels      the labels, per SUB, FUNCTION and main program;
+ *   4. resolve_symbols     declarations and scopes: every name to its
+ *                          symbol (VARIABLE NOT DECLARED, DUPLICATE
+ *                          DEFINITION, ARGUMENT-COUNT MISMATCH, LABEL NOT
+ *                          DEFINED);
+ *   5. check_types         the types of values (TYPE MISMATCH), and the
+ *                          built-ins' arguments.
+ * The first error raises (errors.h), with its line.
+ */
+#ifndef C64OS_BASIC_SEMANTIC_H
+#define C64OS_BASIC_SEMANTIC_H
+
+#include <stdbool.h>
+#include "basic/ast/ast.h"
+#include "basic/errors.h"
+#include "basic/symbols.h"
+
+typedef struct {
+    symbols_t     *symbols; /* the main program's symbols; at READY., kept between lines */
+    ast_arena_t   *arena;   /* where everything else is taken from: scopes, labels, the
+                               symbols of procedures and blocks */
+    basic_error_t *errors;
+    bool           prompt; /* a line typed at READY. */
+    symbol_t      *labels; /* the main program's labels */
+} semantic_t;
+
+void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool prompt,
+                   basic_error_t *errors);
+void semantic_analyze(semantic_t *s, ast_node_t *program);
+__attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t code,
+                                              uint32_t line);
+basic_type_t                   semantic_keyword_type(token_type_t keyword);
+
+#endif

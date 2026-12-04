@@ -1,0 +1,361 @@
+/*
+ * Tests for BASIC's semantic analysis (src/basic/semantic.c, symbols.c,
+ * builtins.c and the passes in visitors/): programs that must pass, and
+ * ones that must raise a given error on a given line.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "test.h"
+#include "basic/parser.h"
+#include "basic/semantic.h"
+
+static uint8_t       tree_memory[256 * 1024];
+static uint8_t       symbol_memory[64 * 1024];
+static basic_error_t errors;
+static ast_node_t   *program;
+static symbols_t     symbols;
+static ast_arena_t   symbol_arena;
+
+/**
+ * Parses and analyzes a source text with the given symbols: the main
+ * program's, or the prompt's.
+ *
+ * @param src     the source text
+ * @param prompt  true for a line at READY.
+ * @return        true if it passed; program holds its tree
+ */
+static bool analyze_with(const char *src, bool prompt) {
+    ast_arena_t arena;
+    parser_t    p;
+    semantic_t  s;
+
+    ast_arena_init(&arena, tree_memory, sizeof tree_memory, &errors);
+    parser_init(&p, src, (uint32_t)strlen(src), prompt, &arena, &errors);
+    semantic_init(&s, &symbols, &arena, prompt, &errors);
+    if (basic_setjmp(&errors.jump) != 0) {
+        return false;
+    }
+    program = parser_parse(&p);
+    semantic_analyze(&s, program);
+    return true;
+}
+
+/**
+ * Analyzes a program, with symbols of its own.
+ *
+ * @param src  the source text
+ * @return     true if it passed
+ */
+static bool analyze(const char *src) {
+    ast_arena_init(&symbol_arena, symbol_memory, sizeof symbol_memory, &errors);
+    symbols_init(&symbols, &symbol_arena);
+    return analyze_with(src, false);
+}
+
+/**
+ * Whether a program passes the analysis; prints the error if not.
+ *
+ * @param src  the source text
+ * @return     true if it does
+ */
+static bool passes(const char *src) {
+    bool ok = analyze(src);
+    if (!ok) {
+        printf("  source: %s\n  got error %d line %u\n", src, (int)errors.code, errors.line);
+    }
+    return ok;
+}
+
+/**
+ * Whether a program raises the given error on the given line.
+ *
+ * @param src   the source text
+ * @param code  the error expected
+ * @param line  the line expected
+ * @return      true if it does
+ */
+static bool fails(const char *src, basic_error_code_t code, uint32_t line) {
+    bool ok = !analyze(src) && errors.code == code && errors.line == line;
+    if (!ok) {
+        printf("  source: %s\n  wanted error %d line %u, got %d line %u\n", src, (int)code, line,
+               (int)errors.code, errors.line);
+    }
+    return ok;
+}
+
+/**
+ * Declarations and scopes.
+ */
+static void test_declarations(void) {
+    CHECK(passes("DIM x AS DOUBLE\nx = 1"));
+    CHECK(fails("x = 1", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("PRINT x\nDIM x AS DOUBLE", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("DIM x AS DOUBLE\nDIM x AS STRING", BASIC_ERR_DUPLICATE_DEFINITION, 2));
+    CHECK(fails("DIM x AS DOUBLE\nDIM x AS DOUBLE", BASIC_ERR_DUPLICATE_DEFINITION, 2));
+    CHECK(fails("DIM AS DOUBLE a, a", BASIC_ERR_DUPLICATE_DEFINITION, 1));
+
+    /* A block's names are its own, and may hide those outside. */
+    CHECK(passes("DIM x AS DOUBLE\nIF 1 THEN\nDIM x AS STRING\nx = \"A\"\nEND IF\nx = 1"));
+    CHECK(fails("IF 1 THEN\nDIM y AS DOUBLE\nEND IF\ny = 1", BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(fails("FOR i AS INTEGER = 1 TO 3\nNEXT\nPRINT i", BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(fails("IF 1 THEN DIM z AS DOUBLE ELSE z = 1", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+
+    /* VAR takes its value's type; CONST cannot change. */
+    CHECK(passes("VAR t = \"A\", n = 2 * 3\nt = \"B\": n = 1"));
+    CHECK(fails("VAR t = \"A\"\nt = 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("CONST W = 320\nW = 1", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("CONST S AS STRING = 1", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM s AS STRING = 5", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("VAR v = v", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+}
+
+/**
+ * Arrays: indexes, whole arrays, REDIM.
+ */
+static void test_arrays(void) {
+    CHECK(passes("DIM g(1 TO 8, 1 TO 8) AS DOUBLE\ng(1, 2) = 3\nPRINT UBOUND(g), LBOUND(g, 2)"));
+    CHECK(fails("DIM g(8, 8) AS DOUBLE\ng(1) = 3", BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, 2));
+    CHECK(fails("DIM x AS DOUBLE\nx(1) = 2", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM a(3) AS DOUBLE\nPRINT a", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM a(3) AS DOUBLE\na(\"1\") = 2", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM a(3) AS DOUBLE = 1", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM x AS DOUBLE\nPRINT UBOUND(x)", BASIC_ERR_TYPE_MISMATCH, 2));
+
+    /* REDIM sizes arrays declared without bounds, or declares new ones. */
+    CHECK(passes("DIM n() AS STRING\nREDIM n(5)\nREDIM PRESERVE n(20)\nn(1) = \"A\""));
+    CHECK(passes("REDIM b(5) AS DOUBLE\nb(0) = 1"));
+    CHECK(fails("DIM a(3) AS DOUBLE\nREDIM a(5)", BASIC_ERR_DUPLICATE_DEFINITION, 2));
+    CHECK(fails("REDIM c(5)", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5)\nREDIM n(2, 2)", BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, 3));
+    CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5) AS STRING", BASIC_ERR_TYPE_MISMATCH, 2));
+}
+
+/**
+ * Types of operators, assignments and statements.
+ */
+static void test_types(void) {
+    CHECK(fails("DIM s AS STRING\ns = \"A\" + 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(passes("DIM s AS STRING\ns = \"A\" + \"B\" & 1: s &= 5: s += \"C\""));
+    CHECK(fails("DIM s AS STRING\ns -= 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("PRINT -\"A\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("PRINT NOT \"A\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(passes("PRINT \"A\" < \"B\", 1 < 2, (1 < 2) AND 3"));
+    CHECK(fails("PRINT \"A\" < 1", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("IF \"A\" THEN PRINT 1", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DO WHILE \"A\"\nLOOP", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM s AS STRING\nFOR s = 1 TO 2\nNEXT", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("FOR i AS STRING = 1 TO 2: NEXT", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("FOR i AS INTEGER = 1 TO \"9\": NEXT", BASIC_ERR_TYPE_MISMATCH, 1));
+
+    /* INPUT and READ fill variables; LINE INPUT a string. */
+    CHECK(passes("DIM a AS DOUBLE, s AS STRING\nINPUT \"N\"; a, s\nLINE INPUT s\nREAD a"));
+    CHECK(fails("DIM a AS DOUBLE\nLINE INPUT a", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("CONST C = 1\nREAD C", BASIC_ERR_SYNTAX, 2));
+
+    /* SELECT CASE: the tests have the value's type. */
+    CHECK(passes("DIM key AS STRING, running AS DOUBLE, digit AS DOUBLE\n"
+                 "SELECT CASE key\nCASE \"Q\", \"q\"\nrunning = 0\nCASE \"0\" TO \"9\"\n"
+                 "digit = VAL(key)\nCASE IS < \" \"\nCASE ELSE\nPRINT key;\nEND SELECT"));
+    CHECK(fails("DIM k AS STRING\nSELECT CASE k\nCASE 1\nEND SELECT", BASIC_ERR_TYPE_MISMATCH, 3));
+}
+
+/**
+ * Built-in functions and statements against their signatures.
+ */
+static void test_builtins(void) {
+    CHECK(passes("PRINT LEFT(\"ABC\", 2), MID(\"ABC\", 2), INSTR(\"AB\", \"B\"), "
+                 "INSTR(2, \"AB\", \"B\"), STRING(3, \"*\"), STRING(3, 42), INKEY, TIMER"));
+    CHECK(fails("PRINT LEFT(\"ABC\")", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT LEN(5)", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("PRINT INSTR(\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("PRINT INKEY(1)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: POKE32 $1004, RGB(1, 2, 3): CLS"));
+    CHECK(fails("POKE 1", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("POKE , 1", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("BORDER \"RED\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("LOAD 5", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(passes("DIM w AS DOUBLE, h AS DOUBLE\nSCREENINFO w, h"));
+    CHECK(fails("SCREENINFO 1", BASIC_ERR_SYNTAX, 1));
+    CHECK(passes("PSET (1, 2), 3: LINE -(4, 5), , B"));
+    CHECK(fails("PSET (1, \"2\")", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(passes("DIM s AS STRING\nOPEN \"F\" FOR INPUT AS #1\nLINE INPUT #1, s\nCLOSE #1"));
+    CHECK(fails("OPEN 1 FOR INPUT AS #1", BASIC_ERR_TYPE_MISMATCH, 1));
+}
+
+/**
+ * SUBs and FUNCTIONs: calls, arguments, scopes, slots.
+ */
+static void test_procedures(void) {
+    const char *box = "\nSUB box (x AS DOUBLE, y AS DOUBLE)\nPRINT x + y\nEND SUB";
+    char        src[256];
+
+    /* Called before or after where they are written, with their arguments. */
+    snprintf(src, sizeof src, "box 1, 2%s", box);
+    CHECK(passes(src));
+    snprintf(src, sizeof src, "box 1%s", box);
+    CHECK(fails(src, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    snprintf(src, sizeof src, "box \"A\", 2%s", box);
+    CHECK(fails(src, BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(passes("PRINT max(3, 7)\nFUNCTION max (a AS DOUBLE, b AS DOUBLE) AS DOUBLE\n"
+                 "IF a > b THEN RETURN a\nRETURN b\nEND FUNCTION"));
+    CHECK(passes("FUNCTION fact (n AS DOUBLE) AS DOUBLE\nIF n < 2 THEN RETURN 1\n"
+                 "RETURN n * fact(n - 1)\nEND FUNCTION"));
+    CHECK(fails("FUNCTION f AS STRING\nRETURN 1\nEND FUNCTION", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("FUNCTION f AS STRING\nFUNCTION = 1\nEND FUNCTION", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("SUB s\nEND SUB\nPRINT s", BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(fails("prnt 5", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM v AS DOUBLE\nv", BASIC_ERR_SYNTAX, 2));
+
+    /* Names: their own, and the main program's only if shared. */
+    CHECK(fails("SUB s\nDIM x AS DOUBLE\nEND SUB\nx = 1", BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(fails("DIM x AS DOUBLE\nSUB s\nx = 1\nEND SUB", BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(passes("DIM SHARED x AS DOUBLE\nSUB s\nx = 1\nEND SUB"));
+    CHECK(passes("CONST W = 3\nSUB s\nPRINT W\nEND SUB"));
+    CHECK(fails("SUB s\nEND SUB\nSUB s\nEND SUB", BASIC_ERR_DUPLICATE_DEFINITION, 3));
+    CHECK(fails("DIM s AS DOUBLE\nSUB s\nEND SUB", BASIC_ERR_DUPLICATE_DEFINITION, 1));
+    CHECK(fails("SUB s (a AS DOUBLE, a AS STRING)\nEND SUB", BASIC_ERR_DUPLICATE_DEFINITION, 1));
+
+    /* Arrays are passed whole, to array parameters. */
+    CHECK(passes("DIM a(3) AS DOUBLE\ntotal a()\nSUB total (list() AS DOUBLE)\n"
+                 "PRINT UBOUND(list)\nEND SUB"));
+    CHECK(fails("DIM a AS DOUBLE\ntotal a\nSUB total (list() AS DOUBLE)\nEND SUB",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM a(3) AS STRING\ntotal a()\nSUB total (list() AS DOUBLE)\nEND SUB",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+}
+
+/**
+ * The slots values live in: parameters and own variables in the frame,
+ * STATIC and the main program's in global slots.
+ */
+static void test_slots(void) {
+    CHECK(passes("DIM g AS DOUBLE\nSUB s (a AS DOUBLE)\nDIM b AS DOUBLE\nSTATIC c AS DOUBLE\n"
+                 "END SUB\nDIM h AS DOUBLE"));
+    symbol_t *sub = symbols_find(symbols.main.symbols, "s", 1);
+    CHECK(sub && sub->kind == SYM_SUB && sub->frame == 2 && sub->parameters == 1);
+
+    /* g is global 0, c (STATIC) global 1, h global 2; a and b in s's frame. */
+    const ast_node_t *body = program->next->body;
+    CHECK(program->a->symbol->slot == 0 && !(program->a->symbol->flags & SYM_LOCAL));
+    CHECK(program->next->a->symbol->slot == 0 && (program->next->a->symbol->flags & SYM_LOCAL));
+    CHECK(body->a->symbol->slot == 1 && (body->a->symbol->flags & SYM_LOCAL));
+    CHECK(body->next->a->symbol->slot == 1 && (body->next->a->symbol->flags & SYM_STATIC));
+    CHECK(program->next->next->a->symbol->slot == 2 && symbols.globals == 3);
+}
+
+/**
+ * Statements where they may stand.
+ */
+static void test_placement(void) {
+    CHECK(fails("EXIT FOR", BASIC_ERR_SYNTAX, 1));
+    CHECK(passes("FOR i AS INTEGER = 1 TO 2\nIF i THEN EXIT FOR\nCONTINUE FOR\nNEXT"));
+    CHECK(fails("DO\nCONTINUE FOR\nLOOP", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("RETURN", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("SUB s\nRETURN 1\nEND SUB", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("FUNCTION f AS DOUBLE\nRETURN\nEND FUNCTION", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("FUNCTION = 1", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("SUB s\nEXIT FUNCTION\nEND SUB", BASIC_ERR_SYNTAX, 2));
+    CHECK(passes("SUB s\nEXIT SUB\nRETURN\nEND SUB"));
+    CHECK(fails("IF 1 THEN\nDIM SHARED x AS DOUBLE\nEND IF", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("SUB s\nDIM SHARED x AS DOUBLE\nEND SUB", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("OPEN \"X\" FOR OUTPUT AS 1", BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * Labels: GOTO and RESTORE.
+ */
+static void test_labels(void) {
+    CHECK(passes("GOTO done\nPRINT 1\ndone:"));
+    CHECK(fails("GOTO nowhere", BASIC_ERR_LABEL_NOT_DEFINED, 1));
+    CHECK(fails("a:\na:", BASIC_ERR_DUPLICATE_DEFINITION, 2));
+    CHECK(fails("top:\nSUB s\nGOTO top\nEND SUB", BASIC_ERR_LABEL_NOT_DEFINED, 3));
+    CHECK(passes("SUB s\ntop:\nGOTO top\nEND SUB\ntop:"));
+    CHECK(passes("levels:\nDATA 1\nSUB s\nRESTORE levels\nEND SUB"));
+}
+
+/**
+ * Lines at READY.: declarations live on, and may be run again with the
+ * same type; a line with an error leaves nothing behind.
+ *
+ * @param src  the line
+ * @return     true if it passed (else the prompt's symbols are as before)
+ */
+static bool prompt_line(const char *src) {
+    symbols_mark_t mark = symbols_mark(&symbols);
+    bool           ok   = analyze_with(src, true);
+    if (!ok) {
+        symbols_rollback(&symbols, mark);
+    }
+    return ok;
+}
+
+/**
+ * The prompt's lines, one after another.
+ */
+static void test_prompt(void) {
+    ast_arena_init(&symbol_arena, symbol_memory, sizeof symbol_memory, &errors);
+    symbols_init(&symbols, &symbol_arena);
+
+    CHECK(prompt_line("VAR a = 5: PRINT a * 2"));
+    uint32_t slot = symbols_find(symbols.main.symbols, "a", 1)->slot;
+    CHECK(prompt_line("VAR a = 6: PRINT a * 2"));
+    CHECK(symbols_find(symbols.main.symbols, "A", 1)->slot == slot);
+    CHECK(!prompt_line("VAR a = \"X\"") && errors.code == BASIC_ERR_DUPLICATE_DEFINITION);
+    CHECK(prompt_line("a = 1"));
+
+    /* A line with an error declares nothing. */
+    CHECK(!prompt_line("DIM b AS STRING: PRINT nosuch"));
+    CHECK(!prompt_line("PRINT b") && errors.code == BASIC_ERR_VARIABLE_NOT_DECLARED);
+    CHECK(prompt_line("DIM b AS STRING: b = \"OK\""));
+
+    /* A FOR loop's own variable is gone after the line. */
+    CHECK(prompt_line("FOR i AS INTEGER = 1 TO 3: PRINT i: NEXT"));
+    CHECK(!prompt_line("PRINT i") && errors.code == BASIC_ERR_VARIABLE_NOT_DECLARED);
+}
+
+/**
+ * The spec's example program (docs/basic.md, "An example").
+ */
+static void test_example(void) {
+    CHECK(passes("CONST TOP = 100\n"
+                 "DIM AS DOUBLE secret, guess, tries\n"
+                 "RANDOMIZE TIMER\n"
+                 "secret = INT(RND * TOP) + 1\n"
+                 "PRINT \"I'M THINKING OF A NUMBER FROM 1 TO\"; TOP\n"
+                 "DO\n"
+                 "    INPUT \"YOUR GUESS\"; guess\n"
+                 "    tries += 1\n"
+                 "    IF guess < secret THEN\n"
+                 "        PRINT \"HIGHER\"\n"
+                 "    ELSEIF guess > secret THEN\n"
+                 "        PRINT \"LOWER\"\n"
+                 "    END IF\n"
+                 "LOOP UNTIL guess = secret\n"
+                 "celebrate tries\n"
+                 "END\n"
+                 "SUB celebrate (n AS DOUBLE)\n"
+                 "    BORDER RGB(255, 0, 0)\n"
+                 "    PRINT \"GOT IT IN\"; n; \"TRIES!\"\n"
+                 "END SUB\n"));
+
+    /* Types are noted on the tree: secret = INT(RND * TOP) + 1 */
+    const ast_node_t *assign = program->next->next->next;
+    CHECK(assign->kind == AST_ASSIGN && assign->b->type == TYPE_DOUBLE);
+    CHECK(assign->a->symbol && assign->a->symbol->kind == SYM_VARIABLE);
+}
+
+/**
+ * Runs the semantic analysis's tests.
+ */
+void test_semantic(void) {
+    test_declarations();
+    test_arrays();
+    test_types();
+    test_builtins();
+    test_procedures();
+    test_slots();
+    test_placement();
+    test_labels();
+    test_prompt();
+    test_example();
+}

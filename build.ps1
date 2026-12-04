@@ -80,6 +80,10 @@ Invoke-Tool $cppcheck @(
     # Structs that mirror hardware layouts (IDT, UEFI tables, ...) have fields
     # only the CPU or firmware reads; this check reports all of them.
     '--suppress=unusedStructMember',
+    # A callback's parameters are fixed by the function-pointer type it is
+    # stored in (BASIC's visitor hooks): one that only reads a node cannot
+    # take a const one.
+    '--suppress=constParameterCallback',
     '-I', $src, $src
 )
 

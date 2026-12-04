@@ -1,0 +1,516 @@
+/*
+ * The check_types pass: the type of every value (docs/basic.md, "Types"
+ * and "Operators"). It notes each expression's type on its node, and
+ * raises TYPE MISMATCH where a string stands for a number or the other way
+ * round. It also checks the built-in functions' and statements' arguments
+ * against their signatures (builtins.h): their number (ARGUMENT-COUNT
+ * MISMATCH) and types, and that a value is only put into a variable or an
+ * array element (anything else, such as a CONST, is a SYNTAX error).
+ *
+ * The rules for operators: + adds two numbers or joins two strings; &
+ * joins anything as text; comparisons take two of the same type and give
+ * a number; every other operator takes numbers. A whole array (written as
+ * its name, without indexes) is only an argument: to an array parameter,
+ * or to UBOUND and LBOUND.
+ */
+#include "basic/builtins.h"
+#include "basic/visitors/visitors.h"
+
+typedef struct {
+    ast_visitor_t base;
+    semantic_t   *s;
+    symbol_t     *procedure; /* the SUB or FUNCTION being checked, or NULL */
+} checker_t;
+
+static basic_type_t check_target(semantic_t *s, ast_node_t *node);
+
+/**
+ * Checks that an expression has the given type.
+ *
+ * @param s     the analysis
+ * @param node  the expression
+ * @param type  the type it must have
+ */
+static void expect(semantic_t *s, ast_node_t *node, basic_type_t type) {
+    if (check_expression(s, node) != type) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+}
+
+/**
+ * Checks that every expression of a list is a number.
+ *
+ * @param s     the analysis
+ * @param list  the expressions
+ */
+static void expect_numbers(semantic_t *s, ast_node_t *list) {
+    for (ast_node_t *n = list; n; n = n->next) {
+        expect(s, n, TYPE_DOUBLE);
+    }
+}
+
+/**
+ * Whether a node is a whole array: its name without indexes.
+ *
+ * @param node  the node
+ * @return      true if it is
+ */
+static bool is_whole_array(const ast_node_t *node) {
+    return node->kind == AST_NAME && node->symbol && node->symbol->kind == SYM_ARRAY && !node->a;
+}
+
+/**
+ * Checks the arguments of a call of a SUB or FUNCTION against its
+ * parameters (their number was checked when it was resolved).
+ *
+ * @param s     the analysis
+ * @param sym   the SUB or FUNCTION
+ * @param args  the arguments
+ */
+static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args) {
+    const ast_node_t *param = sym->node->a;
+    for (ast_node_t *arg = args; arg && param; arg = arg->next, param = param->next) {
+        basic_type_t type = semantic_keyword_type(param->op);
+        if (!(param->flags & AST_ARRAY)) {
+            expect(s, arg, type);
+            continue;
+        }
+
+        /* An array parameter takes a whole array of the same type. */
+        if (!is_whole_array(arg) || arg->symbol->type != type) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+        }
+        arg->type = type;
+    }
+}
+
+/**
+ * Checks one argument of a built-in against its letter in the signature.
+ *
+ * @param s       the analysis
+ * @param arg     the argument
+ * @param letter  D, S, X, A or V (builtins.h)
+ */
+static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
+    switch (letter) {
+    case 'D':
+        expect(s, arg, TYPE_DOUBLE);
+        break;
+    case 'S':
+        expect(s, arg, TYPE_STRING);
+        break;
+    case 'A':
+        if (!is_whole_array(arg)) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+        }
+        arg->type = arg->symbol->type;
+        break;
+    case 'V':
+        if (check_target(s, arg) != TYPE_DOUBLE) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+        }
+        break;
+    default: /* X: a value of either type */
+        check_expression(s, arg);
+        break;
+    }
+}
+
+/**
+ * Checks the arguments of a built-in function or statement.
+ *
+ * @param s     the analysis
+ * @param sig   its signature
+ * @param args  the arguments
+ * @param line  the line, for the error
+ */
+static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args, uint32_t line) {
+    uint32_t count = ast_list_count(args);
+    if (count < sig->min || count > sig->max) {
+        semantic_raise(s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, line);
+    }
+
+    /* INSTR(s, find) leaves out its first argument, INSTR(start, s, find). */
+    uint32_t skip = (sig->flags & BUILTIN_OPTIONAL_FIRST) && count < sig->max ? 1 : 0;
+    uint32_t i    = 0;
+    for (ast_node_t *arg = args; arg; arg = arg->next, i++) {
+        if (arg->kind == AST_OMITTED) {
+            if (!(sig->flags & BUILTIN_OMIT)) {
+                semantic_raise(s, BASIC_ERR_SYNTAX, arg->line);
+            }
+            continue;
+        }
+        check_letter(s, arg, sig->args[i + skip]);
+    }
+}
+
+/**
+ * The type of a name used as a value: a variable, an array element, or a
+ * FUNCTION's result.
+ *
+ * @param s     the analysis
+ * @param node  the NAME, resolved
+ * @return      its type
+ */
+static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
+    const symbol_t *sym = node->symbol;
+    if (sym->kind == SYM_FUNCTION) {
+        check_arguments(s, sym, node->a);
+    } else if (sym->kind == SYM_ARRAY) {
+        if (!node->a) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        }
+        expect_numbers(s, node->a);
+    }
+    return sym->type;
+}
+
+/**
+ * The type of an operator's result, checking its operands.
+ *
+ * @param s     the analysis
+ * @param node  the BINARY
+ * @return      its type
+ */
+static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
+    basic_type_t left  = check_expression(s, node->a);
+    basic_type_t right = check_expression(s, node->b);
+
+    switch (node->op) {
+    case TOK_AMPERSAND:
+        return TYPE_STRING;
+    case TOK_PLUS:
+        if (left == right) {
+            return left;
+        }
+        break;
+    case TOK_EQUAL:
+    case TOK_UNEQUAL:
+    case TOK_LESS:
+    case TOK_GREATER:
+    case TOK_LESS_EQUAL:
+    case TOK_GREATER_EQUAL:
+        if (left == right) {
+            return TYPE_DOUBLE;
+        }
+        break;
+    default:
+        if (left == TYPE_DOUBLE && right == TYPE_DOUBLE) {
+            return TYPE_DOUBLE;
+        }
+        break;
+    }
+    semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+}
+
+/**
+ * Checks an expression and notes its type on it, and on every part of it.
+ *
+ * @param s     the analysis
+ * @param node  the expression, its names resolved
+ * @return      its type
+ */
+basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
+    basic_type_t type;
+    switch (node->kind) {
+    case AST_NUMBER:
+        type = TYPE_DOUBLE;
+        break;
+    case AST_STRING:
+        type = TYPE_STRING;
+        break;
+    case AST_NAME:
+        type = name_type(s, node);
+        break;
+    case AST_BUILTIN: {
+        const builtin_t *sig = builtin_function(node->op);
+        check_builtin(s, sig, node->a, node->line);
+        type = sig->result;
+        break;
+    }
+    case AST_UNARY:
+        expect(s, node->a, TYPE_DOUBLE);
+        type = TYPE_DOUBLE;
+        break;
+    case AST_BINARY:
+        type = binary_type(s, node);
+        break;
+    default: /* an argument left out, where a value is needed */
+        semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+    }
+    node->type = type;
+    return type;
+}
+
+/**
+ * Checks something a value is put into: a variable, or an array element.
+ *
+ * @param s     the analysis
+ * @param node  the target, a NAME
+ * @return      its type; anything else (a CONST, a FUNCTION, a whole
+ *              array) raises SYNTAX
+ */
+static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
+    const symbol_t *sym = node->kind == AST_NAME ? node->symbol : NULL;
+    bool            ok  = sym && (sym->kind == SYM_VARIABLE || (sym->kind == SYM_ARRAY && node->a));
+    if (!ok) {
+        semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+    }
+    expect_numbers(s, node->a);
+    node->type = sym->type;
+    return sym->type;
+}
+
+/**
+ * Checks an assignment: = takes the target's type, += numbers or strings,
+ * &= gives a string anything, the others take numbers.
+ *
+ * @param s     the analysis
+ * @param node  the ASSIGN
+ */
+static void check_assign(semantic_t *s, ast_node_t *node) {
+    basic_type_t target = check_target(s, node->a);
+    basic_type_t value  = check_expression(s, node->b);
+
+    bool ok;
+    switch (node->op) {
+    case TOK_EQUAL:
+    case TOK_PLUS_ASSIGN:
+        ok = target == value;
+        break;
+    case TOK_AMPERSAND_ASSIGN:
+        ok = target == TYPE_STRING;
+        break;
+    default:
+        ok = target == TYPE_DOUBLE && value == TYPE_DOUBLE;
+        break;
+    }
+    if (!ok) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+}
+
+/**
+ * Checks a declaration: array bounds are numbers, a starting value has
+ * the declared type.
+ *
+ * @param s     the analysis
+ * @param node  the DIM, REDIM, VAR or CONST
+ */
+static void check_declaration(semantic_t *s, const ast_node_t *node) {
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        for (ast_node_t *range = decl->a; range; range = range->next) {
+            if (range->a) {
+                expect(s, range->a, TYPE_DOUBLE);
+            }
+            expect(s, range->b, TYPE_DOUBLE);
+        }
+        if (decl->b) {
+            expect(s, decl->b, decl->symbol->type);
+        }
+    }
+}
+
+/**
+ * Checks PRINT, INPUT and READ: what PRINT shows may be anything; INPUT
+ * and READ fill variables, LINE INPUT a string.
+ *
+ * @param s     the analysis
+ * @param node  the statement
+ */
+static void check_io(semantic_t *s, ast_node_t *node) {
+    if (node->c) {
+        expect(s, node->c, TYPE_DOUBLE); /* the file number */
+    }
+    if (node->kind == AST_PRINT) {
+        for (ast_node_t *item = node->a; item; item = item->next) {
+            if (item->kind != AST_SEPARATOR) {
+                check_expression(s, item);
+            }
+        }
+        return;
+    }
+
+    /* INPUT's variables are in b, READ's in a. */
+    for (ast_node_t *t = node->kind == AST_INPUT ? node->b : node->a; t; t = t->next) {
+        basic_type_t type = check_target(s, t);
+        if ((node->flags & AST_LINE_INPUT) && type != TYPE_STRING) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, t->line);
+        }
+    }
+}
+
+/**
+ * Checks a FOR loop's head: a numeric variable, and numbers for its range.
+ *
+ * @param s     the analysis
+ * @param node  the FOR
+ */
+static void check_for(semantic_t *s, ast_node_t *node) {
+    const symbol_t *var = node->a->symbol;
+    if (node->a->kind == AST_NAME) {
+        check_target(s, node->a);
+    }
+    if (var->kind != SYM_VARIABLE || var->type != TYPE_DOUBLE) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->a->line);
+    }
+
+    expect(s, node->b, TYPE_DOUBLE);
+    expect(s, node->c, TYPE_DOUBLE);
+    if (node->d) {
+        expect(s, node->d, TYPE_DOUBLE);
+    }
+}
+
+/**
+ * Checks a SELECT CASE: every test has the value's type.
+ *
+ * @param s     the analysis
+ * @param node  the SELECT
+ */
+static void check_select(semantic_t *s, ast_node_t *node) {
+    basic_type_t type = check_expression(s, node->a);
+    for (ast_node_t *clause = node->body; clause; clause = clause->next) {
+        for (ast_node_t *test = clause->a; test; test = test->next) {
+            if (test->kind == AST_RANGE) {
+                expect(s, test->a, type);
+                expect(s, test->b, type);
+            } else {
+                expect(s, test->kind == AST_CASE_IS ? test->a : test, type);
+            }
+        }
+    }
+}
+
+/**
+ * Checks PSET and LINE: coordinates and colour are numbers.
+ *
+ * @param s     the analysis
+ * @param node  the statement
+ */
+static void check_graphics(semantic_t *s, const ast_node_t *node) {
+    const ast_node_t *points[] = { node->a, node->b };
+    for (int i = 0; i < 2; i++) {
+        if (points[i]) {
+            expect(s, points[i]->a, TYPE_DOUBLE);
+            expect(s, points[i]->b, TYPE_DOUBLE);
+        }
+    }
+    if (node->c) {
+        expect(s, node->c, TYPE_DOUBLE);
+    }
+}
+
+/**
+ * Checks the statements that call something, or return a value from it.
+ *
+ * @param c     the pass
+ * @param node  a CALL, COMMAND, RETURN or RESULT
+ */
+static void check_call(checker_t *c, ast_node_t *node) {
+    switch (node->kind) {
+    case AST_CALL:
+        check_arguments(c->s, node->symbol, node->a);
+        break;
+    case AST_COMMAND:
+        check_builtin(c->s, builtin_command(node->op), node->a, node->line);
+        break;
+    default: /* RETURN and RESULT: the FUNCTION's type */
+        if (node->a) {
+            expect(c->s, node->a, c->procedure->type);
+        }
+        break;
+    }
+}
+
+/**
+ * Checks a statement's values as the walk reaches it; the walk goes on
+ * into its blocks.
+ *
+ * @param v     the pass
+ * @param node  the statement
+ * @return      false: its expressions are checked here
+ */
+static bool enter(ast_visitor_t *v, ast_node_t *node) {
+    checker_t  *c = (checker_t *)v;
+    semantic_t *s = c->s;
+    switch (node->kind) {
+    case AST_SUB:
+    case AST_FUNCTION:
+        c->procedure = node->symbol;
+        break;
+    case AST_ASSIGN:
+        check_assign(s, node);
+        break;
+    case AST_CALL:
+    case AST_COMMAND:
+    case AST_RETURN:
+    case AST_RESULT:
+        check_call(c, node);
+        break;
+    case AST_DIM:
+    case AST_REDIM:
+    case AST_VAR:
+    case AST_CONST:
+        check_declaration(s, node);
+        break;
+    case AST_PRINT:
+    case AST_INPUT:
+    case AST_READ:
+        check_io(s, node);
+        break;
+    case AST_IF:
+    case AST_WHILE:
+    case AST_DO:
+        if (node->a) {
+            expect(s, node->a, TYPE_DOUBLE);
+        }
+        break;
+    case AST_FOR:
+        check_for(s, node);
+        break;
+    case AST_SELECT:
+        check_select(s, node);
+        break;
+    case AST_PSET:
+    case AST_LINE:
+        check_graphics(s, node);
+        break;
+    case AST_OPEN:
+        expect(s, node->a, TYPE_STRING);
+        expect(s, node->b, TYPE_DOUBLE);
+        break;
+    case AST_CLOSE:
+        expect_numbers(s, node->a);
+        break;
+    default:
+        break;
+    }
+    return false;
+}
+
+/**
+ * Notes a procedure ending.
+ *
+ * @param v     the pass
+ * @param node  the node
+ */
+static void leave(ast_visitor_t *v, const ast_node_t *node) {
+    if (node->kind == AST_SUB || node->kind == AST_FUNCTION) {
+        ((checker_t *)v)->procedure = NULL;
+    }
+}
+
+/**
+ * Runs the pass.
+ *
+ * @param s        the analysis
+ * @param program  the program's statements
+ */
+void check_types(semantic_t *s, ast_node_t *program) {
+    checker_t c = {
+        { enter, leave, NULL, NULL },
+        s, NULL
+    };
+    ast_walk(&c.base, program);
+}
