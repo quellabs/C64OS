@@ -429,6 +429,13 @@ static void test_records(void) {
                  "    b AS DOUBLE\nEND TYPE\nDIM n AS Score = 7.4, p AS Pair = TYPE<Pair>()\n"
                  "p.a = 1.2: p.b = 1.5\nDIM s AS Spot = p\nPRINT n; p.a; p.b; s.a",
                  " 7 1 1.5 1\n"));
+    CHECK(prints("TYPE AS INTEGER Score, Points\nTYPE T\n    print AS INTEGER\n    end AS INTEGER\n"
+                 "    DIM len AS STRING\n    type AS Score\n    AS INTEGER next, loop\n"
+                 "    DIM AS Points input(1)\nEND TYPE\nDIM r AS T\n"
+                 "r.print = 1: r.end = 2: r.len = \"L\": r.type = 3.6: r.next = 4: r.input(1) = 5\n"
+                 "WITH r\n    .loop = .print + .end\n    PRINT .len; .type; .next; .loop; .input(1)\n"
+                 "END WITH",
+                 "L 4 4 3 5\n"));
     CHECK(prints(ROOM "FOR i AS INTEGER = 1 TO 2\n    DIM r AS Room\n    PRINT r.title; \"|\";\n"
                       "    r.title = \"X\"\nNEXT",
                  "||"));

@@ -139,7 +139,7 @@ static ast_node_t *redim_target(parser_t *p) {
     do {
         field->a = rule_arguments(p, &field->flags);
         lexer_match(&p->lx, TOK_DOT);
-        ast_node_t *next = parser_name(p, AST_MEMBER);
+        ast_node_t *next = parser_field_name(p, AST_MEMBER);
         next->b          = field;
         field            = next;
     } while (field_follows(p));
@@ -154,13 +154,14 @@ static ast_node_t *redim_target(parser_t *p) {
  * Reads one name of a DIM or STATIC, with its dimensions, its type unless
  * the statement gave it, and its starting value if any (rule_initializer).
  *
- * @param p     the parser
- * @param type  the type given by "DIM AS type", or TOK_NONE
- * @param name  that type's NAME, for a TYPE's name
- * @return      its DECL node
+ * @param p      the parser
+ * @param type   the type given by "DIM AS type", or TOK_NONE
+ * @param name   that type's NAME, for a TYPE's name
+ * @param field  true for a TYPE's field, which may be named as a keyword
+ * @return       its DECL node
  */
-static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name) {
-    ast_node_t *decl = parser_name(p, AST_DECL);
+static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bool field) {
+    ast_node_t *decl = field ? parser_field_name(p, AST_DECL) : parser_name(p, AST_DECL);
     dimensions(p, decl);
 
     /* "DIM AS type a, b" gives the type once; else each name has its own. */
@@ -180,10 +181,11 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name) {
  * Reads the names of a DIM, or of a TYPE's field statement, in either
  * form: "a AS DOUBLE, b AS STRING" or "AS DOUBLE a, b".
  *
- * @param p  the parser
- * @return   their DECLs, as a list
+ * @param p      the parser
+ * @param field  true for a TYPE's fields, which may be named as keywords
+ * @return       their DECLs, as a list
  */
-static ast_node_t *dim_names(parser_t *p) {
+static ast_node_t *dim_names(parser_t *p, bool field) {
     token_type_t type = TOK_NONE;
     ast_node_t  *name = NULL;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
@@ -193,7 +195,7 @@ static ast_node_t *dim_names(parser_t *p) {
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_list_add(&list, dim_name(p, type, name));
+        ast_list_add(&list, dim_name(p, type, name, field));
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
 }
@@ -213,7 +215,7 @@ ast_node_t *rule_dim(parser_t *p) {
     } else if (lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
         node->flags |= AST_SHARED;
     }
-    node->a = dim_names(p);
+    node->a = dim_names(p, false);
     return node;
 }
 
@@ -352,13 +354,14 @@ ast_node_t *rule_parameters(parser_t *p) {
 /**
  * Reads one statement of a TYPE's fields, in either of DIM's forms:
  * "name [(dimensions)] AS type [= value], ..." or "AS type name [= value],
- * ...". An array field has its bounds or ANY.
+ * ...", maybe after DIM. An array field has its bounds or ANY.
  *
  * @param p  the parser
  * @return   the fields' DECLs, as a list
  */
 static ast_node_t *fields(parser_t *p) {
-    ast_node_t *list = dim_names(p);
+    lexer_optional_match(&p->lx, TOK_DIM, NULL);
+    ast_node_t *list = dim_names(p, true);
     for (const ast_node_t *decl = list; decl; decl = decl->next) {
         if ((decl->flags & AST_ARRAY) && !decl->a) {
             parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
@@ -371,31 +374,61 @@ static ast_node_t *fields(parser_t *p) {
 }
 
 /**
- * Adds a list of nodes to the end of another list.
+ * Whether the TYPE's fields end here: at END, unless it is a field named
+ * END (followed by AS, "(" or ":"), as FreeBASIC tells them apart. The
+ * statements a TYPE may hold besides fields come later (CONST, STATIC,
+ * REDIM, an inner TYPE): until then they are errors, not fields.
  *
- * @param list   the list
- * @param nodes  the first of the nodes, chained through next
+ * @param p  the parser
+ * @return   true at the END of END TYPE
  */
-static void add_all(ast_list_t *list, ast_node_t *nodes) {
-    while (nodes) {
-        ast_node_t *next = nodes->next;
-        nodes->next      = NULL;
-        ast_list_add(list, nodes);
-        nodes = next;
+static bool fields_end(parser_t *p) {
+    token_type_t next  = lexer_peek(&p->lx).type;
+    token_type_t after = lexer_lookahead(&p->lx);
+    if (next == TOK_CONST || next == TOK_STATIC || next == TOK_REDIM
+        || (next == TOK_TYPE && after != TOK_AS)) {
+        parser_unexpected(p);
     }
+    return next == TOK_END && after != TOK_AS && after != TOK_PAREN_OPEN && after != TOK_COLON;
 }
 
 /**
- * Reads TYPE name, its fields, and END TYPE; or TYPE name AS type, another
- * name for a type. Like a SUB, a TYPE stands in the program itself, never
- * inside a block, and cannot be typed at READY.
+ * Reads TYPE AS type name, name, ...: several names for one type at once.
+ *
+ * @param p     the parser
+ * @param line  the line of TYPE
+ * @return      a TYPE node for each name, chained through next
+ */
+static ast_node_t *aliases(parser_t *p, uint32_t line) {
+    ast_node_t  *name = NULL;
+    token_type_t type = rule_type(p, &name);
+
+    ast_list_t list;
+    ast_list_init(&list);
+    do {
+        ast_node_t *node = parser_name(p, AST_TYPE);
+        node->line       = line;
+        node->op         = type;
+        node->c          = name;
+        ast_list_add(&list, node);
+    } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+    return list.first;
+}
+
+/**
+ * Reads TYPE name, its fields, and END TYPE; or TYPE name AS type, or TYPE
+ * AS type name, ..., other names for a type. Like a SUB, a TYPE stands in
+ * the program itself, never inside a block, and cannot be typed at READY.
  *
  * @param p  the parser
- * @return   its TYPE node
+ * @return   its TYPE node; for several names, one each, chained
  */
 ast_node_t *rule_type_declaration(parser_t *p) {
     token_t t = lexer_next(&p->lx);
     parser_top_level(p, t.line);
+    if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+        return aliases(p, t.line);
+    }
     ast_node_t *node = parser_name(p, AST_TYPE);
     node->line       = t.line;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
@@ -408,20 +441,19 @@ ast_node_t *rule_type_declaration(parser_t *p) {
     ast_list_init(&list);
     for (;;) {
         parser_skip_separators(p);
-        token_type_t next = lexer_peek(&p->lx).type;
-        if (next == TOK_END && lexer_lookahead(&p->lx) == TOK_TYPE) {
-            break;
-        }
-        if (next == TOK_SOURCE_END) {
+        if (lexer_peek(&p->lx).type == TOK_SOURCE_END) {
             parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, node->line);
         }
-        add_all(&list, fields(p));
+        if (fields_end(p)) {
+            break;
+        }
+        ast_list_add(&list, fields(p));
     }
+    token_t end = lexer_match(&p->lx, TOK_END);
+    lexer_match(&p->lx, TOK_TYPE);
     if (!list.first) {
-        parser_unexpected(p);
+        parser_raise(p, BASIC_ERR_EMPTY_TYPE, end.line);
     }
-    lexer_next(&p->lx);
-    lexer_next(&p->lx);
     node->a = list.first;
     return node;
 }

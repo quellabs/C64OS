@@ -115,7 +115,8 @@ END SUB
 
 A name starts with a letter and goes on with letters, digits and `_`, up to
 40 characters, all of which count. Names carry no type marks (no `$` or
-`%`): the type comes from the declaration. Keywords cannot be names.
+`%`): the type comes from the declaration. Keywords cannot be names,
+except of a record's fields (see "Records").
 
 Built-in names that give a string may be written with or without `$`, as
 FreeBASIC allows: `LEFT$` is `LEFT`, `CHR$` is `CHR`, `INKEY$` is `INKEY`.
@@ -224,7 +225,9 @@ map(1).spot.x += 1
 
 - `TYPE name ... END TYPE` lists the fields, as `DIM` does: `name AS type`,
   `name(bounds) AS type` for an array field, several to a line
-  (`x AS DOUBLE, y AS DOUBLE` or `AS DOUBLE x, y`). A field's type is any of
+  (`x AS DOUBLE, y AS DOUBLE` or `AS DOUBLE x, y`), maybe after `DIM`. A
+  field may be named as a keyword (`print AS INTEGER`, then `r.print`;
+  `end` only before `AS`, `(` or `:`). A field's type is any of
   the types above, or another `TYPE`. A `TYPE` stands in the program
   itself, not inside a block or at `READY.`, and like a `SUB` it may be
   used above where it is written.
@@ -289,7 +292,8 @@ map(1).spot.x += 1
 - A `TYPE` cannot hold itself, not even through another `TYPE`.
 - `TYPE Score AS INTEGER` gives a type another name, usable wherever a
   type is written (`DIM best AS Score`). An alias of a `TYPE` is the same
-  `TYPE`: `TYPE Place AS Room`.
+  `TYPE`: `TYPE Place AS Room`. `TYPE AS INTEGER Score, Points` names
+  several at once.
 - Not yet: methods, constructors and operators of a `TYPE`, `UNION`, and
   fixed-length strings.
 
@@ -657,6 +661,7 @@ keeps high numbers free for them). The numbers never change.
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
 | `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST` (*before*) |
+| `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |

@@ -43,7 +43,7 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
  */
 ast_node_t *rule_members(parser_t *p, ast_node_t *record) {
     while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
-        ast_node_t *member = parser_name(p, AST_MEMBER);
+        ast_node_t *member = parser_field_name(p, AST_MEMBER);
         member->b          = record;
         member->a          = rule_arguments(p, &member->flags);
         record             = member;

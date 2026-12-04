@@ -74,6 +74,27 @@ ast_node_t *parser_name(parser_t *p, ast_kind_t kind) {
 }
 
 /**
+ * Reads the name of a record's field: an identifier, or any keyword, as
+ * FreeBASIC allows for fields (TYPE T: print AS INTEGER, then t.print).
+ * A keyword written with "$" is not a name.
+ *
+ * @param p     the parser
+ * @param kind  the kind of node to make
+ * @return      the node, with the name as written as its text
+ */
+ast_node_t *parser_field_name(parser_t *p, ast_kind_t kind) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type < TOK_KEYWORD_FIRST || t.dollar) {
+        return parser_name(p, kind);
+    }
+    lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, kind, t.line);
+    node->text       = p->lx.source + t.offset;
+    node->length     = t.length;
+    return node;
+}
+
+/**
  * Whether a node's name is the given one; case does not matter.
  *
  * @param node    the node

@@ -45,6 +45,7 @@ bool parser_at_line_end(const parser_t *p);
 void parser_skip_separators(parser_t *p);
 void parser_top_level(parser_t *p, uint32_t line);
 token_type_t parser_after_group(parser_t *p);
+ast_node_t  *parser_field_name(parser_t *p, ast_kind_t kind);
 
 /* Expressions (expression.c, primary.c). */
 ast_node_t *rule_expression(parser_t *p);

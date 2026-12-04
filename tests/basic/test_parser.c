@@ -221,7 +221,20 @@ static void test_records(void) {
                   "(TYPE Score AS INTEGER) (TYPE Place AS Room)"));
     CHECK(fails("TYPE Score AS INTEGER = 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("TYPE Score AS INTEGER", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
-    CHECK(fails("TYPE P\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE P\nEND TYPE", false, BASIC_ERR_EMPTY_TYPE, 2));
+
+    /* Fields may be named as keywords, as in FreeBASIC; END is a field's
+     * name only before AS, "(" or ":". */
+    CHECK(tree_is("TYPE T\n    print AS INTEGER\n    end(1) AS STRING\n    DIM len AS DOUBLE\n"
+                  "    AS INTEGER next, type\nEND TYPE",
+                  "(TYPE T {(print INTEGER) (end(1) STRING) (len DOUBLE) (next INTEGER) "
+                  "(type INTEGER)})"));
+    CHECK(tree_is("r.print = r.end(1) + LEN(r.len): REDIM r.next(2): WITH r: .loop = 1: END WITH",
+                  "(= r.print (+ r.end(1) LEN(r.len))) (REDIM (r.next(2))) (WITH r {(= .loop 1)})"));
+    CHECK(tree_is("TYPE AS INTEGER Score, Points", "(TYPE Score AS INTEGER) (TYPE Points AS INTEGER)"));
+    CHECK(fails("TYPE T\n    left$ AS INTEGER\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE T\n    CONST a = 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE T\n    x AS INTEGER\nEND", false, BASIC_ERR_SYNTAX, 3));
     CHECK(tree_is("TYPE P\n    x AS DOUBLE = 1\n    AS STRING a, b = \"B\"\nEND TYPE",
                   "(TYPE P {(x DOUBLE = 1) (a STRING) (b STRING = \"B\")})"));
     CHECK(fails("SUB s(BYVAL a() AS DOUBLE)\nEND SUB", false, BASIC_ERR_SYNTAX, 1));

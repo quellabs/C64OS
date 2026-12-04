@@ -73,7 +73,9 @@ void ast_list_init(ast_list_t *list) {
  */
 void ast_list_add(ast_list_t *list, ast_node_t *node) {
     *list->tail = node;
-    list->tail  = &node->next;
+    while (*list->tail) {
+        list->tail = &(*list->tail)->next;
+    }
 }
 
 /**
