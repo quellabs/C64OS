@@ -397,6 +397,8 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
         return 0;
     case KERNAL_GFX_PIXEL:
         return graphics_pixel((int32_t)a1, (int32_t)a2);
+    case KERNAL_GFX_SET:
+        return graphics_set((uint32_t)a1, (uint32_t)a2, (uint32_t)a3);
     default:
         return KERNAL_ERR_BAD_ARGUMENT;
     }
@@ -444,6 +446,7 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
     case KERNAL_GFX_LINE:
     case KERNAL_GFX_CLEAR:
     case KERNAL_GFX_PIXEL:
+    case KERNAL_GFX_SET:
         return (uint64_t)graphics_call(number, a1, a2, a3, a4);
     default:
         return FAILED;

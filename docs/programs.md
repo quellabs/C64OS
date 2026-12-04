@@ -90,12 +90,17 @@ later versions of C64OS. The list is in `src/shared/kernal.h`:
 | 25 | `k_run(path, args, &info)` | run a program and come back when it ends |
 | 26 | `k_args(buf, size)` | the program's argument string |
 | 27 | `k_gfx_mode(mode)` | show text or the bitmap |
-| 28 | `k_gfx_info(&info)` | bitmap and text sizes, current mode |
-| 29 | `k_gfx_pen(rgb)` | colour for plots and lines |
+| 28 | `k_gfx_info(&info)` | bitmap size and depth, text size, current mode |
+| 29 | `k_gfx_pen(colour)` | colour for plots and lines |
 | 30 | `k_gfx_plot(x, y)` | set a pixel to the pen colour |
 | 31 | `k_gfx_line(x0, y0, x1, y1)` | draw a line in the pen colour |
-| 32 | `k_gfx_clear(rgb)` | fill the bitmap |
+| 32 | `k_gfx_clear(colour)` | fill the bitmap |
 | 33 | `k_gfx_pixel(x, y)` | a pixel's colour |
+| 34 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
+
+Bitmap colours are palette indexes in an 8-bit bitmap, otherwise
+`0x00RRGGBB`. When a program ends, the screen goes back to the mode and
+bitmap size its caller had.
 
 Pointers passed to the kernel are checked: a pointer to memory the program
 cannot reach makes the call fail (it returns -1); it never makes the kernel

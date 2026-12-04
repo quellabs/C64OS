@@ -51,11 +51,12 @@ enum kernal_call {
     KERNAL_ARGS,       /* int64 args(char *buf, uint64 size): the arguments' length, or an error */
     KERNAL_GFX_MODE,   /* int64 gfx_mode(int mode): 0, or an error */
     KERNAL_GFX_INFO,   /* int64 gfx_info(kernal_gfx_info_t *info): 0, or an error */
-    KERNAL_GFX_PEN,    /* void gfx_pen(uint32 rgb): colour for plots and lines */
+    KERNAL_GFX_PEN,    /* void gfx_pen(uint32 colour): colour for plots and lines */
     KERNAL_GFX_PLOT,   /* void gfx_plot(int x, int y) */
     KERNAL_GFX_LINE,   /* int64 gfx_line(int x0, int y0, int x1, int y1): 0, or an error */
-    KERNAL_GFX_CLEAR,  /* void gfx_clear(uint32 rgb): fill the bitmap */
+    KERNAL_GFX_CLEAR,  /* void gfx_clear(uint32 colour): fill the bitmap */
     KERNAL_GFX_PIXEL,  /* int64 gfx_pixel(int x, int y): its colour, or an error */
+    KERNAL_GFX_SET, /* int64 gfx_set(uint32 width, uint32 height, uint32 depth): 0, or an error */
     KERNAL_CALL_COUNT
 };
 
@@ -111,12 +112,15 @@ typedef struct {
     uint64_t free_bytes; /* RAM not in use: the heap may not reach heap_limit */
 } kernal_mem_info_t;
 
-/* The screen, as KERNAL_GFX_INFO describes it. Colours are 0x00RRGGBB;
- * the modes are SCREEN_MODE_* (shared/screen.h). */
+/* The screen, as KERNAL_GFX_INFO describes it. Bitmap colours are palette
+ * indexes at 8 bits, otherwise 0x00RRGGBB; the modes are SCREEN_MODE_*
+ * (shared/screen.h). */
 typedef struct {
-    uint32_t width, height; /* the bitmap in pixels: 8x8 per text cell */
-    uint32_t cols, rows;    /* the text grid in cells */
+    uint32_t width, height; /* the bitmap in pixels, as KERNAL_GFX_SET made it */
+    uint32_t cols, rows;    /* text memory's grid in cells */
     uint32_t mode;          /* SCREEN_MODE_* shown now */
+    uint32_t depth;         /* bits per bitmap pixel: 8, 16 or 32 */
+    uint32_t pitch;         /* bytes per bitmap row */
 } kernal_gfx_info_t;
 
 /* How a program started with KERNAL_RUN ended. */

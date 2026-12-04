@@ -7,8 +7,15 @@
  * kernel scans them 60 times a second and redraws whatever changed, so a
  * write shows up on screen within one frame without any call.
  *
- * Colours are 0x00RRGGBB everywhere: any colour, no palette. As bytes in
- * memory (little-endian) that is blue, green, red, then an unused byte.
+ * Text memory's colours are 0x00RRGGBB: any colour. As bytes in memory
+ * (little-endian) that is blue, green, red, then an unused byte.
+ *
+ * The bitmap has the size and depth a program asks for (KERNAL_GFX_SET),
+ * which the kernel scales up to fill the screen. Its pixels are, by depth:
+ *   32 bits: 0x00RRGGBB, as in text memory;
+ *   16 bits: RGB565 (red in the top 5 bits, green 6, blue the low 5);
+ *    8 bits: an index into the palette in the registers, 256 colours as
+ *            0x00RRGGBB, which starts as the VGA's (and FreeBASIC's) default.
  */
 #ifndef C64OS_SHARED_SCREEN_H
 #define C64OS_SHARED_SCREEN_H
@@ -20,8 +27,12 @@
 #define SCREEN_REGS_BASE   0x00001000ULL /* screen_regs_t, in a 4 KiB page */
 #define SCREEN_TEXT_BASE   0x00010000ULL /* screen_cell_t[rows * cols], row by row */
 #define SCREEN_TEXT_ROOM   0x000F0000ULL /* 960 KiB, up to 0x00100000 */
-#define SCREEN_BITMAP_BASE 0xD0000000ULL /* uint32_t[height * width] colours, row by row */
+#define SCREEN_BITMAP_BASE 0xD0000000ULL /* height rows of pitch bytes, top row first */
 #define SCREEN_BITMAP_ROOM 0x10000000ULL /* 256 MiB, up to the framebuffer */
+
+/* The bitmap's size and depth limits (KERNAL_GFX_SET). */
+#define SCREEN_BITMAP_MIN 8    /* pixels, both ways: room for one character */
+#define SCREEN_BITMAP_MAX 4096 /* pixels, both ways */
 
 /* Display modes (screen_regs_t.mode). */
 #define SCREEN_MODE_TEXT   0 /* the screen shows text memory */
@@ -44,8 +55,14 @@ typedef struct {
     uint32_t cursor_on;  /* +0x10 nonzero: the cursor cell shows with its colours swapped */
     uint32_t cols;       /* +0x14 text columns (read-only) */
     uint32_t rows;       /* +0x18 text rows (read-only) */
-    uint32_t width;      /* +0x1C bitmap width in pixels, 8 per column (read-only) */
-    uint32_t height;     /* +0x20 bitmap height in pixels, 8 per row (read-only; 0: no bitmap) */
+    uint32_t width;      /* +0x1C bitmap width in pixels (read-only) */
+    uint32_t height;     /* +0x20 bitmap height in pixels (read-only; 0: no bitmap) */
+    uint32_t depth;      /* +0x24 bits per bitmap pixel: 8, 16 or 32 (read-only) */
+    uint32_t pitch;      /* +0x28 bytes per bitmap row (read-only) */
+    uint32_t reserved[53];
+    uint32_t palette[256]; /* +0x100 the 8-bit bitmap's colours, 0x00RRGGBB */
 } screen_regs_t;
+
+_Static_assert(__builtin_offsetof(screen_regs_t, palette) == 0x100, "palette at +0x100");
 
 #endif

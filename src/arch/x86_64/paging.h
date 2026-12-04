@@ -38,6 +38,16 @@ static inline void *phys_to_virt(uint64_t phys) {
     return (void *)(uintptr_t)(phys + PHYS_WINDOW_BASE);
 }
 
+/**
+ * Physical address of a pointer phys_to_virt gave, the reverse of it.
+ *
+ * @param virt  a pointer into the physical memory window
+ * @return      its physical address
+ */
+static inline uint64_t virt_to_phys(const void *virt) {
+    return (uint64_t)(uintptr_t)virt - PHYS_WINDOW_BASE;
+}
+
 /* Returns a physical page for a new page table, or 0 if there is none. */
 typedef uint64_t (*page_table_alloc_t)(void);
 

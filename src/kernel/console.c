@@ -11,16 +11,88 @@ static uint32_t fg, bg;   /* colours for new text, 0x00RRGGBB */
 static bool     reversed; /* fg and bg are swapped (console_reverse) */
 
 static bool     cursor_on;   /* currently drawn in reverse video */
+static bool     editing;     /* the screen editor is reading a line */
 static uint64_t blink_start; /* tick at which the current "on" phase began */
 
+/* The console's state for one kind of screen. Text memory and the bitmap
+ * each keep their own cursor and colours, so switching modes and back
+ * carries on where it was. The variables above hold the shown one's. */
+typedef struct {
+    uint32_t col, row, fg, bg;
+    bool     reversed;
+} surface_t;
+
+static uint32_t  surface  = SCREEN_MODE_TEXT; /* which one the variables hold */
+static surface_t saved[2] = {
+    [SCREEN_MODE_BITMAP] = { 0, 0, 0xFFFFFF, 0, false }, /* white on black */
+};
+
 /**
- * Shows the cursor at the current position and restarts its blink cycle, so
- * it stays solid while typing.
+ * Loads a surface's state into the console's variables.
+ *
+ * @param st  the state
+ */
+static void load_surface(surface_t st) {
+    col      = st.col;
+    row      = st.row;
+    fg       = st.fg;
+    bg       = st.bg;
+    reversed = st.reversed;
+}
+
+/**
+ * Follows a mode switch (by k_gfx_mode, or a program writing the mode
+ * register): puts the old mode's state aside and takes up the new one's.
+ * Every console function calls this first.
+ */
+static void sync_surface(void) {
+    uint32_t mode = video_mode();
+    if (mode == surface) {
+        return;
+    }
+
+    saved[surface] = (surface_t){ col, row, fg, bg, reversed };
+    surface        = mode;
+    load_surface(saved[mode]);
+    video_set_cursor(col, row, cursor_on);
+}
+
+/**
+ * Starts the bitmap's text afresh, after it changed size: top-left corner,
+ * in the given colours.
+ *
+ * @param text        text colour, in the bitmap's colour form
+ * @param background  background colour, the same way
+ */
+void console_reset_bitmap(uint32_t text, uint32_t background) {
+    surface_t fresh = { 0, 0, text, background, false };
+
+    sync_surface();
+    if (surface == SCREEN_MODE_BITMAP) {
+        load_surface(fresh);
+    } else {
+        saved[SCREEN_MODE_BITMAP] = fresh;
+    }
+}
+
+/**
+ * Whether the cursor may show. In text mode it always may, as on the C64;
+ * over graphics only while a line is being edited, as in FreeBASIC.
+ *
+ * @return  true if the cursor may show
+ */
+static bool cursor_allowed(void) {
+    return surface == SCREEN_MODE_TEXT || editing;
+}
+
+/**
+ * Shows the cursor at the current position (if it may show) and restarts
+ * its blink cycle, so it stays solid while typing.
  */
 static void update_cursor(void) {
-    cursor_on   = true;
+    cursor_on   = cursor_allowed();
     blink_start = timer_ticks();
-    video_set_cursor(col, row, true);
+    video_set_cursor(col, row, cursor_on);
 }
 
 /**
@@ -28,7 +100,7 @@ static void update_cursor(void) {
  * waiting for input.
  */
 static void blink(void) {
-    bool on = ((timer_ticks() - blink_start) / BLINK_TICKS) % 2 == 0;
+    bool on = cursor_allowed() && ((timer_ticks() - blink_start) / BLINK_TICKS) % 2 == 0;
     if (on != cursor_on) {
         cursor_on = on;
         video_set_cursor(col, row, on);
@@ -39,6 +111,7 @@ static void blink(void) {
  * Hides the cursor, for example on the panic screen.
  */
 void console_hide_cursor(void) {
+    sync_surface();
     cursor_on = false;
     video_set_cursor(col, row, false);
 }
@@ -48,9 +121,9 @@ void console_hide_cursor(void) {
  */
 static void newline(void) {
     col = 0;
-    if (++row >= video_info()->rows) {
+    if (++row >= video_rows()) {
         video_scroll_up(fg, bg);
-        row = video_info()->rows - 1;
+        row = video_rows() - 1;
     }
 }
 
@@ -74,6 +147,7 @@ void console_init(uint32_t text, uint32_t background) {
  * @param background  background colour, 0x00RRGGBB
  */
 void console_set_color(uint32_t text, uint32_t background) {
+    sync_surface();
     fg       = text;
     bg       = background;
     reversed = false;
@@ -83,6 +157,7 @@ void console_set_color(uint32_t text, uint32_t background) {
  * Clears the screen in the current colours and moves to the top-left corner.
  */
 void console_clear(void) {
+    sync_surface();
     video_clear(fg, bg);
     col = row = 0;
     update_cursor();
@@ -104,7 +179,7 @@ static void put_raw(char c) {
         break;
     default:
         video_put(col, row, (uint8_t)c, fg, bg);
-        if (++col >= video_info()->cols) {
+        if (++col >= video_cols()) {
             newline();
         }
         break;
@@ -117,6 +192,7 @@ static void put_raw(char c) {
  * @param c  the character; '\n' starts a new row, '\r' returns to column 0
  */
 void console_putc(char c) {
+    sync_surface();
     put_raw(c);
     update_cursor();
 }
@@ -127,6 +203,7 @@ void console_putc(char c) {
  * @param s  NUL-terminated string; '\n' starts a new row
  */
 void console_puts(const char *s) {
+    sync_surface();
     while (*s) {
         put_raw(*s++);
     }
@@ -187,6 +264,7 @@ void console_put_grouped(uint64_t value, int width) {
  * @param on  true for reverse video
  */
 void console_reverse(bool on) {
+    sync_surface();
     if (on != reversed) {
         uint32_t t = fg;
         fg         = bg;
@@ -222,7 +300,7 @@ void console_put_hex(uint64_t value, int digits) {
  * @param from  the column to delete
  */
 static void delete_at(uint32_t from) {
-    uint32_t cols = video_info()->cols;
+    uint32_t cols = video_cols();
     for (uint32_t c = from; c + 1 < cols; c++) {
         screen_cell_t next = video_get(c + 1, row);
         video_put(c, row, next.ch, next.fg, next.bg);
@@ -236,6 +314,7 @@ static void delete_at(uint32_t from) {
  * @return  an ASCII character or a KEY_* code
  */
 int console_getkey(void) {
+    sync_surface();
     for (;;) {
         int key = keyboard_trygetkey();
         if (key != KEY_NONE) {
@@ -256,7 +335,7 @@ int console_getkey(void) {
  * @return       length of the text in buf
  */
 static size_t take_row(char *buf, size_t size, uint32_t first) {
-    uint32_t cols = video_info()->cols;
+    uint32_t cols = video_cols();
 
     size_t len = 0;
     for (uint32_t c = first; c < cols && len + 1 < size; c++) {
@@ -280,31 +359,31 @@ static size_t take_row(char *buf, size_t size, uint32_t first) {
  * @param key  KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_HOME or KEY_END
  */
 static void move_cursor(int key) {
-    const video_info_t *vi = video_info();
+    uint32_t cols = video_cols(), rows = video_rows();
     if (key == KEY_LEFT && col > 0) {
         col--;
     } else if (key == KEY_LEFT && row > 0) {
-        col = vi->cols - 1;
+        col = cols - 1;
         row--;
-    } else if (key == KEY_RIGHT && col + 1 < vi->cols) {
+    } else if (key == KEY_RIGHT && col + 1 < cols) {
         col++;
-    } else if (key == KEY_RIGHT && row + 1 < vi->rows) {
+    } else if (key == KEY_RIGHT && row + 1 < rows) {
         col = 0;
         row++;
     } else if (key == KEY_UP && row > 0) {
         row--;
-    } else if (key == KEY_DOWN && row + 1 < vi->rows) {
+    } else if (key == KEY_DOWN && row + 1 < rows) {
         row++;
     } else if (key == KEY_DOWN) {
         video_scroll_up(fg, bg);
     } else if (key == KEY_HOME) {
         col = 0;
     } else if (key == KEY_END) {
-        uint32_t end = vi->cols;
+        uint32_t end = cols;
         while (end > 0 && video_get(end - 1, row).ch == ' ') {
             end--;
         }
-        col = end < vi->cols ? end : vi->cols - 1;
+        col = end < cols ? end : cols - 1;
     }
 }
 
@@ -348,11 +427,15 @@ static void edit_key(int key) {
  * @return            length of the text in buf
  */
 static size_t edit_line(char *buf, size_t size, bool from_start) {
+    sync_surface();
     uint32_t start_col = col, start_row = row;
+    editing = true;
+    update_cursor();
 
     for (;;) {
         int key = console_getkey();
         if (key == KEY_RETURN) {
+            editing = false;
             return take_row(buf, size, from_start && row == start_row ? start_col : 0);
         }
 
@@ -397,6 +480,7 @@ size_t console_read_input(char *buf, size_t size) {
  * @param out_row  receives the row, from 0
  */
 void console_get_cursor(uint32_t *out_col, uint32_t *out_row) {
+    sync_surface();
     *out_col = col;
     *out_row = row;
 }
@@ -409,7 +493,8 @@ void console_get_cursor(uint32_t *out_col, uint32_t *out_row) {
  * @return         false (and the cursor stays) if the position is off screen
  */
 bool console_set_cursor(uint32_t new_col, uint32_t new_row) {
-    if (new_col >= video_info()->cols || new_row >= video_info()->rows) {
+    sync_surface();
+    if (new_col >= video_cols() || new_row >= video_rows()) {
         return false;
     }
     col = new_col;

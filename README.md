@@ -29,9 +29,12 @@ not.
   own text and background colour (any RGB colour, no palette) per cell, and
   the kernel scans it 60 times a second and redraws what changed, so a
   write shows up on screen by itself. 8×8 font, scaled to the resolution
-  (about 45 rows), border, blinking cursor. A bitmap mode shows a bitmap
-  instead of the text (the text stays and comes back), drawn on with
-  `PLOT`-style calls (`k_gfx_*`) or directly
+  (about 45 rows), border, blinking cursor. One text mode, and graphics
+  modes of any size (8 to 4096 pixels each way) at 8 bits (with a
+  256-colour palette), 16 or 32 bits, scaled up to fill the screen. The
+  bitmap shows instead of the text (the text stays and comes back), is drawn
+  on with `PLOT`-style calls (`k_gfx_*`) or directly, and text printed while
+  it is shown is drawn into it
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
 - CPU exceptions in the kernel show a red panic screen with the register contents
 - Programs ([docs/programs.md](docs/programs.md)): `RUN HELLO` loads

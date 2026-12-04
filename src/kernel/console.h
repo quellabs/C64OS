@@ -2,6 +2,10 @@
  * Screen editor: a cursor-driven text console on top of the video chip.
  * As on the C64, the screen itself is the editing buffer: the cursor can move
  * anywhere, and console_read_line returns whatever text is on the cursor's row.
+ *
+ * It works on whatever the screen shows: text memory, or the bitmap, where
+ * characters are drawn with the 8x8 font. Each keeps its own cursor and
+ * colours. Over graphics the cursor only shows while a line is edited.
  */
 #ifndef C64OS_CONSOLE_H
 #define C64OS_CONSOLE_H
@@ -20,6 +24,7 @@ void console_put_grouped(uint64_t value, int width);
 void console_reverse(bool on);
 void console_put_hex(uint64_t value, int digits);
 void console_hide_cursor(void);
+void console_reset_bitmap(uint32_t text, uint32_t background);
 
 size_t console_read_line(char *buf, size_t size);
 size_t console_read_input(char *buf, size_t size);

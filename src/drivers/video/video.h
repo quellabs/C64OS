@@ -9,12 +9,22 @@
  * with what is on screen and redraws what changed. Nothing is drawn at the
  * moment of writing.
  *
- * The text grid follows the screen resolution: glyphs are 8x8 pixels, scaled
- * up by a whole factor so the screen has roughly 45 text rows whatever the
- * resolution. The bitmap covers the same area in unscaled pixels (8x8 per
- * cell). The mode register selects which of the two the screen shows; the
- * other keeps its contents and can still be written. The border shows in
- * both modes.
+ * There is one text mode and any number of graphics modes. The text grid
+ * follows the screen resolution: glyphs are 8x8 pixels, scaled up by a whole
+ * factor so the screen has roughly 45 text rows whatever the resolution. The
+ * bitmap has the size and depth a program sets (video_set_bitmap), and is
+ * scaled up to fill the text area, by a whole factor where it fits. The mode
+ * register selects which of the two the screen shows; the other keeps its
+ * contents and can still be written. The border shows in both modes.
+ *
+ * The text functions (video_put and the rest) work on whatever is shown:
+ * text memory, or in bitmap mode the bitmap, where characters are drawn with
+ * the 8x8 font in a grid of 8x8-pixel cells, as FreeBASIC prints in its
+ * graphics modes. Bitmap colours are in the bitmap's form: a palette index
+ * at 8 bits, otherwise 0x00RRGGBB.
+ *
+ * video.c holds the framebuffer, text memory and the refresh; bitmap.c the
+ * bitmap.
  */
 #ifndef C64OS_VIDEO_H
 #define C64OS_VIDEO_H
@@ -34,16 +44,23 @@
 #define VIDEO_COORD_MAX 65535 /* video_line's coordinates lie within +/- this */
 
 typedef struct {
-    uint32_t width, height;               /* framebuffer size in pixels */
-    uint32_t cols, rows;                  /* text grid size in cells */
-    uint32_t scale;                       /* glyph magnification (cell = 8*scale pixels) */
-    uint32_t bitmap_width, bitmap_height; /* bitmap size in logical pixels */
+    uint32_t width, height; /* framebuffer size in pixels */
+    uint32_t cols, rows;    /* text memory's grid size in cells */
+    uint32_t scale;         /* glyph magnification (cell = 8*scale pixels) */
 } video_info_t;
+
+typedef struct {
+    uint32_t width, height; /* in pixels; 0 if there is no bitmap */
+    uint32_t depth;         /* bits per pixel: 8, 16 or 32 */
+    uint32_t pitch;         /* bytes per row */
+} video_bitmap_t;
 
 bool                video_init(const framebuffer_t *fb);
 void                video_map(void);
 void                video_refresh(void);
 const video_info_t *video_info(void);
+uint32_t            video_cols(void);
+uint32_t            video_rows(void);
 
 void     video_set_border(uint32_t rgb);
 bool     video_set_mode(uint32_t mode);
@@ -55,9 +72,13 @@ void          video_clear(uint32_t fg, uint32_t bg);
 void          video_scroll_up(uint32_t fg, uint32_t bg);
 void          video_set_cursor(uint32_t col, uint32_t row, bool visible);
 
-void     video_plot(uint32_t x, uint32_t y, uint32_t rgb);
+bool                  video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth);
+bool                  video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth);
+const video_bitmap_t *video_bitmap(void);
+
+void     video_plot(uint32_t x, uint32_t y, uint32_t colour);
 uint32_t video_get_pixel(uint32_t x, uint32_t y);
-void     video_bitmap_clear(uint32_t rgb);
-bool     video_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgb);
+void     video_bitmap_clear(uint32_t colour);
+bool     video_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t colour);
 
 #endif

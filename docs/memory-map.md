@@ -61,8 +61,8 @@ What the screen shows, as ordinary RAM. Programs read and write it
 directly, BASIC with `PEEK` and `POKE`. Like a video chip that reads its
 memory every frame, the kernel scans it 60 times a second (on the timer
 tick) and redraws whatever changed, so a write shows up within 1/60 s with
-no call needed. The layout is in `src/shared/screen.h`; colours are
-`0x00RRGGBB` everywhere, so any colour can be used. The registers and text
+no call needed. The layout is in `src/shared/screen.h`; text colours are
+`0x00RRGGBB`, so any colour can be used. The registers and text
 memory sit low so their addresses are short to type (`POKE $10000,65` puts
 an A in the top-left corner); the bitmap sits high, where there is room for
 a bitmap at the full resolution of an 8K screen later.
@@ -70,19 +70,31 @@ a bitmap at the full resolution of an 8K screen later.
 - **Registers** (`0x00001000`, 32-bit each): `+0x00` mode (0 text, 1
   bitmap), `+0x04` border colour, `+0x08`/`+0x0C` cursor column and row,
   `+0x10` cursor on, then read-only: `+0x14` columns, `+0x18` rows,
-  `+0x1C`/`+0x20` bitmap width and height (height 0: no bitmap). The kernel
-  puts the read-only ones back if they are written.
+  `+0x1C`/`+0x20` bitmap width and height (height 0: no bitmap), `+0x24`
+  bitmap depth (8, 16 or 32 bits per pixel), `+0x28` bitmap pitch (bytes per
+  row). The kernel puts the read-only ones back if they are written. At
+  `+0x100`: the palette, 256 colours as `0x00RRGGBB`, used by an 8-bit
+  bitmap; it starts as the VGA's (and FreeBASIC's) default, and writing an
+  entry changes that colour on screen.
 - **Text memory** (`0x00010000`): one 16-byte cell per character, row by
   row: `+0` character code, `+4` text colour, `+8` background colour, `+12`
   reserved (0). Cell (column, row) is at `0x00010000 + (row * columns +
   column) * 16`.
-- **Bitmap** (`0xD0000000`): one 32-bit colour per pixel, row by row, 8x8
-  pixels per text cell.
+- **Bitmap** (`0xD0000000`): `height` rows of `pitch` bytes, top row first.
+  A program picks its size (8 to 4096 pixels each way) and depth with
+  `k_gfx_set`, like FreeBASIC's `SCREENRES`; it starts at 8x8 pixels per
+  text cell, 32 bits. A pixel is, by depth: 32 bits `0x00RRGGBB`; 16 bits
+  RGB565; 8 bits an index into the palette. The kernel scales the bitmap up
+  to fill the text area, by a whole factor where it fits (320x200 shows
+  3 times as large on a 1280x800 screen), and shrinks one larger than the
+  screen; the border fills the rest.
 
-The mode register picks which of text memory and the bitmap is shown; the
-other keeps its contents and can still be written. Only as much as the
-screen needs is mapped (it depends on the resolution); the rest of the
-room for text memory (960 KiB) and the bitmap (256 MiB) stays empty.
+There is one text mode and any number of graphics modes. The mode register
+picks which of text memory and the bitmap is shown; the other keeps its
+contents and can still be written. While the bitmap is shown, text printed
+through the KERNAL is drawn into it with the 8x8 font, as FreeBASIC prints
+in its graphics modes. Only as much as the screen needs is mapped; the rest
+of the room for text memory (960 KiB) and the bitmap (256 MiB) stays empty.
 
 ### Framebuffer: `0xE0000000`
 

@@ -353,11 +353,15 @@ static inline int64_t k_args(char *buf, uint64_t size) {
 /* ---- Graphics -------------------------------------------------------------
  * Like the C64's VIC-II, the screen shows either text or a bitmap. Each keeps
  * its contents while the other is shown, and both can be drawn on at any
- * time. The bitmap has 8x8 pixels per text cell (see k_gfx_info) and one
- * colour per pixel, as 0x00RRGGBB. These calls are a convenient way to use
- * it; K_SCREEN_BITMAP and K_SCREEN_REGS reach the same memory directly.
- * When the program ends, the screen goes back to the mode its caller had:
- * READY. is always text. */
+ * time. The program picks the bitmap's size and depth with k_gfx_set (as
+ * FreeBASIC's SCREENRES); the kernel scales it up to fill the screen.
+ * Colours are palette indexes in an 8-bit bitmap (the palette is in the
+ * screen registers), otherwise 0x00RRGGBB. While the bitmap is shown, text
+ * printed with k_putchar and friends is drawn into it with the 8x8 font.
+ * These calls are a convenient way to use it; K_SCREEN_BITMAP and
+ * K_SCREEN_REGS reach the same memory directly. When the program ends, the
+ * screen goes back to the mode and bitmap size its caller had: READY. is
+ * always text. */
 
 /**
  * Shows text or the bitmap.
@@ -371,8 +375,24 @@ static inline int64_t k_gfx_mode(int mode) {
 }
 
 /**
- * Describes the screen: the bitmap's size, the text grid's size, and the
- * mode shown now.
+ * Gives the bitmap a new size and depth. The new bitmap is black (an 8-bit
+ * one gets the default palette), and the pen and text start white on
+ * black. It does not show it: k_gfx_mode(SCREEN_MODE_BITMAP) does.
+ *
+ * @param width   pixels across, SCREEN_BITMAP_MIN to SCREEN_BITMAP_MAX
+ * @param height  pixels down, the same
+ * @param depth   bits per pixel: 8, 16 or 32
+ * @return        0, KERNAL_ERR_BAD_ARGUMENT, or KERNAL_ERR_NO_MEMORY (the
+ *                old bitmap stays)
+ */
+static inline int64_t k_gfx_set(uint32_t width, uint32_t height, uint32_t depth) {
+    return KERNAL_FUNCTION(int64_t (*)(uint32_t, uint32_t, uint32_t), KERNAL_GFX_SET)(width, height,
+                                                                                      depth);
+}
+
+/**
+ * Describes the screen: the bitmap's size and depth, the text grid's size,
+ * and the mode shown now.
  *
  * @param info  receives the description
  * @return      0, or KERNAL_ERR_BAD_ARGUMENT
@@ -384,10 +404,10 @@ static inline int64_t k_gfx_info(kernal_gfx_info_t *info) {
 /**
  * Sets the colour k_gfx_plot and k_gfx_line draw in. It starts white.
  *
- * @param rgb  colour as 0x00RRGGBB
+ * @param colour  a palette index at 8 bits, otherwise 0x00RRGGBB
  */
-static inline void k_gfx_pen(uint32_t rgb) {
-    KERNAL_FUNCTION(void (*)(uint32_t), KERNAL_GFX_PEN)(rgb);
+static inline void k_gfx_pen(uint32_t colour) {
+    KERNAL_FUNCTION(void (*)(uint32_t), KERNAL_GFX_PEN)(colour);
 }
 
 /**
@@ -418,10 +438,10 @@ static inline int64_t k_gfx_line(int x0, int y0, int x1, int y1) {
 /**
  * Fills the whole bitmap with one colour.
  *
- * @param rgb  colour as 0x00RRGGBB
+ * @param colour  a palette index at 8 bits, otherwise 0x00RRGGBB
  */
-static inline void k_gfx_clear(uint32_t rgb) {
-    KERNAL_FUNCTION(void (*)(uint32_t), KERNAL_GFX_CLEAR)(rgb);
+static inline void k_gfx_clear(uint32_t colour) {
+    KERNAL_FUNCTION(void (*)(uint32_t), KERNAL_GFX_CLEAR)(colour);
 }
 
 /**
@@ -429,7 +449,8 @@ static inline void k_gfx_clear(uint32_t rgb) {
  *
  * @param x  column
  * @param y  row
- * @return   colour as 0x00RRGGBB, or KERNAL_ERR_BAD_ARGUMENT off the bitmap
+ * @return   a palette index at 8 bits, otherwise 0x00RRGGBB; or
+ *           KERNAL_ERR_BAD_ARGUMENT off the bitmap
  */
 static inline int64_t k_gfx_pixel(int x, int y) {
     return KERNAL_FUNCTION(int64_t (*)(int, int), KERNAL_GFX_PIXEL)(x, y);

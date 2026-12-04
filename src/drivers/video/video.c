@@ -1,4 +1,4 @@
-#include "drivers/video/video.h"
+#include "drivers/video/video_internal.h"
 #include "drivers/video/font.h"
 #include "lib/lib.h"
 #include "arch/x86_64/paging.h"
@@ -11,28 +11,26 @@
 #define MAX_CELLS    (MAX_COLS * MAX_ROWS)
 #define MAX_SCALE    8
 #define TARGET_LINES 360 /* scale = screen height / TARGET_LINES, so ~45 rows of text */
-#define NO_CELL      0xFFFFFFFFu
+#define NO_CELL      VIDEO_NO_CELL
 
-/* The largest text grid and bitmap must fit their room in the memory map. */
+/* The largest text grid must fit its room in the memory map. */
 _Static_assert(MAX_CELLS * sizeof(screen_cell_t) <= SCREEN_TEXT_ROOM, "text memory too big");
-_Static_assert(MAX_CELLS * 64ULL * sizeof(uint32_t) <= SCREEN_BITMAP_ROOM, "bitmap too big");
 
 /* Screen memory that must exist from boot, before the page allocator: the
  * registers (one page) and text memory, in the kernel image. video_map
- * also maps them at their public addresses. The bitmap comes later. */
+ * also maps them at their public addresses. The bitmap (bitmap.c) comes
+ * later. */
 static union {
     screen_regs_t regs;
     uint8_t       page[PAGE_SIZE];
 } regs_page __attribute__((aligned(PAGE_SIZE)));
 
 static screen_cell_t text_ram[MAX_CELLS] __attribute__((aligned(PAGE_SIZE)));
-static uint32_t     *bitmap_ram;
 
 static screen_regs_t *const regs = &regs_page.regs;
 
 /* What the framebuffer shows now, to compare screen memory with. */
 static screen_cell_t shown_text[MAX_CELLS];
-static uint32_t     *shown_bitmap;
 static uint32_t      shown_mode, shown_border, shown_cursor = NO_CELL;
 static bool          shown_valid; /* false: redraw everything next frame */
 
@@ -50,7 +48,7 @@ static uint32_t       origin_x, origin_y; /* top-left of the text area */
  * @param rgb  colour as 0x00RRGGBB; the top byte is ignored
  * @return     the same colour as a framebuffer pixel
  */
-static uint32_t rgb_to_px(uint32_t rgb) {
+uint32_t video_rgb_to_px(uint32_t rgb) {
     rgb &= 0xFFFFFF;
     if (format == PIXEL_BGRX) {
         return rgb; /* bytes B,G,R,x == 0x00RRGGBB little-endian */
@@ -67,7 +65,7 @@ static uint32_t rgb_to_px(uint32_t rgb) {
  * @param h   height in pixels
  * @param px  the colour, in the framebuffer's pixel format
  */
-static void fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
+void video_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
     for (uint32_t j = 0; j < h; j++) {
         uint32_t *p = fb + (size_t)(y + j) * pitch + x;
         for (uint32_t i = 0; i < w; i++) {
@@ -85,8 +83,8 @@ static void fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t p
  * @param cursor  draw it with the colours swapped
  */
 static void draw_cell(uint32_t col, uint32_t row, screen_cell_t c, bool cursor) {
-    uint32_t       fg    = rgb_to_px(cursor ? c.bg : c.fg);
-    uint32_t       bg    = rgb_to_px(cursor ? c.fg : c.bg);
+    uint32_t       fg    = video_rgb_to_px(cursor ? c.bg : c.fg);
+    uint32_t       bg    = video_rgb_to_px(cursor ? c.fg : c.bg);
     const uint8_t *glyph = font8x8[c.ch < 128 ? c.ch : '?'];
     uint32_t       line[8 * MAX_SCALE];
     uint32_t      *dst = fb + (size_t)(origin_y + row * cell) * pitch + origin_x + col * cell;
@@ -109,19 +107,19 @@ static void draw_cell(uint32_t col, uint32_t row, screen_cell_t c, bool cursor) 
 }
 
 /**
- * Fills the border around the text area with a colour.
+ * Fills the border: everything around the area the screen's contents show in.
  *
  * @param rgb  colour as 0x00RRGGBB
+ * @param in   the contents' area: the text area, or where the bitmap shows
  */
-static void draw_border(uint32_t rgb) {
-    uint32_t px     = rgb_to_px(rgb);
-    uint32_t text_w = info.cols * cell, text_h = info.rows * cell;
+static void draw_border(uint32_t rgb, video_rect_t in) {
+    uint32_t px = video_rgb_to_px(rgb);
 
-    /* Top and bottom over the full width, left and right beside the text. */
-    fill_rect(0, 0, info.width, origin_y, px);
-    fill_rect(0, origin_y + text_h, info.width, info.height - origin_y - text_h, px);
-    fill_rect(0, origin_y, origin_x, text_h, px);
-    fill_rect(origin_x + text_w, origin_y, info.width - origin_x - text_w, text_h, px);
+    /* Top and bottom over the full width, left and right beside the contents. */
+    video_fill_rect(0, 0, info.width, in.y, px);
+    video_fill_rect(0, in.y + in.h, info.width, info.height - in.y - in.h, px);
+    video_fill_rect(0, in.y, in.x, in.h, px);
+    video_fill_rect(in.x + in.w, in.y, info.width - in.x - in.w, in.h, px);
 }
 
 /**
@@ -185,45 +183,17 @@ static void refresh_text(bool full) {
 }
 
 /**
- * Redraws the bitmap pixels that differ from what the screen shows. Rows are
- * compared as a whole first, so an unchanged bitmap costs one memcmp a row.
- *
- * @param full  redraw every pixel
- */
-static void refresh_bitmap(bool full) {
-    uint32_t w = info.bitmap_width, s = info.scale;
-
-    for (uint32_t y = 0; y < info.bitmap_height; y++) {
-        const uint32_t *src  = bitmap_ram + (size_t)y * w;
-        uint32_t       *seen = shown_bitmap + (size_t)y * w;
-        if (!full && memcmp(src, seen, w * sizeof(uint32_t)) == 0) {
-            continue;
-        }
-
-        /* Each pixel is a square of scale by scale framebuffer pixels. */
-        for (uint32_t x = 0; x < w; x++) {
-            uint32_t rgb = src[x];
-            if (full || rgb != seen[x]) {
-                fill_rect(origin_x + x * s, origin_y + y * s, s, s, rgb_to_px(rgb));
-                seen[x] = rgb;
-            }
-        }
-    }
-}
-
-/**
  * Puts back the read-only registers, in case a program wrote them, and
  * turns a mode that cannot be shown into text mode.
  *
  * @return  the mode to show
  */
 static uint32_t check_regs(void) {
-    regs->cols   = info.cols;
-    regs->rows   = info.rows;
-    regs->width  = bitmap_ram ? info.bitmap_width : 0;
-    regs->height = bitmap_ram ? info.bitmap_height : 0;
+    regs->cols = info.cols;
+    regs->rows = info.rows;
+    bitmap_put_regs(regs);
 
-    if (regs->mode != SCREEN_MODE_BITMAP || !bitmap_ram) {
+    if (regs->mode != SCREEN_MODE_BITMAP || !bitmap_ready()) {
         regs->mode = SCREEN_MODE_TEXT;
     }
     return regs->mode;
@@ -246,11 +216,11 @@ void video_refresh(void) {
     bool     full = !shown_valid || mode != shown_mode;
     if (full || regs->border != shown_border) {
         shown_border = regs->border;
-        draw_border(shown_border);
+        draw_border(shown_border, mode == SCREEN_MODE_BITMAP ? bitmap_area() : video_text_area());
     }
 
     if (mode == SCREEN_MODE_BITMAP) {
-        refresh_bitmap(full);
+        bitmap_refresh(full, regs->cursor_col, regs->cursor_row, regs->cursor_on);
     } else {
         refresh_text(full);
     }
@@ -262,7 +232,7 @@ void video_refresh(void) {
 /**
  * Sets up the display on a framebuffer: picks the glyph scale for the
  * resolution and sizes the text grid with at least one cell of border on
- * each side, and the bitmap to match. Draws nothing yet.
+ * each side. Draws nothing yet; the bitmap comes with video_map.
  *
  * @param framebuffer  the framebuffer the loader found
  * @return             false if the screen is too small for a single cell
@@ -282,14 +252,13 @@ bool video_init(const framebuffer_t *framebuffer) {
     }
 
     /* Leave at least one cell of border on every side; centre the text area. */
-    info.cols          = info.width / cell - 2;
-    info.rows          = info.height / cell - 2;
-    info.cols          = info.cols > MAX_COLS ? MAX_COLS : info.cols;
-    info.rows          = info.rows > MAX_ROWS ? MAX_ROWS : info.rows;
-    origin_x           = (info.width - info.cols * cell) / 2;
-    origin_y           = (info.height - info.rows * cell) / 2;
-    info.bitmap_width  = info.cols * 8;
-    info.bitmap_height = info.rows * 8;
+    info.cols = info.width / cell - 2;
+    info.rows = info.height / cell - 2;
+    info.cols = info.cols > MAX_COLS ? MAX_COLS : info.cols;
+    info.rows = info.rows > MAX_ROWS ? MAX_ROWS : info.rows;
+    origin_x  = (info.width - info.cols * cell) / 2;
+    origin_y  = (info.height - info.rows * cell) / 2;
+    bitmap_init_palette();
 
     /* Until memmap_init has mapped it write-combining, through the window. */
     fb_phys = framebuffer->base;
@@ -306,7 +275,7 @@ bool video_init(const framebuffer_t *framebuffer) {
  * @param virt  the kernel's address of the memory, page-aligned
  * @param size  bytes; rounded up to whole pages
  */
-static void map_public(uint64_t base, const void *virt, uint64_t size) {
+void video_map_public(uint64_t base, const void *virt, uint64_t size) {
     for (uint64_t off = 0; off < size; off += PAGE_SIZE) {
         uint64_t phys;
         if (!paging_translate((uint64_t)(uintptr_t)virt + off, &phys)
@@ -317,48 +286,22 @@ static void map_public(uint64_t base, const void *virt, uint64_t size) {
 }
 
 /**
- * Allocates zeroed, physically contiguous pages.
- *
- * @param bytes  how much memory
- * @return       the kernel's address of it, or NULL if there is not enough
- */
-static void *alloc_zeroed(uint64_t bytes) {
-    uint64_t count = (bytes + PAGE_SIZE - 1) / PAGE_SIZE;
-    uint64_t phys  = page_alloc(count);
-    if (!phys) {
-        return NULL;
-    }
-
-    void *p = phys_to_virt(phys);
-    memset(p, 0, count * PAGE_SIZE);
-    return p;
-}
-
-/**
  * Switches drawing to the framebuffer's write-combining mapping, maps
- * screen memory at its public addresses and allocates the bitmap (and the
- * copy of what it shows). Needs the page allocator and the kernel's
- * page tables, so it runs after memmap_init. Without memory for the bitmap
- * the screen just has no bitmap mode (the height register reads 0).
+ * screen memory at its public addresses and makes the first bitmap: 32-bit,
+ * 8x8 pixels per text cell, so it shows at the glyph scale. Needs the page
+ * allocator and the kernel's page tables, so it runs after memmap_init.
+ * Without memory for the bitmap the screen just has no bitmap mode (the
+ * height register reads 0).
  */
 void video_map(void) {
-    uint64_t text_bytes   = (uint64_t)info.cols * info.rows * sizeof(screen_cell_t);
-    uint64_t bitmap_bytes = (uint64_t)info.bitmap_width * info.bitmap_height * sizeof(uint32_t);
+    uint64_t text_bytes = (uint64_t)info.cols * info.rows * sizeof(screen_cell_t);
 
     /* From now on draw through memmap_init's write-combining mapping. */
     fb = (uint32_t *)(uintptr_t)(MEMMAP_FB_BASE + (fb_phys & (PAGE_SIZE - 1)));
 
-    map_public(SCREEN_REGS_BASE, &regs_page, PAGE_SIZE);
-    map_public(SCREEN_TEXT_BASE, text_ram, text_bytes);
-
-    /* The bitmap, and a second copy only the refresh uses. */
-    uint32_t *bitmap = alloc_zeroed(bitmap_bytes);
-    shown_bitmap     = bitmap ? alloc_zeroed(bitmap_bytes) : NULL;
-    if (!shown_bitmap) {
-        return;
-    }
-    map_public(SCREEN_BITMAP_BASE, bitmap, bitmap_bytes);
-    bitmap_ram = bitmap;
+    video_map_public(SCREEN_REGS_BASE, &regs_page, PAGE_SIZE);
+    video_map_public(SCREEN_TEXT_BASE, text_ram, text_bytes);
+    video_set_bitmap(info.cols * 8, info.rows * 8, 32);
 }
 
 /**
@@ -368,6 +311,52 @@ void video_map(void) {
  */
 const video_info_t *video_info(void) {
     return &info;
+}
+
+/**
+ * The registers, for bitmap.c.
+ *
+ * @return  the kernel's pointer to them
+ */
+screen_regs_t *video_regs(void) {
+    return regs;
+}
+
+/**
+ * Where text memory shows on the framebuffer, inside the border.
+ *
+ * @return  the text area
+ */
+video_rect_t video_text_area(void) {
+    return (video_rect_t){ origin_x, origin_y, info.cols * cell, info.rows * cell };
+}
+
+/**
+ * Makes the next refresh redraw everything, border included, as after the
+ * bitmap changed size.
+ */
+void video_invalidate(void) {
+    shown_valid = false;
+}
+
+/**
+ * Character columns of what the screen shows: text memory, or the bitmap
+ * in 8-pixel cells.
+ *
+ * @return  the number of columns
+ */
+uint32_t video_cols(void) {
+    return video_mode() == SCREEN_MODE_BITMAP ? bitmap_cols() : info.cols;
+}
+
+/**
+ * Character rows of what the screen shows: text memory, or the bitmap in
+ * 8-pixel cells.
+ *
+ * @return  the number of rows
+ */
+uint32_t video_rows(void) {
+    return video_mode() == SCREEN_MODE_BITMAP ? bitmap_rows() : info.rows;
 }
 
 /**
@@ -388,7 +377,7 @@ void video_set_border(uint32_t rgb) {
  * @return      false if bitmap mode was asked for but there is no bitmap
  */
 bool video_set_mode(uint32_t mode) {
-    if (mode == SCREEN_MODE_BITMAP && !bitmap_ram) {
+    if (mode == SCREEN_MODE_BITMAP && !bitmap_ready()) {
         return false;
     }
     regs->mode = mode == SCREEN_MODE_BITMAP ? SCREEN_MODE_BITMAP : SCREEN_MODE_TEXT;
@@ -401,34 +390,40 @@ bool video_set_mode(uint32_t mode) {
  * @return  SCREEN_MODE_TEXT or SCREEN_MODE_BITMAP
  */
 uint32_t video_mode(void) {
-    return regs->mode == SCREEN_MODE_BITMAP && bitmap_ram ? SCREEN_MODE_BITMAP : SCREEN_MODE_TEXT;
+    return regs->mode == SCREEN_MODE_BITMAP && bitmap_ready() ? SCREEN_MODE_BITMAP
+                                                              : SCREEN_MODE_TEXT;
 }
 
 /**
- * Stores a character and its colours in a text cell. Does nothing outside
- * the text grid.
+ * Stores a character and its colours in a cell of what the screen shows:
+ * text memory, or the bitmap (drawn with the font). Does nothing outside
+ * the grid.
  *
  * @param col  column
  * @param row  row
  * @param ch   character code
- * @param fg   text colour, 0x00RRGGBB
- * @param bg   background colour, 0x00RRGGBB
+ * @param fg   text colour: 0x00RRGGBB, or the bitmap's colour form
+ * @param bg   background colour, the same way
  */
 void video_put(uint32_t col, uint32_t row, uint32_t ch, uint32_t fg, uint32_t bg) {
-    if (col >= info.cols || row >= info.rows) {
-        return;
+    if (video_mode() == SCREEN_MODE_BITMAP) {
+        bitmap_put_char(col, row, (screen_cell_t){ ch, fg, bg, 0 });
+    } else if (col < info.cols && row < info.rows) {
+        text_ram[row * info.cols + col] = (screen_cell_t){ ch, fg & 0xFFFFFF, bg & 0xFFFFFF, 0 };
     }
-    text_ram[row * info.cols + col] = (screen_cell_t){ ch, fg & 0xFFFFFF, bg & 0xFFFFFF, 0 };
 }
 
 /**
- * The character and colours of a text cell.
+ * The character and colours of a cell of what the screen shows.
  *
  * @param col  column
  * @param row  row
- * @return     the cell, or an all-zero cell outside the text grid
+ * @return     the cell, or an all-zero cell outside the grid
  */
 screen_cell_t video_get(uint32_t col, uint32_t row) {
+    if (video_mode() == SCREEN_MODE_BITMAP) {
+        return bitmap_get_char(col, row);
+    }
     if (col >= info.cols || row >= info.rows) {
         return (screen_cell_t){ 0, 0, 0, 0 };
     }
@@ -451,22 +446,33 @@ static void fill_cells(uint32_t first, uint32_t count, uint32_t fg, uint32_t bg)
 }
 
 /**
- * Fills all of text memory with spaces in the given colours.
+ * Clears what the screen shows: text memory to spaces, or the bitmap to the
+ * background colour.
  *
- * @param fg  text colour, 0x00RRGGBB
- * @param bg  background colour, 0x00RRGGBB
+ * @param fg  text colour: 0x00RRGGBB, or the bitmap's colour form
+ * @param bg  background colour, the same way
  */
 void video_clear(uint32_t fg, uint32_t bg) {
-    fill_cells(0, info.cols * info.rows, fg, bg);
+    if (video_mode() == SCREEN_MODE_BITMAP) {
+        bitmap_clear_text(fg, bg);
+    } else {
+        fill_cells(0, info.cols * info.rows, fg, bg);
+    }
 }
 
 /**
- * Moves every text row up by one and clears the bottom row.
+ * Moves every row of what the screen shows up by one and clears the bottom
+ * row.
  *
  * @param fg  text colour for the new bottom row
  * @param bg  background colour for the new bottom row
  */
 void video_scroll_up(uint32_t fg, uint32_t bg) {
+    if (video_mode() == SCREEN_MODE_BITMAP) {
+        bitmap_scroll_up(fg, bg);
+        return;
+    }
+
     uint32_t keep = (info.rows - 1) * info.cols;
 
     memmove(text_ram, text_ram + info.cols, keep * sizeof(screen_cell_t));
@@ -484,91 +490,4 @@ void video_set_cursor(uint32_t col, uint32_t row, bool visible) {
     regs->cursor_col = col;
     regs->cursor_row = row;
     regs->cursor_on  = visible;
-}
-
-/**
- * Sets one pixel of the bitmap. Does nothing outside the bitmap or before
- * video_map.
- *
- * @param x    column, 0 to bitmap_width - 1
- * @param y    row, 0 to bitmap_height - 1
- * @param rgb  colour as 0x00RRGGBB
- */
-void video_plot(uint32_t x, uint32_t y, uint32_t rgb) {
-    if (bitmap_ram && x < info.bitmap_width && y < info.bitmap_height) {
-        bitmap_ram[(size_t)y * info.bitmap_width + x] = rgb & 0xFFFFFF;
-    }
-}
-
-/**
- * The colour of one pixel of the bitmap.
- *
- * @param x  column
- * @param y  row
- * @return   colour as 0x00RRGGBB, or 0 outside the bitmap
- */
-uint32_t video_get_pixel(uint32_t x, uint32_t y) {
-    if (!bitmap_ram || x >= info.bitmap_width || y >= info.bitmap_height) {
-        return 0;
-    }
-    return bitmap_ram[(size_t)y * info.bitmap_width + x];
-}
-
-/**
- * Fills all of the bitmap with one colour.
- *
- * @param rgb  colour as 0x00RRGGBB
- */
-void video_bitmap_clear(uint32_t rgb) {
-    if (!bitmap_ram) {
-        return;
-    }
-
-    size_t n = (size_t)info.bitmap_width * info.bitmap_height;
-    for (size_t i = 0; i < n; i++) {
-        bitmap_ram[i] = rgb & 0xFFFFFF;
-    }
-}
-
-/**
- * Draws a straight line into the bitmap, both ends included, with
- * Bresenham's algorithm. Pixels outside the bitmap are skipped, so the
- * ends may lie off screen, but only within +/-VIDEO_COORD_MAX: that keeps
- * the arithmetic from overflowing and the loop short.
- *
- * @param x0   start column
- * @param y0   start row
- * @param x1   end column
- * @param y1   end row
- * @param rgb  colour as 0x00RRGGBB
- * @return     false, drawing nothing, if a coordinate is out of range
- */
-bool video_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgb) {
-    const int32_t m = VIDEO_COORD_MAX;
-    if (x0 < -m || x0 > m || y0 < -m || y0 > m || x1 < -m || x1 > m || y1 < -m || y1 > m) {
-        return false;
-    }
-
-    /* The error term tracks how far the drawn pixels are from the true line;
-     * each step moves along x, along y or both, whichever keeps it smallest. */
-    int32_t dx  = x1 > x0 ? x1 - x0 : x0 - x1;
-    int32_t dy  = -(y1 > y0 ? y1 - y0 : y0 - y1);
-    int32_t sx  = x0 < x1 ? 1 : -1;
-    int32_t sy  = y0 < y1 ? 1 : -1;
-    int32_t err = dx + dy;
-    for (;;) {
-        video_plot((uint32_t)x0, (uint32_t)y0, rgb);
-        if (x0 == x1 && y0 == y1) {
-            return true;
-        }
-        int32_t e2 = 2 * err;
-        if (e2 >= dy) {
-            err += dy;
-            x0 += sx;
-        }
-        if (e2 <= dx) {
-            err += dx;
-            y0 += sy;
-        }
-    }
 }
