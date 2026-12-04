@@ -302,11 +302,26 @@ static program_result_t load_image(const file_buffer_t *file, pe_image_t *image)
 }
 
 /**
+ * Opens all of BASIC to ring 3, or shuts it off: its "ROM" (code, data,
+ * stack) and the BASIC area (the program's text and syntax trees, the
+ * variables, the heap). Panics if a large page maps either: the kernel maps
+ * both with 4 KiB pages, so the protection would silently be missing.
+ *
+ * @param user  true to open BASIC to ring 3, false to shut it off
+ */
+static void basic_set_user(bool user) {
+    if (!paging_set_user(MEMMAP_BASIC_BASE, MEMMAP_BASIC_SIZE, user)
+        || !paging_set_user(MEMMAP_ROM_BASE, MEMMAP_ROM_SIZE, user)) {
+        panic("CANNOT PROTECT BASIC: IT IS MAPPED WITH LARGE PAGES");
+    }
+}
+
+/**
  * Sets up the state of a program about to start: an empty heap after its
  * image and a fresh set of file handles (the caller's are put aside, with
- * its display mode). BASIC's "ROM" (its code, data and stack) is shut off
- * from ring 3 while the program runs, so that the program cannot change
- * BASIC: BASIC waits in k_run meanwhile and needs none of it.
+ * its display mode). BASIC is shut off from ring 3 while the program runs,
+ * so that the program cannot change it: BASIC waits in k_run meanwhile and
+ * needs none of it.
  *
  * @param image  the loaded image
  */
@@ -317,20 +332,20 @@ static void start_program(const pe_image_t *image) {
 
     files_suspend();
     graphics_suspend();
-    paging_set_user(MEMMAP_ROM_BASE, MEMMAP_ROM_SIZE, false);
+    basic_set_user(false);
     crashed = false;
     stopped = false;
 }
 
 /**
  * Cleans up after a program, however it ended: closes its files, gives the
- * caller's back with its display mode and pen, opens BASIC's "ROM" to ring
- * 3 again, and frees the program's image, heap and stack.
+ * caller's back with its display mode and pen, opens BASIC to ring 3 again,
+ * and frees the program's image, heap and stack.
  *
  * @param image  the image it was loaded from
  */
 static void end_program(const pe_image_t *image) {
-    paging_set_user(MEMMAP_ROM_BASE, MEMMAP_ROM_SIZE, true);
+    basic_set_user(true);
     files_close_all();
     files_resume();
     graphics_resume();

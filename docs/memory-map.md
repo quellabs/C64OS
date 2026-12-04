@@ -47,8 +47,9 @@ memory (`src/basic/main.c`):
 | `0x580000` | 2 MiB | the loaded program's text and the files it includes |
 | `0x780000` | 8.5 MiB | the heap: variables, arrays, strings, calls |
 
-Programs use it with `PEEK`/`POKE`; nothing in it is allocated by the
-kernel. 16 MiB is enough for
+BASIC programs use it with `PEEK`/`POKE`; nothing in it is allocated by
+the kernel. While BASIC runs a native program (`k_run`), the kernel shuts
+this area off from ring 3, as it does BASIC's "ROM" below. 16 MiB is enough for
 most BASIC programs; a BASIC-style way to get more memory may come later.
 
 ### BASIC's "ROM": `0x02000000`, 32 MiB
@@ -61,9 +62,10 @@ it). It uses only the KERNAL jump table, like any program, but lives
 outside the program area, so the program area is free for the programs it
 runs. If BASIC crashes, the kernel says how and starts it afresh; without
 the file, the kernel keeps a small prompt of its own (DIR, TYPE, RUN, ...).
-While BASIC runs a program (`k_run`), the kernel shuts this area off from
-ring 3, so the program cannot change BASIC's code, data or stack: touching
-it ends the program with `?ILLEGAL ADDRESS ERROR`. BASIC waits in `k_run`
+While BASIC runs a program (`k_run`), the kernel shuts this area and the
+BASIC area off from ring 3, so the program cannot change BASIC's code,
+data, stack or working memory: touching them ends the program with
+`?ILLEGAL ADDRESS ERROR`. BASIC waits in `k_run`
 meanwhile; when the program ends, the area is BASIC's again.
 
 ### Program area: `0x04000000`, 192 MiB

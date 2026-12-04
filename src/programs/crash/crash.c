@@ -4,7 +4,7 @@
  *
  *   1  read kernel memory              ?ILLEGAL ADDRESS ERROR
  *   2  run a privileged instruction    ?PROTECTION ERROR
- *   3  write into BASIC's "ROM"        ?ILLEGAL ADDRESS ERROR
+ *   3  write into BASIC's memory       ?ILLEGAL ADDRESS ERROR
  *
  * Each ends the program with a C64-style error; SIXTYFOUR OS and BASIC carry
  * on. A crash ends a program, so one run can show only one of them.
@@ -12,7 +12,7 @@
 #include "sdk/sixtyfour.h"
 
 #define KERNEL_IMAGE 0xFFFFFFFF80000000ULL /* where the KERNAL is loaded */
-#define BASIC_ROM    0x02000000ULL         /* BASIC's code (docs/memory-map.md) */
+#define BASIC_AREA   0x01000000ULL         /* BASIC's working memory (docs/memory-map.md) */
 
 /**
  * Reads from the kernel's image, which ring 3 may not touch.
@@ -34,12 +34,13 @@ static void privileged_instruction(void) {
 }
 
 /**
- * Writes over the start of BASIC's code. BASIC lives outside the program
- * area and is shut off from ring 3 while a program runs.
+ * Writes over the start of the BASIC area, where BASIC keeps the names and
+ * types of the prompt's variables. BASIC's memory and its "ROM" are shut off
+ * from ring 3 while a program runs.
  */
 static void write_basic(void) {
     k_puts("WRITING INTO BASIC...\n");
-    volatile uint8_t *basic = (volatile uint8_t *)(uintptr_t)BASIC_ROM;
+    volatile uint8_t *basic = (volatile uint8_t *)(uintptr_t)BASIC_AREA;
     *basic                  = 0xCC;
 }
 

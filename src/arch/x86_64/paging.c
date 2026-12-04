@@ -173,28 +173,62 @@ bool paging_unmap(uint64_t virt, uint64_t *phys) {
 }
 
 /**
+ * Walks the page tables down towards a page, stopping at the first level
+ * whose entry for it is missing.
+ *
+ * @param page   a virtual address in the lower half
+ * @param level  receives where the walk stopped: 1 if it reached the page
+ *               table, else the level of the missing entry
+ * @return       the table at that level, or NULL if a large page maps it
+ */
+static uint64_t *walk_towards(uint64_t page, int *level) {
+    uint64_t *table = pml4;
+    for (*level = 4; *level > 1; (*level)--) {
+        uint64_t entry = table[index_of(page, *level)];
+        if (!(entry & PTE_PRESENT)) {
+            return table;
+        }
+        if (entry & PTE_LARGE) {
+            return NULL;
+        }
+        table = table_at(entry);
+    }
+    return table;
+}
+
+/**
  * Makes the mapped pages of a range reachable from ring 3 or not, by
  * setting or clearing PAGE_USER on each; pages not mapped are skipped.
  *
  * @param virt  page-aligned start of the range, in the lower half
  * @param size  length in bytes, a multiple of 4 KiB
  * @param user  true to let ring 3 reach the pages, false for the kernel only
+ * @return      false if a large page maps part of the range: the pages
+ *              before it have been changed, it and the rest have not
  */
-void paging_set_user(uint64_t virt, uint64_t size, bool user) {
-    for (uint64_t page = virt; page < virt + size && page < LOWER_HALF_END; page += 4096) {
-        uint64_t *table = pml4;
-        for (int level = 4; level > 1 && table; level--) {
-            table = next_table(table, index_of(page, level), false);
-        }
-        if (!table || !(table[index_of(page, 1)] & PTE_PRESENT)) {
-            continue;
+bool paging_set_user(uint64_t virt, uint64_t size, bool user) {
+    uint64_t end  = virt + size < LOWER_HALF_END ? virt + size : LOWER_HALF_END;
+    uint64_t page = virt;
+    while (page < end) {
+        int       level;
+        uint64_t *table = walk_towards(page, &level);
+        if (!table) {
+            return false;
         }
 
         /* Change the last level only; the CPU combines it with the others. */
-        uint64_t *entry = &table[index_of(page, 1)];
-        *entry          = user ? *entry | PAGE_USER : *entry & ~PAGE_USER;
-        __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
+        uint64_t *entry = &table[index_of(page, level)];
+        if (level == 1 && (*entry & PTE_PRESENT)) {
+            *entry = user ? *entry | PAGE_USER : *entry & ~PAGE_USER;
+            __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
+        }
+
+        /* Go on after what the entry covers: past a missing upper-level
+         * entry nothing is mapped, so its whole span is skipped at once. */
+        uint64_t span = 4096ULL << (9 * (level - 1));
+        page          = (page & ~(span - 1)) + span;
     }
+    return true;
 }
 
 /**

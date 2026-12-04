@@ -369,8 +369,9 @@ When a program ends, `READY.` comes back in text mode.
 
 Only the BASIC area and screen memory can be reached (as at today's
 `READY.`); anything else is `?ILLEGAL FUNCTION CALL ERROR`. BASIC keeps its
-own variables in memory it manages itself; `PEEK` and `POKE` are for the
-screen and for data a program puts in the BASIC area on purpose.
+own variables in memory it manages itself; `PEEK` and `POKE` are mainly
+for the screen. A native program started with `RUN` cannot reach the BASIC
+area: it is shut off while the program runs.
 
 ## The keyboard
 

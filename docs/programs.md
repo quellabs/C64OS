@@ -18,9 +18,9 @@ a **fixed address**:
 | `0x0FF00000` | 1 MiB | The program's stack (top at `0x10000000`) |
 
 The program runs in **ring 3**. It can reach its own image, its stack, the
-jump table, the BASIC area and screen memory (registers, text memory, bitmap);
-kernel memory, the framebuffer and BASIC itself (its "ROM" at `0x02000000`,
-shut off while a program runs) are out of reach. Privileged instructions
+jump table and screen memory (registers, text memory, bitmap); kernel
+memory, the framebuffer and BASIC (the BASIC area at `0x01000000` and its
+"ROM" at `0x02000000`, both shut off while a program runs) are out of reach. Privileged instructions
 (`hlt`, `cli`, `in`/`out`, ...) end the program with `?PROTECTION ERROR`.
 When the program ends, its memory is freed.
 
@@ -228,7 +228,7 @@ k_mem_grow(-64 * 1024);                /* give it back */
 ```
 
 The BASIC area (`0x01000000`, 16 MiB) is not part of this: it belongs to
-BASIC, which divides it up itself.
+BASIC, which divides it up itself, and programs cannot reach it.
 
 ## Running a program from a program
 

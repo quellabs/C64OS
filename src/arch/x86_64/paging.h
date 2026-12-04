@@ -61,7 +61,7 @@ bool paging_unmap(uint64_t virt, uint64_t *phys);
 
 bool paging_user_accessible(uint64_t virt, uint64_t size, bool write);
 
-void paging_set_user(uint64_t virt, uint64_t size, bool user);
+bool paging_set_user(uint64_t virt, uint64_t size, bool user);
 
 void *paging_map_mmio(uint64_t phys, uint64_t size);
 
