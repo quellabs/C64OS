@@ -37,7 +37,6 @@ typedef struct {
     bool     running;
     uint64_t heap_start; /* just after the image, page-aligned */
     uint64_t heap_end;   /* pages are mapped up to this, rounded up */
-    char     args[KERNAL_ARGS_MAX + 1];
 } program_t;
 
 static program_t       program;
@@ -304,23 +303,15 @@ static program_result_t load_image(const file_buffer_t *file, pe_image_t *image)
 
 /**
  * Sets up the state of a program about to start: an empty heap after its
- * image, its arguments, a fresh set of file handles and its own pen (the
- * caller's are put aside).
+ * image and a fresh set of file handles (the caller's are put aside, with
+ * its display mode).
  *
  * @param image  the loaded image
- * @param args   the argument string; cut off after KERNAL_ARGS_MAX characters
  */
-static void start_program(const pe_image_t *image, const char *args) {
+static void start_program(const pe_image_t *image) {
     program.running    = true;
     program.heap_start = page_up(MEMMAP_PROGRAM_BASE + image->image_size);
     program.heap_end   = program.heap_start;
-
-    size_t len = strlen(args);
-    if (len > KERNAL_ARGS_MAX) {
-        len = KERNAL_ARGS_MAX;
-    }
-    memcpy(program.args, args, len);
-    program.args[len] = '\0';
 
     files_suspend();
     graphics_suspend();
@@ -352,11 +343,10 @@ static void end_program(const pe_image_t *image) {
  * program runs at a time: a program cannot start another.
  *
  * @param path       the file (see read_program)
- * @param args       the argument string the program gets with KERNAL_ARGS
  * @param exit_code  receives the program's exit code if it exited
  * @return           how it went
  */
-program_result_t program_run(const char *path, const char *args, uint64_t *exit_code) {
+program_result_t program_run(const char *path, uint64_t *exit_code) {
     file_buffer_t    file;
     pe_image_t       image;
     program_result_t result;
@@ -375,7 +365,7 @@ program_result_t program_run(const char *path, const char *args, uint64_t *exit_
 
     /* The entry point is called like a function: a return address (0, so
      * returning crashes) and 32 bytes of shadow space above it. */
-    start_program(&image, args);
+    start_program(&image);
     uint64_t code = usermode_enter(MEMMAP_PROGRAM_BASE + image.entry_rva, STACK_TOP - 40);
     cpu_sti(); /* a crash returns with interrupts off */
 
@@ -498,23 +488,6 @@ int64_t programs_mem_info(kernal_mem_info_t *info) {
     info->heap_limit = HEAP_LIMIT;
     info->free_bytes = pages_free() * PAGE_SIZE;
     return 0;
-}
-
-/**
- * KERNAL_ARGS: the running program's argument string.
- *
- * @param buf   receives the arguments, NUL-terminated (checked by the caller)
- * @param size  size of buf
- * @return      their length, or KERNAL_ERR_TOO_LONG if buf is too small
- */
-int64_t programs_args(char *buf, uint64_t size) {
-    size_t len = strlen(program.args);
-    if (len >= size) {
-        return KERNAL_ERR_TOO_LONG;
-    }
-
-    memcpy(buf, program.args, len + 1);
-    return (int64_t)len;
 }
 
 /**

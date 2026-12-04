@@ -47,8 +47,7 @@ enum kernal_call {
     KERNAL_DRIVE_INFO, /* int64 drive_info(int letter, kernal_drive_info_t *info) */
     KERNAL_MEM_GROW,   /* int64 mem_grow(int64 bytes): the heap's old end, or an error */
     KERNAL_MEM_INFO,   /* int64 mem_info(kernal_mem_info_t *info): 0, or an error */
-    KERNAL_RUN,        /* int64 run(const char *path, const char *args, kernal_run_info_t *info) */
-    KERNAL_ARGS,       /* int64 args(char *buf, uint64 size): the arguments' length, or an error */
+    KERNAL_RUN,        /* int64 run(const char *path, kernal_run_info_t *info) */
     KERNAL_GFX_MODE,   /* int64 gfx_mode(int mode): 0, or an error */
     KERNAL_GFX_INFO,   /* int64 gfx_info(kernal_gfx_info_t *info): 0, or an error */
     KERNAL_GFX_SET, /* int64 gfx_set(uint32 width, uint32 height, uint32 depth): 0, or an error */
@@ -75,7 +74,6 @@ enum kernal_error {
 #define KERNAL_FILES_MAX 16  /* handles open at once */
 #define KERNAL_NAME_MAX  255 /* longest file name, and longest path */
 #define KERNAL_LABEL_MAX 11  /* longest drive label */
-#define KERNAL_ARGS_MAX  255 /* longest argument string for KERNAL_RUN */
 
 /* The kinds of hardware KERNAL_DEVICE describes. */
 #define KERNAL_DEVICE_DISK     0 /* a drive (disk), as SHOW DRIVES lists them */

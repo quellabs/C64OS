@@ -54,8 +54,7 @@ not.
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
   and SIXTYFOUR OS carries on. Programs can read files and directories, change
   directory and select drives through handles (`k_open`, `k_read`,
-  `k_readdir`, ...), grow a heap (`k_mem_grow`), and read their arguments
-  (`k_args`). `k_run` runs a program and returns, which is how BASIC runs
+  `k_readdir`, ...), and grow a heap (`k_mem_grow`). `k_run` runs a program and returns, which is how BASIC runs
   them. A small SDK (`src/sdk`) and four example programs come with
   it
 - No prompt in the kernel: BASIC is the shell, and without

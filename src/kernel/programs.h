@@ -36,12 +36,11 @@ typedef struct {
 
 void programs_init(void);
 
-program_result_t program_run(const char *path, const char *args, uint64_t *exit_code);
+program_result_t program_run(const char *path, uint64_t *exit_code);
 program_result_t programs_run_basic(const uint8_t *file, uint64_t size);
 
 int64_t programs_mem_grow(int64_t bytes);
 int64_t programs_mem_info(kernal_mem_info_t *info);
-int64_t programs_args(char *buf, uint64_t size);
 
 const program_crash_t *programs_crash(void);
 

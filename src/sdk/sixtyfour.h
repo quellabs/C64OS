@@ -330,26 +330,11 @@ static inline int64_t k_mem_info(kernal_mem_info_t *info) {
  * caller's stay open.
  *
  * @param path  the program's path
- * @param args  the argument string it gets with k_args (at most
- *              KERNAL_ARGS_MAX characters), or NULL for none
  * @param info  receives its exit code, or how it crashed
  * @return      0 if it ran (exited or crashed), else a KERNAL_ERR_* code
  */
-static inline int64_t k_run(const char *path, const char *args, kernal_run_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *, const char *, kernal_run_info_t *),
-                           KERNAL_RUN)(path, args, info);
-}
-
-/**
- * The program's arguments: the rest of the line after RUN NAME, or the
- * string passed to k_run.
- *
- * @param buf   receives the arguments, NUL-terminated
- * @param size  size of buf (KERNAL_ARGS_MAX + 1 is always enough)
- * @return      their length, or a KERNAL_ERR_* code
- */
-static inline int64_t k_args(char *buf, uint64_t size) {
-    return KERNAL_FUNCTION(int64_t (*)(char *, uint64_t), KERNAL_ARGS)(buf, size);
+static inline int64_t k_run(const char *path, kernal_run_info_t *info) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *, kernal_run_info_t *), KERNAL_RUN)(path, info);
 }
 
 /* ---- Graphics -------------------------------------------------------------

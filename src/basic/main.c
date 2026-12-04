@@ -324,7 +324,7 @@ static int64_t io_drive_info(basic_io_t *io, int letter, kernal_drive_info_t *in
  */
 static int64_t io_run(basic_io_t *io, const char *path, kernal_run_info_t *info) {
     (void)io;
-    return k_run(path, "", info);
+    return k_run(path, info);
 }
 
 /**

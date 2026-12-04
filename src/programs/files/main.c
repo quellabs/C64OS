@@ -5,58 +5,9 @@
  * prints OK or FAIL; the exit code is the number of failures.
  */
 #include "sdk/sixtyfour.h"
+#include "sdk/check.h"
 
 #define KERNEL_IMAGE 0xFFFFFFFF80000000ULL /* kernel memory: out of reach */
-
-static int failures;
-
-/**
- * Prints a number in decimal, with a minus sign if it is negative.
- *
- * @param value  the number
- */
-static void put_number(int64_t value) {
-    char     digits[21];
-    int      n         = 0;
-    uint64_t magnitude = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
-    if (value < 0) {
-        k_putchar('-');
-    }
-    do {
-        digits[n++] = (char)('0' + magnitude % 10);
-        magnitude /= 10;
-    } while (magnitude);
-    while (n > 0) {
-        k_putchar(digits[--n]);
-    }
-}
-
-/**
- * Prints the result of a check and counts failures.
- *
- * @param what      what was checked
- * @param got       the call's result
- * @param expected  what it should be
- */
-static void check(const char *what, int64_t got, int64_t expected) {
-    if (got == expected) {
-        k_color(K_LIGHT_GREEN, K_BLUE);
-        k_puts(" OK   ");
-    } else {
-        k_color(K_LIGHT_RED, K_BLUE);
-        k_puts(" FAIL ");
-        failures++;
-    }
-    k_color(K_LIGHT_BLUE, K_BLUE);
-    k_puts(what);
-    if (got != expected) {
-        k_puts(": ");
-        put_number(got);
-        k_puts(" NOT ");
-        put_number(expected);
-    }
-    k_putchar('\n');
-}
 
 /**
  * Lists every drive with its label, size and free space.
@@ -205,8 +156,8 @@ int main(void) {
     put_cwd();
 
     check_errors();
-    if (failures == 0) {
+    if (check_failures() == 0) {
         k_puts("ALL CHECKS PASSED\n");
     }
-    return failures;
+    return check_failures();
 }

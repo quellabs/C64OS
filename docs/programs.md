@@ -2,9 +2,8 @@
 
 A SIXTYFOUR OS program is a file with the extension `.PRG`, started from BASIC
 with `LOAD "HELLO.PRG"` and `RUN` (docs/basic.md). BASIC runs it with
-`k_run` and no arguments; a program that runs another with `k_run` can
-pass it an argument string, which it reads with `k_args`. The KERNAL has
-no prompt of its own (docs/kernel-boundary.md).
+`k_run`. Programs take no arguments. The KERNAL has no prompt of its own
+(docs/kernel-boundary.md).
 
 ## The model
 
@@ -94,8 +93,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 22 | `k_drive_info(letter, &info)` | a drive's label, size and free space |
 | 23 | `k_mem_grow(bytes)` | grow or shrink the heap: its old end |
 | 24 | `k_mem_info(&info)` | where the heap is, how far it can grow, free RAM |
-| 25 | `k_run(path, args, &info)` | run a program and come back when it ends |
-| 26 | `k_args(buf, size)` | the program's argument string |
+| 25 | `k_run(path, &info)` | run a program and come back when it ends |
 | 27 | `k_gfx_mode(mode)` | show text or the bitmap |
 | 28 | `k_gfx_info(&info)` | bitmap size and depth, text size, current mode |
 | 29 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
@@ -190,9 +188,8 @@ BASIC, which divides it up itself.
 
 ## Running a program from a program
 
-`k_run(path, args, &info)` loads a program from the selected drive, runs it
-with `args` as its argument string (`NULL` for none), and returns when it
-ends: 0 if it ran, with `info` saying how (`exit_code`, or `crashed` with
+`k_run(path, &info)` loads a program from the selected drive, runs it, and
+returns when it ends: 0 if it ran, with `info` saying how (`exit_code`, or `crashed` with
 the exception's `vector`, `address` and, for a page fault,
 `fault_address`), or a negative error if it could not be started. The
 program gets its own file handles; the caller's stay open meanwhile.
@@ -201,9 +198,6 @@ There is only one program area, so a `.PRG` cannot start another: it gets
 `KERNAL_ERR_BUSY`. `k_run` is there for BASIC, which runs from its own
 memory outside the program area (its "ROM" at `0x02000000`, see
 memory-map.md) and starts programs this way.
-
-A program reads its argument string with `k_args`: at most 255 characters,
-as typed after the program's name.
 
 ## Writing a program
 
@@ -226,5 +220,5 @@ Every folder in `src/programs/` is built by `build.ps1` into
 Four examples come with it: `HELLO` (colours, input, the timer), `CRASH`
 (tries to read kernel memory, to show that a crash ends only the program),
 `FILES` (lists the drives and directories, reads `README.TXT`, and
-checks every file call, also the ones that must fail) and `MEMORY` (prints
-its arguments and checks the heap, `k_args` and `k_run`).
+checks every file call, also the ones that must fail) and `MEMORY` (checks
+the heap and `k_run`).

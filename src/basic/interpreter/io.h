@@ -53,7 +53,7 @@ struct basic_io {
     int64_t (*drive_get)(basic_io_t *io);
     int64_t (*drive_set)(basic_io_t *io, int letter);
     int64_t (*drive_info)(basic_io_t *io, int letter, kernal_drive_info_t *info);
-    /* Runs a native program (.PRG), as k_run, without arguments. */
+    /* Runs a native program (.PRG), as k_run. */
     int64_t (*run)(basic_io_t *io, const char *path, kernal_run_info_t *info);
     /* Describes hardware, as k_device: the count of a kind, and one device. */
     int64_t (*device)(basic_io_t *io, int kind, uint64_t index, kernal_device_info_t *info);

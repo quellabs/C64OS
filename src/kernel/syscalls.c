@@ -307,23 +307,17 @@ static int64_t run_result(program_result_t result, uint64_t code, kernal_run_inf
 }
 
 /**
- * KERNAL_RUN: copies in the path and the arguments (a null pointer for no
- * arguments), runs the program and describes how it ended.
+ * KERNAL_RUN: copies in the path, runs the program and describes how it
+ * ended.
  *
  * @param path  the program's path, in program memory
- * @param args  the argument string, in program memory, or 0
  * @param info  the caller's kernal_run_info_t
  * @return      0 if the program ran, else a KERNAL_ERR_* code
  */
-static int64_t run_call(uint64_t path, uint64_t args, uint64_t info) {
+static int64_t run_call(uint64_t path, uint64_t info) {
     static char path_buffer[PATH_SIZE];
-    static char args_buffer[KERNAL_ARGS_MAX + 1];
 
-    int64_t error  = copy_string(path, path_buffer, sizeof path_buffer);
-    args_buffer[0] = '\0';
-    if (!error && args) {
-        error = copy_string(args, args_buffer, sizeof args_buffer);
-    }
+    int64_t error = copy_string(path, path_buffer, sizeof path_buffer);
     if (error) {
         return error;
     }
@@ -332,21 +326,20 @@ static int64_t run_call(uint64_t path, uint64_t args, uint64_t info) {
     }
 
     uint64_t         code   = 0;
-    program_result_t result = program_run(path_buffer, args_buffer, &code);
+    program_result_t result = program_run(path_buffer, &code);
     return run_result(result, code, (kernal_run_info_t *)(uintptr_t)info);
 }
 
 /**
- * The program calls: memory, running a program, the arguments. Buffers the
- * kernel writes to are checked first.
+ * The program calls: memory and running a program. Buffers the kernel
+ * writes to are checked first.
  *
  * @param number  which KERNAL function
  * @param a1      first argument
  * @param a2      second argument
- * @param a3      third argument
  * @return        the call's result
  */
-static int64_t program_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3) {
+static int64_t program_call(uint64_t number, uint64_t a1, uint64_t a2) {
     switch (number) {
     case KERNAL_MEM_GROW:
         return programs_mem_grow((int64_t)a1);
@@ -356,12 +349,7 @@ static int64_t program_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t 
         }
         return programs_mem_info((kernal_mem_info_t *)(uintptr_t)a1);
     case KERNAL_RUN:
-        return run_call(a1, a2, a3);
-    case KERNAL_ARGS:
-        if (a2 == 0 || !user_memory(a1, a2, true)) {
-            return KERNAL_ERR_BAD_ARGUMENT;
-        }
-        return programs_args((char *)(uintptr_t)a1, a2);
+        return run_call(a1, a2);
     default:
         return KERNAL_ERR_BAD_ARGUMENT;
     }
@@ -430,8 +418,7 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
     case KERNAL_MEM_GROW:
     case KERNAL_MEM_INFO:
     case KERNAL_RUN:
-    case KERNAL_ARGS:
-        return (uint64_t)program_call(number, a1, a2, a3);
+        return (uint64_t)program_call(number, a1, a2);
     case KERNAL_GFX_MODE:
     case KERNAL_GFX_INFO:
     case KERNAL_GFX_SET:
