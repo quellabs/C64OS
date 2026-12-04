@@ -4,6 +4,7 @@
 #include "kernel/memmap.h"
 #include "arch/x86_64/cpuinfo.h"
 #include "arch/x86_64/paging.h"
+#include "drivers/usb/usbkbd.h"
 #include "drivers/video/video.h"
 
 #define MIB (1024ULL * 1024)
@@ -88,6 +89,28 @@ static void put_screen(void) {
 }
 
 /**
+ * Prints the banner's keyboard line: "KEYBOARD PS/2 + 1 USB", or whichever
+ * of the two there is.
+ *
+ * @param have_ps2  whether a PS/2 keyboard controller was found
+ */
+static void put_keyboards(bool have_ps2) {
+    size_t usb = usbkbd_count();
+
+    console_puts(" KEYBOARD ");
+    if (have_ps2) {
+        console_puts(usb ? "PS/2 + " : "PS/2");
+    }
+    if (usb) {
+        console_put_uint(usb);
+        console_puts(" USB");
+    }
+    if (!have_ps2 && !usb) {
+        console_puts("NONE FOUND");
+    }
+}
+
+/**
  * Prints the start-up banner: version, RAM and BASIC bytes, processor, screen
  * and keyboard, followed by the first READY.
  *
@@ -109,7 +132,6 @@ void banner_print(bool have_keyboard) {
     put_upper(cpu);
     console_puts("\n");
     put_screen();
-    console_puts(" KEYBOARD ");
-    console_puts(have_keyboard ? "PS/2" : "NONE FOUND");
+    put_keyboards(have_keyboard);
     console_puts("\n\nREADY.\n");
 }

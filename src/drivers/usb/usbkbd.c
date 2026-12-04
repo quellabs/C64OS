@@ -1,0 +1,269 @@
+#include "drivers/usb/usbkbd.h"
+#include "drivers/keyboard.h"
+#include "drivers/timer.h"
+#include "lib/lib.h"
+
+#define MAX_KEYBOARDS 4
+
+/* Interface class, subclass and protocol of a boot keyboard (HID spec 4.1-4.3). */
+#define CLASS_HID          3
+#define SUBCLASS_BOOT      1
+#define PROTOCOL_KEYBOARD  1
+#define ENDPOINT_IN        0x80
+#define ENDPOINT_INTERRUPT 3
+
+/* Requests: SET_CONFIGURATION (USB 2.0 spec, 9.4.7) and the HID class
+ * requests SET_IDLE and SET_PROTOCOL (HID spec 7.2). */
+#define TYPE_STANDARD_DEVICE 0x00
+#define TYPE_CLASS_INTERFACE 0x21
+#define REQUEST_SET_CONFIG   9
+#define REQUEST_SET_IDLE     0x0A
+#define REQUEST_SET_PROTOCOL 0x0B
+#define BOOT_PROTOCOL        0
+
+/* Modifier bits in byte 0 of a report; usage IDs of keys (HID usage tables, 10). */
+#define MOD_SHIFT   0x22 /* left or right Shift */
+#define USAGE_FIRST 0x04 /* A */
+#define USAGE_CAPS  0x39
+#define ROLLOVER    0x01 /* more keys held than a report can list */
+
+#define REPEAT_DELAY (TIMER_HZ / 2) /* ticks before a held key repeats */
+#define REPEAT_EVERY 2              /* ticks between repeats: 30 a second */
+
+/* Usage IDs 0x04-0x38 as characters, US layout, unshifted and shifted. ESC
+ * is 0x1B here and becomes KEY_CLEAR. Non-US # and \ (0x32) is the US \. */
+// clang-format off
+static const char keymap_normal[] =
+    "abcdefghijklmnopqrstuvwxyz" "1234567890"
+    "\r\x1b\b\t " "-=[]\\\\;'`,./";
+static const char keymap_shift[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "!@#$%^&*()"
+    "\r\x1b\b\t " "_+{}||:\"~<>?";
+// clang-format on
+
+/* What one keyboard last reported, and the key it is repeating. */
+typedef struct {
+    uint8_t  modifiers;
+    uint8_t  held[6];
+    uint8_t  repeat_usage; /* 0: none */
+    uint64_t repeat_at;    /* tick of the next repeat */
+} keyboard_t;
+
+/* What a configuration descriptor says about a boot keyboard in it. */
+typedef struct {
+    uint8_t        config;    /* bConfigurationValue */
+    uint8_t        interface; /* bInterfaceNumber */
+    usb_endpoint_t endpoint;  /* its interrupt IN endpoint */
+} boot_keyboard_t;
+
+static keyboard_t keyboards[MAX_KEYBOARDS];
+static size_t     keyboard_count;
+static bool       caps_lock; /* shared by all keyboards, as by the PS/2 one */
+
+/**
+ * The key for a usage ID outside the character map: the cursor block and
+ * the keypad (HID usage tables, 10).
+ *
+ * @param usage  the usage ID
+ * @return       an ASCII character or KEY_* code, or KEY_NONE
+ */
+static int special_key(uint8_t usage) {
+    static const char keypad[] = "/*-+\r1234567890."; /* usages 0x54-0x63 */
+
+    switch (usage) {
+    case 0x4A:
+        return KEY_HOME;
+    case 0x4C:
+        return KEY_DELETE;
+    case 0x4D:
+        return KEY_END;
+    case 0x4F:
+        return KEY_RIGHT;
+    case 0x50:
+        return KEY_LEFT;
+    case 0x51:
+        return KEY_DOWN;
+    case 0x52:
+        return KEY_UP;
+    default:
+        break;
+    }
+    if (usage >= 0x54 && usage <= 0x63) {
+        return (unsigned char)keypad[usage - 0x54];
+    }
+    return KEY_NONE;
+}
+
+/**
+ * The key a usage ID stands for, with the modifiers held.
+ *
+ * @param usage      the usage ID
+ * @param modifiers  byte 0 of the report
+ * @return           an ASCII character or KEY_* code, or KEY_NONE
+ */
+static int translate(uint8_t usage, uint8_t modifiers) {
+    if (usage < USAGE_FIRST || usage - USAGE_FIRST >= (int)sizeof keymap_normal - 1) {
+        return special_key(usage);
+    }
+
+    /* Caps Lock turns Shift around, for letters only. */
+    uint8_t i     = (uint8_t)(usage - USAGE_FIRST);
+    bool    shift = (modifiers & MOD_SHIFT) != 0;
+    if (keymap_normal[i] >= 'a' && keymap_normal[i] <= 'z' && caps_lock) {
+        shift = !shift;
+    }
+    char c = shift ? keymap_shift[i] : keymap_normal[i];
+    return c == 0x1B ? KEY_CLEAR : (unsigned char)c;
+}
+
+/**
+ * Whether a key is among the keys of a report.
+ *
+ * @param keys   the six key slots
+ * @param usage  the usage ID
+ * @return       true if it is there
+ */
+static bool holds(const uint8_t keys[6], uint8_t usage) {
+    for (int i = 0; i < 6; i++) {
+        if (keys[i] == usage) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Handles a key that has just gone down: Caps Lock toggles; any other key
+ * goes into the key buffer and becomes the key that repeats.
+ *
+ * @param k      the keyboard
+ * @param usage  the key's usage ID
+ */
+static void press(keyboard_t *k, uint8_t usage) {
+    if (usage == USAGE_CAPS) {
+        caps_lock = !caps_lock;
+        return;
+    }
+
+    int key = translate(usage, k->modifiers);
+    if (key != KEY_NONE) {
+        keyboard_push(key);
+        k->repeat_usage = usage;
+        k->repeat_at    = timer_ticks() + REPEAT_DELAY;
+    }
+}
+
+/**
+ * Takes in a boot report (usb_report_t): byte 0 the modifiers, byte 1
+ * reserved, bytes 2-7 the keys held. Keys that were not held before have
+ * just been pressed.
+ *
+ * @param driver  the keyboard (keyboard_t *)
+ * @param data    the report
+ * @param length  its length; shorter than 8 is ignored
+ */
+static void keyboard_report(void *driver, const uint8_t *data, uint32_t length) {
+    keyboard_t *k = driver;
+    if (length < 8 || data[2] == ROLLOVER) {
+        return; /* too many keys at once: keep the last state */
+    }
+
+    k->modifiers = data[0];
+    for (int i = 2; i < 8; i++) {
+        if (data[i] >= USAGE_FIRST && !holds(k->held, data[i])) {
+            press(k, data[i]);
+        }
+    }
+
+    /* The repeating key let go: no more repeats. */
+    if (k->repeat_usage && !holds(data + 2, k->repeat_usage)) {
+        k->repeat_usage = 0;
+    }
+    memcpy(k->held, data + 2, sizeof k->held);
+}
+
+/**
+ * Repeats held keys whose time has come. Runs on every timer tick.
+ */
+void usbkbd_tick(void) {
+    uint64_t now = timer_ticks();
+
+    for (size_t i = 0; i < keyboard_count; i++) {
+        keyboard_t *k = &keyboards[i];
+        if (k->repeat_usage && now >= k->repeat_at) {
+            keyboard_push(translate(k->repeat_usage, k->modifiers));
+            k->repeat_at = now + REPEAT_EVERY;
+        }
+    }
+}
+
+/**
+ * Finds a boot keyboard interface and its interrupt IN endpoint in a
+ * configuration: the endpoint descriptors follow their interface's.
+ *
+ * @param buf    the configuration descriptor and what follows it
+ * @param total  its length
+ * @param out    receives what was found
+ * @return       false if there is no boot keyboard in it
+ */
+static bool find_boot_keyboard(const uint8_t *buf, uint16_t total, boot_keyboard_t *out) {
+    bool in_keyboard = false;
+
+    out->config = buf[5];
+    for (uint16_t off = 0; off + 2 <= total && buf[off] >= 2; off += buf[off]) {
+        const uint8_t *d = buf + off;
+        if (d[1] == USB_DESC_INTERFACE && d[0] >= 9 && off + 9 <= total) {
+            in_keyboard = d[5] == CLASS_HID && d[6] == SUBCLASS_BOOT && d[7] == PROTOCOL_KEYBOARD;
+            out->interface = d[2];
+        } else if (in_keyboard && d[1] == USB_DESC_ENDPOINT && d[0] >= 7 && off + 7 <= total
+                   && (d[2] & ENDPOINT_IN) && (d[3] & 3) == ENDPOINT_INTERRUPT) {
+            out->endpoint.address    = d[2];
+            out->endpoint.max_packet = (uint16_t)((d[4] | d[5] << 8) & 0x7FF);
+            out->endpoint.interval   = d[6];
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Takes a device if it is (or has) a boot keyboard: selects its
+ * configuration, switches it to the boot protocol, asks for reports only
+ * when something changes, and opens its interrupt endpoint.
+ *
+ * @param bus  the device, with an address
+ * @return     true if it is now a keyboard in use
+ */
+bool usbkbd_attach(const usb_bus_t *bus) {
+    static uint8_t  buf[USB_CONFIG_MAX];
+    uint16_t        total;
+    boot_keyboard_t found;
+    if (keyboard_count == MAX_KEYBOARDS || !usb_read_config(bus, buf, &total)
+        || !find_boot_keyboard(buf, total, &found)) {
+        return false;
+    }
+
+    /* SET_IDLE may be refused: then the keyboard just reports more often. */
+    if (!usb_request(bus, TYPE_STANDARD_DEVICE, REQUEST_SET_CONFIG, found.config, 0)
+        || !usb_request(bus, TYPE_CLASS_INTERFACE, REQUEST_SET_PROTOCOL, BOOT_PROTOCOL,
+                        found.interface)) {
+        return false;
+    }
+    usb_request(bus, TYPE_CLASS_INTERFACE, REQUEST_SET_IDLE, 0, found.interface);
+
+    keyboard_t *k = &keyboards[keyboard_count];
+    if (!bus->interrupt_in(bus->context, &found.endpoint, keyboard_report, k)) {
+        return false;
+    }
+    keyboard_count++;
+    return true;
+}
+
+/**
+ * The number of USB keyboards in use.
+ *
+ * @return  the count
+ */
+size_t usbkbd_count(void) {
+    return keyboard_count;
+}

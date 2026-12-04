@@ -100,7 +100,7 @@ void kernel_main(uint64_t boot_info_phys) {
     if (!video_init(&info->framebuffer)) {
         halt();
     }
-    timer_set_tick_hook(video_refresh); /* the screen follows screen memory from now on */
+    timer_add_tick_hook(video_refresh); /* the screen follows screen memory from now on */
 
     bool have_keyboard = init_cpu();
     video_set_border(COLOR_LIGHT_BLUE);

@@ -13,8 +13,8 @@
 # it in the VM are kept.
 #
 # There is also a USB controller (xHCI) with a tablet on it, for SHOW USB.
-# No USB keyboard: QEMU would send the typing to it, and C64OS reads only
-# the PS/2 keyboard so far.
+# To type on a USB keyboard instead of PS/2, add one:
+#   .\run.ps1 -device usb-kbd,bus=xhci.0
 param(
     [switch]$NewDisk,
     [Parameter(ValueFromRemainingArguments = $true)] $QemuArgs

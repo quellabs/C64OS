@@ -56,12 +56,14 @@
 #define LEGACY_OS_OWNED   0x01000000
 
 /* TRB types (6.4.6) and control bits. */
+#define TRB_NORMAL           1
 #define TRB_SETUP            2
 #define TRB_DATA             3
 #define TRB_STATUS           4
 #define TRB_LINK             6
 #define TRB_ENABLE_SLOT      9
 #define TRB_ADDRESS_DEVICE   11
+#define TRB_CONFIGURE_EP     12
 #define TRB_EVALUATE_CONTEXT 13
 #define TRB_RESET_ENDPOINT   14
 #define TRB_SET_DEQUEUE      16
@@ -71,11 +73,14 @@
 #define TRB_GET_TYPE(c)      (((c) >> 10) & 0x3F)
 #define TRB_CYCLE            0x1
 #define TRB_TOGGLE           0x2     /* link TRB: flip the cycle bit when following it */
+#define TRB_ISP              0x4     /* an event on a short packet too */
 #define TRB_IOC              0x20    /* an event when this TRB completes */
 #define TRB_IDT              0x40    /* the data is in the TRB itself (setup packets) */
 #define TRB_DIR_IN           0x10000 /* data and status stages: device to host */
 #define TRB_SETUP_IN         0x30000 /* setup stage: an IN data stage follows */
 #define TRB_SLOT(s)          ((uint32_t)(s) << 24)
+#define TRB_GET_SLOT(c)      ((c) >> 24)
+#define TRB_GET_ENDPOINT(c)  (((c) >> 16) & 0x1F)
 
 #define CC_SUCCESS      1
 #define CC_SHORT_PACKET 13
@@ -83,8 +88,12 @@
 #define RING_TRBS       (PAGE / 16) /* one page per ring */
 #define MAX_CONTROLLERS 4
 #define MAX_SLOTS       32
-#define TIMEOUT         TIMER_HZ       /* 1 s for anything the controller does */
-#define SETTLE          (TIMER_HZ / 4) /* after starting, for ports to see their devices */
+#define EP_CONTROL      1                  /* the control endpoint's device context index */
+#define EP_INTERRUPT_IN 7                  /* endpoint type in an endpoint context (table 6-9) */
+#define INTR_TRBS       8                  /* transfers kept queued on an interrupt endpoint */
+#define INTR_SIZE_MAX   (PAGE / INTR_TRBS) /* bytes per interrupt transfer */
+#define TIMEOUT         TIMER_HZ           /* 1 s for anything the controller does */
+#define SETTLE          (TIMER_HZ / 4)     /* after starting, for ports to see their devices */
 #define RESET_RECOVERY \
     (TIMER_HZ / 30 + 1) /* after a port reset: 10 ms at least (USB 2.0, 7.1.7.5) */
 
@@ -104,6 +113,8 @@ typedef struct {
     uint32_t        cycle; /* the cycle bit of new TRBs */
 } ring_t;
 
+typedef struct device device_t;
+
 typedef struct {
     volatile uint8_t  *cap, *op, *rt;
     volatile uint32_t *doorbells;
@@ -112,17 +123,33 @@ typedef struct {
     ring_t             commands, events;
     uint64_t           buffer; /* one page for control transfer data */
     usb_page_alloc_t   alloc;
-    uint8_t            number; /* from 1 */
+    uint8_t            number;                 /* from 1 */
+    device_t          *by_slot[MAX_SLOTS + 1]; /* the devices, for their events */
+    volatile uint32_t  busy; /* commands or control transfers running: polling waits */
 } controller_t;
 
-/* A device being set up: its slot, its contexts and its control endpoint's ring. */
+/* An open interrupt IN endpoint: INTR_TRBS transfers stay queued on its
+ * ring, each into its own slice of one buffer page; each one that
+ * completes is reported and queued again. */
 typedef struct {
+    uint32_t     dci; /* its device context index; 0: none open */
+    ring_t       ring;
+    uint64_t     buffer;
+    uint32_t     size; /* bytes per transfer */
+    usb_report_t report;
+    void        *driver;
+} interrupt_t;
+
+/* A device: its slot, its contexts, its control endpoint's ring, and the
+ * interrupt endpoint a class driver opened, if any. */
+struct device {
     controller_t *c;
     uint32_t      slot;
     uint8_t      *input; /* input context */
     uint64_t      input_phys;
     ring_t        ep0;
-} device_t;
+    interrupt_t   intr;
+};
 
 typedef struct {
     pci_device_t list[MAX_CONTROLLERS];
@@ -130,6 +157,11 @@ typedef struct {
 } found_t;
 
 static controller_t controllers[MAX_CONTROLLERS];
+static int          controller_count;
+static device_t     devices[USB_MAX_DEVICES];
+static size_t       device_count;
+
+static void handle_event(controller_t *c, const trb_t *e);
 
 /**
  * Reads a 32-bit register.
@@ -311,6 +343,8 @@ static bool wait_event(controller_t *c, uint32_t type, uint64_t trb, trb_t *out)
             __asm__ volatile("pause");
         } else if (TRB_GET_TYPE(out->control) == type && out->param == trb) {
             return true;
+        } else {
+            handle_event(c, out);
         }
     }
     return false;
@@ -353,9 +387,15 @@ static bool wait_transfer(controller_t *c, uint32_t slot, uint64_t last) {
     trb_t    event;
 
     while (timer_ticks() <= deadline) {
-        if (!next_event(c, &event) || TRB_GET_TYPE(event.control) != TRB_TRANSFER_EVENT
-            || event.control >> 24 != slot) {
+        if (!next_event(c, &event)) {
             __asm__ volatile("pause");
+            continue;
+        }
+
+        /* Events about anything else (a keyboard's reports) go on to their handler. */
+        if (TRB_GET_TYPE(event.control) != TRB_TRANSFER_EVENT || TRB_GET_SLOT(event.control) != slot
+            || TRB_GET_ENDPOINT(event.control) != EP_CONTROL) {
+            handle_event(c, &event);
             continue;
         }
 
@@ -387,17 +427,15 @@ static void recover_ep0(device_t *d) {
 }
 
 /**
- * A control transfer that reads (or moves no data) on a device's control
- * endpoint: setup, data and status stages; a short data stage is fine.
- * (usb_control_t's in().)
+ * Runs a control transfer that reads (or moves no data) on a device's
+ * control endpoint, as control_in describes.
  *
- * @param context  the device (device_t *)
- * @param setup    the SETUP packet; length at most one page
- * @param data     receives what came in
- * @return         false if a stage failed or it timed out
+ * @param d      the device
+ * @param setup  the SETUP packet; length at most one page
+ * @param data   receives what came in
+ * @return       false if a stage failed or it timed out
  */
-static bool control_in(void *context, const usb_setup_t *setup, void *data) {
-    device_t     *d      = context;
+static bool control_transfer(device_t *d, const usb_setup_t *setup, void *data) {
     controller_t *c      = d->c;
     uint16_t      length = setup->length;
     uint64_t      packet;
@@ -421,6 +459,24 @@ static bool control_in(void *context, const usb_setup_t *setup, void *data) {
     }
     memcpy(data, phys_to_virt(c->buffer), length);
     return true;
+}
+
+/**
+ * A control transfer that reads (or moves no data) on a device's control
+ * endpoint: setup, data and status stages; a short data stage is fine.
+ * (usb_bus_t's control_in.)
+ *
+ * @param context  the device (device_t *)
+ * @param setup    the SETUP packet; length at most one page
+ * @param data     receives what came in
+ * @return         false if a stage failed or it timed out
+ */
+static bool control_in(void *context, const usb_setup_t *setup, void *data) {
+    device_t *d = context;
+    d->c->busy++;
+    bool ok = control_transfer(d, setup, data);
+    d->c->busy--;
+    return ok;
 }
 
 /**
@@ -705,7 +761,7 @@ static bool address_device(device_t *d, uint32_t port, uint32_t speed) {
 static bool set_packet_size(device_t *d, uint32_t speed) {
     usb_setup_t setup = { .request_type = 0x80, .request = 6, .value = 1 << 8, .length = 8 };
     uint8_t     head[8];
-    if (!control_in(d, &setup, head)) {
+    if (!control_transfer(d, &setup, head)) {
         return false;
     }
 
@@ -722,6 +778,139 @@ static bool set_packet_size(device_t *d, uint32_t speed) {
 }
 
 /**
+ * Queues one interrupt transfer on an endpoint: one packet into a slice of
+ * its buffer page, with an event when it completes, short or not.
+ *
+ * @param d       the device
+ * @param buffer  physical address of the slice
+ */
+static void queue_interrupt(device_t *d, uint64_t buffer) {
+    interrupt_t *in = &d->intr;
+    ring_push(&in->ring, buffer, in->size, TRB_TYPE(TRB_NORMAL) | TRB_ISP | TRB_IOC);
+    d->c->doorbells[d->slot] = in->dci;
+}
+
+/**
+ * Handles an event that nobody waits for. A transfer event of an open
+ * interrupt endpoint hands what came in to the class driver and queues
+ * the transfer again into the same slice (the TRB, still on the ring,
+ * says which). After a failure the endpoint is halted and left closed.
+ * Other events (port changes, ...) are dropped.
+ *
+ * @param c  the controller
+ * @param e  the event
+ */
+static void handle_event(controller_t *c, const trb_t *e) {
+    uint32_t slot = TRB_GET_SLOT(e->control);
+    if (TRB_GET_TYPE(e->control) != TRB_TRANSFER_EVENT || slot == 0 || slot > MAX_SLOTS
+        || !c->by_slot[slot] || TRB_GET_ENDPOINT(e->control) != c->by_slot[slot]->intr.dci) {
+        return;
+    }
+    device_t    *d  = c->by_slot[slot];
+    interrupt_t *in = &d->intr;
+
+    /* What did not arrive is left over in bits 0-23 (6.4.2.1). */
+    uint32_t code = e->status >> 24;
+    if (code != CC_SUCCESS && code != CC_SHORT_PACKET) {
+        in->dci = 0;
+        return;
+    }
+    uint64_t buffer   = ((const volatile trb_t *)phys_to_virt(e->param))->param;
+    uint32_t residual = e->status & 0xFFFFFF;
+    uint32_t length   = residual < in->size ? in->size - residual : 0;
+    in->report(in->driver, phys_to_virt(buffer), length);
+    queue_interrupt(d, buffer);
+}
+
+/**
+ * The interval field of an endpoint context: the polling period as 2^n
+ * times 125 us (6.2.3.6). Full- and low-speed devices give bInterval in
+ * ms; faster ones as 2^(bInterval-1) times 125 us.
+ *
+ * @param speed     USB_SPEED_*
+ * @param interval  bInterval
+ * @return          the field's value
+ */
+static uint32_t endpoint_interval(uint32_t speed, uint8_t interval) {
+    if (speed == USB_SPEED_FULL || speed == USB_SPEED_LOW) {
+        uint32_t n = 3; /* 1 ms */
+        while (n < 10 && (1u << (n + 1)) <= interval * 8u) {
+            n++;
+        }
+        return n;
+    }
+    return interval < 1 ? 0 : (interval > 16 ? 15 : interval - 1u);
+}
+
+/**
+ * Adds an interrupt IN endpoint to a device's contexts and tells the
+ * controller (Configure Endpoint command, 4.6.6). The endpoint context
+ * (6.2.3): its interval, 3 retries, its type, packet size, ring, and the
+ * average and largest payload.
+ *
+ * @param d         the device
+ * @param endpoint  the endpoint, from its descriptor
+ * @param dci       its device context index
+ * @return          false if the controller refused
+ */
+static bool configure_interrupt(device_t *d, const usb_endpoint_t *endpoint, uint32_t dci) {
+    const interrupt_t *in    = &d->intr;
+    uint32_t          *slot  = input_context(d, 1);
+    uint32_t          *ep    = input_context(d, dci + 1);
+    uint32_t           speed = slot[0] >> 20 & 0xF;
+    memset(ep, 0, d->c->context_size);
+
+    /* Add this endpoint; the slot context names the last endpoint in use. */
+    input_context(d, 0)[0] = 0;
+    input_context(d, 0)[1] = 1u | 1u << dci;
+    if ((slot[0] >> 27) < dci) {
+        slot[0] = (slot[0] & 0x07FFFFFF) | dci << 27;
+    }
+    ep[0] = endpoint_interval(speed, endpoint->interval) << 16;
+    ep[1] = 3u << 1 | (uint32_t)EP_INTERRUPT_IN << 3 | (uint32_t)endpoint->max_packet << 16;
+    ep[2] = (uint32_t)in->ring.phys | 1;
+    ep[3] = (uint32_t)(in->ring.phys >> 32);
+    ep[4] = in->size | in->size << 16;
+    return run_command(d->c, d->input_phys, TRB_TYPE(TRB_CONFIGURE_EP) | TRB_SLOT(d->slot), NULL);
+}
+
+/**
+ * Opens an interrupt IN endpoint and queues its transfers: from then on,
+ * each packet that comes in goes to report. One per device.
+ * (usb_bus_t's interrupt_in.)
+ *
+ * @param context   the device (device_t *)
+ * @param endpoint  the endpoint, from its descriptor
+ * @param report    receives what comes in
+ * @param driver    passed to report
+ * @return          false if one is open already, memory ran out or the
+ *                  controller refused
+ */
+static bool interrupt_in(void *context, const usb_endpoint_t *endpoint, usb_report_t report,
+                         void *driver) {
+    device_t    *d  = context;
+    interrupt_t *in = &d->intr;
+    if (in->dci || endpoint->max_packet == 0 || !ring_init(d->c, &in->ring, true)
+        || !(in->buffer = zeroed_pages(d->c, 1))) {
+        return false;
+    }
+    in->size   = endpoint->max_packet < INTR_SIZE_MAX ? endpoint->max_packet : INTR_SIZE_MAX;
+    in->report = report;
+    in->driver = driver;
+
+    /* Configure it (IN endpoint n has context index 2n+1), then queue the transfers. */
+    uint32_t dci = (endpoint->address & 0xFu) * 2 + 1;
+    d->c->busy++;
+    bool ok = configure_interrupt(d, endpoint, dci);
+    in->dci = ok ? dci : 0;
+    for (uint32_t i = 0; ok && i < INTR_TRBS; i++) {
+        queue_interrupt(d, in->buffer + i * INTR_SIZE_MAX);
+    }
+    d->c->busy--;
+    return ok;
+}
+
+/**
  * Sets up the device on a port, if there is one, and adds it to the USB
  * device list: enable the port, get a slot, address the device, fix the
  * packet size, and read its descriptors.
@@ -730,25 +919,26 @@ static bool set_packet_size(device_t *d, uint32_t speed) {
  * @param port  the port, from 1
  */
 static void setup_port(controller_t *c, uint32_t port) {
-    if (!port_enable(c, port)) {
+    if (device_count == USB_MAX_DEVICES || !port_enable(c, port)) {
         return;
     }
     uint32_t speed = PORT_SPEED(rd(c->op, port_offset(port)));
 
-    device_t d = { .c = c };
-    if (!run_command(c, 0, TRB_TYPE(TRB_ENABLE_SLOT), &d.slot) || d.slot == 0 || d.slot > c->slots
-        || !address_device(&d, port, speed) || !set_packet_size(&d, speed)) {
+    device_t *d = &devices[device_count];
+    *d          = (device_t){ .c = c };
+    if (!run_command(c, 0, TRB_TYPE(TRB_ENABLE_SLOT), &d->slot) || d->slot == 0
+        || d->slot > c->slots || !address_device(d, port, speed) || !set_packet_size(d, speed)) {
         return;
     }
+    device_count++;
+    c->by_slot[d->slot] = d;
 
-    /* The controller's part is done; the descriptors are USB's business. */
-    usb_device_t  device  = { .controller = c->number,
-                              .port       = (uint8_t)port,
-                              .speed      = (uint8_t)speed };
-    usb_control_t control = { control_in, &d };
-    if (usb_describe(&control, &device)) {
-        usb_add_device(&device);
-    }
+    /* The controller's part is done; the descriptors and class drivers are USB's business. */
+    usb_device_t device = { .controller = c->number,
+                            .port       = (uint8_t)port,
+                            .speed      = (uint8_t)speed };
+    usb_bus_t    bus    = { control_in, interrupt_in, d };
+    usb_setup_device(&bus, &device);
 }
 
 /**
@@ -775,9 +965,11 @@ static bool controller_start(controller_t *c, const pci_device_t *d) {
     }
     power_ports(c);
     delay(SETTLE);
+    c->busy++;
     for (uint32_t port = 1; port <= c->ports; port++) {
         setup_port(c, port);
     }
+    c->busy--;
     return true;
 }
 
@@ -815,5 +1007,22 @@ int xhci_init(usb_page_alloc_t alloc) {
             started++;
         }
     }
+    controller_count = started;
     return started;
+}
+
+/**
+ * Takes in the events the controllers have posted, and passes interrupt
+ * transfers on to their class drivers. Runs on every timer tick; skips a
+ * controller that is in the middle of a command or control transfer (that
+ * one passes the events on itself while it waits).
+ */
+void xhci_poll(void) {
+    for (int i = 0; i < controller_count; i++) {
+        controller_t *c = &controllers[i];
+        trb_t         event;
+        while (!c->busy && next_event(c, &event)) {
+            handle_event(c, &event);
+        }
+    }
 }

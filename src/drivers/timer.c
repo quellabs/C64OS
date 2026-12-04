@@ -5,28 +5,36 @@
 #define PIT_CHANNEL0 0x40
 #define PIT_COMMAND  0x43
 #define PIT_BASE_HZ  1193182 /* the PIT's input clock */
+#define MAX_HOOKS    4
 
 static volatile uint64_t ticks;
-static timer_hook_t      tick_hook;
+static timer_hook_t      hooks[MAX_HOOKS];
+static size_t            hook_count;
 
 /**
- * IRQ 0 handler: counts one tick and runs the tick hook, if there is one.
+ * IRQ 0 handler: counts one tick and runs the tick hooks, in the order they
+ * were added.
  */
 static void timer_irq(void) {
     ticks++;
-    if (tick_hook) {
-        tick_hook();
+    for (size_t i = 0; i < hook_count; i++) {
+        hooks[i]();
     }
 }
 
 /**
- * Sets a function to run on every tick, in the interrupt handler (with
- * interrupts off), such as the screen refresh.
+ * Adds a function to run on every tick, in the interrupt handler (with
+ * interrupts off), such as the screen refresh or USB polling.
  *
- * @param hook  the function, or NULL for none
+ * @param hook  the function
+ * @return      false if there are already MAX_HOOKS
  */
-void timer_set_tick_hook(timer_hook_t hook) {
-    tick_hook = hook;
+bool timer_add_tick_hook(timer_hook_t hook) {
+    if (hook_count == MAX_HOOKS) {
+        return false;
+    }
+    hooks[hook_count++] = hook;
+    return true;
 }
 
 /**

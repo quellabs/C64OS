@@ -7,7 +7,8 @@ Boots C64OS in a headless QEMU, optionally types keys, and saves screenshots.
     python tools/qemu-test.py --shots 2 --gap 0.5      # e.g. to see the cursor blink
 
 Keys use QEMU's sendkey names: a-z, 0-9, spc, ret, backspace, esc, up, down,
-left, right, shift-<key>, ... Screenshots go to build/test/shot<N>.png.
+left, right, shift-<key>, ...; NAME@MS holds a key down for MS milliseconds.
+Screenshots go to build/test/shot<N>.png.
 Build first (build.ps1); this script only boots build/esp.
 Exit code 0 when all screenshots were taken.
 """
@@ -107,7 +108,11 @@ def main():
         sock = connect(port, timeout=10)
         time.sleep(args.boot_wait)
         for key in args.keys.split():
-            monitor(sock, 'sendkey ' + key)
+            # NAME@MS holds the key down for MS milliseconds (for key repeat).
+            name, _, hold = key.partition('@')
+            monitor(sock, 'sendkey ' + name + (' ' + hold if hold else ''))
+            if hold:
+                time.sleep(int(hold) / 1000)
         time.sleep(1)
         for i in range(args.shots):
             ppm = os.path.join(args.out, 'shot%d.ppm' % i)

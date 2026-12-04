@@ -73,6 +73,30 @@ static inline void cpu_sti(void) {
 }
 
 /**
+ * Disables interrupts and says whether they were enabled, for
+ * cpu_irq_restore: a section that must not be interrupted, callable both
+ * with interrupts on and from an interrupt handler.
+ *
+ * @return  the RFLAGS value before
+ */
+static inline uint64_t cpu_irq_save(void) {
+    uint64_t flags;
+    __asm__ volatile("pushfq; pop %0; cli" : "=r"(flags)::"memory");
+    return flags;
+}
+
+/**
+ * Enables interrupts again if cpu_irq_save found them enabled.
+ *
+ * @param flags  what cpu_irq_save returned
+ */
+static inline void cpu_irq_restore(uint64_t flags) {
+    if (flags & 0x200) { /* RFLAGS.IF */
+        cpu_sti();
+    }
+}
+
+/**
  * Sleeps until the next interrupt (forever if interrupts are disabled).
  */
 static inline void cpu_halt(void) {

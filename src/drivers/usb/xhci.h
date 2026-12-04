@@ -5,15 +5,17 @@
  *
  * Takes each controller over from the firmware, resets it, and finds the
  * devices on its root ports: resets each port that has one, gives the
- * device a slot and an address, and has usb_describe read its descriptors.
- * Everything is polled, one command or transfer at a time, without
- * interrupts.
+ * device a slot and an address, and hands it to usb_setup_device. Class
+ * drivers may open an interrupt IN endpoint on a device (a keyboard's
+ * reports). Everything is polled, without interrupts: during setup one
+ * command or transfer at a time, afterwards xhci_poll on every timer tick.
  */
 #ifndef C64OS_XHCI_H
 #define C64OS_XHCI_H
 
 #include "drivers/usb/usb.h"
 
-int xhci_init(usb_page_alloc_t alloc);
+int  xhci_init(usb_page_alloc_t alloc);
+void xhci_poll(void);
 
 #endif

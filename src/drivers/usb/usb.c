@@ -1,21 +1,20 @@
 #include "drivers/usb/usb.h"
+#include "drivers/usb/usbkbd.h"
 #include "drivers/usb/xhci.h"
+#include "drivers/timer.h"
 #include "lib/lib.h"
 
 /* Standard requests and descriptor types (USB 2.0 spec, 9.4 and table 9-5). */
 #define REQUEST_GET_DESCRIPTOR 6
 #define DIR_IN_STANDARD_DEVICE 0x80
-#define DESC_DEVICE            1
-#define DESC_CONFIGURATION     2
-#define DESC_STRING            3
-#define DESC_INTERFACE         4
 
-#define CONFIG_MAX 1024 /* the most of a configuration descriptor read */
-#define STRING_MAX 255  /* a string descriptor's largest size */
+#define STRING_MAX 255 /* a string descriptor's largest size */
 
 static usb_device_t devices[USB_MAX_DEVICES];
 static size_t       device_count;
 static size_t       controller_count;
+
+static void usb_tick(void);
 
 /**
  * Finds the USB host controllers and the devices on their ports. Needs the
@@ -26,6 +25,9 @@ static size_t       controller_count;
  */
 int usb_init(usb_page_alloc_t alloc) {
     controller_count = (size_t)xhci_init(alloc);
+    if (controller_count > 0) {
+        timer_add_tick_hook(usb_tick);
+    }
     return (int)controller_count;
 }
 
@@ -58,29 +60,17 @@ const usb_device_t *usb_device_get(size_t i) {
 }
 
 /**
- * Adds a device to the list. Called by the controller drivers; devices past
- * USB_MAX_DEVICES are left out.
- *
- * @param device  the device, described
- */
-void usb_add_device(const usb_device_t *device) {
-    if (device_count < USB_MAX_DEVICES) {
-        devices[device_count++] = *device;
-    }
-}
-
-/**
  * Reads a descriptor with GET_DESCRIPTOR.
  *
- * @param control  the device's control endpoint
- * @param type     DESC_*
+ * @param bus      the device
+ * @param type     USB_DESC_*
  * @param index    which one of that type
  * @param lang     language ID, for strings; else 0
  * @param buf      receives it
  * @param length   how many bytes to read at most
  * @return         false if the transfer failed
  */
-static bool get_descriptor(const usb_control_t *control, uint8_t type, uint8_t index, uint16_t lang,
+static bool get_descriptor(const usb_bus_t *bus, uint8_t type, uint8_t index, uint16_t lang,
                            void *buf, uint16_t length) {
     usb_setup_t setup = {
         .request_type = DIR_IN_STANDARD_DEVICE,
@@ -89,7 +79,24 @@ static bool get_descriptor(const usb_control_t *control, uint8_t type, uint8_t i
         .index        = lang,
         .length       = length,
     };
-    return control->in(control->context, &setup, buf);
+    return bus->control_in(bus->context, &setup, buf);
+}
+
+/**
+ * Sends a request that moves no data, such as SET_CONFIGURATION.
+ *
+ * @param bus      the device
+ * @param type     bmRequestType: direction, type and recipient
+ * @param request  bRequest
+ * @param value    wValue
+ * @param index    wIndex
+ * @return         false if the device refused or did not answer
+ */
+bool usb_request(const usb_bus_t *bus, uint8_t type, uint8_t request, uint16_t value,
+                 uint16_t index) {
+    usb_setup_t setup = { type, request, value, index, 0 };
+    uint8_t     none;
+    return bus->control_in(bus->context, &setup, &none);
 }
 
 /**
@@ -103,29 +110,42 @@ static uint16_t le16(const uint8_t *p) {
 }
 
 /**
+ * Reads the device's first configuration descriptor, with the interface,
+ * endpoint and class descriptors that follow it.
+ *
+ * @param bus    the device
+ * @param buf    receives it (USB_CONFIG_MAX bytes)
+ * @param total  receives how many bytes were read
+ * @return       false if it could not be read
+ */
+bool usb_read_config(const usb_bus_t *bus, uint8_t *buf, uint16_t *total) {
+    /* The first 9 bytes give the whole configuration's length (bytes 2-3). */
+    if (!get_descriptor(bus, USB_DESC_CONFIGURATION, 0, 0, buf, 9)) {
+        return false;
+    }
+    *total = le16(buf + 2);
+    *total = *total > USB_CONFIG_MAX ? USB_CONFIG_MAX : *total;
+    return *total >= 9 && get_descriptor(bus, USB_DESC_CONFIGURATION, 0, 0, buf, *total);
+}
+
+/**
  * Takes the class of the device's first interface, for a device that says
  * its class is defined per interface (device class 0): most do.
  *
- * @param control  the device's control endpoint
- * @param device   the device; its class fields are filled in
+ * @param bus     the device
+ * @param device  the device; its class fields are filled in
  */
-static void read_interface_class(const usb_control_t *control, usb_device_t *device) {
-    static uint8_t buf[CONFIG_MAX];
-
-    /* The first 9 bytes give the whole configuration's length (bytes 2-3). */
-    if (!get_descriptor(control, DESC_CONFIGURATION, 0, 0, buf, 9)) {
-        return;
-    }
-    uint16_t total = le16(buf + 2);
-    total          = total > CONFIG_MAX ? CONFIG_MAX : total;
-    if (!get_descriptor(control, DESC_CONFIGURATION, 0, 0, buf, total)) {
+static void read_interface_class(const usb_bus_t *bus, usb_device_t *device) {
+    static uint8_t buf[USB_CONFIG_MAX];
+    uint16_t       total;
+    if (!usb_read_config(bus, buf, &total)) {
         return;
     }
 
-    /* Walk the descriptors that follow, each starting with its length and
-     * type, to the first interface descriptor (USB 2.0 spec, table 9-12). */
+    /* Walk the descriptors, each starting with its length and type, to the
+     * first interface descriptor (USB 2.0 spec, table 9-12). */
     for (uint16_t off = 0; off + 9 <= total && buf[off] >= 2; off += buf[off]) {
-        if (buf[off + 1] == DESC_INTERFACE) {
+        if (buf[off + 1] == USB_DESC_INTERFACE) {
             device->class_code = buf[off + 5];
             device->subclass   = buf[off + 6];
             device->protocol   = buf[off + 7];
@@ -137,16 +157,16 @@ static void read_interface_class(const usb_control_t *control, usb_device_t *dev
 /**
  * Reads a string descriptor as plain ASCII: other characters become '?'.
  *
- * @param control  the device's control endpoint
+ * @param bus      the device
  * @param index    the string's index; 0 means the device has none
  * @param lang     the language ID to ask for
  * @param out      receives the text, NUL-terminated (USB_NAME_MAX + 1 bytes)
  */
-static void read_string(const usb_control_t *control, uint8_t index, uint16_t lang, char *out) {
+static void read_string(const usb_bus_t *bus, uint8_t index, uint16_t lang, char *out) {
     static uint8_t buf[STRING_MAX];
 
     out[0] = '\0';
-    if (index == 0 || !get_descriptor(control, DESC_STRING, index, lang, buf, STRING_MAX)) {
+    if (index == 0 || !get_descriptor(bus, USB_DESC_STRING, index, lang, buf, STRING_MAX)) {
         return;
     }
 
@@ -168,22 +188,22 @@ static void read_string(const usb_control_t *control, uint8_t index, uint16_t la
  * Reads the manufacturer and product names, in the device's first
  * language (string descriptor 0 lists the languages).
  *
- * @param control  the device's control endpoint
+ * @param bus      the device
  * @param desc     the device descriptor
  * @param device   the device; its names are filled in
  */
-static void read_names(const usb_control_t *control, const uint8_t *desc, usb_device_t *device) {
+static void read_names(const usb_bus_t *bus, const uint8_t *desc, usb_device_t *device) {
     uint8_t langs[4];
 
     if (desc[14] == 0 && desc[15] == 0) {
         return; /* no manufacturer or product string */
     }
-    if (!get_descriptor(control, DESC_STRING, 0, 0, langs, sizeof langs) || langs[0] < 4) {
+    if (!get_descriptor(bus, USB_DESC_STRING, 0, 0, langs, sizeof langs) || langs[0] < 4) {
         return;
     }
     uint16_t lang = le16(langs + 2);
-    read_string(control, desc[14], lang, device->manufacturer);
-    read_string(control, desc[15], lang, device->name);
+    read_string(bus, desc[14], lang, device->manufacturer);
+    read_string(bus, desc[15], lang, device->name);
 }
 
 /**
@@ -192,13 +212,13 @@ static void read_names(const usb_control_t *control, const uint8_t *desc, usb_de
  * names. The device must have an address; its port, speed and controller
  * are filled in by the caller.
  *
- * @param control  the device's control endpoint
+ * @param bus      the device
  * @param device   receives the description
  * @return         false if not even the device descriptor could be read
  */
-bool usb_describe(const usb_control_t *control, usb_device_t *device) {
+static bool describe(const usb_bus_t *bus, usb_device_t *device) {
     uint8_t desc[18];
-    if (!get_descriptor(control, DESC_DEVICE, 0, 0, desc, sizeof desc)) {
+    if (!get_descriptor(bus, USB_DESC_DEVICE, 0, 0, desc, sizeof desc)) {
         return false;
     }
 
@@ -211,10 +231,35 @@ bool usb_describe(const usb_control_t *control, usb_device_t *device) {
     device->product     = le16(desc + 10);
 
     if (device->class_code == 0) {
-        read_interface_class(control, device);
+        read_interface_class(bus, device);
     }
-    read_names(control, desc, device);
+    read_names(bus, desc, device);
     return true;
+}
+
+/**
+ * Sets up a device a controller driver found: reads what it is, adds it to
+ * the device list and offers it to the class drivers. Devices past
+ * USB_MAX_DEVICES are left out.
+ *
+ * @param bus     the device, with an address
+ * @param device  its port, speed and controller; the rest is filled in
+ */
+void usb_setup_device(const usb_bus_t *bus, usb_device_t *device) {
+    if (device_count == USB_MAX_DEVICES || !describe(bus, device)) {
+        return;
+    }
+    device->in_use          = usbkbd_attach(bus);
+    devices[device_count++] = *device;
+}
+
+/**
+ * Runs on every timer tick: takes in what the devices sent, and lets the
+ * class drivers do their timed work (key repeat).
+ */
+static void usb_tick(void) {
+    xhci_poll();
+    usbkbd_tick();
 }
 
 /**
