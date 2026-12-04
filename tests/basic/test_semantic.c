@@ -244,6 +244,19 @@ static void test_records(void) {
                       "WITH TYPE<Vec>(1, 2)\n    PRINT .x\nEND WITH"));
     CHECK(fails(VEC "PRINT .x", BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
 
+    /* Aliases: another name for a type, written before or after it. */
+    CHECK(passes(VEC "TYPE Score AS INTEGER\nTYPE Place AS Spot\nTYPE Spot AS Vec\n"
+                     "SUB s(p AS Place, n AS Score)\nEND SUB\nDIM v AS Vec, p AS Place = v, n AS Score\n"
+                     "FOR i AS Score = 1 TO 2: NEXT\nCONST c AS Score = 2\ns v, c: p = TYPE<Place>(1, 2)\n"
+                     "REDIM a(2) AS Score"));
+    CHECK(fails("TYPE A AS B\nTYPE B AS A", BASIC_ERR_RECURSIVE_TYPE, 1));
+    CHECK(fails("TYPE A AS Nope", BASIC_ERR_UNDEFINED_TYPE, 1));
+    CHECK(fails("TYPE A AS INTEGER\nTYPE A AS DOUBLE", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("TYPE Score AS INTEGER\nPRINT TYPE<Score>(1)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(VEC "CONST c AS Vec = 1", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "FOR i AS Vec = 1 TO 2: NEXT", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("TYPE S AS STRING\nDIM n AS S = 1", BASIC_ERR_TYPE_MISMATCH, 2));
+
     /* Array fields sized later. */
     CHECK(passes(VEC "TYPE T\n    list(ANY) AS DOUBLE\n    vs(ANY, ANY) AS Vec\nEND TYPE\n"
                      "SUB fill(a() AS DOUBLE)\nEND SUB\nDIM x AS T, m(2) AS T\n"

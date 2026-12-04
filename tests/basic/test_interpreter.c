@@ -412,6 +412,10 @@ static void test_records(void) {
                  "dump c.items(): dump b.items()\n"
                  "WITH b\n    REDIM .items(0)\n    PRINT UBOUND(.items); LBOUND(.items)\nEND WITH",
                  "-1\nABC\nAXC\nABC\n 0 0\n"));
+    CHECK(prints("TYPE Score AS INTEGER\nTYPE Pair AS Spot\nTYPE Spot\n    a AS Score = 2.6\n"
+                 "    b AS DOUBLE\nEND TYPE\nDIM n AS Score = 7.4, p AS Pair = TYPE<Pair>(1.2, 1.5)\n"
+                 "DIM s AS Spot\nPRINT n; p.a; p.b; s.a",
+                 " 7 1 1.5 3\n"));
     CHECK(prints(ROOM "FOR i AS INTEGER = 1 TO 2\n    DIM r AS Room\n    PRINT r.title; \"|\";\n"
                       "    r.title = \"X\"\nNEXT",
                  "||"));

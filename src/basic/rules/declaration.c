@@ -276,7 +276,7 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
     do {
         ast_node_t *decl = parser_name(p, AST_DECL);
         if (kind == AST_CONST && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-            decl->op = rule_type(p, NULL);
+            decl->op = rule_type(p, &decl->c);
         }
         lexer_match(&p->lx, TOK_EQUAL);
         decl->b = rule_expression(p);
@@ -395,8 +395,9 @@ static void add_all(ast_list_t *list, ast_node_t *nodes) {
 }
 
 /**
- * Reads TYPE name, its fields, and END TYPE. Like a SUB, a TYPE stands in
- * the program itself, never inside a block, and cannot be typed at READY.
+ * Reads TYPE name, its fields, and END TYPE; or TYPE name AS type, another
+ * name for a type. Like a SUB, a TYPE stands in the program itself, never
+ * inside a block, and cannot be typed at READY.
  *
  * @param p  the parser
  * @return   its TYPE node
@@ -406,6 +407,10 @@ ast_node_t *rule_type_declaration(parser_t *p) {
     parser_top_level(p, t.line);
     ast_node_t *node = parser_name(p, AST_TYPE);
     node->line       = t.line;
+    if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+        node->op = rule_type(p, &node->c);
+        return node;
+    }
 
     /* The fields, up to END TYPE; a TYPE has at least one. */
     ast_list_t list;

@@ -499,6 +499,10 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         resolve_member(r, node);
         return false;
     case AST_RECORD:
+        if (node->op != TOK_NONE && node->op != TOK_IDENTIFIER) {
+            semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH,
+                           node->line); /* TYPE<an alias of INTEGER> */
+        }
         if (node->c) {
             node->symbol = (symbol_t *)semantic_record(r->s, node);
         }

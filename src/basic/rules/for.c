@@ -15,7 +15,7 @@ static ast_node_t *variable(parser_t *p) {
     ast_node_t *node = parser_name(p, AST_NAME);
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         node->kind = AST_DECL;
-        node->op   = rule_type(p, NULL);
+        node->op   = rule_type(p, &node->c);
     }
     return node;
 }

@@ -423,7 +423,12 @@ static void put_procedure(writer_t *w, const ast_node_t *node) {
 static void put_type(writer_t *w, const ast_node_t *node) {
     put_head(w, "TYPE ");
     put_name(w, node);
-    put_block(w, node->a);
+    if (!node->a) {
+        put(w, " AS ");
+        put_type_name(w, node);
+    } else {
+        put_block(w, node->a);
+    }
     put(w, ")");
 }
 

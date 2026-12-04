@@ -269,6 +269,9 @@ map(1).spot.x += 1
 - An array field goes wherever a whole array does: `UBOUND(bag.items)`,
   and as an argument, `list_all bag.items()`.
 - A `TYPE` cannot hold itself, not even through another `TYPE`.
+- `TYPE Score AS INTEGER` gives a type another name, usable wherever a
+  type is written (`DIM best AS Score`). An alias of a `TYPE` is the same
+  `TYPE`: `TYPE Place AS Room`.
 - Not yet: methods, constructors and operators of a `TYPE`, `UNION`, and
   fixed-length strings.
 
@@ -636,7 +639,7 @@ keeps high numbers free for them). The numbers never change.
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
 | `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST` (*before*) |
-| `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs (*before*) |
+| `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
 | `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB`; `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |

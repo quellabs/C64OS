@@ -150,8 +150,8 @@ static void test_declarations(void) {
     CHECK(tree_is("STATIC count AS DOUBLE", "(STATIC (count DOUBLE))"));
     CHECK(fails("DIM x", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DIM x AS 5", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("FOR i AS Vec = 1 TO 2: NEXT", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("CONST c AS Vec = 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(tree_is("FOR i AS Score = 1 TO 2: NEXT: CONST c AS Score = 1",
+                  "(FOR (i Score) 1 2 {}) (CONST (c Score = 1))"));
     CHECK(fails("VAR x", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("REDIM x AS DOUBLE", false, BASIC_ERR_SYNTAX, 1));
 }
@@ -210,6 +210,10 @@ static void test_records(void) {
 
     /* A TYPE stands in the program itself, with at least one field. */
     CHECK(fails("TYPE P\n    x AS DOUBLE", false, BASIC_ERR_EXPECTED_END_TYPE, 1));
+    CHECK(tree_is("TYPE Score AS INTEGER: TYPE Place AS Room",
+                  "(TYPE Score AS INTEGER) (TYPE Place AS Room)"));
+    CHECK(fails("TYPE Score AS INTEGER = 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE Score AS INTEGER", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
     CHECK(fails("TYPE P\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
     CHECK(tree_is("TYPE P\n    x AS DOUBLE = 1\n    AS STRING a, b = \"B\"\nEND TYPE",
                   "(TYPE P {(x DOUBLE = 1) (a STRING) (b STRING = \"B\")})"));
