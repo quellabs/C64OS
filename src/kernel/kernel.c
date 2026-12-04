@@ -61,7 +61,7 @@ static bool init_cpu(void) {
 }
 
 /**
- * Sets up memory management, programs and the drives. Memory management
+ * Sets up memory management, bitmap RAM, programs and the drives. Memory management
  * comes after init_cpu: the firmware's tables were in boot-services memory,
  * which the page allocator hands out, and identity-mapped, which
  * memmap_init removes. The disk drivers need memory (queues, buffers) and
@@ -73,6 +73,7 @@ static void init_memory_and_drives(const boot_info_t *info) {
     pages_init(info);
     memmap_init(info);
     selftest_memory();
+    video_bitmap_init(); /* without it, bitmap mode is just unavailable */
     programs_init();
 
     nvme_init(page_alloc);

@@ -20,11 +20,12 @@ static const char *const exception_names[32] = {
 #define PAGE_FAULT 14
 
 /**
- * Switches the screen to the panic colours and prints the heading. Disables
- * interrupts first.
+ * Switches the screen to text mode and the panic colours and prints the
+ * heading. Disables interrupts first.
  */
 static void begin(void) {
     cpu_cli();
+    video_set_mode(VIDEO_MODE_TEXT); /* the report is text, whatever was shown */
     video_set_border(COLOR_RED);
     console_set_color(COLOR_WHITE, COLOR_RED);
     console_clear();

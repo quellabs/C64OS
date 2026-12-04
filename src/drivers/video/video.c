@@ -2,6 +2,7 @@
 #include "drivers/video/font.h"
 #include "lib/lib.h"
 #include "arch/x86_64/paging.h"
+#include "kernel/pages.h"
 
 #define MAX_COLS     256
 #define MAX_ROWS     160
@@ -17,12 +18,17 @@ static const uint32_t palette_rgb[16] = {
 static uint8_t screen_ram[MAX_COLS * MAX_ROWS];
 static uint8_t color_ram[MAX_COLS * MAX_ROWS];
 
-static video_info_t info;
-static uint32_t    *fb;                 /* framebuffer base */
-static uint32_t     pitch;              /* pixels per scan line */
-static uint32_t     cell;               /* cell size in pixels */
-static uint32_t     origin_x, origin_y; /* top-left of the text area */
-static uint32_t     palette_px[16];     /* palette in the framebuffer's pixel format */
+/* Bitmap RAM: one 0x00RRGGBB pixel per logical pixel, rows of bitmap_width. */
+static uint32_t *bitmap_ram;
+
+static video_info_t   info;
+static video_mode_t   mode = VIDEO_MODE_TEXT;
+static pixel_format_t format;
+static uint32_t      *fb;                 /* framebuffer base */
+static uint32_t       pitch;              /* pixels per scan line */
+static uint32_t       cell;               /* cell size in pixels */
+static uint32_t       origin_x, origin_y; /* top-left of the text area */
+static uint32_t       palette_px[16];     /* palette in the framebuffer's pixel format */
 
 static uint32_t cursor_col, cursor_row;
 static bool     cursor_visible;
@@ -47,12 +53,17 @@ static void fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t p
 
 /**
  * Renders one cell from screen and colour RAM into the framebuffer, in
- * reverse video if the cursor is on it.
+ * reverse video if the cursor is on it. Draws nothing in bitmap mode.
  *
  * @param col  column
  * @param row  row
  */
 static void draw_cell(uint32_t col, uint32_t row) {
+    /* In bitmap mode screen RAM is only stored, not shown. */
+    if (mode != VIDEO_MODE_TEXT) {
+        return;
+    }
+
     size_t  idx  = (size_t)row * info.cols + col;
     uint8_t ch   = screen_ram[idx];
     uint8_t attr = color_ram[idx];
@@ -96,17 +107,46 @@ static void redraw_all(void) {
 }
 
 /**
- * Converts the palette to the framebuffer's pixel format.
+ * Converts a colour to the framebuffer's pixel format.
  *
- * @param format  PIXEL_BGRX or PIXEL_RGBX
+ * @param rgb  colour as 0x00RRGGBB
+ * @return     the same colour as a framebuffer pixel
  */
-static void convert_palette(pixel_format_t format) {
+static uint32_t rgb_to_px(uint32_t rgb) {
+    if (format == PIXEL_BGRX) {
+        return rgb; /* bytes B,G,R,x == 0x00RRGGBB little-endian */
+    }
+    return ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);
+}
+
+/**
+ * Converts the palette to the framebuffer's pixel format.
+ */
+static void convert_palette(void) {
     for (int i = 0; i < 16; i++) {
-        uint32_t c = palette_rgb[i];
-        if (format == PIXEL_BGRX) {
-            palette_px[i] = c; /* bytes B,G,R,x == 0x00RRGGBB little-endian */
-        } else {
-            palette_px[i] = ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+        palette_px[i] = rgb_to_px(palette_rgb[i]);
+    }
+}
+
+/**
+ * Renders all of bitmap RAM into the text area of the framebuffer, each
+ * logical pixel as a square of scale by scale framebuffer pixels.
+ */
+static void redraw_bitmap(void) {
+    for (uint32_t y = 0; y < info.bitmap_height; y++) {
+        const uint32_t *src = bitmap_ram + (size_t)y * info.bitmap_width;
+
+        /* One bitmap row becomes scale identical framebuffer lines. Each is
+         * written from bitmap RAM, never copied from the framebuffer, which
+         * can be very slow to read. */
+        for (uint32_t s = 0; s < info.scale; s++) {
+            uint32_t *dst = fb + (size_t)(origin_y + y * info.scale + s) * pitch + origin_x;
+            for (uint32_t x = 0; x < info.bitmap_width; x++) {
+                uint32_t px = rgb_to_px(src[x]);
+                for (uint32_t k = 0; k < info.scale; k++) {
+                    *dst++ = px;
+                }
+            }
         }
     }
 }
@@ -151,8 +191,119 @@ bool video_init(const framebuffer_t *framebuffer) {
     origin_x = (info.width - info.cols * cell) / 2;
     origin_y = (info.height - info.rows * cell) / 2;
 
-    convert_palette(framebuffer->format);
+    /* The bitmap covers the text area in unscaled pixels: 8x8 per cell. */
+    info.bitmap_width  = info.cols * 8;
+    info.bitmap_height = info.rows * 8;
+
+    format = framebuffer->format;
+    convert_palette();
     return true;
+}
+
+/**
+ * Allocates bitmap RAM and clears it to black. Needs the page allocator, so
+ * it runs after video_init, once memory management is up. Until it has run,
+ * bitmap mode is not available.
+ *
+ * @return  false if there was not enough memory
+ */
+bool video_bitmap_init(void) {
+    size_t   bytes = (size_t)info.bitmap_width * info.bitmap_height * sizeof(uint32_t);
+    uint64_t count = (bytes + PAGE_SIZE - 1) / PAGE_SIZE;
+
+    uint64_t phys = page_alloc(count);
+    if (!phys) {
+        return false;
+    }
+    bitmap_ram = phys_to_virt(phys);
+    memset(bitmap_ram, 0, bytes);
+    return true;
+}
+
+/**
+ * Selects what the text area shows: screen and colour RAM, or bitmap RAM,
+ * like the bitmap-mode bit of the VIC-II. The memory not shown keeps its
+ * contents and can still be written; switching back shows it as it is.
+ *
+ * @param new_mode  VIDEO_MODE_TEXT or VIDEO_MODE_BITMAP
+ * @return          false if bitmap mode was asked for but has no memory
+ */
+bool video_set_mode(video_mode_t new_mode) {
+    if (new_mode == VIDEO_MODE_BITMAP && !bitmap_ram) {
+        return false;
+    }
+
+    /* Repaint the whole text area from the memory that is now shown. */
+    mode = new_mode;
+    if (mode == VIDEO_MODE_BITMAP) {
+        redraw_bitmap();
+    } else {
+        redraw_all();
+    }
+    return true;
+}
+
+/**
+ * The current display mode.
+ *
+ * @return  VIDEO_MODE_TEXT or VIDEO_MODE_BITMAP
+ */
+video_mode_t video_mode(void) {
+    return mode;
+}
+
+/**
+ * Sets one pixel of bitmap RAM, and draws it if bitmap mode is on. Does
+ * nothing outside the bitmap or before video_bitmap_init.
+ *
+ * @param x    column, 0 to bitmap_width - 1
+ * @param y    row, 0 to bitmap_height - 1
+ * @param rgb  colour as 0x00RRGGBB
+ */
+void video_plot(uint32_t x, uint32_t y, uint32_t rgb) {
+    if (!bitmap_ram || x >= info.bitmap_width || y >= info.bitmap_height) {
+        return;
+    }
+
+    bitmap_ram[(size_t)y * info.bitmap_width + x] = rgb & 0xFFFFFF;
+    if (mode == VIDEO_MODE_BITMAP) {
+        fill_rect(origin_x + x * info.scale, origin_y + y * info.scale, info.scale, info.scale,
+                  rgb_to_px(rgb));
+    }
+}
+
+/**
+ * The colour of one pixel of bitmap RAM.
+ *
+ * @param x  column
+ * @param y  row
+ * @return   colour as 0x00RRGGBB, or 0 outside the bitmap
+ */
+uint32_t video_get_pixel(uint32_t x, uint32_t y) {
+    if (!bitmap_ram || x >= info.bitmap_width || y >= info.bitmap_height) {
+        return 0;
+    }
+    return bitmap_ram[(size_t)y * info.bitmap_width + x];
+}
+
+/**
+ * Fills all of bitmap RAM with one colour, and draws it if bitmap mode is on.
+ *
+ * @param rgb  colour as 0x00RRGGBB
+ */
+void video_bitmap_clear(uint32_t rgb) {
+    if (!bitmap_ram) {
+        return;
+    }
+
+    size_t n = (size_t)info.bitmap_width * info.bitmap_height;
+    for (size_t i = 0; i < n; i++) {
+        bitmap_ram[i] = rgb & 0xFFFFFF;
+    }
+    if (mode == VIDEO_MODE_BITMAP) {
+        fill_rect(origin_x, origin_y, info.bitmap_width * info.scale,
+                  info.bitmap_height * info.scale, rgb_to_px(rgb));
+    }
 }
 
 /**
