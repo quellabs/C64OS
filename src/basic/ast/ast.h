@@ -91,7 +91,8 @@
  *   SUB       text: the name; a: the parameters (DECLs); body
  *   FUNCTION  text: the name; a: the parameters; op: the result's type,
  *             and c its name as in DECL; body
- *   TYPE      text: the name; a: the fields (DECLs)
+ *   TYPE      text: the name; a: the fields (DECLs); a field sized
+ *             later has a RANGE without bounds for each ANY
  *   WITH      a: the record; body; text of length 0: the name of the
  *             block's variable for the record, which ".field" uses (a
  *             NAME of length 0 before the MEMBER)

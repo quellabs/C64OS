@@ -265,7 +265,11 @@ static void put_type_name(writer_t *w, const ast_node_t *node) {
 static void put_decl(writer_t *w, const ast_node_t *node) {
     put(w, "(");
     put(w, (node->flags & AST_BYREF) ? "BYREF " : (node->flags & AST_BYVAL) ? "BYVAL " : "");
-    put_name(w, node);
+    if (node->d) {
+        put_node(w, node->d);
+    } else {
+        put_name(w, node);
+    }
     if (node->flags & AST_ARRAY) {
         put(w, "(");
         put_list(w, node->a, ", ");
@@ -581,6 +585,10 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         put(w, ")");
         break;
     case AST_RANGE:
+        if (!node->b) {
+            put(w, "ANY");
+            break;
+        }
         if (node->a) {
             put_node(w, node->a);
             put(w, " TO ");

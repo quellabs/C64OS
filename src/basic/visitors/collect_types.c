@@ -50,6 +50,7 @@ static void add_fields(semantic_t *s, symbol_t *type) {
         field->declared   = decl->op;
         field->record     = semantic_record(s, decl);
         field->dimensions = ast_list_count(decl->a);
+        field->flags      = (array && !decl->a->b) ? SYM_DYNAMIC : 0;
         field->slot       = type->frame++;
         field->node       = decl;
         decl->symbol      = field;

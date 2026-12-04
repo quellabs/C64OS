@@ -243,6 +243,30 @@ static void test_records(void) {
                       "    PRINT .title\nEND WITH\nWITH f()\n    PRINT .title\nEND WITH\n"
                       "WITH TYPE<Vec>(1, 2)\n    PRINT .x\nEND WITH"));
     CHECK(fails(VEC "PRINT .x", BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+
+    /* Array fields sized later. */
+    CHECK(passes(VEC "TYPE T\n    list(ANY) AS DOUBLE\n    vs(ANY, ANY) AS Vec\nEND TYPE\n"
+                     "SUB fill(a() AS DOUBLE)\nEND SUB\nDIM x AS T, m(2) AS T\n"
+                     "REDIM x.list(5): REDIM PRESERVE m(1).vs(1 TO 2, 3) AS Vec\n"
+                     "fill x.list(): PRINT UBOUND(m(1).list); LBOUND(x.vs, 2)\n"
+                     "DIM d(ANY) AS DOUBLE\nREDIM d(3)\nWITH x\n    REDIM .list(2)\nEND WITH"));
+    CHECK(fails("TYPE T\n    a(3) AS DOUBLE\nEND TYPE\nDIM x AS T\nREDIM x.a(5)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails("TYPE T\n    a AS DOUBLE\nEND TYPE\nDIM x AS T\nREDIM x.a(5)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails("TYPE T\n    a(ANY) AS DOUBLE\nEND TYPE\nDIM x AS T\nREDIM x.a(1, 2)",
+                BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 5));
+    CHECK(fails("TYPE T\n    a(ANY) AS DOUBLE\nEND TYPE\nDIM x AS T\nREDIM x.a(2) AS STRING",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("TYPE T\n    a(ANY) AS DOUBLE\nEND TYPE\nFUNCTION f() AS T\nEND FUNCTION\n"
+                "REDIM f().a(2)",
+                BASIC_ERR_SYNTAX, 6));
+    CHECK(fails("TYPE T\n    a(ANY) AS DOUBLE\nEND TYPE\nSUB s(x() AS STRING)\nEND SUB\n"
+                "DIM x AS T\ns x.a()",
+                BASIC_ERR_TYPE_MISMATCH, 7));
+    CHECK(fails("TYPE T\n    a(ANY) AS DOUBLE\nEND TYPE\nDIM m(2) AS T\nPRINT UBOUND(m(\"X\").a)",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("DIM d(ANY) AS DOUBLE\nREDIM d(1, 2)", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 2));
     CHECK(fails(VEC "DIM x AS DOUBLE\nWITH x\nEND WITH", BASIC_ERR_TYPE_MISMATCH, 6));
     CHECK(fails(VEC "DIM m(2) AS Vec\nWITH m\nEND WITH", BASIC_ERR_ARRAY_INDEX_EXPECTED, 6));
     CHECK(fails(VEC "WITH (1, 2)\nEND WITH", BASIC_ERR_TYPE_MISMATCH, 5));

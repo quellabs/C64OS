@@ -146,7 +146,26 @@ static void expect_numbers(semantic_t *s, ast_node_t *list) {
  * @return      true if it is
  */
 static bool is_whole_array(const ast_node_t *node) {
-    return node->kind == AST_NAME && node->symbol && node->symbol->kind == SYM_ARRAY && !node->a;
+    bool named = node->kind == AST_NAME || (node->kind == AST_MEMBER && symbols_is_place(node));
+    return named && node->symbol && node->symbol->kind == SYM_ARRAY && !node->a;
+}
+
+/**
+ * Checks a whole array, where one is wanted: an array's name, or a
+ * record's array field, whose record is checked too.
+ *
+ * @param s     the analysis
+ * @param node  the node
+ * @return      true if it is a whole array
+ */
+static bool whole_array(semantic_t *s, ast_node_t *node) {
+    if (!is_whole_array(node)) {
+        return false;
+    }
+    if (node->kind == AST_MEMBER) {
+        check_expression(s, node->b);
+    }
+    return true;
 }
 
 /**
@@ -168,7 +187,7 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
         }
 
         /* An array parameter takes a whole array of the same type. */
-        if (!is_whole_array(arg) || arg->symbol->type != type || arg->symbol->record != record) {
+        if (!whole_array(s, arg) || arg->symbol->type != type || arg->symbol->record != record) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
         arg->type = type;
@@ -191,7 +210,7 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
         expect(s, arg, TYPE_STRING);
         break;
     case 'A':
-        if (!is_whole_array(arg)) {
+        if (!whole_array(s, arg)) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
         arg->type = arg->symbol->type;
@@ -440,11 +459,14 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
  */
 static void check_declaration(semantic_t *s, const ast_node_t *node) {
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
-        for (ast_node_t *range = decl->a; range; range = range->next) {
+        for (ast_node_t *range = decl->a; range && range->b; range = range->next) {
             if (range->a) {
                 expect(s, range->a, TYPE_DOUBLE);
             }
             expect(s, range->b, TYPE_DOUBLE);
+        }
+        if (decl->d) {
+            check_expression(s, decl->d->b);
         }
         if (decl->b) {
             expect_like(s, decl->b, decl->symbol->type, decl->symbol->record);

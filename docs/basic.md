@@ -184,9 +184,12 @@ DIM grid(1 TO 8, 1 TO 8) AS DOUBLE    ' 64 numbers
 DIM names() AS STRING                 ' size set later:
 REDIM names(5)
 REDIM PRESERVE names(20)              ' bigger, keeping what was there
+DIM table(ANY, ANY) AS DOUBLE         ' size set later, with 2 dimensions
 ```
 
-An index outside the bounds is `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
+`DIM a()` leaves the number of dimensions to the first `REDIM`;
+`DIM a(ANY, ANY)` fixes it. An index outside the bounds is
+`?OUT OF BOUNDS ARRAY ACCESS ERROR`.
 `UBOUND(a)` and `LBOUND(a)` give the bounds (`UBOUND(a, 2)` for the second
 dimension).
 
@@ -259,7 +262,12 @@ map(1).spot.x += 1
   ```
 
 - The bounds of an array field are numbers or `CONST`s written above the
-  `TYPE`: `cells(1 TO SIZE) AS STRING`.
+  `TYPE`: `cells(1 TO SIZE) AS STRING`. An array field sized later is
+  written with `ANY` for each dimension, `items(ANY) AS STRING`, and sized
+  with `REDIM bag.items(1 TO n)` (`PRESERVE` too). A copy of the record
+  copies the array.
+- An array field goes wherever a whole array does: `UBOUND(bag.items)`,
+  and as an argument, `list_all bag.items()`.
 - A `TYPE` cannot hold itself, not even through another `TYPE`.
 - Not yet: methods, constructors and operators of a `TYPE`, `UNION`, and
   fixed-length strings.

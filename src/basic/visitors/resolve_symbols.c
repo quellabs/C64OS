@@ -140,7 +140,7 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
         }
         uint32_t flags = (node->flags & AST_SHARED) ? SYM_SHARED : 0;
         flags |= ((node->flags & AST_STATIC) && r->procedure) ? SYM_STATIC : 0;
-        flags |= (array && !decl->a) ? SYM_DYNAMIC : 0;
+        flags |= (array && (!decl->a || !decl->a->b)) ? SYM_DYNAMIC : 0;
 
         symbol_t *sym   = declare_typed(r, decl, array ? SYM_ARRAY : SYM_VARIABLE, flags);
         sym->dimensions = ast_list_count(decl->a);
@@ -199,6 +199,33 @@ static void redim_name(resolver_t *r, ast_node_t *decl) {
     }
     sym->dimensions = count;
     decl->symbol    = sym;
+}
+
+/**
+ * Resolves a REDIM of a record's array field, "REDIM r.list(5)": a field
+ * sized later (ANY) of a variable's, an element's or a field's record.
+ *
+ * @param r     the pass
+ * @param decl  the DECL, its MEMBER in d
+ */
+static void redim_field(resolver_t *r, ast_node_t *decl) {
+    ast_walk(&r->base, decl->d);
+    symbol_t *field = decl->d->symbol;
+    if (field->kind != SYM_ARRAY || !(field->flags & SYM_DYNAMIC)) {
+        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+    }
+    if (!symbols_is_place(decl->d)) {
+        semantic_raise(r->s, BASIC_ERR_SYNTAX, decl->line);
+    }
+    if (decl->op != TOK_NONE
+        && (semantic_keyword_type(decl->op) != field->type
+            || semantic_record(r->s, decl) != field->record)) {
+        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
+    }
+    if (ast_list_count(decl->a) != field->dimensions) {
+        semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
+    }
+    decl->symbol = field;
 }
 
 /**
@@ -443,7 +470,11 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_REDIM:
         for (ast_node_t *decl = node->a; decl; decl = decl->next) {
             ast_walk(v, decl->a);
-            redim_name(r, decl);
+            if (decl->d) {
+                redim_field(r, decl);
+            } else {
+                redim_name(r, decl);
+            }
         }
         return false;
     case AST_VAR:

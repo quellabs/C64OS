@@ -103,7 +103,8 @@ static basic_record_t *open_record(interp_t *in, cell_t *cell, const symbol_t *t
 }
 
 /**
- * The cell of a record's field, or of an element of an array field. A
+ * The cell of a record's field, of an element of an array field, or of
+ * the whole array field when the MEMBER has no indexes. A
  * record that is no variable's, a FUNCTION's result or one made on the
  * spot, is worked out into temp, which the caller then clears.
  *
@@ -133,7 +134,7 @@ static cell_t *member_cell(interp_t *in, const ast_node_t *node, cell_t *temp) {
     /* The record, made if it is empty, and the field in it. */
     basic_record_t *r    = open_record(in, holder, base->symbol->record, node->line);
     cell_t         *cell = &r->cells[node->symbol->slot];
-    if (node->symbol->kind == SYM_ARRAY) {
+    if (node->symbol->kind == SYM_ARRAY && node->a) {
         return index_array(in, cell->array, index, count, node->line);
     }
     return cell;
@@ -180,6 +181,18 @@ cell_t eval_record(interp_t *in, const ast_node_t *node) {
         store(in, field, &value.record->cells[slot], eval(in, arg), arg->line);
     }
     return value;
+}
+
+/**
+ * The cell that holds a whole array: a variable's, or a record's array
+ * field (for LBOUND, UBOUND and array arguments).
+ *
+ * @param in    the interpreter
+ * @param node  the NAME or MEMBER, without indexes
+ * @return      the cell
+ */
+cell_t *array_cell(interp_t *in, const ast_node_t *node) {
+    return node->kind == AST_MEMBER ? target_cell(in, node) : variable_cell(in, node->symbol);
 }
 
 /**

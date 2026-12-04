@@ -260,7 +260,7 @@ static void pass_arguments(interp_t *in, const ast_node_t *params, const ast_nod
         /* Arrays, and variables passed BYREF, are referred to. */
         cell_t *target = NULL;
         if (sym->kind == SYM_ARRAY) {
-            target = variable_cell(in, args->symbol);
+            target = array_cell(in, args);
         } else if (sym->flags & SYM_BYREF) {
             target = reference(in, args);
         }

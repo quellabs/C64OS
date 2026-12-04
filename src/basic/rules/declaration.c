@@ -38,13 +38,17 @@ token_type_t rule_type(parser_t *p, ast_node_t **name) {
 }
 
 /**
- * Reads one dimension of an array: "upper" or "lower TO upper".
+ * Reads one dimension of an array: "upper", "lower TO upper", or ANY for
+ * one sized later.
  *
  * @param p  the parser
- * @return   its RANGE node
+ * @return   its RANGE node; without bounds for ANY
  */
 static ast_node_t *dimension(parser_t *p) {
     ast_node_t *range = parser_node(p, AST_RANGE, lexer_line(&p->lx));
+    if (lexer_optional_match(&p->lx, TOK_ANY, NULL)) {
+        return range;
+    }
     ast_node_t *bound = rule_expression(p);
     if (lexer_optional_match(&p->lx, TOK_TO, NULL)) {
         range->a = bound;
@@ -56,7 +60,8 @@ static ast_node_t *dimension(parser_t *p) {
 
 /**
  * Reads an array's dimensions if they follow a name: "(10)", "(1 TO 8,
- * 1 TO 8)", or "()" for an array sized later.
+ * 1 TO 8)", or "()" or "(ANY, ANY)" for an array sized later. ANY stands
+ * for every dimension or for none.
  *
  * @param p     the parser
  * @param decl  the DECL they belong to: gets them, and AST_ARRAY
@@ -76,6 +81,82 @@ static void dimensions(parser_t *p, ast_node_t *decl) {
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
     }
     decl->a = list.first;
+
+    for (const ast_node_t *range = decl->a; range; range = range->next) {
+        if (!range->b != !decl->a->b) {
+            parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
+        }
+    }
+}
+
+/**
+ * Whether the parentheses that follow are the indexes of a record before
+ * a ".", as in "rooms(i).list(5)", not an array's dimensions.
+ *
+ * @param p  the parser, before the "("
+ * @return   true if a "." follows the ")"
+ */
+static bool indexes_follow(parser_t *p) {
+    lexer_state_t at    = lexer_save(&p->lx);
+    int           depth = 0;
+    token_type_t  t;
+    do {
+        t = lexer_next(&p->lx).type;
+        depth += (t == TOK_PAREN_OPEN) - (t == TOK_PAREN_CLOSE);
+    } while (depth > 0 && t != TOK_SOURCE_END);
+    bool dot = lexer_peek(&p->lx).type == TOK_DOT;
+    lexer_restore(&p->lx, at);
+    return dot;
+}
+
+/**
+ * Whether a record's indexes or a "." come next, so a field follows.
+ *
+ * @param p  the parser
+ * @return   true if they do
+ */
+static bool field_follows(parser_t *p) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    return next == TOK_DOT || (next == TOK_PAREN_OPEN && indexes_follow(p));
+}
+
+/**
+ * Reads what a REDIM sizes, up to its dimensions: an array's name, or a
+ * record's array field, "rooms(i).list" or ".list" inside a WITH, which
+ * the DECL keeps in d (a MEMBER without indexes) and whose name it takes.
+ *
+ * @param p  the parser
+ * @return   the DECL
+ */
+static ast_node_t *redim_target(parser_t *p) {
+    ast_node_t *decl;
+    ast_node_t *field;
+    if (lexer_peek(&p->lx).type == TOK_DOT) {
+        field = rule_with_record(p);
+        decl  = parser_node(p, AST_DECL, field->line);
+    } else {
+        decl = parser_name(p, AST_DECL);
+        if (!field_follows(p)) {
+            return decl;
+        }
+        field         = parser_node(p, AST_NAME, decl->line);
+        field->text   = decl->text;
+        field->length = decl->length;
+    }
+
+    /* The record: the name with its indexes, then every field but the last. */
+    do {
+        field->a = rule_arguments(p, &field->flags);
+        lexer_match(&p->lx, TOK_DOT);
+        ast_node_t *next = parser_name(p, AST_MEMBER);
+        next->b          = field;
+        field            = next;
+    } while (field_follows(p));
+
+    decl->text   = field->text;
+    decl->length = field->length;
+    decl->d      = field;
+    return decl;
 }
 
 /**
@@ -146,7 +227,8 @@ ast_node_t *rule_dim(parser_t *p) {
 }
 
 /**
- * Reads REDIM [PRESERVE] names(dimensions) [AS type], ...
+ * Reads REDIM [PRESERVE] names(dimensions) [AS type], ..., where a name
+ * may be a record's array field.
  *
  * @param p  the parser
  * @return   its REDIM node
@@ -161,11 +243,14 @@ ast_node_t *rule_redim(parser_t *p) {
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_node_t *decl = parser_name(p, AST_DECL);
+        ast_node_t *decl = redim_target(p);
         if (lexer_peek(&p->lx).type != TOK_PAREN_OPEN) {
             parser_unexpected(p);
         }
         dimensions(p, decl);
+        if (decl->a && !decl->a->b) {
+            parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
+        }
         if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
             decl->op = rule_type(p, &decl->c);
         }

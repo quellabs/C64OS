@@ -295,7 +295,7 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
     }
 
     /* PRESERVE keeps the elements, and makes records for the new ones. */
-    cell_t *cell = variable_cell(in, decl->symbol);
+    cell_t *cell = decl->d ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
     if (preserve && cell->array) {
         uint64_t kept = cell->array->count;
         value.array   = array_resize(in->heap, cell->array, &shape, decl->line);
@@ -325,7 +325,7 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
 
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
         const symbol_t *sym = decl->symbol;
-        if (sym->kind == SYM_ARRAY && decl->a) {
+        if (sym->kind == SYM_ARRAY && !(sym->flags & SYM_DYNAMIC)) {
             size_array(in, decl, false);
         } else if (sym->kind == SYM_ARRAY) {
             cell_clear(in->heap, variable_cell(in, sym));

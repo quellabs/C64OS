@@ -402,6 +402,16 @@ static void test_records(void) {
     CHECK(stops(ROOM "DIM r AS Room\nWITH r\n    WITH .spot\n        PRINT 1 / .x\n"
                      "    END WITH\nEND WITH",
                 BASIC_ERR_DIVISION_BY_ZERO, 13));
+    CHECK(prints("TYPE Bag\n    items(ANY) AS STRING\n    count AS INTEGER\nEND TYPE\n"
+                 "SUB add(b AS Bag, s AS STRING)\n    b.count += 1\n"
+                 "    REDIM PRESERVE b.items(1 TO b.count)\n    b.items(b.count) = s\nEND SUB\n"
+                 "SUB dump(list() AS STRING)\n    FOR i AS INTEGER = LBOUND(list) TO UBOUND(list)\n"
+                 "        PRINT list(i);\n    NEXT\n    PRINT\nEND SUB\n"
+                 "DIM b AS Bag\nPRINT UBOUND(b.items)\nadd b, \"A\": add b, \"B\": add b, \"C\"\n"
+                 "dump b.items()\nDIM c AS Bag = b\nc.items(2) = \"X\"\n"
+                 "dump c.items(): dump b.items()\n"
+                 "WITH b\n    REDIM .items(0)\n    PRINT UBOUND(.items); LBOUND(.items)\nEND WITH",
+                 "-1\nABC\nAXC\nABC\n 0 0\n"));
     CHECK(prints(ROOM "FOR i AS INTEGER = 1 TO 2\n    DIM r AS Room\n    PRINT r.title; \"|\";\n"
                       "    r.title = \"X\"\nNEXT",
                  "||"));

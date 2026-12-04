@@ -304,7 +304,7 @@ static basic_string_t *radix_text(interp_t *in, const ast_node_t *node) {
  * @return      the bound; for an array not sized yet, 0 and -1
  */
 static double bound(interp_t *in, const ast_node_t *node) {
-    const basic_array_t *a = variable_cell(in, node->a->symbol)->array;
+    const basic_array_t *a = array_cell(in, node->a)->array;
     int64_t              d = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 1;
     if (!a) {
         return node->op == TOK_LBOUND ? 0 : -1;

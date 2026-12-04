@@ -192,6 +192,18 @@ static void test_records(void) {
     CHECK(tree_is("WITH m(1).spot: WITH TYPE<Vec>(1): END WITH: END WITH",
                   "(WITH m(1).spot {(WITH TYPE<Vec>(1) {})})"));
     CHECK(fails("WITH r\n.x = 1", false, BASIC_ERR_EXPECTED_END_WITH, 1));
+
+    /* Array fields sized later, and REDIM of them. */
+    CHECK(tree_is("TYPE T\n    list(ANY) AS STRING\n    grid(ANY, ANY) AS Vec\nEND TYPE",
+                  "(TYPE T {(list(ANY) STRING) (grid(ANY, ANY) Vec)})"));
+    CHECK(tree_is("DIM a(ANY) AS DOUBLE", "(DIM (a(ANY) DOUBLE))"));
+    CHECK(tree_is("REDIM r.list(1 TO n), m(i).spot.grid(2, (3)) AS Vec, f().a(1), a(2)",
+                  "(REDIM (r.list(1 TO n)) (m(i).spot.grid(2, 3) Vec) (f().a(1)) (a(2)))"));
+    CHECK(tree_is("WITH r: REDIM PRESERVE .list(4): END WITH",
+                  "(WITH r {(REDIM PRESERVE (.list(4)))})"));
+    CHECK(fails("DIM a(ANY, 2) AS DOUBLE", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("REDIM a(ANY)", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("REDIM r.list", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("END WITH", false, BASIC_ERR_END_WITH_WITHOUT_WITH, 1));
     CHECK(fails("WITH r\n.x\nEND WITH", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("r = TYPE<Vec(1)", false, BASIC_ERR_SYNTAX, 1));

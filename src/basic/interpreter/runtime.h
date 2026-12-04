@@ -77,6 +77,7 @@ void           make_elements(interp_t *in, basic_array_t *a, uint64_t from, cons
                              uint32_t line);
 cell_t        *target_cell(interp_t *in, const ast_node_t *node);
 cell_t         eval_member(interp_t *in, const ast_node_t *node);
+cell_t        *array_cell(interp_t *in, const ast_node_t *node);
 cell_t         eval_record(interp_t *in, const ast_node_t *node);
 flow_t         exec_with(interp_t *in, const ast_node_t *node);
 
