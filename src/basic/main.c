@@ -366,66 +366,15 @@ static int64_t io_gfx_set(basic_io_t *io, uint32_t width, uint32_t height, uint3
 }
 
 /**
- * Describes the screen.
- *
- * @param io    the machine
- * @param info  receives the description
- * @return      0, or a KERNAL_ERR_* code
- */
-static int64_t io_gfx_info(basic_io_t *io, kernal_gfx_info_t *info) {
-    (void)io;
-    return k_gfx_info(info);
-}
-
-/**
- * Sets the drawing colour.
- *
- * @param io      the machine
- * @param colour  the colour
- */
-static void io_gfx_pen(basic_io_t *io, uint32_t colour) {
-    (void)io;
-    k_gfx_pen(colour);
-}
-
-/**
- * Sets a pixel.
+ * Describes the bitmap, to draw into.
  *
  * @param io  the machine
- * @param x   column
- * @param y   row
- */
-static void io_gfx_plot(basic_io_t *io, int x, int y) {
-    (void)io;
-    k_gfx_plot(x, y);
-}
-
-/**
- * Draws a line.
- *
- * @param io  the machine
- * @param x0  start column
- * @param y0  start row
- * @param x1  end column
- * @param y1  end row
+ * @param s   receives the surface
  * @return    0, or a KERNAL_ERR_* code
  */
-static int64_t io_gfx_line(basic_io_t *io, int x0, int y0, int x1, int y1) {
+static int64_t io_gfx_surface(basic_io_t *io, gfx_surface_t *s) {
     (void)io;
-    return k_gfx_line(x0, y0, x1, y1);
-}
-
-/**
- * A pixel's colour.
- *
- * @param io  the machine
- * @param x   column
- * @param y   row
- * @return    the colour, or a KERNAL_ERR_* code off the bitmap
- */
-static int64_t io_gfx_pixel(basic_io_t *io, int x, int y) {
-    (void)io;
-    return k_gfx_pixel(x, y);
+    return k_gfx_surface(s);
 }
 
 /**
@@ -479,11 +428,7 @@ static basic_io_t machine = {
     .show        = io_show,
     .gfx_mode    = io_gfx_mode,
     .gfx_set     = io_gfx_set,
-    .gfx_info    = io_gfx_info,
-    .gfx_pen     = io_gfx_pen,
-    .gfx_plot    = io_gfx_plot,
-    .gfx_line    = io_gfx_line,
-    .gfx_pixel   = io_gfx_pixel,
+    .gfx_surface = io_gfx_surface,
     .palette_get = io_palette_get,
     .palette_set = io_palette_set,
 };

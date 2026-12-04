@@ -5,7 +5,8 @@
  * a fixed address in the table, which passes the call to the kernel. A
  * program's main() runs in ring 3 in the program area (0x04000000); its
  * return value is the exit code. There is no C library: only these calls,
- * and lib/lib.h for memset, memcpy, strlen and the like.
+ * lib/lib.h for memset, memcpy, strlen and the like, and gfx/gfx.h for
+ * drawing into the bitmap.
  *
  * Build: each folder in src/programs becomes a .PRG of that name (see
  * build.ps1).
@@ -15,13 +16,14 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "gfx/gfx.h"
 #include "shared/kernal.h"
 #include "shared/keys.h"
 
 /* The function at KERNAL table entry n, with the given C type. */
 #define KERNAL_FUNCTION(type, n) ((type)(uintptr_t)(KERNAL_TABLE + (n) * KERNAL_STRIDE))
 
-/* Some named colours (0x00RRGGBB) for k_color, k_gfx_pen and screen memory.
+/* Some named colours (0x00RRGGBB) for k_color, drawing and screen memory.
  * They are only names: any 0x00RRGGBB value works. */
 #define K_BLACK       0x000000
 #define K_WHITE       0xFFFFFF
@@ -358,8 +360,9 @@ static inline int64_t k_args(char *buf, uint64_t size) {
  * Colours are palette indexes in an 8-bit bitmap (the palette is in the
  * screen registers), otherwise 0x00RRGGBB. While the bitmap is shown, text
  * printed with k_putchar and friends is drawn into it with the 8x8 font.
- * These calls are a convenient way to use it; K_SCREEN_BITMAP and
- * K_SCREEN_REGS reach the same memory directly. When the program ends, the
+ * The KERNAL only sets the mode and the bitmap's size; the program draws
+ * into the bitmap itself, with src/gfx on the surface k_gfx_surface gives,
+ * or through K_SCREEN_BITMAP directly. When the program ends, the
  * screen goes back to the mode and bitmap size its caller had: READY. is
  * always text. */
 
@@ -376,8 +379,7 @@ static inline int64_t k_gfx_mode(int mode) {
 
 /**
  * Gives the bitmap a new size and depth. The new bitmap is black (an 8-bit
- * one gets the default palette), and the pen and text start white on
- * black. It does not show it: k_gfx_mode(SCREEN_MODE_BITMAP) does.
+ * one gets the default palette), and text starts white on black. It does not show it: k_gfx_mode(SCREEN_MODE_BITMAP) does.
  *
  * @param width   pixels across, SCREEN_BITMAP_MIN to SCREEN_BITMAP_MAX
  * @param height  pixels down, the same
@@ -402,58 +404,29 @@ static inline int64_t k_gfx_info(kernal_gfx_info_t *info) {
 }
 
 /**
- * Sets the colour k_gfx_plot and k_gfx_line draw in. It starts white.
+ * Describes the bitmap as a surface to draw on with src/gfx (gfx_plot,
+ * gfx_line, gfx_fill, gfx_point, ...), which writes the pixels at
+ * SCREEN_BITMAP_BASE directly. Ask again after k_gfx_set: the size, depth
+ * and pitch change with it.
  *
- * @param colour  a palette index at 8 bits, otherwise 0x00RRGGBB
+ * @param s  receives the surface; pixels is NULL if there is no bitmap
+ * @return   0, or KERNAL_ERR_BAD_ARGUMENT
  */
-static inline void k_gfx_pen(uint32_t colour) {
-    KERNAL_FUNCTION(void (*)(uint32_t), KERNAL_GFX_PEN)(colour);
-}
+static inline int64_t k_gfx_surface(gfx_surface_t *s) {
+    kernal_gfx_info_t info;
+    int64_t           r = k_gfx_info(&info);
+    if (r < 0) {
+        return r;
+    }
 
-/**
- * Sets one pixel of the bitmap to the pen colour. Off the bitmap it does
- * nothing.
- *
- * @param x  column, from 0 at the left
- * @param y  row, from 0 at the top
- */
-static inline void k_gfx_plot(int x, int y) {
-    KERNAL_FUNCTION(void (*)(int, int), KERNAL_GFX_PLOT)(x, y);
-}
-
-/**
- * Draws a line in the pen colour, both ends included. The ends may be off
- * the bitmap (within +/-65535); only the part on it is drawn.
- *
- * @param x0  start column
- * @param y0  start row
- * @param x1  end column
- * @param y1  end row
- * @return    0, or KERNAL_ERR_BAD_ARGUMENT for a coordinate out of range
- */
-static inline int64_t k_gfx_line(int x0, int y0, int x1, int y1) {
-    return KERNAL_FUNCTION(int64_t (*)(int, int, int, int), KERNAL_GFX_LINE)(x0, y0, x1, y1);
-}
-
-/**
- * Fills the whole bitmap with one colour.
- *
- * @param colour  a palette index at 8 bits, otherwise 0x00RRGGBB
- */
-static inline void k_gfx_clear(uint32_t colour) {
-    KERNAL_FUNCTION(void (*)(uint32_t), KERNAL_GFX_CLEAR)(colour);
-}
-
-/**
- * The colour of one pixel of the bitmap.
- *
- * @param x  column
- * @param y  row
- * @return   a palette index at 8 bits, otherwise 0x00RRGGBB; or
- *           KERNAL_ERR_BAD_ARGUMENT off the bitmap
- */
-static inline int64_t k_gfx_pixel(int x, int y) {
-    return KERNAL_FUNCTION(int64_t (*)(int, int), KERNAL_GFX_PIXEL)(x, y);
+    *s = (gfx_surface_t){
+        .pixels = info.height ? (uint8_t *)(uintptr_t)SCREEN_BITMAP_BASE : NULL,
+        .width  = info.width,
+        .height = info.height,
+        .depth  = info.depth,
+        .pitch  = info.pitch,
+    };
+    return 0;
 }
 
 /* ---- Hardware ------------------------------------------------------------ */

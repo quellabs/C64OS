@@ -2,8 +2,9 @@
  * Graphics (docs/basic.md, "The screen"): SCREEN and SCREENRES open a
  * graphics mode, PSET and LINE draw, POINT reads a pixel, PALETTE changes
  * the 8-bit palette, SCREENINFO describes the mode; and the colours COLOR
- * and BORDER take. The KERNAL's graphics calls do the work: the bitmap is
- * the program's, shown in place of text memory.
+ * and BORDER take. The KERNAL opens the mode and shows the bitmap in place
+ * of text memory; BASIC draws into it itself, with src/gfx, so a PSET costs
+ * no KERNAL call (docs/kernel-boundary.md).
  *
  * Colours: in text mode 0-15 are FreeBASIC's 16 text colours and anything
  * above is &HRRGGBB; in an 8-bit mode they are palette numbers 0-255, in
@@ -11,9 +12,8 @@
  */
 #include "basic/interpreter/runtime.h"
 
-#define COORDINATE_MAX 65535 /* the KERNAL's limit for a line's ends */
-#define WHITE_RGB      0xFFFFFF
-#define WHITE_INDEX    15 /* in the default palette */
+#define WHITE_RGB   0xFFFFFF
+#define WHITE_INDEX 15 /* in the default palette */
 
 /* FreeBASIC's 16 text colours (the EGA's), for COLOR 0 to 15 in text mode. */
 static const uint32_t text_colors[16] = {
@@ -71,7 +71,7 @@ uint32_t colour_value(interp_t *in, const ast_node_t *node) {
         return rgb_value(in, node);
     }
     int64_t n   = eval_integer(in, node);
-    int64_t max = in->graphics.depth == 8 ? 255 : 0xFFFFFF;
+    int64_t max = in->graphics.surface.depth == 8 ? 255 : 0xFFFFFF;
     if (n < 0 || n > max) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
@@ -133,28 +133,28 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
     if (!fits) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, line);
     }
-    int64_t r = in->io->gfx_set(in->io, (uint32_t)width, (uint32_t)height, (uint32_t)depth);
+    graphics_t *g = &in->graphics;
+    int64_t     r = in->io->gfx_set(in->io, (uint32_t)width, (uint32_t)height, (uint32_t)depth);
     if (r == 0) {
         r = in->io->gfx_mode(in->io, SCREEN_MODE_BITMAP);
+    }
+    if (r == 0) {
+        r = in->io->gfx_surface(in->io, &g->surface);
     }
     if (r < 0) {
         kernal_error(in, r, line);
     }
 
     /* Text mode's colours are kept for when it comes back. */
-    graphics_t *g = &in->graphics;
     if (!g->shown) {
         g->text_fg = in->fg;
         g->text_bg = in->bg;
     }
-    g->shown  = true;
-    g->depth  = (uint32_t)depth;
-    g->width  = (uint32_t)width;
-    g->height = (uint32_t)height;
-    g->x      = 0;
-    g->y      = 0;
-    in->fg    = depth == 8 ? WHITE_INDEX : WHITE_RGB;
-    in->bg    = 0;
+    g->shown = true;
+    g->x     = 0;
+    g->y     = 0;
+    in->fg   = depth == 8 ? WHITE_INDEX : WHITE_RGB;
+    in->bg   = 0;
     graphics_colors(in);
 }
 
@@ -233,7 +233,7 @@ static void palette(interp_t *in, const ast_node_t *node) {
  */
 static void screen_info(interp_t *in, const ast_node_t *node) {
     const graphics_t *g         = &in->graphics;
-    const double      values[3] = { g->width, g->height, g->depth };
+    const double      values[3] = { g->surface.width, g->surface.height, g->surface.depth };
     for (uint32_t i = 0; i < 3; i++) {
         if (argument(node, i)) {
             assign(in, argument(node, i), cell_number(g->shown ? values[i] : 0));
@@ -267,7 +267,7 @@ void exec_graphics_command(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * A coordinate: rounded, and within what the KERNAL takes.
+ * A coordinate: rounded, and within what src/gfx takes.
  *
  * @param in    the interpreter
  * @param node  its expression
@@ -275,25 +275,26 @@ void exec_graphics_command(interp_t *in, const ast_node_t *node) {
  */
 static int coordinate(interp_t *in, const ast_node_t *node) {
     int64_t n = eval_integer(in, node);
-    if (n < -COORDINATE_MAX || n > COORDINATE_MAX) {
+    if (n < -GFX_COORD_MAX || n > GFX_COORD_MAX) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
     return (int)n;
 }
 
 /**
- * Sets the pen for PSET and LINE: the colour given, or the text colour.
+ * The colour PSET and LINE draw in: the one given, or the text colour.
  * Drawing needs a graphics mode.
  *
  * @param in      the interpreter
  * @param colour  the colour's expression, or NULL
  * @param line    the program line, for errors
+ * @return        the colour, in the bitmap's form
  */
-static void pen(interp_t *in, const ast_node_t *colour, uint32_t line) {
+static uint32_t pen(interp_t *in, const ast_node_t *colour, uint32_t line) {
     if (!in->graphics.shown) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, line);
     }
-    in->io->gfx_pen(in->io, colour ? colour_value(in, colour) : in->fg);
+    return colour ? colour_value(in, colour) : in->fg;
 }
 
 /**
@@ -303,53 +304,19 @@ static void pen(interp_t *in, const ast_node_t *colour, uint32_t line) {
  * @param node  the PSET
  */
 void exec_pset(interp_t *in, const ast_node_t *node) {
-    int x = coordinate(in, node->a->a);
-    int y = coordinate(in, node->a->b);
-    pen(in, node->c, node->line);
-    in->io->gfx_plot(in->io, x, y);
+    int      x      = coordinate(in, node->a->a);
+    int      y      = coordinate(in, node->a->b);
+    uint32_t colour = pen(in, node->c, node->line);
+
+    gfx_plot(&in->graphics.surface, x, y, colour);
     in->graphics.x = x;
     in->graphics.y = y;
 }
 
 /**
- * Draws a line; both ends are within the KERNAL's range.
- *
- * @param in  the interpreter
- * @param x0  start column
- * @param y0  start row
- * @param x1  end column
- * @param y1  end row
- */
-static void draw(interp_t *in, int x0, int y0, int x1, int y1) {
-    in->io->gfx_line(in->io, x0, y0, x1, y1);
-}
-
-/**
- * Fills a box, one row at a time, only the rows on the bitmap.
- *
- * @param in  the interpreter
- * @param x0  one corner's column
- * @param y0  its row
- * @param x1  the other corner's column
- * @param y1  its row
- */
-static void fill(interp_t *in, int x0, int y0, int x1, int y1) {
-    int top    = y0 < y1 ? y0 : y1;
-    int bottom = y0 < y1 ? y1 : y0;
-    if (top < 0) {
-        top = 0;
-    }
-    if (bottom >= (int)in->graphics.height) {
-        bottom = (int)in->graphics.height - 1;
-    }
-    for (int y = top; y <= bottom; y++) {
-        draw(in, x0, y, x1, y);
-    }
-}
-
-/**
  * Runs LINE [(x1, y1)] - (x2, y2) [, colour [, B | BF]]: a line, a box or
- * a filled box. Without a start it starts where drawing last ended.
+ * a filled box. Without a start it starts where drawing last ended. The
+ * coordinates are within src/gfx's range, so it always draws.
  *
  * @param in    the interpreter
  * @param node  the LINE
@@ -360,19 +327,17 @@ void exec_line(interp_t *in, const ast_node_t *node) {
         x0 = coordinate(in, node->a->a);
         y0 = coordinate(in, node->a->b);
     }
-    int x1 = coordinate(in, node->b->a);
-    int y1 = coordinate(in, node->b->b);
-    pen(in, node->c, node->line);
+    int      x1     = coordinate(in, node->b->a);
+    int      y1     = coordinate(in, node->b->b);
+    uint32_t colour = pen(in, node->c, node->line);
 
+    const gfx_surface_t *s = &in->graphics.surface;
     if (node->flags & AST_FILLED) {
-        fill(in, x0, y0, x1, y1);
+        gfx_fill(s, x0, y0, x1, y1, colour);
     } else if (node->flags & AST_BOX) {
-        draw(in, x0, y0, x1, y0);
-        draw(in, x1, y0, x1, y1);
-        draw(in, x1, y1, x0, y1);
-        draw(in, x0, y1, x0, y0);
+        gfx_box(s, x0, y0, x1, y1, colour);
     } else {
-        draw(in, x0, y0, x1, y1);
+        gfx_line(s, x0, y0, x1, y1, colour);
     }
     in->graphics.x = x1;
     in->graphics.y = y1;
@@ -392,6 +357,5 @@ double graphics_point(interp_t *in, const ast_node_t *node) {
     if (!in->graphics.shown) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
-    int64_t colour = in->io->gfx_pixel(in->io, x, y);
-    return colour < 0 ? -1 : (double)colour;
+    return (double)gfx_point(&in->graphics.surface, x, y);
 }

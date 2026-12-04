@@ -4,8 +4,8 @@
  *
  * Screen memory is plain RAM: registers, text memory with a character and
  * two colours per cell, and a bitmap with one colour per pixel. The kernel
- * writes it through the functions below, programs write it directly at its
- * public addresses, and video_refresh, run on every timer tick, compares it
+ * writes text through the functions below, programs write it directly at its
+ * public addresses (drawing into the bitmap with src/gfx), and video_refresh, run on every timer tick, compares it
  * with what is on screen and redraws what changed. Nothing is drawn at the
  * moment of writing.
  *
@@ -41,8 +41,6 @@
 #define COLOR_BLUE       0x352879
 #define COLOR_LIGHT_BLUE 0x6C5EB5
 
-#define VIDEO_COORD_MAX 65535 /* video_line's coordinates lie within +/- this */
-
 typedef struct {
     uint32_t width, height; /* framebuffer size in pixels */
     uint32_t cols, rows;    /* text memory's grid size in cells */
@@ -75,10 +73,5 @@ void          video_set_cursor(uint32_t col, uint32_t row, bool visible);
 bool                  video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth);
 bool                  video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth);
 const video_bitmap_t *video_bitmap(void);
-
-void     video_plot(uint32_t x, uint32_t y, uint32_t colour);
-uint32_t video_get_pixel(uint32_t x, uint32_t y);
-void     video_bitmap_clear(uint32_t colour);
-bool     video_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t colour);
 
 #endif

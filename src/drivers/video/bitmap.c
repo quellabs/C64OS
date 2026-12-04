@@ -1,5 +1,6 @@
 #include "drivers/video/video_internal.h"
 #include "drivers/video/font.h"
+#include "gfx/gfx.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/paging.h"
 #include "kernel/pages.h"
@@ -137,28 +138,7 @@ void bitmap_init_palette(void) {
  * @return        the value to store in a pixel
  */
 static uint32_t to_pixel(uint32_t colour) {
-    if (geometry.depth == 8) {
-        return colour & 0xFF;
-    }
-    if (geometry.depth == 16) {
-        return ((colour >> 8) & 0xF800) | ((colour >> 5) & 0x07E0) | ((colour >> 3) & 0x001F);
-    }
-    return colour & 0xFFFFFF;
-}
-
-/**
- * Turns a 16-bit RGB565 pixel into a colour.
- *
- * @param v  the pixel
- * @return   the colour as 0x00RRGGBB, with the low bits filled from the high ones
- */
-static uint32_t rgb565_to_rgb(uint32_t v) {
-    uint32_t r = (v >> 11) & 0x1F, g = (v >> 5) & 0x3F, b = v & 0x1F;
-
-    r = (r << 3) | (r >> 2);
-    g = (g << 2) | (g >> 4);
-    b = (b << 3) | (b >> 2);
-    return (r << 16) | (g << 8) | b;
+    return gfx_encode(geometry.depth, colour);
 }
 
 /**
@@ -172,7 +152,7 @@ static uint32_t pixel_rgb(uint32_t v, const uint32_t *palette) {
     if (geometry.depth == 8) {
         return palette[v & 0xFF] & 0xFFFFFF;
     }
-    return geometry.depth == 16 ? rgb565_to_rgb(v) : v & 0xFFFFFF;
+    return gfx_decode(geometry.depth, v) & 0xFFFFFF;
 }
 
 /**
@@ -183,13 +163,7 @@ static uint32_t pixel_rgb(uint32_t v, const uint32_t *palette) {
  * @return     the pixel, as stored
  */
 static uint32_t read_pixel(const uint8_t *row, uint32_t x) {
-    if (geometry.depth == 8) {
-        return row[x];
-    }
-    if (geometry.depth == 16) {
-        return ((const uint16_t *)row)[x];
-    }
-    return ((const uint32_t *)row)[x];
+    return gfx_read_raw(row, x, geometry.depth);
 }
 
 /**
@@ -200,13 +174,7 @@ static uint32_t read_pixel(const uint8_t *row, uint32_t x) {
  * @param v    the pixel, as to_pixel made it
  */
 static void write_pixel(uint8_t *row, uint32_t x, uint32_t v) {
-    if (geometry.depth == 8) {
-        row[x] = (uint8_t)v;
-    } else if (geometry.depth == 16) {
-        ((uint16_t *)row)[x] = (uint16_t)v;
-    } else {
-        ((uint32_t *)row)[x] = v;
-    }
+    gfx_write_raw(row, x, geometry.depth, v);
 }
 
 /**
@@ -643,88 +611,4 @@ void bitmap_scroll_up(uint32_t fg, uint32_t bg) {
     /* The characters: one row of cells. */
     memmove(mem.cells, mem.cells + cols, (size_t)(rows - 1) * cols * sizeof(screen_cell_t));
     blank_cells((rows - 1) * cols, cols, fg, bg);
-}
-
-/**
- * Sets one pixel of the bitmap. Does nothing outside the bitmap.
- *
- * @param x       column
- * @param y       row
- * @param colour  a palette index at 8 bits, otherwise 0x00RRGGBB
- */
-void video_plot(uint32_t x, uint32_t y, uint32_t colour) {
-    if (mem.ram && x < geometry.width && y < geometry.height) {
-        write_pixel(mem.ram + (size_t)y * geometry.pitch, x, to_pixel(colour));
-    }
-}
-
-/**
- * The colour of one pixel of the bitmap.
- *
- * @param x  column
- * @param y  row
- * @return   a palette index at 8 bits, otherwise 0x00RRGGBB; 0 outside the
- *           bitmap
- */
-uint32_t video_get_pixel(uint32_t x, uint32_t y) {
-    if (!mem.ram || x >= geometry.width || y >= geometry.height) {
-        return 0;
-    }
-
-    uint32_t v = read_pixel(mem.ram + (size_t)y * geometry.pitch, x);
-    return geometry.depth == 16 ? rgb565_to_rgb(v) : v;
-}
-
-/**
- * Fills all of the bitmap with one colour.
- *
- * @param colour  a palette index at 8 bits, otherwise 0x00RRGGBB
- */
-void video_bitmap_clear(uint32_t colour) {
-    if (mem.ram) {
-        fill_rows(0, geometry.height, to_pixel(colour));
-    }
-}
-
-/**
- * Draws a straight line into the bitmap, both ends included, with
- * Bresenham's algorithm. Pixels outside the bitmap are skipped, so the
- * ends may lie off screen, but only within +/-VIDEO_COORD_MAX: that keeps
- * the arithmetic from overflowing and the loop short.
- *
- * @param x0      start column
- * @param y0      start row
- * @param x1      end column
- * @param y1      end row
- * @param colour  a palette index at 8 bits, otherwise 0x00RRGGBB
- * @return        false, drawing nothing, if a coordinate is out of range
- */
-bool video_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t colour) {
-    const int32_t m = VIDEO_COORD_MAX;
-    if (x0 < -m || x0 > m || y0 < -m || y0 > m || x1 < -m || x1 > m || y1 < -m || y1 > m) {
-        return false;
-    }
-
-    /* The error term tracks how far the drawn pixels are from the true line;
-     * each step moves along x, along y or both, whichever keeps it smallest. */
-    int32_t dx  = x1 > x0 ? x1 - x0 : x0 - x1;
-    int32_t dy  = -(y1 > y0 ? y1 - y0 : y0 - y1);
-    int32_t sx  = x0 < x1 ? 1 : -1;
-    int32_t sy  = y0 < y1 ? 1 : -1;
-    int32_t err = dx + dy;
-    for (;;) {
-        video_plot((uint32_t)x0, (uint32_t)y0, colour);
-        if (x0 == x1 && y0 == y1) {
-            return true;
-        }
-        int32_t e2 = 2 * err;
-        if (e2 >= dy) {
-            err += dy;
-            x0 += sx;
-        }
-        if (e2 <= dx) {
-            err += dx;
-            y0 += sy;
-        }
-    }
 }

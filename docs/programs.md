@@ -64,7 +64,8 @@ ret
 ```
 
 Entries are only ever added at the end, so a program keeps working with
-later versions of SIXTYFOUR OS. The list is in `src/shared/kernal.h`:
+later versions of SIXTYFOUR OS. (Until programs other than SIXTYFOUR OS's
+own use the table, an entry may still be taken out: docs/kernel-boundary.md.) The list is in `src/shared/kernal.h`:
 
 | n | Function | |
 |---|---|---|
@@ -97,13 +98,15 @@ later versions of SIXTYFOUR OS. The list is in `src/shared/kernal.h`:
 | 26 | `k_args(buf, size)` | the program's argument string |
 | 27 | `k_gfx_mode(mode)` | show text or the bitmap |
 | 28 | `k_gfx_info(&info)` | bitmap size and depth, text size, current mode |
-| 29 | `k_gfx_pen(colour)` | colour for plots and lines |
-| 30 | `k_gfx_plot(x, y)` | set a pixel to the pen colour |
-| 31 | `k_gfx_line(x0, y0, x1, y1)` | draw a line in the pen colour |
-| 32 | `k_gfx_clear(colour)` | fill the bitmap |
-| 33 | `k_gfx_pixel(x, y)` | a pixel's colour |
-| 34 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
-| 35 | `k_show(what)` | list hardware as `SHOW DRIVES`, `SHOW PCI` or `SHOW USB` does (`KERNAL_SHOW_*`) |
+| 29 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
+| 30 | `k_show(what)` | list hardware as `SHOW DRIVES`, `SHOW PCI` or `SHOW USB` does (`KERNAL_SHOW_*`) |
+
+The KERNAL does not draw: a program draws into the bitmap itself, at
+`SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,
+`gfx_line`, `gfx_box`, `gfx_fill`, `gfx_clear`, `gfx_point`) that every
+program is linked with. `k_gfx_surface(&s)` in the SDK describes the bitmap
+for it, from `k_gfx_info`. Drawing this way costs no system call per pixel
+(docs/kernel-boundary.md).
 
 Bitmap colours are palette indexes in an 8-bit bitmap, otherwise
 `0x00RRGGBB`. When a program ends, the screen goes back to the mode and

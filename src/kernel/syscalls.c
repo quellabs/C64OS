@@ -368,17 +368,17 @@ static int64_t program_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t 
 }
 
 /**
- * The graphics calls. The info structure is checked before it is written.
- * Coordinates are ints, so only the low 32 bits of each argument count.
+ * The graphics calls: the display mode and the bitmap's size, not drawing,
+ * which programs do themselves (src/gfx). The info structure is checked
+ * before it is written.
  *
  * @param number  which KERNAL function
  * @param a1      first argument
  * @param a2      second argument
  * @param a3      third argument
- * @param a4      fourth argument
  * @return        the call's result
  */
-static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3) {
     switch (number) {
     case KERNAL_GFX_MODE:
         return graphics_mode((int32_t)a1);
@@ -388,19 +388,6 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
         }
         graphics_info((kernal_gfx_info_t *)(uintptr_t)a1);
         return 0;
-    case KERNAL_GFX_PEN:
-        graphics_pen((uint32_t)a1);
-        return 0;
-    case KERNAL_GFX_PLOT:
-        graphics_plot((int32_t)a1, (int32_t)a2);
-        return 0;
-    case KERNAL_GFX_LINE:
-        return graphics_line((int32_t)a1, (int32_t)a2, (int32_t)a3, (int32_t)a4);
-    case KERNAL_GFX_CLEAR:
-        graphics_clear((uint32_t)a1);
-        return 0;
-    case KERNAL_GFX_PIXEL:
-        return graphics_pixel((int32_t)a1, (int32_t)a2);
     case KERNAL_GFX_SET:
         return graphics_set((uint32_t)a1, (uint32_t)a2, (uint32_t)a3);
     default:
@@ -420,6 +407,8 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
  * @return        the function's result; FAILED for an unknown function
  */
 uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+    (void)a4; /* the jump table passes four; no call takes a fourth yet */
+
     if (number <= KERNAL_TICKS) {
         return console_call(number, a1, a2);
     }
@@ -445,13 +434,8 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
         return (uint64_t)program_call(number, a1, a2, a3);
     case KERNAL_GFX_MODE:
     case KERNAL_GFX_INFO:
-    case KERNAL_GFX_PEN:
-    case KERNAL_GFX_PLOT:
-    case KERNAL_GFX_LINE:
-    case KERNAL_GFX_CLEAR:
-    case KERNAL_GFX_PIXEL:
     case KERNAL_GFX_SET:
-        return (uint64_t)graphics_call(number, a1, a2, a3, a4);
+        return (uint64_t)graphics_call(number, a1, a2, a3);
     case KERNAL_SHOW:
         /* The table's order is KERNAL_SHOW_*'s. */
         return command_show((int)a1) == 0 ? 0 : (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;

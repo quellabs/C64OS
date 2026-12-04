@@ -64,8 +64,8 @@ static uint64_t    tick;
 static uint8_t     memory[256];
 static handle_t    handles[HANDLES];
 static char        cwd[64]; /* without the leading slash */
-static uint32_t    pixels[PIXELS];
-static uint32_t    width, height, pen_colour;
+static uint8_t     pixels[PIXELS * 4];
+static gfx_surface_t bitmap; /* over pixels, once a size is set */
 static uint32_t    palette[256];
 
 /**
@@ -618,79 +618,22 @@ static int64_t io_gfx_set(basic_io_t *io, uint32_t w, uint32_t h, uint32_t d) {
         return KERNAL_ERR_NO_MEMORY;
     }
     note("<GFX %ux%ux%u>", w, h, d);
-    width  = w;
-    height = h;
+    bitmap = (gfx_surface_t){ pixels, w, h, d, w * (d / 8) };
     memset(pixels, 0, sizeof pixels);
     return 0;
 }
 
 /**
- * Describes the screen: only the bitmap's size is used.
- *
- * @param io    the machine
- * @param info  receives the description
- * @return      0
- */
-static int64_t io_gfx_info(basic_io_t *io, kernal_gfx_info_t *info) {
-    (void)io;
-    *info = (kernal_gfx_info_t){ .width = width, .height = height };
-    return 0;
-}
-
-/**
- * Sets the drawing colour.
- *
- * @param io      the machine
- * @param colour  the colour
- */
-static void io_gfx_pen(basic_io_t *io, uint32_t colour) {
-    (void)io;
-    pen_colour = colour;
-}
-
-/**
- * Sets a pixel, if it is on the bitmap.
+ * Describes the pretend bitmap, to draw into.
  *
  * @param io  the machine
- * @param x   column
- * @param y   row
- */
-static void io_gfx_plot(basic_io_t *io, int x, int y) {
-    (void)io;
-    if (x >= 0 && y >= 0 && (uint32_t)x < width && (uint32_t)y < height) {
-        pixels[(uint32_t)y * width + (uint32_t)x] = pen_colour;
-    }
-}
-
-/**
- * Draws a line, Bresenham's way.
- *
- * @param io  the machine
- * @param x0  start column
- * @param y0  start row
- * @param x1  end column
- * @param y1  end row
+ * @param s   receives the surface
  * @return    0
  */
-static int64_t io_gfx_line(basic_io_t *io, int x0, int y0, int x1, int y1) {
-    int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
-    int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy;
-    for (;;) {
-        io_gfx_plot(io, x0, y0);
-        if (x0 == x1 && y0 == y1) {
-            return 0;
-        }
-        int e2 = 2 * err;
-        if (e2 >= dy) {
-            err += dy;
-            x0 += sx;
-        }
-        if (e2 <= dx) {
-            err += dx;
-            y0 += sy;
-        }
-    }
+static int64_t io_gfx_surface(basic_io_t *io, gfx_surface_t *s) {
+    (void)io;
+    *s = bitmap;
+    return 0;
 }
 
 /**
@@ -698,26 +641,10 @@ static int64_t io_gfx_line(basic_io_t *io, int x0, int y0, int x1, int y1) {
  *
  * @param x  column
  * @param y  row
- * @return   the colour, or KERNAL_ERR_BAD_ARGUMENT off the bitmap
+ * @return   the colour, or -1 off the bitmap
  */
 int64_t machine_pixel(int x, int y) {
-    if (x < 0 || y < 0 || (uint32_t)x >= width || (uint32_t)y >= height) {
-        return KERNAL_ERR_BAD_ARGUMENT;
-    }
-    return pixels[(uint32_t)y * width + (uint32_t)x];
-}
-
-/**
- * A pixel's colour, for POINT.
- *
- * @param io  the machine
- * @param x   column
- * @param y   row
- * @return    the colour, or KERNAL_ERR_BAD_ARGUMENT off the bitmap
- */
-static int64_t io_gfx_pixel(basic_io_t *io, int x, int y) {
-    (void)io;
-    return machine_pixel(x, y);
+    return gfx_point(&bitmap, x, y);
 }
 
 /**
@@ -775,11 +702,7 @@ basic_io_t machine_io = {
     .show        = io_show,
     .gfx_mode    = io_gfx_mode,
     .gfx_set     = io_gfx_set,
-    .gfx_info    = io_gfx_info,
-    .gfx_pen     = io_gfx_pen,
-    .gfx_plot    = io_gfx_plot,
-    .gfx_line    = io_gfx_line,
-    .gfx_pixel   = io_gfx_pixel,
+    .gfx_surface = io_gfx_surface,
     .palette_get = io_palette_get,
     .palette_set = io_palette_set,
     .fg          = 0xFFFFFF,
@@ -797,7 +720,7 @@ void machine_reset(void) {
     key_count = key_next = 0;
     memset(handles, 0, sizeof handles);
     cwd[0] = '\0';
-    width = height = 0;
+    bitmap = (gfx_surface_t){ 0 };
     for (uint32_t i = 0; i < 256; i++) {
         palette[i] = i * 0x010101;
     }

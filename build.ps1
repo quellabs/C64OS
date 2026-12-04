@@ -1,7 +1,7 @@
 # Builds the two boot images into build/esp (the root of the boot volume):
 #   EFI/BOOT/BOOTX64.EFI  loader: src/boot + src/lib, a UEFI application
 #                         (PE32+, subsystem 10), entry efi_main
-#   SIXTYFOUR/KERNAL          kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib,
+#   SIXTYFOUR/KERNAL          kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib, src/gfx,
 #                         PE32+ linked at KERNEL_VIRT_BASE, entry kernel_entry
 # src/shared holds headers used by both (boot_info.h).
 #
@@ -147,17 +147,18 @@ $loader = Build-Objects @('boot', 'lib')
 Link-Image (Join-Path $esp 'EFI\BOOT\BOOTX64.EFI') $loader @(
     '-Wl,--subsystem,10', '-e', 'efi_main')
 
-$kernel = Build-Objects @('kernel', 'fs', 'drivers', 'arch', 'lib')
+$kernel = Build-Objects @('kernel', 'fs', 'drivers', 'arch', 'lib', 'gfx')
 Link-Image (Join-Path $esp 'SIXTYFOUR\KERNAL') $kernel @(
     '-Wl,--subsystem,native', '-e', 'kernel_entry', "-Wl,--image-base,$kernelBase")
 
 # Programs: every folder in src/programs becomes build/programs/NAME.PRG,
 # linked at the program area (MEMMAP_PROGRAM_BASE in src/kernel/memmap.h)
-# with the SDK's start-up code and lib.c. run.ps1 puts them on drive A.
+# with the SDK's start-up code, lib.c and the drawing library (src/gfx).
+# run.ps1 puts them on drive A.
 $programBase = '0x04000000'
 $programs    = Join-Path $root 'build\programs'
 $startup     = Build-Objects @('sdk')
-$libObject   = Build-Objects @('lib') | Where-Object { $_ -like '*\lib.c.o' }
+$libObject   = @(Build-Objects @('lib') | Where-Object { $_ -like '*\lib.c.o' }) + @(Build-Objects @('gfx'))
 foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
     $objects = Build-Objects @("programs\$($dir.Name)")
     Link-Image (Join-Path $programs "$($dir.Name.ToUpper()).PRG") (@($startup) + @($objects) + @($libObject)) @(

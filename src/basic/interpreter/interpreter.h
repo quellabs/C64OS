@@ -57,12 +57,11 @@ typedef struct {
 
 /* The graphics statements' state. */
 typedef struct {
-    bool     shown;            /* a graphics mode (SCREEN, SCREENRES) is shown */
-    uint32_t depth;            /* its bits per pixel */
-    uint32_t width, height;    /* its size in pixels */
-    int64_t  x, y;             /* where drawing ended, for LINE -(x, y) */
-    uint32_t text_fg, text_bg; /* text mode's colours, while graphics are shown */
-    uint32_t palette[256];     /* the default palette, for PALETTE on its own */
+    bool          shown;            /* a graphics mode (SCREEN, SCREENRES) is shown */
+    gfx_surface_t surface;          /* its bitmap: where, its size and depth */
+    int64_t       x, y;             /* where drawing ended, for LINE -(x, y) */
+    uint32_t      text_fg, text_bg; /* text mode's colours, while graphics are shown */
+    uint32_t      palette[256];     /* the default palette, for PALETTE on its own */
 } graphics_t;
 
 /* The cells of one call of a SUB or FUNCTION. */

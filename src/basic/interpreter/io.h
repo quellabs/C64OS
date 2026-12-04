@@ -14,6 +14,7 @@
 #define SIXTYFOUR_BASIC_IO_H
 
 #include <stdint.h>
+#include "gfx/gfx.h"
 #include "shared/kernal.h"
 
 typedef struct basic_io basic_io_t;
@@ -57,14 +58,11 @@ struct basic_io {
     /* Lists hardware, as k_show. */
     int64_t (*show)(basic_io_t *io, int what);
 
-    /* Graphics, as k_gfx_mode, k_gfx_set, ... */
+    /* Graphics, as k_gfx_mode, k_gfx_set and k_gfx_surface: the mode and
+     * the bitmap's size, and the bitmap to draw into with src/gfx. */
     int64_t (*gfx_mode)(basic_io_t *io, int mode);
     int64_t (*gfx_set)(basic_io_t *io, uint32_t width, uint32_t height, uint32_t depth);
-    int64_t (*gfx_info)(basic_io_t *io, kernal_gfx_info_t *info);
-    void    (*gfx_pen)(basic_io_t *io, uint32_t colour);
-    void    (*gfx_plot)(basic_io_t *io, int x, int y);
-    int64_t (*gfx_line)(basic_io_t *io, int x0, int y0, int x1, int y1);
-    int64_t (*gfx_pixel)(basic_io_t *io, int x, int y);
+    int64_t (*gfx_surface)(basic_io_t *io, gfx_surface_t *s);
     /* The 8-bit palette in the screen registers, 0x00RRGGBB. */
     uint32_t (*palette_get)(basic_io_t *io, uint32_t index);
     void     (*palette_set)(basic_io_t *io, uint32_t index, uint32_t colour);

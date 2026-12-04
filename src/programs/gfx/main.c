@@ -18,7 +18,8 @@ static const uint32_t colors[] = {
 
 #define COLOR_COUNT (sizeof colors / sizeof colors[0])
 
-static int failures;
+static int           failures;
+static gfx_surface_t screen; /* the bitmap shown, for drawing */
 
 /**
  * Prints a number in decimal.
@@ -39,7 +40,8 @@ static void put_number(uint64_t value) {
 }
 
 /**
- * Makes a bitmap, shows it and prints its size into it.
+ * Makes a bitmap, shows it, describes it in screen and prints its size into
+ * it.
  *
  * @param w      width
  * @param h      height
@@ -47,7 +49,8 @@ static void put_number(uint64_t value) {
  * @return       false if the kernel refused it
  */
 static bool open_screen(uint32_t w, uint32_t h, uint32_t depth) {
-    if (k_gfx_set(w, h, depth) != 0 || k_gfx_mode(SCREEN_MODE_BITMAP) != 0) {
+    if (k_gfx_set(w, h, depth) != 0 || k_gfx_mode(SCREEN_MODE_BITMAP) != 0
+        || k_gfx_surface(&screen) != 0) {
         k_puts("CANNOT SET THE MODE.\n");
         return false;
     }
@@ -69,7 +72,7 @@ static bool open_screen(uint32_t w, uint32_t h, uint32_t depth) {
  * @param expect  the colour it should have
  */
 static void check_pixel(int x, int y, uint32_t expect) {
-    if (k_gfx_pixel(x, y) != (int64_t)expect) {
+    if (gfx_point(&screen, x, y) != (int64_t)expect) {
         k_puts("PIXEL READ BACK FAILED.\n");
         failures++;
     }
@@ -86,10 +89,7 @@ static void palette_screen(void) {
     /* Below the text line: 16 rows of 16 colours, each band 20x11 pixels. */
     for (int i = 0; i < 256; i++) {
         int x = (i % 16) * 20, y = 16 + (i / 16) * 11;
-        k_gfx_pen((uint32_t)i);
-        for (int j = 0; j < 10; j++) {
-            k_gfx_line(x, y + j, x + 18, y + j);
-        }
+        gfx_fill(&screen, x, y, x + 18, y + 9, (uint32_t)i);
     }
     check_pixel(20 * 4, 16, 4); /* colour 4 at the start of the first row */
     k_getkey();
@@ -107,8 +107,7 @@ static void gradient_screen(void) {
     for (int y = 16; y < 480; y++) {
         for (int x = 0; x < 640; x++) {
             uint32_t r = (uint32_t)x * 255 / 639, g = (uint32_t)(y - 16) * 255 / 463;
-            k_gfx_pen((r << 16) | (g << 8) | 0x40);
-            k_gfx_plot(x, y);
+            gfx_plot(&screen, x, y, (r << 16) | (g << 8) | 0x40);
         }
     }
     check_pixel(639, 479, 0xFFFF42); /* 0x40 blue reads back as 5 bits: 0x42 */
@@ -125,17 +124,13 @@ static void gradient_screen(void) {
 static void draw_fan(int w, int h) {
     /* One line from each bottom corner to every 16th pixel of the top. */
     for (int x = 0, i = 0; x < w; x += 16, i++) {
-        k_gfx_pen(colors[i % COLOR_COUNT]);
-        k_gfx_line(0, h - 1, x, 0);
-        k_gfx_line(w - 1, h - 1, w - 1 - x, 0);
+        uint32_t colour = colors[i % COLOR_COUNT];
+        gfx_line(&screen, 0, h - 1, x, 0, colour);
+        gfx_line(&screen, w - 1, h - 1, w - 1 - x, 0, colour);
     }
 
-    /* The frame: four lines along the edges. */
-    k_gfx_pen(K_WHITE);
-    k_gfx_line(0, 0, w - 1, 0);
-    k_gfx_line(w - 1, 0, w - 1, h - 1);
-    k_gfx_line(w - 1, h - 1, 0, h - 1);
-    k_gfx_line(0, h - 1, 0, 0);
+    /* The frame along the edges. */
+    gfx_box(&screen, 0, 0, w - 1, h - 1, K_WHITE);
 }
 
 /**

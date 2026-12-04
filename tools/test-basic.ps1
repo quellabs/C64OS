@@ -20,12 +20,14 @@ if (-not $nasm) { $nasm = 'C:\Program Files\NASM\nasm.exe' }
 
 New-Item -ItemType Directory -Force $out | Out-Null
 
-# The parts under test, and the tests themselves. main.c is the program's
+# The parts under test (with the drawing library BASIC links in), and the
+# tests themselves. main.c is the program's
 # own start (it needs the KERNAL), so it stays out.
 $jump = Join-Path $out 'jump.obj'
 & $nasm -f win64 (Join-Path $src 'basic\jump.asm') -o $jump
 if ($LASTEXITCODE -ne 0) { throw 'nasm failed' }
 $sources = @(Get-ChildItem (Join-Path $src 'basic') -Filter *.c -Recurse | Where-Object { $_.Name -ne 'main.c' }) +
+           @(Get-ChildItem (Join-Path $src 'gfx') -Filter *.c) +
            @(Get-ChildItem $tests -Filter *.c)
 
 $exe = Join-Path $out 'basic-tests.exe'

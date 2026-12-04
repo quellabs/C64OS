@@ -51,11 +51,6 @@ enum kernal_call {
     KERNAL_ARGS,       /* int64 args(char *buf, uint64 size): the arguments' length, or an error */
     KERNAL_GFX_MODE,   /* int64 gfx_mode(int mode): 0, or an error */
     KERNAL_GFX_INFO,   /* int64 gfx_info(kernal_gfx_info_t *info): 0, or an error */
-    KERNAL_GFX_PEN,    /* void gfx_pen(uint32 colour): colour for plots and lines */
-    KERNAL_GFX_PLOT,   /* void gfx_plot(int x, int y) */
-    KERNAL_GFX_LINE,   /* int64 gfx_line(int x0, int y0, int x1, int y1): 0, or an error */
-    KERNAL_GFX_CLEAR,  /* void gfx_clear(uint32 colour): fill the bitmap */
-    KERNAL_GFX_PIXEL,  /* int64 gfx_pixel(int x, int y): its colour, or an error */
     KERNAL_GFX_SET, /* int64 gfx_set(uint32 width, uint32 height, uint32 depth): 0, or an error */
     KERNAL_SHOW,    /* int64 show(int what): lists hardware (KERNAL_SHOW_*), 0 or an error */
     KERNAL_CALL_COUNT
