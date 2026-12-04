@@ -85,9 +85,10 @@ not.
   directory), `TYPE NAME` shows a text file (`TYPE GAMES/README.TXT`). These
   commands work only on the selected drive; paths use `/` and never carry a
   drive letter. STOP (CTRL+ESC) stops a long listing. Long file names are supported.
-  The FAT32 code can create, write, truncate, delete, rename and move files
-  and directories (new names in 8.3 form), but programs cannot write files
-  yet: the KERNAL calls come next. Other existing filesystems may follow,
+  Files and directories can be created, written, truncated, deleted, renamed
+  and moved (new names in 8.3 form), by programs through the KERNAL calls and
+  by BASIC (`OPEN ... FOR OUTPUT`/`APPEND`, `PRINT #`, `KILL`, `NAME`,
+  `MKDIR`, `RMDIR`, `FILECOPY`). Other existing filesystems may follow,
   but SIXTYFOUR OS will not have a filesystem of its own
 
 **Keyboard on real hardware:** PS/2 keyboards and USB keyboards work, also behind
