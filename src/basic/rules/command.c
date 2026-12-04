@@ -3,7 +3,8 @@
  * separated by commas, any of which may be left out ("COLOR , 2"). What
  * each takes and what it does is for the later passes; here they all read
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
- * PRINT) have rules of their own.
+ * PRINT) have rules of their own. DRIVE also takes a bare letter, as at
+ * the kernel's prompt: DRIVE B is DRIVE "B".
  */
 #include "basic/builtins.h"
 #include "basic/rules/rules.h"
@@ -32,6 +33,34 @@ static ast_node_t *argument(parser_t *p) {
 }
 
 /**
+ * Reads DRIVE's bare letter (DRIVE B), as the string "B". A name of one
+ * letter after DRIVE is always the letter, never a variable.
+ *
+ * @param p  the parser
+ * @return   the STRING node, or NULL if a letter is not next
+ */
+static ast_node_t *drive_letter(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type != TOK_IDENTIFIER || t.length != 1) {
+        return NULL;
+    }
+    char c = p->lx.source[t.offset];
+    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) {
+        return NULL;
+    }
+
+    /* The letter is the whole statement. */
+    lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_STRING, t.line);
+    node->text       = p->lx.source + t.offset;
+    node->length     = 1;
+    if (!parser_at_statement_end(p)) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    }
+    return node;
+}
+
+/**
  * Reads a command statement: its keyword and values.
  *
  * @param p  the parser
@@ -42,6 +71,9 @@ ast_node_t *rule_command(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_COMMAND, t.line);
     node->op         = t.type;
     if (parser_at_statement_end(p)) {
+        return node;
+    }
+    if (t.type == TOK_DRIVE && (node->a = drive_letter(p)) != NULL) {
         return node;
     }
 

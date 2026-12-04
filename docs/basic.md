@@ -395,7 +395,7 @@ statements work on the selected drive.
 |---|---|
 | `DIR` / `DIR "*.BAS"` / `DIR "GAMES/"` | lists the current directory, or matching entries, or another directory; ESC stops it |
 | `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `CD` is the same statement, and `CD` alone prints the current directory |
-| `DRIVE "B"` | selects a drive; `DRIVE` alone prints it |
+| `DRIVE "B"` / `DRIVE B` | selects a drive; `DRIVE` alone prints it. A bare letter is the drive, never a variable |
 | `TYPE "README.TXT"` | shows a text file |
 | `LOAD "GUESS.BAS"` | loads a program, by its whole file name (see above) |
 | `RUN` | runs the loaded program |

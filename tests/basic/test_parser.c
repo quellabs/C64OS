@@ -110,6 +110,7 @@ static void test_simple_statements(void) {
     CHECK(tree_is("POKE32 $1004, RGB(255, 0, 0)", "(POKE32 4100 RGB(255, 0, 0))"));
     CHECK(tree_is("LOAD \"GUESS.BAS\": RUN", "(LOAD \"GUESS.BAS\") (RUN)"));
     CHECK(tree_is("CD \"..\": DRIVE \"B\"", "(CD \"..\") (DRIVE \"B\")"));
+    CHECK(tree_is("DRIVE b: DRIVE disk", "(DRIVE \"b\") (DRIVE disk)"));
     CHECK(tree_is("INPUT a, b(1): INPUT \"NAME\"; n", "(INPUT a b(1)) (INPUT \"NAME\" ; n)"));
     CHECK(tree_is("LINE INPUT \"LINE\", s: LINE INPUT #1, s: INPUT #f, a, b",
                   "(LINE INPUT \"LINE\" , s) (LINE INPUT #1 s) (INPUT #f a b)"));

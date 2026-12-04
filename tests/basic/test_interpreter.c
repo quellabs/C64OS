@@ -440,6 +440,8 @@ static void test_drives(void) {
     CHECK(stops("CHDIR \"NOWHERE\"", BASIC_ERR_PATH_NOT_FOUND, 1));
     CHECK(stops("CD \"README.TXT\"", BASIC_ERR_PATH_NOT_FOUND, 1));
     CHECK(stops("DRIVE \"B\"", BASIC_ERR_DRIVE_NOT_READY, 1));
+    CHECK(stops("DRIVE b", BASIC_ERR_DRIVE_NOT_READY, 1));
+    CHECK(prints("VAR a = 5: DRIVE a: PRINT a", " 5\n"));
     CHECK(stops("DRIVE \"AB\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 
     /* ESC stops a listing, and the directory is closed. */
