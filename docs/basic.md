@@ -396,6 +396,12 @@ statements work on the selected drive.
 | `DIR` / `DIR "*.BAS"` / `DIR "GAMES/"` | lists the current directory, or matching entries, or another directory; ESC stops it |
 | `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `CD` is the same statement, and `CD` alone prints the current directory |
 | `DRIVE "B"` / `DRIVE B` | selects a drive; `DRIVE` alone prints it. A bare letter is the drive, never a variable |
+
+`CD`, `CHDIR`, `DIR` and `TYPE` also take a bare path, as at the old
+prompt: `CD GAMES`, `CD ..`, `DIR *.TXT`, `TYPE README.TXT`. A single word
+with no quotes, spaces or parentheses is always the path, never a variable;
+write `CD (folder)` or `CD folder + ""` to use a variable, and quotes for
+a name with spaces.
 | `TYPE "README.TXT"` | shows a text file |
 | `LOAD "GUESS.BAS"` | loads a program, by its whole file name (see above) |
 | `RUN` | runs the loaded program |

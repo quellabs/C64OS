@@ -672,6 +672,68 @@ uint32_t lexer_line(const lexer_t *lx) {
 }
 
 /**
+ * Whether a character ends a bare word: a blank, the end of the line or
+ * of the statement, or a comment.
+ *
+ * @param c  the character; 0 past the end of the source
+ * @return   true if it does
+ */
+static bool ends_word(char c) {
+    return c == 0 || c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ':' || c == '\'';
+}
+
+/**
+ * Whether a character may be in a bare word: not a quote, a parenthesis
+ * or a comma, which belong to expressions.
+ *
+ * @param c  the character
+ * @return   true if it may
+ */
+static bool word_char(char c) {
+    return c != '"' && c != '(' && c != ')' && c != ',';
+}
+
+/**
+ * Takes a bare word, such as a path after CD (CD GAMES/2024, TYPE
+ * README.TXT): the characters from the next token on up to a blank, if
+ * the word is all that is left of the statement. Anything else, such as
+ * a string or an expression, is left for the parser.
+ *
+ * @param lx      the lexer
+ * @param start   receives where the word starts in the source
+ * @param length  receives its length
+ * @return        true if a word was taken
+ */
+bool lexer_word(lexer_t *lx, uint32_t *start, uint32_t *length) {
+    uint32_t from = lx->state.next.offset;
+    uint32_t end  = from;
+    while (end < lx->length && !ends_word(lx->source[end])) {
+        if (!word_char(lx->source[end])) {
+            return false;
+        }
+        end++;
+    }
+
+    /* After the word and its blanks, the statement must end. */
+    uint32_t rest = end;
+    while (rest < lx->length && (lx->source[rest] == ' ' || lx->source[rest] == '\t')) {
+        rest++;
+    }
+    if (end == from || !ends_word(rest < lx->length ? lx->source[rest] : 0)) {
+        return false;
+    }
+
+    /* Go on scanning from just after the word. */
+    lx->state.pos   = end;
+    lx->state.line  = lx->state.next.line;
+    lx->state.next  = scan_token(lx);
+    lx->state.after = scan_token(lx);
+    *start          = from;
+    *length         = end - from;
+    return true;
+}
+
+/**
  * Remembers where the lexer is, to come back with lexer_restore.
  *
  * @param lx  the lexer

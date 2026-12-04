@@ -4,7 +4,9 @@
  * each takes and what it does is for the later passes; here they all read
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
  * PRINT) have rules of their own. DRIVE also takes a bare letter, as at
- * the kernel's prompt: DRIVE B is DRIVE "B".
+ * the kernel's prompt: DRIVE B is DRIVE "B". CD, CHDIR, DIR and TYPE take
+ * a bare path: CD GAMES is CD "GAMES", TYPE README.TXT is TYPE
+ * "README.TXT".
  */
 #include "basic/builtins.h"
 #include "basic/rules/rules.h"
@@ -61,6 +63,34 @@ static ast_node_t *drive_letter(parser_t *p) {
 }
 
 /**
+ * Reads the bare path of CD, CHDIR, DIR or TYPE (TYPE README.TXT) as a
+ * string. A single word is always the path, never a variable; a string,
+ * or anything with a space, quote or parenthesis, is an expression.
+ *
+ * @param p     the parser
+ * @param type  the command's keyword
+ * @return      the STRING node, or NULL if a bare path is not next
+ */
+static ast_node_t *bare_path(parser_t *p, token_type_t type) {
+    if (type != TOK_CD && type != TOK_CHDIR && type != TOK_DIR && type != TOK_TYPE) {
+        return NULL;
+    }
+    token_t t = lexer_peek(&p->lx);
+    if (t.type == TOK_STRING) {
+        return NULL;
+    }
+
+    uint32_t start, length;
+    if (!lexer_word(&p->lx, &start, &length)) {
+        return NULL;
+    }
+    ast_node_t *node = parser_node(p, AST_STRING, t.line);
+    node->text       = p->lx.source + start;
+    node->length     = length;
+    return node;
+}
+
+/**
  * Reads a command statement: its keyword and values.
  *
  * @param p  the parser
@@ -74,6 +104,9 @@ ast_node_t *rule_command(parser_t *p) {
         return node;
     }
     if (t.type == TOK_DRIVE && (node->a = drive_letter(p)) != NULL) {
+        return node;
+    }
+    if ((node->a = bare_path(p, t.type)) != NULL) {
         return node;
     }
 
