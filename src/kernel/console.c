@@ -542,6 +542,30 @@ static void edit_key(int key) {
 }
 
 /**
+ * Handles keys in the screen editor, moving the cursor and editing the
+ * screen, until one that ends the editing is pressed.
+ *
+ * @param stop  whether STOP (CTRL+ESC) ends the editing too
+ * @return      the key that ended it: KEY_RETURN or KEY_STOP
+ */
+static int next_end_key(bool stop) {
+    for (;;) {
+        int key = console_getkey();
+        if (key == KEY_RETURN || (key == KEY_STOP && stop)) {
+            return key;
+        }
+
+        if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN
+            || key == KEY_HOME || key == KEY_END) {
+            move_cursor(key);
+        } else {
+            edit_key(key);
+        }
+        update_cursor();
+    }
+}
+
+/**
  * Runs the screen editor until RETURN: the cursor can move anywhere, and the
  * line returned is whatever logical line the cursor is on (one row, or
  * several joined where text ran past the right edge), as on the C64. The
@@ -567,30 +591,18 @@ static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped) 
         *stopped = false;
     }
 
-    for (;;) {
-        int key = console_getkey();
-        if (key == KEY_RETURN) {
-            editing = false;
-            return take_line(buf, size, from_start);
-        }
+    /* Edit until RETURN, or STOP when it is wanted. */
+    int key       = next_end_key(stopped != NULL);
+    editing       = false;
+    size_t length = take_line(buf, size, from_start);
 
-        /* STOP leaves the line as RETURN would, but hands back nothing. */
-        if (key == KEY_STOP && stopped) {
-            editing = false;
-            take_line(buf, size, from_start);
-            buf[0]   = '\0';
-            *stopped = true;
-            return 0;
-        }
-
-        if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN
-            || key == KEY_HOME || key == KEY_END) {
-            move_cursor(key);
-        } else {
-            edit_key(key);
-        }
-        update_cursor();
+    /* STOP leaves the line as RETURN would, but hands back nothing. */
+    if (key == KEY_STOP && stopped) {
+        buf[0]   = '\0';
+        *stopped = true;
+        return 0;
     }
+    return length;
 }
 
 /**

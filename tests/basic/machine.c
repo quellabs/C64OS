@@ -65,7 +65,8 @@ static void note(const char *format, unsigned a, unsigned b, unsigned c) {
  * @param io    the machine
  * @param buf   receives the line
  * @param size  size of buf
- * @return      its length; 0 when there are no more; -1 for STOP
+ * @return      its length; 0 when there are no more; KERNAL_ERR_STOPPED
+ *              for STOP
  */
 static int io_read_line(basic_io_t *io, char *buf, int size) {
     if (line_next >= line_count) {
@@ -74,7 +75,7 @@ static int io_read_line(basic_io_t *io, char *buf, int size) {
     if (!lines[line_next]) {
         line_next++;
         io_write(io, "\n", 1);
-        return -1;
+        return KERNAL_ERR_STOPPED;
     }
     int length = (int)strlen(lines[line_next]);
     length     = length < size ? length : size - 1;

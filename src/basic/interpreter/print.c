@@ -259,11 +259,15 @@ void exec_input(interp_t *in, const ast_node_t *node) {
     prompt(in, node);
     char line[INPUT_MAX];
     int  got = in->io->read_line(in->io, line, INPUT_MAX);
-    if (got < 0) {
-        /* STOP while typing stops the program, as it does anywhere else. */
+    if (got == KERNAL_ERR_STOPPED) {
+        /* STOP while typing stops the program, as it does anywhere else,
+         * and drops keys waiting for INKEY, as take_key does. */
+        in->key_count = 0;
         interp_raise(in, BASIC_ERR_BREAK, node->line);
     }
-    uint32_t length = (uint32_t)got;
+
+    /* Any other failure reads as a line left empty. */
+    uint32_t length = got > 0 ? (uint32_t)got : 0;
 
     if (node->flags & AST_LINE_INPUT) {
         assign(in, node->b, cell_string(string_new(in->heap, line, length, node->line)));

@@ -22,8 +22,8 @@ typedef struct basic_io basic_io_t;
 struct basic_io {
     /* Prints text at the cursor, moving it on; '\n' starts a new line. */
     void (*write)(basic_io_t *io, const char *text, uint32_t length);
-    /* Lets the user type a line; returns its length, or below 0 if STOP
-     * (CTRL+ESC) ended the typing. */
+    /* Lets the user type a line; returns its length, KERNAL_ERR_STOPPED if
+     * STOP (CTRL+ESC) ended the typing, or another KERNAL_ERR_* code. */
     int (*read_line)(basic_io_t *io, char *buf, int size);
     /* The next key: waiting for one, or KEY_NONE if none is pressed. */
     int  (*get_key)(basic_io_t *io);

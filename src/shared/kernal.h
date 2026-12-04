@@ -84,12 +84,12 @@ enum kernal_error {
     KERNAL_ERR_STOPPED        = -19, /* STOP (CTRL+ESC) was pressed while waiting for input */
 };
 
-#define KERNAL_FILES_MAX 16 /* handles open at once */
+#define KERNAL_FILES_MAX 16  /* handles open at once */
+#define KERNAL_NAME_MAX  255 /* longest file name, and longest path */
+#define KERNAL_LABEL_MAX 11  /* longest drive label */
 
 /* KERNAL_READLINE's flags. */
-#define KERNAL_READLINE_STOP 1   /* STOP (CTRL+ESC) ends the typing: KERNAL_ERR_STOPPED */
-#define KERNAL_NAME_MAX      255 /* longest file name, and longest path */
-#define KERNAL_LABEL_MAX     11  /* longest drive label */
+#define KERNAL_READLINE_STOP 1 /* STOP (CTRL+ESC) ends the typing: KERNAL_ERR_STOPPED */
 
 /* The kinds of hardware KERNAL_DEVICE describes. */
 #define KERNAL_DEVICE_DISK     0 /* a drive (disk), as SHOW DRIVES lists them */
