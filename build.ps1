@@ -10,7 +10,10 @@
 #   2. clang-format          layout as in .clang-format (tools/format.ps1 fixes
 #                            it); skipped with a warning if not installed
 #   3. cppcheck              bugs and suspicious code
-#   4. GCC -fanalyzer        path-sensitive bug finding, while compiling;
+#   4. jscpd                 copied code: any clone not in .jscpd-baseline.json
+#                            (settings in .jscpd.json); skipped with a warning
+#                            if not installed
+#   5. GCC -fanalyzer        path-sensitive bug finding, while compiling;
 #                            compiler warnings are errors too (-Werror)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -86,6 +89,23 @@ Invoke-Tool $cppcheck @(
     '--suppress=constParameterCallback',
     '-I', $src, $src
 )
+
+# Copied code: the clones that were there when the baseline was made are
+# accepted, any new one stops the build. To accept one on purpose, run
+# 'jscpd --update-baseline' from the root.
+$jscpd = Get-Command 'jscpd' -ErrorAction SilentlyContinue
+if ($jscpd) {
+    Write-Host 'Looking for copied code...'
+    Push-Location $root
+    try {
+        & $jscpd.Source --config (Join-Path $root '.jscpd.json') | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'copied code found: run jscpd from the root to see where' }
+    } finally {
+        Pop-Location
+    }
+} else {
+    Write-Warning 'jscpd not found: copied code not checked (npm install -g jscpd)'
+}
 
 Write-Host 'Compiling (with GCC -fanalyzer)...'
 

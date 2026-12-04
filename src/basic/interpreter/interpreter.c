@@ -298,3 +298,35 @@ void interp_sleep(interp_t *in, int64_t ms, uint32_t line) {
         take_key(in, in->io->try_key(in->io), line);
     }
 }
+
+/**
+ * An argument of a built-in function or command statement.
+ *
+ * @param node  the BUILTIN or COMMAND
+ * @param i     which one, from 0
+ * @return      the argument, or NULL if there are fewer or it was left
+ *              out (COLOR , 2)
+ */
+const ast_node_t *argument(const ast_node_t *node, uint32_t i) {
+    const ast_node_t *a = node->a;
+    while (a && i--) {
+        a = a->next;
+    }
+    return a && a->kind != AST_OMITTED ? a : NULL;
+}
+
+/**
+ * An argument that must be there (the semantic analysis made sure).
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN or COMMAND
+ * @param i     which one, from 0
+ * @return      the argument; raises SYNTAX if it is missing
+ */
+const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i) {
+    const ast_node_t *a = argument(node, i);
+    if (!a) {
+        interp_raise(in, BASIC_ERR_SYNTAX, node->line);
+    }
+    return a;
+}

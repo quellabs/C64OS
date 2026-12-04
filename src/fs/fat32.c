@@ -1,4 +1,5 @@
 #include "fs/fat32.h"
+#include "lib/bytes.h"
 #include "lib/lib.h"
 
 #define CLUSTER_MAX        65536 /* largest cluster size accepted */
@@ -60,26 +61,6 @@ typedef struct {
     fat32_entry_t *entry;
     bool           found;
 } search_t;
-
-/**
- * Reads a little-endian 16-bit value.
- *
- * @param p  the first byte
- * @return   the value
- */
-static uint16_t get16(const uint8_t *p) {
-    return (uint16_t)(p[0] | p[1] << 8);
-}
-
-/**
- * Reads a little-endian 32-bit value.
- *
- * @param p  the first byte
- * @return   the value
- */
-static uint32_t get32(const uint8_t *p) {
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
 
 /**
  * Upper-case version of an ASCII letter.

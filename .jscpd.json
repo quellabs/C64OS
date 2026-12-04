@@ -1,0 +1,9 @@
+{
+  "path": ["src"],
+  "format": ["c"],
+  "mode": "weak",
+  "ignore": ["**/drivers/video/font8x8.c"],
+  "reporters": ["console"],
+  "baseline": ".jscpd-baseline.json",
+  "failOnNewClones": 0
+}

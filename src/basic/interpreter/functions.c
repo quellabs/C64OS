@@ -8,37 +8,6 @@
 #include "shared/keys.h"
 
 /**
- * A built-in's argument.
- *
- * @param node  the BUILTIN
- * @param i     which one, from 0
- * @return      the argument, or NULL if there are fewer
- */
-static const ast_node_t *arg(const ast_node_t *node, uint32_t i) {
-    const ast_node_t *a = node->a;
-    while (a && i--) {
-        a = a->next;
-    }
-    return a;
-}
-
-/**
- * An argument that must be there (the semantic analysis made sure).
- *
- * @param in    the interpreter
- * @param node  the BUILTIN
- * @param i     which one, from 0
- * @return      the argument; raises SYNTAX if it is missing
- */
-static const ast_node_t *need(interp_t *in, const ast_node_t *node, uint32_t i) {
-    const ast_node_t *a = arg(node, i);
-    if (!a) {
-        interp_raise(in, BASIC_ERR_SYNTAX, node->line);
-    }
-    return a;
-}
-
-/**
  * Works out a function of one number.
  *
  * @param in    the interpreter
@@ -145,7 +114,7 @@ static double rnd(interp_t *in, const ast_node_t *node) {
 static basic_string_t *substring(interp_t *in, const ast_node_t *node) {
     basic_string_t *s   = eval_string(in, node->a);
     int64_t         len = string_length(s);
-    int64_t         n   = eval_integer(in, need(in, node, 1));
+    int64_t         n   = eval_integer(in, required(in, node, 1));
 
     /* Where the part starts, and how long it is. */
     int64_t from, count;
@@ -157,7 +126,7 @@ static basic_string_t *substring(interp_t *in, const ast_node_t *node) {
         from  = len - count;
     } else {
         from  = n - 1;
-        count = arg(node, 2) ? eval_integer(in, need(in, node, 2)) : len;
+        count = argument(node, 2) ? eval_integer(in, required(in, node, 2)) : len;
         count = count < 0 ? len : count;
     }
     if (from < 0 || from >= len || count <= 0) {
@@ -215,10 +184,10 @@ static basic_string_t *transform(interp_t *in, const ast_node_t *node) {
  * @return      its position, from 1; 0 if not found, or find is ""
  */
 static double instr(interp_t *in, const ast_node_t *node) {
-    bool            three = arg(node, 2) != NULL;
+    bool            three = argument(node, 2) != NULL;
     int64_t         start = three ? eval_integer(in, node->a) : 1;
-    basic_string_t *s     = eval_string(in, need(in, node, three ? 1 : 0));
-    basic_string_t *find  = eval_string(in, need(in, node, three ? 2 : 1));
+    basic_string_t *s     = eval_string(in, required(in, node, three ? 1 : 0));
+    basic_string_t *find  = eval_string(in, required(in, node, three ? 2 : 1));
     int64_t         ls = string_length(s), lf = string_length(find);
     int64_t         found = 0;
 
@@ -243,7 +212,7 @@ static double instr(interp_t *in, const ast_node_t *node) {
  */
 static double asc(interp_t *in, const ast_node_t *node) {
     basic_string_t *s    = eval_string(in, node->a);
-    int64_t         pos  = arg(node, 1) ? eval_integer(in, need(in, node, 1)) : 1;
+    int64_t         pos  = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 1;
     double          code = 0;
     if (pos >= 1 && pos <= string_length(s)) {
         code = (uint8_t)s->text[pos - 1];
@@ -279,15 +248,15 @@ static basic_string_t *repeat(interp_t *in, const ast_node_t *node) {
     char    c     = ' ';
     if (node->op == TOK_CHR) {
         c = char_code(in, node->a);
-    } else if (node->op == TOK_STRING && need(in, node, 1)->type == TYPE_STRING) {
-        basic_string_t *s = eval_string(in, need(in, node, 1));
+    } else if (node->op == TOK_STRING && required(in, node, 1)->type == TYPE_STRING) {
+        basic_string_t *s = eval_string(in, required(in, node, 1));
         if (!s) {
             interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
         }
         c = s->text[0];
         string_release(in->heap, s);
     } else if (node->op == TOK_STRING) {
-        c = char_code(in, need(in, node, 1));
+        c = char_code(in, required(in, node, 1));
     }
 
     basic_string_t *r = string_new(in->heap, NULL, count > 0 ? (uint64_t)count : 0, node->line);
@@ -307,7 +276,7 @@ static basic_string_t *repeat(interp_t *in, const ast_node_t *node) {
  */
 static basic_string_t *radix_text(interp_t *in, const ast_node_t *node) {
     uint64_t n     = (uint64_t)eval_integer(in, node->a);
-    int64_t  want  = arg(node, 1) ? eval_integer(in, need(in, node, 1)) : 0;
+    int64_t  want  = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 0;
     uint32_t shift = node->op == TOK_HEX ? 4 : node->op == TOK_OCT ? 3 : 1;
     uint64_t mask  = (1u << shift) - 1;
     char     buf[64];
@@ -336,7 +305,7 @@ static basic_string_t *radix_text(interp_t *in, const ast_node_t *node) {
  */
 static double bound(interp_t *in, const ast_node_t *node) {
     const basic_array_t *a = variable_cell(in, node->a->symbol)->array;
-    int64_t              d = arg(node, 1) ? eval_integer(in, need(in, node, 1)) : 1;
+    int64_t              d = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 1;
     if (!a) {
         return node->op == TOK_LBOUND ? 0 : -1;
     }
@@ -484,8 +453,8 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return n;
     }
     case TOK_RGB: {
-        int64_t r = eval_integer(in, node->a), g = eval_integer(in, need(in, node, 1));
-        int64_t b = eval_integer(in, need(in, node, 2));
+        int64_t r = eval_integer(in, node->a), g = eval_integer(in, required(in, node, 1));
+        int64_t b = eval_integer(in, required(in, node, 2));
         return (double)((r & 255) << 16 | (g & 255) << 8 | (b & 255));
     }
     case TOK_CSRLIN:

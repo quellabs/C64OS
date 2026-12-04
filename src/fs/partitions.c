@@ -1,4 +1,5 @@
 #include "fs/partitions.h"
+#include "lib/bytes.h"
 #include "lib/lib.h"
 
 #define MBR_ENTRIES     446  /* offset of the four 16-byte partition entries */
@@ -26,26 +27,6 @@ typedef struct {
 } gpt_header_t;
 
 static uint8_t sector[DRIVE_SECTOR_MAX];
-
-/**
- * Reads a little-endian 32-bit value.
- *
- * @param p  the first byte
- * @return   the value
- */
-static uint32_t get32(const uint8_t *p) {
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
-
-/**
- * Reads a little-endian 64-bit value.
- *
- * @param p  the first byte
- * @return   the value
- */
-static uint64_t get64(const uint8_t *p) {
-    return (uint64_t)get32(p) | (uint64_t)get32(p + 4) << 32;
-}
 
 /**
  * Whether a sector is the boot sector of a FAT32 filesystem rather than an

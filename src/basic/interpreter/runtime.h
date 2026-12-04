@@ -37,6 +37,8 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, const ast_node_t *args
 void   interp_poll(interp_t *in, uint32_t line);
 int    interp_key(interp_t *in, bool wait, uint32_t line);
 void   interp_sleep(interp_t *in, int64_t ms, uint32_t line);
+const ast_node_t *argument(const ast_node_t *node, uint32_t i);
+const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i);
 
 /* statements.c */
 flow_t exec_block(interp_t *in, const ast_node_t *list);
