@@ -249,6 +249,54 @@ static void test_procedures(void) {
 }
 
 /**
+ * Graphics statements: PSET and LINE in their forms.
+ */
+static void test_graphics(void) {
+    CHECK(tree_is("PSET (10, 20): PSET (x, y), 4", "(PSET (10, 20)) (PSET (x, y) 4)"));
+    CHECK(tree_is("LINE (x, y)-(x + w, y + h), , B",
+                  "(LINE (x, y) ((+ x w), (+ y h)) _ B)"));
+    CHECK(tree_is("LINE (0, 0)-(9, 9), 15, bf", "(LINE (0, 0) (9, 9) 15 BF)"));
+    CHECK(tree_is("LINE -(5, 5), RGB(1, 2, 3)", "(LINE _ (5, 5) RGB(1, 2, 3))"));
+    CHECK(tree_is("LINE (0, 0)-(9, 9)", "(LINE (0, 0) (9, 9))"));
+    CHECK(fails("LINE (0, 0)-(9, 9), 1, X", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("LINE (0, 0)-(9, 9), 1,", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PSET 10, 20", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("LINE (0, 0), (9, 9)", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * Files, data, SHOW and #INCLUDE.
+ */
+static void test_files_and_data(void) {
+    CHECK(tree_is("DIM text AS STRING\n"
+                  "OPEN \"SCORES.TXT\" FOR INPUT AS #1\n"
+                  "DO UNTIL EOF(1)\n"
+                  "    LINE INPUT #1, text\n"
+                  "    PRINT text\n"
+                  "LOOP\n"
+                  "CLOSE #1",
+                  "(DIM (text STRING)) (OPEN \"SCORES.TXT\" INPUT #1) "
+                  "(DO UNTIL EOF(1) {(LINE INPUT #1 text) (PRINT text)}) (CLOSE 1)"));
+    CHECK(tree_is("OPEN f FOR OUTPUT AS n: PRINT #n, a; b: CLOSE: CLOSE 1, #2",
+                  "(OPEN f OUTPUT #n) (PRINT #n a ; b) (CLOSE) (CLOSE 1 2)"));
+    CHECK(tree_is("RESTORE levels\nREAD level, speed(i)\nlevels:\n"
+                  "DATA \"EASY\", 1, \"HARD\", -4, +2.5\nRESTORE",
+                  "(RESTORE levels) (READ level speed(i)) (LABEL levels) "
+                  "(DATA \"EASY\" 1 \"HARD\" -4 2.5) (RESTORE)"));
+    CHECK(tree_is("SHOW DRIVES: show pci: SHOW Usb", "(SHOW DRIVES) (SHOW pci) (SHOW Usb)"));
+    CHECK(tree_is("#INCLUDE \"UTILS.BAS\"\n#include once \"x.bas\"",
+                  "(INCLUDE \"UTILS.BAS\") (INCLUDE \"x.bas\")"));
+    CHECK(fails("OPEN \"X\" FOR RANDOM AS 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("OPEN \"X\" AS 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DATA x", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DATA -\"A\"", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("READ 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("SHOW MEMORY", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("#INCLUDE UTILS", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("#INCLUDE twice \"x\"", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
  * Lines typed at READY.: blocks must close on the line.
  */
 static void test_prompt(void) {
@@ -325,6 +373,8 @@ void test_parser(void) {
     test_loops();
     test_select();
     test_procedures();
+    test_graphics();
+    test_files_and_data();
     test_prompt();
     test_lines();
     test_example();

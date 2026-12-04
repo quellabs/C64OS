@@ -23,7 +23,8 @@
  *
  *   Statements (a list of them is a block, chained through next)
  *   LABEL     text
- *   PRINT     a: the items: expressions and SEPARATORs, in order
+ *   PRINT     a: the items: expressions and SEPARATORs, in order; c: the
+ *             file number, for PRINT #
  *   SEPARATOR op: TOK_SEMICOLON or TOK_COMMA, between PRINT's items
  *   ASSIGN    op: TOK_EQUAL or a compound one (TOK_PLUS_ASSIGN); a: the
  *             target (a NAME); b: the value
@@ -32,7 +33,7 @@
  *             were in parentheses
  *   INPUT     a: the prompt (a STRING), if any; op: the separator after
  *             it; b: the variables (NAMEs); c: the file number, if from a
- *             file; flags LINE for LINE INPUT
+ *             file; flags LINE_INPUT for LINE INPUT
  *   COMMAND   op: the statement's keyword (TOK_CLS); a: the arguments
  *   DIM       a: the DECLs; flags SHARED, or STATIC for STATIC
  *   REDIM     a: the DECLs; flags PRESERVE
@@ -61,6 +62,18 @@
  *   CONTINUE  op: TOK_FOR, TOK_DO or TOK_WHILE
  *   RETURN    a: the value, if any
  *   END       (END on its own: ends the program)
+ *   POINT     a, b: x and y, as in PSET (x, y)
+ *   PSET      a: the POINT; c: the colour, if any
+ *   LINE      a: the start POINT (NULL: where drawing ended); b: the end
+ *             POINT; c: the colour, if any; flags BOX (B), FILLED (BF)
+ *   OPEN      a: the file's name; op: TOK_INPUT, TOK_OUTPUT or TOK_APPEND;
+ *             b: the file number
+ *   CLOSE     a: the file numbers (none: all files)
+ *   DATA      a: the values (NUMBERs and STRINGs)
+ *   READ      a: the variables (NAMEs)
+ *   RESTORE   text: the label, if any
+ *   SHOW      text: what to show (DRIVES, PCI or USB)
+ *   INCLUDE   text: the file's name
  *   SUB       text: the name; a: the parameters (DECLs); body
  *   FUNCTION  text: the name; a: the parameters; op: the result's type;
  *             body
@@ -109,6 +122,16 @@ typedef enum {
     AST_END,
     AST_SUB,
     AST_FUNCTION,
+    AST_POINT,
+    AST_PSET,
+    AST_LINE,
+    AST_OPEN,
+    AST_CLOSE,
+    AST_DATA,
+    AST_READ,
+    AST_RESTORE,
+    AST_SHOW,
+    AST_INCLUDE,
 } ast_kind_t;
 
 /* Node flags; which apply depends on the kind (see above). */
@@ -125,7 +148,9 @@ enum {
     AST_ELSEIF      = 1 << 9,
     AST_TEST_AT_END = 1 << 10,
     AST_CASE_ELSE   = 1 << 11,
-    AST_LINE        = 1 << 12,
+    AST_LINE_INPUT  = 1 << 12,
+    AST_BOX         = 1 << 13,
+    AST_FILLED      = 1 << 14,
 };
 
 typedef struct ast_node ast_node_t;

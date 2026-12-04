@@ -1,7 +1,8 @@
 /*
  * The PRINT rule (docs/basic.md, "The screen"): values separated by ";"
  * (joined) and "," (to the next zone); a separator at the end keeps the
- * line open. "?" is PRINT already in the lexer.
+ * line open. "?" is PRINT already in the lexer. PRINT #n, ... writes to
+ * an open file instead.
  */
 #include "basic/rules/rules.h"
 
@@ -29,6 +30,10 @@ ast_node_t *rule_print(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_PRINT, t.line);
     ast_list_t  items;
     ast_list_init(&items);
+    if (lexer_peek(&p->lx).type == TOK_HASH) {
+        node->c = rule_file_number(p);
+        lexer_match(&p->lx, TOK_COMMA);
+    }
 
     /* Values and separators in any order, but no two values side by side. */
     bool after_value = false;

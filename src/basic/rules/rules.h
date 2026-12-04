@@ -60,6 +60,17 @@ ast_node_t  *rule_parameters(parser_t *p);
 /* Statements, one rule each. */
 ast_node_t *rule_print(parser_t *p);
 ast_node_t *rule_input(parser_t *p);
+ast_node_t *rule_targets(parser_t *p, bool one);
+ast_node_t *rule_pset(parser_t *p);
+ast_node_t *rule_line(parser_t *p);
+ast_node_t *rule_file_number(parser_t *p);
+ast_node_t *rule_open(parser_t *p);
+ast_node_t *rule_close(parser_t *p);
+ast_node_t *rule_data(parser_t *p);
+ast_node_t *rule_read(parser_t *p);
+ast_node_t *rule_restore(parser_t *p);
+ast_node_t *rule_show(parser_t *p);
+ast_node_t *rule_include(parser_t *p);
 ast_node_t *rule_assignment(parser_t *p);
 ast_node_t *rule_result(parser_t *p);
 ast_node_t *rule_if(parser_t *p);

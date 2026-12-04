@@ -17,8 +17,8 @@
  *              and its separator in op
  */
 static void source(parser_t *p, ast_node_t *node) {
-    if (lexer_optional_match(&p->lx, TOK_HASH, NULL)) {
-        node->c = rule_expression(p);
+    if (lexer_peek(&p->lx).type == TOK_HASH) {
+        node->c = rule_file_number(p);
         lexer_match(&p->lx, TOK_COMMA);
         return;
     }
@@ -45,18 +45,11 @@ ast_node_t *rule_input(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_INPUT, t.line);
     if (t.type == TOK_LINE) {
         lexer_match(&p->lx, TOK_INPUT);
-        node->flags = AST_LINE;
+        node->flags = AST_LINE_INPUT;
     }
     source(p, node);
 
     /* The variables; LINE INPUT fills exactly one. */
-    ast_list_t targets;
-    ast_list_init(&targets);
-    do {
-        ast_node_t *target = parser_name(p, AST_NAME);
-        target->a          = rule_arguments(p, &target->flags);
-        ast_list_add(&targets, target);
-    } while (!(node->flags & AST_LINE) && lexer_optional_match(&p->lx, TOK_COMMA, NULL));
-    node->b = targets.first;
+    node->b = rule_targets(p, node->flags & AST_LINE_INPUT);
     return node;
 }

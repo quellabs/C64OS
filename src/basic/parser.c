@@ -318,10 +318,23 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_INPUT:
         return rule_input(p);
     case TOK_LINE:
-        if (lexer_lookahead(&p->lx) == TOK_INPUT) {
-            return rule_input(p);
-        }
-        break;
+        return lexer_lookahead(&p->lx) == TOK_INPUT ? rule_input(p) : rule_line(p);
+    case TOK_PSET:
+        return rule_pset(p);
+    case TOK_OPEN:
+        return rule_open(p);
+    case TOK_CLOSE:
+        return rule_close(p);
+    case TOK_DATA:
+        return rule_data(p);
+    case TOK_READ:
+        return rule_read(p);
+    case TOK_RESTORE:
+        return rule_restore(p);
+    case TOK_SHOW:
+        return rule_show(p);
+    case TOK_HASH:
+        return rule_include(p);
     case TOK_DIM:
     case TOK_STATIC:
         return rule_dim(p);

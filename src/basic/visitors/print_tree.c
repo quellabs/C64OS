@@ -385,7 +385,7 @@ static void put_procedure(writer_t *w, const ast_node_t *node) {
  * @param node  the node
  */
 static void put_input(writer_t *w, const ast_node_t *node) {
-    put_head(w, (node->flags & AST_LINE) ? "LINE INPUT" : "INPUT");
+    put_head(w, (node->flags & AST_LINE_INPUT) ? "LINE INPUT" : "INPUT");
     if (node->c) {
         put(w, " #");
         put_node(w, node->c);
@@ -402,6 +402,69 @@ static void put_input(writer_t *w, const ast_node_t *node) {
 }
 
 /**
+ * Writes a graphics statement or a point: (x, y), (PSET point colour),
+ * (LINE from to colour B); a LINE without a start point has "_" there.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_graphics(writer_t *w, const ast_node_t *node) {
+    if (node->kind == AST_POINT) {
+        put(w, "(");
+        put_node(w, node->a);
+        put(w, ", ");
+        put_node(w, node->b);
+        put(w, ")");
+        return;
+    }
+
+    put_head(w, node->kind == AST_PSET ? "PSET" : "LINE");
+    put(w, node->kind == AST_LINE && !node->a ? " _" : "");
+    put_part(w, node->a);
+    put_part(w, node->b);
+    put(w, !node->c && (node->flags & AST_BOX) ? " _" : "");
+    put_part(w, node->c);
+    put(w, (node->flags & AST_FILLED) ? " BF" : (node->flags & AST_BOX) ? " B" : "");
+    put(w, ")");
+}
+
+/**
+ * Writes OPEN: (OPEN name MODE #number).
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_open(writer_t *w, const ast_node_t *node) {
+    put_head(w, "OPEN");
+    put_part(w, node->a);
+    put(w, " ");
+    put(w, token_name(node->op));
+    put(w, " #");
+    put_node(w, node->b);
+    put(w, ")");
+}
+
+/**
+ * Writes the head of a statement that names something: (GOTO label),
+ * (SHOW DRIVES), (INCLUDE "FILE"); RESTORE may name nothing.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_named(writer_t *w, const ast_node_t *node) {
+    static const char *const heads[] = {
+        [AST_GOTO] = "GOTO", [AST_LABEL] = "LABEL",     [AST_RESTORE] = "RESTORE",
+        [AST_SHOW] = "SHOW", [AST_INCLUDE] = "INCLUDE",
+    };
+    put_head(w, heads[node->kind]);
+    if (node->length > 0) {
+        put(w, node->kind == AST_INCLUDE ? " \"" : " ");
+        put_name(w, node);
+        put(w, node->kind == AST_INCLUDE ? "\"" : "");
+    }
+}
+
+/**
  * Writes a statement whose parts are a keyword or name and its operands:
  * PRINT, CALL, COMMAND, RESULT, RETURN, EXIT, CONTINUE, GOTO, LABEL, END.
  *
@@ -412,6 +475,15 @@ static void put_simple(writer_t *w, const ast_node_t *node) {
     switch (node->kind) {
     case AST_PRINT:
         put_head(w, "PRINT");
+        if (node->c) {
+            put(w, " #");
+            put_node(w, node->c);
+        }
+        break;
+    case AST_CLOSE:
+    case AST_DATA:
+    case AST_READ:
+        put_head(w, node->kind == AST_CLOSE ? "CLOSE" : node->kind == AST_DATA ? "DATA" : "READ");
         break;
     case AST_CALL:
         put_head(w, "CALL ");
@@ -433,8 +505,10 @@ static void put_simple(writer_t *w, const ast_node_t *node) {
         break;
     case AST_GOTO:
     case AST_LABEL:
-        put_head(w, node->kind == AST_GOTO ? "GOTO " : "LABEL ");
-        put_name(w, node);
+    case AST_RESTORE:
+    case AST_SHOW:
+    case AST_INCLUDE:
+        put_named(w, node);
         break;
     default:
         put_head(w, "END");
@@ -493,6 +567,14 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         break;
     case AST_INPUT:
         put_input(w, node);
+        break;
+    case AST_POINT:
+    case AST_PSET:
+    case AST_LINE:
+        put_graphics(w, node);
+        break;
+    case AST_OPEN:
+        put_open(w, node);
         break;
     case AST_SELECT:
     case AST_CASE:
