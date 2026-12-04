@@ -58,6 +58,12 @@ not.
   ...), and grow a heap (`k_mem_grow`). `k_run` runs a
   program and returns, which is how BASIC runs them. A small SDK
   (`src/sdk`) and six example programs come with it
+- Text editor: `LOAD "EDIT.PRG"` and `RUN` start a full-screen editor for
+  `.BAS` programs and other text files. It starts on an empty text;
+  Ctrl+O opens a file dialog (folders, files and drives; type a new name to
+  start a new file), Ctrl+S saves, Ctrl+W saves as, Ctrl+N starts a new
+  text, Ctrl+Q quits. It asks before dropping unsaved changes, and puts the
+  screen back as it was when it quits
 - No prompt in the kernel: BASIC is the shell, and without
   `\SIXTYFOUR\BASIC` the kernel says `?BASIC NOT FOUND ERROR` and stops.
   What goes in the kernel and what stays out is set in

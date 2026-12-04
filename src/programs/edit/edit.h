@@ -1,0 +1,121 @@
+/*
+ * EDIT.PRG, the text editor: shared declarations of its modules.
+ *
+ *   buffer.c   the text, in a gap buffer on the program's heap
+ *   text.c     lines and columns in the text
+ *   screen.c   drawing into text memory
+ *   view.c     the editing screen: title, text and status line
+ *   document.c the file being edited: new, load, save
+ *   dialog.c   the file dialog for opening and saving
+ *   commands.c the file commands (CTRL+O, CTRL+S, ...)
+ *   main.c     the editing keys and the main loop
+ *
+ * The text is kept with LF line ends; positions are byte offsets into it.
+ * Columns are screen columns, with tabs shown up to the next multiple of
+ * TAB_WIDTH.
+ */
+#ifndef EDIT_H
+#define EDIT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "sdk/sixtyfour.h"
+
+#define TAB_WIDTH   4
+#define PATH_SIZE   (KERNAL_NAME_MAX + 1)
+#define NO_POSITION ((size_t)-1)
+
+/* ---- buffer.c ---- */
+
+typedef struct {
+    char  *data;
+    size_t capacity;  /* bytes at data */
+    size_t gap_start; /* the gap is data[gap_start .. gap_end) */
+    size_t gap_end;
+} buffer_t;
+
+bool   buffer_init(buffer_t *b);
+void   buffer_clear(buffer_t *b);
+size_t buffer_length(const buffer_t *b);
+char   buffer_at(const buffer_t *b, size_t pos);
+bool   buffer_reserve(buffer_t *b, size_t free_bytes);
+bool   buffer_insert(buffer_t *b, size_t pos, const char *s, size_t n);
+void   buffer_delete(buffer_t *b, size_t pos, size_t n);
+char  *buffer_fill_begin(buffer_t *b, size_t size);
+void   buffer_fill_end(buffer_t *b, size_t size);
+void   buffer_halves(const buffer_t *b, const char **first, size_t *first_len, const char **second,
+                     size_t *second_len);
+
+/* ---- text.c ---- */
+
+size_t text_line_start(const buffer_t *b, size_t pos);
+size_t text_line_end(const buffer_t *b, size_t pos);
+size_t text_next_line(const buffer_t *b, size_t pos);
+size_t text_prev_line(const buffer_t *b, size_t pos);
+size_t text_column(const buffer_t *b, size_t pos);
+size_t text_at_column(const buffer_t *b, size_t line, size_t col);
+size_t text_line_number(const buffer_t *b, size_t pos);
+size_t text_lines_between(const buffer_t *b, size_t from, size_t to);
+size_t text_indent(const buffer_t *b, size_t line);
+
+/* ---- screen.c ---- */
+
+void     screen_init(void);
+uint32_t screen_cols(void);
+uint32_t screen_rows(void);
+void     screen_put(uint32_t col, uint32_t row, char c, bool reverse);
+void     screen_text(uint32_t col, uint32_t row, const char *s, uint32_t width, bool reverse);
+void     screen_cursor(uint32_t col, uint32_t row);
+void     screen_restore(void);
+size_t   format_number(char *out, uint64_t value);
+void     text_append(char *dst, size_t size, const char *src);
+
+/* ---- the editor's state ---- */
+
+typedef struct {
+    buffer_t text;
+    size_t   cursor;          /* position of the cursor in the text */
+    size_t   top;             /* start of the first line on screen */
+    size_t   left;            /* first column on screen */
+    size_t   col;             /* the cursor's column; at a line's end it may be past it */
+    bool     changed;         /* changed since loaded or saved */
+    char     drive;           /* the file's drive letter */
+    char     path[PATH_SIZE]; /* the file's path from the drive's root; "" for a new text */
+    char     message[128];    /* shown in the status line until the next key */
+} editor_t;
+
+/* ---- view.c ---- */
+
+uint32_t view_text_rows(void);
+size_t   view_cursor_column(const editor_t *ed);
+void     view_draw(editor_t *ed);
+int      view_ask(editor_t *ed, const char *question);
+
+/* ---- document.c ---- */
+
+void        document_new(editor_t *ed);
+bool        document_load(editor_t *ed, char drive, const char *path);
+bool        document_save(editor_t *ed, char drive, const char *path);
+bool        document_exists(char drive, const char *path);
+const char *document_name(const editor_t *ed);
+const char *error_text(int64_t code);
+
+/* ---- dialog.c ---- */
+
+typedef enum {
+    DIALOG_OPEN,
+    DIALOG_SAVE
+} dialog_kind_t;
+
+bool dialog_choose(dialog_kind_t kind, char *drive, char *path);
+
+/* ---- commands.c ---- */
+
+bool command_save_as(editor_t *ed);
+bool command_save(editor_t *ed);
+void command_open(editor_t *ed);
+void command_new(editor_t *ed);
+bool command_quit(editor_t *ed);
+
+#endif

@@ -265,3 +265,11 @@ checks every file call, also the ones that must fail), `WRITE` (checks the
 calls that write, in a directory `WTEST` it removes again), `MEMORY` (checks
 the heap and `k_run`) and `GFX` (four graphics screens, drawn with
 `src/gfx`).
+
+`EDIT` is not an example but the system's text editor, for `.BAS` programs
+and other text files. It draws straight into text memory and keeps the text
+in a gap buffer on its heap (`src/programs/edit/edit.h` lists its parts).
+It starts on an empty text; CTRL+O (open, with a file dialog), CTRL+S,
+CTRL+W (save as), CTRL+N and CTRL+Q are its commands. It puts the screen
+aside when it starts and back when it quits, so BASIC's screen is as it was. Files are loaded with CR LF turned into LF and
+saved with LF, as BASIC writes them.
