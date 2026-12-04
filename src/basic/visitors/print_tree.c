@@ -1,0 +1,530 @@
+/*
+ * The print_tree visitor (visitors.h): writes a syntax tree as text.
+ */
+#include "basic/visitors/visitors.h"
+
+/* Text being written into a buffer; what does not fit is counted, not
+ * written. */
+typedef struct {
+    char    *out;
+    uint32_t size;
+    uint32_t used;
+} writer_t;
+
+static void put_node(writer_t *w, const ast_node_t *node);
+
+/**
+ * Writes some characters.
+ *
+ * @param w       the writer
+ * @param text    the characters
+ * @param length  how many
+ */
+static void put_text(writer_t *w, const char *text, uint32_t length) {
+    for (uint32_t i = 0; i < length; i++) {
+        if (w->used + 1 < w->size) {
+            w->out[w->used] = text[i];
+        }
+        w->used++;
+    }
+}
+
+/**
+ * Writes a NUL-terminated string.
+ *
+ * @param w  the writer
+ * @param s  the string
+ */
+static void put(writer_t *w, const char *s) {
+    while (*s) {
+        put_text(w, s++, 1);
+    }
+}
+
+/**
+ * Writes a whole number of up to 19 digits.
+ *
+ * @param w  the writer
+ * @param n  the number
+ */
+static void put_whole(writer_t *w, uint64_t n) {
+    char     digits[20];
+    uint32_t count = 0;
+    do {
+        digits[count++] = (char)('0' + n % 10);
+        n /= 10;
+    } while (n > 0);
+    while (count > 0) {
+        put_text(w, &digits[--count], 1);
+    }
+}
+
+/**
+ * Writes a number at or above 0 and below 10^15, with up to 9 decimals.
+ *
+ * @param w  the writer
+ * @param x  the number
+ */
+static void put_fixed(writer_t *w, double x) {
+    uint64_t whole = (uint64_t)x;
+    uint64_t frac  = (uint64_t)((x - (double)whole) * 1e9 + 0.5);
+    if (frac >= 1000000000u) {
+        whole++;
+        frac = 0;
+    }
+    put_whole(w, whole);
+    if (frac == 0) {
+        return;
+    }
+
+    /* The decimals, without the zeros at the end. */
+    char digits[9];
+    int  count = 9;
+    for (int i = 8; i >= 0; i--, frac /= 10) {
+        digits[i] = (char)('0' + frac % 10);
+    }
+    while (digits[count - 1] == '0') {
+        count--;
+    }
+    put(w, ".");
+    put_text(w, digits, (uint32_t)count);
+}
+
+/**
+ * Writes a number: plainly if it is moderate, else as mantissa E exponent.
+ * Good enough to show a tree; PRINT's own formatting is the VM's.
+ *
+ * @param w  the writer
+ * @param x  the number
+ */
+static void put_number(writer_t *w, double x) {
+    if (x < 0) {
+        put(w, "-");
+        x = -x;
+    }
+    if (x == 0 || (x >= 1e-4 && x < 1e15)) {
+        put_fixed(w, x);
+        return;
+    }
+
+    /* Scale into 1 .. 10, counting the powers of ten. */
+    int exponent = 0;
+    while (x >= 10) {
+        x /= 10;
+        exponent++;
+    }
+    while (x < 1) {
+        x *= 10;
+        exponent--;
+    }
+    put_fixed(w, x);
+    put(w, exponent < 0 ? "E-" : "E");
+    put_whole(w, (uint64_t)(exponent < 0 ? -exponent : exponent));
+}
+
+/**
+ * Writes the nodes of a list, separated by a string.
+ *
+ * @param w          the writer
+ * @param list       the first node
+ * @param separator  what goes between them
+ */
+static void put_list(writer_t *w, const ast_node_t *list, const char *separator) {
+    for (const ast_node_t *n = list; n; n = n->next) {
+        put_node(w, n);
+        if (n->next) {
+            put(w, separator);
+        }
+    }
+}
+
+/**
+ * Writes a block of statements in braces.
+ *
+ * @param w     the writer
+ * @param list  the statements
+ */
+static void put_block(writer_t *w, const ast_node_t *list) {
+    put(w, " {");
+    put_list(w, list, " ");
+    put(w, "}");
+}
+
+/**
+ * Writes " " and a node, if there is one.
+ *
+ * @param w     the writer
+ * @param node  the node, or NULL
+ */
+static void put_part(writer_t *w, const ast_node_t *node) {
+    if (node) {
+        put(w, " ");
+        put_node(w, node);
+    }
+}
+
+/**
+ * Writes a name with its arguments in parentheses, if it has any.
+ *
+ * @param w     the writer
+ * @param name  the name
+ * @param node  the node, whose a holds the arguments
+ */
+static void put_call(writer_t *w, const char *name, const ast_node_t *node) {
+    put(w, name);
+    if (node->flags & AST_PARENS) {
+        put(w, "(");
+        put_list(w, node->a, ", ");
+        put(w, ")");
+    }
+}
+
+/**
+ * Writes the node's own text: a name or a label.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_name(writer_t *w, const ast_node_t *node) {
+    put_text(w, node->text, node->length);
+}
+
+/**
+ * Writes an expression node.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_expression(writer_t *w, const ast_node_t *node) {
+    switch (node->kind) {
+    case AST_NUMBER:
+        put_number(w, node->number);
+        break;
+    case AST_STRING:
+        put(w, "\"");
+        put_name(w, node);
+        put(w, "\"");
+        break;
+    case AST_NAME:
+        put_name(w, node);
+        if (node->flags & AST_PARENS) {
+            put_call(w, "", node);
+        }
+        break;
+    case AST_BUILTIN:
+        put_call(w, token_name(node->op), node);
+        break;
+    case AST_OMITTED:
+        put(w, "_");
+        break;
+    default: /* AST_UNARY, AST_BINARY */
+        put(w, "(");
+        put(w, token_name(node->op));
+        put_part(w, node->a);
+        put_part(w, node->b);
+        put(w, ")");
+        break;
+    }
+}
+
+/**
+ * Writes a DECL: (name(dimensions) TYPE = value), with BYREF or BYVAL.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_decl(writer_t *w, const ast_node_t *node) {
+    put(w, "(");
+    put(w, (node->flags & AST_BYREF) ? "BYREF " : (node->flags & AST_BYVAL) ? "BYVAL " : "");
+    put_name(w, node);
+    if (node->flags & AST_ARRAY) {
+        put(w, "(");
+        put_list(w, node->a, ", ");
+        put(w, ")");
+    }
+    if (node->op != TOK_NONE) {
+        put(w, " ");
+        put(w, token_name(node->op));
+    }
+    if (node->b) {
+        put(w, " = ");
+        put_node(w, node->b);
+    }
+    put(w, ")");
+}
+
+/**
+ * Writes the head of a statement: "(" and its keyword.
+ *
+ * @param w        the writer
+ * @param keyword  the keyword
+ */
+static void put_head(writer_t *w, const char *keyword) {
+    put(w, "(");
+    put(w, keyword);
+}
+
+/**
+ * Writes a statement's operands in a, as a list, after a space each.
+ *
+ * @param w     the writer
+ * @param node  the statement
+ */
+static void put_operands(writer_t *w, const ast_node_t *node) {
+    for (const ast_node_t *n = node->a; n; n = n->next) {
+        put(w, " ");
+        put_node(w, n);
+    }
+}
+
+/**
+ * Writes a declaration statement: DIM, STATIC, REDIM, VAR or CONST.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_declaration(writer_t *w, const ast_node_t *node) {
+    static const char *const names[] = {
+        [AST_DIM] = "DIM", [AST_REDIM] = "REDIM", [AST_VAR] = "VAR", [AST_CONST] = "CONST"
+    };
+    put_head(w, (node->flags & AST_STATIC) ? "STATIC" : names[node->kind]);
+    put(w, (node->flags & AST_SHARED) ? " SHARED" : "");
+    put(w, (node->flags & AST_PRESERVE) ? " PRESERVE" : "");
+    put_operands(w, node);
+    put(w, ")");
+}
+
+/**
+ * Writes a loop: FOR, DO or WHILE.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_loop(writer_t *w, const ast_node_t *node) {
+    put_head(w, node->kind == AST_FOR ? "FOR" : node->kind == AST_DO ? "DO" : "WHILE");
+    if (node->kind == AST_FOR) {
+        put_part(w, node->a);
+        put_part(w, node->b);
+        put_part(w, node->c);
+        if (node->d) {
+            put(w, " STEP");
+            put_part(w, node->d);
+        }
+    } else if (node->a && !(node->flags & AST_TEST_AT_END)) {
+        put(w, node->op == TOK_UNTIL ? " UNTIL" : node->kind == AST_DO ? " WHILE" : "");
+        put_part(w, node->a);
+    }
+    put_block(w, node->body);
+
+    /* DO ... LOOP WHILE: the test after the block. */
+    if (node->flags & AST_TEST_AT_END) {
+        put(w, node->op == TOK_UNTIL ? " LOOP UNTIL" : " LOOP WHILE");
+        put_part(w, node->a);
+    }
+    put(w, ")");
+}
+
+/**
+ * Writes an IF: (IF condition {then} {else}).
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_if(writer_t *w, const ast_node_t *node) {
+    put_head(w, (node->flags & AST_ELSEIF) ? "ELSEIF" : "IF");
+    put_part(w, node->a);
+    put_block(w, node->body);
+    if (node->b) {
+        put_block(w, node->b);
+    }
+    put(w, ")");
+}
+
+/**
+ * Writes a SELECT or one of its CASEs.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_select(writer_t *w, const ast_node_t *node) {
+    if (node->kind == AST_SELECT) {
+        put_head(w, "SELECT");
+        put_part(w, node->a);
+    } else {
+        put_head(w, (node->flags & AST_CASE_ELSE) ? "CASE ELSE" : "CASE");
+        put_operands(w, node);
+    }
+    put_block(w, node->body);
+    put(w, ")");
+}
+
+/**
+ * Writes a SUB or FUNCTION: (SUB name (parameters) TYPE {body}).
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_procedure(writer_t *w, const ast_node_t *node) {
+    put_head(w, node->kind == AST_SUB ? "SUB " : "FUNCTION ");
+    put_name(w, node);
+    put(w, " (");
+    put_list(w, node->a, " ");
+    put(w, ")");
+    if (node->kind == AST_FUNCTION) {
+        put(w, " ");
+        put(w, token_name(node->op));
+    }
+    put_block(w, node->body);
+    put(w, ")");
+}
+
+/**
+ * Writes an INPUT: (INPUT #file "prompt" ; variables), LINE INPUT alike.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_input(writer_t *w, const ast_node_t *node) {
+    put_head(w, (node->flags & AST_LINE) ? "LINE INPUT" : "INPUT");
+    if (node->c) {
+        put(w, " #");
+        put_node(w, node->c);
+    }
+    if (node->a) {
+        put_part(w, node->a);
+        put(w, " ");
+        put(w, token_name(node->op));
+    }
+    for (const ast_node_t *n = node->b; n; n = n->next) {
+        put_part(w, n);
+    }
+    put(w, ")");
+}
+
+/**
+ * Writes a statement whose parts are a keyword or name and its operands:
+ * PRINT, CALL, COMMAND, RESULT, RETURN, EXIT, CONTINUE, GOTO, LABEL, END.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_simple(writer_t *w, const ast_node_t *node) {
+    switch (node->kind) {
+    case AST_PRINT:
+        put_head(w, "PRINT");
+        break;
+    case AST_CALL:
+        put_head(w, "CALL ");
+        put_name(w, node);
+        break;
+    case AST_COMMAND:
+        put_head(w, token_name(node->op));
+        break;
+    case AST_RESULT:
+        put_head(w, "RESULT");
+        break;
+    case AST_RETURN:
+        put_head(w, "RETURN");
+        break;
+    case AST_EXIT:
+    case AST_CONTINUE:
+        put_head(w, node->kind == AST_EXIT ? "EXIT " : "CONTINUE ");
+        put(w, token_name(node->op));
+        break;
+    case AST_GOTO:
+    case AST_LABEL:
+        put_head(w, node->kind == AST_GOTO ? "GOTO " : "LABEL ");
+        put_name(w, node);
+        break;
+    default:
+        put_head(w, "END");
+        break;
+    }
+    put_operands(w, node);
+    put(w, ")");
+}
+
+/**
+ * Writes any node, choosing by its kind.
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_node(writer_t *w, const ast_node_t *node) {
+    switch (node->kind) {
+    case AST_SEPARATOR:
+        put(w, token_name(node->op));
+        break;
+    case AST_ASSIGN:
+        put_head(w, token_name(node->op));
+        put_part(w, node->a);
+        put_part(w, node->b);
+        put(w, ")");
+        break;
+    case AST_RANGE:
+        if (node->a) {
+            put_node(w, node->a);
+            put(w, " TO ");
+        }
+        put_node(w, node->b);
+        break;
+    case AST_CASE_IS:
+        put_head(w, "IS ");
+        put(w, token_name(node->op));
+        put_part(w, node->a);
+        put(w, ")");
+        break;
+    case AST_DECL:
+        put_decl(w, node);
+        break;
+    case AST_DIM:
+    case AST_REDIM:
+    case AST_VAR:
+    case AST_CONST:
+        put_declaration(w, node);
+        break;
+    case AST_FOR:
+    case AST_DO:
+    case AST_WHILE:
+        put_loop(w, node);
+        break;
+    case AST_IF:
+        put_if(w, node);
+        break;
+    case AST_INPUT:
+        put_input(w, node);
+        break;
+    case AST_SELECT:
+    case AST_CASE:
+        put_select(w, node);
+        break;
+    case AST_SUB:
+    case AST_FUNCTION:
+        put_procedure(w, node);
+        break;
+    default:
+        if (node->kind <= AST_OMITTED) {
+            put_expression(w, node);
+        } else {
+            put_simple(w, node);
+        }
+        break;
+    }
+}
+
+/**
+ * Writes a list of statements as text, separated by spaces.
+ *
+ * @param list  the statements
+ * @param out   where the text goes, ended by a NUL; cut short if too small
+ * @param size  the size of out
+ * @return      the length of the whole text, which may exceed size - 1
+ */
+uint32_t print_tree(const ast_node_t *list, char *out, uint32_t size) {
+    writer_t w = { out, size, 0 };
+    put_list(&w, list, " ");
+    if (size > 0) {
+        out[w.used < size ? w.used : size - 1] = '\0';
+    }
+    return w.used;
+}

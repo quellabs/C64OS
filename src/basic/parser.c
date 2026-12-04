@@ -1,0 +1,373 @@
+/*
+ * BASIC's parser (parser.h): statements, labels and blocks. The statements
+ * themselves are read by the rules in rules/.
+ */
+#include "basic/parser.h"
+#include "basic/rules/rules.h"
+
+/**
+ * Starts a parser on a program, or on a line typed at READY.
+ *
+ * @param p       the parser
+ * @param source  the text
+ * @param length  its length
+ * @param prompt  true for a line typed at READY.
+ * @param arena   where the tree's nodes are taken from
+ * @param errors  where errors are raised to
+ */
+void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,
+                 basic_error_t *errors) {
+    lexer_init(&p->lx, source, length, errors);
+    p->arena  = arena;
+    p->errors = errors;
+    p->prompt = prompt;
+    p->depth  = 0;
+}
+
+/**
+ * Raises an error.
+ *
+ * @param p     the parser
+ * @param code  what went wrong
+ * @param line  the line it is on
+ */
+__attribute__((noreturn)) void parser_raise(parser_t *p, basic_error_code_t code, uint32_t line) {
+    basic_raise(p->errors, code, line);
+}
+
+/**
+ * Raises the error for a token that does not fit where it is: its own
+ * error if the lexer could not read it (such as OVERFLOW), else SYNTAX.
+ *
+ * @param p  the parser
+ */
+__attribute__((noreturn)) void parser_unexpected(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+}
+
+/**
+ * Makes a node.
+ *
+ * @param p     the parser
+ * @param kind  what it is
+ * @param line  the line it starts on
+ * @return      the node
+ */
+ast_node_t *parser_node(parser_t *p, ast_kind_t kind, uint32_t line) {
+    return ast_new(p->arena, kind, line);
+}
+
+/**
+ * Takes a name and makes a node holding it.
+ *
+ * @param p     the parser
+ * @param kind  the node's kind
+ * @return      the node, its text the name; raises SYNTAX if no name is next
+ */
+ast_node_t *parser_name(parser_t *p, ast_kind_t kind) {
+    token_t     t    = lexer_match(&p->lx, TOK_IDENTIFIER);
+    ast_node_t *node = parser_node(p, kind, t.line);
+    node->text       = p->lx.source + t.offset;
+    node->length     = t.length;
+    return node;
+}
+
+/**
+ * Whether a node's name is the given one; case does not matter.
+ *
+ * @param node    the node
+ * @param text    the other name
+ * @param length  its length
+ * @return        true if they are the same name
+ */
+bool parser_same_name(const ast_node_t *node, const char *text, uint32_t length) {
+    if (node->length != length) {
+        return false;
+    }
+    for (uint32_t i = 0; i < length; i++) {
+        char a = node->text[i], b = text[i];
+        a = (a >= 'a' && a <= 'z') ? (char)(a - 32) : a;
+        b = (b >= 'a' && b <= 'z') ? (char)(b - 32) : b;
+        if (a != b) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Whether a statement's own parts stop here: at ":", the line's end, or an
+ * ELSE (of a one-line IF).
+ *
+ * @param p  the parser
+ * @return   true if they do
+ */
+bool parser_at_statement_end(const parser_t *p) {
+    token_type_t t = lexer_peek(&p->lx).type;
+    return t == TOK_COLON || t == TOK_NEWLINE || t == TOK_SOURCE_END || t == TOK_ELSE;
+}
+
+/**
+ * Whether the line ends here.
+ *
+ * @param p  the parser
+ * @return   true at a line end or the end of the source
+ */
+bool parser_at_line_end(const parser_t *p) {
+    token_type_t t = lexer_peek(&p->lx).type;
+    return t == TOK_NEWLINE || t == TOK_SOURCE_END;
+}
+
+/**
+ * Skips any ":" and line ends.
+ *
+ * @param p  the parser
+ */
+void parser_skip_separators(parser_t *p) {
+    while (lexer_peek(&p->lx).type == TOK_COLON || lexer_peek(&p->lx).type == TOK_NEWLINE) {
+        lexer_next(&p->lx);
+    }
+}
+
+/**
+ * Whether the next token is the first on its line, as a label must be.
+ *
+ * @param p  the parser
+ * @return   true if only blanks come before it on its line
+ */
+static bool at_line_start(const parser_t *p) {
+    uint32_t i = lexer_peek(&p->lx).offset;
+    while (i > 0 && (p->lx.source[i - 1] == ' ' || p->lx.source[i - 1] == '\t')) {
+        i--;
+    }
+    return i == 0 || p->lx.source[i - 1] == '\n';
+}
+
+/**
+ * Tells whether the next statement ends a block, and which kind of end.
+ *
+ * @param p  the parser
+ * @return   the block end, or BLOCK_END_NONE for any other statement
+ */
+block_end_t parser_block_end(const parser_t *p) {
+    switch (lexer_peek(&p->lx).type) {
+    case TOK_NEXT:
+        return BLOCK_END_NEXT;
+    case TOK_LOOP:
+        return BLOCK_END_LOOP;
+    case TOK_WEND:
+        return BLOCK_END_WEND;
+    case TOK_ELSE:
+        return BLOCK_END_ELSE;
+    case TOK_ELSEIF:
+        return BLOCK_END_ELSEIF;
+    case TOK_CASE:
+        return BLOCK_END_CASE;
+    case TOK_END:
+        break;
+    default:
+        return BLOCK_END_NONE;
+    }
+
+    /* END on its own ends the program; END IF and the others end a block. */
+    switch (lexer_lookahead(&p->lx)) {
+    case TOK_IF:
+        return BLOCK_END_IF;
+    case TOK_SELECT:
+        return BLOCK_END_SELECT;
+    case TOK_SUB:
+        return BLOCK_END_SUB;
+    case TOK_FUNCTION:
+        return BLOCK_END_FUNCTION;
+    default:
+        return BLOCK_END_NONE;
+    }
+}
+
+/**
+ * The error for a block end that closes no open block.
+ *
+ * @param end  the block end
+ * @return     its error, such as NEXT WITHOUT FOR
+ */
+static basic_error_code_t unopened_error(block_end_t end) {
+    switch (end) {
+    case BLOCK_END_NEXT:
+        return BASIC_ERR_NEXT_WITHOUT_FOR;
+    case BLOCK_END_LOOP:
+        return BASIC_ERR_LOOP_WITHOUT_DO;
+    case BLOCK_END_WEND:
+        return BASIC_ERR_WEND_WITHOUT_WHILE;
+    case BLOCK_END_ELSE:
+    case BLOCK_END_ELSEIF:
+        return BASIC_ERR_ELSE_WITHOUT_IF;
+    case BLOCK_END_IF:
+        return BASIC_ERR_END_IF_WITHOUT_IF;
+    case BLOCK_END_SELECT:
+        return BASIC_ERR_END_SELECT_WITHOUT_SELECT;
+    default:
+        return BASIC_ERR_SYNTAX; /* CASE, END SUB and END FUNCTION out of place */
+    }
+}
+
+/**
+ * Reads a label if one is next: a name followed by ":", first on its line.
+ *
+ * @param p  the parser
+ * @return   the LABEL node, or NULL if no label is next
+ */
+static ast_node_t *label(parser_t *p) {
+    if (lexer_peek(&p->lx).type != TOK_IDENTIFIER || lexer_lookahead(&p->lx) != TOK_COLON
+        || !at_line_start(p)) {
+        return NULL;
+    }
+    ast_node_t *node = parser_name(p, AST_LABEL);
+    lexer_next(&p->lx);
+    return node;
+}
+
+/**
+ * Reads statements until the end of the source or a statement that ends
+ * a block.
+ *
+ * @param p     the parser
+ * @param ends  the block ends that stop it (BLOCK_ENDS bits); any other
+ *              raises its error, such as NEXT WITHOUT FOR
+ * @return      the statements, as a list
+ */
+static ast_node_t *block(parser_t *p, uint32_t ends) {
+    ast_list_t list;
+    ast_list_init(&list);
+
+    for (;;) {
+        /* Stop at the end of the source, or at a block end. */
+        parser_skip_separators(p);
+        token_t     t   = lexer_peek(&p->lx);
+        block_end_t end = parser_block_end(p);
+        if (t.type == TOK_SOURCE_END || (end != BLOCK_END_NONE && (ends & BLOCK_ENDS(end)))) {
+            return list.first;
+        }
+        if (end != BLOCK_END_NONE) {
+            parser_raise(p, unopened_error(end), t.line);
+        }
+
+        /* A label, or a statement, which must end at ":" or the line's end. */
+        ast_node_t *node = label(p);
+        if (!node) {
+            node = parser_statement(p);
+            if (lexer_peek(&p->lx).type == TOK_ELSE || !parser_at_statement_end(p)) {
+                parser_unexpected(p);
+            }
+        }
+        ast_list_add(&list, node);
+    }
+}
+
+/**
+ * Reads the body of a block: statements until one of the given ends, or
+ * the end of the source, which the block's rule then checks for.
+ *
+ * @param p     the parser
+ * @param ends  the block ends that stop it (BLOCK_ENDS bits)
+ * @return      the statements, as a list
+ */
+ast_node_t *parser_body(parser_t *p, uint32_t ends) {
+    p->depth++;
+    ast_node_t *body = block(p, ends);
+    p->depth--;
+    return body;
+}
+
+/**
+ * Takes the end of a block, which must be next.
+ *
+ * @param p         the parser
+ * @param end       the end expected
+ * @param unclosed  the error if the source ends first, such as FOR WITHOUT
+ *                  NEXT (at READY.: BLOCK NOT ALLOWED AT READY)
+ * @param line      the line the block starts on, for that error
+ */
+void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed, uint32_t line) {
+    if (lexer_peek(&p->lx).type == TOK_SOURCE_END) {
+        parser_raise(p, p->prompt ? BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY : unclosed, line);
+    }
+    if (parser_block_end(p) != end) {
+        parser_unexpected(p);
+    }
+
+    /* END IF and the others are two tokens; NEXT, LOOP and WEND one. */
+    if (lexer_next(&p->lx).type == TOK_END) {
+        lexer_next(&p->lx);
+    }
+}
+
+/**
+ * Reads one statement, choosing the rule by its first token.
+ *
+ * @param p  the parser
+ * @return   the statement's node
+ */
+ast_node_t *parser_statement(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    switch (t.type) {
+    case TOK_IDENTIFIER:
+        return rule_assignment(p);
+    case TOK_PRINT:
+        return rule_print(p);
+    case TOK_INPUT:
+        return rule_input(p);
+    case TOK_LINE:
+        if (lexer_lookahead(&p->lx) == TOK_INPUT) {
+            return rule_input(p);
+        }
+        break;
+    case TOK_DIM:
+    case TOK_STATIC:
+        return rule_dim(p);
+    case TOK_REDIM:
+        return rule_redim(p);
+    case TOK_VAR:
+        return rule_var(p);
+    case TOK_CONST:
+        return rule_const(p);
+    case TOK_IF:
+        return rule_if(p);
+    case TOK_FOR:
+        return rule_for(p);
+    case TOK_DO:
+        return rule_do(p);
+    case TOK_WHILE:
+        return rule_while(p);
+    case TOK_SELECT:
+        return rule_select(p);
+    case TOK_FUNCTION:
+        return lexer_lookahead(&p->lx) == TOK_EQUAL ? rule_result(p) : rule_procedure(p);
+    case TOK_SUB:
+        return rule_procedure(p);
+    case TOK_GOTO:
+    case TOK_EXIT:
+    case TOK_CONTINUE:
+    case TOK_RETURN:
+    case TOK_END:
+        return rule_jump(p);
+    default:
+        break;
+    }
+
+    /* The statements that are a keyword and a list of values. */
+    if (rule_is_command(t.type)) {
+        return rule_command(p);
+    }
+    parser_unexpected(p);
+}
+
+/**
+ * Reads the whole program, or the whole line typed at READY.
+ *
+ * @param p  the parser
+ * @return   its statements, as a list (NULL if there are none)
+ */
+ast_node_t *parser_parse(parser_t *p) {
+    return block(p, 0);
+}

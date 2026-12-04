@@ -1,0 +1,38 @@
+/*
+ * BASIC's parser: turns a program, or a line typed at READY., into a syntax
+ * tree (objectquel's Parser).
+ *
+ * The parser itself reads the structure: statements separated by ":" and
+ * line ends, labels, and the blocks they form (FOR ... NEXT and the
+ * others). Each kind of statement, and expressions, are read by a rule of
+ * their own in rules/, one per file. A block left open, or closed without
+ * having been opened, raises its error ("FOR WITHOUT NEXT", "NEXT WITHOUT
+ * FOR"); at READY. a block must close on the line it opens on, or it is
+ * "BLOCK NOT ALLOWED AT READY".
+ *
+ * The parser checks only the shape of the program. Whether names are
+ * declared, types fit and calls have the right arguments is for the
+ * semantic analysis.
+ */
+#ifndef C64OS_BASIC_PARSER_H
+#define C64OS_BASIC_PARSER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "basic/ast/ast.h"
+#include "basic/errors.h"
+#include "basic/lexer.h"
+
+typedef struct {
+    lexer_t        lx;
+    ast_arena_t   *arena;
+    basic_error_t *errors;
+    bool           prompt; /* a line typed at READY. */
+    uint32_t       depth;  /* blocks open around the statement being read */
+} parser_t;
+
+void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,
+                 basic_error_t *errors);
+ast_node_t *parser_parse(parser_t *p);
+
+#endif

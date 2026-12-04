@@ -25,7 +25,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $jump = Join-Path $out 'jump.obj'
 & $nasm -f win64 (Join-Path $src 'basic\jump.asm') -o $jump
 if ($LASTEXITCODE -ne 0) { throw 'nasm failed' }
-$sources = @(Get-ChildItem (Join-Path $src 'basic') -Filter *.c | Where-Object { $_.Name -ne 'main.c' }) +
+$sources = @(Get-ChildItem (Join-Path $src 'basic') -Filter *.c -Recurse | Where-Object { $_.Name -ne 'main.c' }) +
            @(Get-ChildItem $tests -Filter *.c)
 
 $exe = Join-Path $out 'basic-tests.exe'

@@ -1,0 +1,166 @@
+/*
+ * BASIC's syntax tree: what the parser makes of a program (objectquel's Ast
+ * classes), and the arena its nodes live in.
+ *
+ * Every node has the same shape: a kind, the line it starts on, a few
+ * values, and up to four operands (a, b, c, d) and a body. An operand may
+ * be a list: its nodes are chained through next. What each slot holds
+ * depends on the kind, as listed below; a slot a kind does not use is NULL.
+ * One shape for all keeps the passes over the tree (visitors/) short: they
+ * can walk any node the same way.
+ *
+ *   Expressions
+ *   NUMBER    number
+ *   STRING    text (between the quotes, as written; flags QUOTES if it has
+ *             doubled quotes)
+ *   NAME      text; a: the arguments or indexes, flags PARENS if written
+ *             with parentheses (a variable, an array element or a call:
+ *             which one is for the semantic analysis to tell)
+ *   BUILTIN   op: the function's keyword (TOK_LEFT); a: the arguments
+ *   UNARY     op: TOK_MINUS, TOK_PLUS or TOK_NOT; a: the operand
+ *   BINARY    op: the operator's token; a, b: the operands
+ *   OMITTED   an argument left out, as in COLOR , 2
+ *
+ *   Statements (a list of them is a block, chained through next)
+ *   LABEL     text
+ *   PRINT     a: the items: expressions and SEPARATORs, in order
+ *   SEPARATOR op: TOK_SEMICOLON or TOK_COMMA, between PRINT's items
+ *   ASSIGN    op: TOK_EQUAL or a compound one (TOK_PLUS_ASSIGN); a: the
+ *             target (a NAME); b: the value
+ *   RESULT    a: the value (FUNCTION = value)
+ *   CALL      text: the SUB; a: the arguments; flags PARENS if they
+ *             were in parentheses
+ *   INPUT     a: the prompt (a STRING), if any; op: the separator after
+ *             it; b: the variables (NAMEs); c: the file number, if from a
+ *             file; flags LINE for LINE INPUT
+ *   COMMAND   op: the statement's keyword (TOK_CLS); a: the arguments
+ *   DIM       a: the DECLs; flags SHARED, or STATIC for STATIC
+ *   REDIM     a: the DECLs; flags PRESERVE
+ *   VAR       a: the DECLs, each with a value and no type
+ *   CONST     a: the DECLs, each with a value
+ *   DECL      text: the name; op: the type's keyword (TOK_DOUBLE), or
+ *             TOK_NONE if it comes from the value; a: the array's
+ *             dimensions (RANGEs); b: the starting value; flags ARRAY (the
+ *             dimensions may be empty: names()), BYREF, BYVAL
+ *   RANGE     a: the lower bound (NULL: the default); b: the upper bound
+ *   IF        a: the condition; body: THEN's statements; b: ELSE's
+ *             statements (an ELSEIF is an IF there, flagged ELSEIF);
+ *             flags SINGLE_LINE
+ *   FOR       a: the variable (a DECL if declared by FOR, else a NAME);
+ *             b: from; c: to; d: the step (NULL: 1); body
+ *   DO        op: TOK_WHILE, TOK_UNTIL or TOK_NONE; a: the condition;
+ *             flags TEST_AT_END (LOOP WHILE); body
+ *   WHILE     a: the condition; body
+ *   SELECT    a: the value; body: the CASEs
+ *   CASE      a: the tests (expressions, RANGEs for "x TO y", CASE_ISs);
+ *             flags CASE_ELSE; body
+ *   CASE_IS   op: the comparison's token; a: the value (CASE IS < 5)
+ *   GOTO      text: the label
+ *   EXIT      op: what it leaves: TOK_FOR, TOK_DO, TOK_WHILE, TOK_SUB or
+ *             TOK_FUNCTION
+ *   CONTINUE  op: TOK_FOR, TOK_DO or TOK_WHILE
+ *   RETURN    a: the value, if any
+ *   END       (END on its own: ends the program)
+ *   SUB       text: the name; a: the parameters (DECLs); body
+ *   FUNCTION  text: the name; a: the parameters; op: the result's type;
+ *             body
+ */
+#ifndef C64OS_BASIC_AST_H
+#define C64OS_BASIC_AST_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "basic/errors.h"
+#include "basic/token.h"
+
+typedef enum {
+    AST_NUMBER,
+    AST_STRING,
+    AST_NAME,
+    AST_BUILTIN,
+    AST_UNARY,
+    AST_BINARY,
+    AST_OMITTED,
+    AST_LABEL,
+    AST_PRINT,
+    AST_SEPARATOR,
+    AST_ASSIGN,
+    AST_RESULT,
+    AST_CALL,
+    AST_INPUT,
+    AST_COMMAND,
+    AST_DIM,
+    AST_REDIM,
+    AST_VAR,
+    AST_CONST,
+    AST_DECL,
+    AST_RANGE,
+    AST_IF,
+    AST_FOR,
+    AST_DO,
+    AST_WHILE,
+    AST_SELECT,
+    AST_CASE,
+    AST_CASE_IS,
+    AST_GOTO,
+    AST_EXIT,
+    AST_CONTINUE,
+    AST_RETURN,
+    AST_END,
+    AST_SUB,
+    AST_FUNCTION,
+} ast_kind_t;
+
+/* Node flags; which apply depends on the kind (see above). */
+enum {
+    AST_PARENS      = 1 << 0,
+    AST_QUOTES      = 1 << 1,
+    AST_ARRAY       = 1 << 2,
+    AST_BYREF       = 1 << 3,
+    AST_BYVAL       = 1 << 4,
+    AST_SHARED      = 1 << 5,
+    AST_STATIC      = 1 << 6,
+    AST_PRESERVE    = 1 << 7,
+    AST_SINGLE_LINE = 1 << 8,
+    AST_ELSEIF      = 1 << 9,
+    AST_TEST_AT_END = 1 << 10,
+    AST_CASE_ELSE   = 1 << 11,
+    AST_LINE        = 1 << 12,
+};
+
+typedef struct ast_node ast_node_t;
+
+struct ast_node {
+    ast_kind_t   kind;
+    uint32_t     line;   /* the line the node starts on, from 1 */
+    token_type_t op;     /* an operator, keyword or type, by kind */
+    uint32_t     flags;  /* AST_PARENS and the others */
+    double       number; /* NUMBER: the value */
+    const char  *text;   /* a name, label or string, in the source */
+    uint32_t     length; /* how long text is */
+    ast_node_t  *a, *b, *c, *d;
+    ast_node_t  *body;
+    ast_node_t  *next; /* the next node of a list */
+};
+
+/* The memory nodes are taken from, in order, all freed together. Running
+ * out raises OUT OF MEMORY. */
+typedef struct {
+    uint8_t       *base;
+    size_t         size;
+    size_t         used;
+    basic_error_t *errors;
+} ast_arena_t;
+
+/* A list being built: its first node and where the next one goes. */
+typedef struct {
+    ast_node_t  *first;
+    ast_node_t **tail;
+} ast_list_t;
+
+void        ast_arena_init(ast_arena_t *arena, void *base, size_t size, basic_error_t *errors);
+ast_node_t *ast_new(ast_arena_t *arena, ast_kind_t kind, uint32_t line);
+void        ast_list_init(ast_list_t *list);
+void        ast_list_add(ast_list_t *list, ast_node_t *node);
+
+#endif

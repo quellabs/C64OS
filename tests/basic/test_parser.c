@@ -1,0 +1,331 @@
+/*
+ * Tests for BASIC's parser (src/basic/parser.c and rules/), through the
+ * print_tree visitor: each source text should give the tree written out,
+ * or raise the error on the line given.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "test.h"
+#include "basic/parser.h"
+#include "basic/visitors/visitors.h"
+
+static uint8_t       memory[256 * 1024];
+static char          text[4096];
+static basic_error_t errors;
+
+/**
+ * Parses a source text, as a program or as a line at READY.
+ *
+ * @param src     the source text
+ * @param prompt  true for a line at READY.
+ * @return        true if it parsed; text holds the tree, or errors the error
+ */
+static bool parse(const char *src, bool prompt) {
+    ast_arena_t arena;
+    parser_t    p;
+
+    ast_arena_init(&arena, memory, sizeof memory, &errors);
+    parser_init(&p, src, (uint32_t)strlen(src), prompt, &arena, &errors);
+    if (basic_setjmp(&errors.jump) != 0) {
+        text[0] = '\0';
+        return false;
+    }
+    print_tree(parser_parse(&p), text, sizeof text);
+    return true;
+}
+
+/**
+ * Whether a program parses to the given tree; prints both if not.
+ *
+ * @param src   the source text
+ * @param tree  the tree expected, as print_tree writes it
+ * @return      true if it does
+ */
+static bool tree_is(const char *src, const char *tree) {
+    bool ok = parse(src, false) && strcmp(text, tree) == 0;
+    if (!ok) {
+        printf("  source: %s\n  wanted: %s\n  got:    %s (error %d line %u)\n", src, tree, text,
+               (int)errors.code, errors.line);
+    }
+    return ok;
+}
+
+/**
+ * Whether parsing raises the given error on the given line.
+ *
+ * @param src     the source text
+ * @param prompt  true for a line at READY.
+ * @param code    the error expected
+ * @param line    the line expected
+ * @return        true if it does
+ */
+static bool fails(const char *src, bool prompt, basic_error_code_t code, uint32_t line) {
+    bool ok = !parse(src, prompt) && errors.code == code && errors.line == line;
+    if (!ok) {
+        printf("  source: %s\n  wanted error %d line %u, got %d line %u: %s\n", src, (int)code,
+               line, (int)errors.code, errors.line, text);
+    }
+    return ok;
+}
+
+/**
+ * Expressions: precedence, associativity, operands.
+ */
+static void test_expressions(void) {
+    CHECK(tree_is("x = 1 + 2 * 3", "(= x (+ 1 (* 2 3)))"));
+    CHECK(tree_is("x = (1 + 2) * 3", "(= x (* (+ 1 2) 3))"));
+    CHECK(tree_is("x = 1 - 2 - 3", "(= x (- (- 1 2) 3))"));
+    CHECK(tree_is("x = 2 ^ 3 ^ 2", "(= x (^ (^ 2 3) 2))"));
+    CHECK(tree_is("x = -2 ^ 2", "(= x (- (^ 2 2)))"));
+    CHECK(tree_is("x = 2 ^ -1", "(= x (^ 2 (- 1)))"));
+    CHECK(tree_is("x = a * b \\ c MOD d + e", "(= x (+ (MOD (\\ (* a b) c) d) e))"));
+    CHECK(tree_is("s = \"A\" & 1 + 2", "(= s (& \"A\" (+ 1 2)))"));
+    CHECK(tree_is("x = a < b AND NOT c = d OR e XOR f",
+                  "(= x (XOR (OR (AND (< a b) (NOT (= c d))) e) f))"));
+    CHECK(tree_is("x = PEEK32($1000) AND $FF", "(= x (AND PEEK32(4096) 255))"));
+    CHECK(tree_is("x = LEFT$(s, 2) + MID(s, 3, 1)", "(= x (+ LEFT(s, 2) MID(s, 3, 1)))"));
+    CHECK(tree_is("k = INKEY: t = TIMER", "(= k INKEY) (= t TIMER)"));
+    CHECK(tree_is("x = max(3, 7) + grid(1, 2)", "(= x (+ max(3, 7) grid(1, 2)))"));
+    CHECK(tree_is("x = 1.5E3 + .25", "(= x (+ 1500 0.25))"));
+    CHECK(tree_is("s = \"SAY \"\"HI\"\"\"", "(= s \"SAY \"\"HI\"\"\")"));
+    CHECK(fails("x = 1 +", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("x = (1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("x = PRINT", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * Statements that are not blocks: assignments, calls, PRINT, commands.
+ */
+static void test_simple_statements(void) {
+    CHECK(tree_is("x += 1: s &= \"!\": a(i) = 0", "(+= x 1) (&= s \"!\") (= a(i) 0)"));
+    CHECK(tree_is("box 10, 20", "(CALL box 10 20)"));
+    CHECK(tree_is("box(10, 20)", "(CALL box 10 20)"));
+    CHECK(tree_is("box (1 + 2) * 3, 4", "(CALL box (* (+ 1 2) 3) 4)"));
+    CHECK(tree_is("play", "(CALL play)"));
+    CHECK(tree_is("PRINT", "(PRINT)"));
+    CHECK(tree_is("PRINT \"HELLO\"", "(PRINT \"HELLO\")"));
+    CHECK(tree_is("? a; b, c;", "(PRINT a ; b , c ;)"));
+    CHECK(tree_is("PRINT , x", "(PRINT , x)"));
+    CHECK(tree_is("CLS: COLOR 14, 1: COLOR , 2", "(CLS) (COLOR 14 1) (COLOR _ 2)"));
+    CHECK(tree_is("POKE32 $1004, RGB(255, 0, 0)", "(POKE32 4100 RGB(255, 0, 0))"));
+    CHECK(tree_is("LOAD \"GUESS.BAS\": RUN", "(LOAD \"GUESS.BAS\") (RUN)"));
+    CHECK(tree_is("CD \"..\": DRIVE \"B\"", "(CD \"..\") (DRIVE \"B\")"));
+    CHECK(tree_is("INPUT a, b(1): INPUT \"NAME\"; n", "(INPUT a b(1)) (INPUT \"NAME\" ; n)"));
+    CHECK(tree_is("LINE INPUT \"LINE\", s: LINE INPUT #1, s: INPUT #f, a, b",
+                  "(LINE INPUT \"LINE\" , s) (LINE INPUT #1 s) (INPUT #f a b)"));
+    CHECK(fails("LINE INPUT a, b", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("INPUT \"X\" a", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT a b", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("x = 1 y = 2", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT 1\n)", false, BASIC_ERR_SYNTAX, 2));
+}
+
+/**
+ * Declarations: DIM in both forms, arrays, VAR, CONST, REDIM, STATIC.
+ */
+static void test_declarations(void) {
+    CHECK(tree_is("DIM score AS DOUBLE", "(DIM (score DOUBLE))"));
+    CHECK(tree_is("DIM AS STRING first_name, last_name",
+                  "(DIM (first_name STRING) (last_name STRING))"));
+    CHECK(tree_is("DIM lives AS DOUBLE = 3, n AS INTEGER",
+                  "(DIM (lives DOUBLE = 3) (n INTEGER))"));
+    CHECK(tree_is("DIM SHARED hi AS DOUBLE", "(DIM SHARED (hi DOUBLE))"));
+    CHECK(tree_is("DIM scores(10) AS DOUBLE", "(DIM (scores(10) DOUBLE))"));
+    CHECK(tree_is("DIM grid(1 TO 8, 1 TO 8) AS DOUBLE", "(DIM (grid(1 TO 8, 1 TO 8) DOUBLE))"));
+    CHECK(tree_is("DIM names() AS STRING", "(DIM (names() STRING))"));
+    CHECK(tree_is("REDIM names(5): REDIM PRESERVE names(20)",
+                  "(REDIM (names(5))) (REDIM PRESERVE (names(20)))"));
+    CHECK(tree_is("VAR title = \"MAZE\", x = 7", "(VAR (title = \"MAZE\") (x = 7))"));
+    CHECK(tree_is("CONST WIDTH = 320, H AS DOUBLE = 200",
+                  "(CONST (WIDTH = 320) (H DOUBLE = 200))"));
+    CHECK(tree_is("STATIC count AS DOUBLE", "(STATIC (count DOUBLE))"));
+    CHECK(fails("DIM x", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM x AS FLOAT", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("VAR x", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("REDIM x AS DOUBLE", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * IF in both forms, with ELSEIF and ELSE.
+ */
+static void test_if(void) {
+    CHECK(tree_is("IF a > b THEN PRINT \"A\"", "(IF (> a b) {(PRINT \"A\")})"));
+    CHECK(tree_is("IF a > b THEN PRINT \"A\" ELSE PRINT \"B\": x = 1",
+                  "(IF (> a b) {(PRINT \"A\")} {(PRINT \"B\") (= x 1)})"));
+    CHECK(tree_is("IF a THEN IF b THEN x = 1 ELSE x = 2", "(IF a {(IF b {(= x 1)} {(= x 2)})})"));
+    CHECK(tree_is("IF score > high THEN\n"
+                  "    high = score\n"
+                  "ELSEIF score = high THEN\n"
+                  "    PRINT \"TIE\"\n"
+                  "ELSE\n"
+                  "    PRINT \"TRY AGAIN\"\n"
+                  "END IF\n"
+                  "PRINT high",
+                  "(IF (> score high) {(= high score)} {(ELSEIF (= score high) {(PRINT \"TIE\")} "
+                  "{(PRINT \"TRY AGAIN\")})}) (PRINT high)"));
+    CHECK(tree_is("IF a THEN\nEND IF", "(IF a {})"));
+    CHECK(fails("IF a THEN\nx = 1\n", false, BASIC_ERR_BLOCK_IF_WITHOUT_END_IF, 1));
+    CHECK(fails("x = 1\nEND IF", false, BASIC_ERR_END_IF_WITHOUT_IF, 2));
+    CHECK(fails("ELSE", false, BASIC_ERR_ELSE_WITHOUT_IF, 1));
+    CHECK(fails("x = 1 ELSE", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("IF a PRINT 1", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * Loops: FOR, DO in all its forms, WHILE; EXIT and CONTINUE.
+ */
+static void test_loops(void) {
+    CHECK(tree_is("FOR i AS INTEGER = 1 TO 10: PRINT i; i * i: NEXT",
+                  "(FOR (i INTEGER) 1 10 {(PRINT i ; (* i i))})"));
+    CHECK(tree_is("FOR i = 10 TO 1 STEP -1\n    PRINT i\nNEXT i",
+                  "(FOR i 10 1 STEP (- 1) {(PRINT i)})"));
+    CHECK(tree_is("DO WHILE lives > 0\n    play\nLOOP", "(DO WHILE (> lives 0) {(CALL play)})"));
+    CHECK(tree_is("DO UNTIL EOF(1): LOOP", "(DO UNTIL EOF(1) {})"));
+    CHECK(tree_is("DO: x += 1: LOOP UNTIL x > 3", "(DO {(+= x 1)} LOOP UNTIL (> x 3))"));
+    CHECK(tree_is("DO\n  IF k THEN EXIT DO\n  CONTINUE DO\nLOOP",
+                  "(DO {(IF k {(EXIT DO)}) (CONTINUE DO)})"));
+    CHECK(tree_is("WHILE INKEY = \"\"\nWEND", "(WHILE (= INKEY \"\") {})"));
+    CHECK(tree_is("FOR i = 1 TO 2\nFOR j = 1 TO 2\nNEXT\nNEXT",
+                  "(FOR i 1 2 {(FOR j 1 2 {})})"));
+    CHECK(fails("FOR i = 1 TO 3\nPRINT i", false, BASIC_ERR_FOR_WITHOUT_NEXT, 1));
+    CHECK(fails("PRINT 1\nNEXT", false, BASIC_ERR_NEXT_WITHOUT_FOR, 2));
+    CHECK(fails("FOR i = 1 TO 3\nNEXT j", false, BASIC_ERR_NEXT_WITHOUT_FOR, 2));
+    CHECK(fails("DO\nWEND", false, BASIC_ERR_WEND_WITHOUT_WHILE, 2));
+    CHECK(fails("DO\n", false, BASIC_ERR_DO_WITHOUT_LOOP, 1));
+    CHECK(fails("LOOP", false, BASIC_ERR_LOOP_WITHOUT_DO, 1));
+    CHECK(fails("WHILE 1", false, BASIC_ERR_WHILE_WITHOUT_WEND, 1));
+    CHECK(fails("DO WHILE a\nLOOP UNTIL b", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("FOR i = 1 TO 2\nWEND\nNEXT", false, BASIC_ERR_WEND_WITHOUT_WHILE, 2));
+    CHECK(fails("CONTINUE SUB", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * SELECT CASE, from the spec's example.
+ */
+static void test_select(void) {
+    CHECK(tree_is("SELECT CASE key\n"
+                  "    CASE \"Q\", \"q\"\n"
+                  "        running = 0\n"
+                  "    CASE \"0\" TO \"9\"\n"
+                  "        digit = VAL(key)\n"
+                  "    CASE IS < \" \"\n"
+                  "        ' a control key\n"
+                  "    CASE ELSE\n"
+                  "        PRINT key;\n"
+                  "END SELECT",
+                  "(SELECT key {(CASE \"Q\" \"q\" {(= running 0)}) "
+                  "(CASE \"0\" TO \"9\" {(= digit VAL(key))}) (CASE (IS < \" \") {}) "
+                  "(CASE ELSE {(PRINT key ;)})})"));
+    CHECK(tree_is("SELECT CASE x\nEND SELECT", "(SELECT x {})"));
+    CHECK(fails("SELECT CASE x\nPRINT 1\nEND SELECT", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("SELECT CASE x\nCASE 1\n", false, BASIC_ERR_SELECT_WITHOUT_END_SELECT, 1));
+    CHECK(fails("END SELECT", false, BASIC_ERR_END_SELECT_WITHOUT_SELECT, 1));
+    CHECK(fails("CASE 1", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * SUBs and FUNCTIONs, labels and jumps.
+ */
+static void test_procedures(void) {
+    CHECK(tree_is("SUB box (x AS DOUBLE, BYREF y AS DOUBLE, list() AS STRING)\nEND SUB",
+                  "(SUB box ((x DOUBLE) (BYREF y DOUBLE) (list() STRING)) {})"));
+    CHECK(tree_is("FUNCTION max (a AS DOUBLE, b AS DOUBLE) AS DOUBLE\n"
+                  "    IF a > b THEN RETURN a\n"
+                  "    RETURN b\n"
+                  "END FUNCTION\n"
+                  "PRINT max(3, 7)",
+                  "(FUNCTION max ((a DOUBLE) (b DOUBLE)) DOUBLE {(IF (> a b) {(RETURN a)}) "
+                  "(RETURN b)}) (PRINT max(3, 7))"));
+    CHECK(tree_is("FUNCTION f AS STRING\nFUNCTION = \"X\"\nEXIT FUNCTION\nEND FUNCTION",
+                  "(FUNCTION f () STRING {(RESULT \"X\") (EXIT FUNCTION)})"));
+    CHECK(tree_is("SUB s\nRETURN\nEND SUB", "(SUB s () {(RETURN)})"));
+    CHECK(tree_is("again:\nGOTO again\nEND", "(LABEL again) (GOTO again) (END)"));
+    CHECK(tree_is("  top: PRINT 1", "(LABEL top) (PRINT 1)"));
+    CHECK(fails("SUB s\n", false, BASIC_ERR_SUB_WITHOUT_END_SUB, 1));
+    CHECK(fails("FUNCTION f AS DOUBLE\nEND SUB", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("FOR i = 1 TO 2\nSUB s\nEND SUB\nNEXT", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("FUNCTION f\nEND FUNCTION", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("END SUB", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * Lines typed at READY.: blocks must close on the line.
+ */
+static void test_prompt(void) {
+    CHECK(parse("FOR i AS INTEGER = 1 TO 3: PRINT i: NEXT", true));
+    CHECK(parse("VAR x = 7: IF x > 5 THEN PRINT \"BIG\" ELSE PRINT \"SMALL\"", true));
+    CHECK(fails("FOR i AS INTEGER = 1 TO 3", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
+    CHECK(fails("IF x THEN", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
+    CHECK(fails("SUB s: END SUB", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
+    CHECK(parse("", true) && text[0] == '\0');
+}
+
+/**
+ * Comments, continued lines, and the lines errors are reported on.
+ */
+static void test_lines(void) {
+    CHECK(tree_is("' a comment\nREM another\n/' a block\ncomment '/ x = 1 ' end",
+                  "(= x 1)"));
+    CHECK(tree_is("PRINT 1, _\n      2", "(PRINT 1 , 2)"));
+    CHECK(tree_is("x = 1\r\ny = 2\r\n", "(= x 1) (= y 2)"));
+    CHECK(fails("x = 1\n\ny = 1E999", false, BASIC_ERR_OVERFLOW, 3));
+    CHECK(fails("x = 1\nPRINT _\n 1 +", false, BASIC_ERR_SYNTAX, 3));
+}
+
+/**
+ * The spec's example program (docs/basic.md, "An example"), which must
+ * parse whole.
+ */
+static void test_example(void) {
+    CHECK(tree_is("' GUESS.BAS - guess a number\n"
+                  "CONST TOP = 100\n"
+                  "\n"
+                  "DIM AS DOUBLE secret, guess, tries\n"
+                  "\n"
+                  "RANDOMIZE TIMER\n"
+                  "secret = INT(RND * TOP) + 1\n"
+                  "PRINT \"I'M THINKING OF A NUMBER FROM 1 TO\"; TOP\n"
+                  "\n"
+                  "DO\n"
+                  "    INPUT \"YOUR GUESS\"; guess\n"
+                  "    tries += 1\n"
+                  "    IF guess < secret THEN\n"
+                  "        PRINT \"HIGHER\"\n"
+                  "    ELSEIF guess > secret THEN\n"
+                  "        PRINT \"LOWER\"\n"
+                  "    END IF\n"
+                  "LOOP UNTIL guess = secret\n"
+                  "\n"
+                  "celebrate tries\n"
+                  "END\n"
+                  "\n"
+                  "SUB celebrate (n AS DOUBLE)\n"
+                  "    BORDER RGB(255, 0, 0)\n"
+                  "    PRINT \"GOT IT IN\"; n; \"TRIES!\"\n"
+                  "END SUB\n",
+                  "(CONST (TOP = 100)) (DIM (secret DOUBLE) (guess DOUBLE) (tries DOUBLE)) "
+                  "(RANDOMIZE TIMER) (= secret (+ INT((* RND TOP)) 1)) "
+                  "(PRINT \"I'M THINKING OF A NUMBER FROM 1 TO\" ; TOP) "
+                  "(DO {(INPUT \"YOUR GUESS\" ; guess) (+= tries 1) "
+                  "(IF (< guess secret) {(PRINT \"HIGHER\")} "
+                  "{(ELSEIF (> guess secret) {(PRINT \"LOWER\")})})} LOOP UNTIL (= guess secret)) "
+                  "(CALL celebrate tries) (END) "
+                  "(SUB celebrate ((n DOUBLE)) {(BORDER RGB(255, 0, 0)) "
+                  "(PRINT \"GOT IT IN\" ; n ; \"TRIES!\")})"));
+}
+
+/**
+ * Runs the parser's tests.
+ */
+void test_parser(void) {
+    test_expressions();
+    test_simple_statements();
+    test_declarations();
+    test_if();
+    test_loops();
+    test_select();
+    test_procedures();
+    test_prompt();
+    test_lines();
+    test_example();
+}

@@ -1,0 +1,85 @@
+/*
+ * The SELECT rule: SELECT CASE value, then CASEs up to END SELECT. A CASE
+ * lists tests separated by commas, each a value ("Q"), a range ("0" TO
+ * "9") or a comparison (IS < " "); CASE ELSE takes everything else.
+ */
+#include "basic/rules/rules.h"
+
+/**
+ * Reads one test of a CASE.
+ *
+ * @param p  the parser
+ * @return   its node: an expression, a RANGE or a CASE_IS
+ */
+static ast_node_t *test(parser_t *p) {
+    token_t is;
+    if (lexer_optional_match(&p->lx, TOK_IS, &is)) {
+        ast_node_t *node = parser_node(p, AST_CASE_IS, is.line);
+        token_t     op   = lexer_next(&p->lx);
+        if (op.type < TOK_EQUAL || op.type > TOK_GREATER_EQUAL) {
+            parser_raise(p, BASIC_ERR_SYNTAX, op.line);
+        }
+        node->op = op.type;
+        node->a  = rule_expression(p);
+        return node;
+    }
+
+    /* A value, or the lower end of a range. */
+    ast_node_t *value = rule_expression(p);
+    if (!lexer_optional_match(&p->lx, TOK_TO, NULL)) {
+        return value;
+    }
+    ast_node_t *range = parser_node(p, AST_RANGE, value->line);
+    range->a          = value;
+    range->b          = rule_expression(p);
+    return range;
+}
+
+/**
+ * Reads one CASE: its tests, or ELSE, and its statements.
+ *
+ * @param p  the parser
+ * @return   its CASE node
+ */
+static ast_node_t *case_clause(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_CASE, t.line);
+
+    if (lexer_optional_match(&p->lx, TOK_ELSE, NULL)) {
+        node->flags = AST_CASE_ELSE;
+    } else {
+        ast_list_t tests;
+        ast_list_init(&tests);
+        do {
+            ast_list_add(&tests, test(p));
+        } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+        node->a = tests.first;
+    }
+
+    node->body = parser_body(p, BLOCK_ENDS(BLOCK_END_CASE) | BLOCK_ENDS(BLOCK_END_SELECT));
+    return node;
+}
+
+/**
+ * Reads a SELECT CASE, up to its END SELECT.
+ *
+ * @param p  the parser
+ * @return   its SELECT node
+ */
+ast_node_t *rule_select(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_SELECT, t.line);
+    lexer_match(&p->lx, TOK_CASE);
+    node->a = rule_expression(p);
+
+    /* Only CASEs may follow, up to END SELECT. */
+    ast_list_t cases;
+    ast_list_init(&cases);
+    parser_skip_separators(p);
+    while (parser_block_end(p) == BLOCK_END_CASE) {
+        ast_list_add(&cases, case_clause(p));
+    }
+    node->body = cases.first;
+    parser_end_block(p, BLOCK_END_SELECT, BASIC_ERR_SELECT_WITHOUT_END_SELECT, node->line);
+    return node;
+}

@@ -1,0 +1,75 @@
+/*
+ * The grammar rules (objectquel's Rules), one per file in this directory,
+ * and the parts of the parser they share (parser.c).
+ *
+ * Every rule starts at the first token of what it reads (a statement's
+ * keyword, an expression's first token) and stops right after it, leaving
+ * the token that follows for whoever called it. Rules raise SYNTAX through
+ * lexer_match and parser_raise.
+ */
+#ifndef C64OS_BASIC_RULES_H
+#define C64OS_BASIC_RULES_H
+
+#include "basic/parser.h"
+
+/* What ends a block, told by the statement that starts with it. */
+typedef enum {
+    BLOCK_END_NONE,
+    BLOCK_END_NEXT,
+    BLOCK_END_LOOP,
+    BLOCK_END_WEND,
+    BLOCK_END_ELSE,
+    BLOCK_END_ELSEIF,
+    BLOCK_END_IF, /* END IF */
+    BLOCK_END_CASE,
+    BLOCK_END_SELECT,
+    BLOCK_END_SUB,
+    BLOCK_END_FUNCTION,
+} block_end_t;
+
+#define BLOCK_ENDS(end) (1u << (end))
+
+/* The parser's own parts (parser.c). */
+__attribute__((noreturn)) void parser_raise(parser_t *p, basic_error_code_t code, uint32_t line);
+__attribute__((noreturn)) void parser_unexpected(parser_t *p);
+ast_node_t                    *parser_node(parser_t *p, ast_kind_t kind, uint32_t line);
+ast_node_t                    *parser_name(parser_t *p, ast_kind_t kind);
+bool        parser_same_name(const ast_node_t *node, const char *text, uint32_t length);
+ast_node_t *parser_statement(parser_t *p);
+ast_node_t *parser_body(parser_t *p, uint32_t ends);
+block_end_t parser_block_end(const parser_t *p);
+void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed, uint32_t line);
+bool parser_at_statement_end(const parser_t *p);
+bool parser_at_line_end(const parser_t *p);
+void parser_skip_separators(parser_t *p);
+
+/* Expressions (expression.c, primary.c). */
+ast_node_t *rule_expression(parser_t *p);
+ast_node_t *rule_primary(parser_t *p);
+ast_node_t *rule_arguments(parser_t *p, uint32_t *flags);
+ast_node_t *rule_expression_list(parser_t *p);
+
+/* Declarations (declaration.c). */
+token_type_t rule_type(parser_t *p);
+ast_node_t  *rule_dim(parser_t *p);
+ast_node_t  *rule_redim(parser_t *p);
+ast_node_t  *rule_var(parser_t *p);
+ast_node_t  *rule_const(parser_t *p);
+ast_node_t  *rule_parameters(parser_t *p);
+
+/* Statements, one rule each. */
+ast_node_t *rule_print(parser_t *p);
+ast_node_t *rule_input(parser_t *p);
+ast_node_t *rule_assignment(parser_t *p);
+ast_node_t *rule_result(parser_t *p);
+ast_node_t *rule_if(parser_t *p);
+ast_node_t *rule_for(parser_t *p);
+ast_node_t *rule_do(parser_t *p);
+ast_node_t *rule_while(parser_t *p);
+ast_node_t *rule_select(parser_t *p);
+ast_node_t *rule_procedure(parser_t *p);
+ast_node_t *rule_jump(parser_t *p);
+bool        rule_is_command(token_type_t type);
+ast_node_t *rule_command(parser_t *p);
+
+#endif
