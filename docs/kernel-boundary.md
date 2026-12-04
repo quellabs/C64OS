@@ -12,7 +12,7 @@ whatever BASIC can do, a program can do too.
 Code belongs in the KERNAL if at least one of these holds:
 
 1. **It needs ring 0 or touches hardware.** Drivers, interrupts, paging,
-   PCI, USB, NVMe, the keyboard, the timer.
+   PCI, USB, NVMe, SATA, the keyboard, the timer.
 2. **It owns state that is shared, or that outlives a program.** Open files
    and handles, drives, the current directory, memory areas, the screen and
    its mode, the tick counter.

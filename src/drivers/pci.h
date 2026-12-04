@@ -7,6 +7,7 @@
 #ifndef SIXTYFOUR_PCI_H
 #define SIXTYFOUR_PCI_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct {
@@ -26,6 +27,9 @@ void pci_enable_device(const pci_device_t *device);
 /* Called by pci_enumerate for each device; context is passed through. */
 typedef void (*pci_visit_t)(const pci_device_t *device, void *context);
 void         pci_enumerate(pci_visit_t visit, void *context);
+
+size_t pci_find_class(uint8_t class_code, uint8_t subclass, uint8_t prog_if, pci_device_t *list,
+                      size_t max);
 
 const char *pci_class_name(const pci_device_t *device);
 

@@ -65,6 +65,9 @@ not.
   library `src/gfx`, linked into BASIC and programs
 - NVMe driver (M.2 SSDs): finds every NVMe controller and reads its drives,
   polled, read-only for now
+- SATA driver (AHCI): takes every AHCI controller over from the firmware and
+  reads the disks on its ports (48-bit addressing), polled, read-only for
+  now. NVMe drives are found first, so a SATA disk does not move their letters
 - USB driver (xHCI): takes every xHCI controller over from the firmware and
   finds the devices on its ports and behind hubs (hubs in hubs too), with
   their descriptors. Polled, 60 times a second. USB keyboards work (boot
@@ -120,7 +123,8 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1
 In QEMU, SIXTYFOUR OS gets an NVMe drive, `build\disk.img`, which shows up as drive A.
 It is a FAT32 disk built from the `disk\` folder the first time `run.ps1` runs;
 add files there and run `.\run.ps1 -NewDisk` to rebuild it. (The boot drive
-itself is on SATA, which SIXTYFOUR OS has no driver for yet.) QEMU's UEFI firmware
+itself is on SATA; SIXTYFOUR OS sees it, but QEMU makes it FAT16, so it gets no
+letter.) QEMU's UEFI firmware
 stores its settings in a file `NVVARS` on that disk; that is normal.
 
 Every build runs static analysis before compiling, and any finding stops it:
@@ -201,6 +205,7 @@ src/
 │   ├── pci.c/h             PCI bus: find devices, configuration space, BARs
 │   ├── drives.c/h          list of drives (disks) and a common way to read them
 │   ├── nvme.c/h            NVMe SSDs
+│   ├── ahci.c/h            SATA disks (AHCI)
 │   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
 │       ├── video.c/h
 │       └── font8x8.c, font.h
@@ -245,6 +250,7 @@ python tools\qemu-test.py --memory 8G
 python tools\qemu-test.py --keys "s h o w spc p c i ret" --qemu-args "-device qemu-xhci"
 python tools\make-disk.py build\disk.img --from some\folder --label MYDISK
 python tools\qemu-test.py --keys "d i r ret" --qemu-args "-drive file=build/disk.img,if=none,id=d0,format=raw -device nvme,serial=sixtyfour,drive=d0"
+python tools\qemu-test.py --keys "s h o w spc d r i v e s ret" --qemu-args "-drive file=build/sata.img,if=none,id=s0,format=raw -device ide-hd,drive=s0,bus=ide.2"
 ```
 
 ## Credits

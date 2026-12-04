@@ -158,6 +158,44 @@ void pci_enumerate(pci_visit_t visit, void *context) {
 }
 
 typedef struct {
+    uint8_t       class_code, subclass, prog_if;
+    pci_device_t *list;
+    size_t        max, count;
+} class_search_t;
+
+/**
+ * Keeps a device if it has the class searched for (pci_enumerate callback).
+ *
+ * @param d        a PCI device
+ * @param context  the search (class_search_t *)
+ */
+static void match_class(const pci_device_t *d, void *context) {
+    class_search_t *search = context;
+    if (d->class_code == search->class_code && d->subclass == search->subclass
+        && d->prog_if == search->prog_if && search->count < search->max) {
+        search->list[search->count++] = *d;
+    }
+}
+
+/**
+ * Finds the devices of one class, subclass and programming interface: the
+ * controllers one driver handles.
+ *
+ * @param class_code  the class
+ * @param subclass    the subclass
+ * @param prog_if     the programming interface
+ * @param list        receives the devices, in bus order
+ * @param max         room in list
+ * @return            how many were found (at most max)
+ */
+size_t pci_find_class(uint8_t class_code, uint8_t subclass, uint8_t prog_if, pci_device_t *list,
+                      size_t max) {
+    class_search_t search = { class_code, subclass, prog_if, list, max, 0 };
+    pci_enumerate(match_class, &search);
+    return search.count;
+}
+
+typedef struct {
     uint8_t     class_code;
     uint8_t     subclass; /* 0xFF: any */
     int16_t     prog_if;  /* -1: any */

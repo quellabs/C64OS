@@ -543,25 +543,6 @@ static void add_namespaces(controller_t *c) {
     }
 }
 
-typedef struct {
-    size_t       count;
-    pci_device_t list[MAX_CONTROLLERS];
-} found_t;
-
-/**
- * Remembers each NVMe controller pci_enumerate finds (callback).
- *
- * @param d        a PCI device
- * @param context  the controllers found so far (found_t *)
- */
-static void collect_controller(const pci_device_t *d, void *context) {
-    found_t *found = context;
-    if (d->class_code == CLASS_STORAGE && d->subclass == SUBCLASS_NVM && d->prog_if == PROG_IF_NVME
-        && found->count < MAX_CONTROLLERS) {
-        found->list[found->count++] = *d;
-    }
-}
-
 /**
  * Finds and starts every NVMe controller and adds its namespaces to the
  * drive list. Needs the timer running (for timeouts).
@@ -570,13 +551,14 @@ static void collect_controller(const pci_device_t *d, void *context) {
  * @return       number of controllers started
  */
 int nvme_init(nvme_page_alloc_t alloc) {
-    found_t found = { 0 };
-    pci_enumerate(collect_controller, &found);
+    pci_device_t found[MAX_CONTROLLERS];
+    size_t       count =
+        pci_find_class(CLASS_STORAGE, SUBCLASS_NVM, PROG_IF_NVME, found, MAX_CONTROLLERS);
 
     int started = 0;
-    for (size_t i = 0; i < found.count; i++) {
+    for (size_t i = 0; i < count; i++) {
         controller_t *c = &controllers[started];
-        if (controller_start(c, &found.list[i], alloc)) {
+        if (controller_start(c, &found[i], alloc)) {
             add_namespaces(c);
             started++;
         }

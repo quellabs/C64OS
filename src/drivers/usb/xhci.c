@@ -176,11 +176,6 @@ struct device {
     uint64_t      bulk_buffer; /* BULK_PAGES contiguous pages, once bulk endpoints are open */
 };
 
-typedef struct {
-    pci_device_t list[MAX_CONTROLLERS];
-    size_t       count;
-} found_t;
-
 static controller_t controllers[MAX_CONTROLLERS];
 static int          controller_count;
 static device_t     devices[USB_MAX_DEVICES];
@@ -1278,20 +1273,6 @@ static bool controller_start(controller_t *c, const pci_device_t *d) {
 }
 
 /**
- * Remembers each xHCI controller pci_enumerate finds (callback).
- *
- * @param d        a PCI device
- * @param context  the controllers found so far (found_t *)
- */
-static void collect_controller(const pci_device_t *d, void *context) {
-    found_t *found = context;
-    if (d->class_code == CLASS_SERIAL_BUS && d->subclass == SUBCLASS_USB
-        && d->prog_if == PROG_IF_XHCI && found->count < MAX_CONTROLLERS) {
-        found->list[found->count++] = *d;
-    }
-}
-
-/**
  * Finds and starts every xHCI controller, and adds the devices on their
  * root ports to the USB device list.
  *
@@ -1299,15 +1280,16 @@ static void collect_controller(const pci_device_t *d, void *context) {
  * @return       number of controllers started
  */
 int xhci_init(usb_page_alloc_t alloc) {
-    found_t found = { 0 };
-    pci_enumerate(collect_controller, &found);
+    pci_device_t found[MAX_CONTROLLERS];
+    size_t       count =
+        pci_find_class(CLASS_SERIAL_BUS, SUBCLASS_USB, PROG_IF_XHCI, found, MAX_CONTROLLERS);
 
     int started = 0;
-    for (size_t i = 0; i < found.count; i++) {
+    for (size_t i = 0; i < count; i++) {
         controller_t *c = &controllers[started];
         c->alloc        = alloc;
         c->number       = (uint8_t)(started + 1);
-        if (controller_start(c, &found.list[i])) {
+        if (controller_start(c, &found[i])) {
             started++;
         }
     }

@@ -3,8 +3,8 @@
 #   powershell -ExecutionPolicy Bypass -File .\run.ps1 [-NewDisk] [extra QEMU arguments]
 #
 # build/esp is exposed to the VM as a FAT drive to boot from, so no boot image
-# is needed. QEMU puts that drive on the SATA (AHCI) controller, which SIXTYFOUR OS
-# has no driver for yet, so SIXTYFOUR OS itself doesn't see it.
+# is needed. QEMU puts that drive on the SATA (AHCI) controller; SIXTYFOUR OS
+# sees it (SHOW DRIVES), but QEMU makes it FAT16, so it gets no drive letter.
 #
 # For SIXTYFOUR OS there is a second drive: build/disk.img, a FAT32 disk on NVMe,
 # built by tools/make-disk.py from the disk/ folder and the programs that
@@ -15,6 +15,8 @@
 # There is also a USB controller (xHCI) with a tablet on it, for SHOW USB.
 # To type on a USB keyboard instead of PS/2, add one:
 #   .\run.ps1 -device usb-kbd,bus=xhci.0
+# To add a SATA disk (ports ide.1 to ide.5 are free; it gets the next letter):
+#   .\run.ps1 -drive "file=build/sata.img,if=none,id=s0,format=raw" -device "ide-hd,drive=s0,bus=ide.2"
 param(
     [switch]$NewDisk,
     [Parameter(ValueFromRemainingArguments = $true)] $QemuArgs
