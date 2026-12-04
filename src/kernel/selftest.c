@@ -130,7 +130,8 @@ static void test_memmap(void) {
     uint64_t phys;
 
     /* Null pointers fault, and the loader's identity map is gone. */
-    check(!paging_translate(0, &phys), "MEMORY MAP SELF-TEST: ADDRESS 0 IS MAPPED");
+    check(!paging_translate(0, &phys) && !paging_translate(PAGE_SIZE - 1, &phys),
+          "MEMORY MAP SELF-TEST: ADDRESS 0 IS MAPPED");
     check(!paging_translate(boot_info->kernel_phys_base, &phys)
               || phys != boot_info->kernel_phys_base,
           "MEMORY MAP SELF-TEST: IDENTITY MAP STILL THERE");

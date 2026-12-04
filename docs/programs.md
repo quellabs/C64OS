@@ -170,7 +170,7 @@ if (!buffer) {
 k_mem_grow(-64 * 1024);                /* give it back */
 ```
 
-The BASIC area (`0x00010000`, 16 MiB) is not part of this: it belongs to
+The BASIC area (`0x01000000`, 16 MiB) is not part of this: it belongs to
 BASIC, which divides it up itself.
 
 ## Running a program from a program

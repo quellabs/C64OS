@@ -12,6 +12,10 @@
 #define TARGET_LINES 360 /* scale = screen height / TARGET_LINES, so ~45 rows of text */
 #define NO_CELL      0xFFFFFFFFu
 
+/* The largest text grid and bitmap must fit their room in the memory map. */
+_Static_assert(MAX_CELLS * sizeof(screen_cell_t) <= SCREEN_TEXT_ROOM, "text memory too big");
+_Static_assert(MAX_CELLS * 64ULL * sizeof(uint32_t) <= SCREEN_BITMAP_ROOM, "bitmap too big");
+
 /* Screen memory that must exist from boot, before the page allocator: the
  * registers (one page) and text memory, in the kernel image. video_map
  * also maps them at their public addresses. The bitmap comes later. */

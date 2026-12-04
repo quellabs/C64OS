@@ -9,7 +9,7 @@
 #include "shared/kernal.h"
 
 #define MEMMAP_KERNAL_TABLE KERNAL_TABLE       /* KERNAL jump table, one page */
-#define MEMMAP_BASIC_BASE   0x00010000ULL      /* BASIC area */
+#define MEMMAP_BASIC_BASE   0x01000000ULL      /* BASIC area */
 #define MEMMAP_BASIC_SIZE   0x01000000ULL      /* 16 MiB */
 #define MEMMAP_PROGRAM_BASE 0x04000000ULL      /* program area: the running .PRG */
 #define MEMMAP_PROGRAM_SIZE 0x0C000000ULL      /* 192 MiB, up to 0x10000000 */

@@ -6,8 +6,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define SCREEN_WINDOW 0x01000000ULL /* room each screen memory area has in the map */
-
 /* The parts of the public map PEEK and POKE may reach. Only what is mapped
  * inside them counts: text memory and the bitmap are smaller than their room. */
 typedef struct {
@@ -15,10 +13,10 @@ typedef struct {
 } window_t;
 
 static const window_t windows[] = {
-    { MEMMAP_BASIC_BASE,  MEMMAP_BASIC_SIZE },
-    { MEMMAP_SCREEN_REGS, PAGE_SIZE         },
-    { MEMMAP_SCREEN_TEXT, SCREEN_WINDOW     },
-    { MEMMAP_SCREEN_BMP,  SCREEN_WINDOW     },
+    { MEMMAP_BASIC_BASE,  MEMMAP_BASIC_SIZE  },
+    { MEMMAP_SCREEN_REGS, PAGE_SIZE          },
+    { MEMMAP_SCREEN_TEXT, SCREEN_TEXT_ROOM   },
+    { MEMMAP_SCREEN_BMP,  SCREEN_BITMAP_ROOM },
 };
 
 /**

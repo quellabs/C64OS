@@ -15,9 +15,13 @@
 
 #include <stdint.h>
 
-#define SCREEN_REGS_BASE   0xD0000000ULL /* screen_regs_t, in a 4 KiB page */
-#define SCREEN_TEXT_BASE   0xD1000000ULL /* screen_cell_t[rows * cols], row by row */
-#define SCREEN_BITMAP_BASE 0xD2000000ULL /* uint32_t[height * width] colours, row by row */
+/* Registers and text memory sit low, so their addresses are short to type;
+ * the bitmap sits high, with room for a full-resolution bitmap later. */
+#define SCREEN_REGS_BASE   0x00001000ULL /* screen_regs_t, in a 4 KiB page */
+#define SCREEN_TEXT_BASE   0x00010000ULL /* screen_cell_t[rows * cols], row by row */
+#define SCREEN_TEXT_ROOM   0x000F0000ULL /* 960 KiB, up to 0x00100000 */
+#define SCREEN_BITMAP_BASE 0xD0000000ULL /* uint32_t[height * width] colours, row by row */
+#define SCREEN_BITMAP_ROOM 0x10000000ULL /* 256 MiB, up to the framebuffer */
 
 /* Display modes (screen_regs_t.mode). */
 #define SCREEN_MODE_TEXT   0 /* the screen shows text memory */
