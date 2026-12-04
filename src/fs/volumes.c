@@ -239,6 +239,39 @@ static path_result_t append_name(char *full_path, size_t *len, const char *name)
 }
 
 /**
+ * Goes down a list of names from the top directory.
+ *
+ * @param volume     the volume
+ * @param names      the names, from the top down
+ * @param depth      how many
+ * @param entry      receives where they lead (see volumes_resolve)
+ * @param full_path  receives the path as stored on the disk
+ * @return           PATH_OK or the reason it failed
+ */
+static path_result_t walk_down(const volume_t *volume, const char *const *names, size_t depth,
+                               fat32_entry_t *entry, char *full_path) {
+    /* Start at the top directory... */
+    entry->name[0]       = '\0';
+    entry->attributes    = FAT32_ATTR_DIRECTORY;
+    entry->first_cluster = volume->fs.root_cluster;
+    entry->size          = 0;
+    entry->entry_cluster = 0; /* it has no entry of its own */
+    full_path[0]         = '/';
+    size_t len           = 1;
+
+    /* ...and go down one name at a time, spelling each as the disk does. */
+    path_result_t result = PATH_OK;
+    for (size_t i = 0; i < depth && result == PATH_OK; i++) {
+        result = step_into(volume, names[i], entry);
+        if (result == PATH_OK) {
+            result = append_name(full_path, &len, entry->name);
+        }
+    }
+    full_path[len] = '\0';
+    return result;
+}
+
+/**
  * Finds the file or directory a path leads to on a volume.
  *
  * @param volume     the volume
@@ -259,25 +292,54 @@ path_result_t volumes_resolve(const volume_t *volume, const char *path, fat32_en
     if (result != PATH_OK) {
         return result;
     }
+    return walk_down(volume, names, depth, entry, full_path);
+}
 
-    /* Start at the top directory... */
-    entry->name[0]       = '\0';
-    entry->attributes    = FAT32_ATTR_DIRECTORY;
-    entry->first_cluster = volume->fs.root_cluster;
-    entry->size          = 0;
-    entry->entry_cluster = 0; /* it has no entry of its own */
-    full_path[0]         = '/';
-    size_t len           = 1;
-
-    /* ...and go down one name at a time, spelling each as the disk does. */
-    for (size_t i = 0; i < depth && result == PATH_OK; i++) {
-        result = step_into(volume, names[i], entry);
-        if (result == PATH_OK) {
-            result = append_name(full_path, &len, entry->name);
-        }
+/**
+ * Finds the directory a path's last name is in, for making something new
+ * there: "GAMES/NEW.BAS" gives GAMES and "NEW.BAS".
+ *
+ * @param volume  the volume
+ * @param path    the path, as for volumes_resolve
+ * @param entry   receives the directory's entry (see volumes_resolve)
+ * @param name    receives the last name (valid until the next call into
+ *                this module), or NULL if the path is the top directory
+ * @return        PATH_OK, PATH_NOT_DIRECTORY if the directory is a file,
+ *                or why the path could not be followed
+ */
+path_result_t volumes_resolve_parent(const volume_t *volume, const char *path, fat32_entry_t *entry,
+                                     const char **name) {
+    static char   full_path[VOLUME_PATH_MAX + 1];
+    const char   *names[MAX_DEPTH];
+    size_t        depth;
+    path_result_t result = split_path(volume, path, names, &depth);
+    if (result != PATH_OK) {
+        return result;
     }
-    full_path[len] = '\0';
+
+    *name  = depth > 0 ? names[depth - 1] : NULL;
+    result = walk_down(volume, names, depth > 0 ? depth - 1 : 0, entry, full_path);
+    if (result == PATH_OK && !(entry->attributes & FAT32_ATTR_DIRECTORY)) {
+        return PATH_NOT_DIRECTORY;
+    }
     return result;
+}
+
+/**
+ * Whether a directory is the volume's current directory or one above it,
+ * which must then not be removed or renamed.
+ *
+ * @param volume     the volume
+ * @param full_path  the directory's path from the top, as volumes_resolve
+ *                   spells it
+ * @return           true if the current directory is it or lies inside it
+ */
+bool volumes_in_current_path(const volume_t *volume, const char *full_path) {
+    size_t n = strlen(full_path);
+    if (strlen(volume->path) < n || memcmp(volume->path, full_path, n) != 0) {
+        return false;
+    }
+    return volume->path[n] == '\0' || volume->path[n] == '/' || n == 1;
 }
 
 /**

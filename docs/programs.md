@@ -94,10 +94,16 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 23 | `k_mem_grow(bytes)` | grow or shrink the heap: its old end |
 | 24 | `k_mem_info(&info)` | where the heap is, how far it can grow, free RAM |
 | 25 | `k_run(path, &info)` | run a program and come back when it ends |
-| 27 | `k_gfx_mode(mode)` | show text or the bitmap |
-| 28 | `k_gfx_info(&info)` | bitmap size and depth, text size, current mode |
-| 29 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
-| 30 | `k_device(kind, index, &info)` | how many drives, PCI or USB devices there are (`KERNAL_DEVICE_*`), and one's description |
+| 26 | `k_gfx_mode(mode)` | show text or the bitmap |
+| 27 | `k_gfx_info(&info)` | bitmap size and depth, text size, current mode |
+| 28 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
+| 29 | `k_device(kind, index, &info)` | how many drives, PCI or USB devices there are (`KERNAL_DEVICE_*`), and one's description |
+| 30 | `k_open_mode(path, mode)` | open a file to read, write, append or update: a handle |
+| 31 | `k_write(handle, buf, size)` | write to a file: bytes written |
+| 32 | `k_delete(path)` | delete a file |
+| 33 | `k_rename(from, to)` | rename a file or directory, or move it to another directory |
+| 34 | `k_mkdir(path)` | make a directory |
+| 35 | `k_rmdir(path)` | remove an empty directory |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,
@@ -122,7 +128,7 @@ the **selected drive**, from its current directory unless they start with
 `/`, with `/` between names and `..` for the directory above; case does not
 matter. A path never carries a drive letter: `k_drive_set` selects the
 drive, and it stays selected when the program ends, as does the current
-directory. Files are read-only for now; writing comes later.
+directory.
 
 `k_open` and `k_opendir` return a **handle**, a number from 1. Up to 16 can
 be open at once; a handle remembers the drive it was opened on, and all
@@ -132,6 +138,35 @@ last read ended, any amount at a time; `k_seek` moves that position.
 not sorted, and without `.` and `..`. Both fill in a `kernal_file_info_t`:
 size, attributes (`KERNAL_ATTR_DIRECTORY`, `_HIDDEN`, `_SYSTEM`,
 `_READ_ONLY`) and the name as stored on the disk.
+
+`k_open_mode` opens a file in one of four modes:
+
+| Mode | |
+|---|---|
+| `KERNAL_MODE_READ` | read, as `k_open`; the file must exist |
+| `KERNAL_MODE_WRITE` | write; a missing file is created, an existing one emptied |
+| `KERNAL_MODE_APPEND` | write, always at the end; a missing file is created |
+| `KERNAL_MODE_UPDATE` | read and write anywhere; a missing file is created |
+
+`k_write` writes from the position on and moves it, making the file longer
+when it goes past the end; `k_seek` can move the position up to the end.
+A file open for writing can be open only once, and not also for reading;
+files open only for reading can share. Every change goes to the disk
+straight away (FAT32, both FAT copies); `k_close` empties the drive's
+write cache, so a closed file is safe when the power goes. New files and
+directories get 8.3 names (`NOTES.TXT`, not `My notes.txt`); existing long
+names can be read, renamed away from and deleted. Renaming can move a file
+or directory to another directory of the same drive. A directory that is
+the current one (or above it), or open with `k_opendir`, cannot be removed
+or renamed.
+
+```c
+int64_t file = k_open_mode("LOG.TXT", KERNAL_MODE_APPEND);
+if (file > 0) {
+    k_write(file, "STARTED\n", 8);
+    k_close(file);
+}
+```
 
 A call that fails returns a negative error code (`shared/kernal.h`):
 
@@ -149,6 +184,12 @@ A call that fails returns a negative error code (`shared/kernal.h`):
 | -10 | `KERNAL_ERR_NO_MEMORY` | not enough RAM, or no room left in the heap |
 | -11 | `KERNAL_ERR_NOT_PROGRAM` | not a `.PRG` for the program area |
 | -12 | `KERNAL_ERR_BUSY` | the program area is in use (by the caller itself) |
+| -13 | `KERNAL_ERR_EXISTS` | the name is taken |
+| -14 | `KERNAL_ERR_DISK_FULL` | no room left on the drive, or in the directory |
+| -15 | `KERNAL_ERR_BAD_NAME` | not a name a new file or directory can have (8.3) |
+| -16 | `KERNAL_ERR_NOT_EMPTY` | the directory still holds something |
+| -17 | `KERNAL_ERR_IN_USE` | the file is open, or the directory is a current one or open |
+| -18 | `KERNAL_ERR_READ_ONLY` | the file is read-only, or the handle is open for reading only |
 
 ```c
 kernal_file_info_t info;
@@ -217,9 +258,10 @@ int main(void) {
 
 Every folder in `src/programs/` is built by `build.ps1` into
 `build/programs/NAME.PRG`, and `run.ps1 -NewDisk` puts them on drive A.
-Five examples come with it: `HELLO` (colours, input, the timer), `CRASH`
+Six examples come with it: `HELLO` (colours, input, the timer), `CRASH`
 (tries to read kernel memory, to show that a crash ends only the program),
 `FILES` (lists the drives and directories, reads `README.TXT`, and
-checks every file call, also the ones that must fail), `MEMORY` (checks
+checks every file call, also the ones that must fail), `WRITE` (checks the
+calls that write, in a directory `WTEST` it removes again), `MEMORY` (checks
 the heap and `k_run`) and `GFX` (four graphics screens, drawn with
 `src/gfx`).

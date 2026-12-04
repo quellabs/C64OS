@@ -50,8 +50,14 @@ enum kernal_call {
     KERNAL_RUN,        /* int64 run(const char *path, kernal_run_info_t *info) */
     KERNAL_GFX_MODE,   /* int64 gfx_mode(int mode): 0, or an error */
     KERNAL_GFX_INFO,   /* int64 gfx_info(kernal_gfx_info_t *info): 0, or an error */
-    KERNAL_GFX_SET, /* int64 gfx_set(uint32 width, uint32 height, uint32 depth): 0, or an error */
-    KERNAL_DEVICE,  /* int64 device(int kind, uint64 index, kernal_device_info_t *info): count */
+    KERNAL_GFX_SET,   /* int64 gfx_set(uint32 width, uint32 height, uint32 depth): 0, or an error */
+    KERNAL_DEVICE,    /* int64 device(int kind, uint64 index, kernal_device_info_t *info): count */
+    KERNAL_OPEN_MODE, /* int64 open_mode(const char *path, int mode): a file handle, or an error */
+    KERNAL_WRITE,     /* int64 write(int64 handle, const void *buf, uint64 size): bytes written */
+    KERNAL_DELETE,    /* int64 delete(const char *path): 0, or an error */
+    KERNAL_RENAME,    /* int64 rename(const char *from, const char *to): 0, or an error */
+    KERNAL_MKDIR,     /* int64 mkdir(const char *path): 0, or an error */
+    KERNAL_RMDIR,     /* int64 rmdir(const char *path): 0, or an error */
     KERNAL_CALL_COUNT
 };
 
@@ -69,6 +75,12 @@ enum kernal_error {
     KERNAL_ERR_NO_MEMORY      = -10, /* not enough memory, or no room left in the area */
     KERNAL_ERR_NOT_PROGRAM    = -11, /* not a program (.PRG) for the program area */
     KERNAL_ERR_BUSY           = -12, /* the program area is in use by the caller itself */
+    KERNAL_ERR_EXISTS         = -13, /* the name is taken */
+    KERNAL_ERR_DISK_FULL      = -14, /* no room left on the drive, or in the directory */
+    KERNAL_ERR_BAD_NAME       = -15, /* not a name a new file or directory can have (8.3) */
+    KERNAL_ERR_NOT_EMPTY      = -16, /* the directory still holds files or directories */
+    KERNAL_ERR_IN_USE         = -17, /* the file is open, or the directory is a current one */
+    KERNAL_ERR_READ_ONLY      = -18, /* the file is read-only, or open for reading only */
 };
 
 #define KERNAL_FILES_MAX 16  /* handles open at once */
@@ -80,6 +92,12 @@ enum kernal_error {
 #define KERNAL_DEVICE_PCI      1 /* a PCI device */
 #define KERNAL_DEVICE_USB      2 /* a USB device */
 #define KERNAL_DEVICE_USB_HOST 3 /* a USB host controller: only counted */
+
+/* How KERNAL_OPEN_MODE opens a file. */
+#define KERNAL_MODE_READ   0 /* read; the file must exist (as KERNAL_OPEN) */
+#define KERNAL_MODE_WRITE  1 /* write; an existing file is emptied first */
+#define KERNAL_MODE_APPEND 2 /* write, always at the end */
+#define KERNAL_MODE_UPDATE 3 /* read and write, anywhere up to the end */
 
 /* File attributes (kernal_file_info_t.attributes). */
 #define KERNAL_ATTR_READ_ONLY 0x01

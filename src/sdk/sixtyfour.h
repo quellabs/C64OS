@@ -157,8 +157,9 @@ static inline uint64_t k_ticks(void) {
 /* ---- Files and drives -----------------------------------------------------
  * Paths are on the selected drive, from its current directory unless they
  * start with '/', with '/' between names. Calls that fail return a negative
- * KERNAL_ERR_* code. Files are read-only for now. Handles still open when
- * the program ends are closed. */
+ * KERNAL_ERR_* code. New files and directories get 8.3 names. A file open
+ * for writing can be open only once; closing it saves it. Handles still
+ * open when the program ends are closed. */
 
 /**
  * Opens a file for reading.
@@ -292,6 +293,77 @@ static inline int64_t k_drive_set(int letter) {
 static inline int64_t k_drive_info(int letter, kernal_drive_info_t *info) {
     return KERNAL_FUNCTION(int64_t (*)(int, kernal_drive_info_t *), KERNAL_DRIVE_INFO)(letter,
                                                                                        info);
+}
+
+/**
+ * Opens a file for reading, writing or both. To write, a missing file is
+ * created (in a directory that exists).
+ *
+ * @param path  the file's path
+ * @param mode  KERNAL_MODE_READ (as k_open), KERNAL_MODE_WRITE (an
+ *              existing file is emptied), KERNAL_MODE_APPEND (every write
+ *              goes to the end) or KERNAL_MODE_UPDATE (read and write)
+ * @return      a handle (1 or more), or a KERNAL_ERR_* code
+ */
+static inline int64_t k_open_mode(const char *path, int mode) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *, int), KERNAL_OPEN_MODE)(path, mode);
+}
+
+/**
+ * Writes to an open file from its position on (k_seek moves it, up to the
+ * end of the file), making the file longer if it goes past the end.
+ *
+ * @param handle  from k_open_mode, not opened for reading only
+ * @param buf     the data
+ * @param size    its length
+ * @return        bytes written (fewer than size only when the drive is
+ *                full), or a KERNAL_ERR_* code
+ */
+static inline int64_t k_write(int64_t handle, const void *buf, uint64_t size) {
+    return KERNAL_FUNCTION(int64_t (*)(int64_t, const void *, uint64_t), KERNAL_WRITE)(handle, buf,
+                                                                                       size);
+}
+
+/**
+ * Deletes a file. It must not be open or read-only.
+ *
+ * @param path  the file's path
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_delete(const char *path) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_DELETE)(path);
+}
+
+/**
+ * Renames a file or directory, and moves it if the new path is in another
+ * directory of the same drive.
+ *
+ * @param from  its path
+ * @param to    its new path: the directory must exist, the name must not
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_rename(const char *from, const char *to) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *, const char *), KERNAL_RENAME)(from, to);
+}
+
+/**
+ * Makes a directory.
+ *
+ * @param path  its path: the directory it goes in must exist
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_mkdir(const char *path) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_MKDIR)(path);
+}
+
+/**
+ * Removes an empty directory that is not a current directory.
+ *
+ * @param path  its path
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_rmdir(const char *path) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_RMDIR)(path);
 }
 
 /* ---- Memory and programs --------------------------------------------------

@@ -190,12 +190,15 @@ static uint64_t console_call(uint64_t number, uint64_t a1, uint64_t a2) {
  * The file calls that take a path: copies it in, checks the info
  * structure KERNAL_STAT fills in, and calls the files module.
  *
- * @param number  KERNAL_OPEN, KERNAL_STAT, KERNAL_OPENDIR or KERNAL_CHDIR
+ * @param number  KERNAL_OPEN, KERNAL_STAT, KERNAL_OPENDIR, KERNAL_CHDIR,
+ *                KERNAL_OPEN_MODE, KERNAL_DELETE, KERNAL_MKDIR or
+ *                KERNAL_RMDIR
  * @param path    the path, in program memory
- * @param info    KERNAL_STAT: the program's kernal_file_info_t
+ * @param a2      KERNAL_STAT: the program's kernal_file_info_t;
+ *                KERNAL_OPEN_MODE: the mode
  * @return        the call's result
  */
-static int64_t path_call(uint64_t number, uint64_t path, uint64_t info) {
+static int64_t path_call(uint64_t number, uint64_t path, uint64_t a2) {
     static char buffer[PATH_SIZE];
 
     int64_t error = copy_string(path, buffer, sizeof buffer);
@@ -210,13 +213,38 @@ static int64_t path_call(uint64_t number, uint64_t path, uint64_t info) {
         return files_opendir(buffer);
     case KERNAL_CHDIR:
         return files_chdir(buffer);
+    case KERNAL_OPEN_MODE:
+        return files_open_mode(buffer, (int64_t)a2);
+    case KERNAL_DELETE:
+        return files_delete(buffer);
+    case KERNAL_MKDIR:
+        return files_mkdir(buffer);
+    case KERNAL_RMDIR:
+        return files_rmdir(buffer);
     case KERNAL_STAT:
     default:
-        if (!user_memory(info, sizeof(kernal_file_info_t), true)) {
+        if (!user_memory(a2, sizeof(kernal_file_info_t), true)) {
             return KERNAL_ERR_BAD_ARGUMENT;
         }
-        return files_stat(buffer, (kernal_file_info_t *)(uintptr_t)info);
+        return files_stat(buffer, (kernal_file_info_t *)(uintptr_t)a2);
     }
+}
+
+/**
+ * KERNAL_RENAME: copies in both paths and renames.
+ *
+ * @param from  the old path, in program memory
+ * @param to    the new path, in program memory
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t rename_call(uint64_t from, uint64_t to) {
+    static char from_buffer[PATH_SIZE], to_buffer[PATH_SIZE];
+
+    int64_t error = copy_string(from, from_buffer, sizeof from_buffer);
+    if (!error) {
+        error = copy_string(to, to_buffer, sizeof to_buffer);
+    }
+    return error ? error : files_rename(from_buffer, to_buffer);
 }
 
 /**
@@ -236,6 +264,11 @@ static int64_t file_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3)
             return KERNAL_ERR_BAD_ARGUMENT;
         }
         return files_read((int64_t)a1, (uint8_t *)(uintptr_t)a2, a3);
+    case KERNAL_WRITE:
+        if (!user_memory(a2, a3, false)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return files_write((int64_t)a1, (const uint8_t *)(uintptr_t)a2, a3);
     case KERNAL_SEEK:
         return files_seek((int64_t)a1, a2);
     case KERNAL_CLOSE:
@@ -405,8 +438,15 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
     case KERNAL_STAT:
     case KERNAL_OPENDIR:
     case KERNAL_CHDIR:
+    case KERNAL_OPEN_MODE:
+    case KERNAL_DELETE:
+    case KERNAL_MKDIR:
+    case KERNAL_RMDIR:
         return (uint64_t)path_call(number, a1, a2);
+    case KERNAL_RENAME:
+        return (uint64_t)rename_call(a1, a2);
     case KERNAL_READ:
+    case KERNAL_WRITE:
     case KERNAL_SEEK:
     case KERNAL_CLOSE:
     case KERNAL_READDIR:

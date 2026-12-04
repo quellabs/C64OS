@@ -46,6 +46,11 @@ void volumes_select(volume_t *volume);
 path_result_t volumes_resolve(const volume_t *volume, const char *path, fat32_entry_t *entry,
                               char *full_path);
 
+path_result_t volumes_resolve_parent(const volume_t *volume, const char *path, fat32_entry_t *entry,
+                                     const char **name);
+
+bool volumes_in_current_path(const volume_t *volume, const char *full_path);
+
 path_result_t volumes_change_directory(volume_t *volume, const char *path);
 
 #endif

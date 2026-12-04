@@ -52,11 +52,12 @@ not.
   to BASIC. Programs call the kernel through a
   KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
-  and SIXTYFOUR OS carries on. Programs can read files and directories, change
-  directory and select drives through handles (`k_open`, `k_read`,
-  `k_readdir`, ...), and grow a heap (`k_mem_grow`). `k_run` runs a
+  and SIXTYFOUR OS carries on. Programs can read and write files, list,
+  make and remove directories, rename, delete, change directory and select
+  drives through handles (`k_open_mode`, `k_read`, `k_write`, `k_readdir`,
+  ...), and grow a heap (`k_mem_grow`). `k_run` runs a
   program and returns, which is how BASIC runs them. A small SDK
-  (`src/sdk`) and five example programs come with it
+  (`src/sdk`) and six example programs come with it
 - No prompt in the kernel: BASIC is the shell, and without
   `\SIXTYFOUR\BASIC` the kernel says `?BASIC NOT FOUND ERROR` and stops.
   What goes in the kernel and what stays out is set in
@@ -187,7 +188,8 @@ src/
 │   ├── kernel.c/h          kernel_main: sets everything up and runs BASIC
 │   ├── programs.c/h        load and run .PRG files and BASIC's ROM, KERNAL jump table, crashes
 │   ├── syscalls.c/h        what the jump table's entries do
-│   ├── files.c/h           files and drives for programs: handles, paths
+│   ├── files.c/h           files and drives for programs: handles, paths, reading
+│   ├── files_write.c       opening for writing, writing, delete, rename, directories
 │   ├── devices.c/h         k_device: the hardware found, as data
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
