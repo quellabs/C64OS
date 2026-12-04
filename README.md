@@ -35,10 +35,10 @@ not.
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
   and C64OS carries on. A small SDK (`src/sdk`) and two example programs
   come with it
-- A first command interpreter: `HELP`, `CLS`, and the `DEVICES` family:
-  `DEVICES PCI` lists the PCI devices (vendor, device ID and type, such as
-  `USB CONTROLLER (XHCI)`); `DEVICES DRIVES` lists the drives (type, size,
-  partition table, drive letters, model); `DEVICES` alone lists what it can
+- A first command interpreter: `HELP`, `CLS`, and the `SHOW` family:
+  `SHOW PCI` lists the PCI devices (vendor, device ID and type, such as
+  `USB CONTROLLER (XHCI)`); `SHOW DRIVES` lists the drives (type, size,
+  partition table, drive letters, model); `SHOW` alone lists what it can
   show. Anything else gets `?SYNTAX ERROR`
 - NVMe driver (M.2 SSDs): finds every NVMe controller and reads its drives,
   polled, read-only for now
@@ -141,7 +141,7 @@ src/
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
-│   ├── commands.c/h        command interpreter (HELP, CLS, DEVICES ...)
+│   ├── commands.c/h        command interpreter (HELP, CLS, SHOW ...)
 │   ├── disk_commands.c/h   DRIVE, CD, DIR, TYPE, RUN
 │   ├── programs.c/h        load and run .PRG files, KERNAL jump table, crashes
 │   ├── syscalls.c/h        what the jump table's entries do

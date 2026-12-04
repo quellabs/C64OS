@@ -11,7 +11,7 @@
 
 /*
  * A command is either a single keyword (CLS) or a family: a keyword whose
- * members are picked by a second word (DEVICES PCI, later DEVICES USB).
+ * members are picked by a second word (SHOW PCI, later SHOW USB).
  * A command with a syntax text takes arguments: the rest of the line is
  * passed to it as is. Others get an empty string, and ?SYNTAX ERROR if the
  * line has more words.
@@ -31,25 +31,25 @@ struct command {
 #define HELP_WIDTH   17             /* column where HELP's explanations start */
 
 static void cmd_cls(const char *args);
-static void cmd_devices_drives(const char *args);
-static void cmd_devices_pci(const char *args);
+static void cmd_show_drives(const char *args);
+static void cmd_show_pci(const char *args);
 static void cmd_help(const char *args);
 
 /* Tables in alphabetical order, as HELP lists them. */
-static const command_t devices_members[] = {
-    { "DRIVES", NULL, "LIST THE DRIVES (DISKS)", cmd_devices_drives, NULL, 0 },
-    { "PCI",    NULL, "LIST THE PCI DEVICES",    cmd_devices_pci,    NULL, 0 },
+static const command_t show_members[] = {
+    { "DRIVES", NULL, "LIST THE DRIVES (DISKS)", cmd_show_drives, NULL, 0 },
+    { "PCI",    NULL, "LIST THE PCI DEVICES",    cmd_show_pci,    NULL, 0 },
 };
 
 static const command_t commands[] = {
     { "CD",      "[PATH]",    "SHOW OR CHANGE THE DIRECTORY", cmd_cd,   NULL, 0 },
     { "CLS",     NULL,        "CLEAR THE SCREEN",            cmd_cls,   NULL, 0 },
-    { "DEVICES", NULL,        NULL,                          NULL,      devices_members,
-                                                                        COUNT(devices_members) },
     { "DIR",     "[PATTERN]", "LIST THE FILES ON THE DRIVE", cmd_dir,   NULL, 0 },
     { "DRIVE",   "[LETTER]",  "SHOW OR SELECT THE DRIVE",    cmd_drive, NULL, 0 },
     { "HELP",    NULL,        "LIST THE COMMANDS",           cmd_help,  NULL, 0 },
     { "RUN",     "NAME",      "RUN A PROGRAM (.PRG)",        cmd_run,   NULL, 0 },
+    { "SHOW",    NULL,        NULL,                          NULL,      show_members,
+                                                                        COUNT(show_members) },
     { "TYPE",    "NAME",      "SHOW A TEXT FILE",            cmd_type,  NULL, 0 },
 };
 
@@ -83,7 +83,7 @@ static size_t put_padded(const char *s, size_t width) {
 
 /**
  * Prints the HELP lines for a command: one line, or one per member for a
- * family ("DEVICES PCI  LIST THE PCI DEVICES").
+ * family ("SHOW PCI     LIST THE PCI DEVICES").
  *
  * @param command  the command or family
  */
@@ -175,12 +175,12 @@ static void print_pci_device(const pci_device_t *d, void *context) {
 }
 
 /**
- * DEVICES PCI: lists the PCI devices with their address, vendor, device ID
+ * SHOW PCI: lists the PCI devices with their address, vendor, device ID
  * and type.
  *
  * @param args  unused (always empty)
  */
-static void cmd_devices_pci(const char *args) {
+static void cmd_show_pci(const char *args) {
     (void)args;
     unsigned count = 0;
     console_puts(" ADDRESS  VENDOR          DEVICE  TYPE\n");
@@ -249,12 +249,12 @@ static void drive_letters(size_t drive, char *out) {
 }
 
 /**
- * DEVICES DRIVES: lists the drives with their number, controller type, size,
+ * SHOW DRIVES: lists the drives with their number, controller type, size,
  * partition table, drive letters and model.
  *
  * @param args  unused (always empty)
  */
-static void cmd_devices_drives(const char *args) {
+static void cmd_show_drives(const char *args) {
     (void)args;
     size_t count = drives_count();
     if (count == 0) {
