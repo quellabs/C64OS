@@ -36,7 +36,10 @@ not.
   on by the program itself, with the drawing library `src/gfx` (plot, line,
   box, fill) or directly, and text printed while
   it is shown is drawn into it
-- Screen editor: move the cursor anywhere and press RETURN to enter the line under it
+- Screen editor: move the cursor anywhere and press RETURN to enter the line under it.
+  A line longer than the screen is wide runs on over the next rows and is entered
+  whole, from any of its rows (the C64's line link table); typing past the edge of
+  a row with another line below moves that line down
 - CPU exceptions in the kernel show a red panic screen with the register contents
 - BASIC ([docs/basic.md](docs/basic.md)) is the `READY.` prompt: a subset
   of FreeBASIC, structured and without line numbers. A line typed runs at
@@ -174,7 +177,7 @@ and `.\run.ps1` directly.)
 | Home / End | Start / end of line |
 | Backspace | Delete left |
 | Delete | Delete under the cursor |
-| Return | Enter the line under the cursor |
+| Return | Enter the line under the cursor, all its rows if it runs over several |
 | Esc | Clear the screen |
 | Ctrl+Esc | STOP (the C64's RUN/STOP): stops a BASIC program, a listing or a running .PRG |
 

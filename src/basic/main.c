@@ -8,7 +8,7 @@
 #include "sdk/sixtyfour.h"
 #include "basic/session.h"
 
-#define LINE_MAX 256
+#define LINE_MAX 1024 /* as KERNAL_READLINE's limit: a line may run over several screen rows */
 
 #define BASIC_AREA 0x01000000ULL
 #define BASIC_SIZE 0x01000000ULL /* 16 MiB */

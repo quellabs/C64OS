@@ -4,8 +4,11 @@
 #include "drivers/timer.h"
 #include "drivers/video/video.h"
 #include "lib/grouped.h"
+#include "lib/lib.h"
 
-#define BLINK_TICKS 20 /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
+#define BLINK_TICKS 20   /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
+#define MAX_ROWS    1024 /* rows the line link table can follow */
+#define NO_ROW      (-1)
 
 static uint32_t col, row;
 static uint32_t fg, bg;   /* colours for new text, 0x00RRGGBB */
@@ -27,6 +30,16 @@ static uint32_t  surface  = SCREEN_MODE_TEXT; /* which one the variables hold */
 static surface_t saved[2] = {
     [SCREEN_MODE_BITMAP] = { 0, 0, 0xFFFFFF, 0, false }, /* white on black */
 };
+
+/* The line link table, as on the C64: joined[s][r] is true when row r of
+ * surface s continues row r - 1, because text ran past the right edge. The
+ * rows of one logical line are read together on RETURN. */
+static bool joined[2][MAX_ROWS];
+
+/* While the screen editor reads a line: the row it started on, so that the
+ * prompt left of it can be left out (NO_ROW once it has scrolled away). */
+static int32_t  prompt_row = NO_ROW;
+static uint32_t prompt_col;
 
 /**
  * Loads a surface's state into the console's variables.
@@ -128,14 +141,106 @@ void console_hide_cursor(void) {
 }
 
 /**
+ * Whether a row continues the one above it (the line link table).
+ *
+ * @param r  the row
+ * @return   true if it does
+ */
+static bool row_joined(uint32_t r) {
+    return r > 0 && r < MAX_ROWS && r < video_rows() && joined[surface][r];
+}
+
+/**
+ * Marks whether a row continues the one above it.
+ *
+ * @param r   the row
+ * @param on  true if it does
+ */
+static void set_joined(uint32_t r, bool on) {
+    if (r < MAX_ROWS) {
+        joined[surface][r] = on;
+    }
+}
+
+/**
+ * Scrolls the screen up one row; the link table and the prompt's row move
+ * with it.
+ */
+static void scroll_up(void) {
+    video_scroll_up(fg, bg);
+
+    uint32_t rows = video_rows();
+    for (uint32_t r = 0; r + 1 < rows && r + 1 < MAX_ROWS; r++) {
+        joined[surface][r] = joined[surface][r + 1];
+    }
+    set_joined(0, false);
+    set_joined(rows - 1, false);
+    prompt_row = prompt_row > 0 ? prompt_row - 1 : NO_ROW;
+}
+
+/**
  * Moves to the start of the next row, scrolling the screen up at the bottom.
+ * The new row starts a line of its own.
  */
 static void newline(void) {
     col = 0;
     if (++row >= video_rows()) {
-        video_scroll_up(fg, bg);
+        scroll_up();
         row = video_rows() - 1;
     }
+    set_joined(row, false);
+}
+
+/**
+ * Whether a row holds only spaces.
+ *
+ * @param r  the row
+ * @return   true if it is empty
+ */
+static bool row_empty(uint32_t r) {
+    for (uint32_t c = 0; c < video_cols(); c++) {
+        if (video_get(c, r).ch != ' ') {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Opens an empty row: the rows from r on move down one (the bottom row is
+ * lost), as the C64 did when a line being typed grew onto another row.
+ *
+ * @param r  the row to empty
+ */
+static void open_row(uint32_t r) {
+    uint32_t cols = video_cols();
+
+    for (uint32_t to = video_rows() - 1; to > r; to--) {
+        for (uint32_t c = 0; c < cols; c++) {
+            screen_cell_t cell = video_get(c, to - 1);
+            video_put(c, to, cell.ch, cell.fg, cell.bg);
+        }
+        set_joined(to, row_joined(to - 1));
+    }
+    for (uint32_t c = 0; c < cols; c++) {
+        video_put(c, r, ' ', fg, bg);
+    }
+    set_joined(r, false);
+    prompt_row = prompt_row >= (int32_t)r ? prompt_row + 1 : prompt_row;
+}
+
+/**
+ * Goes on at the start of the next row after the right edge: that row
+ * continues the line. While a line is typed, a row below that holds another
+ * line is moved down first, so the two do not run together.
+ */
+static void wrap(void) {
+    uint32_t next = row + 1;
+    if (editing && next < video_rows() && !row_joined(next) && !row_empty(next)) {
+        open_row(next);
+    }
+    newline();
+    set_joined(row, true);
 }
 
 /**
@@ -170,6 +275,8 @@ void console_set_color(uint32_t text, uint32_t background) {
 void console_clear(void) {
     sync_surface();
     video_clear(fg, bg);
+    memset(joined[surface], 0, sizeof joined[surface]);
+    prompt_row = NO_ROW;
     col = row = 0;
     update_cursor();
 }
@@ -191,7 +298,7 @@ static void put_raw(char c) {
     default:
         video_put(col, row, (uint8_t)c, fg, bg);
         if (++col >= video_cols()) {
-            newline();
+            wrap();
         }
         break;
     }
@@ -288,17 +395,28 @@ void console_put_hex(uint64_t value, int digits) {
 
 /**
  * Removes the character at a column of the current row, pulling the rest of
- * the row left.
+ * the logical line left: each row that continues it gives its first
+ * character to the end of the row before.
  *
  * @param from  the column to delete
  */
 static void delete_at(uint32_t from) {
     uint32_t cols = video_cols();
-    for (uint32_t c = from; c + 1 < cols; c++) {
-        screen_cell_t next = video_get(c + 1, row);
-        video_put(c, row, next.ch, next.fg, next.bg);
+
+    for (uint32_t r = row;; r++, from = 0) {
+        for (uint32_t c = from; c + 1 < cols; c++) {
+            screen_cell_t next = video_get(c + 1, r);
+            video_put(c, r, next.ch, next.fg, next.bg);
+        }
+
+        /* The last column: from the next row of the line, or a space. */
+        if (!row_joined(r + 1)) {
+            video_put(cols - 1, r, ' ', fg, bg);
+            return;
+        }
+        screen_cell_t first = video_get(0, r + 1);
+        video_put(cols - 1, r, first.ch, first.fg, first.bg);
     }
-    video_put(cols - 1, row, ' ', fg, bg);
 }
 
 /**
@@ -319,26 +437,38 @@ int console_getkey(void) {
 }
 
 /**
- * Copies the text of the cursor's row, for RETURN, and moves to the next
- * row.
+ * Copies the text of the logical line the cursor is on, for RETURN: its
+ * first row and every row joined to it. Then moves to the row after it.
  *
- * @param buf    receives the text, trailing spaces stripped, NUL-terminated
- * @param size   size of buf in bytes
- * @param first  the column the text starts at
- * @return       length of the text in buf
+ * @param buf         receives the text, trailing spaces stripped, NUL-terminated
+ * @param size        size of buf in bytes
+ * @param from_start  leave out the prompt, if the line is the one editing
+ *                    began on
+ * @return            length of the text in buf
  */
-static size_t take_row(char *buf, size_t size, uint32_t first) {
-    uint32_t cols = video_cols();
+static size_t take_line(char *buf, size_t size, bool from_start) {
+    uint32_t cols = video_cols(), start = row, end = row;
+    while (row_joined(start)) {
+        start--;
+    }
+    while (row_joined(end + 1)) {
+        end++;
+    }
 
-    size_t len = 0;
-    for (uint32_t c = first; c < cols && len + 1 < size; c++) {
-        buf[len++] = (char)video_get(c, row).ch;
+    /* The rows one after the other; spaces at the very end go. */
+    size_t   len   = 0;
+    uint32_t first = from_start && prompt_row == (int32_t)start ? prompt_col : 0;
+    for (uint32_t r = start; r <= end; r++, first = 0) {
+        for (uint32_t c = first; c < cols && len + 1 < size; c++) {
+            buf[len++] = (char)video_get(c, r).ch;
+        }
     }
     while (len > 0 && buf[len - 1] == ' ') {
         len--;
     }
     buf[len] = '\0';
 
+    row = end;
     newline();
     update_cursor();
     return len;
@@ -368,7 +498,7 @@ static void move_cursor(int key) {
     } else if (key == KEY_DOWN && row + 1 < rows) {
         row++;
     } else if (key == KEY_DOWN) {
-        video_scroll_up(fg, bg);
+        scroll_up();
     } else if (key == KEY_HOME) {
         col = 0;
     } else if (key == KEY_END) {
@@ -391,6 +521,10 @@ static void edit_key(int key) {
     case KEY_BACKSPACE:
         if (col > 0) {
             delete_at(--col);
+        } else if (row_joined(row)) {
+            row--;
+            col = video_cols() - 1;
+            delete_at(col);
         }
         break;
     case KEY_DELETE:
@@ -409,27 +543,29 @@ static void edit_key(int key) {
 
 /**
  * Runs the screen editor until RETURN: the cursor can move anywhere, and the
- * line returned is whatever text is on the cursor's row, as on the C64. The
+ * line returned is whatever logical line the cursor is on (one row, or
+ * several joined where text ran past the right edge), as on the C64. The
  * cursor blinks while waiting for keys.
  *
- * @param buf         receives the row's text, trailing spaces stripped,
+ * @param buf         receives the line's text, trailing spaces stripped,
  *                    NUL-terminated
  * @param size        size of buf in bytes
  * @param from_start  leave out what was left of the cursor when editing
- *                    began (a prompt), if RETURN is pressed on that row
+ *                    began (a prompt), if RETURN is pressed on that line
  * @return            length of the text in buf
  */
 static size_t edit_line(char *buf, size_t size, bool from_start) {
     sync_surface();
-    uint32_t start_col = col, start_row = row;
-    editing = true;
+    prompt_row = (int32_t)row;
+    prompt_col = col;
+    editing    = true;
     update_cursor();
 
     for (;;) {
         int key = console_getkey();
         if (key == KEY_RETURN) {
             editing = false;
-            return take_row(buf, size, from_start && row == start_row ? start_col : 0);
+            return take_line(buf, size, from_start);
         }
 
         if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN
@@ -443,10 +579,10 @@ static size_t edit_line(char *buf, size_t size, bool from_start) {
 }
 
 /**
- * Lets the user edit a line on screen and returns the text of the row the
+ * Lets the user edit a line on screen and returns the text of the line the
  * cursor is on when RETURN is pressed (see edit_line).
  *
- * @param buf   receives the row's text, trailing spaces stripped, NUL-terminated
+ * @param buf   receives the line's text, trailing spaces stripped, NUL-terminated
  * @param size  size of buf in bytes
  * @return      length of the text in buf
  */
