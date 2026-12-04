@@ -10,6 +10,45 @@
 #include "basic/interpreter/runtime.h"
 
 /**
+ * Puts the starting values of one dimension of an array into it.
+ *
+ * @param in    the interpreter
+ * @param a     the array
+ * @param list  the values, a LIST (LISTs again for the next dimension)
+ * @param sym   the array or array field, for the values' type
+ * @param d     the dimension
+ * @param at    where the elements of this list start, in elements of
+ *              this dimension
+ */
+static void fill_dimension(interp_t *in, basic_array_t *a, const ast_node_t *list,
+                           const symbol_t *sym, uint32_t d, uint64_t at) {
+    uint64_t extent = (uint64_t)(a->upper[d] - a->lower[d] + 1);
+    uint64_t i      = 0;
+    for (const ast_node_t *value = list->a; value; value = value->next, i++) {
+        uint64_t here = at * extent + i;
+        if (d + 1 < a->dimensions) {
+            fill_dimension(in, a, value, sym, d + 1, here);
+        } else {
+            store(in, sym, &a->cells[here], eval(in, value), value->line);
+        }
+    }
+}
+
+/**
+ * Puts an array's starting values, {...}, into it, the first dimension
+ * outermost, as index_array lays them out. Elements left out keep theirs.
+ * The array is new, so no FUNCTION a value calls can reach it.
+ *
+ * @param in    the interpreter
+ * @param a     the array
+ * @param list  the values, a LIST
+ * @param sym   the array or array field, for the values' type
+ */
+void fill_array(interp_t *in, basic_array_t *a, const ast_node_t *list, const symbol_t *sym) {
+    fill_dimension(in, a, list, sym, 0, 0);
+}
+
+/**
  * Makes an array field's array: of the bounds its TYPE gives, or none yet
  * for a field sized later (ANY).
  *
@@ -24,6 +63,9 @@ static cell_t field_array(interp_t *in, const symbol_t *field, uint32_t line) {
         basic_array_t shape;
         array_shape(in, field->node->a, &shape, line);
         value.array = array_make(in, &shape, field->record, line);
+        if (field->node->b) {
+            fill_array(in, value.array, field->node->b, field);
+        }
     }
     return value;
 }
@@ -178,7 +220,12 @@ cell_t eval_record(interp_t *in, const ast_node_t *node) {
         while (field->slot != slot) {
             field = field->next;
         }
-        store(in, field, &value.record->cells[slot], eval(in, arg), arg->line);
+        cell_t *cell = &value.record->cells[slot];
+        if (field->kind == SYM_ARRAY) {
+            fill_array(in, cell->array, arg, field);
+        } else {
+            store(in, field, cell, eval(in, arg), arg->line);
+        }
     }
     return value;
 }

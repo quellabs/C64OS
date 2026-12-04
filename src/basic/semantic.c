@@ -2,6 +2,7 @@
  * BASIC's semantic analysis (semantic.h): runs the passes in visitors/.
  */
 #include "basic/semantic.h"
+#include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
 
 /**
@@ -68,6 +69,78 @@ const symbol_t *semantic_record(semantic_t *s, const ast_node_t *typed) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_TYPE, name->line);
     }
     return sym;
+}
+
+/**
+ * Works out an operator on two numbers known before running, as the
+ * interpreter would (expression.c, arithmetic).
+ *
+ * @param op     the operator's token
+ * @param a      the left operand
+ * @param b      the right operand
+ * @param value  gets the result
+ * @return       false for an operator not worked out here, or an error
+ */
+static bool fold_operator(token_type_t op, double a, double b, double *value) {
+    double ia = number_round(a), ib = number_round(b);
+    switch (op) {
+    case TOK_PLUS:
+        *value = a + b;
+        return true;
+    case TOK_MINUS:
+        *value = a - b;
+        return true;
+    case TOK_STAR:
+        *value = a * b;
+        return true;
+    case TOK_CARET:
+        *value = number_power(a, b);
+        return true;
+    case TOK_SLASH:
+        *value = a / b;
+        return b != 0;
+    case TOK_BACKSLASH:
+    case TOK_MOD:
+        if (ib == 0 || ia < -9e15 || ia > 9e15 || ib < -9e15 || ib > 9e15) {
+            return false;
+        }
+        *value = (double)(op == TOK_MOD ? (int64_t)ia % (int64_t)ib : (int64_t)ia / (int64_t)ib);
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * Works out a number before the program runs, where it can be: numbers,
+ * CONSTs known so, and the arithmetic of them. An array with starting
+ * values needs its bounds known so, as in FreeBASIC.
+ *
+ * @param node   the expression, resolved
+ * @param value  gets the number
+ * @return       true if it could be worked out
+ */
+bool semantic_fold(const ast_node_t *node, double *value) {
+    double a, b;
+    switch (node->kind) {
+    case AST_NUMBER:
+        *value = node->number;
+        return true;
+    case AST_NAME:
+        *value = node->symbol ? node->symbol->value : 0;
+        return node->symbol && (node->symbol->flags & SYM_FOLDED);
+    case AST_UNARY:
+        if (node->op == TOK_NOT || !semantic_fold(node->a, &a)) {
+            return false;
+        }
+        *value = node->op == TOK_MINUS ? -a : a;
+        return true;
+    case AST_BINARY:
+        return semantic_fold(node->a, &a) && semantic_fold(node->b, &b)
+               && fold_operator(node->op, a, b, value);
+    default:
+        return false;
+    }
 }
 
 /**

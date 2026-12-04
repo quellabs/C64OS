@@ -28,9 +28,12 @@
  *             room.exits(2), rooms(i).spot.x, origin().x
  *   RECORD    a record made on the spot: a: its values, flags PARENS;
  *             op: TOK_IDENTIFIER and c: the TYPE's name (a NAME) when
- *             written, TYPE<Vec>(1, 2); without, TYPE(1, 2) or (1, 2),
- *             the TYPE comes from where the record goes. symbol: the
+ *             written, TYPE<Vec>(1, 2); without, TYPE(1, 2), the TYPE
+ *             comes from where the record goes. Flags INITIALIZER for
+ *             (1, 2) as a starting value (rule_initializer). symbol: the
  *             TYPE, flags COPY for TYPE<Vec>(v)
+ *   LIST      an array's starting values, {1, 2}: a: the values, LISTs
+ *             again for the inner dimensions
  *   OMITTED   an argument left out, as in COLOR , 2
  *
  *   Statements (a list of them is a block, chained through next)
@@ -116,6 +119,7 @@ typedef enum {
     AST_BINARY,
     AST_MEMBER,
     AST_RECORD,
+    AST_LIST,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,
@@ -189,6 +193,7 @@ enum {
     AST_DONE        = 1 << 15, /* set by the interpreter: a STATIC DIM has run */
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
+    AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value */
 };
 
 typedef struct ast_node ast_node_t;

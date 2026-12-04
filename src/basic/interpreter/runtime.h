@@ -79,7 +79,8 @@ cell_t        *target_cell(interp_t *in, const ast_node_t *node);
 cell_t         eval_member(interp_t *in, const ast_node_t *node);
 cell_t        *array_cell(interp_t *in, const ast_node_t *node);
 cell_t         eval_record(interp_t *in, const ast_node_t *node);
-flow_t         exec_with(interp_t *in, const ast_node_t *node);
+void   fill_array(interp_t *in, basic_array_t *a, const ast_node_t *list, const symbol_t *sym);
+flow_t exec_with(interp_t *in, const ast_node_t *node);
 
 /* functions.c */
 cell_t call_builtin(interp_t *in, const ast_node_t *node);

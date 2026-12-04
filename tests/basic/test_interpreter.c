@@ -382,14 +382,27 @@ static void test_records(void) {
                  "DIM r AS T\nbump r\nr = make()\nPRINT r.n: bump r: PRINT r.n",
                  " 7\n 8\n"));
     CHECK(prints(ROOM "FUNCTION at(x AS DOUBLE) AS Vec\n    RETURN TYPE(x, x * 2)\nEND FUNCTION\n"
-                      "FUNCTION mk(t AS STRING) AS Room\n    DIM r AS Room = TYPE(t)\n    r.spot = (1, 2): RETURN r\nEND FUNCTION\n"
-                      "DIM v AS Vec = (1.5, 2.6), r AS Room\nr = TYPE(\"HALL\")\n"
-                      "PRINT v.x; v.y; r.title; at(4).y; TYPE<Vec>(v).x; TYPE<Vec>(7).y\n"
+                      "FUNCTION mk(t AS STRING) AS Room\n    DIM r AS Room = TYPE<Room>()\n"
+                      "    r.title = t: r.spot = TYPE(1, 2): RETURN r\nEND FUNCTION\n"
+                      "DIM v AS Vec = (1.5, 2.6), w AS Vec = (4), r AS Room = mk(\"HALL\")\n"
+                      "PRINT v.x; v.y; r.title; at(4).y; TYPE<Vec>(v).x; TYPE<Vec>(7).y; w.x\n"
                       "PRINT mk(\"X\").spot.y; mk(\"Y\").title; mk(\"Z\").exits(1)",
-                 " 1.5 3HALL 8 1.5 0\n 2Y 0\n"));
+                 " 1.5 3HALL 8 1.5 0 4\n 2Y 0\n"));
+    CHECK(prints("CONST N = 3\nDIM a(1 TO N) AS STRING = {\"A\", \"B\"}\n"
+                 "DIM g(1, 2) AS INTEGER = {{1, 2, 3.6}, {4}}\n"
+                 "PRINT a(1); a(2); \"|\"; a(3); \"|\"; g(0, 2); g(1, 0); g(1, 2)\n"
+                 "TYPE Vec\n    x AS INTEGER\n    y AS INTEGER\nEND TYPE\n"
+                 "TYPE Box\n    n AS DOUBLE\n    c(1 TO 2) AS Vec = {(1, 2), (3, 4)}\n    s AS STRING\nEND TYPE\n"
+                 "TYPE Pt\n    n AS DOUBLE\n    a(2) AS INTEGER\n    v AS Vec\nEND TYPE\n"
+                 "DIM b AS Box, p AS Pt = (5, {7, 8}, (1, 2)), q AS Pt = TYPE<Pt>(1, {9})\n"
+                 "DIM vs(1) AS Vec = {(1, 2), TYPE(3, 4)}\n"
+                 "PRINT b.c(2).x; p.n; p.a(1); p.a(2); p.v.y; q.a(0); vs(1).y\n"
+                 "SUB s(k AS DOUBLE)\n    DIM t(1) AS DOUBLE = {k, k * 2}\n    PRINT t(1);\nEND SUB\n"
+                 "s 2: s 3",
+                 "AB|| 4 4 0\n 3 5 8 0 2 9 4\n 4 6"));
     CHECK(prints(ROOM "SUB fill(r AS Room)\n    WITH r\n        .title = \"HALL\": .exits(2) = 7\n"
                       "        WITH .spot\n            .x = 3: .y = .x * 2\n        END WITH\n"
-                      "    END WITH\nEND SUB\nFUNCTION f() AS Vec\n    RETURN (5, 6)\nEND FUNCTION\n"
+                      "    END WITH\nEND SUB\nFUNCTION f() AS Vec\n    RETURN TYPE(5, 6)\nEND FUNCTION\n"
                       "DIM m(2) AS Room\nfill m(1)\nWITH m(1)\n"
                       "    PRINT .title; .exits(2); .spot.x; .spot.y\nEND WITH\n"
                       "WITH f()\n    .x += 1: PRINT .x; .y\nEND WITH\n"
@@ -413,9 +426,9 @@ static void test_records(void) {
                  "WITH b\n    REDIM .items(0)\n    PRINT UBOUND(.items); LBOUND(.items)\nEND WITH",
                  "-1\nABC\nAXC\nABC\n 0 0\n"));
     CHECK(prints("TYPE Score AS INTEGER\nTYPE Pair AS Spot\nTYPE Spot\n    a AS Score = 2.6\n"
-                 "    b AS DOUBLE\nEND TYPE\nDIM n AS Score = 7.4, p AS Pair = TYPE<Pair>(1.2, 1.5)\n"
-                 "DIM s AS Spot\nPRINT n; p.a; p.b; s.a",
-                 " 7 1 1.5 3\n"));
+                 "    b AS DOUBLE\nEND TYPE\nDIM n AS Score = 7.4, p AS Pair = TYPE<Pair>()\n"
+                 "p.a = 1.2: p.b = 1.5\nDIM s AS Spot = p\nPRINT n; p.a; p.b; s.a",
+                 " 7 1 1.5 1\n"));
     CHECK(prints(ROOM "FOR i AS INTEGER = 1 TO 2\n    DIM r AS Room\n    PRINT r.title; \"|\";\n"
                       "    r.title = \"X\"\nNEXT",
                  "||"));

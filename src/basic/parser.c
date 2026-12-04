@@ -323,6 +323,25 @@ void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed,
 }
 
 /**
+ * Looks past the parentheses that follow, without reading them.
+ *
+ * @param p  the parser, before the "("
+ * @return   the token after the matching ")"
+ */
+token_type_t parser_after_group(parser_t *p) {
+    lexer_state_t at    = lexer_save(&p->lx);
+    int           depth = 0;
+    token_type_t  t;
+    do {
+        t = lexer_next(&p->lx).type;
+        depth += (t == TOK_PAREN_OPEN) - (t == TOK_PAREN_CLOSE);
+    } while (depth > 0 && t != TOK_SOURCE_END);
+    token_type_t after = lexer_peek(&p->lx).type;
+    lexer_restore(&p->lx, at);
+    return after;
+}
+
+/**
  * Reads one statement, choosing the rule by its first token.
  *
  * @param p  the parser

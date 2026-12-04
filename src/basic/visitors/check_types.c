@@ -20,6 +20,7 @@
  * INPUT or a built-in, it is a TYPE MISMATCH.
  */
 #include "basic/builtins.h"
+#include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
 
 typedef struct {
@@ -29,6 +30,8 @@ typedef struct {
 } checker_t;
 
 static basic_type_t check_target(semantic_t *s, ast_node_t *node);
+static void         check_initializer(semantic_t *s, ast_node_t *value, const symbol_t *sym,
+                                      const ast_node_t *bounds);
 
 /**
  * Checks that an expression has the given type.
@@ -53,7 +56,17 @@ static void expect(semantic_t *s, ast_node_t *node, basic_type_t type) {
  */
 static void expect_like(semantic_t *s, ast_node_t *node, basic_type_t type,
                         const symbol_t *record) {
-    /* TYPE(...) and (...) make a record of the TYPE wanted here. */
+    /* TYPE(...) and (...) make a record of the TYPE wanted here; for a
+     * number or string, "(5)" is just its value. */
+    while (node->kind == AST_RECORD && !node->symbol && type != TYPE_RECORD
+           && (node->flags & AST_INITIALIZER)) {
+        if (!node->a || node->a->next) {
+            semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+        }
+        ast_node_t *next = node->next;
+        *node            = *node->a;
+        node->next       = next;
+    }
     if (node->kind == AST_RECORD && !node->symbol && type == TYPE_RECORD) {
         node->symbol = (symbol_t *)record;
     }
@@ -79,6 +92,42 @@ static const symbol_t *field_at(const symbol_t *type, uint32_t slot) {
 }
 
 /**
+ * Whether a TYPE has a constructor of its own making, as FreeBASIC gives
+ * one to a TYPE with a STRING field, a field with a starting value, an
+ * array field sized later, or a field of such a TYPE. Its records made on
+ * the spot can then only be empty or copies.
+ *
+ * @param type  the TYPE
+ * @return      true if it has
+ */
+static bool constructed(const symbol_t *type) {
+    for (const symbol_t *f = type->fields; f; f = f->next) {
+        if (f->type == TYPE_STRING || f->node->b || (f->flags & SYM_DYNAMIC)
+            || (f->record && constructed(f->record))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a record made on the spot copies its one value, a record of its
+ * own TYPE: TYPE<Vec>(v), or (v) as a starting value.
+ *
+ * @param s     the analysis
+ * @param node  the RECORD, its TYPE known
+ * @return      true if it does
+ */
+static bool is_copy(semantic_t *s, ast_node_t *node) {
+    const ast_node_t *only = node->a;
+    if (!only || only->next || only->kind == AST_LIST
+        || (only->kind == AST_RECORD && !only->symbol)) {
+        return false;
+    }
+    return check_expression(s, node->a) == TYPE_RECORD && only->symbol->record == node->symbol;
+}
+
+/**
  * Checks a record made on the spot: its values go to the TYPE's fields in
  * order, the fields left over keep their starting values. One value that
  * is a record of the TYPE itself is copied. Without a TYPE of its own or
@@ -90,26 +139,112 @@ static const symbol_t *field_at(const symbol_t *type, uint32_t slot) {
  */
 static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
     const symbol_t *type = node->symbol;
-    if (!type || ast_list_count(node->a) > type->frame) {
+    if (!type) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
-    ast_node_t *only = node->a && !node->a->next ? node->a : NULL;
-    if (only && only->kind != AST_RECORD && check_expression(s, only) == TYPE_RECORD
-        && only->symbol->record == type) {
+    uint32_t count = ast_list_count(node->a);
+    if (count > type->frame) {
+        semantic_raise(s, BASIC_ERR_TOO_MANY_EXPRESSIONS, node->line);
+    }
+    if (is_copy(s, node)) {
         node->flags |= AST_COPY;
         return TYPE_RECORD;
     }
 
-    /* Value by value, each like its field (no array fields yet). */
+    /* A TYPE with a constructor takes no values (FreeBASIC's errors). */
+    if (count > 0 && constructed(type)) {
+        semantic_raise(s,
+                       !(node->flags & AST_INITIALIZER) ? BASIC_ERR_NO_MATCHING_OVERLOAD
+                       : count == 1                     ? BASIC_ERR_INVALID_DATA_TYPES
+                                                        : BASIC_ERR_SYNTAX,
+                       node->line);
+    }
+
     uint32_t slot = 0;
     for (ast_node_t *arg = node->a; arg; arg = arg->next, slot++) {
         const symbol_t *field = field_at(type, slot);
-        if (field->kind == SYM_ARRAY) {
-            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
-        }
-        expect_like(s, arg, field->type, field->record);
+        check_initializer(s, arg, field, field->node->a);
     }
     return TYPE_RECORD;
+}
+
+/**
+ * Checks a starting value that is no list: a record for a record, which a
+ * number or string is not (INVALID DATA TYPES, as FreeBASIC says here),
+ * else like any value put.
+ *
+ * @param s       the analysis
+ * @param value   the value
+ * @param type    the type it must have
+ * @param record  the TYPE it must have, for a record
+ */
+static void expect_start(semantic_t *s, ast_node_t *value, basic_type_t type,
+                         const symbol_t *record) {
+    if (type == TYPE_RECORD && value->kind != AST_RECORD
+        && check_expression(s, value) != TYPE_RECORD) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, value->line);
+    }
+    expect_like(s, value, type, record);
+}
+
+/**
+ * Checks one dimension of an array's starting values: a list of at most
+ * as many values as the dimension has elements, each a list again for the
+ * next dimension, or a value of the array's type in the last.
+ *
+ * @param s      the analysis
+ * @param list   the values, a LIST
+ * @param array  the array or array field
+ * @param range  the dimension's bounds, known before running
+ */
+static void check_dimension(semantic_t *s, ast_node_t *list, const symbol_t *array,
+                            const ast_node_t *range) {
+    double lower = 0, upper;
+    if (list->kind != AST_LIST) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_OPENING_BRACE, list->line);
+    }
+    if ((range->a && !semantic_fold(range->a, &lower)) || !semantic_fold(range->b, &upper)) {
+        semantic_raise(s, BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, list->line);
+    }
+
+    double room = number_round(upper) - number_round(lower) + 1;
+    double used = 0;
+    for (ast_node_t *value = list->a; value; value = value->next) {
+        if (++used > room) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_CLOSING_BRACE, value->line);
+        }
+        if (range->next) {
+            check_dimension(s, value, array, range->next);
+        } else if (value->kind == AST_LIST) {
+            semantic_raise(s, BASIC_ERR_SYNTAX, value->line);
+        } else {
+            expect_start(s, value, array->type, array->record);
+        }
+    }
+}
+
+/**
+ * Checks a starting value against what it starts: a variable or field, or
+ * an array or array field, whose values are written {...}.
+ *
+ * @param s       the analysis
+ * @param value   the value (rule_initializer)
+ * @param sym     the variable, array or field
+ * @param bounds  an array's bounds (its DECL's RANGEs)
+ */
+static void check_initializer(semantic_t *s, ast_node_t *value, const symbol_t *sym,
+                              const ast_node_t *bounds) {
+    if (sym->kind != SYM_ARRAY) {
+        if (value->kind == AST_LIST) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_ARRAY, value->line);
+        }
+        expect_start(s, value, sym->type, sym->record);
+        return;
+    }
+    if (sym->flags & SYM_DYNAMIC) {
+        semantic_raise(s, BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, value->line);
+    }
+    check_dimension(s, value, sym, bounds);
 }
 
 /**
@@ -469,7 +604,7 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
             check_expression(s, decl->d->b);
         }
         if (decl->b) {
-            expect_like(s, decl->b, decl->symbol->type, decl->symbol->record);
+            check_initializer(s, decl->b, decl->symbol, decl->a);
         }
     }
 }

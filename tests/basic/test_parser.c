@@ -180,7 +180,14 @@ static void test_records(void) {
     /* Records made on the spot, and fields of values. */
     CHECK(tree_is("r = TYPE<Vec>(1, 2): r = TYPE(3): DIM v AS Vec = (1, (2 + 3) * 4)",
                   "(= r TYPE<Vec>(1, 2)) (= r TYPE(3)) "
-                  "(DIM (v Vec = TYPE(1, (* (+ 2 3) 4))))"));
+                  "(DIM (v Vec = (1, (* (+ 2 3) 4))))"));
+    CHECK(tree_is("DIM a(1, 2) AS Vec = {{(1, 2), TYPE(3)}, {(5)}}, x AS DOUBLE = (1 + 2) * 3",
+                  "(DIM (a(1, 2) Vec = {{(1, 2), TYPE(3)}, {(5)}}) (x DOUBLE = (* (+ 1 2) 3)))"));
+    CHECK(tree_is("TYPE T\n    a(1) AS STRING = {\"A\", \"B\"}\nEND TYPE\nr = TYPE<T>(1, {2, 3})",
+                  "(TYPE T {(a(1) STRING = {\"A\", \"B\"})}) (= r TYPE<T>(1, {2, 3}))"));
+    CHECK(fails("r = (1, 2)", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT {1}", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM a(1) AS DOUBLE = {1, 2", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("PRINT f(1).x; TYPE<Vec>().y; r.spot.x", "(PRINT f(1).x ; TYPE<Vec>().y ; r.spot.x)"));
     CHECK(fails("r = TYPE<Vec>", false, BASIC_ERR_SYNTAX, 1));
 
@@ -217,7 +224,6 @@ static void test_records(void) {
     CHECK(fails("TYPE P\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
     CHECK(tree_is("TYPE P\n    x AS DOUBLE = 1\n    AS STRING a, b = \"B\"\nEND TYPE",
                   "(TYPE P {(x DOUBLE = 1) (a STRING) (b STRING = \"B\")})"));
-    CHECK(fails("TYPE P\n    x(2) AS DOUBLE = 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("SUB s(BYVAL a() AS DOUBLE)\nEND SUB", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("TYPE P\n    x() AS DOUBLE\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("TYPE P\n    PRINT 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));

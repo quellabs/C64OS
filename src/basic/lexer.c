@@ -481,6 +481,10 @@ static token_type_t symbol(lexer_t *lx, char c) {
         return TOK_PAREN_OPEN;
     case ')':
         return TOK_PAREN_CLOSE;
+    case '{':
+        return TOK_BRACE_OPEN;
+    case '}':
+        return TOK_BRACE_CLOSE;
     case '#':
         return TOK_HASH;
     case '.':

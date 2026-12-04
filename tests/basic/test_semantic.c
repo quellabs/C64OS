@@ -119,7 +119,22 @@ static void test_arrays(void) {
     CHECK(fails("DIM a(3) AS DOUBLE\nPRINT a", BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
     CHECK(fails("DIM a(3) AS DOUBLE\na = 1", BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
     CHECK(fails("DIM a(3) AS DOUBLE\na(\"1\") = 2", BASIC_ERR_TYPE_MISMATCH, 2));
-    CHECK(fails("DIM a(3) AS DOUBLE = 1", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM a(3) AS DOUBLE = 1", BASIC_ERR_EXPECTED_OPENING_BRACE, 1));
+
+    /* Starting values of arrays: a list per dimension, at most as long. */
+    CHECK(passes("CONST N = 2\nDIM a(N * 2 - 1) AS DOUBLE = {1, 2, 3, 4}, b(1 TO 3) AS STRING = {\"A\"}\n"
+                 "DIM g(1, 2) AS INTEGER = {{1, 2, 3}, {4}}\nSUB s\n    DIM x AS DOUBLE = 1\n"
+                 "    DIM c(1) AS DOUBLE = {x, x * 2}\nEND SUB"));
+    CHECK(fails("DIM a(2) AS DOUBLE = {1, 2, 3, 4}", BASIC_ERR_EXPECTED_CLOSING_BRACE, 1));
+    CHECK(fails("DIM g(1, 1) AS DOUBLE = {1, 2, 3, 4}", BASIC_ERR_EXPECTED_OPENING_BRACE, 1));
+    CHECK(fails("DIM a(2) AS DOUBLE = {{1}, 2, 3}", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM a() AS DOUBLE = {1, 2}", BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, 1));
+    CHECK(fails("DIM a(ANY) AS DOUBLE = {1, 2}", BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, 1));
+    CHECK(fails("DIM n AS DOUBLE = 2\nDIM a(n) AS DOUBLE = {1, 2}",
+                BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, 2));
+    CHECK(fails("DIM x AS DOUBLE = {1}", BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("DIM a(1) AS DOUBLE = {1, \"A\"}", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM x AS DOUBLE = (1, 2)", BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DIM x AS DOUBLE\nPRINT UBOUND(x)", BASIC_ERR_TYPE_MISMATCH, 2));
 
     /* REDIM sizes arrays declared without bounds, or declares new ones. */
@@ -206,7 +221,7 @@ static void test_records(void) {
     CHECK(fails("DIM n AS DOUBLE\nTYPE T\n    a AS DOUBLE = n\nEND TYPE",
                 BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
     CHECK(fails("TYPE T\n    a AS DOUBLE = \"X\"\nEND TYPE", BASIC_ERR_TYPE_MISMATCH, 2));
-    CHECK(fails(VEC "TYPE T\n    v AS Vec = 1\nEND TYPE", BASIC_ERR_TYPE_MISMATCH, 6));
+    CHECK(fails(VEC "TYPE T\n    v AS Vec = 1\nEND TYPE", BASIC_ERR_INVALID_DATA_TYPES, 6));
 
     /* Fields. */
     CHECK(fails(ROOM "DIM r AS Room\nr.z = 1", BASIC_ERR_ELEMENT_NOT_DEFINED, 11));
@@ -224,15 +239,37 @@ static void test_records(void) {
                 BASIC_ERR_TYPE_MISMATCH, 12));
 
     /* Records made on the spot. */
-    CHECK(passes(ROOM "SUB s(BYVAL v AS Vec)\nEND SUB\nFUNCTION f() AS Vec\n    RETURN (1, 2)\n"
-                      "END FUNCTION\nDIM r AS Room = TYPE(\"A\")\nDIM v AS Vec = (1, 2), w AS Vec = (v)\n"
+    CHECK(passes(ROOM "SUB s(BYVAL v AS Vec)\nEND SUB\nFUNCTION f() AS Vec\n    RETURN TYPE(1, 2)\n"
+                      "END FUNCTION\nDIM r AS Room = TYPE<Room>()\nDIM v AS Vec = (1, 2), w AS Vec = (v)\n"
                       "r.spot = TYPE(1, 2): r.spot = TYPE<Vec>(v): s TYPE(3, 4): s TYPE(5)\n"
-                      "VAR u = TYPE<Vec>(1): PRINT TYPE<Vec>(1, 2).y"));
-    CHECK(fails(VEC "DIM v AS Vec = (1, 2, 3)", BASIC_ERR_TYPE_MISMATCH, 5));
+                      "VAR u = TYPE<Vec>(1): PRINT TYPE<Vec>(1, 2).y\nDIM q AS Room = r, z AS Vec = (5)\n"
+                      "DIM m(1) AS Vec = {(1, 2), TYPE(3, 4)}"));
+    CHECK(fails(VEC "DIM v AS Vec = (1, 2, 3)", BASIC_ERR_TOO_MANY_EXPRESSIONS, 5));
+    CHECK(fails(VEC "DIM v AS Vec = TYPE<Vec>(1, 2, 3)", BASIC_ERR_TOO_MANY_EXPRESSIONS, 5));
     CHECK(fails(VEC "DIM v AS Vec = (\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 5));
-    CHECK(fails(ROOM "DIM r AS Room = (\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 10));
-    CHECK(fails(VEC "VAR v = (1, 2)", BASIC_ERR_TYPE_MISMATCH, 5));
-    CHECK(fails(VEC "PRINT (1, 2)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "DIM m(1) AS Vec = {(1, 2), 3}", BASIC_ERR_INVALID_DATA_TYPES, 5));
+
+    /* A TYPE with a constructor of FreeBASIC's making: empty, or a copy. */
+    CHECK(fails(ROOM "DIM r AS Room = (\"A\", 2)", BASIC_ERR_SYNTAX, 10));
+    CHECK(fails(ROOM "DIM r AS Room = (\"A\")", BASIC_ERR_INVALID_DATA_TYPES, 10));
+    CHECK(fails(ROOM "DIM r AS Room = TYPE<Room>(\"A\")", BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    CHECK(fails("TYPE T\n    n AS DOUBLE = 5\nEND TYPE\nDIM r AS T = (1)", BASIC_ERR_INVALID_DATA_TYPES,
+                4));
+    CHECK(fails("TYPE T\n    a(ANY) AS DOUBLE\nEND TYPE\nDIM r AS T = TYPE(1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 4));
+    CHECK(fails("TYPE S\n    s AS STRING\nEND TYPE\nTYPE T\n    n AS DOUBLE\n    v AS S\nEND TYPE\n"
+                "DIM r AS T = (1)",
+                BASIC_ERR_INVALID_DATA_TYPES, 8));
+
+    /* Array fields with starting values, also in a record made on the spot. */
+    CHECK(passes(VEC "TYPE T\n    n AS DOUBLE\n    a(1 TO 2) AS INTEGER\nEND TYPE\n"
+                     "TYPE U\n    a(1) AS Vec = {(1, 2), (3, 4)}\n    v AS Vec = (5, 6)\nEND TYPE\n"
+                     "DIM x AS T = (1, {2, 3}), q AS T = TYPE<T>(1, {2})"));
+    CHECK(fails("TYPE T\n    a(1) AS DOUBLE\nEND TYPE\nDIM x AS T = (5)",
+                BASIC_ERR_EXPECTED_OPENING_BRACE, 4));
+    CHECK(fails("TYPE T\n    n AS DOUBLE\nEND TYPE\nDIM x AS T = ({5})", BASIC_ERR_EXPECTED_ARRAY, 4));
+    CHECK(fails("TYPE T\n    a(1) AS DOUBLE = {1, 2, 3}\nEND TYPE", BASIC_ERR_EXPECTED_CLOSING_BRACE, 2));
+    CHECK(fails("TYPE T\n    x(2) AS DOUBLE = 1\nEND TYPE", BASIC_ERR_EXPECTED_OPENING_BRACE, 2));
     CHECK(fails(VEC "DIM x AS DOUBLE = TYPE(1)", BASIC_ERR_TYPE_MISMATCH, 5));
     CHECK(fails(VEC "PRINT TYPE<Nope>(1).x", BASIC_ERR_UNDEFINED_TYPE, 5));
     CHECK(fails(VEC "PRINT TYPE(1, 2).x", BASIC_ERR_TYPE_MISMATCH, 5));
@@ -282,7 +319,7 @@ static void test_records(void) {
     CHECK(fails("DIM d(ANY) AS DOUBLE\nREDIM d(1, 2)", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 2));
     CHECK(fails(VEC "DIM x AS DOUBLE\nWITH x\nEND WITH", BASIC_ERR_TYPE_MISMATCH, 6));
     CHECK(fails(VEC "DIM m(2) AS Vec\nWITH m\nEND WITH", BASIC_ERR_ARRAY_INDEX_EXPECTED, 6));
-    CHECK(fails(VEC "WITH (1, 2)\nEND WITH", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "DIM v AS Vec\nWITH TYPE(1, 2)\nEND WITH", BASIC_ERR_TYPE_MISMATCH, 6));
     CHECK(fails(VEC "DIM v AS Vec\nWITH v\n    .z = 1\nEND WITH", BASIC_ERR_ELEMENT_NOT_DEFINED, 7));
     CHECK(fails(VEC "DIM v AS Vec\nWITH v\n    DIM k AS DOUBLE\nEND WITH\nPRINT k",
                 BASIC_ERR_VARIABLE_NOT_DECLARED, 9));

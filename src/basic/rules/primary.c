@@ -105,38 +105,9 @@ ast_node_t *rule_named(parser_t *p) {
 }
 
 /**
- * Reads what stands in parentheses: an expression, or the values of a
- * record's fields, "(1, "A")", which make a record of the TYPE the place
- * it goes to has (as in DIM r AS Vec = (1, 2)).
- *
- * @param p  the parser
- * @return   the expression, or a RECORD
- */
-static ast_node_t *parenthesized(parser_t *p) {
-    token_t     open  = lexer_next(&p->lx);
-    ast_node_t *inner = rule_expression(p);
-    if (lexer_peek(&p->lx).type != TOK_COMMA) {
-        lexer_match(&p->lx, TOK_PAREN_CLOSE);
-        return inner;
-    }
-
-    ast_list_t list;
-    ast_list_init(&list);
-    ast_list_add(&list, inner);
-    while (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
-        ast_list_add(&list, rule_expression(p));
-    }
-    lexer_match(&p->lx, TOK_PAREN_CLOSE);
-
-    ast_node_t *node = parser_node(p, AST_RECORD, open.line);
-    node->flags      = AST_PARENS;
-    node->a          = list.first;
-    return node;
-}
-
-/**
  * Reads a record made on the spot: TYPE<name>(values), or TYPE(values)
- * with the TYPE taken from where the record goes.
+ * with the TYPE taken from where the record goes. A value is an
+ * initializer: TYPE<Room>("HALL", {1, 2, 3, 4}).
  *
  * @param p  the parser
  * @return   its RECORD
@@ -149,10 +120,19 @@ static ast_node_t *temporary(parser_t *p) {
         node->c  = parser_name(p, AST_NAME);
         lexer_match(&p->lx, TOK_GREATER);
     }
-    node->a = rule_arguments(p, &node->flags);
-    if (!(node->flags & AST_PARENS)) {
-        parser_unexpected(p);
+    lexer_match(&p->lx, TOK_PAREN_OPEN);
+    node->flags = AST_PARENS;
+    if (lexer_optional_match(&p->lx, TOK_PAREN_CLOSE, NULL)) {
+        return node;
     }
+
+    ast_list_t list;
+    ast_list_init(&list);
+    do {
+        ast_list_add(&list, rule_initializer(p));
+    } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+    node->a = list.first;
     return node;
 }
 
@@ -170,7 +150,10 @@ ast_node_t *rule_primary(parser_t *p) {
         return literal(p, lexer_next(&p->lx));
     }
     if (t.type == TOK_PAREN_OPEN) {
-        return parenthesized(p);
+        lexer_next(&p->lx);
+        ast_node_t *inner = rule_expression(p);
+        lexer_match(&p->lx, TOK_PAREN_CLOSE);
+        return inner;
     }
     if (t.type == TOK_TYPE) {
         return rule_members(p, temporary(p));

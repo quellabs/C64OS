@@ -45,6 +45,7 @@ void semantic_analyze(semantic_t *s, ast_node_t *program);
 __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t code,
                                               uint32_t line);
 basic_type_t                   semantic_keyword_type(token_type_t keyword);
+bool                           semantic_fold(const ast_node_t *node, double *value);
 const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);
 
 #endif

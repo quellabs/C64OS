@@ -292,6 +292,9 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
     cell_t value = { .tag = CELL_ARRAY, .array = NULL };
     if (!preserve) {
         value.array = array_make(in, &shape, record, decl->line);
+        if (decl->b) {
+            fill_array(in, value.array, decl->b, decl->symbol);
+        }
     }
 
     /* PRESERVE keeps the elements, and makes records for the new ones. */

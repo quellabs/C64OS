@@ -18,6 +18,7 @@
  * MISMATCH if what comes before the "." is no record. The bounds of a
  * TYPE's array fields may only name CONSTs (EXPECTED CONSTANT).
  */
+#include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
 
 typedef struct {
@@ -133,11 +134,7 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
         ast_walk(&r->base, decl->a);
         ast_walk(&r->base, decl->b);
 
-        /* An array starts empty: it takes no starting value. */
-        bool array = decl->flags & AST_ARRAY;
-        if (array && decl->b) {
-            semantic_raise(r->s, BASIC_ERR_SYNTAX, decl->line);
-        }
+        bool     array = decl->flags & AST_ARRAY;
         uint32_t flags = (node->flags & AST_SHARED) ? SYM_SHARED : 0;
         flags |= ((node->flags & AST_STATIC) && r->procedure) ? SYM_STATIC : 0;
         flags |= (array && (!decl->a || !decl->a->b)) ? SYM_DYNAMIC : 0;
@@ -145,6 +142,16 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
         symbol_t *sym   = declare_typed(r, decl, array ? SYM_ARRAY : SYM_VARIABLE, flags);
         sym->dimensions = ast_list_count(decl->a);
     }
+}
+
+/**
+ * Whether a type keyword is a whole-number type, whose values are rounded.
+ *
+ * @param type  the keyword, or TOK_NONE
+ * @return      true for INTEGER and the others
+ */
+static bool whole_number(token_type_t type) {
+    return type != TOK_NONE && type != TOK_DOUBLE && type != TOK_STRING;
 }
 
 /**
@@ -163,7 +170,16 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
             semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
         }
         const symbol_t *record = type == TYPE_RECORD ? decl->b->symbol->record : NULL;
-        declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type, record, 0);
+        symbol_t       *sym =
+            declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type, record, 0);
+
+        /* A CONST's number known now can size an array with starting values. */
+        double value;
+        if (node->kind == AST_CONST && type == TYPE_DOUBLE && semantic_fold(decl->b, &value)
+            && (whole_number(decl->op) ? value == number_round(value) : true)) {
+            sym->flags |= SYM_FOLDED;
+            sym->value = value;
+        }
     }
 }
 

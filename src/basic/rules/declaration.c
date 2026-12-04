@@ -97,16 +97,7 @@ static void dimensions(parser_t *p, ast_node_t *decl) {
  * @return   true if a "." follows the ")"
  */
 static bool indexes_follow(parser_t *p) {
-    lexer_state_t at    = lexer_save(&p->lx);
-    int           depth = 0;
-    token_type_t  t;
-    do {
-        t = lexer_next(&p->lx).type;
-        depth += (t == TOK_PAREN_OPEN) - (t == TOK_PAREN_CLOSE);
-    } while (depth > 0 && t != TOK_SOURCE_END);
-    bool dot = lexer_peek(&p->lx).type == TOK_DOT;
-    lexer_restore(&p->lx, at);
-    return dot;
+    return parser_after_group(p) == TOK_DOT;
 }
 
 /**
@@ -161,7 +152,7 @@ static ast_node_t *redim_target(parser_t *p) {
 
 /**
  * Reads one name of a DIM or STATIC, with its dimensions, its type unless
- * the statement gave it, and its starting value if any.
+ * the statement gave it, and its starting value if any (rule_initializer).
  *
  * @param p     the parser
  * @param type  the type given by "DIM AS type", or TOK_NONE
@@ -180,7 +171,7 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name) {
     decl->op = type;
     decl->c  = name;
     if (lexer_optional_match(&p->lx, TOK_EQUAL, NULL)) {
-        decl->b = rule_expression(p);
+        decl->b = rule_initializer(p);
     }
     return decl;
 }
@@ -361,7 +352,7 @@ ast_node_t *rule_parameters(parser_t *p) {
 /**
  * Reads one statement of a TYPE's fields, in either of DIM's forms:
  * "name [(dimensions)] AS type [= value], ..." or "AS type name [= value],
- * ...". An array field has its bounds, and no starting value.
+ * ...". An array field has its bounds or ANY.
  *
  * @param p  the parser
  * @return   the fields' DECLs, as a list
@@ -369,7 +360,7 @@ ast_node_t *rule_parameters(parser_t *p) {
 static ast_node_t *fields(parser_t *p) {
     ast_node_t *list = dim_names(p);
     for (const ast_node_t *decl = list; decl; decl = decl->next) {
-        if ((decl->flags & AST_ARRAY) && (!decl->a || decl->b)) {
+        if ((decl->flags & AST_ARRAY) && !decl->a) {
             parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
         }
     }

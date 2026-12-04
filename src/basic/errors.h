@@ -90,7 +90,14 @@
     X(RECURSIVE_TYPE, "RECURSIVE TYPE NOT ALLOWED", 0)                        \
     X(EXPECTED_CONSTANT, "EXPECTED CONSTANT", 0)                              \
     X(END_WITH_WITHOUT_WITH, "END WITH WITHOUT WITH", 0)                      \
-    X(EXPECTED_END_WITH, "EXPECTED 'END WITH'", 0)
+    X(EXPECTED_END_WITH, "EXPECTED 'END WITH'", 0)                            \
+    X(TOO_MANY_EXPRESSIONS, "TOO MANY EXPRESSIONS", 0)                        \
+    X(EXPECTED_CLOSING_BRACE, "EXPECTED '}'", 0)                              \
+    X(EXPECTED_OPENING_BRACE, "EXPECTED '{'", 0)                              \
+    X(VAR_LEN_ARRAY_INITIALIZED, "VAR-LEN ARRAYS CANNOT BE INITIALIZED", 0)   \
+    X(EXPECTED_ARRAY, "EXPECTED ARRAY", 0)                                    \
+    X(INVALID_DATA_TYPES, "INVALID DATA TYPES", 0)                            \
+    X(NO_MATCHING_OVERLOAD, "NO MATCHING OVERLOADED FUNCTION", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

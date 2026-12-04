@@ -44,6 +44,7 @@ bool parser_at_statement_end(const parser_t *p);
 bool parser_at_line_end(const parser_t *p);
 void parser_skip_separators(parser_t *p);
 void parser_top_level(parser_t *p, uint32_t line);
+token_type_t parser_after_group(parser_t *p);
 
 /* Expressions (expression.c, primary.c). */
 ast_node_t *rule_expression(parser_t *p);
@@ -52,6 +53,7 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags);
 ast_node_t *rule_members(parser_t *p, ast_node_t *record);
 ast_node_t *rule_with_record(parser_t *p);
 ast_node_t *rule_named(parser_t *p);
+ast_node_t *rule_initializer(parser_t *p);
 ast_node_t *rule_expression_list(parser_t *p);
 
 /* Declarations (declaration.c). */

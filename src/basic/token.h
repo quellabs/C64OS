@@ -171,6 +171,8 @@ typedef enum {
     TOK_SEMICOLON,
     TOK_PAREN_OPEN,
     TOK_PAREN_CLOSE,
+    TOK_BRACE_OPEN, /* {1, 2}: an array's starting values */
+    TOK_BRACE_CLOSE,
     TOK_HASH, /* #1 (a file number), #INCLUDE */
     TOK_DOT,  /* a record's field: room.name */
     TOK_PLUS,

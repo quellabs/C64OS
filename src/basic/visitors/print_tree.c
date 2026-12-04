@@ -220,8 +220,13 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
         put_name(w, node);
         put_call(w, "", node);
         break;
+    case AST_LIST:
+        put(w, "{");
+        put_list(w, node->a, ", ");
+        put(w, "}");
+        break;
     case AST_RECORD:
-        put(w, "TYPE");
+        put(w, (node->flags & AST_INITIALIZER) ? "" : "TYPE");
         if (node->c) {
             put(w, "<");
             put_name(w, node->c);

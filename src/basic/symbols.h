@@ -46,6 +46,7 @@ enum {
     SYM_PARAMETER = 1 << 3,
     SYM_BYREF     = 1 << 4, /* a parameter that changes the caller's variable */
     SYM_DYNAMIC   = 1 << 5, /* an array sized by REDIM: names() */
+    SYM_FOLDED    = 1 << 6, /* a CONST whose number is known before running: value */
 };
 
 struct symbol {
@@ -63,6 +64,7 @@ struct symbol {
     const symbol_t   *record;     /* the TYPE of a record value (TYPE_RECORD) */
     uint32_t          parameters; /* a SUB's or FUNCTION's parameter count */
     uint32_t          frame;      /* a SUB's or FUNCTION's local slots; a TYPE's fields */
+    double            value;      /* a CONST's number, with SYM_FOLDED */
     uint32_t          length;
     char              name[BASIC_NAME_MAX + 1];
     symbol_t         *next; /* the next symbol of its scope */

@@ -185,7 +185,15 @@ DIM names() AS STRING                 ' size set later:
 REDIM names(5)
 REDIM PRESERVE names(20)              ' bigger, keeping what was there
 DIM table(ANY, ANY) AS DOUBLE         ' size set later, with 2 dimensions
+DIM days(1 TO 3) AS STRING = {"MON", "TUE", "WED"}
+DIM board(1, 2) AS INTEGER = {{1, 2, 3}, {4, 5, 6}}
 ```
+
+Starting values go in braces, a list per dimension with the first
+dimension outermost. A list may be shorter than its dimension: the rest
+stay `0` or `""`. The bounds of an array with starting values must be
+known before the program runs (numbers and `CONST`s); an array sized later
+cannot have any (`?VAR-LEN ARRAYS CANNOT BE INITIALIZED ERROR`).
 
 `DIM a()` leaves the number of dimensions to the first `REDIM`;
 `DIM a(ANY, ANY)` fixes it. An index outside the bounds is
@@ -231,11 +239,21 @@ map(1).spot.x += 1
   `map(i).spot.x`. A field of a `FUNCTION`'s result can be read
   (`origin().x`), not changed.
 - `TYPE<Spot>(1, 2)` makes a record on the spot: the values go to the
-  fields in order, and fields left out keep their starting values.
-  `TYPE<Spot>(here.spot)` is a copy. Where the `TYPE` is clear from where
-  the record goes (`DIM`, `=`, an argument, `RETURN`) it can be left out:
-  `here.spot = TYPE(1, 2)`, or just `DIM s AS Spot = (1, 2)` with two values
-  or more. An array field cannot be given a value this way yet.
+  fields in order, and fields left out are `0`. `TYPE<Spot>(here.spot)` is
+  a copy, `TYPE<Spot>()` an empty record. Where the `TYPE` is clear from
+  where the record goes (`DIM`, `=`, an argument, `RETURN`) it can be left
+  out: `here.spot = TYPE(1, 2)`.
+- As a starting value, a record's fields can be written in parentheses,
+  `DIM s AS Spot = (1, 2)`, `(1)` for the first field alone, and an array
+  field's values in braces: with `TYPE Track`, `laps AS INTEGER`,
+  `times(1 TO 3) AS DOUBLE`, `DIM t AS Track = (3, {61.5, 60.2})`. These nest:
+  `DIM path(1) AS Spot = {(0, 0), (3, 4)}`. Elsewhere `(1, 2)` is a
+  `?SYNTAX ERROR`.
+- A `TYPE` with a `STRING` field, a field with a starting value, an array
+  field sized later, or a field of such a `TYPE` has a constructor (made by
+  BASIC, as in FreeBASIC): its records made on the spot can only be empty
+  or copies. `TYPE<Room>("HALL")` is `?NO MATCHING OVERLOADED FUNCTION
+  ERROR`; set the fields one by one instead.
 - A whole record can be put into another of the same `TYPE` (`a = b`
   copies it), passed to a `SUB` or `FUNCTION`, given back by a `FUNCTION`
   (`FUNCTION origin () AS Spot`), or give a `VAR` its value. It cannot be
@@ -639,6 +657,12 @@ keeps high numbers free for them). The numbers never change.
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
 | `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST` (*before*) |
+| `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
+| `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
+| `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
+| `EXPECTED ARRAY` | braces for something that is not an array (*before*) |
+| `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor (*before*) |
+| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
