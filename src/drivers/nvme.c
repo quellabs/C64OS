@@ -33,6 +33,8 @@
 #define ADMIN_CREATE_SQ 0x01
 #define ADMIN_CREATE_CQ 0x05
 #define ADMIN_IDENTIFY  0x06
+#define IO_FLUSH        0x00
+#define IO_WRITE        0x01
 #define IO_READ         0x02
 
 /* Identify CNS values (what to identify). */
@@ -292,6 +294,32 @@ static void copy_trimmed(char *out, const uint8_t *in, size_t len) {
 }
 
 /**
+ * Moves sectors between a namespace and the bounce buffer with one read
+ * or write command (a drive_chunk_t).
+ *
+ * @param drive  the namespace's drive
+ * @param lba    first sector
+ * @param n      number of sectors: at most the bounce buffer's worth
+ * @param write  true to write the bounce buffer, false to read into it
+ * @return       false on a device error
+ */
+static bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
+    const namespace_t *ns    = drive->driver_data;
+    controller_t      *c     = ns->controller;
+    uint32_t           bytes = n * drive->sector_size;
+    command_t          cmd   = {
+        .cdw0  = write ? IO_WRITE : IO_READ,
+        .nsid  = ns->nsid,
+        .prp1  = c->bounce,
+        .prp2  = bytes > PAGE ? c->bounce + PAGE : 0,
+        .cdw10 = (uint32_t)lba,
+        .cdw11 = (uint32_t)(lba >> 32),
+        .cdw12 = n - 1, /* number of sectors, minus one */
+    };
+    return run_command(&c->io, &cmd, NULL);
+}
+
+/**
  * Reads sectors from a namespace (the drive_t read function).
  *
  * @param drive   the namespace's drive
@@ -301,32 +329,38 @@ static void copy_trimmed(char *out, const uint8_t *in, size_t len) {
  * @return        false on a device error
  */
 static bool namespace_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    const namespace_t *ns          = drive->driver_data;
-    controller_t      *c           = ns->controller;
-    uint32_t           per_command = BOUNCE_PAGES * PAGE / drive->sector_size;
-    uint8_t           *out         = buffer;
+    const namespace_t *ns = drive->driver_data;
+    return drive_bounce_transfer(drive, lba, count, buffer, NULL,
+                                 phys_to_virt(ns->controller->bounce), BOUNCE_PAGES * PAGE, chunk);
+}
 
-    while (count > 0) {
-        uint32_t  n     = count < per_command ? count : per_command;
-        uint32_t  bytes = n * drive->sector_size;
-        command_t cmd   = {
-            .cdw0  = IO_READ,
-            .nsid  = ns->nsid,
-            .prp1  = c->bounce,
-            .prp2  = bytes > PAGE ? c->bounce + PAGE : 0,
-            .cdw10 = (uint32_t)lba,
-            .cdw11 = (uint32_t)(lba >> 32),
-            .cdw12 = n - 1, /* number of sectors, minus one */
-        };
-        if (!run_command(&c->io, &cmd, NULL)) {
-            return false;
-        }
-        memcpy(out, phys_to_virt(c->bounce), bytes);
-        out += bytes;
-        lba += n;
-        count -= n;
-    }
-    return true;
+/**
+ * Writes sectors to a namespace (the drive_t write function).
+ *
+ * @param drive   the namespace's drive
+ * @param lba     first sector
+ * @param count   number of sectors
+ * @param buffer  holds the data
+ * @return        false on a device error
+ */
+static bool namespace_write(const drive_t *drive, uint64_t lba, uint32_t count,
+                            const void *buffer) {
+    const namespace_t *ns = drive->driver_data;
+    return drive_bounce_transfer(drive, lba, count, NULL, buffer,
+                                 phys_to_virt(ns->controller->bounce), BOUNCE_PAGES * PAGE, chunk);
+}
+
+/**
+ * Makes a namespace store what is in the controller's write cache (the
+ * drive_t flush function): the Flush command (NVMe base spec, 7.1).
+ *
+ * @param drive  the namespace's drive
+ * @return       false on a device error
+ */
+static bool namespace_flush(const drive_t *drive) {
+    const namespace_t *ns  = drive->driver_data;
+    command_t          cmd = { .cdw0 = IO_FLUSH, .nsid = ns->nsid };
+    return run_command(&ns->controller->io, &cmd, NULL);
 }
 
 /**
@@ -525,6 +559,8 @@ static void add_namespace(controller_t *c, uint32_t nsid) {
     ns->drive.sector_size  = 1U << shift;
     ns->drive.sector_count = sectors;
     ns->drive.read         = namespace_read;
+    ns->drive.write        = namespace_write;
+    ns->drive.flush        = namespace_flush;
     ns->drive.driver_data  = ns;
     memcpy(ns->drive.model, c->model, sizeof ns->drive.model);
     drives_add(&ns->drive);

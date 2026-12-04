@@ -9,7 +9,7 @@
  * what it is (INQUIRY), waits until it is ready (TEST UNIT READY), reads
  * its size (READ CAPACITY) and adds it to the drive list as a "USB"
  * drive, so its FAT32 partitions get drive letters like any other disk.
- * Read-only, like the rest of the drives; only the first LUN is used.
+ * Reads and writes; only the first LUN is used.
  * Devices that speak only UAS (USB Attached SCSI) are not supported.
  */
 #ifndef SIXTYFOUR_USBMSC_H

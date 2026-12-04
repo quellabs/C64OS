@@ -58,12 +58,15 @@
 #define SIG_ATA     0x00000101
 
 /* ATA commands (ACS-3) and the Register Host to Device FIS (SATA 3.x, 10.5.5). */
-#define ATA_IDENTIFY     0xEC
-#define ATA_READ_DMA_EXT 0x25
-#define FIS_H2D          0x27
-#define FIS_COMMAND      0x80 /* byte 1: this FIS carries a command */
-#define FIS_DWORDS       5
-#define DEVICE_LBA       0x40
+#define ATA_IDENTIFY        0xEC
+#define ATA_READ_DMA_EXT    0x25
+#define ATA_WRITE_DMA_EXT   0x35
+#define ATA_FLUSH_CACHE_EXT 0xEA
+#define FIS_H2D             0x27
+#define FIS_COMMAND         0x80 /* byte 1: this FIS carries a command */
+#define FIS_DWORDS          5
+#define HEADER_WRITE        0x40 /* command header W bit: the data goes to the device */
+#define DEVICE_LBA          0x40
 
 #define BOUNCE_PAGES    16 /* largest transfer: 64 KiB, in one PRD entry */
 #define STOP_TIMEOUT    (TIMER_HZ / 2)
@@ -235,25 +238,26 @@ static void build_fis(volatile uint8_t *fis, uint8_t command, uint64_t lba, uint
 }
 
 /**
- * Fills in slot 0's command table and header for a DMA command that reads
- * into the bounce buffer.
+ * Fills in slot 0's command table and header for a command whose data, if
+ * any, is in the bounce buffer.
  *
  * @param p        the port
  * @param command  the ATA command
  * @param lba      first sector (LBA48)
  * @param count    number of sectors (for the command's count field)
- * @param bytes    bytes to transfer: even, at most the bounce buffer
+ * @param bytes    bytes to transfer: 0, or even and at most the bounce buffer
+ * @param write    true if the data goes to the device
  */
-static void build_command(port_t *p, uint8_t command, uint64_t lba, uint16_t count,
-                          uint32_t bytes) {
+static void build_command(port_t *p, uint8_t command, uint64_t lba, uint16_t count, uint32_t bytes,
+                          bool write) {
     build_fis(p->table->cfis, command, lba, count);
 
     /* One PRD entry covers the bounce buffer, which is contiguous. */
     p->table->prd[0].dba = p->bounce;
     p->table->prd[0].dbc = bytes - 1;
 
-    p->list[0].flags = FIS_DWORDS; /* W clear: the device sends the data */
-    p->list[0].prdtl = 1;
+    p->list[0].flags = FIS_DWORDS | (write ? HEADER_WRITE : 0);
+    p->list[0].prdtl = bytes ? 1 : 0;
     p->list[0].prdbc = 0;
     p->list[0].ctba  = p->page + PAGE_TABLE;
 }
@@ -291,6 +295,23 @@ static bool run_command(port_t *p) {
 }
 
 /**
+ * Moves sectors between a SATA drive and the bounce buffer with one READ
+ * or WRITE DMA EXT (a drive_chunk_t).
+ *
+ * @param drive  the port's drive
+ * @param lba    first sector
+ * @param n      number of sectors: at most the bounce buffer's worth
+ * @param write  true to write the bounce buffer, false to read into it
+ * @return       false on a device error
+ */
+static bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
+    port_t *p = drive->driver_data;
+    build_command(p, write ? ATA_WRITE_DMA_EXT : ATA_READ_DMA_EXT, lba, (uint16_t)n,
+                  n * drive->sector_size, write);
+    return run_command(p);
+}
+
+/**
  * Reads sectors from a SATA drive (the drive_t read function).
  *
  * @param drive   the port's drive
@@ -300,23 +321,37 @@ static bool run_command(port_t *p) {
  * @return        false on a device error
  */
 static bool port_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    port_t  *p           = drive->driver_data;
-    uint32_t per_command = BOUNCE_PAGES * PAGE / drive->sector_size;
-    uint8_t *out         = buffer;
+    const port_t *p = drive->driver_data;
+    return drive_bounce_transfer(drive, lba, count, buffer, NULL, phys_to_virt(p->bounce),
+                                 BOUNCE_PAGES * PAGE, chunk);
+}
 
-    while (count > 0) {
-        uint32_t n     = count < per_command ? count : per_command;
-        uint32_t bytes = n * drive->sector_size;
-        build_command(p, ATA_READ_DMA_EXT, lba, (uint16_t)n, bytes);
-        if (!run_command(p)) {
-            return false;
-        }
-        memcpy(out, phys_to_virt(p->bounce), bytes);
-        out += bytes;
-        lba += n;
-        count -= n;
-    }
-    return true;
+/**
+ * Writes sectors to a SATA drive (the drive_t write function).
+ *
+ * @param drive   the port's drive
+ * @param lba     first sector
+ * @param count   number of sectors
+ * @param buffer  holds the data
+ * @return        false on a device error
+ */
+static bool port_write(const drive_t *drive, uint64_t lba, uint32_t count, const void *buffer) {
+    const port_t *p = drive->driver_data;
+    return drive_bounce_transfer(drive, lba, count, NULL, buffer, phys_to_virt(p->bounce),
+                                 BOUNCE_PAGES * PAGE, chunk);
+}
+
+/**
+ * Makes a SATA drive store what is in its write cache (the drive_t flush
+ * function): FLUSH CACHE EXT (ACS-3, 7.11), which has no data.
+ *
+ * @param drive  the port's drive
+ * @return       false on a device error
+ */
+static bool port_flush(const drive_t *drive) {
+    port_t *p = drive->driver_data;
+    build_command(p, ATA_FLUSH_CACHE_EXT, 0, 0, 0, false);
+    return run_command(p);
 }
 
 /**
@@ -375,7 +410,7 @@ static uint32_t identify_sector_size(const uint8_t *info) {
  * @return   false if IDENTIFY failed or the disk cannot be used
  */
 static bool identify(port_t *p) {
-    build_command(p, ATA_IDENTIFY, 0, 0, 512);
+    build_command(p, ATA_IDENTIFY, 0, 0, 512, false);
     if (!run_command(p)) {
         return false;
     }
@@ -396,6 +431,8 @@ static bool identify(port_t *p) {
     p->drive.sector_size  = sector_size;
     p->drive.sector_count = sectors;
     p->drive.read         = port_read;
+    p->drive.write        = port_write;
+    p->drive.flush        = port_flush;
     p->drive.driver_data  = p;
     copy_ata_string(p->drive.model, info + 2 * 27, DRIVE_MODEL_MAX / 2);
     return true;

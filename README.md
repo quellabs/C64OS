@@ -63,18 +63,19 @@ not.
   docs/kernel-boundary.md. `SHOW DRIVES`, `SHOW PCI` and `SHOW USB` are
   BASIC's, from the kernel's device data (`k_device`); drawing is the
   library `src/gfx`, linked into BASIC and programs
-- NVMe driver (M.2 SSDs): finds every NVMe controller and reads its drives,
-  polled, read-only for now
+- NVMe driver (M.2 SSDs): finds every NVMe controller and reads and writes
+  its drives, polled
 - SATA driver (AHCI): takes every AHCI controller over from the firmware and
-  reads the disks on its ports (48-bit addressing), polled, read-only for
-  now. NVMe drives are found first, so a SATA disk does not move their letters
+  reads and writes the disks on its ports (48-bit addressing), polled. NVMe
+  drives are found first, so a SATA disk does not move their letters
 - USB driver (xHCI): takes every xHCI controller over from the firmware and
   finds the devices on its ports and behind hubs (hubs in hubs too), with
   their descriptors. Polled, 60 times a second. USB keyboards work (boot
   protocol, US layout, with key repeat), next to a PS/2 one. USB sticks,
   card readers and external disks (Bulk-Only Transport, SCSI) are drives
-  like any other: their FAT32 partitions get drive letters. Devices are
-  found at start-up only; mice are listed but not used yet
+  like any other, read and written: their FAT32 partitions get drive
+  letters. Devices are found at start-up only; mice are listed but not used
+  yet
 - Drives and files, inspired by CP/M: every FAT32 partition (GPT, MBR, or a
   drive without a partition table) gets a drive letter, A, B, ... `DRIVE B`
   selects a drive, `DRIVE` shows which one is selected. Each drive has its
@@ -83,7 +84,7 @@ not.
   directory), `TYPE NAME` shows a text file (`TYPE GAMES/README.TXT`). These
   commands work only on the selected drive; paths use `/` and never carry a
   drive letter. STOP (CTRL+ESC) stops a long listing. Long file names are supported.
-  Read-only for now. Other existing filesystems may follow, but SIXTYFOUR OS will
+  The filesystem is read-only for now (the drivers can write). Other existing filesystems may follow, but SIXTYFOUR OS will
   not have a filesystem of its own
 
 **Keyboard on real hardware:** PS/2 keyboards and USB keyboards work, also behind

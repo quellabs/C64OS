@@ -1,9 +1,53 @@
 #include "drivers/drives.h"
+#include "lib/lib.h"
 
 #define MAX_DRIVES 16
 
 static const drive_t *drives[MAX_DRIVES];
 static size_t         drive_total;
+
+/**
+ * Reads or writes sectors through a driver's bounce buffer, as many per
+ * command as it holds: the read and write functions of drivers whose
+ * device cannot reach the caller's buffer. Exactly one of in and out is
+ * given.
+ *
+ * @param drive        the drive
+ * @param lba          first sector
+ * @param count        number of sectors
+ * @param in           receives the data when reading, else NULL
+ * @param out          holds the data when writing, else NULL
+ * @param bounce       the bounce buffer
+ * @param bounce_size  its size in bytes: at least one sector
+ * @param chunk        moves sectors between the drive and the bounce buffer
+ * @return             false on a device error
+ */
+bool drive_bounce_transfer(const drive_t *drive, uint64_t lba, uint32_t count, void *in,
+                           const void *out, void *bounce, uint32_t bounce_size,
+                           drive_chunk_t chunk) {
+    uint32_t       per_command = bounce_size / drive->sector_size;
+    uint8_t       *to          = in;
+    const uint8_t *from        = out;
+
+    while (count > 0) {
+        uint32_t n     = count < per_command ? count : per_command;
+        uint32_t bytes = n * drive->sector_size;
+        if (from) {
+            memcpy(bounce, from, bytes);
+            from += bytes;
+        }
+        if (!chunk(drive, lba, n, from != NULL)) {
+            return false;
+        }
+        if (to) {
+            memcpy(to, bounce, bytes);
+            to += bytes;
+        }
+        lba += n;
+        count -= n;
+    }
+    return true;
+}
 
 /**
  * Adds a drive to the list. The driver keeps the drive_t alive for good.
@@ -39,6 +83,18 @@ const drive_t *drives_get(size_t index) {
 }
 
 /**
+ * Checks that a run of sectors lies on a drive and is not empty.
+ *
+ * @param drive  the drive
+ * @param lba    first sector number
+ * @param count  number of sectors
+ * @return       true if the range is valid
+ */
+static bool in_range(const drive_t *drive, uint64_t lba, uint32_t count) {
+    return count > 0 && lba < drive->sector_count && count <= drive->sector_count - lba;
+}
+
+/**
  * Reads sectors from a drive, checking the range first.
  *
  * @param drive   the drive
@@ -49,8 +105,36 @@ const drive_t *drives_get(size_t index) {
  *                reported an error
  */
 bool drive_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    if (count == 0 || lba >= drive->sector_count || count > drive->sector_count - lba) {
+    if (!in_range(drive, lba, count)) {
         return false;
     }
     return drive->read(drive, lba, count, buffer);
+}
+
+/**
+ * Writes sectors to a drive, checking the range first. The data may stay
+ * in the drive's cache until drive_flush.
+ *
+ * @param drive   the drive
+ * @param lba     first sector number
+ * @param count   number of sectors
+ * @param buffer  holds count * sector_size bytes
+ * @return        false if the range is outside the drive or the drive
+ *                reported an error
+ */
+bool drive_write(const drive_t *drive, uint64_t lba, uint32_t count, const void *buffer) {
+    if (!in_range(drive, lba, count)) {
+        return false;
+    }
+    return drive->write(drive, lba, count, buffer);
+}
+
+/**
+ * Makes a drive store everything written to it so far, out of its cache.
+ *
+ * @param drive  the drive
+ * @return       false if the drive reported an error
+ */
+bool drive_flush(const drive_t *drive) {
+    return drive->flush(drive);
 }

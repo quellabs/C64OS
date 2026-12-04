@@ -34,7 +34,10 @@
 #define SCSI_INQUIRY         0x12
 #define SCSI_READ_CAPACITY   0x25
 #define SCSI_READ_10         0x28
+#define SCSI_WRITE_10        0x2A
+#define SCSI_SYNC_CACHE_10   0x35
 #define SCSI_READ_16         0x88
+#define SCSI_WRITE_16        0x8A
 #define SCSI_SERVICE_IN      0x9E /* with action 0x10: READ CAPACITY (16) */
 
 #define READY_TRIES 20  /* TEST UNIT READY, while the device spins up */
@@ -324,24 +327,26 @@ static bool read_capacity(stick_t *s) {
 }
 
 /**
- * Reads blocks with one READ (10), or READ (16) past 2^32 blocks.
+ * Reads or writes blocks with one READ or WRITE (10), or (16) past 2^32
+ * blocks (SBC-3 5.11, 5.12, 5.32, 5.33).
  *
  * @param s       the stick
  * @param lba     first block
  * @param count   number of blocks; at most USB_BULK_MAX bytes
- * @param buffer  receives them
+ * @param buffer  receives them when reading, holds them when writing
+ * @param write   true to write
  * @return        false on a device error
  */
-static bool read_blocks(stick_t *s, uint64_t lba, uint32_t count, void *buffer) {
-    command_t cmd = { .in = true, .data = buffer, .length = count * s->drive.sector_size };
+static bool move_blocks(stick_t *s, uint64_t lba, uint32_t count, void *buffer, bool write) {
+    command_t cmd = { .in = !write, .data = buffer, .length = count * s->drive.sector_size };
 
     if (lba + count <= 0x100000000ULL) {
-        cmd.cb[0]     = SCSI_READ_10;
+        cmd.cb[0]     = write ? SCSI_WRITE_10 : SCSI_READ_10;
         cmd.cb_length = 10;
         put_be(cmd.cb + 2, lba, 4);
         put_be(cmd.cb + 7, count, 2);
     } else {
-        cmd.cb[0]     = SCSI_READ_16;
+        cmd.cb[0]     = write ? SCSI_WRITE_16 : SCSI_READ_16;
         cmd.cb_length = 16;
         put_be(cmd.cb + 2, lba, 8);
         put_be(cmd.cb + 10, count, 4);
@@ -350,8 +355,34 @@ static bool read_blocks(stick_t *s, uint64_t lba, uint32_t count, void *buffer) 
 }
 
 /**
- * Reads sectors from a stick (the drive_t read function), as many per
- * command as one bulk transfer moves.
+ * Reads or writes sectors, as many per command as one bulk transfer moves.
+ *
+ * @param drive   the stick's drive
+ * @param lba     first sector
+ * @param count   number of sectors
+ * @param buffer  receives them when reading, holds them when writing
+ * @param write   true to write
+ * @return        false on a device error
+ */
+static bool stick_transfer(const drive_t *drive, uint64_t lba, uint32_t count, uint8_t *buffer,
+                           bool write) {
+    stick_t *s   = drive->driver_data;
+    uint32_t per = USB_BULK_MAX / drive->sector_size;
+
+    while (count > 0) {
+        uint32_t n = count < per ? count : per;
+        if (!move_blocks(s, lba, n, buffer, write)) {
+            return false;
+        }
+        lba += n;
+        count -= n;
+        buffer += n * drive->sector_size;
+    }
+    return true;
+}
+
+/**
+ * Reads sectors from a stick (the drive_t read function).
  *
  * @param drive   the stick's drive
  * @param lba     first sector
@@ -360,19 +391,43 @@ static bool read_blocks(stick_t *s, uint64_t lba, uint32_t count, void *buffer) 
  * @return        false on a device error
  */
 static bool stick_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    stick_t *s   = drive->driver_data;
-    uint32_t per = USB_BULK_MAX / drive->sector_size;
+    return stick_transfer(drive, lba, count, buffer, false);
+}
 
-    while (count > 0) {
-        uint32_t n = count < per ? count : per;
-        if (!read_blocks(s, lba, n, buffer)) {
-            return false;
-        }
-        lba += n;
-        count -= n;
-        buffer = (uint8_t *)buffer + n * drive->sector_size;
+/**
+ * Writes sectors to a stick (the drive_t write function). A stick with its
+ * write-protect switch on fails the command.
+ *
+ * @param drive   the stick's drive
+ * @param lba     first sector
+ * @param count   number of sectors
+ * @param buffer  holds them
+ * @return        false on a device error
+ */
+static bool stick_write(const drive_t *drive, uint64_t lba, uint32_t count, const void *buffer) {
+    /* An OUT transfer only reads the buffer, so dropping const is safe. */
+    return stick_transfer(drive, lba, count, (uint8_t *)(uintptr_t)buffer, true);
+}
+
+/**
+ * Makes a stick store what is in its write cache (the drive_t flush
+ * function): SYNCHRONIZE CACHE (10) (SBC-3 5.22). Many sticks have no
+ * cache and reject the command; that is not an error, so only a device
+ * that stops answering counts as one.
+ *
+ * @param drive  the stick's drive
+ * @return       false if the device did not answer
+ */
+static bool stick_flush(const drive_t *drive) {
+    stick_t  *s   = drive->driver_data;
+    command_t cmd = { .cb = { SCSI_SYNC_CACHE_10 }, .cb_length = 10 };
+    if (run_command(s, &cmd)) {
+        return true;
     }
-    return true;
+
+    /* Rejected or not: the device must still answer TEST UNIT READY. */
+    command_t ready = { .cb = { SCSI_TEST_UNIT_READY }, .cb_length = 6 };
+    return run_command(s, &ready);
 }
 
 /**
@@ -442,6 +497,8 @@ bool usbmsc_attach(const usb_bus_t *bus) {
     }
     s->drive.type        = "USB";
     s->drive.read        = stick_read;
+    s->drive.write       = stick_write;
+    s->drive.flush       = stick_flush;
     s->drive.driver_data = s;
     stick_count++;
     return drives_add(&s->drive);
