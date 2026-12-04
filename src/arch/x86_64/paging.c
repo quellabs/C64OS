@@ -129,6 +129,64 @@ bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags) {
 }
 
 /**
+ * Removes the mapping of one 4 KiB page in the lower half. Page tables that
+ * become empty are kept.
+ *
+ * @param virt  page-aligned virtual address
+ * @param phys  receives the physical page it mapped, for freeing
+ * @return      false if nothing was mapped there
+ */
+bool paging_unmap(uint64_t virt, uint64_t *phys) {
+    if (virt >= LOWER_HALF_END || virt % 4096 != 0) {
+        return false;
+    }
+    uint64_t *table = pml4;
+    for (int level = 4; level > 1 && table; level--) {
+        table = next_table(table, index_of(virt, level), false);
+    }
+    if (!table || !(table[index_of(virt, 1)] & PTE_PRESENT)) {
+        return false;
+    }
+    *phys = table[index_of(virt, 1)] & PTE_ADDR_MASK;
+    table[index_of(virt, 1)] = 0;
+    __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
+    return true;
+}
+
+/**
+ * Whether a program (ring 3) may access a range of memory: every page in it
+ * mapped with PAGE_USER, and with PAGE_WRITABLE if it is to be written.
+ *
+ * @param virt   start of the range
+ * @param size   length in bytes (0 counts as accessible)
+ * @param write  the range will be written
+ * @return       true if the whole range is accessible
+ */
+bool paging_user_accessible(uint64_t virt, uint64_t size, bool write) {
+    if (size == 0) {
+        return true;
+    }
+    if (virt >= LOWER_HALF_END || size > LOWER_HALF_END - virt) {
+        return false;
+    }
+    uint64_t need = PTE_PRESENT | PAGE_USER | (write ? PAGE_WRITABLE : 0);
+    for (uint64_t page = virt & ~0xFFFULL; page < virt + size; page += 4096) {
+        const uint64_t *table = pml4;
+        for (int level = 4; level >= 1; level--) {
+            uint64_t entry = table[index_of(page, level)];
+            if ((entry & need) != need) {
+                return false;
+            }
+            if (level == 1 || (entry & PTE_LARGE)) {
+                break;
+            }
+            table = table_at(entry);
+        }
+    }
+    return true;
+}
+
+/**
  * Maps a device's registers into the kernel's MMIO area, uncached and
  * supervisor-only. Mappings are never removed.
  *

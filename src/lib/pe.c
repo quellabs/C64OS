@@ -1,4 +1,4 @@
-#include "boot/pe.h"
+#include "lib/pe.h"
 #include "lib/lib.h"
 
 #define IMAGE_FILE_MACHINE_AMD64   0x8664

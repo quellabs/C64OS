@@ -49,6 +49,7 @@ static const command_t commands[] = {
     { "DIR",     "[PATTERN]", "LIST THE FILES ON THE DRIVE", cmd_dir,   NULL, 0 },
     { "DRIVE",   "[LETTER]",  "SHOW OR SELECT THE DRIVE",    cmd_drive, NULL, 0 },
     { "HELP",    NULL,        "LIST THE COMMANDS",           cmd_help,  NULL, 0 },
+    { "RUN",     "NAME",      "RUN A PROGRAM (.PRG)",        cmd_run,   NULL, 0 },
     { "TYPE",    "NAME",      "SHOW A TEXT FILE",            cmd_type,  NULL, 0 },
 };
 

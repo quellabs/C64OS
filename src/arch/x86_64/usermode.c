@@ -1,0 +1,68 @@
+#include "arch/x86_64/usermode.h"
+#include "arch/x86_64/cpu.h"
+
+#define TSS_SELECTOR    0x28
+#define TSS_TYPE        0x89            /* present, 64-bit TSS, available */
+
+#define MSR_EFER        0xC0000080
+#define MSR_STAR        0xC0000081
+#define MSR_LSTAR       0xC0000082
+#define MSR_SFMASK      0xC0000084
+#define EFER_SCE        0x001           /* syscall/sysret enabled */
+
+/* RFLAGS bits cleared on syscall entry: trap, interrupts, direction, alignment. */
+#define SFMASK_BITS     (0x100 | 0x200 | 0x400 | 0x40000)
+
+/* STAR: kernel CS (SS = CS + 8) for syscall; for sysret, user SS = base + 8
+ * and user CS = base + 16 (see the GDT in cpu.asm). */
+#define STAR_KERNEL     0x08ULL
+#define STAR_USER_BASE  0x10ULL
+
+#define CR4_SMAP        (1ULL << 21)    /* would stop the kernel touching user pages */
+
+/* The task state segment: in 64-bit mode only the stacks matter. */
+typedef struct __attribute__((packed)) {
+    uint32_t reserved0;
+    uint64_t rsp0;                      /* stack for interrupts from ring 3 */
+    uint64_t rsp1, rsp2;
+    uint64_t reserved1;
+    uint64_t ist[7];
+    uint64_t reserved2;
+    uint16_t reserved3;
+    uint16_t iomap_base;                /* = sizeof: no I/O bitmap, no port access */
+} tss_t;
+
+/* Used by cpu.asm. */
+tss_t             usermode_tss;
+syscall_handler_t syscall_handler;
+
+extern uint64_t gdt_tss[2];             /* cpu.asm */
+extern void     syscall_entry(void);    /* cpu.asm */
+
+/**
+ * Prepares ring 3: installs the TSS and turns on the syscall instruction,
+ * with handler as the kernel's dispatcher. Call after gdt_init.
+ *
+ * @param handler  handles every system call
+ */
+void usermode_init(syscall_handler_t handler) {
+    uint64_t base  = (uint64_t)(uintptr_t)&usermode_tss;
+    uint64_t limit = sizeof usermode_tss - 1;
+    usermode_tss.iomap_base = sizeof usermode_tss;
+    /* The limit (103) fits in the descriptor's low 16 limit bits. */
+    gdt_tss[0] = limit | (base & 0xFFFFFF) << 16 | (uint64_t)TSS_TYPE << 40
+               | ((base >> 24) & 0xFF) << 56;
+    gdt_tss[1] = base >> 32;
+    __asm__ volatile("ltr %w0" : : "r"(TSS_SELECTOR));
+
+    syscall_handler = handler;
+    cpu_write_msr(MSR_STAR, STAR_USER_BASE << 48 | STAR_KERNEL << 32);
+    cpu_write_msr(MSR_LSTAR, (uint64_t)(uintptr_t)syscall_entry);
+    cpu_write_msr(MSR_SFMASK, SFMASK_BITS);
+    cpu_write_msr(MSR_EFER, cpu_read_msr(MSR_EFER) | EFER_SCE);
+
+    /* The kernel reads and writes programs' memory directly (loading them,
+     * system call arguments), so supervisor access to user pages must stay
+     * allowed; the firmware may have turned SMAP on. */
+    cpu_write_cr4(cpu_read_cr4() & ~CR4_SMAP);
+}

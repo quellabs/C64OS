@@ -2,27 +2,13 @@
  * Keyboard: a key buffer shared by all keyboard drivers.
  * Drivers (currently PS/2, see ps2kbd.c) translate their scancodes and call
  * keyboard_push() from their interrupt handler; the rest of the system reads
- * ASCII for printable keys and KEY_* codes for the others.
+ * ASCII for printable keys and KEY_* codes (shared/keys.h) for the others.
  */
 #ifndef C64OS_KEYBOARD_H
 #define C64OS_KEYBOARD_H
 
 #include <stdint.h>
-
-enum {
-    KEY_NONE      = -1,
-    KEY_BACKSPACE = 0x08,
-    KEY_TAB       = 0x09,
-    KEY_RETURN    = 0x0D,
-    KEY_UP        = 0x100,
-    KEY_DOWN,
-    KEY_LEFT,
-    KEY_RIGHT,
-    KEY_HOME,
-    KEY_END,
-    KEY_DELETE,
-    KEY_CLEAR,          /* ESC */
-};
+#include "shared/keys.h"
 
 void keyboard_push(int key);
 int  keyboard_trygetkey(void);

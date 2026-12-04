@@ -60,9 +60,9 @@ void irq_install(int irq, irq_handler_t handler) {
 }
 
 /**
- * Sets the function that handles CPU exceptions (vectors 0-31). Exceptions are
- * fatal for now: the handler must not return. Without a handler, an exception
- * halts the CPU.
+ * Sets the function that handles CPU exceptions (vectors 0-31). The handler
+ * must not return: it ends the program that caused the exception, or stops
+ * the system. Without a handler, an exception halts the CPU.
  *
  * @param handler  receives the saved registers of the faulting code
  */

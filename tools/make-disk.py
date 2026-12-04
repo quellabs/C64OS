@@ -1,6 +1,6 @@
 """Builds a disk image with one FAT32 partition, filled from a folder.
 
-    python tools/make-disk.py OUT.img --from FOLDER [--size 64M] [--label NAME]
+    python tools/make-disk.py OUT.img --from FOLDER [--from FOLDER ...] [--size 64M] [--label NAME]
                               [--table gpt|mbr|none] [--sector 512|4096]
 
 For testing C64OS's drive support in QEMU, as an NVMe drive:
@@ -318,7 +318,8 @@ def main():
     global root
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('out')
-    ap.add_argument('--from', dest='source', required=True, help='folder to copy onto the disk')
+    ap.add_argument('--from', dest='sources', action='append', required=True,
+                    help='folder to copy onto the disk; may be given more than once')
     ap.add_argument('--size', default='64M')
     ap.add_argument('--label', default='C64OS')
     ap.add_argument('--table', choices=('gpt', 'mbr', 'none'), default='gpt')
@@ -339,7 +340,13 @@ def main():
     cluster = args.cluster or max(default_cluster(count * ss), ss)
 
     fs = Fat32(count, ss, cluster)
-    root = read_tree(args.source)
+    root = read_tree(args.sources[0])
+    for extra in args.sources[1:]:
+        if os.path.isdir(extra):
+            root.children += read_tree(extra).children
+    names = [c.name.upper() for c in root.children]
+    if len(names) != len(set(names)):
+        sys.exit('the same name in more than one --from folder')
     root.clusters = []
     plan_directory(fs, root, args.label, args.fragment)
     write_directory(fs, root, None, args.label)

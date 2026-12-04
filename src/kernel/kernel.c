@@ -4,6 +4,7 @@
 #include "kernel/console.h"
 #include "kernel/panic.h"
 #include "kernel/pages.h"
+#include "kernel/programs.h"
 #include "kernel/memmap.h"
 #include "kernel/selftest.h"
 #include "arch/x86_64/cpu.h"
@@ -30,6 +31,19 @@ __attribute__((noreturn)) static void halt(void) {
 }
 
 /**
+ * Handles CPU exceptions: one in a program (ring 3) ends just that program;
+ * one in the kernel is fatal and shows the panic screen.
+ *
+ * @param frame  the registers when the exception happened
+ */
+static void exception_handler(const interrupt_frame_t *frame) {
+    if ((frame->cs & 3) == 3) {
+        programs_fault(frame);
+    }
+    panic_exception(frame);
+}
+
+/**
  * The kernel: checks the boot info, sets up the screen, CPU tables,
  * interrupts, devices and memory, shows the banner and runs the READY. loop.
  * Called by kernel_entry (arch/x86_64/entry.asm) on the kernel stack.
@@ -51,7 +65,7 @@ void kernel_main(uint64_t boot_info_phys) {
     /* Own CPU tables next, so any crash from here on shows the panic screen. */
     gdt_init();
     idt_init();
-    exception_set_handler(panic_exception);
+    exception_set_handler(exception_handler);
     pic_init();
     timer_init();
     bool have_keyboard = ps2kbd_init();
@@ -67,6 +81,7 @@ void kernel_main(uint64_t boot_info_phys) {
     pages_init(info);
     memmap_init(info);
     selftest_memory();
+    programs_init();
 
     /* Disk drivers: need memory management (queues, buffers) and the timer.
      * Then the drive letters, for the filesystems found on the drives. */

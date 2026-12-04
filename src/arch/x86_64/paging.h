@@ -46,6 +46,10 @@ bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags);
 
 bool paging_translate(uint64_t virt, uint64_t *phys);
 
+bool paging_unmap(uint64_t virt, uint64_t *phys);
+
+bool paging_user_accessible(uint64_t virt, uint64_t size, bool write);
+
 void *paging_map_mmio(uint64_t phys, uint64_t size);
 
 #endif

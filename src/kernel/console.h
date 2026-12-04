@@ -22,5 +22,9 @@ void console_put_hex(uint64_t value, int digits);
 void console_hide_cursor(void);
 
 size_t console_read_line(char *buf, size_t size);
+size_t console_read_input(char *buf, size_t size);
+int    console_getkey(void);
+void   console_get_cursor(uint32_t *out_col, uint32_t *out_row);
+bool   console_set_cursor(uint32_t new_col, uint32_t new_row);
 
 #endif

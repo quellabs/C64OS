@@ -1,0 +1,13 @@
+/*
+ * System calls: what the entries of the KERNAL jump table (shared/kernal.h)
+ * do in the kernel. Arguments from programs are checked before use: a bad
+ * pointer makes the call fail, it never reaches kernel memory.
+ */
+#ifndef C64OS_SYSCALLS_H
+#define C64OS_SYSCALLS_H
+
+#include <stdint.h>
+
+uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4);
+
+#endif

@@ -15,4 +15,6 @@ void cmd_dir(const char *args);
 
 void cmd_type(const char *args);
 
+void cmd_run(const char *args);
+
 #endif

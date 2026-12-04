@@ -16,11 +16,18 @@ published, an address does not move.
 
 | Address | Size | What | Status |
 |---|---|---|---|
-| `0x00000000` | 64 KiB | Nothing mapped: catches null pointers | done |
+| `0x00000000` | 60 KiB | Nothing mapped: catches null pointers | done |
+| `0x0000F000` | 4 KiB | KERNAL jump table (read-only) | done |
 | `0x00010000` | 16 MiB | BASIC area | done (mapped, zeroed RAM) |
+| `0x04000000` | 192 MiB | Program area: the running `.PRG`, its stack at the top | done |
 | `0x40000000` | | Native application regions | later (milestone 5/6) |
 | `0xE0000000` | up to 256 MiB | Framebuffer | done |
 | `0xF0000000` | 1 MiB | Device registers | later (milestone 3+) |
+
+### KERNAL jump table: `0x0000F000`
+
+The entry points of the kernel's functions for programs, 16 bytes apart,
+like the C64's KERNAL jump table at `$FF81`. See [programs.md](programs.md).
 
 ### BASIC area: `0x00010000`, 16 MiB
 
@@ -28,6 +35,13 @@ RAM for BASIC. BASIC divides it up itself, the way C64 BASIC divided its
 memory: program text, variables, arrays and strings. Programs use it with
 `PEEK`/`POKE`; nothing in it is allocated by the kernel. 16 MiB is enough for
 most BASIC programs; a BASIC-style way to get more memory may come later.
+
+### Program area: `0x04000000`, 192 MiB
+
+The one program (`.PRG`) that runs at a time, like CP/M's transient program
+area: its image from `0x04000000`, its 1 MiB stack ending at `0x10000000`.
+Mapped when the program starts and freed when it ends. See
+[programs.md](programs.md).
 
 ### Native application regions: from `0x40000000`
 
@@ -55,7 +69,8 @@ the text screen is stored is the video driver's own business.
 
 ## Upper half: the kernel
 
-Not reachable by programs (once they run in ring 3, milestone 4).
+Not reachable by programs, which run in ring 3: these pages are not marked
+user-accessible.
 
 | Address | What |
 |---|---|
@@ -76,6 +91,5 @@ Not reachable by programs (once they run in ring 3, milestone 4).
    identity map left, the BASIC area exactly 16 MiB of working RAM, the
    framebuffer in place, nothing at the device registers.
 
-The lower-half pages are already marked user-accessible, ready for ring 3.
-Until then nothing stops a program from touching kernel memory, so BASIC will
-check `PEEK`/`POKE` addresses against this map in software.
+The lower-half pages are marked user-accessible; the upper half is not, so
+a program that touches kernel memory gets `?ILLEGAL ADDRESS ERROR`.

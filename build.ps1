@@ -108,3 +108,16 @@ Link-Image (Join-Path $esp 'EFI\BOOT\BOOTX64.EFI') $loader @(
 $kernel = Build-Objects @('kernel', 'fs', 'drivers', 'arch', 'lib')
 Link-Image (Join-Path $esp 'C64OS\KERNAL') $kernel @(
     '-Wl,--subsystem,native', '-e', 'kernel_entry', "-Wl,--image-base,$kernelBase")
+
+# Programs: every folder in src/programs becomes build/programs/NAME.PRG,
+# linked at the program area (MEMMAP_PROGRAM_BASE in src/kernel/memmap.h)
+# with the SDK's start-up code and lib.c. run.ps1 puts them on drive A.
+$programBase = '0x04000000'
+$programs    = Join-Path $root 'build\programs'
+$startup     = Build-Objects @('sdk')
+$libObject   = Build-Objects @('lib') | Where-Object { $_ -like '*\lib.c.o' }
+foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
+    $objects = Build-Objects @("programs\$($dir.Name)")
+    Link-Image (Join-Path $programs "$($dir.Name.ToUpper()).PRG") (@($startup) + @($objects) + @($libObject)) @(
+        '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$programBase")
+}

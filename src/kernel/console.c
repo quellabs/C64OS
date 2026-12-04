@@ -223,7 +223,7 @@ static void delete_at(uint32_t from) {
  *
  * @return  an ASCII character or a KEY_* code
  */
-static int wait_key(void) {
+int console_getkey(void) {
     for (;;) {
         int key = keyboard_trygetkey();
         if (key != KEY_NONE) {
@@ -239,20 +239,25 @@ static int wait_key(void) {
  * line returned is whatever text is on the cursor's row, as on the C64. The
  * cursor blinks while waiting for keys.
  *
- * @param buf   receives the row's text, trailing spaces stripped, NUL-terminated
- * @param size  size of buf in bytes
- * @return      length of the text in buf
+ * @param buf         receives the row's text, trailing spaces stripped,
+ *                    NUL-terminated
+ * @param size        size of buf in bytes
+ * @param from_start  leave out what was left of the cursor when editing
+ *                    began (a prompt), if RETURN is pressed on that row
+ * @return            length of the text in buf
  */
-size_t console_read_line(char *buf, size_t size) {
+static size_t edit_line(char *buf, size_t size, bool from_start) {
     const video_info_t *vi = video_info();
+    uint32_t start_col = col, start_row = row;
 
     for (;;) {
-        int key = wait_key();
+        int key = console_getkey();
 
         switch (key) {
         case KEY_RETURN: {
             size_t len = 0;
-            for (uint32_t c = 0; c < vi->cols && len + 1 < size; c++) {
+            uint32_t first = from_start && row == start_row ? start_col : 0;
+            for (uint32_t c = first; c < vi->cols && len + 1 < size; c++) {
                 buf[len++] = (char)video_get_char(c, row);
             }
             while (len > 0 && buf[len - 1] == ' ') {
@@ -322,4 +327,56 @@ size_t console_read_line(char *buf, size_t size) {
         }
         update_cursor();
     }
+}
+
+/**
+ * Lets the user edit a line on screen and returns the text of the row the
+ * cursor is on when RETURN is pressed (see edit_line).
+ *
+ * @param buf   receives the row's text, trailing spaces stripped, NUL-terminated
+ * @param size  size of buf in bytes
+ * @return      length of the text in buf
+ */
+size_t console_read_line(char *buf, size_t size) {
+    return edit_line(buf, size, false);
+}
+
+/**
+ * Like console_read_line, but without the text left of the cursor (such as
+ * a prompt printed just before), as the C64's INPUT does.
+ *
+ * @param buf   receives the text, trailing spaces stripped, NUL-terminated
+ * @param size  size of buf in bytes
+ * @return      length of the text in buf
+ */
+size_t console_read_input(char *buf, size_t size) {
+    return edit_line(buf, size, true);
+}
+
+/**
+ * Where the cursor is.
+ *
+ * @param out_col  receives the column, from 0
+ * @param out_row  receives the row, from 0
+ */
+void console_get_cursor(uint32_t *out_col, uint32_t *out_row) {
+    *out_col = col;
+    *out_row = row;
+}
+
+/**
+ * Moves the cursor.
+ *
+ * @param new_col  column, from 0
+ * @param new_row  row, from 0
+ * @return         false (and the cursor stays) if the position is off screen
+ */
+bool console_set_cursor(uint32_t new_col, uint32_t new_row) {
+    if (new_col >= video_info()->cols || new_row >= video_info()->rows) {
+        return false;
+    }
+    col = new_col;
+    row = new_row;
+    update_cursor();
+    return true;
 }

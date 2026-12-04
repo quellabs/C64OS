@@ -1,6 +1,7 @@
 #include "kernel/disk_commands.h"
 #include "kernel/console.h"
 #include "kernel/heap.h"
+#include "kernel/programs.h"
 #include "drivers/keyboard.h"
 #include "fs/volumes.h"
 #include "lib/lib.h"
@@ -522,5 +523,85 @@ void cmd_cd(const char *args) {
     path_result_t result = volumes_change_directory(v, path);
     if (result != PATH_OK) {
         put_path_error(result);
+    }
+}
+
+/**
+ * Prints why a program crashed, C64 style, with where it happened:
+ * "?ILLEGAL ADDRESS ERROR AT 04001020".
+ *
+ * @param crash  what happened
+ */
+static void put_crash(const program_crash_t *crash) {
+    switch (crash->vector) {
+    case 0:
+        console_puts("?DIVISION BY ZERO");
+        break;
+    case 6:
+        console_puts("?ILLEGAL INSTRUCTION");
+        break;
+    case 13:
+        console_puts("?PROTECTION");       /* a privileged instruction, mostly */
+        break;
+    case 12:
+    case 14:
+        console_puts("?ILLEGAL ADDRESS");
+        break;
+    default:
+        console_puts("?PROGRAM CRASHED (EXCEPTION ");
+        console_put_uint(crash->vector);
+        console_puts(")");
+        break;
+    }
+    console_puts(" ERROR AT ");
+    console_put_hex(crash->rip, crash->rip >> 32 ? 16 : 8);
+    if (crash->vector == 14) {
+        console_puts(" (ADDRESS ");
+        console_put_hex(crash->address, crash->address >> 32 ? 16 : 8);
+        console_puts(")");
+    }
+    console_puts("\n");
+}
+
+/**
+ * RUN: loads a program (.PRG) from the selected drive and runs it; RUN HELLO
+ * finds HELLO.PRG. A temporary command, until BASIC takes over the prompt.
+ *
+ * @param args  the rest of the line: the program's name
+ */
+void cmd_run(const char *args) {
+    char name[VOLUME_PATH_MAX + 1];
+    if (!get_argument(args, name, sizeof name)) {
+        put_error("SYNTAX");
+        return;
+    }
+    if (name[0] == '\0') {
+        put_error("MISSING FILE NAME");
+        return;
+    }
+    if (!selected_drive()) {
+        return;
+    }
+    uint64_t code;
+    switch (program_run(name, &code)) {
+    case PROGRAM_EXITED:
+        break;
+    case PROGRAM_CRASHED:
+        put_crash(programs_crash());
+        break;
+    case PROGRAM_NOT_FOUND:
+        put_error("FILE NOT FOUND");
+        break;
+    case PROGRAM_NOT_A_PROGRAM:
+        put_error("FILE TYPE MISMATCH");
+        break;
+    case PROGRAM_TOO_BIG:
+    case PROGRAM_OUT_OF_MEMORY:
+        put_error("OUT OF MEMORY");
+        break;
+    case PROGRAM_DISK_ERROR:
+    default:
+        put_error("DISK");
+        break;
     }
 }

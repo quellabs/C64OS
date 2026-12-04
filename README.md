@@ -27,7 +27,14 @@ not.
 - Draws its own character screen on the framebuffer: 8×8 font, scaled to the
   resolution (about 45 rows), C64 palette, border, blinking cursor
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
-- CPU exceptions show a red panic screen with the register contents
+- CPU exceptions in the kernel show a red panic screen with the register contents
+- Programs ([docs/programs.md](docs/programs.md)): `RUN HELLO` loads
+  `HELLO.PRG` (a PE32+ file) into the program area at `0x04000000` and runs
+  it in ring 3, one program at a time. Programs call the kernel through a
+  KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
+  program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
+  and C64OS carries on. A small SDK (`src/sdk`) and two example programs
+  come with it
 - A first command interpreter: `HELP`, `CLS`, and the `DEVICES` family:
   `DEVICES PCI` lists the PCI devices (vendor, device ID and type, such as
   `USB CONTROLLER (XHCI)`); `DEVICES DRIVES` lists the drives (type, size,
@@ -56,6 +63,7 @@ until there is a USB (xHCI) driver.
 2. ~~Minimal kernel: physical page allocator, heap, console, `READY.` prompt~~
 3. Interactive environment: minimal command interpreter (started), later a BASIC-like language
 4. Privilege separation: TSS, ring 3, system calls, page permissions
+   (started: programs run in ring 3; file and memory calls to come)
 5. Cooperative tasks
 6. Hardware abstraction: PCI, USB (xHCI) keyboard, virtual device registers
 7. Graphics and an optional desktop
@@ -122,18 +130,21 @@ and `.\run.ps1` directly.)
 
 ```
 src/
-├── shared/               headers shared by loader and kernel
-│   └── boot_info.h         boot protocol: what the loader hands to the kernel
+├── shared/               headers shared by loader, kernel and programs
+│   ├── boot_info.h         boot protocol: what the loader hands to the kernel
+│   ├── kernal.h            the KERNAL jump table: address and entries
+│   └── keys.h              key codes
 ├── boot/                 the loader, BOOTX64.EFI: the only code that talks to the firmware
 │   ├── boot.asm            efi_main entry point
 │   ├── loader.c            framebuffer, ACPI, load kernel, memory map, ExitBootServices
-│   ├── pe.c/h              PE32+ image loader for the kernel
 │   ├── paging.c/h          initial page tables (identity map, physical window, kernel)
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main and the READY. loop
 │   ├── commands.c/h        command interpreter (HELP, CLS, DEVICES ...)
-│   ├── disk_commands.c/h   DRIVE, CD, DIR, TYPE
+│   ├── disk_commands.c/h   DRIVE, CD, DIR, TYPE, RUN
+│   ├── programs.c/h        load and run .PRG files, KERNAL jump table, crashes
+│   ├── syscalls.c/h        what the jump table's entries do
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
@@ -157,17 +168,21 @@ src/
 │       └── font8x8.c, font.h
 ├── arch/x86_64/          CPU-specific code
 │   ├── entry.asm           kernel_entry: kernel stack, calls kernel_main
-│   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, port I/O
+│   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, ring 3 entry/exit, syscall entry
+│   ├── usermode.c/h        TSS, syscall setup
 │   ├── interrupts.c/h      IDT, exception and IRQ dispatch
 │   ├── paging.c/h          page tables: map pages, physical memory window
 │   ├── cpuinfo.c/h         processor name (CPUID)
 │   └── pic.c/h             8259 interrupt controllers
-└── lib/                  freestanding C library bits (memset, memcpy, ...)
+├── lib/                  freestanding C library bits (memset, memcpy, ...), PE32+ loader
+├── sdk/                  for programs: c64os.h (k_* functions), start.c (entry point)
+└── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
-└── memory-map.md         the address space: what lives where
+├── memory-map.md         the address space: what lives where
+└── programs.md           .PRG files, the KERNAL jump table, writing a program
 tools/
 ├── check-style.py        code style check, run by build.ps1
-├── make-disk.py          build a FAT32 disk image from a folder, for testing
+├── make-disk.py          build a FAT32 disk image from folders, for testing
 └── qemu-test.py          boot headless, type keys, save screenshots to build/test/
 ```
 

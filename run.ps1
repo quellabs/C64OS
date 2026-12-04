@@ -7,7 +7,8 @@
 # has no driver for yet, so C64OS itself doesn't see it.
 #
 # For C64OS there is a second drive: build/disk.img, a FAT32 disk on NVMe,
-# built from the disk/ folder by tools/make-disk.py. It shows up as drive A.
+# built by tools/make-disk.py from the disk/ folder and the programs that
+# build.ps1 made (build/programs/*.PRG). It shows up as drive A.
 # It is built only if it doesn't exist (or with -NewDisk), so changes made to
 # it in the VM are kept.
 param(
@@ -20,7 +21,8 @@ $root = $PSScriptRoot
 
 $disk = Join-Path $root 'build\disk.img'
 if ($NewDisk -or -not (Test-Path $disk)) {
-    & python -I (Join-Path $root 'tools\make-disk.py') $disk --from (Join-Path $root 'disk') --label C64OS
+    & python -I (Join-Path $root 'tools\make-disk.py') $disk --label C64OS `
+        --from (Join-Path $root 'disk') --from (Join-Path $root 'build\programs')
     if ($LASTEXITCODE -ne 0) { throw 'make-disk.py failed' }
 }
 

@@ -83,4 +83,46 @@ static inline uint64_t cpu_read_cr2(void) {
     return value;
 }
 
+/**
+ * Reads CR4, the register of CPU feature switches.
+ *
+ * @return  its value
+ */
+static inline uint64_t cpu_read_cr4(void) {
+    uint64_t value;
+    __asm__ volatile("mov %%cr4, %0" : "=r"(value));
+    return value;
+}
+
+/**
+ * Writes CR4.
+ *
+ * @param value  the new value
+ */
+static inline void cpu_write_cr4(uint64_t value) {
+    __asm__ volatile("mov %0, %%cr4" : : "r"(value) : "memory");
+}
+
+/**
+ * Reads a model-specific register.
+ *
+ * @param msr  the register's number
+ * @return     its value
+ */
+static inline uint64_t cpu_read_msr(uint32_t msr) {
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(msr));
+    return (uint64_t)high << 32 | low;
+}
+
+/**
+ * Writes a model-specific register.
+ *
+ * @param msr    the register's number
+ * @param value  the new value
+ */
+static inline void cpu_write_msr(uint32_t msr, uint64_t value) {
+    __asm__ volatile("wrmsr" : : "c"(msr), "a"((uint32_t)value), "d"((uint32_t)(value >> 32)));
+}
+
 #endif

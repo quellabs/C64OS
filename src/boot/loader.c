@@ -11,7 +11,7 @@
  */
 #include "boot/efi.h"
 #include "boot/paging.h"
-#include "boot/pe.h"
+#include "lib/pe.h"
 #include "lib/lib.h"
 #include "shared/boot_info.h"
 
