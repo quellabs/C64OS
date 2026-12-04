@@ -112,7 +112,7 @@ static void put_keyboards(bool have_ps2) {
 
 /**
  * Prints the start-up banner: version, RAM and BASIC bytes, processor, screen
- * and keyboard. BASIC, or the kernel's own prompt, prints the first READY.
+ * and keyboard. BASIC prints the first READY.
  *
  * @param have_keyboard  whether a PS/2 keyboard controller was found
  */

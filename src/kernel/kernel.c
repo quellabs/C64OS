@@ -1,8 +1,6 @@
 #include "kernel/kernel.h"
 #include "kernel/banner.h"
-#include "kernel/commands.h"
 #include "kernel/console.h"
-#include "kernel/disk_commands.h"
 #include "kernel/panic.h"
 #include "kernel/pages.h"
 #include "kernel/programs.h"
@@ -46,6 +44,18 @@ static void exception_handler(const interrupt_frame_t *frame) {
 }
 
 /**
+ * Stops for good once the screen is running: interrupts stay on, so the
+ * 60 Hz refresh still draws what was printed last. The cursor goes, as
+ * nothing more can be typed.
+ */
+__attribute__((noreturn)) static void stop(void) {
+    console_hide_cursor();
+    for (;;) {
+        cpu_halt();
+    }
+}
+
+/**
  * Sets up the kernel's own CPU tables, interrupts, the timer and the
  * keyboard, so any crash from here on shows the panic screen.
  *
@@ -84,31 +94,74 @@ static void init_memory_and_drives(const boot_info_t *info) {
 }
 
 /**
- * Runs BASIC, the READY. prompt, if the loader found it: afresh after it
- * crashes (saying how) or ends. Returns only if BASIC cannot start.
+ * Prints why BASIC crashed, C64 style, with where it happened:
+ * "?ILLEGAL ADDRESS ERROR AT 02001020". There is no program left to say
+ * it, so the KERNAL does (docs/kernel-boundary.md).
+ *
+ * @param crash  what happened
+ */
+static void put_crash(const program_crash_t *crash) {
+    /* The CPU exception, by its vector number. */
+    switch (crash->vector) {
+    case 0:
+        console_puts("?DIVISION BY ZERO");
+        break;
+    case 6:
+        console_puts("?ILLEGAL INSTRUCTION");
+        break;
+    case 13:
+        console_puts("?PROTECTION"); /* a privileged instruction, mostly */
+        break;
+    case 12:
+    case 14:
+        console_puts("?ILLEGAL ADDRESS");
+        break;
+    default:
+        console_puts("?PROGRAM CRASHED (EXCEPTION ");
+        console_put_uint(crash->vector);
+        console_puts(")");
+        break;
+    }
+
+    /* Where, and for a page fault, which address it touched. */
+    console_puts(" ERROR AT ");
+    console_put_hex(crash->rip, crash->rip >> 32 ? 16 : 8);
+    if (crash->vector == 14) {
+        console_puts(" (ADDRESS ");
+        console_put_hex(crash->address, crash->address >> 32 ? 16 : 8);
+        console_puts(")");
+    }
+    console_puts("\n");
+}
+
+/**
+ * Runs BASIC, the READY. prompt: afresh after it crashes (saying how) or
+ * ends. The KERNAL has no prompt of its own, so without BASIC it says so
+ * and stops.
  *
  * @param info  the boot info, with BASIC's file
  */
-static void run_basic(const boot_info_t *info) {
+__attribute__((noreturn)) static void run_basic(const boot_info_t *info) {
     if (info->basic_size == 0) {
-        console_puts("NO BASIC: THE KERNEL'S OWN COMMANDS\n");
-        return;
+        console_puts("?BASIC NOT FOUND ERROR\n");
+        stop();
     }
+
     const uint8_t *file = phys_to_virt(info->basic_phys);
     for (;;) {
         program_result_t result = programs_run_basic(file, info->basic_size);
-        if (result != PROGRAM_EXITED && result != PROGRAM_CRASHED) {
-            console_puts("BASIC CANNOT START: THE KERNEL'S OWN COMMANDS\n");
-            return;
+        if (result == PROGRAM_CRASHED) {
+            put_crash(programs_crash());
+        } else if (result != PROGRAM_EXITED) {
+            console_puts("?BASIC CANNOT START ERROR\n");
+            stop();
         }
-        put_program_result(result);
     }
 }
 
 /**
  * The kernel: checks the boot info, sets up the screen, CPU tables,
- * interrupts, devices and memory, shows the banner and runs BASIC, or
- * without it the kernel's own READY. loop.
+ * interrupts, devices and memory, shows the banner and runs BASIC.
  * Called by kernel_entry (arch/x86_64/entry.asm) on the kernel stack.
  *
  * @param boot_info_phys  physical address of the boot info from the loader
@@ -133,13 +186,4 @@ void kernel_main(uint64_t boot_info_phys) {
     init_memory_and_drives(info);
     banner_print(have_keyboard);
     run_basic(info);
-
-    /* Without BASIC, the kernel's own READY. loop: edit a line on screen,
-     * RETURN runs it. */
-    console_puts("READY.\n");
-    char line[256];
-    for (;;) {
-        console_read_line(line, sizeof line);
-        command_execute(line);
-    }
 }

@@ -2,9 +2,9 @@
 
 A SIXTYFOUR OS program is a file with the extension `.PRG`, started from BASIC
 with `LOAD "HELLO.PRG"` and `RUN` (docs/basic.md). BASIC runs it with
-`k_run` and no arguments. The kernel's own prompt, which is only there
-when BASIC is missing, still has `RUN NAME ARGS`: `RUN HELLO` also finds
-`HELLO.PRG`, and `RUN COPY A.TXT B.TXT` passes `A.TXT B.TXT`.
+`k_run` and no arguments; a program that runs another with `k_run` can
+pass it an argument string, which it reads with `k_args`. The KERNAL has
+no prompt of its own (docs/kernel-boundary.md).
 
 ## The model
 

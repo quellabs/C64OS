@@ -33,7 +33,8 @@ not.
   modes of any size (8 to 4096 pixels each way) at 8 bits (with a
   256-colour palette), 16 or 32 bits, scaled up to fill the screen. The
   bitmap shows instead of the text (the text stays and comes back), is drawn
-  on with `PLOT`-style calls (`k_gfx_*`) or directly, and text printed while
+  on by the program itself, with the drawing library `src/gfx` (plot, line,
+  box, fill) or directly, and text printed while
   it is shown is drawn into it
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
 - CPU exceptions in the kernel show a red panic screen with the register contents
@@ -57,15 +58,12 @@ not.
   (`k_args`). `k_run` runs a program and returns, which is how BASIC runs
   them. A small SDK (`src/sdk`) and four example programs come with
   it
-- The kernel's own small prompt, used only when `\SIXTYFOUR\BASIC` is
-  missing: `HELP`, `CLS`, `RUN NAME ARGS`, and the `SHOW` family:
-  `SHOW PCI` lists the PCI devices (vendor, device ID and type, such as
-  `USB CONTROLLER (XHCI)`); `SHOW DRIVES` lists the drives (type, size,
-  partition table, drive letters, model); `SHOW USB` lists the USB devices
-  (port, speed, IDs, type, name); `SHOW` alone lists what it can
-  show. `PEEK`, `POKE`, `PEEK32` and `POKE32` read and change the BASIC
-  area and screen memory (`POKE $10000,65` puts an A in the top-left
-  corner). Anything else gets `?SYNTAX ERROR`
+- No prompt in the kernel: BASIC is the shell, and without
+  `\SIXTYFOUR\BASIC` the kernel says `?BASIC NOT FOUND ERROR` and stops.
+  What goes in the kernel and what stays out is set in
+  docs/kernel-boundary.md. `SHOW DRIVES`, `SHOW PCI` and `SHOW USB` are
+  BASIC's, from the kernel's device data (`k_device`); drawing is the
+  library `src/gfx`, linked into BASIC and programs
 - NVMe driver (M.2 SSDs): finds every NVMe controller and reads its drives,
   polled, read-only for now
 - USB driver (xHCI): takes every xHCI controller over from the firmware and
@@ -174,12 +172,11 @@ src/
 │   ├── paging.c/h          initial page tables (identity map, physical window, kernel)
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
-│   ├── kernel.c/h          kernel_main: starts BASIC, or its own READY. loop without it
-│   ├── commands.c/h        the kernel's own commands (HELP, CLS, SHOW ...)
-│   ├── disk_commands.c/h   DRIVE, CD, DIR, TYPE, RUN
+│   ├── kernel.c/h          kernel_main: sets everything up and runs BASIC
 │   ├── programs.c/h        load and run .PRG files and BASIC's ROM, KERNAL jump table, crashes
 │   ├── syscalls.c/h        what the jump table's entries do
 │   ├── files.c/h           files and drives for programs: handles, paths
+│   ├── devices.c/h         k_device: the hardware found, as data
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
@@ -217,6 +214,7 @@ src/
 │   ├── cpuinfo.c/h         processor name (CPUID)
 │   └── pic.c/h             8259 interrupt controllers
 ├── lib/                  freestanding C library bits (memset, memcpy, ...), PE32+ loader
+├── gfx/                  drawing into the bitmap (plot, line, box, fill), linked into BASIC and programs
 ├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point)
 └── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
