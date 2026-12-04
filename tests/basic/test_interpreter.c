@@ -381,6 +381,12 @@ static void test_records(void) {
                  "SUB bump(t AS T)\n    t.n += 1\nEND SUB\n"
                  "DIM r AS T\nbump r\nr = make()\nPRINT r.n: bump r: PRINT r.n",
                  " 7\n 8\n"));
+    CHECK(prints(ROOM "FUNCTION at(x AS DOUBLE) AS Vec\n    RETURN TYPE(x, x * 2)\nEND FUNCTION\n"
+                      "FUNCTION mk(t AS STRING) AS Room\n    DIM r AS Room = TYPE(t)\n    r.spot = (1, 2): RETURN r\nEND FUNCTION\n"
+                      "DIM v AS Vec = (1.5, 2.6), r AS Room\nr = TYPE(\"HALL\")\n"
+                      "PRINT v.x; v.y; r.title; at(4).y; TYPE<Vec>(v).x; TYPE<Vec>(7).y\n"
+                      "PRINT mk(\"X\").spot.y; mk(\"Y\").title; mk(\"Z\").exits(1)",
+                 " 1.5 3HALL 8 1.5 0\n 2Y 0\n"));
     CHECK(prints(ROOM "FOR i AS INTEGER = 1 TO 2\n    DIM r AS Room\n    PRINT r.title; \"|\";\n"
                       "    r.title = \"X\"\nNEXT",
                  "||"));

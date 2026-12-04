@@ -53,10 +53,63 @@ static void expect(semantic_t *s, ast_node_t *node, basic_type_t type) {
  */
 static void expect_like(semantic_t *s, ast_node_t *node, basic_type_t type,
                         const symbol_t *record) {
+    /* TYPE(...) and (...) make a record of the TYPE wanted here. */
+    if (node->kind == AST_RECORD && !node->symbol && type == TYPE_RECORD) {
+        node->symbol = (symbol_t *)record;
+    }
     expect(s, node, type);
     if (type == TYPE_RECORD && node->symbol->record != record) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
+}
+
+/**
+ * The field of a TYPE that has a given place in its records.
+ *
+ * @param type  the TYPE
+ * @param slot  the place
+ * @return      the field
+ */
+static const symbol_t *field_at(const symbol_t *type, uint32_t slot) {
+    const symbol_t *f = type->fields;
+    while (f->slot != slot) {
+        f = f->next;
+    }
+    return f;
+}
+
+/**
+ * Checks a record made on the spot: its values go to the TYPE's fields in
+ * order, the fields left over keep their starting values. One value that
+ * is a record of the TYPE itself is copied. Without a TYPE of its own or
+ * from where it goes (expect_like), it is a TYPE MISMATCH.
+ *
+ * @param s     the analysis
+ * @param node  the RECORD
+ * @return      its type, TYPE_RECORD
+ */
+static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
+    const symbol_t *type = node->symbol;
+    if (!type || ast_list_count(node->a) > type->frame) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    ast_node_t *only = node->a && !node->a->next ? node->a : NULL;
+    if (only && only->kind != AST_RECORD && check_expression(s, only) == TYPE_RECORD
+        && only->symbol->record == type) {
+        node->flags |= AST_COPY;
+        return TYPE_RECORD;
+    }
+
+    /* Value by value, each like its field (no array fields yet). */
+    uint32_t slot = 0;
+    for (ast_node_t *arg = node->a; arg; arg = arg->next, slot++) {
+        const symbol_t *field = field_at(type, slot);
+        if (field->kind == SYM_ARRAY) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+        }
+        expect_like(s, arg, field->type, field->record);
+    }
+    return TYPE_RECORD;
 }
 
 /**
@@ -212,8 +265,7 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
  * @return      its type
  */
 static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
-    ast_node_t *record = node->b;
-    record->type       = record->kind == AST_MEMBER ? member_type(s, record) : name_type(s, record);
+    check_expression(s, node->b);
 
     if (node->symbol->kind == SYM_ARRAY) {
         if (!node->a) {
@@ -284,6 +336,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_MEMBER:
         type = member_type(s, node);
         break;
+    case AST_RECORD:
+        type = record_type(s, node);
+        break;
     case AST_BUILTIN: {
         const builtin_t *sig = builtin_function(node->op);
         check_builtin(s, sig, node->a, node->line);
@@ -316,6 +371,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
  */
 static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
     if (node->kind == AST_MEMBER) {
+        if (!symbols_is_place(node)) {
+            semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+        }
         node->type = member_type(s, node);
         return node->type;
     }

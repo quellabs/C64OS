@@ -73,6 +73,58 @@ static ast_node_t *literal(parser_t *p, token_t t) {
 }
 
 /**
+ * Reads what stands in parentheses: an expression, or the values of a
+ * record's fields, "(1, "A")", which make a record of the TYPE the place
+ * it goes to has (as in DIM r AS Vec = (1, 2)).
+ *
+ * @param p  the parser
+ * @return   the expression, or a RECORD
+ */
+static ast_node_t *parenthesized(parser_t *p) {
+    token_t     open  = lexer_next(&p->lx);
+    ast_node_t *inner = rule_expression(p);
+    if (lexer_peek(&p->lx).type != TOK_COMMA) {
+        lexer_match(&p->lx, TOK_PAREN_CLOSE);
+        return inner;
+    }
+
+    ast_list_t list;
+    ast_list_init(&list);
+    ast_list_add(&list, inner);
+    while (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        ast_list_add(&list, rule_expression(p));
+    }
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+
+    ast_node_t *node = parser_node(p, AST_RECORD, open.line);
+    node->flags      = AST_PARENS;
+    node->a          = list.first;
+    return node;
+}
+
+/**
+ * Reads a record made on the spot: TYPE<name>(values), or TYPE(values)
+ * with the TYPE taken from where the record goes.
+ *
+ * @param p  the parser
+ * @return   its RECORD
+ */
+static ast_node_t *temporary(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_RECORD, t.line);
+    if (lexer_optional_match(&p->lx, TOK_LESS, NULL)) {
+        node->op = TOK_IDENTIFIER;
+        node->c  = parser_name(p, AST_NAME);
+        lexer_match(&p->lx, TOK_GREATER);
+    }
+    node->a = rule_arguments(p, &node->flags);
+    if (!(node->flags & AST_PARENS)) {
+        parser_unexpected(p);
+    }
+    return node;
+}
+
+/**
  * Reads an operand of an expression.
  *
  * @param p  the parser
@@ -86,10 +138,10 @@ ast_node_t *rule_primary(parser_t *p) {
         return literal(p, lexer_next(&p->lx));
     }
     if (t.type == TOK_PAREN_OPEN) {
-        lexer_next(&p->lx);
-        ast_node_t *inner = rule_expression(p);
-        lexer_match(&p->lx, TOK_PAREN_CLOSE);
-        return inner;
+        return parenthesized(p);
+    }
+    if (t.type == TOK_TYPE) {
+        return rule_members(p, temporary(p));
     }
 
     /* A name, with or without arguments, and any fields after it. */

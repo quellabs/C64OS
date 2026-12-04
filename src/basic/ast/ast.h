@@ -24,7 +24,13 @@
  *   BINARY    op: the operator's token; a, b: the operands
  *   MEMBER    text: a record's field; a: its indexes, flags PARENS if
  *             written with parentheses (an array field); b: the record (a
- *             NAME or MEMBER): room.exits(2), rooms(i).spot.x
+ *             NAME, MEMBER or RECORD, or a FUNCTION's NAME):
+ *             room.exits(2), rooms(i).spot.x, origin().x
+ *   RECORD    a record made on the spot: a: its values, flags PARENS;
+ *             op: TOK_IDENTIFIER and c: the TYPE's name (a NAME) when
+ *             written, TYPE<Vec>(1, 2); without, TYPE(1, 2) or (1, 2),
+ *             the TYPE comes from where the record goes. symbol: the
+ *             TYPE, flags COPY for TYPE<Vec>(v)
  *   OMITTED   an argument left out, as in COLOR , 2
  *
  *   Statements (a list of them is a block, chained through next)
@@ -103,6 +109,7 @@ typedef enum {
     AST_UNARY,
     AST_BINARY,
     AST_MEMBER,
+    AST_RECORD,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,
@@ -174,6 +181,7 @@ enum {
     AST_FILLED      = 1 << 14,
     AST_DONE        = 1 << 15, /* set by the interpreter: a STATIC DIM has run */
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */
+    AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
 };
 
 typedef struct ast_node ast_node_t;

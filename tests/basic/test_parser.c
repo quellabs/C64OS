@@ -177,6 +177,14 @@ static void test_records(void) {
     CHECK(tree_is("INPUT r.title, r.exits(1): READ p.x", "(INPUT r.title r.exits(1)) (READ p.x)"));
     CHECK(tree_is("describe r, map(1).spot", "(CALL describe r map(1).spot)"));
 
+    /* Records made on the spot, and fields of values. */
+    CHECK(tree_is("r = TYPE<Vec>(1, 2): r = TYPE(3): DIM v AS Vec = (1, (2 + 3) * 4)",
+                  "(= r TYPE<Vec>(1, 2)) (= r TYPE(3)) "
+                  "(DIM (v Vec = TYPE(1, (* (+ 2 3) 4))))"));
+    CHECK(tree_is("PRINT f(1).x; TYPE<Vec>().y; r.spot.x", "(PRINT f(1).x ; TYPE<Vec>().y ; r.spot.x)"));
+    CHECK(fails("r = TYPE<Vec>", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("r = TYPE<Vec(1)", false, BASIC_ERR_SYNTAX, 1));
+
     /* A TYPE stands in the program itself, with at least one field. */
     CHECK(fails("TYPE P\n    x AS DOUBLE", false, BASIC_ERR_EXPECTED_END_TYPE, 1));
     CHECK(fails("TYPE P\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));

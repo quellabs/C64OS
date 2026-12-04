@@ -217,7 +217,25 @@ static void test_records(void) {
     CHECK(fails(ROOM "DIM r AS Room\nr.exits(1, 2) = 1", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS,
                 11));
     CHECK(fails(ROOM "DIM r AS Room\nr.title(1) = \"\"", BASIC_ERR_TYPE_MISMATCH, 11));
-    CHECK(fails(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nPRINT f().x", BASIC_ERR_SYNTAX, 12));
+    CHECK(passes(ROOM "FUNCTION f() AS Room\nEND FUNCTION\nPRINT f().spot.x; f().exits(2)"));
+    CHECK(fails(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nf().x = 1", BASIC_ERR_SYNTAX, 12));
+    CHECK(fails(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nINPUT f().x", BASIC_ERR_SYNTAX, 12));
+    CHECK(fails(ROOM "FUNCTION f() AS DOUBLE\nEND FUNCTION\nPRINT f().x",
+                BASIC_ERR_TYPE_MISMATCH, 12));
+
+    /* Records made on the spot. */
+    CHECK(passes(ROOM "SUB s(BYVAL v AS Vec)\nEND SUB\nFUNCTION f() AS Vec\n    RETURN (1, 2)\n"
+                      "END FUNCTION\nDIM r AS Room = TYPE(\"A\")\nDIM v AS Vec = (1, 2), w AS Vec = (v)\n"
+                      "r.spot = TYPE(1, 2): r.spot = TYPE<Vec>(v): s TYPE(3, 4): s TYPE(5)\n"
+                      "VAR u = TYPE<Vec>(1): PRINT TYPE<Vec>(1, 2).y"));
+    CHECK(fails(VEC "DIM v AS Vec = (1, 2, 3)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "DIM v AS Vec = (\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(ROOM "DIM r AS Room = (\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails(VEC "VAR v = (1, 2)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "PRINT (1, 2)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "DIM x AS DOUBLE = TYPE(1)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "PRINT TYPE<Nope>(1).x", BASIC_ERR_UNDEFINED_TYPE, 5));
+    CHECK(fails(VEC "PRINT TYPE(1, 2).x", BASIC_ERR_TYPE_MISMATCH, 5));
 
     /* Whole records: only put or passed, and only as the same TYPE. */
     CHECK(fails(ROOM "DIM r AS Room, v AS Vec\nr = v", BASIC_ERR_TYPE_MISMATCH, 11));

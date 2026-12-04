@@ -103,25 +103,83 @@ static basic_record_t *open_record(interp_t *in, cell_t *cell, const symbol_t *t
 }
 
 /**
- * The cell of a record's field, or of an element of an array field.
+ * The cell of a record's field, or of an element of an array field. A
+ * record that is no variable's, a FUNCTION's result or one made on the
+ * spot, is worked out into temp, which the caller then clears.
  *
  * @param in    the interpreter
  * @param node  the MEMBER
+ * @param temp  where such a record goes; never used if the MEMBER is a
+ *              place (symbols_is_place)
  * @return      the cell
  */
-static cell_t *member_cell(interp_t *in, const ast_node_t *node) {
+static cell_t *member_cell(interp_t *in, const ast_node_t *node, cell_t *temp) {
     /* The field's indexes first, as for an array element (element_cell). */
     int64_t  index[ARRAY_DIMENSIONS_MAX];
     uint32_t count = eval_indexes(in, node->a, index, node->line);
 
-    /* The record, made if it is empty, and the field in it. */
+    /* The record it belongs to. */
     const ast_node_t *base = node->b;
-    basic_record_t   *r = open_record(in, target_cell(in, base), base->symbol->record, node->line);
-    cell_t           *cell = &r->cells[node->symbol->slot];
+    cell_t           *holder;
+    if (base->kind == AST_MEMBER) {
+        holder = member_cell(in, base, temp);
+    } else if (symbols_is_place(base)) {
+        holder = target_cell(in, base);
+    } else {
+        *temp  = eval(in, base);
+        holder = temp;
+    }
+
+    /* The record, made if it is empty, and the field in it. */
+    basic_record_t *r    = open_record(in, holder, base->symbol->record, node->line);
+    cell_t         *cell = &r->cells[node->symbol->slot];
     if (node->symbol->kind == SYM_ARRAY) {
         return index_array(in, cell->array, index, count, node->line);
     }
     return cell;
+}
+
+/**
+ * Works out a field's value: of a variable's record, of a FUNCTION's
+ * result, or of a record made on the spot.
+ *
+ * @param in    the interpreter
+ * @param node  the MEMBER
+ * @return      a copy of the field, which the caller owns
+ */
+cell_t eval_member(interp_t *in, const ast_node_t *node) {
+    cell_t temp  = cell_number(0);
+    cell_t value = cell_clone(in->heap, member_cell(in, node, &temp), node->line);
+    cell_clear(in->heap, &temp);
+    return value;
+}
+
+/**
+ * Makes a record on the spot, TYPE<name>(values) or (values): every field
+ * at its starting value, then the values given, one per field in order.
+ * One value of the TYPE itself is copied instead.
+ *
+ * @param in    the interpreter
+ * @param node  the RECORD
+ * @return      the record, which the caller owns
+ */
+cell_t eval_record(interp_t *in, const ast_node_t *node) {
+    if (node->flags & AST_COPY) {
+        return eval(in, node->a);
+    }
+
+    /* The values go into a record no one else can reach yet. */
+    const symbol_t *type  = node->symbol;
+    cell_t          value = record_make(in, type, node->line);
+    uint32_t        slot  = 0;
+    for (const ast_node_t *arg = node->a; arg; arg = arg->next, slot++) {
+        const symbol_t *field = type->fields;
+        while (field->slot != slot) {
+            field = field->next;
+        }
+        store(in, field, &value.record->cells[slot], eval(in, arg), arg->line);
+    }
+    return value;
 }
 
 /**
@@ -134,7 +192,8 @@ static cell_t *member_cell(interp_t *in, const ast_node_t *node) {
  */
 cell_t *target_cell(interp_t *in, const ast_node_t *node) {
     if (node->kind == AST_MEMBER) {
-        return member_cell(in, node);
+        cell_t unused = cell_number(0); /* a target is a place: no record to work out */
+        return member_cell(in, node, &unused);
     }
     return node->symbol->kind == SYM_ARRAY ? element_cell(in, node)
                                            : variable_cell(in, node->symbol);

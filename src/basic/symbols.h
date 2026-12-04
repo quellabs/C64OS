@@ -98,5 +98,6 @@ symbol_t      *symbols_find(symbol_t *list, const char *name, uint32_t length);
 symbol_t      *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
                            symbol_kind_t kind);
 symbol_t      *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
+bool           symbols_is_place(const ast_node_t *node);
 
 #endif

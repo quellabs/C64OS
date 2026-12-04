@@ -112,6 +112,22 @@ static bool seen_inside(const symbol_t *s) {
 }
 
 /**
+ * Whether a NAME or MEMBER, resolved, names a place a value can be put in:
+ * a variable, an array element, or a field of one of them. A field of a
+ * FUNCTION's result or of a record made on the spot is no place.
+ *
+ * @param node  the NAME or MEMBER
+ * @return      true if it is a place
+ */
+bool symbols_is_place(const ast_node_t *node) {
+    while (node->kind == AST_MEMBER) {
+        node = node->b;
+    }
+    return node->kind == AST_NAME
+           && (node->symbol->kind == SYM_VARIABLE || node->symbol->kind == SYM_ARRAY);
+}
+
+/**
  * Finds what a name stands for where it is used: in the innermost scope
  * that has it, going outwards.
  *

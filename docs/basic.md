@@ -225,7 +225,14 @@ map(1).spot.x += 1
 - `record.field` reads or changes a field wherever a variable can stand:
   in expressions, assignments (`+=` too), `INPUT`, `READ`, and as a `BYREF`
   argument. Fields of fields and of array elements work alike:
-  `map(i).spot.x`.
+  `map(i).spot.x`. A field of a `FUNCTION`'s result can be read
+  (`origin().x`), not changed.
+- `TYPE<Spot>(1, 2)` makes a record on the spot: the values go to the
+  fields in order, and fields left out keep their starting values.
+  `TYPE<Spot>(here.spot)` is a copy. Where the `TYPE` is clear from where
+  the record goes (`DIM`, `=`, an argument, `RETURN`) it can be left out:
+  `here.spot = TYPE(1, 2)`, or just `DIM s AS Spot = (1, 2)` with two values
+  or more. An array field cannot be given a value this way yet.
 - A whole record can be put into another of the same `TYPE` (`a = b`
   copies it), passed to a `SUB` or `FUNCTION`, given back by a `FUNCTION`
   (`FUNCTION origin () AS Spot`), or give a `VAR` its value. It cannot be
@@ -238,8 +245,7 @@ map(1).spot.x += 1
   `TYPE`: `cells(1 TO SIZE) AS STRING`.
 - A `TYPE` cannot hold itself, not even through another `TYPE`.
 - Not yet: methods, constructors and operators of a `TYPE`, `WITH`,
-  `UNION`, fixed-length strings, and fields of a `FUNCTION`'s result
-  (`origin().x`).
+  `UNION`, and fixed-length strings.
 
 ### Operators
 

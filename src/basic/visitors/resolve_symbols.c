@@ -299,18 +299,15 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
 
 /**
  * Resolves a record's field: to the field of the TYPE of what comes
- * before the ".", which must be a variable, an array element or a field
- * holding a record (not a FUNCTION's result).
+ * before the ".": a variable, an array element, a field, a FUNCTION's
+ * result or TYPE<name>(...), holding a record.
  *
  * @param r     the pass
  * @param node  the MEMBER, its record and indexes resolved
  */
 static void resolve_member(resolver_t *r, ast_node_t *node) {
     const symbol_t *base = node->b->symbol;
-    if (base->kind == SYM_FUNCTION) {
-        semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
-    }
-    if (!base->record) {
+    if (!base || !base->record) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
     symbol_t *field = symbols_find(base->record->fields, node->text, node->length);
@@ -448,6 +445,12 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         ast_walk(v, node->b);
         ast_walk(v, node->a);
         resolve_member(r, node);
+        return false;
+    case AST_RECORD:
+        if (node->c) {
+            node->symbol = (symbol_t *)semantic_record(r->s, node);
+        }
+        ast_walk(v, node->a);
         return false;
     case AST_CALL:
         resolve_call(r, node);

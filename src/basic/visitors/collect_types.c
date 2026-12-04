@@ -27,6 +27,7 @@ static void add_type(semantic_t *s, ast_node_t *node) {
     }
     symbol_t *sym = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node, SYM_TYPE);
     sym->node     = node;
+    sym->record   = sym; /* what a record made on the spot is a record of */
     node->symbol  = sym;
 }
 

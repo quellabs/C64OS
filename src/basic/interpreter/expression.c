@@ -422,7 +422,9 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
     case AST_NAME:
         return eval_name(in, node);
     case AST_MEMBER:
-        return cell_clone(in->heap, target_cell(in, node), node->line);
+        return eval_member(in, node);
+    case AST_RECORD:
+        return eval_record(in, node);
     case AST_BUILTIN:
         return call_builtin(in, node);
     case AST_UNARY: {

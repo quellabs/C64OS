@@ -211,7 +211,8 @@ void interp_leave_program(interp_t *in) {
 }
 
 /**
- * The cell a BYREF argument refers to: a variable or an array element.
+ * The cell a BYREF argument refers to: a variable, an array element or a
+ * field of one of them.
  *
  * @param in   the interpreter
  * @param arg  the argument
@@ -220,7 +221,7 @@ void interp_leave_program(interp_t *in) {
  */
 static cell_t *reference(interp_t *in, const ast_node_t *arg) {
     if (arg->kind == AST_MEMBER) {
-        return target_cell(in, arg);
+        return symbols_is_place(arg) ? target_cell(in, arg) : NULL;
     }
     if (arg->kind != AST_NAME) {
         return NULL;
