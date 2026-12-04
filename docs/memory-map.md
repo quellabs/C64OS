@@ -61,7 +61,10 @@ it). It uses only the KERNAL jump table, like any program, but lives
 outside the program area, so the program area is free for the programs it
 runs. If BASIC crashes, the kernel says how and starts it afresh; without
 the file, the kernel keeps a small prompt of its own (DIR, TYPE, RUN, ...).
-Its pages are writable for now: a program could change BASIC's code.
+While BASIC runs a program (`k_run`), the kernel shuts this area off from
+ring 3, so the program cannot change BASIC's code, data or stack: touching
+it ends the program with `?ILLEGAL ADDRESS ERROR`. BASIC waits in `k_run`
+meanwhile; when the program ends, the area is BASIC's again.
 
 ### Program area: `0x04000000`, 192 MiB
 

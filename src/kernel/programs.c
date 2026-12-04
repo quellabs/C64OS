@@ -304,7 +304,9 @@ static program_result_t load_image(const file_buffer_t *file, pe_image_t *image)
 /**
  * Sets up the state of a program about to start: an empty heap after its
  * image and a fresh set of file handles (the caller's are put aside, with
- * its display mode).
+ * its display mode). BASIC's "ROM" (its code, data and stack) is shut off
+ * from ring 3 while the program runs, so that the program cannot change
+ * BASIC: BASIC waits in k_run meanwhile and needs none of it.
  *
  * @param image  the loaded image
  */
@@ -315,18 +317,20 @@ static void start_program(const pe_image_t *image) {
 
     files_suspend();
     graphics_suspend();
+    paging_set_user(MEMMAP_ROM_BASE, MEMMAP_ROM_SIZE, false);
     crashed = false;
     stopped = false;
 }
 
 /**
  * Cleans up after a program, however it ended: closes its files, gives the
- * caller's back with its display mode and pen, and frees its image, heap
- * and stack.
+ * caller's back with its display mode and pen, opens BASIC's "ROM" to ring
+ * 3 again, and frees the program's image, heap and stack.
  *
  * @param image  the image it was loaded from
  */
 static void end_program(const pe_image_t *image) {
+    paging_set_user(MEMMAP_ROM_BASE, MEMMAP_ROM_SIZE, true);
     files_close_all();
     files_resume();
     graphics_resume();

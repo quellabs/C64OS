@@ -19,7 +19,10 @@ a **fixed address**:
 
 The program runs in **ring 3**. It can reach its own image, its stack, the
 jump table, the BASIC area and screen memory (registers, text memory, bitmap);
-kernel memory and the framebuffer are out of reach. When the program ends, its memory is freed.
+kernel memory, the framebuffer and BASIC itself (its "ROM" at `0x02000000`,
+shut off while a program runs) are out of reach. Privileged instructions
+(`hlt`, `cli`, `in`/`out`, ...) end the program with `?PROTECTION ERROR`.
+When the program ends, its memory is freed.
 
 STOP, which is CTRL+ESC (the C64's RUN/STOP), ends the running program at
 once, wherever it is, as RUN/STOP-RESTORE did: the program cannot catch it.
@@ -259,7 +262,8 @@ int main(void) {
 Every folder in `src/programs/` is built by `build.ps1` into
 `build/programs/NAME.PRG`, and `run.ps1 -NewDisk` puts them on drive A.
 Six examples come with it: `HELLO` (colours, input, the timer), `CRASH`
-(tries to read kernel memory, to show that a crash ends only the program),
+(asks whether to read kernel memory, run a privileged instruction or write
+into BASIC, to show that each ends only the program),
 `FILES` (lists the drives and directories, reads `README.TXT`, and
 checks every file call, also the ones that must fail), `WRITE` (checks the
 calls that write, in a directory `WTEST` it removes again), `MEMORY` (checks

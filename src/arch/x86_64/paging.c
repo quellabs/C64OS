@@ -173,6 +173,31 @@ bool paging_unmap(uint64_t virt, uint64_t *phys) {
 }
 
 /**
+ * Makes the mapped pages of a range reachable from ring 3 or not, by
+ * setting or clearing PAGE_USER on each; pages not mapped are skipped.
+ *
+ * @param virt  page-aligned start of the range, in the lower half
+ * @param size  length in bytes, a multiple of 4 KiB
+ * @param user  true to let ring 3 reach the pages, false for the kernel only
+ */
+void paging_set_user(uint64_t virt, uint64_t size, bool user) {
+    for (uint64_t page = virt; page < virt + size && page < LOWER_HALF_END; page += 4096) {
+        uint64_t *table = pml4;
+        for (int level = 4; level > 1 && table; level--) {
+            table = next_table(table, index_of(page, level), false);
+        }
+        if (!table || !(table[index_of(page, 1)] & PTE_PRESENT)) {
+            continue;
+        }
+
+        /* Change the last level only; the CPU combines it with the others. */
+        uint64_t *entry = &table[index_of(page, 1)];
+        *entry          = user ? *entry | PAGE_USER : *entry & ~PAGE_USER;
+        __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
+    }
+}
+
+/**
  * Whether every level of the page tables that maps a page has the given
  * flags set. The CPU combines the levels, so all of them count.
  *
