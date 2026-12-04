@@ -59,6 +59,7 @@ ast_node_t  *rule_parameters(parser_t *p);
 
 /* Statements, one rule each. */
 ast_node_t *rule_print(parser_t *p);
+ast_node_t *rule_write(parser_t *p);
 ast_node_t *rule_input(parser_t *p);
 ast_node_t *rule_targets(parser_t *p, bool one);
 ast_node_t *rule_pset(parser_t *p);

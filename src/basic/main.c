@@ -178,15 +178,79 @@ static uint8_t *io_memory(basic_io_t *io, uint64_t address, uint64_t size) {
 }
 
 /**
- * Opens a file.
+ * Opens a file, to read or to write.
  *
  * @param io    the machine
  * @param path  its path
+ * @param mode  KERNAL_MODE_*
  * @return      a handle, or a KERNAL_ERR_* code
  */
-static int64_t io_open(basic_io_t *io, const char *path) {
+static int64_t io_open(basic_io_t *io, const char *path, int mode) {
     (void)io;
-    return k_open(path);
+    return k_open_mode(path, mode);
+}
+
+/**
+ * Writes to a file.
+ *
+ * @param io      the machine
+ * @param handle  the file
+ * @param buf     the bytes
+ * @param size    how many
+ * @return        bytes written, or a KERNAL_ERR_* code
+ */
+static int64_t io_write_file(basic_io_t *io, int64_t handle, const void *buf, uint64_t size) {
+    (void)io;
+    return k_write(handle, buf, size);
+}
+
+/**
+ * Deletes a file.
+ *
+ * @param io    the machine
+ * @param path  its path
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_kill(basic_io_t *io, const char *path) {
+    (void)io;
+    return k_delete(path);
+}
+
+/**
+ * Renames or moves a file or directory.
+ *
+ * @param io    the machine
+ * @param from  its path
+ * @param to    its new path
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_rename(basic_io_t *io, const char *from, const char *to) {
+    (void)io;
+    return k_rename(from, to);
+}
+
+/**
+ * Makes a directory.
+ *
+ * @param io    the machine
+ * @param path  its path
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_mkdir(basic_io_t *io, const char *path) {
+    (void)io;
+    return k_mkdir(path);
+}
+
+/**
+ * Removes an empty directory.
+ *
+ * @param io    the machine
+ * @param path  its path
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_rmdir(basic_io_t *io, const char *path) {
+    (void)io;
+    return k_rmdir(path);
 }
 
 /**
@@ -417,7 +481,12 @@ static basic_io_t machine = {
     .memory      = io_memory,
     .open        = io_open,
     .read        = io_read,
+    .write_file  = io_write_file,
     .close       = io_close,
+    .kill        = io_kill,
+    .rename      = io_rename,
+    .mkdir       = io_mkdir,
+    .rmdir       = io_rmdir,
     .stat        = io_stat,
     .opendir     = io_opendir,
     .readdir     = io_readdir,

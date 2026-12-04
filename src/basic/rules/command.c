@@ -4,9 +4,10 @@
  * each takes and what it does is for the later passes; here they all read
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
  * PRINT) have rules of their own. DRIVE also takes a bare letter, as at
- * the kernel's prompt: DRIVE B is DRIVE "B". CD, CHDIR, DIR and TYPE take
- * a bare path: CD GAMES is CD "GAMES", TYPE README.TXT is TYPE
- * "README.TXT".
+ * the kernel's prompt: DRIVE B is DRIVE "B". The commands that take paths
+ * (CD, CHDIR, DIR, TYPE, KILL, MKDIR, RMDIR, NAME, FILECOPY) take them
+ * bare: CD GAMES is CD "GAMES", NAME A.TXT, B.TXT is NAME "A.TXT",
+ * "B.TXT".
  */
 #include "basic/builtins.h"
 #include "basic/rules/rules.h"
@@ -63,18 +64,38 @@ static ast_node_t *drive_letter(parser_t *p) {
 }
 
 /**
- * Reads the bare path of CD, CHDIR, DIR or TYPE (TYPE README.TXT) as a
- * string. A single word is always the path, never a variable; a string,
- * or anything with a space, quote or parenthesis, is an expression.
+ * Whether a command takes paths, which may be bare.
  *
- * @param p     the parser
  * @param type  the command's keyword
- * @return      the STRING node, or NULL if a bare path is not next
+ * @return      true if it does
  */
-static ast_node_t *bare_path(parser_t *p, token_type_t type) {
-    if (type != TOK_CD && type != TOK_CHDIR && type != TOK_DIR && type != TOK_TYPE) {
-        return NULL;
+static bool takes_paths(token_type_t type) {
+    switch (type) {
+    case TOK_CD:
+    case TOK_CHDIR:
+    case TOK_DIR:
+    case TOK_TYPE:
+    case TOK_KILL:
+    case TOK_MKDIR:
+    case TOK_RMDIR:
+    case TOK_NAME:
+    case TOK_FILECOPY:
+        return true;
+    default:
+        return false;
     }
+}
+
+/**
+ * Reads a bare path (TYPE README.TXT) as a string. A single word up to a
+ * comma or the end of the statement is always the path, never a variable;
+ * a string, or anything with a space, quote or parenthesis, is an
+ * expression.
+ *
+ * @param p  the parser
+ * @return   the STRING node, or NULL if a bare path is not next
+ */
+static ast_node_t *bare_path(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
     if (t.type == TOK_STRING) {
         return NULL;
@@ -106,14 +127,14 @@ ast_node_t *rule_command(parser_t *p) {
     if (t.type == TOK_DRIVE && (node->a = drive_letter(p)) != NULL) {
         return node;
     }
-    if ((node->a = bare_path(p, t.type)) != NULL) {
-        return node;
-    }
 
+    /* Each value of a command that takes paths may be a bare one. */
+    bool       paths = takes_paths(t.type);
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_list_add(&list, argument(p));
+        ast_node_t *path = paths ? bare_path(p) : NULL;
+        ast_list_add(&list, path ? path : argument(p));
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     node->a = list.first;
     return node;

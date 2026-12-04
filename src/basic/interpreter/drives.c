@@ -441,7 +441,7 @@ static void type_text(interp_t *in, const uint8_t *data, int64_t length, uint32_
 static void type(interp_t *in, const ast_node_t *node) {
     char path[KERNAL_NAME_MAX + 1];
     eval_path(in, required(in, node, 0), path);
-    int64_t handle = in->io->open(in->io, path);
+    int64_t handle = in->io->open(in->io, path, KERNAL_MODE_READ);
     if (handle < 0) {
         kernal_error(in, handle, node->line);
     }

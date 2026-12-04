@@ -113,8 +113,14 @@ static void test_simple_statements(void) {
     CHECK(tree_is("DRIVE b: DRIVE disk", "(DRIVE \"b\") (DRIVE disk)"));
     CHECK(tree_is("CD games/2024: CD ..: CD /", "(CD \"games/2024\") (CD \"..\") (CD \"/\")"));
     CHECK(tree_is("DIR *.TXT ' text files", "(DIR \"*.TXT\")"));
-    CHECK(tree_is("TYPE README.TXT: TYPE name + \".TXT\"",
-                  "(TYPE \"README.TXT\") (TYPE (+ name \".TXT\"))"));
+    CHECK(tree_is("TYPE README.TXT: TYPE file + \".TXT\"",
+                  "(TYPE \"README.TXT\") (TYPE (+ file \".TXT\"))"));
+    CHECK(tree_is("NAME a.txt, games/b.txt: FILECOPY a.txt , \"B\" + x: KILL old.txt",
+                  "(NAME \"a.txt\" \"games/b.txt\") (FILECOPY \"a.txt\" (+ \"B\" x)) "
+                  "(KILL \"old.txt\")"));
+    CHECK(tree_is("MKDIR games: RMDIR (d)", "(MKDIR \"games\") (RMDIR d)"));
+    CHECK(tree_is("e = KILL(\"A\") + NAME(a, b)", "(= e (+ KILL(\"A\") NAME(a, b)))"));
+    CHECK(tree_is("WRITE #1, a, \"B\": WRITE", "(WRITE #1 a \"B\") (WRITE)"));
     CHECK(tree_is("INPUT a, b(1): INPUT \"NAME\"; n", "(INPUT a b(1)) (INPUT \"NAME\" ; n)"));
     CHECK(tree_is("LINE INPUT \"LINE\", s: LINE INPUT #1, s: INPUT #f, a, b",
                   "(LINE INPUT \"LINE\" , s) (LINE INPUT #1 s) (INPUT #f a b)"));

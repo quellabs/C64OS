@@ -8,8 +8,7 @@
  *   - RETURN with a value and FUNCTION = value inside a FUNCTION, RETURN
  *     without one inside a SUB (the same errors outside them; SYNTAX for
  *     the wrong one inside them);
- *   - DIM SHARED only in the main program, outside any block (SYNTAX);
- *   - OPEN only FOR INPUT, while drives are read-only (SYNTAX).
+ *   - DIM SHARED only in the main program, outside any block (SYNTAX).
  */
 #include "basic/visitors/visitors.h"
 
@@ -128,11 +127,6 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_DIM:
         if ((node->flags & AST_SHARED) && pl->blocks > 0) {
-            semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
-        }
-        break;
-    case AST_OPEN:
-        if (node->op != TOK_INPUT) {
             semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
         }
         break;

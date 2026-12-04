@@ -2,6 +2,7 @@
  * The pretend machine BASIC's tests run on (machine.h).
  */
 #include "machine.h"
+#include "drive.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -9,49 +10,9 @@
 
 #define SCREEN_COLS 80
 #define SCREEN_ROWS 25
-#define HANDLES     8
 #define LINES       8
 #define KEYS        8
 #define PIXELS      (1024 * 1024)
-
-/* One file or directory of the pretend drive, by its path from the top. */
-typedef struct {
-    const char *path;
-    const char *text; /* NULL for a directory */
-    uint32_t    attributes;
-} file_t;
-
-static const file_t files[] = {
-    { "README.TXT", "HELLO\nWORLD\n", 0 },
-    { "SCORES.TXT", "ANN, 12\r\n\"BOB, JR\", 7\r\nCY,3", 0 },
-    { "GUESS.BAS", "#INCLUDE \"UTILS.BAS\"\nDIM n AS DOUBLE = 3\ngreet n\nPRINT \"DONE\"\n", 0 },
-    { "UTILS.BAS",
-      "#INCLUDE ONCE \"UTILS.BAS\"\nSUB greet (times AS DOUBLE)\n    PRINT \"HI\"; times\n"
-      "END SUB\n",
-      0 },
-    { "BAD.BAS", "PRINT \"START\"\nPRINT 1 +\n", 0 },
-    { "ERRINC.BAS", "PRINT \"NOT RUN\"\n#INCLUDE \"BADINC.BAS\"\n", 0 },
-    { "BADINC.BAS", "' A FILE WITH AN ERROR\n\nPRINT nope\n", 0 },
-    { "LOOP.BAS", "PRINT 1\nDO\nLOOP\n", 0 },
-    { "OPENS.BAS", "OPEN \"README.TXT\" FOR INPUT AS #1\nSCREEN 13\nPALETTE 1, 9, 9, 9\n", 0 },
-    { "WAIT.BAS", "SLEEP\n", 0 },
-    { "HELLO.PRG", "MZ", 0 },
-    { "CRASH.PRG", "MZ", 0 },
-    { "SPIN.PRG", "MZ", 0 },
-    { "GAMES", NULL, KERNAL_ATTR_DIRECTORY },
-    { "GAMES/MAZE.BAS", "DIM a(3) AS DOUBLE\nPRINT \"MAZE\"\na(5) = 1\n", 0 },
-    { ".HIDDEN", "", KERNAL_ATTR_HIDDEN },
-};
-
-#define FILE_COUNT (sizeof files / sizeof files[0])
-
-/* An open file (file >= 0) or directory (file < 0, listing prefix). */
-typedef struct {
-    bool     used;
-    int      file;
-    uint64_t position;
-    char     prefix[KERNAL_NAME_MAX + 1];
-} handle_t;
 
 static char        output[16384];
 static uint32_t    output_length;
@@ -62,8 +23,6 @@ static int         keys[KEYS];
 static uint32_t    key_count, key_next;
 static uint64_t    tick;
 static uint8_t     memory[256];
-static handle_t    handles[HANDLES];
-static char        cwd[64]; /* without the leading slash */
 static uint8_t     pixels[PIXELS * 4];
 static gfx_surface_t bitmap; /* over pixels, once a size is set */
 static uint32_t    palette[256];
@@ -234,324 +193,6 @@ static uint8_t *io_memory(basic_io_t *io, uint64_t address, uint64_t size) {
 }
 
 /**
- * Works out a path from the top of the drive: from the current directory
- * unless it starts with '/', without a '/' at either end.
- *
- * @param path  the path
- * @param out   receives it (KERNAL_NAME_MAX + 1 bytes)
- */
-static void resolve(const char *path, char *out) {
-    if (path[0] == '/') {
-        snprintf(out, KERNAL_NAME_MAX + 1, "%s", path + 1);
-    } else if (cwd[0] && path[0]) {
-        snprintf(out, KERNAL_NAME_MAX + 1, "%s/%s", cwd, path);
-    } else {
-        snprintf(out, KERNAL_NAME_MAX + 1, "%s", cwd[0] ? cwd : path);
-    }
-    size_t length = strlen(out);
-    if (length > 0 && out[length - 1] == '/') {
-        out[length - 1] = '\0';
-    }
-}
-
-/**
- * The file or directory at a path.
- *
- * @param path  the path
- * @return      its place in files, -1 for the top directory, or -2 if
- *              there is none
- */
-static int find(const char *path) {
-    char full[KERNAL_NAME_MAX + 1];
-    resolve(path, full);
-    if (full[0] == '\0') {
-        return -1;
-    }
-    for (int i = 0; i < (int)FILE_COUNT; i++) {
-        if (strcasecmp(files[i].path, full) == 0) {
-            return i;
-        }
-    }
-    return -2;
-}
-
-/**
- * Describes a file of the drive.
- *
- * @param i     its place in files
- * @param info  receives its size, attributes and name (the last part)
- */
-static void describe(int i, kernal_file_info_t *info) {
-    const char *slash = strrchr(files[i].path, '/');
-    info->size        = files[i].text ? strlen(files[i].text) : 0;
-    info->attributes  = files[i].attributes;
-    snprintf(info->name, sizeof info->name, "%s", slash ? slash + 1 : files[i].path);
-}
-
-/**
- * Takes a free handle.
- *
- * @return  its number (1 and up), or KERNAL_ERR_TOO_MANY_FILES
- */
-static int64_t new_handle(void) {
-    for (int64_t h = 0; h < HANDLES; h++) {
-        if (!handles[h].used) {
-            handles[h] = (handle_t){ .used = true };
-            return h + 1;
-        }
-    }
-    return KERNAL_ERR_TOO_MANY_FILES;
-}
-
-/**
- * An open handle.
- *
- * @param handle  its number
- * @param file    true for a file, false for a directory
- * @return        it, or NULL if it is not open as that
- */
-static handle_t *get_handle(int64_t handle, bool file) {
-    if (handle < 1 || handle > HANDLES || !handles[handle - 1].used) {
-        return NULL;
-    }
-    handle_t *h = &handles[handle - 1];
-    return (h->file >= 0) == file ? h : NULL;
-}
-
-/**
- * Opens a file.
- *
- * @param io    the machine
- * @param path  its path
- * @return      a handle, or a KERNAL_ERR_* code
- */
-static int64_t io_open(basic_io_t *io, const char *path) {
-    (void)io;
-    int i = find(path);
-    if (i == -2) {
-        return KERNAL_ERR_NOT_FOUND;
-    }
-    if (i == -1 || !files[i].text) {
-        return KERNAL_ERR_IS_DIRECTORY;
-    }
-    int64_t handle = new_handle();
-    if (handle > 0) {
-        handles[handle - 1].file = i;
-    }
-    return handle;
-}
-
-/**
- * Reads from a file.
- *
- * @param io      the machine
- * @param handle  the file
- * @param buf     receives the bytes
- * @param size    how many at most
- * @return        bytes read, or KERNAL_ERR_BAD_HANDLE
- */
-static int64_t io_read(basic_io_t *io, int64_t handle, void *buf, uint64_t size) {
-    (void)io;
-    handle_t *h = get_handle(handle, true);
-    if (!h) {
-        return KERNAL_ERR_BAD_HANDLE;
-    }
-    const char *text = files[h->file].text;
-    uint64_t    left = strlen(text) - h->position;
-    uint64_t    n    = size < left ? size : left;
-    memcpy(buf, text + h->position, n);
-    h->position += n;
-    return (int64_t)n;
-}
-
-/**
- * Closes a file or directory.
- *
- * @param io      the machine
- * @param handle  the handle
- * @return        0, or KERNAL_ERR_BAD_HANDLE
- */
-static int64_t io_close(basic_io_t *io, int64_t handle) {
-    (void)io;
-    if (handle < 1 || handle > HANDLES || !handles[handle - 1].used) {
-        return KERNAL_ERR_BAD_HANDLE;
-    }
-    handles[handle - 1].used = false;
-    return 0;
-}
-
-/**
- * Describes a file or directory.
- *
- * @param io    the machine
- * @param path  its path
- * @param info  receives the description
- * @return      0, or KERNAL_ERR_NOT_FOUND
- */
-static int64_t io_stat(basic_io_t *io, const char *path, kernal_file_info_t *info) {
-    (void)io;
-    int i = find(path);
-    if (i == -2) {
-        return KERNAL_ERR_NOT_FOUND;
-    }
-    if (i == -1) {
-        *info = (kernal_file_info_t){ .attributes = KERNAL_ATTR_DIRECTORY };
-        return 0;
-    }
-    describe(i, info);
-    return 0;
-}
-
-/**
- * Opens a directory.
- *
- * @param io    the machine
- * @param path  its path
- * @return      a handle, or a KERNAL_ERR_* code
- */
-static int64_t io_opendir(basic_io_t *io, const char *path) {
-    (void)io;
-    int i = find(path);
-    if (i == -2) {
-        return KERNAL_ERR_NOT_FOUND;
-    }
-    if (i >= 0 && files[i].text) {
-        return KERNAL_ERR_NOT_DIRECTORY;
-    }
-    int64_t handle = new_handle();
-    if (handle > 0) {
-        handles[handle - 1].file = -1;
-        resolve(path, handles[handle - 1].prefix);
-    }
-    return handle;
-}
-
-/**
- * Whether a file of the drive is directly in a directory.
- *
- * @param i       its place in files
- * @param prefix  the directory's path from the top ("" for the top)
- * @return        true if it is
- */
-static bool in_directory(int i, const char *prefix) {
-    const char *path   = files[i].path;
-    size_t      length = strlen(prefix);
-    if (length > 0) {
-        if (strncasecmp(path, prefix, length) != 0 || path[length] != '/') {
-            return false;
-        }
-        path += length + 1;
-    }
-    return strchr(path, '/') == NULL;
-}
-
-/**
- * The next entry of a directory.
- *
- * @param io      the machine
- * @param handle  the directory
- * @param info    receives the entry
- * @return        1, 0 after the last, or KERNAL_ERR_BAD_HANDLE
- */
-static int64_t io_readdir(basic_io_t *io, int64_t handle, kernal_file_info_t *info) {
-    (void)io;
-    handle_t *h = get_handle(handle, false);
-    if (!h) {
-        return KERNAL_ERR_BAD_HANDLE;
-    }
-    while (h->position < FILE_COUNT) {
-        int i = (int)h->position++;
-        if (in_directory(i, h->prefix)) {
-            describe(i, info);
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/**
- * Changes the current directory.
- *
- * @param io    the machine
- * @param path  the new one; ".." goes up
- * @return      0, or a KERNAL_ERR_* code
- */
-static int64_t io_chdir(basic_io_t *io, const char *path) {
-    (void)io;
-    if (strcmp(path, "..") == 0) {
-        char *slash = strrchr(cwd, '/');
-        *(slash ? slash : cwd) = '\0';
-        return 0;
-    }
-    int i = find(path);
-    if (i == -2) {
-        return KERNAL_ERR_NOT_FOUND;
-    }
-    if (i >= 0 && files[i].text) {
-        return KERNAL_ERR_NOT_DIRECTORY;
-    }
-    char full[KERNAL_NAME_MAX + 1];
-    resolve(path, full);
-    size_t length = strlen(full) < sizeof cwd ? strlen(full) : sizeof cwd - 1;
-    memcpy(cwd, full, length);
-    cwd[length] = '\0';
-    return 0;
-}
-
-/**
- * The current directory.
- *
- * @param io    the machine
- * @param buf   receives its path
- * @param size  size of buf
- * @return      the path's length
- */
-static int64_t io_getcwd(basic_io_t *io, char *buf, uint64_t size) {
-    (void)io;
-    return snprintf(buf, size, "/%s", cwd);
-}
-
-/**
- * The selected drive: always A.
- *
- * @param io  the machine
- * @return    'A'
- */
-static int64_t io_drive_get(basic_io_t *io) {
-    (void)io;
-    return 'A';
-}
-
-/**
- * Selects a drive: only A exists.
- *
- * @param io      the machine
- * @param letter  its letter
- * @return        0, or KERNAL_ERR_NO_DRIVE
- */
-static int64_t io_drive_set(basic_io_t *io, int letter) {
-    (void)io;
-    return letter == 'A' ? 0 : KERNAL_ERR_NO_DRIVE;
-}
-
-/**
- * Describes a drive: A "SIXTYFOUR", 64 MB free.
- *
- * @param io      the machine
- * @param letter  its letter
- * @param info    receives the description
- * @return        0, or KERNAL_ERR_NO_DRIVE
- */
-static int64_t io_drive_info(basic_io_t *io, int letter, kernal_drive_info_t *info) {
-    (void)io;
-    if (letter != 'A') {
-        return KERNAL_ERR_NO_DRIVE;
-    }
-    *info = (kernal_drive_info_t){ 67108864, 64000000, 'A', "SIXTYFOUR" };
-    return 0;
-}
-
-/**
  * Runs a native program: noted as <RUN name>; CRASH.PRG crashes, and
  * SPIN.PRG is stopped with STOP.
  *
@@ -561,7 +202,7 @@ static int64_t io_drive_info(basic_io_t *io, int letter, kernal_drive_info_t *in
  * @return      0, or KERNAL_ERR_NOT_FOUND
  */
 static int64_t io_run(basic_io_t *io, const char *path, kernal_run_info_t *info) {
-    if (find(path) < 0) {
+    if (!drive_has(path)) {
         return KERNAL_ERR_NOT_FOUND;
     }
     io_write(io, "<RUN ", 5);
@@ -715,17 +356,22 @@ basic_io_t machine_io = {
     .border      = io_border,
     .ticks       = io_ticks,
     .memory      = io_memory,
-    .open        = io_open,
-    .read        = io_read,
-    .close       = io_close,
-    .stat        = io_stat,
-    .opendir     = io_opendir,
-    .readdir     = io_readdir,
-    .chdir       = io_chdir,
-    .getcwd      = io_getcwd,
-    .drive_get   = io_drive_get,
-    .drive_set   = io_drive_set,
-    .drive_info  = io_drive_info,
+    .open        = drive_open,
+    .read        = drive_read,
+    .write_file  = drive_write,
+    .close       = drive_close,
+    .stat        = drive_stat,
+    .kill        = drive_kill,
+    .rename      = drive_rename,
+    .mkdir       = drive_mkdir,
+    .rmdir       = drive_rmdir,
+    .opendir     = drive_opendir,
+    .readdir     = drive_readdir,
+    .chdir       = drive_chdir,
+    .getcwd      = drive_getcwd,
+    .drive_get   = drive_get,
+    .drive_set   = drive_select,
+    .drive_info  = drive_info,
     .run         = io_run,
     .device      = io_device,
     .gfx_mode    = io_gfx_mode,
@@ -746,8 +392,7 @@ void machine_reset(void) {
     col = row  = 0;
     line_count = line_next = 0;
     key_count = key_next = 0;
-    memset(handles, 0, sizeof handles);
-    cwd[0] = '\0';
+    drive_reset();
     bitmap = (gfx_surface_t){ 0 };
     for (uint32_t i = 0; i < 256; i++) {
         palette[i] = i * 0x010101;
@@ -799,9 +444,5 @@ void machine_add_key(int key) {
  * @return  the number
  */
 uint32_t machine_open_handles(void) {
-    uint32_t n = 0;
-    for (uint32_t h = 0; h < HANDLES; h++) {
-        n += handles[h].used;
-    }
-    return n;
+    return drive_open_handles();
 }

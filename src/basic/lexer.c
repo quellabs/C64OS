@@ -694,10 +694,10 @@ static bool word_char(char c) {
 }
 
 /**
- * Takes a bare word, such as a path after CD (CD GAMES/2024, TYPE
- * README.TXT): the characters from the next token on up to a blank, if
- * the word is all that is left of the statement. Anything else, such as
- * a string or an expression, is left for the parser.
+ * Takes a bare word, such as a path after CD (CD GAMES/2024, NAME A.TXT,
+ * B.TXT): the characters from the next token on up to a blank or a comma,
+ * if after it the statement ends or a comma follows. Anything else, such
+ * as a string or an expression, is left for the parser.
  *
  * @param lx      the lexer
  * @param start   receives where the word starts in the source
@@ -707,19 +707,21 @@ static bool word_char(char c) {
 bool lexer_word(lexer_t *lx, uint32_t *start, uint32_t *length) {
     uint32_t from = lx->state.next.offset;
     uint32_t end  = from;
-    while (end < lx->length && !ends_word(lx->source[end])) {
+    while (end < lx->length && !ends_word(lx->source[end]) && lx->source[end] != ',') {
         if (!word_char(lx->source[end])) {
             return false;
         }
         end++;
     }
 
-    /* After the word and its blanks, the statement must end. */
+    /* After the word and its blanks, the statement must end, or the next
+     * value follow a comma. */
     uint32_t rest = end;
     while (rest < lx->length && (lx->source[rest] == ' ' || lx->source[rest] == '\t')) {
         rest++;
     }
-    if (end == from || !ends_word(rest < lx->length ? lx->source[rest] : 0)) {
+    char after = rest < lx->length ? lx->source[rest] : 0;
+    if (end == from || !(ends_word(after) || after == ',')) {
         return false;
     }
 

@@ -50,8 +50,10 @@
     X(ELSEIF, "ELSEIF", 0)         \
     X(END, "END", 0)               \
     X(EOF, "EOF", 0)               \
+    X(ERR, "ERR", 0)               \
     X(EXIT, "EXIT", 0)             \
     X(EXP, "EXP", 0)               \
+    X(FILECOPY, "FILECOPY", 0)     \
     X(FILEEXISTS, "FILEEXISTS", 0) \
     X(FIX, "FIX", 0)               \
     X(FOR, "FOR", 0)               \
@@ -69,6 +71,7 @@
     X(INT, "INT", 0)               \
     X(INTEGER, "INTEGER", 0)       \
     X(IS, "IS", 0)                 \
+    X(KILL, "KILL", 0)             \
     X(LBOUND, "LBOUND", 0)         \
     X(LCASE, "LCASE", 1)           \
     X(LEFT, "LEFT", 1)             \
@@ -83,7 +86,9 @@
     X(LOOP, "LOOP", 0)             \
     X(LTRIM, "LTRIM", 1)           \
     X(MID, "MID", 1)               \
+    X(MKDIR, "MKDIR", 0)           \
     X(MOD, "MOD", 0)               \
+    X(NAME, "NAME", 0)             \
     X(NEW, "NEW", 0)               \
     X(NEXT, "NEXT", 0)             \
     X(NOT, "NOT", 0)               \
@@ -109,6 +114,7 @@
     X(RETURN, "RETURN", 0)         \
     X(RGB, "RGB", 0)               \
     X(RIGHT, "RIGHT", 1)           \
+    X(RMDIR, "RMDIR", 0)           \
     X(RND, "RND", 0)               \
     X(RTRIM, "RTRIM", 1)           \
     X(RUN, "RUN", 0)               \
@@ -148,6 +154,7 @@
     X(VAR, "VAR", 0)               \
     X(WEND, "WEND", 0)             \
     X(WHILE, "WHILE", 0)           \
+    X(WRITE, "WRITE", 0)           \
     X(XOR, "XOR", 0)
 
 #define BASIC_KEYWORD_ENUM(name, text, dollar) TOK_##name,

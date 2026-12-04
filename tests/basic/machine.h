@@ -2,7 +2,8 @@
  * The pretend machine BASIC's tests run on: a screen that records what is
  * printed (and notes colours, CLS and the like as <...>), a keyboard that
  * types what the test says, 256 bytes of memory for PEEK and POKE, a drive
- * whose files are strings, and a small bitmap.
+ * whose files are strings (drive.h; machine_reset puts its files back),
+ * and a small bitmap.
  *
  * The drive, A "SIXTYFOUR", holds:
  *   README.TXT      "HELLO\nWORLD\n"

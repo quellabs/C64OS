@@ -2,9 +2,8 @@
  * The file rules (docs/basic.md, "Drives and files"):
  *   OPEN name FOR INPUT | OUTPUT | APPEND AS [#]n
  *   CLOSE [[#]n, ...]           without numbers: every open file
- * OUTPUT and APPEND are read here so that FreeBASIC programs parse; the
- * semantic analysis turns them away while drives are read-only. INPUT #
- * and PRINT # are read by their statements' own rules.
+ * INPUT #, LINE INPUT #, PRINT # and WRITE # are read by their
+ * statements' own rules.
  */
 #include "basic/rules/rules.h"
 

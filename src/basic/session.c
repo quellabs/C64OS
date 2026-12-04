@@ -138,6 +138,8 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
     if (basic_setjmp(&s->errors.jump) != 0) {
         if (!running) {
             symbols_rollback(&s->symbols, mark);
+        } else {
+            s->interp.err = basic_error_number(s->errors.code);
         }
         interp_recover(&s->interp);
         report(s, false);
@@ -205,6 +207,7 @@ static void run_program(session_t *s) {
         if (running) {
             interp_recover(&s->interp);
             interp_leave_program(&s->interp);
+            s->interp.err = basic_error_number(s->errors.code);
         }
         report(s, true);
         return;

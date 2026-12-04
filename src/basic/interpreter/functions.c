@@ -440,6 +440,8 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return (double)heap_available(in->heap);
     case TOK_TIMER:
         return (double)in->io->ticks(in->io) / 60;
+    case TOK_ERR:
+        return in->err;
     case TOK_FREEFILE:
     case TOK_EOF:
     case TOK_LOF:
@@ -448,6 +450,12 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return graphics_point(in, node);
     case TOK_FILEEXISTS:
         return file_exists(in, node);
+    case TOK_KILL:
+    case TOK_NAME:
+    case TOK_MKDIR:
+    case TOK_RMDIR:
+    case TOK_FILECOPY:
+        return manage_function(in, node);
     case TOK_LEN: {
         basic_string_t *s = eval_string(in, node->a);
         double          n = string_length(s);

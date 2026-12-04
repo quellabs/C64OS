@@ -413,8 +413,8 @@ statements work on the selected drive.
 `FILECOPY` also take bare paths, as at the old prompt: `CD GAMES`,
 `CD ..`, `DIR *.TXT`, `TYPE README.TXT`, `KILL OLD.TXT`,
 `NAME A.TXT, B.TXT`. A single word with no quotes, spaces or parentheses
-is always the path, never a variable; write `KILL (name)` or
-`KILL name + ""` to use a variable, and quotes for a name with spaces.
+is always the path, never a variable; write `KILL (file)` or
+`KILL file + ""` to use a variable, and quotes for a name with spaces.
 
 `KILL`, `NAME`, `MKDIR`, `RMDIR` and `FILECOPY` are FreeBASIC's functions,
 and can be used either way, as in FreeBASIC:
@@ -471,7 +471,8 @@ size, `FREEFILE` a free file number. Reading past the end is
 `PRINT #n` writes what `PRINT` would put on the screen: `;`, `,` zones and
 the space before positive numbers alike. `WRITE #n, a, b` writes values
 for `INPUT #` to read back: strings in quotes, commas between, no spaces
-(`"ALICE",120`). Lines end in LF. Writing to a file opened `FOR INPUT`,
+(`"ALICE",120`). `WRITE` without `#n` writes the same to the screen.
+Lines end in LF. Writing to a file opened `FOR INPUT`,
 or reading one opened for writing, is `?BAD FILE MODE ERROR`.
 
 File numbers go from 1 to 255, and up to 15 files can be open at once. A

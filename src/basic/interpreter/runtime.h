@@ -9,7 +9,9 @@
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
  *   print.c        PRINT and INPUT, on the screen and from files;
- *   files.c        OPEN, CLOSE and reading open files;
+ *   files.c        OPEN, CLOSE and writing open files;
+ *   file_read.c    reading open files;
+ *   file_manage.c  KILL, NAME, MKDIR, RMDIR and FILECOPY;
  *   drives.c       DIR, CD, DRIVE, TYPE, SHOW and the drive functions;
  *   graphics.c     graphics modes, drawing and colours;
  *   data.c         DATA, READ and RESTORE.
@@ -73,12 +75,20 @@ void exec_print(interp_t *in, const ast_node_t *node);
 void exec_input(interp_t *in, const ast_node_t *node);
 
 /* files.c */
-void            exec_open(interp_t *in, const ast_node_t *node);
-void            exec_close(interp_t *in, const ast_node_t *node);
-basic_file_t   *file_for(interp_t *in, const ast_node_t *number);
+void          exec_open(interp_t *in, const ast_node_t *node);
+void          exec_close(interp_t *in, const ast_node_t *node);
+basic_file_t *file_for(interp_t *in, const ast_node_t *number);
+bool          file_at_end(const basic_file_t *f);
+void   file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line);
+double file_function(interp_t *in, const ast_node_t *node);
+
+/* file_manage.c */
+void   exec_manage_command(interp_t *in, const ast_node_t *node);
+double manage_function(interp_t *in, const ast_node_t *node);
+
+/* file_read.c */
 basic_string_t *file_read_line(interp_t *in, basic_file_t *f, uint32_t line);
 basic_string_t *file_read_field(interp_t *in, basic_file_t *f, uint32_t line);
-double          file_function(interp_t *in, const ast_node_t *node);
 
 /* drives.c */
 __attribute__((noreturn)) void kernal_error(interp_t *in, int64_t code, uint32_t line);

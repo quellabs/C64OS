@@ -104,7 +104,7 @@ static void read_text(program_t *pr, uint32_t index, uint32_t line) {
 
     /* The whole file, after the texts already read. */
     char   *text   = pr->area + pr->used;
-    int64_t handle = pr->io->open(pr->io, f->name);
+    int64_t handle = pr->io->open(pr->io, f->name, KERNAL_MODE_READ);
     r              = handle < 0 ? handle : read_all(pr, handle, info.size, text);
     if (handle >= 0) {
         pr->io->close(pr->io, handle);

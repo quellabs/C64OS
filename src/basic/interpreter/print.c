@@ -1,7 +1,6 @@
 /*
- * PRINT and INPUT (docs/basic.md, "The screen", "The keyboard" and "Drives
- * and files"): on the screen, and INPUT # and LINE INPUT # from a file.
- * Files only open FOR INPUT, so PRINT # finds no file it can write to.
+ * PRINT, WRITE and INPUT (docs/basic.md, "The screen", "The keyboard" and
+ * "Drives and files"): on the screen, and with #n to and from a file.
  */
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
@@ -27,17 +26,46 @@ static void put(interp_t *in, const char *text, uint32_t length) {
 }
 
 /**
+ * Puts out text for PRINT or WRITE: on the screen, or into a file.
+ *
+ * @param in      the interpreter
+ * @param f       the file, or NULL for the screen
+ * @param text    the text
+ * @param length  its length
+ * @param line    the program line, for errors
+ */
+static void out(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line) {
+    if (f) {
+        file_write(in, f, text, length, line);
+    } else {
+        put(in, text, length);
+    }
+}
+
+/**
+ * Puts out a string's text, and lets the string go.
+ *
+ * @param in    the interpreter
+ * @param f     the file, or NULL for the screen
+ * @param s     the string
+ * @param line  the program line, for errors
+ */
+static void out_string(interp_t *in, basic_file_t *f, basic_string_t *s, uint32_t line) {
+    out(in, f, string_text(s), string_length(s), line);
+    string_release(in->heap, s);
+}
+
+/**
  * Prints one of PRINT's values: a string as it is, a number with a space
  * in front where the sign would go if it is not negative.
  *
  * @param in    the interpreter
+ * @param f     the file, or NULL for the screen
  * @param item  the expression
  */
-static void print_value(interp_t *in, const ast_node_t *item) {
+static void print_value(interp_t *in, basic_file_t *f, const ast_node_t *item) {
     if (item->type == TYPE_STRING) {
-        basic_string_t *s = eval_string(in, item);
-        put(in, string_text(s), string_length(s));
-        string_release(in->heap, s);
+        out_string(in, f, eval_string(in, item), item->line);
         return;
     }
 
@@ -45,47 +73,82 @@ static void print_value(interp_t *in, const ast_node_t *item) {
     char     text[NUMBER_TEXT_MAX + 1];
     uint32_t length = number_format(x, text + 1);
     text[0]         = ' ';
-    put(in, text[1] == '-' ? text + 1 : text, text[1] == '-' ? length : length + 1);
+    bool minus      = text[1] == '-';
+    out(in, f, minus ? text + 1 : text, minus ? length : length + 1, item->line);
 }
 
 /**
  * Moves on to the next print zone, for PRINT's comma.
  *
- * @param in  the interpreter
+ * @param in    the interpreter
+ * @param f     the file, or NULL for the screen
+ * @param line  the program line, for errors
  */
-static void next_zone(interp_t *in) {
-    int col, row;
-    in->io->cursor_get(in->io, &col, &row);
+static void next_zone(interp_t *in, basic_file_t *f, uint32_t line) {
+    int col = 0, row;
+    if (f) {
+        col = (int)f->column;
+    } else {
+        in->io->cursor_get(in->io, &col, &row);
+    }
     for (int spaces = ZONE - col % ZONE; spaces > 0; spaces--) {
-        put(in, " ", 1);
+        out(in, f, " ", 1, line);
     }
 }
 
 /**
+ * Runs WRITE: its values separated by commas, strings between quotes and
+ * numbers without a space in front, then a line end, so that INPUT can
+ * read them back.
+ *
+ * @param in    the interpreter
+ * @param f     the file, or NULL for the screen
+ * @param node  the PRINT, with AST_WRITE
+ */
+static void write_values(interp_t *in, basic_file_t *f, const ast_node_t *node) {
+    for (const ast_node_t *item = node->a; item; item = item->next) {
+        if (item != node->a) {
+            out(in, f, ",", 1, node->line);
+        }
+        if (item->type == TYPE_STRING) {
+            out(in, f, "\"", 1, node->line);
+            out_string(in, f, eval_string(in, item), node->line);
+            out(in, f, "\"", 1, node->line);
+        } else {
+            char     text[NUMBER_TEXT_MAX];
+            uint32_t length = number_format(eval_number(in, item), text);
+            out(in, f, text, length, node->line);
+        }
+    }
+    out(in, f, "\n", 1, node->line);
+}
+
+/**
  * Runs PRINT: its values in order, ; joining them and , moving to the next
- * zone; the line ends unless the last thing is a ; or ,.
+ * zone; the line ends unless the last thing is a ; or ,. With #n it writes
+ * to a file open for writing. WRITE runs here too.
  *
  * @param in    the interpreter
  * @param node  the PRINT
  */
 void exec_print(interp_t *in, const ast_node_t *node) {
-    /* No file is open for writing yet. */
-    if (node->c) {
-        file_for(in, node->c);
-        interp_raise(in, BASIC_ERR_BAD_FILE_NUMBER, node->line);
+    basic_file_t *f = node->c ? file_for(in, node->c) : NULL;
+    if (node->flags & AST_WRITE) {
+        write_values(in, f, node);
+        return;
     }
 
     const ast_node_t *last = NULL;
     for (const ast_node_t *item = node->a; item; item = item->next) {
         if (item->kind != AST_SEPARATOR) {
-            print_value(in, item);
+            print_value(in, f, item);
         } else if (item->op == TOK_COMMA) {
-            next_zone(in);
+            next_zone(in, f, node->line);
         }
         last = item;
     }
     if (!last || last->kind != AST_SEPARATOR) {
-        put(in, "\n", 1);
+        out(in, f, "\n", 1, node->line);
     }
 }
 

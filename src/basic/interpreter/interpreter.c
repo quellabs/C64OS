@@ -86,6 +86,12 @@ void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
     heap_free(in->heap, in->data);
     in->data       = NULL;
     in->data_count = 0;
+
+    /* What files have waiting goes to the drive now; failing is an error. */
+    int64_t r = interp_flush_files(in);
+    if (r < 0) {
+        kernal_error(in, r, 0);
+    }
 }
 
 /**
@@ -143,6 +149,9 @@ void interp_recover(interp_t *in) {
         in->io->close(in->io, in->work_handle);
         in->work_handle = 0;
     }
+
+    /* What files have waiting is written; one error is told already. */
+    (void)interp_flush_files(in);
 }
 
 /**
@@ -172,6 +181,7 @@ void interp_enter_program(interp_t *in) {
     in->global_count  = 0;
     in->in_program    = true;
     in->key_count     = 0;
+    in->err           = 0;
     interp_close_files(in);
 }
 

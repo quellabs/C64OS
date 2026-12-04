@@ -1,12 +1,16 @@
 #include "basic/errors.h"
 #include "shared/kernal.h"
 
-#define BASIC_ERROR_TEXT(name, text) text,
+#define BASIC_ERROR_TEXT(name, text, number)   text,
+#define BASIC_ERROR_NUMBER(name, text, number) number,
 
-/* The messages, in the order of the codes (BASIC_OK has none). */
+/* The messages and numbers, in the order of the codes (BASIC_OK has
+ * none). */
 static const char *const messages[] = { "", BASIC_ERRORS(BASIC_ERROR_TEXT) };
+static const uint16_t    numbers[]  = { 0, BASIC_ERRORS(BASIC_ERROR_NUMBER) };
 
 _Static_assert(sizeof messages / sizeof messages[0] == BASIC_ERROR_COUNT, "a message per code");
+_Static_assert(sizeof numbers / sizeof numbers[0] == BASIC_ERROR_COUNT, "a number per code");
 
 /**
  * The message for an error code, without the "?" and " ERROR" around it.
@@ -19,6 +23,20 @@ const char *basic_error_message(basic_error_code_t code) {
         return "";
     }
     return messages[code];
+}
+
+/**
+ * The number ERR gives for an error.
+ *
+ * @param code  the error
+ * @return      its number, such as 2 for FILE NOT FOUND; 0 for BASIC_OK,
+ *              an unknown code, or an error found before a program runs
+ */
+uint32_t basic_error_number(basic_error_code_t code) {
+    if (code <= BASIC_OK || code >= BASIC_ERROR_COUNT) {
+        return 0;
+    }
+    return numbers[code];
 }
 
 /**
@@ -45,6 +63,18 @@ basic_error_code_t basic_kernal_error(int64_t code) {
         return BASIC_ERR_TOO_MANY_FILES;
     case KERNAL_ERR_NO_MEMORY:
         return BASIC_ERR_OUT_OF_MEMORY;
+    case KERNAL_ERR_EXISTS:
+        return BASIC_ERR_FILE_ALREADY_EXISTS;
+    case KERNAL_ERR_DISK_FULL:
+        return BASIC_ERR_DISK_FULL;
+    case KERNAL_ERR_BAD_NAME:
+        return BASIC_ERR_BAD_FILE_NAME;
+    case KERNAL_ERR_NOT_EMPTY:
+        return BASIC_ERR_DIRECTORY_NOT_EMPTY;
+    case KERNAL_ERR_IN_USE:
+        return BASIC_ERR_FILE_ALREADY_OPEN; /* a directory: the caller says so */
+    case KERNAL_ERR_READ_ONLY:
+        return BASIC_ERR_FILE_IS_READ_ONLY;
     default: /* a bad argument, a path too long */
         return BASIC_ERR_ILLEGAL_FUNCTION_CALL;
     }

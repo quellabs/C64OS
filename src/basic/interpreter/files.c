@@ -1,22 +1,15 @@
 /*
- * Files opened with OPEN (docs/basic.md, "Drives and files"). Drives are
- * read-only for now, so files open FOR INPUT only, and are read through a
- * buffer by INPUT # and LINE INPUT # (print.c). EOF, LOF and FREEFILE tell
- * about them; CLOSE closes them, and so does the end of a program.
+ * Files opened with OPEN (docs/basic.md, "Drives and files"): the table of
+ * open files, OPEN and CLOSE, writing, and EOF, LOF and FREEFILE. Files
+ * FOR INPUT are read through a buffer by INPUT # and LINE INPUT #
+ * (file_read.c). Files FOR OUTPUT and FOR APPEND are written by PRINT #
+ * and WRITE # (print.c) through the same buffer, which goes to the drive
+ * when it is full, at CLOSE, and when a program or a line typed at READY.
+ * ends.
  */
 #include "basic/interpreter/runtime.h"
 
 #define FILE_NUMBER_MAX 255
-#define TEXT_CHUNK      256 /* bytes of a line gathered before making a string */
-
-/* Text being read from a file: the string so far, and a chunk to add. */
-typedef struct {
-    char            chunk[TEXT_CHUNK];
-    uint32_t        length;
-    basic_string_t *done;
-} text_t;
-
-static basic_string_t *text_finish(interp_t *in, text_t *t, uint32_t line);
 
 /**
  * The open file with a number.
@@ -50,36 +43,196 @@ basic_file_t *file_for(interp_t *in, const ast_node_t *number) {
 }
 
 /**
- * Closes a file.
+ * Whether there is nothing more to read from a file: it has been read to
+ * its end, or it is open for writing.
  *
- * @param in  the interpreter
- * @param f   the file
+ * @param f  the file
+ * @return   true if so
  */
-static void close_file(interp_t *in, basic_file_t *f) {
-    in->io->close(in->io, f->handle);
-    f->number = 0;
+bool file_at_end(const basic_file_t *f) {
+    return f->writing || f->position >= f->size;
 }
 
 /**
- * Closes every file, DIR()'s search, and a file TYPE or DIR left open
- * when stopped (at the end of a program, CLR, NEW).
+ * Writes out the bytes a file open for writing has waiting.
  *
  * @param in  the interpreter
+ * @param f   the file
+ * @return    0, or a KERNAL_ERR_* code (KERNAL_ERR_DISK_FULL if not all
+ *            of them fitted)
  */
-void interp_close_files(interp_t *in) {
+static int64_t flush(interp_t *in, basic_file_t *f) {
+    uint32_t waiting = f->buffered;
+    if (!f->writing || waiting == 0) {
+        return 0;
+    }
+
+    /* The buffer is emptied either way, so that a failure is not repeated. */
+    int64_t written = in->io->write_file(in->io, f->handle, f->buffer, waiting);
+    f->buffered     = 0;
+    if (written < 0) {
+        return written;
+    }
+    return (uint64_t)written < waiting ? KERNAL_ERR_DISK_FULL : 0;
+}
+
+/**
+ * Closes a file, writing out what it has waiting first.
+ *
+ * @param in  the interpreter
+ * @param f   the file
+ * @return    0, or a KERNAL_ERR_* code if the writing failed
+ */
+static int64_t close_file(interp_t *in, basic_file_t *f) {
+    int64_t written = flush(in, f);
+    int64_t closed  = in->io->close(in->io, f->handle);
+    f->number       = 0;
+    return written < 0 ? written : closed;
+}
+
+/**
+ * Closes every file, writing out what they have waiting, and DIR()'s
+ * search. Gives the first error, if any.
+ *
+ * @param in  the interpreter
+ * @return    0, or a KERNAL_ERR_* code
+ */
+static int64_t close_all(interp_t *in) {
+    int64_t error = 0;
     for (uint32_t i = 0; i < FILES_MAX; i++) {
         if (in->files[i].number != 0) {
-            close_file(in, &in->files[i]);
+            int64_t r = close_file(in, &in->files[i]);
+            error     = error < 0 ? error : r;
         }
     }
     if (in->dir_handle > 0) {
         in->io->close(in->io, in->dir_handle);
         in->dir_handle = 0;
     }
+    return error;
 }
 
 /**
- * Runs OPEN name FOR INPUT AS #n.
+ * Closes every file, DIR()'s search, and a file TYPE or DIR left open
+ * when stopped (at the end of a program, CLR, NEW). What is waiting to be
+ * written is written; if that fails, there is no one left to tell.
+ *
+ * @param in  the interpreter
+ */
+void interp_close_files(interp_t *in) {
+    (void)close_all(in);
+}
+
+/**
+ * Writes out what every file open for writing has waiting (when a program
+ * or a line typed at READY. ends, or an error stops it).
+ *
+ * @param in  the interpreter
+ * @return    0, or the first KERNAL_ERR_* code
+ */
+int64_t interp_flush_files(interp_t *in) {
+    int64_t error = 0;
+    for (uint32_t i = 0; i < FILES_MAX; i++) {
+        int64_t r = in->files[i].number != 0 ? flush(in, &in->files[i]) : 0;
+        error     = error < 0 ? error : r;
+    }
+    return error;
+}
+
+/**
+ * Writes text to a file open for writing, through its buffer, keeping
+ * count of the column for PRINT #'s zones.
+ *
+ * @param in      the interpreter
+ * @param f       the file
+ * @param text    the text
+ * @param length  its length
+ * @param line    the program line, for errors
+ */
+void file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line) {
+    if (!f->writing) {
+        interp_raise(in, BASIC_ERR_BAD_FILE_MODE, line);
+    }
+    for (uint32_t i = 0; i < length; i++) {
+        if (f->buffered == FILE_BUFFER) {
+            int64_t r = flush(in, f);
+            if (r < 0) {
+                kernal_error(in, r, line);
+            }
+        }
+        f->buffer[f->buffered++] = (uint8_t)text[i];
+        f->column                = text[i] == '\n' ? 0 : f->column + 1;
+        f->size++;
+    }
+}
+
+/**
+ * Finds a free place for a file OPEN opens.
+ *
+ * @param in      the interpreter
+ * @param number  the file number it is to have
+ * @param line    the program line, for errors
+ * @return        the place; raises BAD FILE NUMBER, FILE ALREADY OPEN or
+ *                TOO MANY FILES
+ */
+static basic_file_t *free_place(interp_t *in, int64_t number, uint32_t line) {
+    if (number < 1 || number > FILE_NUMBER_MAX) {
+        interp_raise(in, BASIC_ERR_BAD_FILE_NUMBER, line);
+    }
+    if (find(in, number)) {
+        interp_raise(in, BASIC_ERR_FILE_ALREADY_OPEN, line);
+    }
+    for (uint32_t i = 0; i < FILES_MAX; i++) {
+        if (in->files[i].number == 0) {
+            return &in->files[i];
+        }
+    }
+    interp_raise(in, BASIC_ERR_TOO_MANY_FILES, line);
+}
+
+/**
+ * Opens a file to read it; its size is for EOF and LOF.
+ *
+ * @param in    the interpreter
+ * @param path  its path
+ * @param size  receives its size
+ * @return      the handle, or a KERNAL_ERR_* code
+ */
+static int64_t open_input(interp_t *in, const char *path, uint64_t *size) {
+    kernal_file_info_t info;
+    int64_t            r = in->io->stat(in->io, path, &info);
+    if (r == 0 && (info.attributes & KERNAL_ATTR_DIRECTORY)) {
+        r = KERNAL_ERR_IS_DIRECTORY;
+    }
+    if (r < 0) {
+        return r;
+    }
+    *size = info.size;
+    return in->io->open(in->io, path, KERNAL_MODE_READ);
+}
+
+/**
+ * Opens a file to write it: FOR OUTPUT empties it, FOR APPEND writes after
+ * what is in it. Either makes it if it is missing.
+ *
+ * @param in      the interpreter
+ * @param path    its path
+ * @param append  true for FOR APPEND
+ * @param size    receives its size so far
+ * @return        the handle, or a KERNAL_ERR_* code
+ */
+static int64_t open_output(interp_t *in, const char *path, bool append, uint64_t *size) {
+    int64_t handle = in->io->open(in->io, path, append ? KERNAL_MODE_APPEND : KERNAL_MODE_WRITE);
+    kernal_file_info_t info;
+    *size = 0;
+    if (handle > 0 && append && in->io->stat(in->io, path, &info) == 0) {
+        *size = info.size;
+    }
+    return handle;
+}
+
+/**
+ * Runs OPEN name FOR INPUT | OUTPUT | APPEND AS #n.
  *
  * @param in    the interpreter
  * @param node  the OPEN
@@ -87,238 +240,41 @@ void interp_close_files(interp_t *in) {
 void exec_open(interp_t *in, const ast_node_t *node) {
     char path[KERNAL_NAME_MAX + 1];
     eval_path(in, node->a, path);
-    int64_t number = eval_integer(in, node->b);
-    if (number < 1 || number > FILE_NUMBER_MAX) {
-        interp_raise(in, BASIC_ERR_BAD_FILE_NUMBER, node->line);
-    }
-    if (find(in, number)) {
-        interp_raise(in, BASIC_ERR_FILE_ALREADY_OPEN, node->line);
-    }
-    basic_file_t *f = in->files;
-    while (f < in->files + FILES_MAX && f->number != 0) {
-        f++;
-    }
-    if (f == in->files + FILES_MAX) {
-        interp_raise(in, BASIC_ERR_TOO_MANY_FILES, node->line);
-    }
+    int64_t       number = eval_integer(in, node->b);
+    basic_file_t *f      = free_place(in, number, node->line);
 
-    /* It must be a file; its size is for EOF and LOF. */
-    kernal_file_info_t info;
-    int64_t            r = in->io->stat(in->io, path, &info);
-    if (r == 0 && (info.attributes & KERNAL_ATTR_DIRECTORY)) {
-        r = KERNAL_ERR_IS_DIRECTORY;
-    }
-    int64_t handle = r < 0 ? r : in->io->open(in->io, path);
+    uint64_t size    = 0;
+    bool     writing = node->op != TOK_INPUT;
+    int64_t  handle  = writing ? open_output(in, path, node->op == TOK_APPEND, &size)
+                               : open_input(in, path, &size);
     if (handle < 0) {
         kernal_error(in, handle, node->line);
     }
-    *f = (basic_file_t){ .number = (uint32_t)number, .handle = handle, .size = info.size };
+    *f = (basic_file_t){
+        .number = (uint32_t)number, .handle = handle, .writing = writing, .size = size
+    };
 }
 
 /**
- * Runs CLOSE: the files named, or all of them. A number that is not open
- * is passed over.
+ * Runs CLOSE: the files named, or all of them, writing out what they have
+ * waiting. A number that is not open is passed over.
  *
  * @param in    the interpreter
  * @param node  the CLOSE
  */
 void exec_close(interp_t *in, const ast_node_t *node) {
+    int64_t error = 0;
     if (!node->a) {
-        interp_close_files(in);
-        return;
+        error = close_all(in);
     }
     for (const ast_node_t *n = node->a; n; n = n->next) {
         basic_file_t *f = find(in, eval_integer(in, n));
-        if (f) {
-            close_file(in, f);
-        }
+        int64_t       r = f ? close_file(in, f) : 0;
+        error           = error < 0 ? error : r;
     }
-}
-
-/**
- * Whether a file has been read to its end.
- *
- * @param f  the file
- * @return   true at the end
- */
-static bool at_end(const basic_file_t *f) {
-    return f->position >= f->size;
-}
-
-/**
- * Looks at the next byte of a file without taking it, reading more into
- * its buffer when it runs out.
- *
- * @param in    the interpreter
- * @param f     the file
- * @param line  the program line, for errors
- * @return      the byte, or -1 at the end
- */
-static int peek_byte(interp_t *in, basic_file_t *f, uint32_t line) {
-    if (f->next < f->buffered) {
-        return f->buffer[f->next];
+    if (error < 0) {
+        kernal_error(in, error, node->line);
     }
-    if (at_end(f)) {
-        return -1;
-    }
-
-    int64_t got = in->io->read(in->io, f->handle, f->buffer, FILE_BUFFER);
-    if (got < 0) {
-        kernal_error(in, got, line);
-    }
-    f->buffered = (uint32_t)got;
-    f->next     = 0;
-    if (got == 0) {
-        f->size = f->position; /* shorter than it said: the end is here */
-        return -1;
-    }
-    return f->buffer[0];
-}
-
-/**
- * Takes the next byte of a file.
- *
- * @param in    the interpreter
- * @param f     the file
- * @param line  the program line, for errors
- * @return      the byte, or -1 at the end
- */
-static int take_byte(interp_t *in, basic_file_t *f, uint32_t line) {
-    int c = peek_byte(in, f, line);
-    if (c >= 0) {
-        f->next++;
-        f->position++;
-    }
-    return c;
-}
-
-/**
- * Adds a character to text being read, moving full chunks into the
- * string so far.
- *
- * @param in    the interpreter
- * @param t     the text
- * @param c     the character
- * @param line  the program line, for errors
- */
-static void text_add(interp_t *in, text_t *t, char c, uint32_t line) {
-    if (t->length == TEXT_CHUNK) {
-        t->done   = text_finish(in, t, line);
-        t->length = 0;
-    }
-    t->chunk[t->length++] = c;
-}
-
-/**
- * The text read so far as a string.
- *
- * @param in    the interpreter
- * @param t     the text
- * @param line  the program line, for errors
- * @return      the string, with one user
- */
-static basic_string_t *text_finish(interp_t *in, text_t *t, uint32_t line) {
-    basic_string_t *piece = string_new(in->heap, t->chunk, t->length, line);
-    if (!t->done) {
-        return piece;
-    }
-    basic_string_t *whole = string_join(in->heap, t->done, piece, line);
-    string_release(in->heap, t->done);
-    string_release(in->heap, piece);
-    t->done = NULL;
-    return whole;
-}
-
-/**
- * Reads LINE INPUT #'s line: up to a line end (LF or CR LF), which is
- * taken but not kept.
- *
- * @param in    the interpreter
- * @param f     the file
- * @param line  the program line, for errors
- * @return      the line; raises END OF FILE at the end
- */
-basic_string_t *file_read_line(interp_t *in, basic_file_t *f, uint32_t line) {
-    if (at_end(f)) {
-        interp_raise(in, BASIC_ERR_END_OF_FILE, line);
-    }
-
-    text_t t = { .length = 0, .done = NULL };
-    for (int c = take_byte(in, f, line); c >= 0 && c != '\n'; c = take_byte(in, f, line)) {
-        if (c != '\r') {
-            text_add(in, &t, (char)c, line);
-        }
-    }
-    return text_finish(in, &t, line);
-}
-
-/**
- * Passes over blanks, and line ends too when asked, in a file.
- *
- * @param in         the interpreter
- * @param f          the file
- * @param line_ends  pass over CR and LF as well
- * @param line       the program line, for errors
- */
-static void skip_blanks(interp_t *in, basic_file_t *f, bool line_ends, uint32_t line) {
-    for (;;) {
-        int  c     = peek_byte(in, f, line);
-        bool blank = c == ' ' || c == '\t' || (line_ends && (c == '\r' || c == '\n'));
-        if (!blank) {
-            return;
-        }
-        take_byte(in, f, line);
-    }
-}
-
-/**
- * Reads INPUT #'s next value: between quotes, or up to a comma or line
- * end, without the blanks around it. The comma or line end after it is
- * taken too.
- *
- * @param in    the interpreter
- * @param f     the file
- * @param line  the program line, for errors
- * @return      the value's text; raises END OF FILE at the end
- */
-basic_string_t *file_read_field(interp_t *in, basic_file_t *f, uint32_t line) {
-    skip_blanks(in, f, true, line);
-    int c = peek_byte(in, f, line);
-    if (c < 0) {
-        interp_raise(in, BASIC_ERR_END_OF_FILE, line);
-    }
-
-    /* Between quotes, or up to the comma with the blanks before it kept
-     * for now and dropped below. */
-    text_t t      = { .length = 0, .done = NULL };
-    bool   quoted = c == '"';
-    if (quoted) {
-        take_byte(in, f, line);
-    }
-    uint32_t kept = 0; /* the length without trailing blanks, in this chunk */
-    for (c = peek_byte(in, f, line); c >= 0; c = peek_byte(in, f, line)) {
-        if (quoted ? c == '"' : (c == ',' || c == '\r' || c == '\n')) {
-            break;
-        }
-        take_byte(in, f, line);
-        text_add(in, &t, (char)c, line);
-        kept = quoted || (c != ' ' && c != '\t') ? t.length : kept;
-    }
-    t.length = kept < t.length && !t.done ? kept : t.length;
-
-    /* Past the closing quote and the separator. */
-    if (quoted) {
-        take_byte(in, f, line);
-    }
-    skip_blanks(in, f, false, line);
-    c = peek_byte(in, f, line);
-    if (c == ',' || c == '\r' || c == '\n') {
-        take_byte(in, f, line);
-        if (c == '\r' && peek_byte(in, f, line) == '\n') {
-            take_byte(in, f, line);
-        }
-    }
-    return text_finish(in, &t, line);
 }
 
 /**
@@ -326,8 +282,9 @@ basic_string_t *file_read_field(interp_t *in, basic_file_t *f, uint32_t line) {
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
- * @return      EOF: -1 at the end, else 0; LOF: the size in bytes;
- *              FREEFILE: the lowest number not open
+ * @return      EOF: -1 at the end (always for a file open for writing),
+ *              else 0; LOF: the size in bytes; FREEFILE: the lowest number
+ *              not open
  */
 double file_function(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_FREEFILE) {
@@ -341,5 +298,5 @@ double file_function(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_LOF) {
         return (double)f->size;
     }
-    return at_end(f) ? -1 : 0;
+    return file_at_end(f) ? -1 : 0;
 }

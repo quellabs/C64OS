@@ -264,7 +264,7 @@ static void test_placement(void) {
     CHECK(passes("SUB s\nEXIT SUB\nRETURN\nEND SUB"));
     CHECK(fails("IF 1 THEN\nDIM SHARED x AS DOUBLE\nEND IF", BASIC_ERR_SYNTAX, 2));
     CHECK(fails("SUB s\nDIM SHARED x AS DOUBLE\nEND SUB", BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("OPEN \"X\" FOR OUTPUT AS 1", BASIC_ERR_SYNTAX, 1));
+    CHECK(passes("OPEN \"X\" FOR OUTPUT AS 1: OPEN \"Y\" FOR APPEND AS 2"));
 }
 
 /**

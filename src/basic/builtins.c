@@ -56,6 +56,7 @@ static const builtin_t builtins[] = {
     { TOK_INKEY,      S, 0, 0, "",    0                      },
     { TOK_TIME,       S, 0, 0, "",    0                      },
     { TOK_TIMER,      D, 0, 0, "",    0                      },
+    { TOK_ERR,        D, 0, 0, "",    0                      },
 
     /* Files and drives. */
     { TOK_CURDIR,     S, 0, 0, "",    0                      },
@@ -64,10 +65,17 @@ static const builtin_t builtins[] = {
     { TOK_FILEEXISTS, D, 1, 1, "S",   0                      },
     { TOK_FREEFILE,   D, 0, 0, "",    0                      },
     { TOK_LOF,        D, 1, 1, "D",   0                      },
+    { TOK_KILL,       D, 1, 1, "S",   0                      },
+    { TOK_NAME,       D, 2, 2, "SS",  0                      },
+    { TOK_MKDIR,      D, 1, 1, "S",   0                      },
+    { TOK_RMDIR,      D, 1, 1, "S",   0                      },
+    { TOK_FILECOPY,   D, 2, 2, "SS",  0                      },
 };
 
 /* The command statements. DIR is both: the statement lists a directory,
- * the function gives one name at a time. */
+ * the function gives one name at a time. KILL, NAME, MKDIR, RMDIR and
+ * FILECOPY are both too: the statement stops the program if it fails, the
+ * function gives the error's number. */
 static const builtin_t commands[] = {
     { TOK_BORDER,     N, 1, 1, "D",    0            },
     { TOK_CD,         N, 0, 1, "S",    0            },
@@ -77,14 +85,19 @@ static const builtin_t commands[] = {
     { TOK_COLOR,      N, 1, 2, "DD",   BUILTIN_OMIT },
     { TOK_DIR,        N, 0, 1, "S",    0            },
     { TOK_DRIVE,      N, 0, 1, "S",    0            },
+    { TOK_FILECOPY,   N, 2, 2, "SS",   0            },
     { TOK_HELP,       N, 0, 0, "",     0            },
+    { TOK_KILL,       N, 1, 1, "S",    0            },
     { TOK_LOAD,       N, 1, 1, "S",    0            },
     { TOK_LOCATE,     N, 1, 3, "DDD",  BUILTIN_OMIT },
+    { TOK_MKDIR,      N, 1, 1, "S",    0            },
+    { TOK_NAME,       N, 2, 2, "SS",   0            },
     { TOK_NEW,        N, 0, 0, "",     0            },
     { TOK_PALETTE,    N, 0, 4, "DDDD", 0            },
     { TOK_POKE,       N, 2, 2, "DD",   0            },
     { TOK_POKE32,     N, 2, 2, "DD",   0            },
     { TOK_RANDOMIZE,  N, 0, 1, "D",    0            },
+    { TOK_RMDIR,      N, 1, 1, "S",    0            },
     { TOK_RUN,        N, 0, 0, "",     0            },
     { TOK_SCREEN,     N, 1, 2, "DD",   0            },
     { TOK_SCREENINFO, N, 1, 3, "VVV",  BUILTIN_OMIT },

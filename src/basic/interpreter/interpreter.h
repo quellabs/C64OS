@@ -31,9 +31,9 @@
 #include "basic/interpreter/value.h"
 #include "basic/symbols.h"
 
-#define KEY_QUEUE   16  /* keys read while looking for STOP, kept for INKEY */
-#define FILES_MAX   15  /* files open at once (the KERNAL has 16 handles) */
-#define FILE_BUFFER 512 /* bytes read from a file at a time */
+#define KEY_QUEUE   16   /* keys read while looking for STOP, kept for INKEY */
+#define FILES_MAX   15   /* files open at once (the KERNAL has 16 handles) */
+#define FILE_BUFFER 4096 /* bytes read from or written to a file at a time */
 
 /* What a line asks of its caller once it has stopped. */
 typedef enum {
@@ -44,14 +44,16 @@ typedef enum {
     REQUEST_RUN,  /* run the loaded program */
 } interp_request_t;
 
-/* A file opened with OPEN, read through a buffer. */
+/* A file opened with OPEN, read or written through a buffer. */
 typedef struct {
     uint32_t number; /* its #number; 0: not in use */
     int64_t  handle;
-    uint64_t size;
-    uint64_t position; /* of the next byte to take */
-    uint32_t buffered; /* bytes in the buffer */
-    uint32_t next;     /* the next of them */
+    bool     writing;  /* FOR OUTPUT or FOR APPEND */
+    uint64_t size;     /* reading: the file's size; writing: the size so far */
+    uint64_t position; /* reading: of the next byte to take */
+    uint32_t buffered; /* bytes in the buffer: read and not taken, or to write */
+    uint32_t next;     /* reading: the next of them */
+    uint32_t column;   /* writing: the column, for PRINT #'s zones */
     uint8_t  buffer[FILE_BUFFER];
 } basic_file_t;
 
@@ -104,14 +106,16 @@ typedef struct {
     uint32_t           outer_count;
     interp_request_t   request;
     char               request_name[KERNAL_NAME_MAX + 1];
+    uint32_t           err; /* ERR: the number of the last error, 0 if none */
 } interp_t;
 
-void interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors);
-void interp_run(interp_t *in, ast_node_t *program, uint32_t globals);
-void interp_recover(interp_t *in);
-void interp_clear(interp_t *in);
-void interp_enter_program(interp_t *in);
-void interp_leave_program(interp_t *in);
-void interp_close_files(interp_t *in);
+void    interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors);
+void    interp_run(interp_t *in, ast_node_t *program, uint32_t globals);
+void    interp_recover(interp_t *in);
+void    interp_clear(interp_t *in);
+int64_t interp_flush_files(interp_t *in);
+void    interp_enter_program(interp_t *in);
+void    interp_leave_program(interp_t *in);
+void    interp_close_files(interp_t *in);
 
 #endif

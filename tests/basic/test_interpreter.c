@@ -10,6 +10,7 @@
 #include "basic/parser.h"
 #include "basic/semantic.h"
 #include "machine.h"
+#include "drive.h"
 #include "shared/keys.h"
 
 /* What a program runs with. */
@@ -413,12 +414,114 @@ static void test_files(void) {
     CHECK(stops("OPEN \"GAMES\" FOR INPUT AS #1", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
     CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #0", BASIC_ERR_BAD_FILE_NUMBER, 1));
     CHECK(stops("PRINT EOF(3)", BASIC_ERR_BAD_FILE_NUMBER, 1));
-    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nPRINT #1, 5", BASIC_ERR_BAD_FILE_NUMBER, 2));
+    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nPRINT #1, 5", BASIC_ERR_BAD_FILE_MODE, 2));
     CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nOPEN \"SCORES.TXT\" FOR INPUT AS #1",
                 BASIC_ERR_FILE_ALREADY_OPEN, 2));
     CHECK(stops("DIM t AS STRING\nOPEN \"README.TXT\" FOR INPUT AS #1\nLINE INPUT #1, t\n"
                 "LINE INPUT #1, t\nLINE INPUT #1, t",
                 BASIC_ERR_END_OF_FILE, 5));
+}
+
+/**
+ * Whether a program stops with an error on a file made read-only first.
+ *
+ * @param src   the program
+ * @param code  the error expected
+ * @return      true if it does
+ */
+static bool stops_read_only(const char *src, basic_error_code_t code) {
+    reset();
+    drive_set_read_only("README.TXT");
+    bool ran = execute(src, false);
+    interp_clear(&interp);
+    return !ran && errors.code == code && heap_empty();
+}
+
+/**
+ * Tests writing files: OPEN FOR OUTPUT and FOR APPEND, PRINT # and WRITE #,
+ * reading back what was written, and the errors.
+ */
+static void test_writing(void) {
+    /* PRINT # writes what PRINT shows, zones and all. */
+    CHECK(prints("OPEN \"OUT.TXT\" FOR OUTPUT AS #1\nPRINT #1, \"A\"; 1, -2\n"
+                 "PRINT #1, \"B\";\nPRINT #1, \"C\"\nPRINT LOF(1); EOF(1)\nCLOSE #1",
+                 " 20-1\n"));
+    CHECK(drive_file("OUT.TXT") && strcmp(drive_file("OUT.TXT"), "A 1           -2\nBC\n") == 0);
+    CHECK(machine_open_handles() == 0);
+
+    /* WRITE # writes what INPUT # reads back. */
+    CHECK(prints("DIM n AS STRING, s AS DOUBLE\nOPEN \"W.TXT\" FOR OUTPUT AS #1\n"
+                 "WRITE #1, \"BOB, JR\", 120, -0.5\nWRITE #1,\nCLOSE\n"
+                 "OPEN \"W.TXT\" FOR INPUT AS #1\nINPUT #1, n, s\nPRINT n; s\nCLOSE",
+                 "BOB, JR 120\n"));
+    CHECK(strcmp(drive_file("W.TXT"), "\"BOB, JR\",120,-0.5\n\n") == 0);
+    CHECK(prints("WRITE 1, \"A\": WRITE", "1,\"A\"\n\n"));
+
+    /* APPEND adds to the end; OUTPUT empties first; both make a new file. */
+    CHECK(prints("OPEN \"README.TXT\" FOR APPEND AS #3\nPRINT LOF(3)\nPRINT #3, \"MORE\"\nCLOSE",
+                 " 12\n"));
+    CHECK(strcmp(drive_file("README.TXT"), "HELLO\nWORLD\nMORE\n") == 0);
+    CHECK(prints("OPEN \"README.TXT\" FOR OUTPUT AS #1: CLOSE", ""));
+    CHECK(strcmp(drive_file("README.TXT"), "") == 0);
+    CHECK(prints("OPEN \"GAMES/NEW.TXT\" FOR APPEND AS #1: PRINT #1, 7", ""));
+    CHECK(strcmp(drive_file("GAMES/NEW.TXT"), " 7\n") == 0);
+
+    /* An error that stops the program still writes out what was printed. */
+    CHECK(stops("OPEN \"E.TXT\" FOR OUTPUT AS #1\nPRINT #1, \"KEPT\"\nKILL NONE.TXT",
+                BASIC_ERR_FILE_NOT_FOUND, 3));
+    CHECK(strcmp(drive_file("E.TXT"), "KEPT\n") == 0);
+
+    /* What must fail. */
+    CHECK(stops("DIM t AS STRING\nOPEN \"OUT.TXT\" FOR OUTPUT AS #1\nLINE INPUT #1, t",
+                BASIC_ERR_BAD_FILE_MODE, 3));
+    CHECK(stops("OPEN \"A.TXT\" FOR OUTPUT AS #1\nOPEN \"A.TXT\" FOR APPEND AS #2",
+                BASIC_ERR_FILE_ALREADY_OPEN, 2));
+    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nOPEN \"README.TXT\" FOR OUTPUT AS #2",
+                BASIC_ERR_FILE_ALREADY_OPEN, 2));
+    CHECK(stops("OPEN \"GAMES\" FOR OUTPUT AS #1", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
+    CHECK(stops("OPEN \"LONG NAME.TXT\" FOR OUTPUT AS #1", BASIC_ERR_BAD_FILE_NAME, 1));
+    CHECK(stops("OPEN \"NOPE/X.TXT\" FOR OUTPUT AS #1", BASIC_ERR_FILE_NOT_FOUND, 1));
+    CHECK(stops("OPEN \"BIG.TXT\" FOR OUTPUT AS #1\nFOR i AS INTEGER = 1 TO 2000\n"
+                "PRINT #1, \"0123456789\"\nNEXT",
+                BASIC_ERR_DISK_FULL, 3));
+    CHECK(stops_read_only("OPEN \"README.TXT\" FOR OUTPUT AS #1", BASIC_ERR_FILE_IS_READ_ONLY));
+}
+
+/**
+ * Tests KILL, NAME, MKDIR, RMDIR and FILECOPY as statements, their errors,
+ * and their function forms with ERR.
+ */
+static void test_manage(void) {
+    /* The statements, with bare paths. */
+    CHECK(prints("MKDIR NEW\nFILECOPY README.TXT, NEW/COPY.TXT\nNAME NEW/COPY.TXT, NEW/C.TXT\n"
+                 "TYPE NEW/C.TXT\nKILL NEW/C.TXT\nRMDIR NEW\nPRINT FILEEXISTS(\"NEW\")",
+                 "HELLO\nWORLD\n 0\n"));
+    CHECK(!drive_has("NEW"));
+    CHECK(prints("NAME GAMES, PLAY: TYPE PLAY/MAZE.BAS", "DIM a(3) AS DOUBLE\nPRINT \"MAZE\"\n"
+                                                         "a(5) = 1\n"));
+    CHECK(prints("FILECOPY \"README.TXT\", \"SCORES.TXT\": TYPE SCORES.TXT", "HELLO\nWORLD\n"));
+
+    /* The statements stop the program when they fail. */
+    CHECK(stops("KILL NONE.TXT", BASIC_ERR_FILE_NOT_FOUND, 1));
+    CHECK(stops("KILL GAMES", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
+    CHECK(stops("RMDIR GAMES", BASIC_ERR_DIRECTORY_NOT_EMPTY, 1));
+    CHECK(stops("RMDIR README.TXT", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
+    CHECK(stops("CD GAMES\nRMDIR /GAMES", BASIC_ERR_DIRECTORY_IN_USE, 2));
+    CHECK(stops("CD GAMES\nNAME /GAMES, /G2", BASIC_ERR_DIRECTORY_IN_USE, 2));
+    CHECK(stops("MKDIR GAMES", BASIC_ERR_FILE_ALREADY_EXISTS, 1));
+    CHECK(stops("MKDIR TOOLONGNAME", BASIC_ERR_BAD_FILE_NAME, 1));
+    CHECK(stops("NAME README.TXT, SCORES.TXT", BASIC_ERR_FILE_ALREADY_EXISTS, 1));
+    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nKILL README.TXT", BASIC_ERR_FILE_ALREADY_OPEN,
+                2));
+    CHECK(stops("FILECOPY NONE.TXT, X.TXT", BASIC_ERR_FILE_NOT_FOUND, 1));
+    CHECK(stops_read_only("KILL README.TXT", BASIC_ERR_FILE_IS_READ_ONLY));
+
+    /* The functions give the error's number and set ERR instead. */
+    CHECK(prints("PRINT ERR; KILL(\"NONE.TXT\"); ERR; MKDIR(\"D\"); ERR",
+                 " 0 2 2 0 0\n"));
+    CHECK(prints("PRINT RMDIR(\"GAMES\"); NAME(\"README.TXT\", \"SCORES.TXT\"); ERR",
+                 " 1016 1013 1013\n"));
+    CHECK(prints("IF FILECOPY(\"README.TXT\", \"R2.TXT\") = 0 THEN TYPE R2.TXT", "HELLO\nWORLD\n"));
 }
 
 /**
@@ -544,6 +647,8 @@ void test_interpreter(void) {
     test_machine();
     test_prompt();
     test_files();
+    test_writing();
+    test_manage();
     test_drives();
     test_show();
     test_graphics();

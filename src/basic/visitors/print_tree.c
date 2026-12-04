@@ -474,7 +474,7 @@ static void put_named(writer_t *w, const ast_node_t *node) {
 static void put_simple(writer_t *w, const ast_node_t *node) {
     switch (node->kind) {
     case AST_PRINT:
-        put_head(w, "PRINT");
+        put_head(w, (node->flags & AST_WRITE) ? "WRITE" : "PRINT");
         if (node->c) {
             put(w, " #");
             put_node(w, node->c);
