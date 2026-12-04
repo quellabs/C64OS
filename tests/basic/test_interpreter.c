@@ -437,7 +437,7 @@ static const char *dir_row(const char *name, const char *size) {
 }
 
 /**
- * Tests the drive statements and functions: DIR, TYPE, CD, DRIVE, SHOW,
+ * Tests the drive statements and functions: DIR, TYPE, CD, DRIVE,
  * DIR(), CURDIR and FILEEXISTS.
  */
 static void test_drives(void) {
@@ -458,7 +458,6 @@ static void test_drives(void) {
     CHECK(prints("CD \"GAMES\": CD: PRINT CURDIR: CHDIR \"..\": PRINT CURDIR",
                  " CURRENT DIRECTORY: /GAMES\n/GAMES\n/\n"));
     CHECK(prints("DRIVE: DRIVE \"a\"", " CURRENT DRIVE: A \"SIXTYFOUR\"\n"));
-    CHECK(prints("SHOW USB: SHOW DRIVES", "<SHOW 2><SHOW 0>"));
     CHECK(prints("DIM f AS STRING = DIR(\"*.BAS\")\nDO WHILE f <> \"\"\n    PRINT f; \" \";\n"
                  "    f = DIR()\nLOOP",
                  "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS OPENS.BAS WAIT.BAS "));
@@ -481,6 +480,21 @@ static void test_drives(void) {
     machine_add_key(KEY_STOP);
     CHECK(!execute("PRINT 1\nDIR", false) && errors.code == BASIC_ERR_BREAK && errors.line == 2);
     CHECK(machine_open_handles() == 0);
+}
+
+/**
+ * Tests SHOW: the tables BASIC lays out from the KERNAL's device data.
+ */
+static void test_show(void) {
+    CHECK(prints("SHOW DRIVES", " DRIVE  TYPE  SIZE      TABLE  LETTERS  MODEL\n"
+                                " 0      NVME  64 MB     GPT    A        QEMU NVME\n"));
+    CHECK(prints("SHOW PCI", " ADDRESS  VENDOR          DEVICE  TYPE\n"
+                             " 00:1F.2  8086 INTEL      2922    MASS STORAGE\n"
+                             " 01:00.0  1234            0001    CLASS 12.34.56\n"
+                             " 2 DEVICES\n"));
+    CHECK(prints("show usb", " PORT     SPEED  ID         TYPE            NAME\n"
+                             " 1-1      HIGH   0627:0001  HID             QEMU USB Tablet\n"
+                             " 1 DEVICE ON 1 CONTROLLER\n"));
 }
 
 /**
@@ -531,5 +545,6 @@ void test_interpreter(void) {
     test_prompt();
     test_files();
     test_drives();
+    test_show();
     test_graphics();
 }

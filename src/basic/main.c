@@ -328,15 +328,17 @@ static int64_t io_run(basic_io_t *io, const char *path, kernal_run_info_t *info)
 }
 
 /**
- * Lists hardware.
+ * Describes hardware.
  *
- * @param io    the machine
- * @param what  KERNAL_SHOW_*
- * @return      0, or a KERNAL_ERR_* code
+ * @param io     the machine
+ * @param kind   KERNAL_DEVICE_*
+ * @param index  which device
+ * @param info   receives the description
+ * @return       the number of devices of that kind, or a KERNAL_ERR_* code
  */
-static int64_t io_show(basic_io_t *io, int what) {
+static int64_t io_device(basic_io_t *io, int kind, uint64_t index, kernal_device_info_t *info) {
     (void)io;
-    return k_show(what);
+    return k_device(kind, index, info);
 }
 
 /**
@@ -425,7 +427,7 @@ static basic_io_t machine = {
     .drive_set   = io_drive_set,
     .drive_info  = io_drive_info,
     .run         = io_run,
-    .show        = io_show,
+    .device      = io_device,
     .gfx_mode    = io_gfx_mode,
     .gfx_set     = io_gfx_set,
     .gfx_surface = io_gfx_surface,

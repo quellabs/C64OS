@@ -432,13 +432,18 @@ static inline int64_t k_gfx_surface(gfx_surface_t *s) {
 /* ---- Hardware ------------------------------------------------------------ */
 
 /**
- * Lists hardware on the screen, as SHOW DRIVES, SHOW PCI and SHOW USB do.
+ * How many devices of a kind there are, and a description of one of them:
+ * the data BASIC's SHOW DRIVES, SHOW PCI and SHOW USB lay out. Ask for
+ * index 0 to learn the count, then for the others.
  *
- * @param what  KERNAL_SHOW_DRIVES, KERNAL_SHOW_PCI or KERNAL_SHOW_USB
- * @return      0, or KERNAL_ERR_BAD_ARGUMENT
+ * @param kind   KERNAL_DEVICE_DISK, _PCI, _USB or _USB_HOST (only counted)
+ * @param index  which device, from 0; past the last, info is only cleared
+ * @param info   receives the description (shared/kernal.h)
+ * @return       the number of devices of that kind, or KERNAL_ERR_BAD_ARGUMENT
  */
-static inline int64_t k_show(int what) {
-    return KERNAL_FUNCTION(int64_t (*)(int), KERNAL_SHOW)(what);
+static inline int64_t k_device(int kind, uint64_t index, kernal_device_info_t *info) {
+    return KERNAL_FUNCTION(int64_t (*)(int, uint64_t, kernal_device_info_t *),
+                           KERNAL_DEVICE)(kind, index, info);
 }
 
 #endif

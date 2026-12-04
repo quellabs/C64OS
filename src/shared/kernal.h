@@ -52,7 +52,7 @@ enum kernal_call {
     KERNAL_GFX_MODE,   /* int64 gfx_mode(int mode): 0, or an error */
     KERNAL_GFX_INFO,   /* int64 gfx_info(kernal_gfx_info_t *info): 0, or an error */
     KERNAL_GFX_SET, /* int64 gfx_set(uint32 width, uint32 height, uint32 depth): 0, or an error */
-    KERNAL_SHOW,    /* int64 show(int what): lists hardware (KERNAL_SHOW_*), 0 or an error */
+    KERNAL_DEVICE,  /* int64 device(int kind, uint64 index, kernal_device_info_t *info): count */
     KERNAL_CALL_COUNT
 };
 
@@ -77,10 +77,11 @@ enum kernal_error {
 #define KERNAL_LABEL_MAX 11  /* longest drive label */
 #define KERNAL_ARGS_MAX  255 /* longest argument string for KERNAL_RUN */
 
-/* What KERNAL_SHOW lists, as SHOW DRIVES, SHOW PCI and SHOW USB do. */
-#define KERNAL_SHOW_DRIVES 0
-#define KERNAL_SHOW_PCI    1
-#define KERNAL_SHOW_USB    2
+/* The kinds of hardware KERNAL_DEVICE describes. */
+#define KERNAL_DEVICE_DISK     0 /* a drive (disk), as SHOW DRIVES lists them */
+#define KERNAL_DEVICE_PCI      1 /* a PCI device */
+#define KERNAL_DEVICE_USB      2 /* a USB device */
+#define KERNAL_DEVICE_USB_HOST 3 /* a USB host controller: only counted */
 
 /* File attributes (kernal_file_info_t.attributes). */
 #define KERNAL_ATTR_READ_ONLY 0x01
@@ -94,6 +95,25 @@ typedef struct {
     uint32_t attributes;                /* KERNAL_ATTR_* */
     char     name[KERNAL_NAME_MAX + 1]; /* as stored on the disk */
 } kernal_file_info_t;
+
+/* One piece of hardware, as KERNAL_DEVICE describes it: data, which BASIC's
+ * SHOW lays out. Which fields count depends on the kind; the others are
+ * zero or empty. Text is cut short if it does not fit. */
+typedef struct {
+    uint64_t size;            /* DISK: bytes */
+    uint16_t vendor, product; /* PCI: vendor and device ID; USB: vendor and product ID */
+    uint8_t  bus, dev, fn;    /* PCI: where it is, written bus:dev.fn */
+    uint8_t  class_code;      /* PCI, USB: the class code */
+    uint8_t  subclass;        /* PCI, USB */
+    uint8_t  prog_if;         /* PCI: programming interface; USB: protocol */
+    char     type[24];        /* DISK: controller ("NVME"); PCI, USB: the class by name, or "" */
+    char     vendor_name[16]; /* PCI: the vendor by name, or "" */
+    char     place[24];       /* USB: controller, root port and hub ports, as "1-2.3" */
+    char     speed[8];        /* USB: "HIGH", "SUPER", ... */
+    char     table[8];        /* DISK: partition table, "GPT", "MBR" or "NONE" */
+    char     letters[56];     /* DISK: the drive letters on it, as "A B", or "" */
+    char     name[48];        /* DISK: the model; USB: product name, else manufacturer */
+} kernal_device_info_t;
 
 /* A drive, as KERNAL_DRIVE_INFO describes it. */
 typedef struct {

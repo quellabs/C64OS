@@ -1,8 +1,8 @@
 /*
  * Drives and directories (docs/basic.md, "Drives and files" and "At
- * READY."): DIR, CD and CHDIR, DRIVE, TYPE and SHOW, and the functions
- * DIR(), CURDIR and FILEEXISTS. They look and read as the kernel's own
- * commands at its READY. did, through the KERNAL's file calls.
+ * READY."): DIR, CD and CHDIR, DRIVE and TYPE, and the functions DIR(),
+ * CURDIR and FILEEXISTS, through the KERNAL's file calls. SHOW is in
+ * show.c.
  */
 #include "basic/interpreter/runtime.h"
 #include "lib/grouped.h"
@@ -537,21 +537,6 @@ void exec_drive_command(interp_t *in, const ast_node_t *node) {
     default: /* CD, CHDIR */
         change_directory(in, node);
         break;
-    }
-}
-
-/**
- * SHOW DRIVES, SHOW PCI or SHOW USB: the kernel lists the hardware.
- *
- * @param in    the interpreter
- * @param node  the SHOW: text the word
- */
-void exec_show(interp_t *in, const ast_node_t *node) {
-    char first = wildcard_upper(node->text[0]);
-    int what = first == 'D' ? KERNAL_SHOW_DRIVES : first == 'P' ? KERNAL_SHOW_PCI : KERNAL_SHOW_USB;
-    int64_t r = in->io->show(in->io, what);
-    if (r < 0) {
-        kernal_error(in, r, node->line);
     }
 }
 

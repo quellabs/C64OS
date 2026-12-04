@@ -99,7 +99,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 27 | `k_gfx_mode(mode)` | show text or the bitmap |
 | 28 | `k_gfx_info(&info)` | bitmap size and depth, text size, current mode |
 | 29 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
-| 30 | `k_show(what)` | list hardware as `SHOW DRIVES`, `SHOW PCI` or `SHOW USB` does (`KERNAL_SHOW_*`) |
+| 30 | `k_device(kind, index, &info)` | how many drives, PCI or USB devices there are (`KERNAL_DEVICE_*`), and one's description |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,

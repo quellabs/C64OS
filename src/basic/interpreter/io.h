@@ -55,8 +55,8 @@ struct basic_io {
     int64_t (*drive_info)(basic_io_t *io, int letter, kernal_drive_info_t *info);
     /* Runs a native program (.PRG), as k_run, without arguments. */
     int64_t (*run)(basic_io_t *io, const char *path, kernal_run_info_t *info);
-    /* Lists hardware, as k_show. */
-    int64_t (*show)(basic_io_t *io, int what);
+    /* Describes hardware, as k_device: the count of a kind, and one device. */
+    int64_t (*device)(basic_io_t *io, int kind, uint64_t index, kernal_device_info_t *info);
 
     /* Graphics, as k_gfx_mode, k_gfx_set and k_gfx_surface: the mode and
      * the bitmap's size, and the bitmap to draw into with src/gfx. */

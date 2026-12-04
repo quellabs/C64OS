@@ -527,8 +527,8 @@ others while it runs.
   translated program, variables, arrays and strings, managed by BASIC
   itself (see memory-map.md for how it is divided).
 - **Drives, files, graphics and native programs** go through the KERNAL's
-  calls (programs.md); `SHOW` asks the kernel to list the hardware
-  (`k_show`).
+  calls (programs.md); `SHOW` asks the kernel to describe the hardware
+  (`k_device`) and lays out the table itself.
 - **At milestone 5**, BASIC becomes one application among others, with its
   own screen memory (see the milestone 5 plan).
 

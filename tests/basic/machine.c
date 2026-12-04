@@ -577,17 +577,45 @@ static int64_t io_run(basic_io_t *io, const char *path, kernal_run_info_t *info)
     return 0;
 }
 
+/* The pretend hardware: one drive, two PCI devices (the second of a class
+ * without a name), one USB controller with one device. */
+static const kernal_device_info_t disks[] = {
+    { .size = 64000000, .type = "NVME", .table = "GPT", .letters = "A", .name = "QEMU nvme" },
+};
+static const kernal_device_info_t pci_devices[] = {
+    { .bus = 0, .dev = 0x1F, .fn = 2, .vendor = 0x8086, .product = 0x2922,
+      .type = "MASS STORAGE", .vendor_name = "INTEL" },
+    { .bus = 1, .dev = 0, .fn = 0, .vendor = 0x1234, .product = 0x0001, .class_code = 0x12,
+      .subclass = 0x34, .prog_if = 0x56 },
+};
+static const kernal_device_info_t usb_devices[] = {
+    { .place = "1-1", .speed = "HIGH", .vendor = 0x0627, .product = 0x0001,
+      .type = "HID", .name = "QEMU USB Tablet" },
+};
+
 /**
- * Lists hardware: noted as <SHOW what>.
+ * Describes the pretend hardware.
  *
- * @param io    the machine
- * @param what  KERNAL_SHOW_*
- * @return      0
+ * @param io     the machine
+ * @param kind   KERNAL_DEVICE_*
+ * @param index  which device
+ * @param info   receives the description
+ * @return       the number of devices of that kind
  */
-static int64_t io_show(basic_io_t *io, int what) {
+static int64_t io_device(basic_io_t *io, int kind, uint64_t index, kernal_device_info_t *info) {
     (void)io;
-    note("<SHOW %u>", (unsigned)what, 0, 0);
-    return 0;
+    const kernal_device_info_t *list[]  = { disks, pci_devices, usb_devices, NULL };
+    const uint64_t              count[] = { 1, 2, 1, 1 };
+    if (kind < 0 || kind > KERNAL_DEVICE_USB_HOST) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+
+    /* Past the last device, as with the KERNAL, info is only cleared. */
+    memset(info, 0, sizeof *info);
+    if (list[kind] && index < count[kind]) {
+        *info = list[kind][index];
+    }
+    return (int64_t)count[kind];
 }
 
 /**
@@ -699,7 +727,7 @@ basic_io_t machine_io = {
     .drive_set   = io_drive_set,
     .drive_info  = io_drive_info,
     .run         = io_run,
-    .show        = io_show,
+    .device      = io_device,
     .gfx_mode    = io_gfx_mode,
     .gfx_set     = io_gfx_set,
     .gfx_surface = io_gfx_surface,
