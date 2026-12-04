@@ -62,12 +62,49 @@ static bool sample_prints(const char *folder, const char *name, const char *want
 }
 
 /**
+ * Plays KEEPER.BAS, the text adventure, from start to finish: a wrong way
+ * and a dark cave first, then the whole solution. A QUIT at the end stops
+ * it if the solution no longer wins.
+ *
+ * @param folder  the folder holding the samples
+ */
+static void test_keeper(const char *folder) {
+    static const char *const moves[] = {
+        "W",           "W",           "E",           "E",          "N",
+        "N",           "LOOK UNDER THE POT", "TAKE KEY", "UNLOCK DOOR WITH KEY", "N",
+        "TAKE LANTERN", "MOVE RUG",   "E",           "OPEN DRAWER", "TAKE MATCHES",
+        "READ LOGBOOK", "W",          "LIGHT LANTERN", "D",         "GET OIL",
+        "U",           "S",           "S",           "E",          "U",
+        "EXAMINE DESK", "U",          "D",           "W",          "S",
+        "W",           "W",           "TALK TO KEEPER", "TAKE HANDLE", "E",
+        "E",           "N",           "E",           "U",          "UNLOCK HATCH",
+        "U",           "POUR OIL INTO LAMP", "LIGHT LAMP", "WIND CLOCKWORK", "QUIT",
+    };
+
+    interpreter_reset();
+    for (size_t i = 0; i < sizeof moves / sizeof moves[0]; i++) {
+        machine_add_line(moves[i]);
+    }
+    CHECK(sample_prints(folder, "GAMES/KEEPER.BAS", "YOU HAVE KEPT THE LIGHT, IN 44 TURNS"));
+
+    /* On the way: the cave is dark without the lantern, the hatch locked
+     * without the keeper's key. */
+    CHECK(strstr(machine_output(), "PITCH DARK") != NULL);
+    CHECK(strstr(machine_output(), "PADLOCKED SHUT") != NULL);
+    CHECK(strstr(machine_output(), "AN IRON CRANK HANDLE AND THE KEEPER.") != NULL);
+    CHECK(strstr(machine_output(), "ROW AWAY") == NULL);
+}
+
+/**
  * Tests the samples: GUESS given up at once and after a guess, PRIMES to
- * its count, and the two graphics ones ended with a key.
+ * its count, the two graphics ones ended with a key, and KEEPER played
+ * through.
  *
  * @param folder  the folder holding them
  */
 void test_samples(const char *folder) {
+    test_keeper(folder);
+
     interpreter_reset();
     machine_add_line("0");
     CHECK(sample_prints(folder, "GUESS.BAS", "IT WAS"));

@@ -10,11 +10,11 @@
 
 #define SCREEN_COLS 80
 #define SCREEN_ROWS 25
-#define LINES       8
+#define LINES       64
 #define KEYS        8
 #define PIXELS      (1024 * 1024)
 
-static char        output[16384];
+static char        output[65536];
 static uint32_t    output_length;
 static int         col, row;
 static const char *lines[LINES];

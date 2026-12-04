@@ -18,3 +18,6 @@ Sample BASIC programs: LOAD "NAME.BAS", then RUN.
   PRIMES.BAS   the prime numbers up to 1000
   COLORS.BAS   the 256 colours of the palette, in SCREEN 13
   LINES.BAS    fans of lines on a 640x480, 32-bit screen
+
+In the GAMES directory (CD GAMES first):
+  KEEPER.BAS   THE KEEPER'S LIGHT, a text adventure on a lighthouse island
