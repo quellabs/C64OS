@@ -1,0 +1,537 @@
+# C64OS BASIC
+
+C64OS BASIC is the language of the `READY.` prompt. It is not the C64's
+BASIC V2: it is a small dialect of **FreeBASIC** (whose roots are in
+QuickBASIC), so that FreeBASIC code written within its limits runs here
+too. What it takes from the C64 is the feel: switch on, get `READY.`, type
+something, see it happen at once.
+
+This document is the specification to build against. Nothing here is built
+yet; the last sections list the design rules and what is left for later.
+
+## The prompt and programs
+
+There are two ways to use BASIC:
+
+- **At `READY.`**: one line runs at once. A line may hold several statements
+  separated by colons, including one-line loops and `IF`s:
+
+  ```basic
+  PRINT "HELLO"
+  FOR i AS INTEGER = 1 TO 10: PRINT i; i * i: NEXT
+  VAR x = 7: IF x > 5 THEN PRINT "BIG" ELSE PRINT "SMALL"
+  ```
+
+  Variables are declared as in a program (see "Declaring variables") and
+  keep their values between lines; `NEW` forgets them. A block that would continue on
+  the next line (a multi-line `IF`, `SUB`, `DO`, ...) is refused with
+  `?BLOCK NOT ALLOWED AT READY ERROR`: programs live in files.
+
+- **In a file**: a program is a plain text file ending in `.BAS`, written in
+  an editor (an editor program comes later; until then, on the PC).
+  `LOAD "GUESS.BAS"` reads the file into memory, as it is; nothing is
+  checked yet. `RUN` runs the loaded program. It first checks and
+  translates the whole program, so a typing error anywhere in it is
+  reported before the first line runs, with the file and line:
+
+  ```text
+  READY.
+  LOAD "GUESS.BAS"
+  READY.
+  RUN
+  ?SYNTAX ERROR IN GUESS.BAS LINE 12
+  ```
+
+  `RUN` starts from the beginning every time, as often as you like. When the
+  program ends, `READY.` comes back. The program's variables are gone; those
+  of the prompt are as they were. `LOAD` replaces the program in memory;
+  `NEW` removes it, and forgets the prompt's variables too.
+
+`LOAD` takes the whole file name, extension included: `LOAD "GUESS.BAS"`
+loads a BASIC program, `LOAD "HELLO.PRG"` a native program (see
+[programs.md](programs.md)). Nothing is guessed. `RUN` runs either kind.
+
+ESC stops a running program: `?BREAK IN GUESS.BAS LINE 14`.
+
+## An example
+
+```basic
+' GUESS.BAS - guess a number
+CONST TOP = 100
+
+DIM AS DOUBLE secret, guess, tries
+
+RANDOMIZE TIMER
+secret = INT(RND * TOP) + 1
+PRINT "I'M THINKING OF A NUMBER FROM 1 TO"; TOP
+
+DO
+    INPUT "YOUR GUESS"; guess
+    tries += 1
+    IF guess < secret THEN
+        PRINT "HIGHER"
+    ELSEIF guess > secret THEN
+        PRINT "LOWER"
+    END IF
+LOOP UNTIL guess = secret
+
+celebrate tries
+END
+
+SUB celebrate (n AS DOUBLE)
+    BORDER RGB(255, 0, 0)
+    PRINT "GOT IT IN"; n; "TRIES!"
+END SUB
+```
+
+## Writing programs
+
+### Lines, case and comments
+
+- One statement per line, or several separated by `:`. A line ending in
+  ` _` continues on the next one.
+- **Case does not matter**: `PRINT`, `print` and `Print` are the same
+  keyword, and `Score` and `SCORE` the same variable.
+- Comments: `'` or `REM` to the end of the line; `/'` ... `'/` around a block
+  of lines.
+- `#INCLUDE "UTILS.BAS"` reads another file in at that point, so programs
+  can share code. A file is included only once, however often it is named.
+
+### Names
+
+A name starts with a letter and goes on with letters, digits and `_`, up to
+40 characters, all of which count. Names carry no type marks (no `$` or
+`%`): the type comes from the declaration. Keywords cannot be names.
+
+Built-in names that give a string may be written with or without `$`, as
+FreeBASIC allows: `LEFT$` is `LEFT`, `CHR$` is `CHR`, `INKEY$` is `INKEY`.
+This holds only for built-ins, not for your own names.
+
+### Types
+
+There are two types for now:
+
+| Type | Holds | Starts as |
+|---|---|---|
+| `DOUBLE` | a 64-bit floating-point number: whole numbers are exact up to 2^53, which covers every address and colour | `0` |
+| `STRING` | text of any length (as memory allows) | `""` |
+
+FreeBASIC's whole-number types are accepted so that FreeBASIC code loads:
+`INTEGER`, `LONG`, `LONGINT`, `SHORT` and `BYTE` (and their `U` unsigned
+forms) are stored as `DOUBLE` for now, but a value put into one is rounded
+to a whole number and must fit its range, or it is `?OVERFLOW ERROR`. They
+become real types later, without changing what programs see.
+
+Numbers are written `42`, `-3.5`, `1.5E3`; hex numbers `&H10000`, octal
+`&O17` and binary `&B1010`, as in FreeBASIC. Hex may also be written
+`$10000` or `0x10000`, as at today's `READY.`. Strings are written
+`"HELLO"`; they have no escape characters, and `CHR(34)` is a quote.
+
+### Declaring variables
+
+**Every variable is declared before use**, with its type, in a program and
+at `READY.` alike. A mistyped name is then an error (in a program, one that
+`RUN` reports before the program starts:
+`?VARIABLE NOT DECLARED ERROR IN GUESS.BAS LINE 9`), instead of silently
+being a new variable.
+
+```basic
+DIM score AS DOUBLE
+DIM AS STRING first_name, last_name     ' several of one type
+DIM lives AS DOUBLE = 3                 ' with a starting value
+VAR title = "MAZE"                      ' the type from the value: STRING
+CONST WIDTH = 320                       ' cannot change
+FOR i AS INTEGER = 1 TO 10              ' a loop variable declared by FOR,
+NEXT                                    ' for this loop only
+```
+
+A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
+one declared in the main program belongs to the main program, and to
+procedures only if declared `DIM SHARED`.
+
+**At `READY.`** the rule is the same, with one leniency for re-running an
+edited line: declaring a name again **with the same type** just assigns the
+new value, so `VAR a = 5: PRINT a * 2` can be run as often as you like.
+Declaring it again with another type is `?DUPLICATE DEFINITION ERROR`.
+
+### Arrays
+
+```basic
+DIM scores(10) AS DOUBLE              ' 11 numbers: scores(0) to scores(10)
+DIM grid(1 TO 8, 1 TO 8) AS DOUBLE    ' 64 numbers
+DIM names() AS STRING                 ' size set later:
+REDIM names(5)
+REDIM PRESERVE names(20)              ' bigger, keeping what was there
+```
+
+An index outside the bounds is `?SUBSCRIPT OUT OF RANGE ERROR`.
+`UBOUND(a)` and `LBOUND(a)` give the bounds (`UBOUND(a, 2)` for the second
+dimension).
+
+### Operators
+
+From highest to lowest precedence:
+
+| Operators | Meaning |
+|---|---|
+| `^` | power |
+| `-` (unary) | negation |
+| `*` `/` | multiply, divide |
+| `\` | integer division (rounds towards zero) |
+| `MOD` | remainder |
+| `+` `-` | add, subtract; `+` also joins two strings |
+| `&` | joins strings, turning numbers into text |
+| `=` `<>` `<` `>` `<=` `>=` | compare numbers or strings |
+| `NOT` | |
+| `AND` | |
+| `OR`, `XOR` | |
+
+Comparisons give `-1` for true and `0` for false, and anything that is not
+`0` counts as true. `NOT`, `AND`, `OR` and `XOR` work on the bits of whole
+numbers, so they serve both as logic and for masks:
+`PEEK32($1000) AND $FF`.
+
+Assignment is `x = 5`; compound assignments are `x += 1`, `x -= 2`,
+`x *= 3`, `x /= 4` and `s &= "!"`.
+
+## Control flow
+
+```basic
+IF a > b THEN PRINT "A"                    ' one line
+IF a > b THEN PRINT "A" ELSE PRINT "B"
+
+IF score > high THEN                       ' a block
+    high = score
+ELSEIF score = high THEN
+    PRINT "TIE"
+ELSE
+    PRINT "TRY AGAIN"
+END IF
+
+SELECT CASE key
+    CASE "Q", "q"
+        running = 0
+    CASE "0" TO "9"
+        digit = VAL(key)
+    CASE IS < " "
+        ' a control key
+    CASE ELSE
+        PRINT key;
+END SELECT
+
+FOR i = 10 TO 1 STEP -1
+    PRINT i
+NEXT
+
+DO WHILE lives > 0        ' or DO UNTIL ..., or the test at the end:
+    play                  ' DO ... LOOP WHILE / LOOP UNTIL, or neither
+LOOP
+
+WHILE INKEY = ""
+WEND
+```
+
+- `EXIT FOR`, `EXIT DO`, `EXIT WHILE`, `EXIT SUB`, `EXIT FUNCTION` leave the
+  innermost block of that kind.
+- `CONTINUE FOR`, `CONTINUE DO`, `CONTINUE WHILE` go on with the next
+  round.
+- `GOTO label` jumps to `label:` on a line of its own, in the same `SUB`,
+  `FUNCTION` or main program. There is no `GOSUB`: what it did is a `SUB`.
+- A `FOR` loop's variable must be declared, like any other, before the
+  loop or in it: `FOR i AS INTEGER = 1 TO 10`.
+- `END` ends the program.
+
+## SUBs and FUNCTIONs
+
+```basic
+SUB box (x AS DOUBLE, y AS DOUBLE, w AS DOUBLE, h AS DOUBLE)
+    LINE (x, y)-(x + w, y + h), , B
+END SUB
+
+FUNCTION max (a AS DOUBLE, b AS DOUBLE) AS DOUBLE
+    IF a > b THEN RETURN a
+    RETURN b
+END FUNCTION
+
+box 10, 10, 100, 50
+PRINT max(3, 7)
+```
+
+- Parameters and results have types. A `SUB` is called by its name followed
+  by its arguments, with or without parentheses; a `FUNCTION` is used in an
+  expression.
+- They can be written anywhere in the file, before or after their use;
+  there is no `DECLARE`.
+- A `FUNCTION` gives its result with `RETURN value`, which also leaves it.
+  `FUNCTION = value` sets the result without leaving.
+- **Arguments are passed by value**: a `SUB` cannot change the caller's
+  variable, unless the parameter is marked `BYREF`:
+  `SUB swap (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. Arrays are always passed
+  by reference: `SUB total (list() AS DOUBLE)`.
+- **Variables declared inside a `SUB` or `FUNCTION` are its own**, new on
+  every call. It sees the main program's variables only if they were
+  declared `DIM SHARED`. `STATIC count AS DOUBLE` keeps a variable's value
+  between calls.
+- `SUB`s and `FUNCTION`s can call themselves (recursion).
+
+## The screen
+
+Text and graphics work on the screen memory described in
+[memory-map.md](memory-map.md): every statement below is a convenient way
+to write it, and `PEEK` and `POKE` reach the same memory directly.
+
+There is **one text mode** and **any number of graphics modes**, as in
+FreeBASIC:
+
+- **Text mode** (`SCREEN 0`) is what `READY.` shows: about 45 rows, the
+  number depending on the screen, and every character has its own colours.
+- **A graphics mode** has the size and depth the program asks for: up to
+  4096 by 4096 pixels, at 8 bits (256 colours from a palette), 16 or
+  32 bits. The kernel scales it up to fill the screen, by a whole factor
+  where it fits (`SCREEN 13`, 320×200, shows three times as large on a
+  1280×800 screen), with the border around it.
+
+`PRINT`, `INPUT`, `LOCATE`, `COLOR` and `CLS` work in graphics modes too:
+characters are drawn into the picture with the 8×8 font, so the text grid is
+the size in pixels divided by 8 (40×25 in `SCREEN 13`). Text mode and the
+graphics screen each keep their contents and their cursor while the other
+is shown.
+
+**Colours** are, in text mode and in 16- and 32-bit graphics, `&HRRGGBB`
+numbers, any of 16 million: `RGB(r, g, b)` builds one from 0-255 parts. In
+8-bit graphics they are palette numbers, 0-255; the palette starts as
+FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
+0-15 are the palette's first 16 colours, so FreeBASIC's `COLOR 14, 1`
+(yellow on blue) works; anything above 15 is an RGB colour.
+
+| Statement | Does |
+|---|---|
+| `SCREEN 0` | shows text mode |
+| `SCREEN mode [, depth]` | opens a FreeBASIC graphics mode, from the table below, at 8 bits unless `depth` (8, 16 or 32) says otherwise |
+| `SCREENRES width, height [, depth]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise |
+| `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette; `PALETTE` alone puts the default back |
+| `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. `?` is short for `PRINT` |
+| `CLS` | clears the screen shown to the background colour |
+| `LOCATE row, col` | moves the cursor (from 1) |
+| `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
+| `PSET (x, y), colour` | sets a pixel; the colour may be left out |
+| `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box |
+| `BORDER colour` | the border around the screen (an RGB colour; C64OS's own) |
+| `SCREENINFO w, h, depth` | puts the graphics mode's width, height and depth into the variables named |
+
+| Function | Gives |
+|---|---|
+| `POINT(x, y)` | a pixel's colour (a palette number at 8 bits) |
+| `CSRLIN`, `POS` | the cursor's row and column |
+| `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255 |
+
+FreeBASIC's mode numbers:
+
+| Mode | Size | Mode | Size |
+|---|---|---|---|
+| 1, 7, 13 | 320×200 | 16 | 512×384 |
+| 2, 8 | 640×200 | 17 | 640×400 |
+| 9 | 640×350 | 11, 12, 18 | 640×480 |
+| 14 | 320×240 | 19 | 800×600 |
+| 15 | 400×300 | 20 | 1024×768 |
+| | | 21 | 1280×1024 |
+
+When a program ends, `READY.` comes back in text mode.
+
+## Memory
+
+| Statement / function | Does |
+|---|---|
+| `POKE addr, byte` / `PEEK(addr)` | writes / reads a byte |
+| `POKE32 addr, value` / `PEEK32(addr)` | writes / reads 32 bits |
+
+Only the BASIC area and screen memory can be reached (as at today's
+`READY.`); anything else is `?ILLEGAL FUNCTION CALL ERROR`. BASIC keeps its
+own variables in memory it manages itself; `PEEK` and `POKE` are for the
+screen and for data a program puts in the BASIC area on purpose.
+
+## The keyboard
+
+| Statement / function | Does |
+|---|---|
+| `INPUT "PROMPT"; a, b` | asks for values, typed with the screen editor; `INPUT a` prints `? ` |
+| `LINE INPUT "PROMPT"; s` | a whole line, commas included |
+| `INKEY` | the key pressed, or `""` if none; does not wait |
+| `SLEEP` / `SLEEP ms` | waits for a key / for ms milliseconds or a key |
+
+`INKEY` gives a character for ordinary keys, `CHR(27)` for ESC, `CHR(13)`
+for RETURN, and for the others two characters: `CHR(255)` followed by the
+key's code: 72 up, 80 down, 75 left, 77 right, 71 HOME, 79 END, 83 DELETE.
+
+## Drives and files
+
+Drives and directories work as at today's `READY.` (see the README): each
+drive has a letter and its own current directory, paths use `/`, and the
+statements work on the selected drive.
+
+| Statement | Does |
+|---|---|
+| `DIR` / `DIR "*.BAS"` | lists the current directory, or matching entries |
+| `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `CD` is the same statement, and `CD` alone prints the current directory |
+| `DRIVE "B"` | selects a drive; `DRIVE` alone prints it |
+| `TYPE "README.TXT"` | shows a text file |
+| `LOAD "GUESS.BAS"` | loads a program, by its whole file name (see above) |
+| `RUN` | runs the loaded program |
+| `NEW` | removes the loaded program and forgets the prompt's variables |
+| `CLR` | forgets the prompt's variables, keeping the loaded program (as on the C64) |
+
+| Function | Gives |
+|---|---|
+| `DIR("*.BAS")` then `DIR()` | the first matching name, then the next ones; `""` at the end |
+| `CURDIR` | the current directory, such as `/GAMES` |
+| `FILEEXISTS("NAME.TXT")` | true if the file exists |
+
+Reading files:
+
+```basic
+DIM text AS STRING
+OPEN "SCORES.TXT" FOR INPUT AS #1
+DO UNTIL EOF(1)
+    LINE INPUT #1, text
+    PRINT text
+LOOP
+CLOSE #1
+```
+
+`INPUT #n` reads comma-separated values, `LINE INPUT #n` a whole line,
+`EOF(n)` tells whether the end is reached, `LOF(n)` gives the size,
+`FREEFILE` a free file number. Drives are read-only for now, so there is no
+`FOR OUTPUT` yet.
+
+## Data in the program
+
+```basic
+DIM level AS STRING, speed AS DOUBLE, i AS DOUBLE
+RESTORE levels
+FOR i = 1 TO 3
+    READ level, speed
+    PRINT level, speed
+NEXT
+
+levels:
+DATA "EASY", 1, "NORMAL", 2, "HARD", 4
+```
+
+## Built-in functions
+
+| Kind | Functions |
+|---|---|
+| Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `SQR`, `SIN`, `COS`, `TAN`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1; `RANDOMIZE seed` restarts it) |
+| Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
+| Converting | `STR(n)`, `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
+| Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
+| System | `FRE` (free bytes in the BASIC area) |
+
+## At READY.
+
+Besides any BASIC statement, the prompt keeps today's commands as
+statements:
+
+| Statement | Does |
+|---|---|
+| `HELP` | lists the statements and functions |
+| `SHOW DRIVES` / `SHOW PCI` / `SHOW USB` | lists the hardware (fixed words, not strings) |
+
+Today's `PEEK ADDR` command becomes the function: `? PEEK($10000)`, and
+today's `RUN NAME` becomes `LOAD "NAME.PRG"` and `RUN`.
+
+## Errors
+
+Errors use QuickBASIC's wording in the C64's shape: a question mark,
+capitals, the word `ERROR`, and where it happened. At the prompt there is
+no place:
+
+```text
+?DIVISION BY ZERO ERROR
+?SYNTAX ERROR IN GUESS.BAS LINE 12
+?SUBSCRIPT OUT OF RANGE ERROR IN MAZE.BAS LINE 40
+```
+
+Errors marked *before* are found by `RUN` before the program starts; the
+others while it runs.
+
+| Error | When |
+|---|---|
+| `SYNTAX` | the line cannot be read as BASIC (*before*) |
+| `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST` (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round (*before*) |
+| `DUPLICATE DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
+| `ARGUMENT-COUNT MISMATCH` | a `SUB` or `FUNCTION` called with the wrong number of arguments (*before*) |
+| `LABEL NOT DEFINED` | a `GOTO` or `RESTORE` to a missing label (*before*) |
+| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `FOR WITHOUT NEXT`, `DO WITHOUT LOOP`, `BLOCK IF WITHOUT END IF`, ... | unbalanced blocks (*before*) |
+| `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
+| `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)` or `POKE` outside its memory |
+| `DIVISION BY ZERO` | |
+| `OVERFLOW` | a number too big for where it goes |
+| `SUBSCRIPT OUT OF RANGE` | an array index outside its bounds |
+| `OUT OF MEMORY` | the BASIC area is full |
+| `OUT OF DATA` | `READ` after the last `DATA` |
+| `NO PROGRAM` | `RUN` without a loaded program |
+| `FILE NOT FOUND`, `PATH NOT FOUND`, `DISK`, `BAD FILE NUMBER`, `FILE ALREADY OPEN`, `INPUT PAST END OF FILE` | file and drive errors |
+| `BREAK` | ESC was pressed |
+
+## How it works
+
+- **BASIC is a "ROM"**: a program loaded with the KERNAL at start-up, at
+  its own address (see [memory-map.md](memory-map.md)), using only the
+  KERNAL jump table, like any `.PRG`. The kernel knows nothing of the
+  language.
+- **Translated before it runs**: `RUN` (or a prompt line) reads the program
+  once, checks it, and translates it into compact code for a small virtual
+  machine, which then runs it. That is why typing errors show up before the
+  program starts, and why it runs much faster than reading the text line by
+  line, as the C64 did.
+- **The BASIC area** (`0x01000000`, 16 MiB) holds the loaded text, the
+  translated program, variables, arrays and strings, managed by BASIC
+  itself.
+- **At milestone 5**, BASIC becomes one application among others, with its
+  own screen memory (see the milestone 5 plan).
+
+## Design rules
+
+- C64OS BASIC is a subset of FreeBASIC's own dialect (`-lang fb`), so
+  FreeBASIC code within its limits loads and runs unchanged; where both
+  FreeBASIC and QuickBASIC have a form, FreeBASIC's wins. From
+  FreeBASIC come: declared, typed variables without type marks (`DIM ... AS`,
+  `VAR`), string functions without `$`, `RETURN value`, no `GOSUB`, passing
+  by value with `BYREF`, `DIM SHARED` instead of `SHARED` inside procedures,
+  compound assignments, `CONTINUE`, block comments, `#INCLUDE`, `SLEEP` in
+  milliseconds, and `CHR(255)` before special keys in `INKEY`.
+- Where FreeBASIC keeps a QuickBASIC leftover only in its QuickBASIC mode
+  (`-lang qb`), it is left out: no `LET`, no `CALL`, no `GOSUB`, no assigning
+  a `FUNCTION`'s result to its name.
+- C64OS's own additions are kept few, and never take away a FreeBASIC form:
+  `$` and `0x` hex next to `&H`, `CD` next to `CHDIR`, `BORDER`, `DRIVE`,
+  `SHOW`, `HELP`, `CLR`, and `LOAD`/`RUN`/`NEW` as described.
+- `TIMER` and `TIME` count from start-up until there is a real clock.
+
+## Known differences from FreeBASIC
+
+- Graphics modes are scaled into the screen rather than switching the
+  monitor's resolution, and are never full screen without a border.
+- The old 2-, 4- and 16-colour modes (`SCREEN 1` to `12`) have the full
+  256-colour palette; its first 16 colours are the EGA's, so 16-colour
+  programs look right, but `SCREEN 1`'s four CGA colours are not set up.
+- No extra pages (`SCREENSET`, `FLIP`, `PCOPY`) yet, and no `SCREENPTR`
+  (it needs pointers).
+- In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
+  mode only has 16 colours).
+- Only what this document lists exists; anything else from FreeBASIC is a
+  `?SYNTAX ERROR` at `RUN`.
+
+## Not in the first version
+
+- Real whole-number types (`INTEGER` and the others are accepted now, as
+  `DOUBLE` with rounding), `TYPE ... END TYPE` records.
+- Writing files (`FOR OUTPUT`, `FOR APPEND`), once drives can be written.
+- `ON ERROR` error handling.
+- More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
+  `VIEW`/`WINDOW`, and extra pages.
+- `PRINT USING` formatting.
+- Sound.
+- Perhaps later: objects. Pointers and overloading are not planned.
