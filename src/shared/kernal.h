@@ -48,6 +48,13 @@ enum kernal_call {
     KERNAL_MEM_INFO,   /* int64 mem_info(kernal_mem_info_t *info): 0, or an error */
     KERNAL_RUN,        /* int64 run(const char *path, const char *args, kernal_run_info_t *info) */
     KERNAL_ARGS,       /* int64 args(char *buf, uint64 size): the arguments' length, or an error */
+    KERNAL_GFX_MODE,   /* int64 gfx_mode(int mode): 0, or an error */
+    KERNAL_GFX_INFO,   /* int64 gfx_info(kernal_gfx_info_t *info): 0, or an error */
+    KERNAL_GFX_PEN,    /* void gfx_pen(uint32 rgb): colour for plots and lines */
+    KERNAL_GFX_PLOT,   /* void gfx_plot(int x, int y) */
+    KERNAL_GFX_LINE,   /* int64 gfx_line(int x0, int y0, int x1, int y1): 0, or an error */
+    KERNAL_GFX_CLEAR,  /* void gfx_clear(uint32 rgb): fill the bitmap */
+    KERNAL_GFX_PIXEL,  /* int64 gfx_pixel(int x, int y): its colour, or an error */
     KERNAL_CALL_COUNT
 };
 
@@ -102,6 +109,17 @@ typedef struct {
     uint64_t heap_limit; /* the furthest heap_end can go (a guard page below the stack) */
     uint64_t free_bytes; /* RAM not in use: the heap may not reach heap_limit */
 } kernal_mem_info_t;
+
+/* Display modes for KERNAL_GFX_MODE, like the VIC-II's bitmap-mode bit. */
+#define KERNAL_MODE_TEXT   0 /* the screen shows text */
+#define KERNAL_MODE_BITMAP 1 /* the screen shows the bitmap */
+
+/* The screen, as KERNAL_GFX_INFO describes it. Colours are 0x00RRGGBB. */
+typedef struct {
+    uint32_t width, height; /* the bitmap in pixels: 8x8 per text cell */
+    uint32_t cols, rows;    /* the text grid in cells */
+    uint32_t mode;          /* KERNAL_MODE_* shown now */
+} kernal_gfx_info_t;
 
 /* How a program started with KERNAL_RUN ended. */
 typedef struct {

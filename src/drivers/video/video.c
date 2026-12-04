@@ -425,3 +425,46 @@ void video_set_cursor(uint32_t col, uint32_t row, bool visible) {
         draw_cell(col, row);
     }
 }
+
+/**
+ * Draws a straight line into bitmap RAM, both ends included, with
+ * Bresenham's algorithm. Pixels outside the bitmap are skipped, so the
+ * ends may lie off screen, but only within +/-VIDEO_COORD_MAX: that keeps
+ * the arithmetic from overflowing and the loop short.
+ *
+ * @param x0   start column
+ * @param y0   start row
+ * @param x1   end column
+ * @param y1   end row
+ * @param rgb  colour as 0x00RRGGBB
+ * @return     false, drawing nothing, if a coordinate is out of range
+ */
+bool video_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgb) {
+    const int32_t m = VIDEO_COORD_MAX;
+    if (x0 < -m || x0 > m || y0 < -m || y0 > m || x1 < -m || x1 > m || y1 < -m || y1 > m) {
+        return false;
+    }
+
+    /* The error term tracks how far the drawn pixels are from the true line;
+     * each step moves along x, along y or both, whichever keeps it smallest. */
+    int32_t dx  = x1 > x0 ? x1 - x0 : x0 - x1;
+    int32_t dy  = -(y1 > y0 ? y1 - y0 : y0 - y1);
+    int32_t sx  = x0 < x1 ? 1 : -1;
+    int32_t sy  = y0 < y1 ? 1 : -1;
+    int32_t err = dx + dy;
+    for (;;) {
+        video_plot((uint32_t)x0, (uint32_t)y0, rgb);
+        if (x0 == x1 && y0 == y1) {
+            return true;
+        }
+        int32_t e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x0 += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            y0 += sy;
+        }
+    }
+}

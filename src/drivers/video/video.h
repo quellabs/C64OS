@@ -43,6 +43,8 @@ enum {
     COLOR_LIGHT_GREY,
 };
 
+#define VIDEO_COORD_MAX 65535 /* video_line's coordinates lie within +/- this */
+
 #define ATTR(fg, bg) ((uint8_t)(((bg) << 4) | ((fg) & 0x0F)))
 
 typedef enum {
@@ -75,5 +77,6 @@ void    video_set_cursor(uint32_t col, uint32_t row, bool visible);
 void     video_plot(uint32_t x, uint32_t y, uint32_t rgb);
 uint32_t video_get_pixel(uint32_t x, uint32_t y);
 void     video_bitmap_clear(uint32_t rgb);
+bool     video_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgb);
 
 #endif

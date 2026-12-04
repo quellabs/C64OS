@@ -1,6 +1,7 @@
 #include "kernel/syscalls.h"
 #include "kernel/console.h"
 #include "kernel/files.h"
+#include "kernel/graphics.h"
 #include "kernel/programs.h"
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/usermode.h"
@@ -363,6 +364,45 @@ static int64_t program_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t 
 }
 
 /**
+ * The graphics calls. The info structure is checked before it is written.
+ * Coordinates are ints, so only the low 32 bits of each argument count.
+ *
+ * @param number  which KERNAL function
+ * @param a1      first argument
+ * @param a2      second argument
+ * @param a3      third argument
+ * @param a4      fourth argument
+ * @return        the call's result
+ */
+static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+    switch (number) {
+    case KERNAL_GFX_MODE:
+        return graphics_mode((int32_t)a1);
+    case KERNAL_GFX_INFO:
+        if (!user_memory(a1, sizeof(kernal_gfx_info_t), true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        graphics_info((kernal_gfx_info_t *)(uintptr_t)a1);
+        return 0;
+    case KERNAL_GFX_PEN:
+        graphics_pen((uint32_t)a1);
+        return 0;
+    case KERNAL_GFX_PLOT:
+        graphics_plot((int32_t)a1, (int32_t)a2);
+        return 0;
+    case KERNAL_GFX_LINE:
+        return graphics_line((int32_t)a1, (int32_t)a2, (int32_t)a3, (int32_t)a4);
+    case KERNAL_GFX_CLEAR:
+        graphics_clear((uint32_t)a1);
+        return 0;
+    case KERNAL_GFX_PIXEL:
+        return graphics_pixel((int32_t)a1, (int32_t)a2);
+    default:
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+}
+
+/**
  * Handles a system call from a program (the syscall handler registered with
  * usermode_init). Runs with interrupts on, on the kernel stack.
  *
@@ -370,12 +410,10 @@ static int64_t program_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t 
  * @param a1      first argument
  * @param a2      second argument
  * @param a3      third argument
- * @param a4      fourth argument (unused so far)
+ * @param a4      fourth argument
  * @return        the function's result; FAILED for an unknown function
  */
 uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
-    (void)a4;
-
     if (number <= KERNAL_TICKS) {
         return console_call(number, a1, a2);
     }
@@ -399,6 +437,14 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
     case KERNAL_RUN:
     case KERNAL_ARGS:
         return (uint64_t)program_call(number, a1, a2, a3);
+    case KERNAL_GFX_MODE:
+    case KERNAL_GFX_INFO:
+    case KERNAL_GFX_PEN:
+    case KERNAL_GFX_PLOT:
+    case KERNAL_GFX_LINE:
+    case KERNAL_GFX_CLEAR:
+    case KERNAL_GFX_PIXEL:
+        return (uint64_t)graphics_call(number, a1, a2, a3, a4);
     default:
         return FAILED;
     }

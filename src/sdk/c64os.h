@@ -344,4 +344,105 @@ static inline int64_t k_args(char *buf, uint64_t size) {
     return KERNAL_FUNCTION(int64_t (*)(char *, uint64_t), KERNAL_ARGS)(buf, size);
 }
 
+/* ---- Graphics -------------------------------------------------------------
+ * Like the C64's VIC-II, the screen shows either text or a bitmap. Each keeps
+ * its contents while the other is shown, and both can be drawn on at any
+ * time. The bitmap has 8x8 pixels per text cell (see k_gfx_info) and one
+ * colour per pixel, as 0x00RRGGBB. When the program ends, the screen goes
+ * back to the mode its caller had: READY. is always text. */
+
+/* The video chip's 16 colours as 0x00RRGGBB, for k_gfx_pen and k_gfx_clear. */
+#define K_RGB_BLACK       0x000000
+#define K_RGB_WHITE       0xFFFFFF
+#define K_RGB_RED         0x68372B
+#define K_RGB_CYAN        0x70A4B2
+#define K_RGB_PURPLE      0x6F3D86
+#define K_RGB_GREEN       0x588D43
+#define K_RGB_BLUE        0x352879
+#define K_RGB_YELLOW      0xB8C76F
+#define K_RGB_ORANGE      0x6F4F25
+#define K_RGB_BROWN       0x433900
+#define K_RGB_LIGHT_RED   0x9A6759
+#define K_RGB_DARK_GREY   0x444444
+#define K_RGB_GREY        0x6C6C6C
+#define K_RGB_LIGHT_GREEN 0x9AD284
+#define K_RGB_LIGHT_BLUE  0x6C5EB5
+#define K_RGB_LIGHT_GREY  0x959595
+
+/**
+ * Shows text or the bitmap.
+ *
+ * @param mode  KERNAL_MODE_TEXT or KERNAL_MODE_BITMAP
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT, or KERNAL_ERR_NO_MEMORY if
+ *              the kernel has no bitmap
+ */
+static inline int64_t k_gfx_mode(int mode) {
+    return KERNAL_FUNCTION(int64_t (*)(int), KERNAL_GFX_MODE)(mode);
+}
+
+/**
+ * Describes the screen: the bitmap's size, the text grid's size, and the
+ * mode shown now.
+ *
+ * @param info  receives the description
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT
+ */
+static inline int64_t k_gfx_info(kernal_gfx_info_t *info) {
+    return KERNAL_FUNCTION(int64_t (*)(kernal_gfx_info_t *), KERNAL_GFX_INFO)(info);
+}
+
+/**
+ * Sets the colour k_gfx_plot and k_gfx_line draw in. It starts white.
+ *
+ * @param rgb  colour as 0x00RRGGBB
+ */
+static inline void k_gfx_pen(uint32_t rgb) {
+    KERNAL_FUNCTION(void (*)(uint32_t), KERNAL_GFX_PEN)(rgb);
+}
+
+/**
+ * Sets one pixel of the bitmap to the pen colour. Off the bitmap it does
+ * nothing.
+ *
+ * @param x  column, from 0 at the left
+ * @param y  row, from 0 at the top
+ */
+static inline void k_gfx_plot(int x, int y) {
+    KERNAL_FUNCTION(void (*)(int, int), KERNAL_GFX_PLOT)(x, y);
+}
+
+/**
+ * Draws a line in the pen colour, both ends included. The ends may be off
+ * the bitmap (within +/-65535); only the part on it is drawn.
+ *
+ * @param x0  start column
+ * @param y0  start row
+ * @param x1  end column
+ * @param y1  end row
+ * @return    0, or KERNAL_ERR_BAD_ARGUMENT for a coordinate out of range
+ */
+static inline int64_t k_gfx_line(int x0, int y0, int x1, int y1) {
+    return KERNAL_FUNCTION(int64_t (*)(int, int, int, int), KERNAL_GFX_LINE)(x0, y0, x1, y1);
+}
+
+/**
+ * Fills the whole bitmap with one colour.
+ *
+ * @param rgb  colour as 0x00RRGGBB
+ */
+static inline void k_gfx_clear(uint32_t rgb) {
+    KERNAL_FUNCTION(void (*)(uint32_t), KERNAL_GFX_CLEAR)(rgb);
+}
+
+/**
+ * The colour of one pixel of the bitmap.
+ *
+ * @param x  column
+ * @param y  row
+ * @return   colour as 0x00RRGGBB, or KERNAL_ERR_BAD_ARGUMENT off the bitmap
+ */
+static inline int64_t k_gfx_pixel(int x, int y) {
+    return KERNAL_FUNCTION(int64_t (*)(int, int), KERNAL_GFX_PIXEL)(x, y);
+}
+
 #endif

@@ -1,5 +1,6 @@
 #include "kernel/programs.h"
 #include "kernel/files.h"
+#include "kernel/graphics.h"
 #include "kernel/heap.h"
 #include "kernel/memmap.h"
 #include "kernel/pages.h"
@@ -284,8 +285,8 @@ static program_result_t load_image(const file_buffer_t *file, pe_image_t *image)
  */
 /**
  * Sets up the state of a program about to start: an empty heap after its
- * image, its arguments, and a fresh set of file handles (the caller's are
- * put aside).
+ * image, its arguments, a fresh set of file handles and its own pen (the
+ * caller's are put aside).
  *
  * @param image  the loaded image
  * @param args   the argument string; cut off after KERNAL_ARGS_MAX characters
@@ -303,18 +304,21 @@ static void start_program(const pe_image_t *image, const char *args) {
     program.args[len] = '\0';
 
     files_suspend();
+    graphics_suspend();
     crashed = false;
 }
 
 /**
  * Cleans up after a program, however it ended: closes its files, gives the
- * caller's back, and frees its image, heap and stack.
+ * caller's back with its display mode and pen, and frees its image, heap
+ * and stack.
  *
  * @param image  the image it was loaded from
  */
 static void end_program(const pe_image_t *image) {
     files_close_all();
     files_resume();
+    graphics_resume();
 
     unmap_range(MEMMAP_PROGRAM_BASE, image->image_size);
     unmap_range(program.heap_start, page_up(program.heap_end) - program.heap_start);
