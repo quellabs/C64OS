@@ -333,7 +333,7 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 | `SCREENRES width, height [, depth]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise |
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT` |
-| `CLS` | clears the screen shown to the background colour |
+| `CLS` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it) |
 | `LOCATE row, col` | moves the cursor (from 1) |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |

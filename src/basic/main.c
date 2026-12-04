@@ -518,6 +518,13 @@ int main(void) {
             continue;
         }
         session_line(&session, line, (uint32_t)length);
-        k_puts("READY.\n");
+
+        /* A line that cleared the screen (CLS) and printed nothing after it
+         * leaves the cursor in the top-left corner: keep the screen clear. */
+        int col, row;
+        k_cursor_get(&col, &row);
+        if (col != 0 || row != 0) {
+            k_puts("READY.\n");
+        }
     }
 }

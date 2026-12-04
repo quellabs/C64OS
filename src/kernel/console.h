@@ -24,6 +24,7 @@ void console_put_grouped(uint64_t value, int width);
 void console_reverse(bool on);
 void console_put_hex(uint64_t value, int digits);
 void console_hide_cursor(void);
+bool console_at_home(void);
 void console_reset_bitmap(uint32_t text, uint32_t background);
 
 size_t console_read_line(char *buf, size_t size);

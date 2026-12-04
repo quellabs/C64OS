@@ -77,6 +77,16 @@ void console_reset_bitmap(uint32_t text, uint32_t background) {
 }
 
 /**
+ * Whether the cursor is in the top-left corner, as a clear screen leaves it.
+ *
+ * @return  true if the cursor is in column 0 of row 0
+ */
+bool console_at_home(void) {
+    sync_surface();
+    return col == 0 && row == 0;
+}
+
+/**
  * Whether the cursor may show. In text mode it always may, as on the C64;
  * over graphics only while a line is being edited, as in FreeBASIC.
  *

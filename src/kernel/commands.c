@@ -464,5 +464,9 @@ void command_execute(const char *line) {
     } else {
         command->run(command->syntax ? rest : "");
     }
-    console_puts("READY.\n");
+
+    /* A command that cleared the screen leaves it clear: no READY. on it. */
+    if (!console_at_home()) {
+        console_puts("READY.\n");
+    }
 }
