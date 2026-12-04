@@ -1,6 +1,16 @@
 #include "lib/lib.h"
 #include <stdint.h>
 
+/*
+ * memset, memcpy and memmove use the string instructions (rep stosb, rep
+ * movsb). On current x86-64 processors these are the fast way to fill and
+ * copy memory of any size: with "enhanced REP MOVSB/STOSB" (CPUID leaf 7,
+ * EBX bit 9) the processor moves whole cache lines at a time. They are
+ * written in assembly so that GCC cannot turn them back into calls to
+ * themselves. The direction flag is clear on entry, as the ABI requires (the
+ * interrupt and system call entries clear it too).
+ */
+
 /**
  * Fills memory with a byte value. A freestanding replacement for the C
  * library function, which GCC may also call on its own.
@@ -11,10 +21,9 @@
  * @return       dst
  */
 void *memset(void *dst, int value, size_t n) {
-    uint8_t *d = dst;
-    while (n--) {
-        *d++ = (uint8_t)value;
-    }
+    /* cppcheck-suppress constVariablePointer ; the asm writes through it */
+    void *d = dst;
+    __asm__ volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(value) : "memory");
     return dst;
 }
 
@@ -28,17 +37,16 @@ void *memset(void *dst, int value, size_t n) {
  * @return     dst
  */
 void *memcpy(void *dst, const void *src, size_t n) {
-    uint8_t       *d = dst;
-    const uint8_t *s = src;
-    while (n--) {
-        *d++ = *s++;
-    }
+    /* cppcheck-suppress constVariablePointer ; the asm writes through it */
+    void       *d = dst;
+    const void *s = src;
+    __asm__ volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
     return dst;
 }
 
 /**
- * Copies bytes between memory areas that may overlap: copies forwards or
- * backwards as needed. A freestanding replacement for the C library function.
+ * Copies bytes between memory areas that may overlap. A freestanding
+ * replacement for the C library function.
  *
  * @param dst  where to copy to
  * @param src  where to copy from
@@ -46,19 +54,19 @@ void *memcpy(void *dst, const void *src, size_t n) {
  * @return     dst
  */
 void *memmove(void *dst, const void *src, size_t n) {
-    uint8_t       *d = dst;
-    const uint8_t *s = src;
-    if (d < s) {
-        while (n--) {
-            *d++ = *s++;
-        }
-    } else if (d > s) {
-        d += n;
-        s += n;
-        while (n--) {
-            *--d = *--s;
-        }
+    uintptr_t d = (uintptr_t)dst, s = (uintptr_t)src;
+
+    /* Copying forwards is safe unless dst starts inside src. */
+    if (d <= s || d >= s + n) {
+        return memcpy(dst, src, n);
     }
+
+    /* Otherwise copy backwards, from the last byte down (direction flag set,
+     * and cleared again after). */
+    /* cppcheck-suppress constVariablePointer ; the asm writes through it */
+    void       *dl = (uint8_t *)dst + n - 1;
+    const void *sl = (const uint8_t *)src + n - 1;
+    __asm__ volatile("std\n\trep movsb\n\tcld" : "+D"(dl), "+S"(sl), "+c"(n) : : "memory", "cc");
     return dst;
 }
 
