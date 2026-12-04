@@ -398,17 +398,41 @@ statements work on the selected drive.
 | `DIR` / `DIR "*.BAS"` / `DIR "GAMES/"` | lists the current directory, or matching entries, or another directory; STOP (CTRL+ESC) stops it |
 | `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `CD` is the same statement, and `CD` alone prints the current directory |
 | `DRIVE "B"` / `DRIVE B` | selects a drive; `DRIVE` alone prints it. A bare letter is the drive, never a variable |
-
-`CD`, `CHDIR`, `DIR` and `TYPE` also take a bare path, as at the old
-prompt: `CD GAMES`, `CD ..`, `DIR *.TXT`, `TYPE README.TXT`. A single word
-with no quotes, spaces or parentheses is always the path, never a variable;
-write `CD (folder)` or `CD folder + ""` to use a variable, and quotes for
-a name with spaces.
 | `TYPE "README.TXT"` | shows a text file |
+| `MKDIR "SAVES"` | makes a directory; the directory it goes in must exist |
+| `RMDIR "SAVES"` | removes an empty directory |
+| `KILL "OLD.TXT"` | deletes a file (not a directory: that is `RMDIR`) |
+| `NAME "A.TXT", "B.TXT"` | renames a file or directory; a path in another directory moves it there (`NAME "A.TXT", "GAMES/A.TXT"`) |
+| `FILECOPY "A.TXT", "B.TXT"` | copies a file; an existing `B.TXT` is replaced |
 | `LOAD "GUESS.BAS"` | loads a program, by its whole file name (see above) |
 | `RUN` | runs the loaded program |
 | `NEW` | removes the loaded program and forgets the prompt's variables |
 | `CLR` | forgets the prompt's variables, keeping the loaded program (as on the C64) |
+
+`CD`, `CHDIR`, `DIR`, `TYPE`, `MKDIR`, `RMDIR`, `KILL`, `NAME` and
+`FILECOPY` also take bare paths, as at the old prompt: `CD GAMES`,
+`CD ..`, `DIR *.TXT`, `TYPE README.TXT`, `KILL OLD.TXT`,
+`NAME A.TXT, B.TXT`. A single word with no quotes, spaces or parentheses
+is always the path, never a variable; write `KILL (name)` or
+`KILL name + ""` to use a variable, and quotes for a name with spaces.
+
+`KILL`, `NAME`, `MKDIR`, `RMDIR` and `FILECOPY` are FreeBASIC's functions,
+and can be used either way, as in FreeBASIC:
+
+- as a **statement**, a failure stops the program with its error
+  (`?FILE NOT FOUND ERROR IN CLEAN.BAS LINE 4`), as FreeBASIC does when
+  error checking is on;
+- as a **function**, it never stops the program: it returns 0, or the
+  error's number (see "Errors"), which `ERR` then gives too.
+
+```basic
+IF KILL("OLD.TXT") <> 0 THEN PRINT "NOT DELETED, ERROR"; ERR
+```
+
+New files and directories get short names: up to 8 characters, a dot and
+up to 3 more (`NOTES.TXT`, not `My notes.txt`); others are
+`?BAD FILE NAME ERROR`. Files with longer names can still be read,
+renamed and deleted.
 
 | Function | Gives |
 |---|---|
@@ -416,7 +440,7 @@ a name with spaces.
 | `CURDIR` | the current directory, such as `/GAMES` |
 | `FILEEXISTS("NAME.TXT")` | true if the file exists |
 
-Reading files:
+Reading and writing files:
 
 ```basic
 DIM text AS STRING
@@ -426,16 +450,35 @@ DO UNTIL EOF(1)
     PRINT text
 LOOP
 CLOSE #1
+
+OPEN "LOG.TXT" FOR APPEND AS #2
+PRINT #2, "STARTED AT "; TIME
+CLOSE #2
 ```
+
+| Mode | |
+|---|---|
+| `FOR INPUT` | reads; the file must exist |
+| `FOR OUTPUT` | writes; a missing file is made, an existing one emptied first |
+| `FOR APPEND` | writes at the end; a missing file is made |
 
 `INPUT #n` reads values separated by commas or line ends (a string may be
 between quotes, commas and all), `LINE INPUT #n` a whole line (ending in
 LF or CR LF), `EOF(n)` tells whether the end is reached, `LOF(n)` gives the
-size, `FREEFILE` a free file number. File numbers go from 1 to 255, and up
-to 15 files can be open at once. `CLOSE` closes the files named, or all of
-them. Reading past the end is `?END OF FILE ERROR`. Drives are
-read-only for now, so there is no `FOR OUTPUT` yet, and `PRINT #` is
-`?BAD FILE NUMBER ERROR`.
+size, `FREEFILE` a free file number. Reading past the end is
+`?END OF FILE ERROR`.
+
+`PRINT #n` writes what `PRINT` would put on the screen: `;`, `,` zones and
+the space before positive numbers alike. `WRITE #n, a, b` writes values
+for `INPUT #` to read back: strings in quotes, commas between, no spaces
+(`"ALICE",120`). Lines end in LF. Writing to a file opened `FOR INPUT`,
+or reading one opened for writing, is `?BAD FILE MODE ERROR`.
+
+File numbers go from 1 to 255, and up to 15 files can be open at once. A
+file open for writing can be open only once (`?FILE ALREADY OPEN ERROR`).
+What is written is kept in BASIC for a moment and goes to the drive in
+pieces; `CLOSE`, the end of the program, and an error that stops it all
+write it out. `CLOSE` closes the files named, or all of them.
 
 ## Data in the program
 
@@ -459,7 +502,7 @@ DATA "EASY", 1, "NORMAL", 2, "HARD", 4
 | Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`), `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
-| System | `FRE` (free bytes in the BASIC area) |
+| System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none; see "Errors") |
 
 ## At READY.
 
@@ -488,7 +531,9 @@ FreeBASIC's run-time errors. At the prompt there is no place:
 ```
 
 Errors marked *before* are found by `RUN` before the program starts; the
-others while it runs.
+others while it runs. Those have a number, which `ERR` gives: FreeBASIC's
+for its errors, from 1000 up for SIXTYFOUR OS's own (FreeBASIC's manual
+keeps high numbers free for them). The numbers never change.
 
 | Error | When |
 |---|---|
@@ -505,23 +550,47 @@ others while it runs.
 | `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB`; `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT` | a block closed that was not opened (*before*) |
 | `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'` | a block left open (*before*) |
-| `DIVISION BY ZERO` | |
-| `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)`, `POKE` outside its memory or an array's upper bound below its lower one |
-| `OUT OF MEMORY` | the BASIC area is full |
-| `OUT OF BOUNDS ARRAY ACCESS` | an array index outside its bounds, or an array not sized yet |
-| `FILE NOT FOUND` | no such file |
-| `END OF FILE` | reading past the end of a file |
 
-FreeBASIC has no message for the following; they are SIXTYFOUR OS's own:
+Errors while the program runs, with FreeBASIC's numbers:
 
-| Error | When |
-|---|---|
-| `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
-| `OVERFLOW` | a number too big for where it goes (FreeBASIC does not check) |
-| `OUT OF DATA` | `READ` after the last `DATA` |
-| `NO PROGRAM` | `RUN` without a loaded program |
-| `PATH NOT FOUND`, `DISK`, `DRIVE NOT READY`, `FILE TYPE MISMATCH` (a directory where a file belongs), `TOO MANY FILES`, `BAD FILE NUMBER`, `FILE ALREADY OPEN` | file and drive errors, which FreeBASIC all reports as `FILE I/O ERROR` |
-| `BREAK` | STOP (CTRL+ESC) was pressed |
+| Number | Error | When |
+|---|---|---|
+| 1 | `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)`, `POKE` outside its memory or an array's upper bound below its lower one |
+| 2 | `FILE NOT FOUND` | no such file |
+| 4 | `OUT OF MEMORY` | the BASIC area is full |
+| 6 | `OUT OF BOUNDS ARRAY ACCESS` | an array index outside its bounds, or an array not sized yet |
+| 17 | `END OF FILE` | reading past the end of a file |
+
+FreeBASIC has no message for the following; they are SIXTYFOUR OS's own.
+`BLOCK NOT ALLOWED AT READY` is found before a line runs; the others have
+numbers:
+
+| Number | Error | When |
+|---|---|---|
+| | `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
+| 1000 | `DIVISION BY ZERO` | |
+| 1001 | `OVERFLOW` | a number too big for where it goes (FreeBASIC does not check) |
+| 1002 | `OUT OF DATA` | `READ` after the last `DATA` |
+| 1003 | `NO PROGRAM` | `RUN` without a loaded program |
+| 1004 | `BREAK` | STOP (CTRL+ESC) was pressed |
+| 1005 | `PATH NOT FOUND` | a directory on the way does not exist |
+| 1006 | `DISK` | the drive could not be read or written, or is damaged |
+| 1007 | `DRIVE NOT READY` | no drive with that letter, or no drives |
+| 1008 | `FILE TYPE MISMATCH` | a directory where a file belongs, or a file where a directory belongs |
+| 1009 | `TOO MANY FILES` | 15 files are open already |
+| 1010 | `BAD FILE NUMBER` | a file number outside 1-255, or not open |
+| 1011 | `FILE ALREADY OPEN` | the file number is in use, or the file is open for writing (or is to be written, deleted or renamed while open) |
+| 1012 | `BAD FILE MODE` | writing to a file opened `FOR INPUT`, reading one opened for writing |
+| 1013 | `FILE ALREADY EXISTS` | `MKDIR` or `NAME` to a name that is taken |
+| 1014 | `DISK FULL` | no room left on the drive, or in the directory |
+| 1015 | `BAD FILE NAME` | a new file or directory without a short (8.3) name |
+| 1016 | `DIRECTORY NOT EMPTY` | `RMDIR` of a directory that still holds something |
+| 1017 | `DIRECTORY IN USE` | `RMDIR` or `NAME` of the current directory (or one above it) |
+| 1018 | `FILE IS READ-ONLY` | writing to, or `KILL` of, a read-only file |
+| 1019 | `WRONG NUMBER OF DIMENSIONS` | while running: `REDIM` with another number of dimensions (FreeBASIC finds the others before) |
+
+FreeBASIC reports every file and drive problem from 1005 on as error 3,
+`FILE I/O ERROR`; SIXTYFOUR OS says which it is.
 
 ## How it works
 
@@ -587,7 +656,8 @@ FreeBASIC has no message for the following; they are SIXTYFOUR OS's own:
 
 - Real whole-number types (`INTEGER` and the others are accepted now, as
   `DOUBLE` with rounding), `TYPE ... END TYPE` records.
-- Writing files (`FOR OUTPUT`, `FOR APPEND`), once drives can be written.
+- `FOR BINARY` and `FOR RANDOM` files (`GET #`, `PUT #`, `SEEK`), and
+  `OPEN` as a function.
 - `ON ERROR` error handling.
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
