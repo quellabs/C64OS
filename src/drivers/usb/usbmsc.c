@@ -1,0 +1,448 @@
+#include "drivers/usb/usbmsc.h"
+#include "drivers/drives.h"
+#include "lib/lib.h"
+
+#define MAX_STICKS 8
+
+/* Interface class, subclass and protocol (Mass Storage Class overview, 2-3). */
+#define CLASS_STORAGE      8
+#define SUBCLASS_SCSI      6
+#define PROTOCOL_BULK_ONLY 0x50
+#define ENDPOINT_IN        0x80
+#define ENDPOINT_BULK      2
+
+/* Requests: SET_CONFIGURATION and CLEAR_FEATURE(ENDPOINT_HALT) (USB 2.0
+ * spec, 9.4), and Bulk-Only Mass Storage Reset (Bulk-Only spec, 3.1). */
+#define TYPE_STANDARD_DEVICE   0x00
+#define TYPE_STANDARD_ENDPOINT 0x02
+#define TYPE_CLASS_INTERFACE   0x21
+#define REQUEST_CLEAR_FEATURE  1
+#define REQUEST_SET_CONFIG     9
+#define REQUEST_RESET          0xFF
+#define FEATURE_ENDPOINT_HALT  0
+
+/* Wrapper signatures and sizes (Bulk-Only spec, 5.1 and 5.2). */
+#define CBW_SIGNATURE 0x43425355 /* "USBC" */
+#define CSW_SIGNATURE 0x53425355 /* "USBS" */
+#define CBW_SIZE      31
+#define CSW_SIZE      13
+#define CBW_DATA_IN   0x80
+
+/* SCSI commands (SPC-4 and SBC-3). */
+#define SCSI_TEST_UNIT_READY 0x00
+#define SCSI_REQUEST_SENSE   0x03
+#define SCSI_INQUIRY         0x12
+#define SCSI_READ_CAPACITY   0x25
+#define SCSI_READ_10         0x28
+#define SCSI_READ_16         0x88
+#define SCSI_SERVICE_IN      0x9E /* with action 0x10: READ CAPACITY (16) */
+
+#define READY_TRIES 20  /* TEST UNIT READY, while the device spins up */
+#define READY_WAIT  100 /* ms between tries */
+
+/* Command Block Wrapper: a command to the device (Bulk-Only spec, 5.1). */
+typedef struct __attribute__((packed)) {
+    uint32_t signature, tag, length;
+    uint8_t  flags, lun, cb_length;
+    uint8_t  cb[16];
+} cbw_t;
+
+/* Command Status Wrapper: how it went (Bulk-Only spec, 5.2). */
+typedef struct __attribute__((packed)) {
+    uint32_t signature, tag, residue;
+    uint8_t  status; /* 0 passed, 1 failed, 2 phase error */
+} csw_t;
+
+/* A USB stick in use: its device, endpoints and the drive it is. */
+typedef struct {
+    usb_bus_t bus;
+    uint8_t   interface, ep_in, ep_out; /* interface number, endpoint addresses */
+    uint32_t  tag;                      /* of the last command */
+    drive_t   drive;
+} stick_t;
+
+/* A SCSI command to run: its bytes and its data. */
+typedef struct {
+    uint8_t  cb[16];
+    uint8_t  cb_length;
+    bool     in;     /* data comes from the device */
+    void    *data;   /* NULL when there is none */
+    uint32_t length; /* bytes of data expected */
+} command_t;
+
+_Static_assert(sizeof(cbw_t) == CBW_SIZE && sizeof(csw_t) == CSW_SIZE, "wrapper sizes");
+
+static stick_t sticks[MAX_STICKS];
+static size_t  stick_count;
+
+/**
+ * Clears a halted bulk endpoint on the device's side (the controller's
+ * side was reset when the transfer stalled).
+ *
+ * @param s         the stick
+ * @param endpoint  the endpoint's address
+ */
+static void clear_halt(const stick_t *s, uint8_t endpoint) {
+    usb_request(&s->bus, TYPE_STANDARD_ENDPOINT, REQUEST_CLEAR_FEATURE, FEATURE_ENDPOINT_HALT,
+                endpoint);
+}
+
+/**
+ * Gets the device back in step after a protocol error: Bulk-Only Mass
+ * Storage Reset, then both bulk endpoints cleared (Bulk-Only spec, 5.3.4).
+ *
+ * @param s  the stick
+ */
+static void reset_recovery(const stick_t *s) {
+    usb_request(&s->bus, TYPE_CLASS_INTERFACE, REQUEST_RESET, 0, s->interface);
+    clear_halt(s, s->ep_in);
+    clear_halt(s, s->ep_out);
+}
+
+/**
+ * Sends a command's Command Block Wrapper.
+ *
+ * @param s    the stick
+ * @param cmd  the command
+ * @return     false if the device did not take it
+ */
+static bool send_cbw(stick_t *s, const command_t *cmd) {
+    cbw_t    cbw = { .signature = CBW_SIGNATURE,
+                     .tag       = ++s->tag,
+                     .length    = cmd->length,
+                     .flags     = cmd->in ? CBW_DATA_IN : 0,
+                     .cb_length = cmd->cb_length };
+    uint32_t done;
+    memcpy(cbw.cb, cmd->cb, sizeof cbw.cb);
+    return s->bus.bulk_transfer(s->bus.context, false, &cbw, CBW_SIZE, &done) == USB_XFER_OK
+           && done == CBW_SIZE;
+}
+
+/**
+ * Reads the Command Status Wrapper, once more after clearing a stall
+ * (Bulk-Only spec, 6.7.2), and checks that it answers the last command.
+ *
+ * @param s  the stick
+ * @return   the status (0 passed, 1 failed), or -1 if none came back right
+ */
+static int read_csw(const stick_t *s) {
+    csw_t    csw;
+    uint32_t done;
+    int      result = s->bus.bulk_transfer(s->bus.context, true, &csw, CSW_SIZE, &done);
+    if (result == USB_XFER_STALL) {
+        clear_halt(s, s->ep_in);
+        result = s->bus.bulk_transfer(s->bus.context, true, &csw, CSW_SIZE, &done);
+    }
+
+    if (result != USB_XFER_OK || done != CSW_SIZE || csw.signature != CSW_SIGNATURE
+        || csw.tag != s->tag || csw.status > 1) {
+        return -1;
+    }
+    return csw.status;
+}
+
+/**
+ * Runs a SCSI command: wrapper out, data, status back. A stall in the data
+ * stage means the device ended it early; the status still follows.
+ *
+ * @param s    the stick
+ * @param cmd  the command
+ * @return     true if it passed and all data expected moved
+ */
+static bool run_command(stick_t *s, const command_t *cmd) {
+    uint32_t done   = 0;
+    int      result = USB_XFER_OK;
+    if (!send_cbw(s, cmd)) {
+        reset_recovery(s);
+        return false;
+    }
+
+    /* The data stage, if there is one. */
+    if (cmd->length) {
+        result = s->bus.bulk_transfer(s->bus.context, cmd->in, cmd->data, cmd->length, &done);
+        if (result == USB_XFER_STALL) {
+            clear_halt(s, cmd->in ? s->ep_in : s->ep_out);
+        }
+    }
+
+    /* Without a valid status the device is out of step: reset it. */
+    int status = result == USB_XFER_ERROR ? -1 : read_csw(s);
+    if (status < 0) {
+        reset_recovery(s);
+    }
+    return status == 0 && done == cmd->length;
+}
+
+/**
+ * Writes a big-endian value, as SCSI numbers are.
+ *
+ * @param p      its first byte
+ * @param value  the value
+ * @param bytes  its size: 2, 4 or 8
+ */
+static void put_be(uint8_t *p, uint64_t value, int bytes) {
+    for (int i = bytes - 1; i >= 0; i--) {
+        p[i] = (uint8_t)value;
+        value >>= 8;
+    }
+}
+
+/**
+ * Reads a big-endian value.
+ *
+ * @param p      its first byte
+ * @param bytes  its size: 4 or 8
+ * @return       the value
+ */
+static uint64_t get_be(const uint8_t *p, int bytes) {
+    uint64_t value = 0;
+    for (int i = 0; i < bytes; i++) {
+        value = value << 8 | p[i];
+    }
+    return value;
+}
+
+/**
+ * Copies a space-padded SCSI text field to the end of a string, without
+ * the padding.
+ *
+ * @param out    the string, with room for length more characters
+ * @param field  the field
+ * @param length its size
+ */
+static void append_field(char *out, const uint8_t *field, size_t length) {
+    while (length > 0 && field[length - 1] == ' ') {
+        length--;
+    }
+    out += strlen(out);
+    for (size_t i = 0; i < length; i++) {
+        out[i] = field[i] >= ' ' && field[i] < 0x7F ? (char)field[i] : '?';
+    }
+    out[length] = 0;
+}
+
+/**
+ * Asks the device what it is (INQUIRY, SPC-4 6.6): it must be a disk
+ * (peripheral device type 0); its vendor and product make the drive's
+ * model.
+ *
+ * @param s  the stick
+ * @return   false if it did not answer or is not a disk
+ */
+static bool inquire(stick_t *s) {
+    uint8_t   data[36];
+    command_t cmd = {
+        .cb        = { SCSI_INQUIRY, 0, 0, 0, sizeof data },
+        .cb_length = 6,
+        .in        = true,
+        .data      = data,
+        .length    = sizeof data
+    };
+    if (!run_command(s, &cmd) || (data[0] & 0x1F) != 0) {
+        return false;
+    }
+
+    /* Vendor (bytes 8-15) and product (16-31), such as "SanDisk Cruzer Blade". */
+    s->drive.model[0] = 0;
+    append_field(s->drive.model, data + 8, 8);
+    size_t n = strlen(s->drive.model);
+    if (n > 0) {
+        s->drive.model[n]     = ' ';
+        s->drive.model[n + 1] = 0;
+    }
+    append_field(s->drive.model, data + 16, 16);
+    return true;
+}
+
+/**
+ * Waits until the device is ready (TEST UNIT READY). A device just plugged
+ * in or reset reports a unit attention first, which REQUEST SENSE clears;
+ * a card reader without a card never gets ready.
+ *
+ * @param s  the stick
+ * @return   false if it did not get ready in time
+ */
+static bool wait_ready(stick_t *s) {
+    uint8_t   sense[18];
+    command_t ready = { .cb = { SCSI_TEST_UNIT_READY }, .cb_length = 6 };
+    command_t ask   = {
+        .cb        = { SCSI_REQUEST_SENSE, 0, 0, 0, sizeof sense },
+        .cb_length = 6,
+        .in        = true,
+        .data      = sense,
+        .length    = sizeof sense
+    };
+
+    for (int i = 0; i < READY_TRIES; i++) {
+        if (run_command(s, &ready)) {
+            return true;
+        }
+        run_command(s, &ask);
+        usb_delay_ms(READY_WAIT);
+    }
+    return false;
+}
+
+/**
+ * Reads the device's size: READ CAPACITY (10), or (16) if it is too big
+ * for that (SBC-3 5.15 and 5.16). Both give the last block's address and
+ * the block size, which must be one the drive layer takes.
+ *
+ * @param s  the stick
+ * @return   false if it did not answer or the block size is not supported
+ */
+static bool read_capacity(stick_t *s) {
+    uint8_t   data[32] = { 0 };
+    command_t cmd      = {
+        .cb = { SCSI_READ_CAPACITY }, .cb_length = 10, .in = true, .data = data, .length = 8
+    };
+    if (!run_command(s, &cmd)) {
+        return false;
+    }
+    uint64_t last = get_be(data, 4);
+    uint32_t size = (uint32_t)get_be(data + 4, 4);
+
+    /* All ones: more than 2^32 blocks, ask again with 64 bits. */
+    if (last == 0xFFFFFFFF) {
+        command_t big = {
+            .cb        = { SCSI_SERVICE_IN, 0x10 },
+            .cb_length = 16,
+            .in        = true,
+            .data      = data,
+            .length    = sizeof data
+        };
+        put_be(big.cb + 10, sizeof data, 4);
+        if (!run_command(s, &big)) {
+            return false;
+        }
+        last = get_be(data, 8);
+        size = (uint32_t)get_be(data + 8, 4);
+    }
+    s->drive.sector_count = last + 1;
+    s->drive.sector_size  = size;
+    return size >= 512 && size <= DRIVE_SECTOR_MAX && (size & (size - 1)) == 0;
+}
+
+/**
+ * Reads blocks with one READ (10), or READ (16) past 2^32 blocks.
+ *
+ * @param s       the stick
+ * @param lba     first block
+ * @param count   number of blocks; at most USB_BULK_MAX bytes
+ * @param buffer  receives them
+ * @return        false on a device error
+ */
+static bool read_blocks(stick_t *s, uint64_t lba, uint32_t count, void *buffer) {
+    command_t cmd = { .in = true, .data = buffer, .length = count * s->drive.sector_size };
+
+    if (lba + count <= 0x100000000ULL) {
+        cmd.cb[0]     = SCSI_READ_10;
+        cmd.cb_length = 10;
+        put_be(cmd.cb + 2, lba, 4);
+        put_be(cmd.cb + 7, count, 2);
+    } else {
+        cmd.cb[0]     = SCSI_READ_16;
+        cmd.cb_length = 16;
+        put_be(cmd.cb + 2, lba, 8);
+        put_be(cmd.cb + 10, count, 4);
+    }
+    return run_command(s, &cmd);
+}
+
+/**
+ * Reads sectors from a stick (the drive_t read function), as many per
+ * command as one bulk transfer moves.
+ *
+ * @param drive   the stick's drive
+ * @param lba     first sector
+ * @param count   number of sectors
+ * @param buffer  receives them
+ * @return        false on a device error
+ */
+static bool stick_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
+    stick_t *s   = drive->driver_data;
+    uint32_t per = USB_BULK_MAX / drive->sector_size;
+
+    while (count > 0) {
+        uint32_t n = count < per ? count : per;
+        if (!read_blocks(s, lba, n, buffer)) {
+            return false;
+        }
+        lba += n;
+        count -= n;
+        buffer = (uint8_t *)buffer + n * drive->sector_size;
+    }
+    return true;
+}
+
+/**
+ * Finds a Bulk-Only SCSI interface and its two bulk endpoints in a
+ * configuration: the endpoint descriptors follow their interface's.
+ *
+ * @param buf    the configuration descriptor and what follows it
+ * @param total  its length
+ * @param s      receives the interface number and endpoint addresses
+ * @param in     receives the bulk IN endpoint
+ * @param out    receives the bulk OUT endpoint
+ * @return       false if there is no such interface with both endpoints
+ */
+static bool find_interface(const uint8_t *buf, uint16_t total, stick_t *s, usb_endpoint_t *in,
+                           usb_endpoint_t *out) {
+    bool storage = false, have_in = false, have_out = false;
+
+    for (uint16_t off = 0; off + 2 <= total && buf[off] >= 2; off += buf[off]) {
+        const uint8_t *d = buf + off;
+        if (d[1] == USB_DESC_INTERFACE && d[0] >= 9 && off + 9 <= total) {
+            storage = d[5] == CLASS_STORAGE && d[6] == SUBCLASS_SCSI && d[7] == PROTOCOL_BULK_ONLY;
+            s->interface = d[2];
+        } else if (storage && d[1] == USB_DESC_ENDPOINT && d[0] >= 7 && off + 7 <= total
+                   && (d[3] & 3) == ENDPOINT_BULK) {
+            usb_endpoint_t ep = { d[2], (uint16_t)((d[4] | d[5] << 8) & 0x7FF), 0 };
+            if (d[2] & ENDPOINT_IN) {
+                *in     = ep;
+                have_in = true;
+            } else {
+                *out     = ep;
+                have_out = true;
+            }
+            if (have_in && have_out) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * Takes a device if it has a Bulk-Only SCSI interface: selects its
+ * configuration, opens the bulk endpoints, checks it is a disk that is
+ * ready, reads its size and adds it to the drive list.
+ *
+ * @param bus  the device, with an address
+ * @return     true if it is now a drive
+ */
+bool usbmsc_attach(const usb_bus_t *bus) {
+    static uint8_t config[USB_CONFIG_MAX];
+    uint16_t       total;
+    usb_endpoint_t in, out;
+    stick_t       *s = &sticks[stick_count];
+    if (stick_count == MAX_STICKS || !usb_read_config(bus, config, &total)
+        || !find_interface(config, total, s, &in, &out)) {
+        return false;
+    }
+
+    /* The configuration, the endpoints, then what the device says it is. */
+    s->bus    = *bus;
+    s->ep_in  = in.address;
+    s->ep_out = out.address;
+    if (!usb_request(bus, TYPE_STANDARD_DEVICE, REQUEST_SET_CONFIG, config[5], 0)
+        || !bus->bulk_open(bus->context, &in, &out) || !inquire(s) || !wait_ready(s)
+        || !read_capacity(s)) {
+        return false;
+    }
+    s->drive.type        = "USB";
+    s->drive.read        = stick_read;
+    s->drive.driver_data = s;
+    stick_count++;
+    return drives_add(&s->drive);
+}

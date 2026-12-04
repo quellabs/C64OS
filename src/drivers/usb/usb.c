@@ -1,6 +1,7 @@
 #include "drivers/usb/usb.h"
 #include "drivers/usb/usbhub.h"
 #include "drivers/usb/usbkbd.h"
+#include "drivers/usb/usbmsc.h"
 #include "drivers/usb/xhci.h"
 #include "drivers/timer.h"
 #include "lib/lib.h"
@@ -255,7 +256,20 @@ void usb_setup_device(const usb_bus_t *bus, usb_device_t *device) {
      * comes before its devices. */
     usb_device_t *listed = &devices[device_count++];
     *listed              = *device;
-    listed->in_use       = usbkbd_attach(bus) || usbhub_attach(bus, listed);
+    listed->in_use       = usbkbd_attach(bus) || usbhub_attach(bus, listed) || usbmsc_attach(bus);
+}
+
+/**
+ * Waits a number of milliseconds, at least one timer tick (USB's waits:
+ * after a reset, for power to settle, between retries).
+ *
+ * @param ms  how long
+ */
+void usb_delay_ms(uint32_t ms) {
+    uint64_t end = timer_ticks() + ms * TIMER_HZ / 1000 + 1;
+    while (timer_ticks() < end) {
+        __asm__ volatile("pause");
+    }
 }
 
 /**

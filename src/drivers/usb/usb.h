@@ -6,8 +6,8 @@
  * give each device an address, and hand it to usb_setup_device as a
  * usb_bus_t: the device's control endpoint, plus a way to open interrupt
  * endpoints. usb_setup_device reads its descriptors into the device list
- * (for SHOW USB) and offers it to the class drivers: keyboards (usbkbd.c)
- * and hubs (usbhub.c). The hub driver finds the devices on a hub's ports
+ * (for SHOW USB) and offers it to the class drivers: keyboards (usbkbd.c),
+ * hubs (usbhub.c) and storage such as USB sticks (usbmsc.c). The hub driver finds the devices on a hub's ports
  * and has the controller driver set each one up the same way, so hubs
  * behind hubs work too. All of this happens once, at start-up: devices
  * plugged in later are not seen.
@@ -86,15 +86,31 @@ typedef void (*usb_report_t)(void *driver, const uint8_t *data, uint32_t length)
  * device is a hub, with its number of ports and its TT think time (from
  * the hub descriptor). attach_child sets up the device on one of the hub's
  * ports, once the hub driver has reset that port, and passes it on to
- * usb_setup_device. All but attach_child return false on failure. */
+ * usb_setup_device. bulk_open opens a pair of bulk endpoints, one IN and
+ * one OUT; bulk_transfer then moves length bytes (at most USB_BULK_MAX)
+ * through one of them, waits until it is done, says how many bytes moved
+ * and returns USB_XFER_*. All but attach_child and bulk_transfer return
+ * false on failure. */
 typedef struct {
     bool  (*control_in)(void *context, const usb_setup_t *setup, void *data);
     bool  (*interrupt_in)(void *context, const usb_endpoint_t *endpoint, usb_report_t report,
                           void *driver);
     bool  (*set_hub)(void *context, uint8_t ports, uint8_t think_time);
     void  (*attach_child)(void *context, uint8_t port, uint8_t speed);
+    bool  (*bulk_open)(void *context, const usb_endpoint_t *in, const usb_endpoint_t *out);
+    int   (*bulk_transfer)(void *context, bool in, void *data, uint32_t length, uint32_t *done);
     void *context;
 } usb_bus_t;
+
+/* What a bulk transfer came to. A stalled endpoint has been reset on the
+ * controller's side; the device's side needs CLEAR_FEATURE(ENDPOINT_HALT). */
+enum {
+    USB_XFER_OK,
+    USB_XFER_STALL,
+    USB_XFER_ERROR
+};
+
+#define USB_BULK_MAX 65536 /* the most bytes one bulk transfer moves */
 
 /* Supplies count physically contiguous pages (contents undefined): returns
  * the physical address of the first, or 0 if memory has run out. */
@@ -110,6 +126,7 @@ bool usb_read_config(const usb_bus_t *bus, uint8_t *buf, uint16_t *total);
 bool usb_request(const usb_bus_t *bus, uint8_t type, uint8_t request, uint16_t value,
                  uint16_t index);
 
+void        usb_delay_ms(uint32_t ms);
 void        usb_port_name(const usb_device_t *device, char *out);
 const char *usb_class_name(const usb_device_t *device);
 const char *usb_speed_name(uint8_t speed);

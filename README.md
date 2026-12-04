@@ -58,8 +58,10 @@ not.
 - USB driver (xHCI): takes every xHCI controller over from the firmware and
   finds the devices on its ports and behind hubs (hubs in hubs too), with
   their descriptors. Polled, 60 times a second. USB keyboards work (boot
-  protocol, US layout, with key repeat), next to a PS/2 one. Devices are
-  found at start-up only; mice and storage are listed but not used yet
+  protocol, US layout, with key repeat), next to a PS/2 one. USB sticks,
+  card readers and external disks (Bulk-Only Transport, SCSI) are drives
+  like any other: their FAT32 partitions get drive letters. Devices are
+  found at start-up only; mice are listed but not used yet
 - Drives and files, inspired by CP/M: every FAT32 partition (GPT, MBR, or a
   drive without a partition table) gets a drive letter, A, B, ... `DRIVE B`
   selects a drive, `DRIVE` shows which one is selected. Each drive has its

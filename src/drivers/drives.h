@@ -1,7 +1,7 @@
 /*
  * Drives: the list of block devices (disks) found by the disk drivers, and
- * a common way to read them, whatever the controller (NVMe now; AHCI and USB
- * later). Drives are numbered 0, 1, ... in the order they were found.
+ * a common way to read them, whatever the controller (NVMe and USB mass
+ * storage now; AHCI later). Drives are numbered 0, 1, ... in the order they were found.
  */
 #ifndef C64OS_DRIVES_H
 #define C64OS_DRIVES_H
@@ -16,7 +16,7 @@
 typedef struct drive drive_t;
 
 struct drive {
-    const char *type;                       /* controller type: "NVME" */
+    const char *type;                       /* controller type: "NVME", "USB" */
     char        model[DRIVE_MODEL_MAX + 1]; /* as the drive reports it */
     uint32_t    sector_size;                /* bytes per sector (block) */
     uint64_t    sector_count;

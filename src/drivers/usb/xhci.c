@@ -1,6 +1,7 @@
 #include "drivers/usb/xhci.h"
 #include "drivers/pci.h"
 #include "drivers/timer.h"
+#include "arch/x86_64/cpu.h"
 #include "arch/x86_64/paging.h"
 #include "lib/lib.h"
 
@@ -66,6 +67,7 @@
 #define TRB_CONFIGURE_EP     12
 #define TRB_EVALUATE_CONTEXT 13
 #define TRB_RESET_ENDPOINT   14
+#define TRB_STOP_ENDPOINT    15
 #define TRB_SET_DEQUEUE      16
 #define TRB_TRANSFER_EVENT   32
 #define TRB_COMMAND_EVENT    33
@@ -73,6 +75,7 @@
 #define TRB_GET_TYPE(c)      (((c) >> 10) & 0x3F)
 #define TRB_CYCLE            0x1
 #define TRB_TOGGLE           0x2     /* link TRB: flip the cycle bit when following it */
+#define TRB_CHAIN            0x10    /* the next TRB belongs to the same transfer */
 #define TRB_ISP              0x4     /* an event on a short packet too */
 #define TRB_IOC              0x20    /* an event when this TRB completes */
 #define TRB_IDT              0x40    /* the data is in the TRB itself (setup packets) */
@@ -83,6 +86,7 @@
 #define TRB_GET_ENDPOINT(c)  (((c) >> 16) & 0x1F)
 
 #define CC_SUCCESS      1
+#define CC_STALL        6
 #define CC_SHORT_PACKET 13
 
 #define RING_TRBS       (PAGE / 16) /* one page per ring */
@@ -93,7 +97,11 @@
 #define INTR_TRBS       8                  /* transfers kept queued on an interrupt endpoint */
 #define INTR_SIZE_MAX   (PAGE / INTR_TRBS) /* bytes per interrupt transfer */
 #define TIMEOUT         TIMER_HZ           /* 1 s for anything the controller does */
-#define SETTLE          (TIMER_HZ / 4)     /* after starting, for ports to see their devices */
+#define BULK_TIMEOUT    (5 * TIMER_HZ)     /* for a bulk transfer: a stick may be slow */
+#define BULK_PAGES      (USB_BULK_MAX / PAGE)
+#define EP_BULK_OUT     2 /* endpoint types in an endpoint context (table 6-9) */
+#define EP_BULK_IN      6
+#define SETTLE          (TIMER_HZ / 4) /* after starting, for ports to see their devices */
 #define RESET_RECOVERY \
     (TIMER_HZ / 30 + 1) /* after a port reset: 10 ms at least (USB 2.0, 7.1.7.5) */
 
@@ -140,6 +148,12 @@ typedef struct {
     void        *driver;
 } interrupt_t;
 
+/* An open bulk endpoint: its context index and its ring. */
+typedef struct {
+    uint32_t dci; /* 0: none open */
+    ring_t   ring;
+} bulk_t;
+
 /* A device: where it is plugged in, its slot, its contexts, its control
  * endpoint's ring, and the interrupt endpoint a class driver opened, if
  * any. A full- or low-speed device behind a high-speed hub is reached
@@ -158,6 +172,8 @@ struct device {
     uint64_t      input_phys;
     ring_t        ep0;
     interrupt_t   intr;
+    bulk_t        bulk_in, bulk_out;
+    uint64_t      bulk_buffer; /* BULK_PAGES contiguous pages, once bulk endpoints are open */
 };
 
 typedef struct {
@@ -302,8 +318,9 @@ static uint64_t ring_push(ring_t *r, uint64_t param, uint32_t status, uint32_t c
 
     /* Hand over the link TRB too, and go on at the start with the other cycle. */
     if (++r->index == RING_TRBS - 1) {
-        r->trbs[r->index].control = TRB_TYPE(TRB_LINK) | TRB_TOGGLE | r->cycle;
-        r->index                  = 0;
+        r->trbs[r->index].control =
+            TRB_TYPE(TRB_LINK) | TRB_TOGGLE | (control & TRB_CHAIN) | r->cycle;
+        r->index = 0;
         r->cycle ^= 1;
     }
     return phys;
@@ -422,18 +439,23 @@ static bool wait_transfer(controller_t *c, uint32_t slot, uint64_t last) {
 }
 
 /**
- * Brings a device's control endpoint back after a failed transfer. A STALL
- * (a request the device does not support) halts the endpoint until it is
- * reset (4.6.8); then its ring goes on after the failed transfer (4.6.10).
+ * Brings an endpoint back after a failed transfer. An error such as a
+ * STALL (a request the device does not support) halts the endpoint until
+ * it is reset (4.6.8); one that timed out is still running and is stopped
+ * (4.6.9). Either way its ring then goes on after the failed transfer
+ * (4.6.10).
  *
- * @param d  the device
+ * @param d       the device
+ * @param r       the endpoint's ring
+ * @param dci     its device context index
+ * @param halted  true after an error, false after a timeout
  */
-static void recover_ep0(device_t *d) {
-    uint32_t target  = TRB_SLOT(d->slot) | 1u << 16; /* endpoint 1: the control endpoint */
-    uint64_t dequeue = d->ep0.phys + d->ep0.index * sizeof(trb_t);
+static void recover_ring(device_t *d, const ring_t *r, uint32_t dci, bool halted) {
+    uint32_t target  = TRB_SLOT(d->slot) | dci << 16;
+    uint64_t dequeue = r->phys + r->index * sizeof(trb_t);
 
-    run_command(d->c, 0, TRB_TYPE(TRB_RESET_ENDPOINT) | target, NULL);
-    run_command(d->c, dequeue | d->ep0.cycle, TRB_TYPE(TRB_SET_DEQUEUE) | target, NULL);
+    run_command(d->c, 0, TRB_TYPE(halted ? TRB_RESET_ENDPOINT : TRB_STOP_ENDPOINT) | target, NULL);
+    run_command(d->c, dequeue | r->cycle, TRB_TYPE(TRB_SET_DEQUEUE) | target, NULL);
 }
 
 /**
@@ -464,7 +486,7 @@ static bool control_transfer(device_t *d, const usb_setup_t *setup, void *data) 
     c->doorbells[d->slot] = 1; /* target 1: the control endpoint */
 
     if (!wait_transfer(c, d->slot, last)) {
-        recover_ep0(d);
+        recover_ring(d, &d->ep0, EP_CONTROL, true);
         return false;
     }
     memcpy(data, phys_to_virt(c->buffer), length);
@@ -826,7 +848,9 @@ static void handle_event(controller_t *c, const trb_t *e) {
     uint64_t buffer   = ((const volatile trb_t *)phys_to_virt(e->param))->param;
     uint32_t residual = e->status & 0xFFFFFF;
     uint32_t length   = residual < in->size ? in->size - residual : 0;
+    uint64_t flags    = cpu_irq_save();
     in->report(in->driver, phys_to_virt(buffer), length);
+    cpu_irq_restore(flags);
     queue_interrupt(d, buffer);
 }
 
@@ -949,6 +973,192 @@ static bool set_hub(void *context, uint8_t ports, uint8_t think_time) {
 }
 
 /**
+ * Fills in a bulk endpoint's context and adds it to the input context
+ * (6.2.3): 3 retries, its type, packet size, ring, and an average TRB
+ * length of a page. The slot context names the last endpoint in use.
+ *
+ * @param d           the device
+ * @param dci         the endpoint's device context index
+ * @param type        EP_BULK_IN or EP_BULK_OUT
+ * @param max_packet  its packet size, from its descriptor
+ * @param ring        its ring
+ */
+static void bulk_context(const device_t *d, uint32_t dci, uint32_t type, uint16_t max_packet,
+                         const ring_t *ring) {
+    uint32_t *slot = input_context(d, 1);
+    uint32_t *ep   = input_context(d, dci + 1);
+    memset(ep, 0, d->c->context_size);
+
+    input_context(d, 0)[1] |= 1u << dci;
+    if ((slot[0] >> 27) < dci) {
+        slot[0] = (slot[0] & 0x07FFFFFF) | dci << 27;
+    }
+    ep[1] = 3u << 1 | type << 3 | (uint32_t)max_packet << 16;
+    ep[2] = (uint32_t)ring->phys | 1;
+    ep[3] = (uint32_t)(ring->phys >> 32);
+    ep[4] = PAGE;
+}
+
+/**
+ * Opens a pair of bulk endpoints (Configure Endpoint command, 4.6.6), with
+ * a buffer for their transfers. One pair per device. (usb_bus_t's
+ * bulk_open.)
+ *
+ * @param context  the device (device_t *)
+ * @param in       the bulk IN endpoint, from its descriptor
+ * @param out      the bulk OUT endpoint, from its descriptor
+ * @return         false if a pair is open already, memory ran out or the
+ *                 controller refused
+ */
+static bool bulk_open(void *context, const usb_endpoint_t *in, const usb_endpoint_t *out) {
+    device_t *d = context;
+    if (d->bulk_in.dci || in->max_packet == 0 || out->max_packet == 0
+        || !ring_init(d->c, &d->bulk_in.ring, true) || !ring_init(d->c, &d->bulk_out.ring, true)
+        || !(d->bulk_buffer = zeroed_pages(d->c, BULK_PAGES))) {
+        return false;
+    }
+
+    /* IN endpoint n has context index 2n+1, OUT endpoint n 2n. */
+    uint32_t dci_in        = (in->address & 0xFu) * 2 + 1;
+    uint32_t dci_out       = (out->address & 0xFu) * 2;
+    input_context(d, 0)[0] = 0;
+    input_context(d, 0)[1] = 1; /* the slot context; bulk_context adds the endpoints */
+    bulk_context(d, dci_in, EP_BULK_IN, in->max_packet, &d->bulk_in.ring);
+    bulk_context(d, dci_out, EP_BULK_OUT, out->max_packet, &d->bulk_out.ring);
+
+    d->c->busy++;
+    bool ok =
+        run_command(d->c, d->input_phys, TRB_TYPE(TRB_CONFIGURE_EP) | TRB_SLOT(d->slot), NULL);
+    d->c->busy--;
+    d->bulk_in.dci  = ok ? dci_in : 0;
+    d->bulk_out.dci = ok ? dci_out : 0;
+    return ok;
+}
+
+/**
+ * Waits for the transfer event about one of a transfer's TRBs, passing
+ * other events on (a keyboard's reports, or a late event about an earlier
+ * transfer, which is not in the list).
+ *
+ * @param d      the device
+ * @param b      the endpoint
+ * @param trbs   physical addresses of the transfer's TRBs
+ * @param count  how many
+ * @param out    receives the event
+ * @return       the TRB's place in the list, or -1 on a timeout
+ */
+static int wait_bulk_event(device_t *d, const bulk_t *b, const uint64_t *trbs, uint32_t count,
+                           trb_t *out) {
+    uint64_t deadline = timer_ticks() + BULK_TIMEOUT;
+
+    while (timer_ticks() <= deadline) {
+        if (!next_event(d->c, out)) {
+            __asm__ volatile("pause");
+            continue;
+        }
+        if (TRB_GET_TYPE(out->control) == TRB_TRANSFER_EVENT
+            && TRB_GET_SLOT(out->control) == d->slot && TRB_GET_ENDPOINT(out->control) == b->dci) {
+            for (uint32_t i = 0; i < count; i++) {
+                if (trbs[i] == out->param) {
+                    return (int)i;
+                }
+            }
+        }
+        handle_event(d->c, out);
+    }
+    return -1;
+}
+
+/**
+ * Queues a bulk transfer from or to the bulk buffer: one TRB per page,
+ * chained into one transfer; an event when it is done, or early on a short
+ * packet (4.10.1.1).
+ *
+ * @param d       the device
+ * @param b       the endpoint
+ * @param length  bytes, at most USB_BULK_MAX
+ * @param trbs    receives the TRBs' physical addresses (BULK_PAGES)
+ * @return        the number of TRBs
+ */
+static uint32_t queue_bulk(device_t *d, bulk_t *b, uint32_t length, uint64_t *trbs) {
+    uint32_t count = length ? (length + PAGE - 1) / PAGE : 1;
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t n     = length - i * PAGE < PAGE ? length - i * PAGE : PAGE;
+        uint32_t flags = TRB_TYPE(TRB_NORMAL) | TRB_ISP | (i + 1 < count ? TRB_CHAIN : TRB_IOC);
+        trbs[i]        = ring_push(&b->ring, d->bulk_buffer + i * PAGE, n, flags);
+    }
+    d->c->doorbells[d->slot] = b->dci;
+    return count;
+}
+
+/**
+ * Runs a bulk transfer and waits for it, as bulk_transfer describes. A
+ * short packet ends it early: what moved is the full pages before the TRB
+ * the event is about, plus that TRB's length less what was left over.
+ *
+ * @param d       the device
+ * @param b       the endpoint
+ * @param length  bytes, at most USB_BULK_MAX
+ * @param done    receives how many bytes moved
+ * @return        USB_XFER_*
+ */
+static int run_bulk(device_t *d, bulk_t *b, uint32_t length, uint32_t *done) {
+    uint64_t trbs[BULK_PAGES];
+    uint32_t count = queue_bulk(d, b, length, trbs);
+    trb_t    event;
+    int      i = wait_bulk_event(d, b, trbs, count, &event);
+
+    /* No answer: stop the endpoint and skip the transfer. */
+    *done = 0;
+    if (i < 0) {
+        recover_ring(d, &b->ring, b->dci, false);
+        return USB_XFER_ERROR;
+    }
+    uint32_t code = event.status >> 24;
+    if (code != CC_SUCCESS && code != CC_SHORT_PACKET) {
+        recover_ring(d, &b->ring, b->dci, true);
+        return code == CC_STALL ? USB_XFER_STALL : USB_XFER_ERROR;
+    }
+
+    uint32_t in_trb = length - (uint32_t)i * PAGE < PAGE ? length - (uint32_t)i * PAGE : PAGE;
+    uint32_t left   = event.status & 0xFFFFFF;
+    *done           = (uint32_t)i * PAGE + (left < in_trb ? in_trb - left : 0);
+    return USB_XFER_OK;
+}
+
+/**
+ * Moves data through one of the device's bulk endpoints, through the bulk
+ * buffer. (usb_bus_t's bulk_transfer.)
+ *
+ * @param context  the device (device_t *)
+ * @param in       true to read (bulk IN), false to write (bulk OUT)
+ * @param data     where the data comes from or goes to
+ * @param length   bytes, at most USB_BULK_MAX
+ * @param done     receives how many bytes moved
+ * @return         USB_XFER_*
+ */
+static int bulk_transfer(void *context, bool in, void *data, uint32_t length, uint32_t *done) {
+    device_t *d = context;
+    bulk_t   *b = in ? &d->bulk_in : &d->bulk_out;
+    *done       = 0;
+    if (!b->dci || length > USB_BULK_MAX) {
+        return USB_XFER_ERROR;
+    }
+
+    d->c->busy++;
+    if (!in) {
+        memcpy(phys_to_virt(d->bulk_buffer), data, length);
+    }
+    int result = run_bulk(d, b, length, done);
+    if (in) {
+        memcpy(data, phys_to_virt(d->bulk_buffer), *done);
+    }
+    d->c->busy--;
+    return result;
+}
+
+/**
  * Sets up a device whose place and speed are known: gets it a slot,
  * addresses it, fixes its packet size, and hands it to USB, which reads
  * its descriptors and offers it to the class drivers (a hub's driver comes
@@ -977,7 +1187,13 @@ static void setup_device(controller_t *c, const device_t *place) {
                             .port       = (uint8_t)d->root_port,
                             .route      = d->route,
                             .speed      = (uint8_t)d->speed };
-    usb_bus_t    bus    = { control_in, interrupt_in, set_hub, attach_child, d };
+    usb_bus_t    bus    = { .control_in    = control_in,
+                            .interrupt_in  = interrupt_in,
+                            .set_hub       = set_hub,
+                            .attach_child  = attach_child,
+                            .bulk_open     = bulk_open,
+                            .bulk_transfer = bulk_transfer,
+                            .context       = d };
     usb_setup_device(&bus, &device);
 }
 

@@ -1,5 +1,4 @@
 #include "drivers/usb/usbhub.h"
-#include "drivers/timer.h"
 
 #define CLASS_HUB 9
 
@@ -43,18 +42,6 @@ typedef struct {
     uint32_t power_ms;   /* bPwrOn2PwrGood: from power on until the port is usable */
     uint8_t  think_time; /* wHubCharacteristics bits 5-6: the TT's think time */
 } hub_t;
-
-/**
- * Waits a number of milliseconds, at least one timer tick.
- *
- * @param ms  how long
- */
-static void delay_ms(uint32_t ms) {
-    uint64_t end = timer_ticks() + ms * TIMER_HZ / 1000 + 1;
-    while (timer_ticks() < end) {
-        __asm__ volatile("pause");
-    }
-}
 
 /**
  * Sets or clears a feature of one of the hub's ports.
@@ -108,11 +95,11 @@ static bool port_reset(const usb_bus_t *bus, uint8_t port) {
         if (waited > RESET_TIMEOUT || !port_status(bus, port, &status, &change)) {
             return false;
         }
-        delay_ms(2);
+        usb_delay_ms(2);
     }
     port_feature(bus, REQUEST_CLEAR_FEATURE, FEATURE_C_PORT_RESET, port);
     port_feature(bus, REQUEST_CLEAR_FEATURE, FEATURE_C_PORT_CONNECTION, port);
-    delay_ms(RESET_RECOVERY);
+    usb_delay_ms(RESET_RECOVERY);
     return true;
 }
 
@@ -206,7 +193,7 @@ bool usbhub_attach(const usb_bus_t *bus, const usb_device_t *device) {
     for (uint8_t port = 1; port <= hub.ports; port++) {
         port_feature(bus, REQUEST_SET_FEATURE, FEATURE_PORT_POWER, port);
     }
-    delay_ms(hub.power_ms > POWER_SETTLE ? hub.power_ms : POWER_SETTLE);
+    usb_delay_ms(hub.power_ms > POWER_SETTLE ? hub.power_ms : POWER_SETTLE);
     for (uint8_t port = 1; port <= hub.ports; port++) {
         uint8_t speed;
         if (port_ready(bus, port, device->speed >= USB_SPEED_SUPER, &speed)) {
