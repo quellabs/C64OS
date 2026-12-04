@@ -324,6 +324,65 @@ static void test_arrays(void) {
     CHECK(stops("DIM a(-1) AS DOUBLE", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 }
 
+/* Two TYPEs, lines 1 to 9, for the tests of records; a program goes on at
+ * line 10. */
+#define ROOM                                                               \
+    "TYPE Vec\n    x AS DOUBLE\n    y AS INTEGER\nEND TYPE\nTYPE Room\n" \
+    "    title AS STRING\n    exits(1 TO 4) AS INTEGER\n    spot AS Vec\nEND TYPE\n"
+
+/**
+ * Tests records: fields, copies, records in SUBs and FUNCTIONs and arrays,
+ * and that the heap gets them all back.
+ */
+static void test_records(void) {
+    CHECK(prints(ROOM "DIM r AS Room\nPRINT r.title; \"|\"; r.exits(4); r.spot.x\n"
+                      "r.title = \"HALL\": r.exits(2) = 7: r.spot.x = 1.5: r.exits(2) += 1\n"
+                      "PRINT r.title; r.exits(2); r.spot.x",
+                 "| 0 0\nHALL 8 1.5\n"));
+    CHECK(prints(ROOM "DIM a AS Room, b AS Room\na.title = \"A\": a.exits(1) = 1: a.spot.x = 5\n"
+                      "b = a: a = a\nb.title = \"B\": b.exits(1) = 2: b.spot.x = 6\n"
+                      "PRINT a.title; a.exits(1); a.spot.x; b.title; b.exits(1); b.spot.x",
+                 "A 1 5B 2 6\n"));
+    CHECK(prints(ROOM "SUB rename(r AS Room)\n    r.title = \"LOST\"\nEND SUB\n"
+                      "SUB move(BYREF r AS Room, x AS DOUBLE)\n    r.spot.x = x\nEND SUB\n"
+                      "FUNCTION make(t AS STRING) AS Room\n    DIM r AS Room\n    r.title = t\n"
+                      "    r.exits(4) = 9\n    RETURN r\nEND FUNCTION\n"
+                      "DIM m(2) AS Room\nm(1) = make(\"TOWER\")\nrename m(1)\n"
+                      "move m(1), 3: move m(2), 4\n"
+                      "PRINT m(1).title; m(1).exits(4); m(1).spot.x; m(2).spot.x; m(0).spot.x",
+                 "TOWER 9 3 4 0\n"));
+    CHECK(prints(ROOM "DIM m() AS Room\nREDIM m(1)\nm(1).title = \"KEEP\"\nREDIM PRESERVE m(3)\n"
+                      "SUB fill(list() AS Room)\n"
+                      "    FOR i AS INTEGER = LBOUND(list) TO UBOUND(list)\n"
+                      "        list(i).exits(1) = i\n    NEXT\nEND SUB\n"
+                      "fill m()\nPRINT m(1).title; m(3).exits(1); UBOUND(m)",
+                 "KEEP 3 3\n"));
+    CHECK(prints(ROOM "DIM r AS Room\nREAD r.title, r.exits(3), r.spot.y\nVAR c = r\n"
+                      "c.spot.y = 0\nPRINT r.title; r.exits(3); r.spot.y; c.spot.y\n"
+                      "DATA \"CAVE\", 2, 7.4",
+                 "CAVE 2 7 0\n"));
+    CHECK(prints("CONST N = 2\nTYPE Grid\n    cells(1 TO N, 1 TO N) AS STRING\nEND TYPE\n"
+                 "DIM g AS Grid\ng.cells(2, 2) = \"X\"\nPRINT g.cells(2, 2); g.cells(1, 1); \"|\"",
+                 "X|\n"));
+    CHECK(prints(ROOM "FOR i AS INTEGER = 1 TO 2\n    DIM r AS Room\n    PRINT r.title; \"|\";\n"
+                      "    r.title = \"X\"\nNEXT",
+                 "||"));
+
+    /* The example in docs/basic.md, "Records". */
+    CHECK(prints("TYPE Spot\n    x AS DOUBLE\n    y AS DOUBLE\nEND TYPE\n\nTYPE Room\n"
+                 "    title AS STRING\n    exits(1 TO 4) AS INTEGER\n    spot AS Spot\nEND TYPE\n\n"
+                 "DIM here AS Room, map(20) AS Room\nhere.title = \"LIGHTHOUSE\"\n"
+                 "here.exits(2) = 7\nmap(1) = here\nmap(1).spot.x += 1\n"
+                 "PRINT map(1).title; map(1).exits(2); map(1).spot.x; here.spot.x",
+                 "LIGHTHOUSE 7 1 0\n"));
+
+    /* Errors, also with records in a SUB's frame to give back. */
+    CHECK(stops(ROOM "DIM r AS Room\nr.exits(5) = 1", BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 11));
+    CHECK(stops(ROOM "DIM r AS Room\nr.spot.y = 1E30", BASIC_ERR_OVERFLOW, 11));
+    CHECK(stops(ROOM "SUB s\n    DIM r AS Room\n    r.title = \"X\"\n    PRINT 1 / 0\nEND SUB\ns",
+                BASIC_ERR_DIVISION_BY_ZERO, 13));
+}
+
 /**
  * Tests DATA, READ and RESTORE.
  */
@@ -663,6 +722,7 @@ void test_interpreter(void) {
     test_branches();
     test_procedures();
     test_arrays();
+    test_records();
     test_data();
     test_machine();
     test_prompt();

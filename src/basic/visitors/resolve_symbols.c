@@ -12,6 +12,11 @@
  * the wrong number of indexes; UNDEFINED LABEL for GOTO or RESTORE to a
  * missing label; TYPE MISMATCH for a variable used as an array or a SUB
  * as a value; SYNTAX for a call of something that is no SUB.
+ *
+ * A record's field (room.exits(2)) is resolved to the field of its
+ * record's TYPE: ELEMENT NOT DEFINED if that has none of the name, TYPE
+ * MISMATCH if what comes before the "." is no record. The bounds of a
+ * TYPE's array fields may only name CONSTs (EXPECTED CONSTANT).
  */
 #include "basic/visitors/visitors.h"
 
@@ -66,19 +71,21 @@ static void give_slot(resolver_t *r, symbol_t *sym) {
  * @param r      the pass
  * @param decl   the DECL that names it
  * @param kind   what it is
- * @param type   its type of value
- * @param flags  SYM_SHARED and the others
- * @return       its symbol; at READY., the one it had if declared again
- *               with the same type
+ * @param type    its type of value
+ * @param record  its TYPE, for a record; else NULL
+ * @param flags   SYM_SHARED and the others
+ * @return        its symbol; at READY., the one it had if declared again
+ *                with the same type
  */
 static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, basic_type_t type,
-                         uint32_t flags) {
+                         const symbol_t *record, uint32_t flags) {
     bool      main     = r->scope == &r->s->symbols->main;
     symbol_t *existing = symbols_find(r->scope->symbols, decl->text, decl->length);
 
     /* Twice in one scope is an error, but for re-running a line at READY. */
     if (existing) {
-        if (!r->s->prompt || !main || existing->kind != kind || existing->type != type) {
+        if (!r->s->prompt || !main || existing->kind != kind || existing->type != type
+            || existing->record != record) {
             semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
         }
         existing->declared = decl->op;
@@ -91,11 +98,27 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     ast_arena_t *arena = main ? r->s->symbols->arena : r->s->arena;
     symbol_t    *sym   = symbols_add(arena, &r->scope->symbols, decl, kind);
     sym->type          = type;
+    sym->record        = record;
     sym->declared      = decl->op;
     sym->flags         = flags;
     give_slot(r, sym);
     decl->symbol = sym;
     return sym;
+}
+
+/**
+ * Declares a name with the type its DECL gives: a keyword's, or a TYPE's.
+ *
+ * @param r      the pass
+ * @param decl   the DECL
+ * @param kind   what it is
+ * @param flags  SYM_SHARED and the others
+ * @return       its symbol
+ */
+static symbol_t *declare_typed(resolver_t *r, ast_node_t *decl, symbol_kind_t kind,
+                               uint32_t flags) {
+    return declare(r, decl, kind, semantic_keyword_type(decl->op), semantic_record(r->s, decl),
+                   flags);
 }
 
 /**
@@ -119,15 +142,14 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
         flags |= ((node->flags & AST_STATIC) && r->procedure) ? SYM_STATIC : 0;
         flags |= (array && !decl->a) ? SYM_DYNAMIC : 0;
 
-        symbol_t *sym   = declare(r, decl, array ? SYM_ARRAY : SYM_VARIABLE,
-                                  semantic_keyword_type(decl->op), flags);
+        symbol_t *sym   = declare_typed(r, decl, array ? SYM_ARRAY : SYM_VARIABLE, flags);
         sym->dimensions = ast_list_count(decl->a);
     }
 }
 
 /**
  * Resolves VAR or CONST: each value, then the name, typed by the value
- * unless CONST gives a type.
+ * unless CONST gives a type. A VAR may hold a record; a CONST may not.
  *
  * @param r     the pass
  * @param node  the VAR or CONST
@@ -137,7 +159,11 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
         ast_walk(&r->base, decl->b);
         basic_type_t type = decl->op != TOK_NONE ? semantic_keyword_type(decl->op)
                                                  : check_expression(r->s, decl->b);
-        declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type, 0);
+        if (type == TYPE_RECORD && node->kind == AST_CONST) {
+            semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
+        }
+        const symbol_t *record = type == TYPE_RECORD ? decl->b->symbol->record : NULL;
+        declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type, record, 0);
     }
 }
 
@@ -161,10 +187,12 @@ static void redim_name(resolver_t *r, ast_node_t *decl) {
         if (decl->op == TOK_NONE) {
             semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, decl->line);
         }
-        sym = declare(r, decl, SYM_ARRAY, semantic_keyword_type(decl->op), SYM_DYNAMIC);
+        sym = declare_typed(r, decl, SYM_ARRAY, SYM_DYNAMIC);
     } else if (sym->kind != SYM_ARRAY || !(sym->flags & SYM_DYNAMIC)) {
         semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
-    } else if (decl->op != TOK_NONE && semantic_keyword_type(decl->op) != sym->type) {
+    } else if (decl->op != TOK_NONE
+               && (semantic_keyword_type(decl->op) != sym->type
+                   || semantic_record(r->s, decl) != sym->record)) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
     } else if (sym->dimensions != 0 && sym->dimensions != count) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
@@ -186,7 +214,7 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
     ast_walk(&r->base, node->c);
     ast_walk(&r->base, node->d);
     if (node->a->kind == AST_DECL) {
-        declare(r, node->a, SYM_VARIABLE, semantic_keyword_type(node->a->op), 0);
+        declare_typed(r, node->a, SYM_VARIABLE, 0);
     } else {
         ast_walk(&r->base, node->a);
     }
@@ -207,8 +235,7 @@ static void procedure(resolver_t *r, ast_node_t *node) {
         bool     array = param->flags & AST_ARRAY;
         uint32_t flags = SYM_PARAMETER | (array ? SYM_DYNAMIC : 0);
         flags |= (param->flags & AST_BYREF) ? SYM_BYREF : 0;
-        declare(r, param, array ? SYM_ARRAY : SYM_VARIABLE, semantic_keyword_type(param->op),
-                flags);
+        declare_typed(r, param, array ? SYM_ARRAY : SYM_VARIABLE, flags);
     }
 }
 
@@ -253,6 +280,70 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
     node->symbol = sym;
+}
+
+/**
+ * Resolves a record's field: to the field of the TYPE of what comes
+ * before the ".", which must be a variable, an array element or a field
+ * holding a record (not a FUNCTION's result).
+ *
+ * @param r     the pass
+ * @param node  the MEMBER, its record and indexes resolved
+ */
+static void resolve_member(resolver_t *r, ast_node_t *node) {
+    const symbol_t *base = node->b->symbol;
+    if (base->kind == SYM_FUNCTION) {
+        semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
+    }
+    if (!base->record) {
+        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    symbol_t *field = symbols_find(base->record->fields, node->text, node->length);
+    if (!field) {
+        semantic_raise(r->s, BASIC_ERR_ELEMENT_NOT_DEFINED, node->line);
+    }
+
+    /* Indexes only for an array field, as many as it has dimensions. */
+    uint32_t count = ast_list_count(node->a);
+    if (field->kind == SYM_VARIABLE && (node->flags & AST_PARENS)) {
+        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    if (field->kind == SYM_ARRAY && count > 0 && count != field->dimensions) {
+        semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, node->line);
+    }
+    node->symbol = field;
+}
+
+/**
+ * Checks that the expressions of a list name nothing but CONSTs, as the
+ * bounds of a TYPE's array fields must: they are worked out whenever a
+ * record is made, wherever that is.
+ *
+ * @param s     the analysis
+ * @param list  the expressions (or RANGEs), resolved
+ */
+static void expect_constant(semantic_t *s, const ast_node_t *list) {
+    for (const ast_node_t *n = list; n; n = n->next) {
+        if (n->kind == AST_MEMBER || (n->kind == AST_NAME && n->symbol->kind != SYM_CONST)) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, n->line);
+        }
+        expect_constant(s, n->a);
+        expect_constant(s, n->b);
+    }
+}
+
+/**
+ * Resolves a TYPE where it stands: the bounds of its array fields. The
+ * TYPE and its fields were entered by collect_types.
+ *
+ * @param r     the pass
+ * @param node  the TYPE
+ */
+static void type_statement(resolver_t *r, const ast_node_t *node) {
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        ast_walk(&r->base, decl->a);
+        expect_constant(r->s, decl->a);
+    }
 }
 
 /**
@@ -323,9 +414,17 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_FOR:
         for_statement(r, node);
         return false;
+    case AST_TYPE:
+        type_statement(r, node);
+        return false;
     case AST_NAME:
         resolve_name(r, node);
         return true;
+    case AST_MEMBER:
+        ast_walk(v, node->b);
+        ast_walk(v, node->a);
+        resolve_member(r, node);
+        return false;
     case AST_CALL:
         resolve_call(r, node);
         return true;

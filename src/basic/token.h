@@ -170,6 +170,7 @@ typedef enum {
     TOK_PAREN_OPEN,
     TOK_PAREN_CLOSE,
     TOK_HASH, /* #1 (a file number), #INCLUDE */
+    TOK_DOT,  /* a record's field: room.name */
     TOK_PLUS,
     TOK_MINUS,
     TOK_STAR,

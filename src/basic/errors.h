@@ -83,7 +83,12 @@
     X(BAD_FILE_NAME, "BAD FILE NAME", 1015)                                   \
     X(DIRECTORY_NOT_EMPTY, "DIRECTORY NOT EMPTY", 1016)                       \
     X(DIRECTORY_IN_USE, "DIRECTORY IN USE", 1017)                             \
-    X(FILE_IS_READ_ONLY, "FILE IS READ-ONLY", 1018)
+    X(FILE_IS_READ_ONLY, "FILE IS READ-ONLY", 1018)                           \
+    X(EXPECTED_END_TYPE, "EXPECTED 'END TYPE'", 0)                            \
+    X(UNDEFINED_TYPE, "UNDEFINED TYPE", 0)                                    \
+    X(ELEMENT_NOT_DEFINED, "ELEMENT NOT DEFINED", 0)                          \
+    X(RECURSIVE_TYPE, "RECURSIVE TYPE NOT ALLOWED", 0)                        \
+    X(EXPECTED_CONSTANT, "EXPECTED CONSTANT", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

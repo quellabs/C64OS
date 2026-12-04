@@ -1,6 +1,6 @@
 /*
  * The rules for statements that start with a name: an assignment
- * ("x = 5", "a(i) += 1") or a call of one's own SUB ("box 10, 10" or
+ * ("x = 5", "a(i) += 1", "room.exits(2) = 7") or a call of one's own SUB ("box 10, 10" or
  * "box(10, 10)"); and FUNCTION = value, which sets a FUNCTION's result.
  */
 #include "basic/rules/rules.h"
@@ -31,7 +31,7 @@ static bool is_assignment(token_type_t type) {
  * Reads the rest of an assignment, after its target.
  *
  * @param p       the parser
- * @param target  the NAME assigned to
+ * @param target  the NAME or MEMBER assigned to
  * @return        its ASSIGN node
  */
 static ast_node_t *assignment(parser_t *p, ast_node_t *target) {
@@ -53,8 +53,16 @@ ast_node_t *rule_assignment(parser_t *p) {
     ast_node_t   *name  = parser_name(p, AST_NAME);
     lexer_state_t after = lexer_save(&p->lx);
 
-    /* With "(...)" it is an array element if "=" follows ... */
+    /* With fields it is an assignment to one; with "(...)" it is an array
+     * element if "=" follows ... */
     name->a = rule_arguments(p, &name->flags);
+    if (lexer_peek(&p->lx).type == TOK_DOT) {
+        ast_node_t *target = rule_members(p, name);
+        if (!is_assignment(lexer_peek(&p->lx).type)) {
+            parser_unexpected(p);
+        }
+        return assignment(p, target);
+    }
     if (is_assignment(lexer_peek(&p->lx).type)) {
         return assignment(p, name);
     }

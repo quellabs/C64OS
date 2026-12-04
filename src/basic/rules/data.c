@@ -52,11 +52,11 @@ ast_node_t *rule_data(parser_t *p) {
 
 /**
  * Reads the variables a statement fills: names, with indexes for array
- * elements, separated by commas.
+ * elements and any record fields, separated by commas.
  *
  * @param p    the parser
  * @param one  true if only one variable is allowed
- * @return     their NAME nodes, as a list
+ * @return     their NAME and MEMBER nodes, as a list
  */
 ast_node_t *rule_targets(parser_t *p, bool one) {
     ast_list_t list;
@@ -64,7 +64,7 @@ ast_node_t *rule_targets(parser_t *p, bool one) {
     do {
         ast_node_t *target = parser_name(p, AST_NAME);
         target->a          = rule_arguments(p, &target->flags);
-        ast_list_add(&list, target);
+        ast_list_add(&list, rule_members(p, target));
     } while (!one && lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
 }

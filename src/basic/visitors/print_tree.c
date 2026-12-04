@@ -214,6 +214,12 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
     case AST_BUILTIN:
         put_call(w, token_name(node->op), node);
         break;
+    case AST_MEMBER:
+        put_node(w, node->b);
+        put(w, ".");
+        put_name(w, node);
+        put_call(w, "", node);
+        break;
     case AST_OMITTED:
         put(w, "_");
         break;
@@ -224,6 +230,20 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
         put_part(w, node->b);
         put(w, ")");
         break;
+    }
+}
+
+/**
+ * Writes a type: its keyword, or the name of a TYPE.
+ *
+ * @param w     the writer
+ * @param node  the DECL or FUNCTION it belongs to
+ */
+static void put_type_name(writer_t *w, const ast_node_t *node) {
+    if (node->op == TOK_IDENTIFIER) {
+        put_name(w, node->c);
+    } else {
+        put(w, token_name(node->op));
     }
 }
 
@@ -244,7 +264,7 @@ static void put_decl(writer_t *w, const ast_node_t *node) {
     }
     if (node->op != TOK_NONE) {
         put(w, " ");
-        put(w, token_name(node->op));
+        put_type_name(w, node);
     }
     if (node->b) {
         put(w, " = ");
@@ -372,9 +392,22 @@ static void put_procedure(writer_t *w, const ast_node_t *node) {
     put(w, ")");
     if (node->kind == AST_FUNCTION) {
         put(w, " ");
-        put(w, token_name(node->op));
+        put_type_name(w, node);
     }
     put_block(w, node->body);
+    put(w, ")");
+}
+
+/**
+ * Writes a TYPE: (TYPE name {fields}).
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_type(writer_t *w, const ast_node_t *node) {
+    put_head(w, "TYPE ");
+    put_name(w, node);
+    put_block(w, node->a);
     put(w, ")");
 }
 
@@ -583,6 +616,9 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     case AST_SUB:
     case AST_FUNCTION:
         put_procedure(w, node);
+        break;
+    case AST_TYPE:
+        put_type(w, node);
         break;
     default:
         if (node->kind <= AST_OMITTED) {

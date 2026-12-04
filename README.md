@@ -43,7 +43,8 @@ not.
 - BASIC ([docs/basic.md](docs/basic.md)) is the `READY.` prompt: a subset
   of FreeBASIC, structured and without line numbers. A line typed runs at
   once; programs are `.BAS` text files, run with `LOAD "GUESS.BAS"` and
-  `RUN`, checked as a whole before they start. Files, drives (`DIR`, `CD`,
+  `RUN`, checked as a whole before they start. Records are declared with
+  `TYPE ... END TYPE`. Files, drives (`DIR`, `CD`,
   `DRIVE`), graphics (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE`
   and `SHOW` are BASIC statements. Like the C64's BASIC ROM it comes with
   the system: the loader reads `\SIXTYFOUR\BASIC` and the kernel runs it in

@@ -109,6 +109,11 @@ static void mark_cell(cell_t *cell) {
         for (uint64_t i = 0; i < cell->array->count; i++) {
             mark_cell(&cell->array->cells[i]);
         }
+    } else if (cell->tag == CELL_RECORD) {
+        heap_mark(cell->record);
+        for (uint32_t i = 0; i < cell->record->count; i++) {
+            mark_cell(&cell->record->cells[i]);
+        }
     }
 }
 
@@ -214,6 +219,9 @@ void interp_leave_program(interp_t *in) {
  *             then passed by value
  */
 static cell_t *reference(interp_t *in, const ast_node_t *arg) {
+    if (arg->kind == AST_MEMBER) {
+        return target_cell(in, arg);
+    }
     if (arg->kind != AST_NAME) {
         return NULL;
     }

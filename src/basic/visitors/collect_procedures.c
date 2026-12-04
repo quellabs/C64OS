@@ -32,6 +32,7 @@ void collect_procedures(semantic_t *s, ast_node_t *program) {
         sym->parameters    = ast_list_count(node->a);
         sym->declared      = node->op;
         sym->type          = kind == SYM_FUNCTION ? semantic_keyword_type(node->op) : TYPE_NONE;
+        sym->record        = semantic_record(s, node);
         node->symbol       = sym;
     }
 }

@@ -250,6 +250,11 @@ static void test_operators(void) {
     CHECK(lexes_to("IF a=-1", TOK_IF, TOK_IDENTIFIER, TOK_EQUAL, TOK_MINUS, TOK_NUMBER, TOK_SOURCE_END));
     CHECK(lexes_to("? 2 + 3", TOK_PRINT, TOK_NUMBER, TOK_PLUS, TOK_NUMBER, TOK_SOURCE_END));
     CHECK(error_is("@", BASIC_ERR_SYNTAX));
+
+    /* A "." between names is a record's field; before a digit, a number. */
+    CHECK(lexes_to("r(1).spot.x = .5", TOK_IDENTIFIER, TOK_PAREN_OPEN, TOK_NUMBER,
+                   TOK_PAREN_CLOSE, TOK_DOT, TOK_IDENTIFIER, TOK_DOT, TOK_IDENTIFIER, TOK_EQUAL,
+                   TOK_NUMBER, TOK_SOURCE_END));
 }
 
 /**

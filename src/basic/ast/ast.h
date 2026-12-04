@@ -22,6 +22,9 @@
  *   BUILTIN   op: the function's keyword (TOK_LEFT); a: the arguments
  *   UNARY     op: TOK_MINUS, TOK_PLUS or TOK_NOT; a: the operand
  *   BINARY    op: the operator's token; a, b: the operands
+ *   MEMBER    text: a record's field; a: its indexes, flags PARENS if
+ *             written with parentheses (an array field); b: the record (a
+ *             NAME or MEMBER): room.exits(2), rooms(i).spot.x
  *   OMITTED   an argument left out, as in COLOR , 2
  *
  *   Statements (a list of them is a block, chained through next)
@@ -42,10 +45,12 @@
  *   REDIM     a: the DECLs; flags PRESERVE
  *   VAR       a: the DECLs, each with a value and no type
  *   CONST     a: the DECLs, each with a value
- *   DECL      text: the name; op: the type's keyword (TOK_DOUBLE), or
- *             TOK_NONE if it comes from the value; a: the array's
- *             dimensions (RANGEs); b: the starting value; flags ARRAY (the
- *             dimensions may be empty: names()), BYREF, BYVAL
+ *   DECL      text: the name; op: the type's keyword (TOK_DOUBLE),
+ *             TOK_IDENTIFIER for a TYPE's name, or TOK_NONE if it comes
+ *             from the value; a: the array's dimensions (RANGEs); b: the
+ *             starting value; c: the TYPE's name (a NAME), for
+ *             TOK_IDENTIFIER; flags ARRAY (the dimensions may be empty:
+ *             names()), BYREF, BYVAL
  *   RANGE     a: the lower bound (NULL: the default); b: the upper bound
  *   IF        a: the condition; body: THEN's statements; b: ELSE's
  *             statements (an ELSEIF is an IF there, flagged ELSEIF);
@@ -78,8 +83,9 @@
  *   SHOW      text: what to show (DRIVES, PCI or USB)
  *   INCLUDE   text: the file's name
  *   SUB       text: the name; a: the parameters (DECLs); body
- *   FUNCTION  text: the name; a: the parameters; op: the result's type;
- *             body
+ *   FUNCTION  text: the name; a: the parameters; op: the result's type,
+ *             and c its name as in DECL; body
+ *   TYPE      text: the name; a: the fields (DECLs)
  */
 #ifndef SIXTYFOUR_BASIC_AST_H
 #define SIXTYFOUR_BASIC_AST_H
@@ -96,6 +102,7 @@ typedef enum {
     AST_BUILTIN,
     AST_UNARY,
     AST_BINARY,
+    AST_MEMBER,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,
@@ -135,14 +142,17 @@ typedef enum {
     AST_RESTORE,
     AST_SHOW,
     AST_INCLUDE,
+    AST_TYPE,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). FreeBASIC's whole-number
- * types are DOUBLE here; the symbol keeps the type as declared. */
+ * types are DOUBLE here; the symbol keeps the type as declared. A RECORD
+ * is a value of a TYPE ... END TYPE; the symbol says which TYPE. */
 typedef enum {
     TYPE_NONE,
     TYPE_DOUBLE,
     TYPE_STRING,
+    TYPE_RECORD,
 } basic_type_t;
 
 /* Node flags; which apply depends on the kind (see above). */

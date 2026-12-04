@@ -131,6 +131,22 @@ void parser_skip_separators(parser_t *p) {
 }
 
 /**
+ * Checks that a SUB, FUNCTION or TYPE stands where it may: in the program
+ * itself, outside any block, and not in a line typed at READY.
+ *
+ * @param p     the parser, just past its keyword
+ * @param line  the line it starts on
+ */
+void parser_top_level(parser_t *p, uint32_t line) {
+    if (p->prompt) {
+        parser_raise(p, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, line);
+    }
+    if (p->depth > 0) {
+        parser_raise(p, BASIC_ERR_SYNTAX, line);
+    }
+}
+
+/**
  * Whether the next token is the first on its line, as a label must be.
  *
  * @param p  the parser
@@ -346,6 +362,8 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_var(p);
     case TOK_CONST:
         return rule_const(p);
+    case TOK_TYPE:
+        return rule_type_declaration(p);
     case TOK_IF:
         return rule_if(p);
     case TOK_FOR:

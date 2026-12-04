@@ -42,20 +42,23 @@ void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed,
 bool parser_at_statement_end(const parser_t *p);
 bool parser_at_line_end(const parser_t *p);
 void parser_skip_separators(parser_t *p);
+void parser_top_level(parser_t *p, uint32_t line);
 
 /* Expressions (expression.c, primary.c). */
 ast_node_t *rule_expression(parser_t *p);
 ast_node_t *rule_primary(parser_t *p);
 ast_node_t *rule_arguments(parser_t *p, uint32_t *flags);
+ast_node_t *rule_members(parser_t *p, ast_node_t *record);
 ast_node_t *rule_expression_list(parser_t *p);
 
 /* Declarations (declaration.c). */
-token_type_t rule_type(parser_t *p);
+token_type_t rule_type(parser_t *p, ast_node_t **name);
 ast_node_t  *rule_dim(parser_t *p);
 ast_node_t  *rule_redim(parser_t *p);
 ast_node_t  *rule_var(parser_t *p);
 ast_node_t  *rule_const(parser_t *p);
 ast_node_t  *rule_parameters(parser_t *p);
+ast_node_t  *rule_type_declaration(parser_t *p);
 
 /* Statements, one rule each. */
 ast_node_t *rule_print(parser_t *p);

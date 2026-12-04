@@ -14,6 +14,11 @@
  * Every variable gets a slot for its value: a global one, numbered across
  * the whole program, or, for a SUB's or FUNCTION's own variables, one in
  * its frame, new on every call. STATIC variables keep a global slot.
+ *
+ * A TYPE ... END TYPE is a symbol of the main program too, seen
+ * everywhere. Its fields are symbols of their own, in a list of the
+ * TYPE's; a field's slot is its place in a record. Every symbol whose
+ * value is a record (TYPE_RECORD) points to its TYPE.
  */
 #ifndef SIXTYFOUR_BASIC_SYMBOLS_H
 #define SIXTYFOUR_BASIC_SYMBOLS_H
@@ -30,6 +35,7 @@ typedef enum {
     SYM_SUB,
     SYM_FUNCTION,
     SYM_LABEL,
+    SYM_TYPE,
 } symbol_kind_t;
 
 /* Symbol flags. */
@@ -48,12 +54,15 @@ struct symbol {
     token_type_t      declared;   /* the type as written (TOK_INTEGER); TOK_NONE: from the value */
     uint32_t          flags;      /* SYM_SHARED and the others */
     uint32_t          dimensions; /* an array's; 0 while a dynamic array has none yet */
-    uint32_t          slot;       /* a variable's or array's value: global, or in the frame */
+    uint32_t          slot;       /* a variable's or array's value: global, or in the frame;
+                                     a field's place in its record */
     uint32_t          line;       /* where it is declared */
-    const ast_node_t *node;       /* a SUB's or FUNCTION's node, or a LABEL */
+    const ast_node_t *node;       /* a SUB's or FUNCTION's node, a LABEL, a field's DECL */
     symbol_t         *labels;     /* a SUB's or FUNCTION's labels */
+    symbol_t         *fields;     /* a TYPE's fields */
+    const symbol_t   *record;     /* the TYPE of a record value (TYPE_RECORD) */
     uint32_t          parameters; /* a SUB's or FUNCTION's parameter count */
-    uint32_t          frame;      /* a SUB's or FUNCTION's local slots */
+    uint32_t          frame;      /* a SUB's or FUNCTION's local slots; a TYPE's fields */
     uint32_t          length;
     char              name[BASIC_NAME_MAX + 1];
     symbol_t         *next; /* the next symbol of its scope */

@@ -25,6 +25,8 @@ cell_t cell_string(basic_string_t *string) {
     return c;
 }
 
+static void record_free(heap_t *heap, basic_record_t *record);
+
 /**
  * Gives back what a cell owns, and leaves it holding the number 0.
  *
@@ -36,6 +38,8 @@ void cell_clear(heap_t *heap, cell_t *cell) {
         string_release(heap, cell->string);
     } else if (cell->tag == CELL_ARRAY) {
         array_free(heap, cell->array);
+    } else if (cell->tag == CELL_RECORD) {
+        record_free(heap, cell->record);
     }
     *cell = cell_number(0);
 }
@@ -261,4 +265,61 @@ void array_free(heap_t *heap, basic_array_t *array) {
         cell_clear(heap, &array->cells[i]);
     }
     heap_free(heap, array);
+}
+
+/**
+ * Makes a record, every field 0, "" or an empty record. Array fields are
+ * for the caller to make.
+ *
+ * @param heap   the heap
+ * @param count  the number of fields
+ * @param line   the program line, for the error
+ * @return       the record; raises OUT OF MEMORY if it does not fit
+ */
+basic_record_t *record_new(heap_t *heap, uint32_t count, uint32_t line) {
+    basic_record_t *r =
+        heap_alloc_zero(heap, sizeof(basic_record_t) + count * sizeof(cell_t), line);
+    r->count = count;
+    return r;
+}
+
+/**
+ * Gives back a record and what its fields hold.
+ *
+ * @param heap    the heap
+ * @param record  the record
+ */
+static void record_free(heap_t *heap, basic_record_t *record) {
+    for (uint32_t i = 0; i < record->count; i++) {
+        cell_clear(heap, &record->cells[i]);
+    }
+    heap_free(heap, record);
+}
+
+/**
+ * A copy of a value with all it holds: a record or an array copied cell
+ * by cell, and what they hold in turn; a string or number as cell_copy.
+ *
+ * @param heap  the heap
+ * @param cell  the cell to copy
+ * @param line  the program line, for the error
+ * @return      the copy, which the caller owns
+ */
+cell_t cell_clone(heap_t *heap, const cell_t *cell, uint32_t line) {
+    cell_t copy = *cell;
+    if (cell->tag == CELL_RECORD) {
+        copy.record = record_new(heap, cell->record->count, line);
+        for (uint32_t i = 0; i < cell->record->count; i++) {
+            copy.record->cells[i] = cell_clone(heap, &cell->record->cells[i], line);
+        }
+    } else if (cell->tag == CELL_ARRAY && cell->array) {
+        const basic_array_t *a = cell->array;
+        copy.array             = array_new(heap, a->dimensions, a->lower, a->upper, line);
+        for (uint64_t i = 0; i < a->count; i++) {
+            copy.array->cells[i] = cell_clone(heap, &a->cells[i], line);
+        }
+    } else {
+        copy = cell_copy(cell);
+    }
+    return copy;
 }

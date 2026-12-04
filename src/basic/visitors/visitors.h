@@ -43,6 +43,7 @@ uint32_t print_tree(const ast_node_t *list, char *out, uint32_t size);
 
 /* The semantic analysis's passes, in the order they run. */
 void         validate_placement(semantic_t *s, ast_node_t *program);
+void         collect_types(semantic_t *s, ast_node_t *program);
 void         collect_procedures(semantic_t *s, ast_node_t *program);
 void         collect_labels(semantic_t *s, ast_node_t *program);
 void         resolve_symbols(semantic_t *s, ast_node_t *program);

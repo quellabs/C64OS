@@ -78,33 +78,62 @@ cell_t *variable_cell(interp_t *in, const symbol_t *sym) {
  *
  * @param in    the interpreter
  * @param name  the NAME with its indexes
- * @return      the element's cell; raises OUT OF BOUNDS ARRAY ACCESS for
- *              an index outside the bounds or an array not sized yet, WRONG
- *              NUMBER OF DIMENSIONS for the wrong number of indexes
+ * @return      the element's cell; raises the errors of index_array
  */
 cell_t *element_cell(interp_t *in, const ast_node_t *name) {
     int64_t  index[ARRAY_DIMENSIONS_MAX];
-    uint32_t count = 0;
-    for (const ast_node_t *arg = name->a; arg; arg = arg->next) {
-        if (count == ARRAY_DIMENSIONS_MAX) {
-            interp_raise(in, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, name->line);
-        }
-        index[count++] = eval_integer(in, arg);
-    }
+    uint32_t count = eval_indexes(in, name->a, index, name->line);
 
     /* The array is looked up after the indexes, which may call a FUNCTION
      * that resizes it. */
-    basic_array_t *a = variable_cell(in, name->symbol)->array;
+    return index_array(in, variable_cell(in, name->symbol)->array, index, count, name->line);
+}
+
+/**
+ * Works out the indexes of an array element.
+ *
+ * @param in     the interpreter
+ * @param list   the index expressions
+ * @param index  gets their values, room for ARRAY_DIMENSIONS_MAX
+ * @param line   the program line, for the error
+ * @return       how many there are; raises WRONG NUMBER OF DIMENSIONS for
+ *               more than an array can have
+ */
+uint32_t eval_indexes(interp_t *in, const ast_node_t *list, int64_t *index, uint32_t line) {
+    uint32_t count = 0;
+    for (const ast_node_t *arg = list; arg; arg = arg->next) {
+        if (count == ARRAY_DIMENSIONS_MAX) {
+            interp_raise(in, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, line);
+        }
+        index[count++] = eval_integer(in, arg);
+    }
+    return count;
+}
+
+/**
+ * The cell of an array's element at the given indexes.
+ *
+ * @param in     the interpreter
+ * @param a      the array; NULL if not sized yet
+ * @param index  the indexes
+ * @param count  how many
+ * @param line   the program line, for the error
+ * @return       the element's cell; raises OUT OF BOUNDS ARRAY ACCESS for
+ *               an index outside the bounds or an array not sized yet,
+ *               WRONG NUMBER OF DIMENSIONS for the wrong number of indexes
+ */
+cell_t *index_array(interp_t *in, basic_array_t *a, const int64_t *index, uint32_t count,
+                    uint32_t line) {
     if (!a) {
-        interp_raise(in, BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, name->line);
+        interp_raise(in, BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, line);
     }
     if (a->dimensions != count) {
-        interp_raise(in, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, name->line);
+        interp_raise(in, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, line);
     }
     uint64_t at = 0;
     for (uint32_t d = 0; d < count; d++) {
         if (index[d] < a->lower[d] || index[d] > a->upper[d]) {
-            interp_raise(in, BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, name->line);
+            interp_raise(in, BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, line);
         }
         at = at * (uint64_t)(a->upper[d] - a->lower[d] + 1) + (uint64_t)(index[d] - a->lower[d]);
     }
@@ -189,16 +218,15 @@ void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_
 }
 
 /**
- * Puts a value into what a target names: a variable or an array element.
+ * Puts a value into what a target names: a variable, an array element or
+ * a record's field.
  *
  * @param in      the interpreter
- * @param target  the NAME
+ * @param target  the NAME or MEMBER
  * @param value   the value, worked out before (it may resize the array)
  */
 void assign(interp_t *in, const ast_node_t *target, cell_t value) {
-    const symbol_t *sym = target->symbol;
-    cell_t *cell = sym->kind == SYM_ARRAY ? element_cell(in, target) : variable_cell(in, sym);
-    store(in, sym, cell, value, target->line);
+    store(in, target->symbol, target_cell(in, target), value, target->line);
 }
 
 /**
@@ -224,7 +252,7 @@ static basic_string_t *literal(interp_t *in, const ast_node_t *node) {
 
 /**
  * The value of a name: a variable, an array element, a CONST, or a
- * FUNCTION's result.
+ * FUNCTION's result. A record is copied whole.
  *
  * @param in    the interpreter
  * @param node  the NAME
@@ -235,10 +263,8 @@ static cell_t eval_name(interp_t *in, const ast_node_t *node) {
     if (sym->kind == SYM_FUNCTION) {
         return call_procedure(in, sym, node->a, node->line);
     }
-    if (sym->kind == SYM_ARRAY) {
-        return cell_copy(element_cell(in, node));
-    }
-    return cell_copy(variable_cell(in, sym));
+    const cell_t *cell = sym->kind == SYM_ARRAY ? element_cell(in, node) : variable_cell(in, sym);
+    return cell_clone(in->heap, cell, node->line);
 }
 
 /**
@@ -395,6 +421,8 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
         return cell_string(literal(in, node));
     case AST_NAME:
         return eval_name(in, node);
+    case AST_MEMBER:
+        return cell_clone(in->heap, target_cell(in, node), node->line);
     case AST_BUILTIN:
         return call_builtin(in, node);
     case AST_UNARY: {

@@ -14,12 +14,7 @@
  */
 ast_node_t *rule_procedure(parser_t *p) {
     token_t t = lexer_next(&p->lx);
-    if (p->prompt) {
-        parser_raise(p, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, t.line);
-    }
-    if (p->depth > 0) {
-        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
-    }
+    parser_top_level(p, t.line);
 
     /* The name, the parameters, and a FUNCTION's result type. */
     bool        sub  = t.type == TOK_SUB;
@@ -28,7 +23,7 @@ ast_node_t *rule_procedure(parser_t *p) {
     node->a          = rule_parameters(p);
     if (!sub) {
         lexer_match(&p->lx, TOK_AS);
-        node->op = rule_type(p);
+        node->op = rule_type(p, &node->c);
     }
 
     /* The statements, up to the matching END. */

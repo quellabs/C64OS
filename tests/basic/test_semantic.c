@@ -161,6 +161,74 @@ static void test_types(void) {
     CHECK(fails("DIM k AS STRING\nSELECT CASE k\nCASE 1\nEND SELECT", BASIC_ERR_TYPE_MISMATCH, 3));
 }
 
+/* Two TYPEs, lines 1 to 9, for the tests of records; a program goes on at
+ * line 10. */
+#define VEC  "TYPE Vec\n    x AS DOUBLE\n    y AS INTEGER\nEND TYPE\n"
+#define ROOM VEC "TYPE Room\n    title AS STRING\n    exits(1 TO 4) AS INTEGER\n    spot AS Vec\nEND TYPE\n"
+
+/**
+ * TYPEs, their records and fields: what may be done with them.
+ */
+static void test_records(void) {
+    CHECK(passes(ROOM "DIM r AS Room, m(3) AS Room\n"
+                      "r.title = \"HALL\": r.exits(2) = 7: r.spot.x = 1.5: r.exits(1) += 1\n"
+                      "m(1) = r: m(2).spot = r.spot\n"
+                      "PRINT m(1).title; m(1).exits(2) + r.spot.y; UBOUND(m)"));
+    CHECK(passes("DIM r AS Room\nTYPE Room\n    v AS Vec\nEND TYPE\n"
+                 "TYPE Vec\n    x AS DOUBLE\nEND TYPE\nr.v.x = 1"));
+    CHECK(passes(ROOM "SUB moveto(BYREF r AS Room, x AS DOUBLE)\n    r.spot.x = x\nEND SUB\n"
+                      "FUNCTION origin() AS Vec\n    DIM v AS Vec\n    RETURN v\nEND FUNCTION\n"
+                      "SUB visit(m() AS Room)\nEND SUB\n"
+                      "DIM r AS Room, m(2) AS Room\nmoveto r, 3: moveto m(1), r.spot.x\n"
+                      "r.spot = origin(): visit m\nVAR copy = r\ncopy.title = \"X\""));
+    CHECK(passes(ROOM "DIM m() AS Room\nREDIM m(5)\nREDIM PRESERVE m(9) AS Room"));
+    CHECK(passes("CONST N = 3\nTYPE T\n    a(1 TO N * 2) AS DOUBLE\nEND TYPE"));
+
+    /* The TYPEs themselves. */
+    CHECK(fails("DIM r AS Room", BASIC_ERR_UNDEFINED_TYPE, 1));
+    CHECK(fails("TYPE T\n    a AS U\nEND TYPE", BASIC_ERR_UNDEFINED_TYPE, 2));
+    CHECK(fails(VEC "TYPE Vec\n    z AS DOUBLE\nEND TYPE", BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails("TYPE T\n    a AS DOUBLE\n    a AS STRING\nEND TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails(VEC "DIM Vec AS DOUBLE", BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails(VEC "SUB Vec\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails(VEC "PRINT Vec", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("TYPE A\n    a AS A\nEND TYPE", BASIC_ERR_RECURSIVE_TYPE, 1));
+    CHECK(fails("TYPE A\n    b AS B\nEND TYPE\nTYPE B\n    a(2) AS A\nEND TYPE",
+                BASIC_ERR_RECURSIVE_TYPE, 1));
+    CHECK(fails("DIM n AS DOUBLE\nTYPE T\n    a(n) AS DOUBLE\nEND TYPE",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
+    CHECK(fails("TYPE T\n    a(\"X\") AS DOUBLE\nEND TYPE", BASIC_ERR_TYPE_MISMATCH, 2));
+
+    /* Fields. */
+    CHECK(fails(ROOM "DIM r AS Room\nr.z = 1", BASIC_ERR_ELEMENT_NOT_DEFINED, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nr.title = 1", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM x AS DOUBLE\nx.y = 1", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM m(2) AS Room\nm.title = \"\"", BASIC_ERR_ARRAY_INDEX_EXPECTED, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nr.exits = 1", BASIC_ERR_ARRAY_INDEX_EXPECTED, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nr.exits(1, 2) = 1", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS,
+                11));
+    CHECK(fails(ROOM "DIM r AS Room\nr.title(1) = \"\"", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nPRINT f().x", BASIC_ERR_SYNTAX, 12));
+
+    /* Whole records: only put or passed, and only as the same TYPE. */
+    CHECK(fails(ROOM "DIM r AS Room, v AS Vec\nr = v", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nPRINT r", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nIF r = r THEN PRINT 1", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nr += r", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nINPUT r", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nPRINT LEN(r)", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nDIM v AS Vec = r", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nCONST c = r", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "SUB s(v AS Vec)\nEND SUB\nDIM r AS Room\ns r", BASIC_ERR_TYPE_MISMATCH,
+                13));
+    CHECK(fails(ROOM "SUB s(m() AS Vec)\nEND SUB\nDIM m(2) AS Room\ns m",
+                BASIC_ERR_TYPE_MISMATCH, 13));
+    CHECK(fails(ROOM "FUNCTION f() AS Vec\n    DIM r AS Room\n    RETURN r\nEND FUNCTION",
+                BASIC_ERR_TYPE_MISMATCH, 12));
+    CHECK(fails(ROOM "DIM m() AS Room\nREDIM m(5) AS Vec", BASIC_ERR_TYPE_MISMATCH, 11));
+}
+
 /**
  * Built-in functions and statements against their signatures.
  */
@@ -365,6 +433,7 @@ void test_semantic(void) {
     test_declarations();
     test_arrays();
     test_types();
+    test_records();
     test_builtins();
     test_procedures();
     test_slots();

@@ -136,6 +136,9 @@ forms) are stored as `DOUBLE` for now, but a value put into one is rounded
 to a whole number and must fit its range, or it is `?OVERFLOW ERROR`. They
 become real types later, without changing what programs see.
 
+Records of your own, made of these, are declared with `TYPE` (see
+"Records" below).
+
 Numbers are written `42`, `-3.5`, `1.5E3`; hex numbers `&H10000`, octal
 `&O17` and binary `&B1010`, as in FreeBASIC. Hex may also be written
 `$10000` or `0x10000`, as at today's `READY.`. Strings are written
@@ -186,6 +189,52 @@ REDIM PRESERVE names(20)              ' bigger, keeping what was there
 An index outside the bounds is `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
 `UBOUND(a)` and `LBOUND(a)` give the bounds (`UBOUND(a, 2)` for the second
 dimension).
+
+### Records
+
+```basic
+TYPE Spot
+    x AS DOUBLE
+    y AS DOUBLE
+END TYPE
+
+TYPE Room
+    title AS STRING
+    exits(1 TO 4) AS INTEGER      ' an array field, of fixed size
+    spot AS Spot                  ' a field may be a record too
+END TYPE
+
+DIM here AS Room, map(20) AS Room
+here.title = "LIGHTHOUSE"
+here.exits(2) = 7
+map(1) = here                     ' copies the whole record
+map(1).spot.x += 1
+```
+
+- `TYPE name ... END TYPE` lists the fields, one per line: `name AS type`,
+  or `name(bounds) AS type` for an array field. A field's type is any of
+  the types above, or another `TYPE`. A `TYPE` stands in the program
+  itself, not inside a block or at `READY.`, and like a `SUB` it may be
+  used above where it is written.
+- A record starts with every field `0` or `""`; `DIM` starts it afresh.
+- `record.field` reads or changes a field wherever a variable can stand:
+  in expressions, assignments (`+=` too), `INPUT`, `READ`, and as a `BYREF`
+  argument. Fields of fields and of array elements work alike:
+  `map(i).spot.x`.
+- A whole record can be put into another of the same `TYPE` (`a = b`
+  copies it), passed to a `SUB` or `FUNCTION`, given back by a `FUNCTION`
+  (`FUNCTION origin () AS Spot`), or give a `VAR` its value. It cannot be
+  printed, compared or used with operators: `?TYPE MISMATCH ERROR`.
+- Records are passed by value, like everything else: a `SUB` changes the
+  caller's record only through a `BYREF` parameter,
+  `SUB move (BYREF r AS Room, x AS DOUBLE)`. An array of records is passed
+  by reference, like any array: `SUB draw_map (rooms() AS Room)`.
+- The bounds of an array field are numbers or `CONST`s written above the
+  `TYPE`: `cells(1 TO SIZE) AS STRING`.
+- A `TYPE` cannot hold itself, not even through another `TYPE`.
+- Not yet: methods, constructors and operators of a `TYPE`, `WITH`,
+  `UNION`, fixed-length strings, and fields of a `FUNCTION`'s result
+  (`origin().x`).
 
 ### Operators
 
@@ -541,17 +590,20 @@ keeps high numbers free for them). The numbers never change.
 |---|---|
 | `SYNTAX` | the line cannot be read as BASIC; also, *before*: `DIM SHARED` inside a block, a `RETURN` of the wrong kind inside a `SUB` or `FUNCTION`, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST` (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a variable used as an array, a `SUB` used as a value (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record where a number or string belongs, or a record of another `TYPE`; a variable used as an array, a `SUB` used as a value (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` or `RESTORE` to a missing label (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
+| `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
+| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST` (*before*) |
+| `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs (*before*) |
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
 | `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB`; `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT` | a block closed that was not opened (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'` | a block left open (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END TYPE'` | a block left open (*before*) |
 
 Errors while the program runs, with FreeBASIC's numbers:
 
@@ -564,12 +616,13 @@ Errors while the program runs, with FreeBASIC's numbers:
 | 17 | `END OF FILE` | reading past the end of a file |
 
 FreeBASIC has no message for the following; they are SIXTYFOUR OS's own.
-`BLOCK NOT ALLOWED AT READY` is found before a line runs; the others have
-numbers:
+`BLOCK NOT ALLOWED AT READY` and `UNDEFINED TYPE` are found before a line
+runs; the others have numbers:
 
 | Number | Error | When |
 |---|---|---|
 | | `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
+| | `UNDEFINED TYPE` | `AS name` where no `TYPE` has that name |
 | 1000 | `DIVISION BY ZERO` | |
 | 1001 | `OVERFLOW` | a number too big for where it goes (FreeBASIC does not check) |
 | 1002 | `OUT OF DATA` | `READ` after the last `DATA` |
@@ -647,6 +700,8 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
   mode only has 16 colours).
 - A `GOTO` cannot jump into a block (see "Control flow").
+- Records are passed by value unless the parameter is `BYREF`, like
+  everything else here; FreeBASIC passes them by reference by default.
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
 - Numbers are shown with up to 15 significant digits, as `0.5`, `1e+20`
   and `1e-05` (C's `%g` style). FreeBASIC's documentation does not say how
@@ -657,7 +712,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 ## Not in the first version
 
 - Real whole-number types (`INTEGER` and the others are accepted now, as
-  `DOUBLE` with rounding), `TYPE ... END TYPE` records.
+  `DOUBLE` with rounding).
 - `FOR BINARY` and `FOR RANDOM` files (`GET #`, `PUT #`, `SEEK`), and
   `OPEN` as a function.
 - `ON ERROR` error handling.

@@ -149,9 +149,45 @@ static void test_declarations(void) {
                   "(CONST (WIDTH = 320) (H DOUBLE = 200))"));
     CHECK(tree_is("STATIC count AS DOUBLE", "(STATIC (count DOUBLE))"));
     CHECK(fails("DIM x", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("DIM x AS FLOAT", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM x AS 5", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("FOR i AS Vec = 1 TO 2: NEXT", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("CONST c AS Vec = 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("VAR x", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("REDIM x AS DOUBLE", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * TYPE ... END TYPE, declarations of its records, and their fields.
+ */
+static void test_records(void) {
+    CHECK(tree_is("TYPE Vec\n    x AS DOUBLE\n    y AS INTEGER\nEND TYPE",
+                  "(TYPE Vec {(x DOUBLE) (y INTEGER)})"));
+    CHECK(tree_is("TYPE Room: title AS STRING: exits(1 TO 4) AS INTEGER: spot AS Vec: END TYPE",
+                  "(TYPE Room {(title STRING) (exits(1 TO 4) INTEGER) (spot Vec)})"));
+    CHECK(tree_is("DIM r AS Room, map(20) AS Room: DIM AS Vec a, b",
+                  "(DIM (r Room) (map(20) Room)) (DIM (a Vec) (b Vec))"));
+    CHECK(tree_is("REDIM rooms(5) AS Room", "(REDIM (rooms(5) Room))"));
+    CHECK(tree_is("FUNCTION f(BYREF r AS Room, p() AS Vec) AS Vec\nEND FUNCTION",
+                  "(FUNCTION f ((BYREF r Room) (p() Vec)) Vec {})"));
+
+    /* Fields, as values and as targets. */
+    CHECK(tree_is("r.title = \"HALL\": map(i).exits(2) += 1: map(1).spot.x = r.spot.y * 2",
+                  "(= r.title \"HALL\") (+= map(i).exits(2) 1) "
+                  "(= map(1).spot.x (* r.spot.y 2))"));
+    CHECK(tree_is("INPUT r.title, r.exits(1): READ p.x", "(INPUT r.title r.exits(1)) (READ p.x)"));
+    CHECK(tree_is("describe r, map(1).spot", "(CALL describe r map(1).spot)"));
+
+    /* A TYPE stands in the program itself, with at least one field. */
+    CHECK(fails("TYPE P\n    x AS DOUBLE", false, BASIC_ERR_EXPECTED_END_TYPE, 1));
+    CHECK(fails("TYPE P\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE P\n    x AS DOUBLE = 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE P\n    x() AS DOUBLE\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE P\n    PRINT 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("IF 1 THEN\nTYPE P\n    x AS DOUBLE\nEND TYPE\nEND IF", false, BASIC_ERR_SYNTAX,
+                2));
+    CHECK(fails("TYPE P: x AS DOUBLE: END TYPE", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
+    CHECK(fails("r.x", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("r. = 1", false, BASIC_ERR_SYNTAX, 1));
 }
 
 /**
@@ -378,6 +414,7 @@ void test_parser(void) {
     test_expressions();
     test_simple_statements();
     test_declarations();
+    test_records();
     test_if();
     test_loops();
     test_select();

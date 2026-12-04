@@ -6,6 +6,7 @@
  *   statements.c   statements and blocks: control flow and declarations;
  *   expression.c   expressions and operators, variables and array
  *                  elements, putting values into them;
+ *   record.c       records: their fields' cells, made when first used;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
  *   print.c        PRINT and INPUT, on the screen and from files;
@@ -48,6 +49,7 @@ const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i);
 
 /* statements.c */
 flow_t exec_block(interp_t *in, const ast_node_t *list);
+void   array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, uint32_t line);
 
 /* expression.c */
 cell_t          eval(interp_t *in, const ast_node_t *node);
@@ -60,8 +62,14 @@ int64_t         to_integer(interp_t *in, double x, uint32_t line);
 basic_string_t *number_text(interp_t *in, double x, uint32_t line);
 cell_t         *variable_cell(interp_t *in, const symbol_t *sym);
 cell_t         *element_cell(interp_t *in, const ast_node_t *name);
+uint32_t        eval_indexes(interp_t *in, const ast_node_t *list, int64_t *index, uint32_t line);
+cell_t         *index_array(interp_t *in, basic_array_t *a, const int64_t *index, uint32_t count,
+                            uint32_t line);
 void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line);
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
+
+/* record.c */
+cell_t *target_cell(interp_t *in, const ast_node_t *node);
 
 /* functions.c */
 cell_t call_builtin(interp_t *in, const ast_node_t *node);

@@ -13,6 +13,11 @@
  * a number; every other operator takes numbers. A whole array (written as
  * its name, without indexes) is only an argument: to an array parameter,
  * or to UBOUND and LBOUND.
+ *
+ * A record (a value of a TYPE) only goes where a value is put or passed
+ * as a whole: "=", an argument, a starting value, a FUNCTION's result;
+ * there it must be of the same TYPE. Anywhere else, in operators, PRINT,
+ * INPUT or a built-in, it is a TYPE MISMATCH.
  */
 #include "basic/builtins.h"
 #include "basic/visitors/visitors.h"
@@ -36,6 +41,37 @@ static void expect(semantic_t *s, ast_node_t *node, basic_type_t type) {
     if (check_expression(s, node) != type) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
+}
+
+/**
+ * Checks that a value has the given type and, for a record, the given TYPE.
+ *
+ * @param s       the analysis
+ * @param node    the expression
+ * @param type    the type it must have
+ * @param record  the TYPE it must have, for a record
+ */
+static void expect_like(semantic_t *s, ast_node_t *node, basic_type_t type,
+                        const symbol_t *record) {
+    expect(s, node, type);
+    if (type == TYPE_RECORD && node->symbol->record != record) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+}
+
+/**
+ * Checks an expression that must be a number or a string, not a record.
+ *
+ * @param s     the analysis
+ * @param node  the expression
+ * @return      its type
+ */
+static basic_type_t value_type(semantic_t *s, ast_node_t *node) {
+    basic_type_t type = check_expression(s, node);
+    if (type == TYPE_RECORD) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    return type;
 }
 
 /**
@@ -71,14 +107,15 @@ static bool is_whole_array(const ast_node_t *node) {
 static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args) {
     const ast_node_t *param = sym->node->a;
     for (ast_node_t *arg = args; arg && param; arg = arg->next, param = param->next) {
-        basic_type_t type = semantic_keyword_type(param->op);
+        basic_type_t    type   = semantic_keyword_type(param->op);
+        const symbol_t *record = param->symbol->record;
         if (!(param->flags & AST_ARRAY)) {
-            expect(s, arg, type);
+            expect_like(s, arg, type, record);
             continue;
         }
 
         /* An array parameter takes a whole array of the same type. */
-        if (!is_whole_array(arg) || arg->symbol->type != type) {
+        if (!is_whole_array(arg) || arg->symbol->type != type || arg->symbol->record != record) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
         arg->type = type;
@@ -112,7 +149,7 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
         }
         break;
     default: /* X: a value of either type */
-        check_expression(s, arg);
+        value_type(s, arg);
         break;
     }
 }
@@ -167,6 +204,27 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * The type of a record's field, used as a value or a target, checking the
+ * record before it and the field's indexes.
+ *
+ * @param s     the analysis
+ * @param node  the MEMBER, resolved
+ * @return      its type
+ */
+static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
+    ast_node_t *record = node->b;
+    record->type       = record->kind == AST_MEMBER ? member_type(s, record) : name_type(s, record);
+
+    if (node->symbol->kind == SYM_ARRAY) {
+        if (!node->a) {
+            semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
+        }
+        expect_numbers(s, node->a);
+    }
+    return node->symbol->type;
+}
+
+/**
  * The type of an operator's result, checking its operands.
  *
  * @param s     the analysis
@@ -174,8 +232,8 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
  * @return      its type
  */
 static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
-    basic_type_t left  = check_expression(s, node->a);
-    basic_type_t right = check_expression(s, node->b);
+    basic_type_t left  = value_type(s, node->a);
+    basic_type_t right = value_type(s, node->b);
 
     switch (node->op) {
     case TOK_AMPERSAND:
@@ -223,6 +281,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_NAME:
         type = name_type(s, node);
         break;
+    case AST_MEMBER:
+        type = member_type(s, node);
+        break;
     case AST_BUILTIN: {
         const builtin_t *sig = builtin_function(node->op);
         check_builtin(s, sig, node->a, node->line);
@@ -244,15 +305,21 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks something a value is put into: a variable, or an array element.
+ * Checks something a value is put into: a variable, an array element, or
+ * a record's field.
  *
  * @param s     the analysis
- * @param node  the target, a NAME
+ * @param node  the target, a NAME or MEMBER
  * @return      its type; anything else raises an error: CANNOT MODIFY A
  *              CONSTANT for a CONST, ARRAY ACCESS, INDEX EXPECTED for a
  *              whole array, SYNTAX for the rest (such as a FUNCTION)
  */
 static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
+    if (node->kind == AST_MEMBER) {
+        node->type = member_type(s, node);
+        return node->type;
+    }
+
     const symbol_t *sym = node->kind == AST_NAME ? node->symbol : NULL;
     if (sym && sym->kind == SYM_CONST) {
         semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
@@ -269,15 +336,24 @@ static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks an assignment: = takes the target's type, += numbers or strings,
- * &= gives a string anything, the others take numbers.
+ * Checks an assignment: = takes the target's type (for a record, its
+ * TYPE), += numbers or strings, &= gives a string anything, the others
+ * take numbers.
  *
  * @param s     the analysis
  * @param node  the ASSIGN
  */
 static void check_assign(semantic_t *s, ast_node_t *node) {
     basic_type_t target = check_target(s, node->a);
-    basic_type_t value  = check_expression(s, node->b);
+    if (target == TYPE_RECORD) {
+        if (node->op != TOK_EQUAL) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        }
+        expect_like(s, node->b, TYPE_RECORD, node->a->symbol->record);
+        return;
+    }
+
+    basic_type_t value = value_type(s, node->b);
 
     bool ok;
     switch (node->op) {
@@ -302,7 +378,7 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
  * the declared type.
  *
  * @param s     the analysis
- * @param node  the DIM, REDIM, VAR or CONST
+ * @param node  the DIM, REDIM, VAR, CONST or TYPE
  */
 static void check_declaration(semantic_t *s, const ast_node_t *node) {
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
@@ -313,14 +389,14 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
             expect(s, range->b, TYPE_DOUBLE);
         }
         if (decl->b) {
-            expect(s, decl->b, decl->symbol->type);
+            expect_like(s, decl->b, decl->symbol->type, decl->symbol->record);
         }
     }
 }
 
 /**
- * Checks PRINT, INPUT and READ: what PRINT shows may be anything; INPUT
- * and READ fill variables, LINE INPUT a string.
+ * Checks PRINT, INPUT and READ: what PRINT shows may be any number or
+ * string; INPUT and READ fill variables, LINE INPUT a string.
  *
  * @param s     the analysis
  * @param node  the statement
@@ -332,7 +408,7 @@ static void check_io(semantic_t *s, ast_node_t *node) {
     if (node->kind == AST_PRINT) {
         for (ast_node_t *item = node->a; item; item = item->next) {
             if (item->kind != AST_SEPARATOR) {
-                check_expression(s, item);
+                value_type(s, item);
             }
         }
         return;
@@ -341,7 +417,7 @@ static void check_io(semantic_t *s, ast_node_t *node) {
     /* INPUT's variables are in b, READ's in a. */
     for (ast_node_t *t = node->kind == AST_INPUT ? node->b : node->a; t; t = t->next) {
         basic_type_t type = check_target(s, t);
-        if ((node->flags & AST_LINE_INPUT) && type != TYPE_STRING) {
+        if (type == TYPE_RECORD || ((node->flags & AST_LINE_INPUT) && type != TYPE_STRING)) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, t->line);
         }
     }
@@ -376,7 +452,7 @@ static void check_for(semantic_t *s, ast_node_t *node) {
  * @param node  the SELECT
  */
 static void check_select(semantic_t *s, ast_node_t *node) {
-    basic_type_t type = check_expression(s, node->a);
+    basic_type_t type = value_type(s, node->a);
     for (ast_node_t *clause = node->body; clause; clause = clause->next) {
         for (ast_node_t *test = clause->a; test; test = test->next) {
             if (test->kind == AST_RANGE) {
@@ -424,7 +500,7 @@ static void check_call(checker_t *c, ast_node_t *node) {
         break;
     default: /* RETURN and RESULT: the FUNCTION's type */
         if (node->a) {
-            expect(c->s, node->a, c->procedure->type);
+            expect_like(c->s, node->a, c->procedure->type, c->procedure->record);
         }
         break;
     }
@@ -459,6 +535,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_REDIM:
     case AST_VAR:
     case AST_CONST:
+    case AST_TYPE:
         check_declaration(s, node);
         break;
     case AST_PRINT:

@@ -1,8 +1,9 @@
 /*
  * The primary rule: the operands of expressions. A number, a string, an
  * expression in parentheses, a name (a variable, an array element or a
- * call of one's own FUNCTION, all written alike), or a built-in function
- * (builtins.c lists them).
+ * call of one's own FUNCTION, all written alike), maybe followed by a
+ * record's fields (rooms(i).exits(2)), or a built-in function (builtins.c
+ * lists them).
  */
 #include "basic/builtins.h"
 #include "basic/rules/rules.h"
@@ -30,6 +31,24 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
     }
     return list.first;
+}
+
+/**
+ * Reads the fields that follow a record: ".name" for each, with indexes
+ * for an array field, as in rooms(i).spot.x or room.exits(2).
+ *
+ * @param p       the parser
+ * @param record  the NAME the first field belongs to
+ * @return        the last MEMBER, or the NAME if no field follows
+ */
+ast_node_t *rule_members(parser_t *p, ast_node_t *record) {
+    while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
+        ast_node_t *member = parser_name(p, AST_MEMBER);
+        member->b          = record;
+        member->a          = rule_arguments(p, &member->flags);
+        record             = member;
+    }
+    return record;
 }
 
 /**
@@ -73,11 +92,11 @@ ast_node_t *rule_primary(parser_t *p) {
         return inner;
     }
 
-    /* A name, with or without arguments. */
+    /* A name, with or without arguments, and any fields after it. */
     if (t.type == TOK_IDENTIFIER) {
         ast_node_t *node = parser_name(p, AST_NAME);
         node->a          = rule_arguments(p, &node->flags);
-        return node;
+        return rule_members(p, node);
     }
 
     /* A built-in function. */

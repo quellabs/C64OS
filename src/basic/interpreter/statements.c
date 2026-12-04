@@ -262,8 +262,7 @@ static flow_t exec_select(interp_t *in, const ast_node_t *node) {
  * @param shape  receives the dimensions and bounds
  * @param line   the program line, for the error
  */
-static void array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape,
-                        uint32_t line) {
+void array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, uint32_t line) {
     shape->dimensions = 0;
     for (; range; range = range->next) {
         if (shape->dimensions == ARRAY_DIMENSIONS_MAX) {
@@ -393,9 +392,7 @@ static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t 
 static void exec_assign(interp_t *in, const ast_node_t *node) {
     cell_t value = eval(in, node->b);
     if (node->op != TOK_EQUAL) {
-        const ast_node_t *t = node->a;
-        cell_t old = cell_copy(t->symbol->kind == SYM_ARRAY ? element_cell(in, t)
-                                                            : variable_cell(in, t->symbol));
+        cell_t old = cell_copy(target_cell(in, node->a));
         value      = compound(in, node, old, value);
     }
     assign(in, node->a, value);

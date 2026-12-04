@@ -8,16 +8,17 @@
  *   1. validate_placement  statements where they may stand: EXIT FOR in a
  *                          FOR, RETURN value in a FUNCTION, DIM SHARED in
  *                          the main program;
- *   2. collect_procedures  the SUBs and FUNCTIONs, which may be used
+ *   2. collect_types       the TYPEs and their fields, which may be used
  *                          before they are written;
- *   3. collect_labels      the labels, per SUB, FUNCTION and main program;
- *   4. resolve_symbols     declarations and scopes: every name to its
+ *   3. collect_procedures  the SUBs and FUNCTIONs, likewise;
+ *   4. collect_labels      the labels, per SUB, FUNCTION and main program;
+ *   5. resolve_symbols     declarations and scopes: every name to its
  *                          symbol (VARIABLE NOT DECLARED, DUPLICATED
  *                          DEFINITION, ARGUMENT COUNT MISMATCH, UNDEFINED
- *                          LABEL);
- *   5. validate_jumps      GOTO only to a label in its own block or one
+ *                          LABEL), every field to its TYPE's;
+ *   6. validate_jumps      GOTO only to a label in its own block or one
  *                          around it, never into a block;
- *   6. check_types         the types of values (TYPE MISMATCH), and the
+ *   7. check_types         the types of values (TYPE MISMATCH), and the
  *                          built-ins' arguments.
  * The first error raises (errors.h), with its line.
  */
@@ -44,5 +45,6 @@ void semantic_analyze(semantic_t *s, ast_node_t *program);
 __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t code,
                                               uint32_t line);
 basic_type_t                   semantic_keyword_type(token_type_t keyword);
+const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);
 
 #endif
