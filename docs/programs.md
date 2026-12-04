@@ -68,7 +68,7 @@ later versions of C64OS. The list is in `src/shared/kernal.h`:
 | 3 | `k_clear()` | clear the screen |
 | 4 | `k_cursor_get(&col, &row)` | where the cursor is |
 | 5 | `k_cursor_set(col, row)` | move the cursor |
-| 6 | `k_color(fg, bg)` | text colours |
+| 6 | `k_color(fg, bg)` | text colours, `0x00RRGGBB` |
 | 7 | `k_getkey()` | wait for a key |
 | 8 | `k_trykey()` | a key if one was pressed, else `KEY_NONE` |
 | 9 | `k_readline(buf, size)` | type a line with the screen editor |
@@ -89,6 +89,13 @@ later versions of C64OS. The list is in `src/shared/kernal.h`:
 | 24 | `k_mem_info(&info)` | where the heap is, how far it can grow, free RAM |
 | 25 | `k_run(path, args, &info)` | run a program and come back when it ends |
 | 26 | `k_args(buf, size)` | the program's argument string |
+| 27 | `k_gfx_mode(mode)` | show text or the bitmap |
+| 28 | `k_gfx_info(&info)` | bitmap and text sizes, current mode |
+| 29 | `k_gfx_pen(rgb)` | colour for plots and lines |
+| 30 | `k_gfx_plot(x, y)` | set a pixel to the pen colour |
+| 31 | `k_gfx_line(x0, y0, x1, y1)` | draw a line in the pen colour |
+| 32 | `k_gfx_clear(rgb)` | fill the bitmap |
+| 33 | `k_gfx_pixel(x, y)` | a pixel's colour |
 
 Pointers passed to the kernel are checked: a pointer to memory the program
 cannot reach makes the call fail (it returns -1); it never makes the kernel

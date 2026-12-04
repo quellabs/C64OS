@@ -7,12 +7,26 @@
 #define PIT_BASE_HZ  1193182 /* the PIT's input clock */
 
 static volatile uint64_t ticks;
+static timer_hook_t      tick_hook;
 
 /**
- * IRQ 0 handler: counts one tick.
+ * IRQ 0 handler: counts one tick and runs the tick hook, if there is one.
  */
 static void timer_irq(void) {
     ticks++;
+    if (tick_hook) {
+        tick_hook();
+    }
+}
+
+/**
+ * Sets a function to run on every tick, in the interrupt handler (with
+ * interrupts off), such as the screen refresh.
+ *
+ * @param hook  the function, or NULL for none
+ */
+void timer_set_tick_hook(timer_hook_t hook) {
+    tick_hook = hook;
 }
 
 /**

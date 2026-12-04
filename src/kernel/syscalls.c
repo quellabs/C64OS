@@ -171,7 +171,7 @@ static uint64_t console_call(uint64_t number, uint64_t a1, uint64_t a2) {
     case KERNAL_CURSOR_SET:
         return console_set_cursor((uint32_t)a1, (uint32_t)a2) ? 0 : FAILED;
     case KERNAL_COLOR:
-        console_set_color((uint8_t)(a1 & 0xF), (uint8_t)(a2 & 0xF));
+        console_set_color((uint32_t)a1 & 0xFFFFFF, (uint32_t)a2 & 0xFFFFFF);
         return 0;
     case KERNAL_GETKEY:
         return (uint64_t)(int64_t)console_getkey();

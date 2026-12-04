@@ -25,7 +25,7 @@ static const char *const exception_names[32] = {
  */
 static void begin(void) {
     cpu_cli();
-    video_set_mode(VIDEO_MODE_TEXT); /* the report is text, whatever was shown */
+    video_set_mode(SCREEN_MODE_TEXT); /* the report is text, whatever was shown */
     video_set_border(COLOR_RED);
     console_set_color(COLOR_WHITE, COLOR_RED);
     console_clear();
@@ -33,11 +33,13 @@ static void begin(void) {
 }
 
 /**
- * Prints the final line, hides the cursor and stops the CPU for good.
+ * Prints the final line, hides the cursor, draws the screen and stops the
+ * CPU for good.
  */
 __attribute__((noreturn)) static void halt_forever(void) {
     console_puts("\n\n SYSTEM HALTED.");
     console_hide_cursor();
+    video_refresh(); /* interrupts are off: no timer tick will draw it */
     for (;;) {
         cpu_cli();
         cpu_halt();

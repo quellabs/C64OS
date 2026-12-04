@@ -61,7 +61,7 @@ static bool init_cpu(void) {
 }
 
 /**
- * Sets up memory management, bitmap RAM, programs and the drives. Memory management
+ * Sets up memory management, screen memory, programs and the drives. Memory management
  * comes after init_cpu: the firmware's tables were in boot-services memory,
  * which the page allocator hands out, and identity-mapped, which
  * memmap_init removes. The disk drivers need memory (queues, buffers) and
@@ -73,7 +73,7 @@ static void init_memory_and_drives(const boot_info_t *info) {
     pages_init(info);
     memmap_init(info);
     selftest_memory();
-    video_bitmap_init(); /* without it, bitmap mode is just unavailable */
+    video_map();
     programs_init();
 
     nvme_init(page_alloc);
@@ -98,6 +98,7 @@ void kernel_main(uint64_t boot_info_phys) {
     if (!video_init(&info->framebuffer)) {
         halt();
     }
+    timer_set_tick_hook(video_refresh); /* the screen follows screen memory from now on */
 
     bool have_keyboard = init_cpu();
     video_set_border(COLOR_LIGHT_BLUE);

@@ -1,6 +1,8 @@
 /*
  * Graphics for programs: what the KERNAL_GFX_* calls do, on top of the
- * video chip's bitmap mode (drivers/video/video.h).
+ * video chip's bitmap mode (drivers/video/video.h). Programs can also write
+ * screen memory directly (shared/screen.h); these calls are the convenient
+ * way, and the one BASIC's graphics commands will use.
  *
  * Besides the display mode it keeps a pen: the colour that plots and lines
  * are drawn in, like the text colour k_color sets. A running program has

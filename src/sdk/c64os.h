@@ -21,25 +21,31 @@
 /* The function at KERNAL table entry n, with the given C type. */
 #define KERNAL_FUNCTION(type, n) ((type)(uintptr_t)(KERNAL_TABLE + (n) * KERNAL_STRIDE))
 
-/* Colours for k_color: the palette indexes of the video chip. */
-enum {
-    K_BLACK,
-    K_WHITE,
-    K_RED,
-    K_CYAN,
-    K_PURPLE,
-    K_GREEN,
-    K_BLUE,
-    K_YELLOW,
-    K_ORANGE,
-    K_BROWN,
-    K_LIGHT_RED,
-    K_DARK_GREY,
-    K_GREY,
-    K_LIGHT_GREEN,
-    K_LIGHT_BLUE,
-    K_LIGHT_GREY,
-};
+/* Some named colours (0x00RRGGBB) for k_color, k_gfx_pen and screen memory.
+ * They are only names: any 0x00RRGGBB value works. */
+#define K_BLACK       0x000000
+#define K_WHITE       0xFFFFFF
+#define K_RED         0x68372B
+#define K_CYAN        0x70A4B2
+#define K_PURPLE      0x6F3D86
+#define K_GREEN       0x588D43
+#define K_BLUE        0x352879
+#define K_YELLOW      0xB8C76F
+#define K_ORANGE      0x6F4F25
+#define K_BROWN       0x433900
+#define K_LIGHT_RED   0x9A6759
+#define K_DARK_GREY   0x444444
+#define K_GREY        0x6C6C6C
+#define K_LIGHT_GREEN 0x9AD284
+#define K_LIGHT_BLUE  0x6C5EB5
+#define K_LIGHT_GREY  0x959595
+
+/* Screen memory (shared/screen.h), read and written directly: a change shows
+ * on screen within one frame (1/60 s). Text cell (col, row) is
+ * K_SCREEN_TEXT[row * K_SCREEN_REGS->cols + col]. */
+#define K_SCREEN_REGS   ((volatile screen_regs_t *)(uintptr_t)SCREEN_REGS_BASE)
+#define K_SCREEN_TEXT   ((volatile screen_cell_t *)(uintptr_t)SCREEN_TEXT_BASE)
+#define K_SCREEN_BITMAP ((volatile uint32_t *)(uintptr_t)SCREEN_BITMAP_BASE)
 
 /**
  * Ends the program.
@@ -100,11 +106,11 @@ static inline int k_cursor_set(int col, int row) {
 /**
  * Sets the colours for text printed from now on.
  *
- * @param fg  text colour (K_*)
- * @param bg  background colour (K_*)
+ * @param fg  text colour, 0x00RRGGBB (such as K_WHITE)
+ * @param bg  background colour, 0x00RRGGBB
  */
-static inline void k_color(int fg, int bg) {
-    KERNAL_FUNCTION(void (*)(int, int), KERNAL_COLOR)(fg, bg);
+static inline void k_color(uint32_t fg, uint32_t bg) {
+    KERNAL_FUNCTION(void (*)(uint32_t, uint32_t), KERNAL_COLOR)(fg, bg);
 }
 
 /**
@@ -348,31 +354,15 @@ static inline int64_t k_args(char *buf, uint64_t size) {
  * Like the C64's VIC-II, the screen shows either text or a bitmap. Each keeps
  * its contents while the other is shown, and both can be drawn on at any
  * time. The bitmap has 8x8 pixels per text cell (see k_gfx_info) and one
- * colour per pixel, as 0x00RRGGBB. When the program ends, the screen goes
- * back to the mode its caller had: READY. is always text. */
-
-/* The video chip's 16 colours as 0x00RRGGBB, for k_gfx_pen and k_gfx_clear. */
-#define K_RGB_BLACK       0x000000
-#define K_RGB_WHITE       0xFFFFFF
-#define K_RGB_RED         0x68372B
-#define K_RGB_CYAN        0x70A4B2
-#define K_RGB_PURPLE      0x6F3D86
-#define K_RGB_GREEN       0x588D43
-#define K_RGB_BLUE        0x352879
-#define K_RGB_YELLOW      0xB8C76F
-#define K_RGB_ORANGE      0x6F4F25
-#define K_RGB_BROWN       0x433900
-#define K_RGB_LIGHT_RED   0x9A6759
-#define K_RGB_DARK_GREY   0x444444
-#define K_RGB_GREY        0x6C6C6C
-#define K_RGB_LIGHT_GREEN 0x9AD284
-#define K_RGB_LIGHT_BLUE  0x6C5EB5
-#define K_RGB_LIGHT_GREY  0x959595
+ * colour per pixel, as 0x00RRGGBB. These calls are a convenient way to use
+ * it; K_SCREEN_BITMAP and K_SCREEN_REGS reach the same memory directly.
+ * When the program ends, the screen goes back to the mode its caller had:
+ * READY. is always text. */
 
 /**
  * Shows text or the bitmap.
  *
- * @param mode  KERNAL_MODE_TEXT or KERNAL_MODE_BITMAP
+ * @param mode  SCREEN_MODE_TEXT or SCREEN_MODE_BITMAP
  * @return      0, or KERNAL_ERR_BAD_ARGUMENT, or KERNAL_ERR_NO_MEMORY if
  *              the kernel has no bitmap
  */

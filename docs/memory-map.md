@@ -21,6 +21,9 @@ published, an address does not move.
 | `0x00010000` | 16 MiB | BASIC area | done (mapped, zeroed RAM) |
 | `0x04000000` | 192 MiB | Program area: the running `.PRG`, its stack at the top | done |
 | `0x40000000` | | Native application regions | later (milestone 5/6) |
+| `0xD0000000` | 4 KiB | Screen registers | done |
+| `0xD1000000` | up to 16 MiB | Text memory | done |
+| `0xD2000000` | up to 16 MiB | Bitmap | done |
 | `0xE0000000` | up to 256 MiB | Framebuffer | done |
 | `0xF0000000` | 1 MiB | Device registers | later (milestone 3+) |
 
@@ -51,6 +54,32 @@ Programs other than BASIC (written in C, for example) get their own regions,
 placed by a program loader (see section 11 of the architecture brief). Not
 designed yet.
 
+### Screen memory: `0xD0000000`, `0xD1000000`, `0xD2000000`
+
+What the screen shows, as ordinary RAM. Programs read and write it
+directly, BASIC with `PEEK` and `POKE`. Like a video chip that reads its
+memory every frame, the kernel scans it 60 times a second (on the timer
+tick) and redraws whatever changed, so a write shows up within 1/60 s with
+no call needed. The layout is in `src/shared/screen.h`; colours are
+`0x00RRGGBB` everywhere, so any colour can be used.
+
+- **Registers** (`0xD0000000`, 32-bit each): `+0x00` mode (0 text, 1
+  bitmap), `+0x04` border colour, `+0x08`/`+0x0C` cursor column and row,
+  `+0x10` cursor on, then read-only: `+0x14` columns, `+0x18` rows,
+  `+0x1C`/`+0x20` bitmap width and height (height 0: no bitmap). The kernel
+  puts the read-only ones back if they are written.
+- **Text memory** (`0xD1000000`): one 16-byte cell per character, row by
+  row: `+0` character code, `+4` text colour, `+8` background colour, `+12`
+  reserved (0). Cell (column, row) is at `0xD1000000 + (row * columns +
+  column) * 16`.
+- **Bitmap** (`0xD2000000`): one 32-bit colour per pixel, row by row, 8x8
+  pixels per text cell.
+
+The mode register picks which of text memory and the bitmap is shown; the
+other keeps its contents and can still be written. Only as much as the
+screen needs is mapped (it depends on the resolution); the rest of each
+16 MiB range stays empty.
+
 ### Framebuffer: `0xE0000000`
 
 The screen's pixels, mapped directly: writing a pixel here changes the screen.
@@ -66,8 +95,8 @@ unmapped, and accesses are handled in software (BASIC's `PEEK`/`POKE` and
 system calls), because writing a register has to make the kernel do
 something.
 
-Text output goes through the text device, not through a screen memory: how
-the text screen is stored is the video driver's own business.
+The screen is the exception: it is memory (see above), scanned by the
+kernel, so it needs no registers here.
 
 ## Upper half: the kernel
 

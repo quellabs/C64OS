@@ -6,9 +6,8 @@
 #include "sdk/c64os.h"
 
 static const uint32_t colors[] = {
-    K_RGB_WHITE, K_RGB_RED,         K_RGB_CYAN,       K_RGB_PURPLE,
-    K_RGB_GREEN, K_RGB_YELLOW,      K_RGB_ORANGE,     K_RGB_LIGHT_RED,
-    K_RGB_GREY,  K_RGB_LIGHT_GREEN, K_RGB_LIGHT_BLUE, K_RGB_LIGHT_GREY,
+    K_WHITE,  K_RED,       K_CYAN, K_PURPLE,      K_GREEN,      K_YELLOW,
+    K_ORANGE, K_LIGHT_RED, K_GREY, K_LIGHT_GREEN, K_LIGHT_BLUE, K_LIGHT_GREY,
 };
 
 #define COLOR_COUNT (sizeof colors / sizeof colors[0])
@@ -47,7 +46,7 @@ static void draw_fan(int w, int h) {
     }
 
     /* The frame: four lines along the edges. */
-    k_gfx_pen(K_RGB_WHITE);
+    k_gfx_pen(K_WHITE);
     k_gfx_line(0, 0, w - 1, 0);
     k_gfx_line(w - 1, 0, w - 1, h - 1);
     k_gfx_line(w - 1, h - 1, 0, h - 1);
@@ -69,15 +68,15 @@ int main(void) {
     k_puts(", PRESS A KEY TO END.\n");
 
     /* Draw while the text is still shown, then switch to the finished picture. */
-    k_gfx_clear(K_RGB_BLUE);
+    k_gfx_clear(K_BLUE);
     draw_fan((int)info.width, (int)info.height);
-    if (k_gfx_mode(KERNAL_MODE_BITMAP) != 0) {
+    if (k_gfx_mode(SCREEN_MODE_BITMAP) != 0) {
         k_puts("NO BITMAP MODE.\n");
         return 1;
     }
 
     /* Check a pixel read back: the frame's top-left corner is white. */
-    if (k_gfx_pixel(0, 0) != K_RGB_WHITE) {
+    if (k_gfx_pixel(0, 0) != K_WHITE) {
         k_puts("PIXEL READ BACK FAILED.\n");
     }
     k_getkey();

@@ -8,15 +8,18 @@
 #include "shared/boot_info.h"
 #include "shared/kernal.h"
 
-#define MEMMAP_KERNAL_TABLE KERNAL_TABLE  /* KERNAL jump table, one page */
-#define MEMMAP_BASIC_BASE   0x00010000ULL /* BASIC area */
-#define MEMMAP_BASIC_SIZE   0x01000000ULL /* 16 MiB */
-#define MEMMAP_PROGRAM_BASE 0x04000000ULL /* program area: the running .PRG */
-#define MEMMAP_PROGRAM_SIZE 0x0C000000ULL /* 192 MiB, up to 0x10000000 */
-#define MEMMAP_STACK_SIZE   0x00100000ULL /* program stack: the area's top 1 MiB */
-#define MEMMAP_FB_BASE      0xE0000000ULL /* framebuffer */
-#define MEMMAP_FB_MAX       0x10000000ULL /* room for up to 256 MiB */
-#define MEMMAP_DEVICES_BASE 0xF0000000ULL /* device registers (not memory) */
+#define MEMMAP_KERNAL_TABLE KERNAL_TABLE       /* KERNAL jump table, one page */
+#define MEMMAP_BASIC_BASE   0x00010000ULL      /* BASIC area */
+#define MEMMAP_BASIC_SIZE   0x01000000ULL      /* 16 MiB */
+#define MEMMAP_PROGRAM_BASE 0x04000000ULL      /* program area: the running .PRG */
+#define MEMMAP_PROGRAM_SIZE 0x0C000000ULL      /* 192 MiB, up to 0x10000000 */
+#define MEMMAP_STACK_SIZE   0x00100000ULL      /* program stack: the area's top 1 MiB */
+#define MEMMAP_SCREEN_REGS  SCREEN_REGS_BASE   /* screen registers, one page */
+#define MEMMAP_SCREEN_TEXT  SCREEN_TEXT_BASE   /* text memory */
+#define MEMMAP_SCREEN_BMP   SCREEN_BITMAP_BASE /* bitmap */
+#define MEMMAP_FB_BASE      0xE0000000ULL      /* framebuffer */
+#define MEMMAP_FB_MAX       0x10000000ULL      /* room for up to 256 MiB */
+#define MEMMAP_DEVICES_BASE 0xF0000000ULL      /* device registers (not memory) */
 #define MEMMAP_DEVICES_SIZE 0x00100000ULL
 
 void memmap_init(const boot_info_t *bi);

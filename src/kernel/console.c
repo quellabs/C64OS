@@ -7,8 +7,8 @@
 #define BLINK_TICKS 20 /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
 
 static uint32_t col, row;
-static uint8_t  attr;
-static bool     reversed; /* attr has fg and bg swapped (console_reverse) */
+static uint32_t fg, bg;   /* colours for new text, 0x00RRGGBB */
+static bool     reversed; /* fg and bg are swapped (console_reverse) */
 
 static bool     cursor_on;   /* currently drawn in reverse video */
 static uint64_t blink_start; /* tick at which the current "on" phase began */
@@ -49,7 +49,7 @@ void console_hide_cursor(void) {
 static void newline(void) {
     col = 0;
     if (++row >= video_info()->rows) {
-        video_scroll_up(attr);
+        video_scroll_up(fg, bg);
         row = video_info()->rows - 1;
     }
 }
@@ -58,22 +58,24 @@ static void newline(void) {
  * Sets the console's colours and moves to the top-left corner. Does not clear
  * the screen.
  *
- * @param fg  text colour, palette index 0-15
- * @param bg  background colour, palette index 0-15
+ * @param text        text colour, 0x00RRGGBB
+ * @param background  background colour, 0x00RRGGBB
  */
-void console_init(uint8_t fg, uint8_t bg) {
-    attr = ATTR(fg, bg);
+void console_init(uint32_t text, uint32_t background) {
+    fg  = text;
+    bg  = background;
     col = row = 0;
 }
 
 /**
  * Sets the colours for text printed from now on.
  *
- * @param fg  text colour, palette index 0-15
- * @param bg  background colour, palette index 0-15
+ * @param text        text colour, 0x00RRGGBB
+ * @param background  background colour, 0x00RRGGBB
  */
-void console_set_color(uint8_t fg, uint8_t bg) {
-    attr     = ATTR(fg, bg);
+void console_set_color(uint32_t text, uint32_t background) {
+    fg       = text;
+    bg       = background;
     reversed = false;
 }
 
@@ -81,7 +83,7 @@ void console_set_color(uint8_t fg, uint8_t bg) {
  * Clears the screen in the current colours and moves to the top-left corner.
  */
 void console_clear(void) {
-    video_clear(attr);
+    video_clear(fg, bg);
     col = row = 0;
     update_cursor();
 }
@@ -101,7 +103,7 @@ static void put_raw(char c) {
         col = 0;
         break;
     default:
-        video_put(col, row, (uint8_t)c, attr);
+        video_put(col, row, (uint8_t)c, fg, bg);
         if (++col >= video_info()->cols) {
             newline();
         }
@@ -185,10 +187,11 @@ void console_put_grouped(uint64_t value, int width) {
  * @param on  true for reverse video
  */
 void console_reverse(bool on) {
-    uint8_t fg = attr & 0x0F, bg = attr >> 4;
     if (on != reversed) {
-        attr     = ATTR(bg, fg);
-        reversed = on;
+        uint32_t t = fg;
+        fg         = bg;
+        bg         = t;
+        reversed   = on;
     }
 }
 
@@ -221,9 +224,10 @@ void console_put_hex(uint64_t value, int digits) {
 static void delete_at(uint32_t from) {
     uint32_t cols = video_info()->cols;
     for (uint32_t c = from; c + 1 < cols; c++) {
-        video_put(c, row, video_get_char(c + 1, row), video_get_attr(c + 1, row));
+        screen_cell_t next = video_get(c + 1, row);
+        video_put(c, row, next.ch, next.fg, next.bg);
     }
-    video_put(cols - 1, row, ' ', attr);
+    video_put(cols - 1, row, ' ', fg, bg);
 }
 
 /**
@@ -256,7 +260,7 @@ static size_t take_row(char *buf, size_t size, uint32_t first) {
 
     size_t len = 0;
     for (uint32_t c = first; c < cols && len + 1 < size; c++) {
-        buf[len++] = (char)video_get_char(c, row);
+        buf[len++] = (char)video_get(c, row).ch;
     }
     while (len > 0 && buf[len - 1] == ' ') {
         len--;
@@ -292,12 +296,12 @@ static void move_cursor(int key) {
     } else if (key == KEY_DOWN && row + 1 < vi->rows) {
         row++;
     } else if (key == KEY_DOWN) {
-        video_scroll_up(attr);
+        video_scroll_up(fg, bg);
     } else if (key == KEY_HOME) {
         col = 0;
     } else if (key == KEY_END) {
         uint32_t end = vi->cols;
-        while (end > 0 && video_get_char(end - 1, row) == ' ') {
+        while (end > 0 && video_get(end - 1, row).ch == ' ') {
             end--;
         }
         col = end < vi->cols ? end : vi->cols - 1;

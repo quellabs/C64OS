@@ -6,23 +6,21 @@
 static uint32_t pen = PEN_DEFAULT;
 
 /* The caller's mode and pen while a program runs (graphics_suspend). */
-static video_mode_t saved_mode;
-static uint32_t     saved_pen;
+static uint32_t saved_mode;
+static uint32_t saved_pen;
 
 /**
  * KERNAL_GFX_MODE: shows text or the bitmap.
  *
- * @param mode  KERNAL_MODE_TEXT or KERNAL_MODE_BITMAP
+ * @param mode  SCREEN_MODE_TEXT or SCREEN_MODE_BITMAP
  * @return      0, KERNAL_ERR_BAD_ARGUMENT for another value, or
- *              KERNAL_ERR_NO_MEMORY if there is no bitmap RAM
+ *              KERNAL_ERR_NO_MEMORY if there is no bitmap
  */
 int64_t graphics_mode(int32_t mode) {
-    if (mode != KERNAL_MODE_TEXT && mode != KERNAL_MODE_BITMAP) {
+    if (mode != SCREEN_MODE_TEXT && mode != SCREEN_MODE_BITMAP) {
         return KERNAL_ERR_BAD_ARGUMENT;
     }
-
-    video_mode_t video = mode == KERNAL_MODE_BITMAP ? VIDEO_MODE_BITMAP : VIDEO_MODE_TEXT;
-    return video_set_mode(video) ? 0 : KERNAL_ERR_NO_MEMORY;
+    return video_set_mode((uint32_t)mode) ? 0 : KERNAL_ERR_NO_MEMORY;
 }
 
 /**
@@ -37,7 +35,7 @@ void graphics_info(kernal_gfx_info_t *info) {
     info->height = vi->bitmap_height;
     info->cols   = vi->cols;
     info->rows   = vi->rows;
-    info->mode   = video_mode() == VIDEO_MODE_BITMAP ? KERNAL_MODE_BITMAP : KERNAL_MODE_TEXT;
+    info->mode   = video_mode();
 }
 
 /**
@@ -117,7 +115,5 @@ void graphics_suspend(void) {
  */
 void graphics_resume(void) {
     pen = saved_pen;
-    if (video_mode() != saved_mode) {
-        video_set_mode(saved_mode);
-    }
+    video_set_mode(saved_mode);
 }

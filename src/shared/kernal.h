@@ -16,6 +16,7 @@
 #define C64OS_SHARED_KERNAL_H
 
 #include <stdint.h>
+#include "shared/screen.h"
 
 #define KERNAL_TABLE  0x0000F000ULL /* address of entry 0 */
 #define KERNAL_STRIDE 16            /* bytes per entry */
@@ -27,7 +28,7 @@ enum kernal_call {
     KERNAL_CLEAR,      /* void clear(void): clear the screen */
     KERNAL_CURSOR_GET, /* void cursor_get(int *col, int *row) */
     KERNAL_CURSOR_SET, /* int cursor_set(int col, int row): 0, or -1 if off screen */
-    KERNAL_COLOR,      /* void color(int fg, int bg): text colours, 0-15 */
+    KERNAL_COLOR,      /* void color(uint32 fg, uint32 bg): text colours, 0x00RRGGBB */
     KERNAL_GETKEY,     /* int getkey(void): wait for a key */
     KERNAL_TRYKEY,     /* int trykey(void): a key, or KEY_NONE */
     KERNAL_READLINE,   /* int readline(char *buf, int size): edit a line, returns its length */
@@ -110,15 +111,12 @@ typedef struct {
     uint64_t free_bytes; /* RAM not in use: the heap may not reach heap_limit */
 } kernal_mem_info_t;
 
-/* Display modes for KERNAL_GFX_MODE, like the VIC-II's bitmap-mode bit. */
-#define KERNAL_MODE_TEXT   0 /* the screen shows text */
-#define KERNAL_MODE_BITMAP 1 /* the screen shows the bitmap */
-
-/* The screen, as KERNAL_GFX_INFO describes it. Colours are 0x00RRGGBB. */
+/* The screen, as KERNAL_GFX_INFO describes it. Colours are 0x00RRGGBB;
+ * the modes are SCREEN_MODE_* (shared/screen.h). */
 typedef struct {
     uint32_t width, height; /* the bitmap in pixels: 8x8 per text cell */
     uint32_t cols, rows;    /* the text grid in cells */
-    uint32_t mode;          /* KERNAL_MODE_* shown now */
+    uint32_t mode;          /* SCREEN_MODE_* shown now */
 } kernal_gfx_info_t;
 
 /* How a program started with KERNAL_RUN ended. */

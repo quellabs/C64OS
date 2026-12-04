@@ -10,9 +10,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
-void console_init(uint8_t fg, uint8_t bg);
+void console_init(uint32_t text, uint32_t background);
 void console_clear(void);
-void console_set_color(uint8_t fg, uint8_t bg);
+void console_set_color(uint32_t text, uint32_t background);
 void console_putc(char c);
 void console_puts(const char *s);
 void console_put_uint(uint64_t value);

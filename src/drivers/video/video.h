@@ -1,20 +1,19 @@
 /*
- * Video "chip": a character display drawn on a linear 32-bit framebuffer
- * (found by the boot stage; on UEFI machines via GOP).
+ * Video "chip": draws screen memory (shared/screen.h) onto a linear 32-bit
+ * framebuffer (found by the boot stage; on UEFI machines via GOP).
  *
- * Like the C64's VIC-II, the display is driven by two memories:
- *   screen RAM - one character code per cell
- *   colour RAM - one attribute per cell: foreground in the low nibble,
- *                background in the high nibble (palette indices 0-15)
- * plus a border colour and a hardware cursor. Unlike the C64, the grid size
- * follows the screen resolution: glyphs are 8x8 pixels, scaled up by a whole
- * factor so the screen has roughly 45 text rows whatever the resolution.
+ * Screen memory is plain RAM: registers, text memory with a character and
+ * two colours per cell, and a bitmap with one colour per pixel. The kernel
+ * writes it through the functions below, programs write it directly at its
+ * public addresses, and video_refresh, run on every timer tick, compares it
+ * with what is on screen and redraws what changed. Nothing is drawn at the
+ * moment of writing.
  *
- * Also like the VIC-II, there is a bitmap mode. Bitmap RAM holds one
- * 0x00RRGGBB colour per pixel and covers the text area in unscaled pixels
- * (8x8 per cell, drawn at the same scale as the text). The mode selects which
- * memory the text area shows; the other keeps its contents and can still be
- * written, so switching back brings it back as it was. The border shows in
+ * The text grid follows the screen resolution: glyphs are 8x8 pixels, scaled
+ * up by a whole factor so the screen has roughly 45 text rows whatever the
+ * resolution. The bitmap covers the same area in unscaled pixels (8x8 per
+ * cell). The mode register selects which of the two the screen shows; the
+ * other keeps its contents and can still be written. The border shows in
  * both modes.
  */
 #ifndef C64OS_VIDEO_H
@@ -23,34 +22,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "shared/boot_info.h" /* framebuffer_t, pixel_format_t */
+#include "shared/screen.h"
 
-enum {
-    COLOR_BLACK,
-    COLOR_WHITE,
-    COLOR_RED,
-    COLOR_CYAN,
-    COLOR_PURPLE,
-    COLOR_GREEN,
-    COLOR_BLUE,
-    COLOR_YELLOW,
-    COLOR_ORANGE,
-    COLOR_BROWN,
-    COLOR_LIGHT_RED,
-    COLOR_DARK_GREY,
-    COLOR_GREY,
-    COLOR_LIGHT_GREEN,
-    COLOR_LIGHT_BLUE,
-    COLOR_LIGHT_GREY,
-};
+/* The kernel's own colours (0x00RRGGBB); any other colour works as well. */
+#define COLOR_BLACK      0x000000
+#define COLOR_WHITE      0xFFFFFF
+#define COLOR_RED        0x68372B
+#define COLOR_BLUE       0x352879
+#define COLOR_LIGHT_BLUE 0x6C5EB5
 
 #define VIDEO_COORD_MAX 65535 /* video_line's coordinates lie within +/- this */
-
-#define ATTR(fg, bg) ((uint8_t)(((bg) << 4) | ((fg) & 0x0F)))
-
-typedef enum {
-    VIDEO_MODE_TEXT,   /* the text area shows screen and colour RAM */
-    VIDEO_MODE_BITMAP, /* the text area shows bitmap RAM */
-} video_mode_t;
 
 typedef struct {
     uint32_t width, height;               /* framebuffer size in pixels */
@@ -60,19 +41,19 @@ typedef struct {
 } video_info_t;
 
 bool                video_init(const framebuffer_t *fb);
-bool                video_bitmap_init(void);
+void                video_map(void);
+void                video_refresh(void);
 const video_info_t *video_info(void);
 
-bool         video_set_mode(video_mode_t mode);
-video_mode_t video_mode(void);
+void     video_set_border(uint32_t rgb);
+bool     video_set_mode(uint32_t mode);
+uint32_t video_mode(void);
 
-void    video_set_border(uint8_t color);
-void    video_put(uint32_t col, uint32_t row, uint8_t ch, uint8_t attr);
-uint8_t video_get_char(uint32_t col, uint32_t row);
-uint8_t video_get_attr(uint32_t col, uint32_t row);
-void    video_clear(uint8_t attr);
-void    video_scroll_up(uint8_t fill_attr);
-void    video_set_cursor(uint32_t col, uint32_t row, bool visible);
+void          video_put(uint32_t col, uint32_t row, uint32_t ch, uint32_t fg, uint32_t bg);
+screen_cell_t video_get(uint32_t col, uint32_t row);
+void          video_clear(uint32_t fg, uint32_t bg);
+void          video_scroll_up(uint32_t fg, uint32_t bg);
+void          video_set_cursor(uint32_t col, uint32_t row, bool visible);
 
 void     video_plot(uint32_t x, uint32_t y, uint32_t rgb);
 uint32_t video_get_pixel(uint32_t x, uint32_t y);
