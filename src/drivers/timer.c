@@ -13,18 +13,32 @@ static size_t            hook_count;
 
 /**
  * IRQ 0 handler: counts one tick and runs the tick hooks, in the order they
- * were added.
+ * were added, with interrupts on. The hooks (the screen refresh above all)
+ * may take longer than a tick: ticks that come in meanwhile are still
+ * counted, and keys still come in, but the hooks do not start again until
+ * the running ones are done.
  */
 static void timer_irq(void) {
+    static bool running;
     ticks++;
+    if (running) {
+        return;
+    }
+
+    running = true;
+    cpu_sti();
     for (size_t i = 0; i < hook_count; i++) {
         hooks[i]();
     }
+    cpu_cli();
+    running = false;
 }
 
 /**
- * Adds a function to run on every tick, in the interrupt handler (with
- * interrupts off), such as the screen refresh or USB polling.
+ * Adds a function to run on every tick, in the interrupt handler, such as
+ * the screen refresh or USB polling. Interrupts are on while it runs, but
+ * no other hook runs at the same time: a hook that shares data with other
+ * interrupt handlers or with the main code must guard it itself.
  *
  * @param hook  the function
  * @return      false if there are already MAX_HOOKS

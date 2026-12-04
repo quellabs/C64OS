@@ -36,7 +36,10 @@ static void map_ram(uint64_t base, uint64_t size) {
 
 /**
  * Maps the physical framebuffer at MEMMAP_FB_BASE (at most MEMMAP_FB_MAX
- * bytes). Panics if a page table cannot be allocated.
+ * bytes), write-combining, for the kernel only: programs draw in screen
+ * memory, which the kernel scans and draws (a program drawing on the
+ * framebuffer itself would fight that). Panics if a page table cannot be
+ * allocated.
  *
  * @param fb  the framebuffer
  */
@@ -48,7 +51,7 @@ static void map_framebuffer(const framebuffer_t *fb) {
 
     for (uint64_t off = 0; off < size; off += PAGE_SIZE) {
         if (!paging_map(MEMMAP_FB_BASE + off, (fb->base & ~(uint64_t)(PAGE_SIZE - 1)) + off,
-                        PAGE_WRITABLE | PAGE_USER)) {
+                        PAGE_WRITABLE | PAGE_WC)) {
             panic("?OUT OF MEMORY ERROR: CANNOT MAP THE FRAMEBUFFER");
         }
     }

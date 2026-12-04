@@ -1,4 +1,5 @@
 #include "arch/x86_64/paging.h"
+#include "arch/x86_64/cpu.h"
 #include "lib/lib.h"
 
 #define PTE_PRESENT    0x001ULL
@@ -6,6 +7,9 @@
 #define PTE_ADDR_MASK  0x000FFFFFFFFFF000ULL
 #define LOWER_HALF_END 0x0000800000000000ULL
 #define ENTRIES        512
+#define MSR_PAT        0x277
+#define PAT_ENTRY1     0xFF00ULL /* the memory type pages with only PWT set get */
+#define PAT_WC         0x0100ULL /* entry 1 = 01h: write-combining (SDM vol. 3, 13.12.2) */
 
 static uint64_t          *pml4;
 static uint64_t           pml4_phys;
@@ -54,11 +58,20 @@ void paging_init(uint64_t pml4_address, page_table_alloc_t alloc) {
     pml4        = phys_to_virt(pml4_address);
     alloc_table = alloc;
 
+    /* PAT entry 1 (PWT set, PCD clear) becomes write-combining instead of
+     * write-through, for PAGE_WC. Nothing has used PWT alone so far; every
+     * x86-64 processor has the PAT. Writes to a write-combining page are
+     * gathered and sent in bursts: drawing on a framebuffer gets many
+     * times faster than through uncached memory, the firmware's usual
+     * type for it. */
+    uint64_t pat = cpu_read_msr(MSR_PAT);
+    cpu_write_msr(MSR_PAT, (pat & ~PAT_ENTRY1) | PAT_WC);
+
     /* The identity map's tables stay in use: the window shares them. */
     for (unsigned i = 0; i < ENTRIES / 2; i++) {
         pml4[i] = 0;
     }
-    load_cr3(pml4_phys); /* flushes the old translations */
+    load_cr3(pml4_phys); /* flushes the old translations, and those of the old PAT */
 }
 
 /**

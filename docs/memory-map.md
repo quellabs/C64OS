@@ -25,7 +25,7 @@ published, an address does not move.
 | `0x04000000` | 192 MiB | Program area: the running `.PRG`, its stack at the top | done |
 | `0x40000000` | | Native application regions | later (milestone 5/6) |
 | `0xD0000000` | up to 256 MiB | Bitmap | done |
-| `0xE0000000` | up to 256 MiB | Framebuffer | done |
+| `0xE0000000` | up to 256 MiB | Framebuffer (kernel only) | done |
 | `0xF0000000` | 1 MiB | Device registers | later (milestone 3+) |
 
 ### KERNAL jump table: `0x0000F000`
@@ -86,10 +86,14 @@ room for text memory (960 KiB) and the bitmap (256 MiB) stays empty.
 
 ### Framebuffer: `0xE0000000`
 
-The screen's pixels, mapped directly: writing a pixel here changes the screen.
-Each pixel is 32 bits. Resolution and layout differ per PC, so programs read
-width, height, pixels per scan line and byte order from the device registers
-first.
+The screen's pixels, as the graphics card shows them, mapped write-combining
+(writes are gathered and sent in bursts, many times faster than uncached).
+**Only the kernel uses it**: programs draw in text memory and the bitmap,
+which the kernel scans 60 times a second and draws here. A program writing
+the framebuffer itself would fight that (the kernel redraws only what it
+thinks changed), so the page is not user-accessible and touching it gives
+`?ILLEGAL ADDRESS ERROR`. It stays at a fixed address so the kernel can map
+it with its own caching type.
 
 ### Device registers: `0xF0000000`
 
@@ -109,7 +113,7 @@ user-accessible.
 
 | Address | What |
 |---|---|
-| `0xFFFF800000000000` | All physical memory: physical address + this base. The kernel's only way to reach RAM, the framebuffer and the loader's data |
+| `0xFFFF800000000000` | All physical memory: physical address + this base. The kernel's only way to reach RAM and the loader's data (and the framebuffer, until it is mapped at `0xE0000000`) |
 | `0xFFFFC00000000000` | Device registers (MMIO), mapped uncached by drivers with `paging_map_mmio`, one after another. A device's registers may lie above the physical memory window, so drivers never reach them through it |
 | `0xFFFFFFFF80000000` | The kernel image (`KERNAL`), as linked |
 
@@ -126,5 +130,6 @@ user-accessible.
    identity map left, the BASIC area exactly 16 MiB of working RAM, the
    framebuffer in place, nothing at the device registers.
 
-The lower-half pages are marked user-accessible; the upper half is not, so
-a program that touches kernel memory gets `?ILLEGAL ADDRESS ERROR`.
+The lower-half pages are marked user-accessible, except the framebuffer; the
+upper half is not, so a program that touches kernel memory gets
+`?ILLEGAL ADDRESS ERROR`.

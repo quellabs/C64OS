@@ -22,6 +22,7 @@
 #define PAGE_WRITABLE 0x002ULL
 #define PAGE_USER     0x004ULL /* reachable from ring 3 (once there is one) */
 #define PAGE_NOCACHE  0x018ULL /* write-through + cache disable: for device registers */
+#define PAGE_WC       0x008ULL /* write-combining (PAT entry 1, see paging_init): framebuffers */
 
 /* Kernel area for device registers (one PML4 entry: 512 GiB). */
 #define MMIO_BASE 0xFFFFC00000000000ULL

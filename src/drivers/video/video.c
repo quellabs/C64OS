@@ -2,6 +2,7 @@
 #include "drivers/video/font.h"
 #include "lib/lib.h"
 #include "arch/x86_64/paging.h"
+#include "kernel/memmap.h"
 #include "kernel/pages.h"
 #include "kernel/panic.h"
 
@@ -38,6 +39,7 @@ static bool          shown_valid; /* false: redraw everything next frame */
 static video_info_t   info;
 static pixel_format_t format;
 static uint32_t      *fb;                 /* framebuffer base */
+static uint64_t       fb_phys;            /* its physical address */
 static uint32_t       pitch;              /* pixels per scan line */
 static uint32_t       cell;               /* cell size in pixels */
 static uint32_t       origin_x, origin_y; /* top-left of the text area */
@@ -289,7 +291,9 @@ bool video_init(const framebuffer_t *framebuffer) {
     info.bitmap_width  = info.cols * 8;
     info.bitmap_height = info.rows * 8;
 
-    fb = phys_to_virt(framebuffer->base);
+    /* Until memmap_init has mapped it write-combining, through the window. */
+    fb_phys = framebuffer->base;
+    fb      = phys_to_virt(fb_phys);
     check_regs();
     return true;
 }
@@ -331,14 +335,18 @@ static void *alloc_zeroed(uint64_t bytes) {
 }
 
 /**
- * Maps screen memory at its public addresses and allocates the bitmap (and
- * the copy of what it shows). Needs the page allocator and the kernel's
+ * Switches drawing to the framebuffer's write-combining mapping, maps
+ * screen memory at its public addresses and allocates the bitmap (and the
+ * copy of what it shows). Needs the page allocator and the kernel's
  * page tables, so it runs after memmap_init. Without memory for the bitmap
  * the screen just has no bitmap mode (the height register reads 0).
  */
 void video_map(void) {
     uint64_t text_bytes   = (uint64_t)info.cols * info.rows * sizeof(screen_cell_t);
     uint64_t bitmap_bytes = (uint64_t)info.bitmap_width * info.bitmap_height * sizeof(uint32_t);
+
+    /* From now on draw through memmap_init's write-combining mapping. */
+    fb = (uint32_t *)(uintptr_t)(MEMMAP_FB_BASE + (fb_phys & (PAGE_SIZE - 1)));
 
     map_public(SCREEN_REGS_BASE, &regs_page, PAGE_SIZE);
     map_public(SCREEN_TEXT_BASE, text_ram, text_bytes);

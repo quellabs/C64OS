@@ -19,8 +19,8 @@ a **fixed address**:
 | `0x0FF00000` | 1 MiB | The program's stack (top at `0x10000000`) |
 
 The program runs in **ring 3**. It can reach its own image, its stack, the
-jump table, the BASIC area and the framebuffer; kernel memory is out of
-reach. When the program ends, its memory is freed.
+jump table, the BASIC area and screen memory (registers, text memory, bitmap);
+kernel memory and the framebuffer are out of reach. When the program ends, its memory is freed.
 
 If the program crashes (a CPU exception), only the program ends. C64OS
 prints a C64-style error with the address of the instruction, and returns to

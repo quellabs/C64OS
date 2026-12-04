@@ -92,13 +92,17 @@ void interrupt_dispatch(const interrupt_frame_t *frame) {
         }
     }
 
-    /* An IRQ: run its handler, then acknowledge it. */
+    /* An IRQ: acknowledge it, then run its handler. Acknowledging first lets
+     * a handler turn interrupts back on for long work (the timer's tick
+     * hooks) without holding back every other IRQ. The handler still starts
+     * with interrupts off; an IRQ that comes in meanwhile waits until they
+     * are on again (the PIC's IRQs are edge-triggered, so none is lost). */
     int irq = (int)(frame->vector - IRQ_BASE_VECTOR);
     if (pic_is_spurious(irq)) {
         return;
     }
+    pic_eoi(irq);
     if (irq_handlers[irq]) {
         irq_handlers[irq]();
     }
-    pic_eoi(irq);
 }
