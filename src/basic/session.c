@@ -55,7 +55,7 @@ static void put_number(session_t *s, uint64_t value, uint32_t radix, uint32_t di
 
 /**
  * Prints an error, as ?DIVISION BY ZERO ERROR, and in a program where:
- * ?SYNTAX ERROR IN GUESS.BAS LINE 12. ESC prints ?BREAK.
+ * ?SYNTAX ERROR IN GUESS.BAS LINE 12. STOP (CTRL+ESC) prints ?BREAK.
  *
  * @param s        the session
  * @param program  the error is in the program, not a line typed
@@ -165,6 +165,12 @@ static void run_native(session_t *s) {
     if (r < 0) {
         s->errors.code = basic_kernal_error(r);
         report(s, false);
+        return;
+    }
+    if (info.stopped) {
+        put(s, "?BREAK IN ");
+        put(s, s->program.files[0].name);
+        put(s, "\n");
         return;
     }
     if (!info.crashed) {

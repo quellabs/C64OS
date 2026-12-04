@@ -2,7 +2,7 @@
  * The interpreter's parts, as they use each other (interpreter.h for the
  * whole):
  *   interpreter.c  running a program, the global cells, calls and frames,
- *                  the keyboard and ESC;
+ *                  the keyboard and STOP;
  *   statements.c   statements and blocks: control flow and declarations;
  *   expression.c   expressions and operators, variables and array
  *                  elements, putting values into them;

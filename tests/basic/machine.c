@@ -36,6 +36,7 @@ static const file_t files[] = {
     { "OPENS.BAS", "OPEN \"README.TXT\" FOR INPUT AS #1\nSCREEN 13\nPALETTE 1, 9, 9, 9\n", 0 },
     { "HELLO.PRG", "MZ", 0 },
     { "CRASH.PRG", "MZ", 0 },
+    { "SPIN.PRG", "MZ", 0 },
     { "GAMES", NULL, KERNAL_ATTR_DIRECTORY },
     { "GAMES/MAZE.BAS", "DIM a(3) AS DOUBLE\nPRINT \"MAZE\"\na(5) = 1\n", 0 },
     { ".HIDDEN", "", KERNAL_ATTR_HIDDEN },
@@ -129,7 +130,7 @@ static int io_try_key(basic_io_t *io) {
 }
 
 /**
- * The next key the test gave; with none left, ESC, so that a test cannot
+ * The next key the test gave; with none left, STOP, so that a test cannot
  * wait for ever.
  *
  * @param io  the machine
@@ -137,7 +138,7 @@ static int io_try_key(basic_io_t *io) {
  */
 static int io_get_key(basic_io_t *io) {
     int key = io_try_key(io);
-    return key == KEY_NONE ? KEY_CLEAR : key;
+    return key == KEY_NONE ? KEY_STOP : key;
 }
 
 /**
@@ -550,7 +551,8 @@ static int64_t io_drive_info(basic_io_t *io, int letter, kernal_drive_info_t *in
 }
 
 /**
- * Runs a native program: noted as <RUN name>; CRASH.PRG crashes.
+ * Runs a native program: noted as <RUN name>; CRASH.PRG crashes, and
+ * SPIN.PRG is stopped with STOP.
  *
  * @param io    the machine
  * @param path  its file
@@ -565,7 +567,12 @@ static int64_t io_run(basic_io_t *io, const char *path, kernal_run_info_t *info)
     io_write(io, path, (uint32_t)strlen(path));
     io_write(io, ">", 1);
     bool crash = strcasecmp(path, "CRASH.PRG") == 0;
-    *info      = (kernal_run_info_t){ 0, crash, crash ? 14 : 0, 0x4001020, 0 };
+    *info      = (kernal_run_info_t){
+             .crashed = crash,
+             .vector  = crash ? 14 : 0,
+             .address = 0x4001020,
+             .stopped = strcasecmp(path, "SPIN.PRG") == 0,
+    };
     return 0;
 }
 

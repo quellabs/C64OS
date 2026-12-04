@@ -277,6 +277,7 @@ static int64_t run_result(program_result_t result, uint64_t code, kernal_run_inf
     switch (result) {
     case PROGRAM_EXITED:
     case PROGRAM_CRASHED:
+    case PROGRAM_STOPPED:
         break;
     case PROGRAM_NOT_FOUND:
         return KERNAL_ERR_NOT_FOUND;
@@ -295,11 +296,13 @@ static int64_t run_result(program_result_t result, uint64_t code, kernal_run_inf
     /* KERNAL_EXIT's code is a 32-bit int: keep its sign. */
     const program_crash_t *crash   = programs_crash();
     bool                   crashed = result == PROGRAM_CRASHED;
-    info->exit_code                = crashed ? 0 : (int64_t)(int32_t)(uint32_t)code;
-    info->crashed                  = crashed;
-    info->vector                   = crashed ? (uint32_t)crash->vector : 0;
-    info->address                  = crashed ? crash->rip : 0;
-    info->fault_address            = crashed ? crash->address : 0;
+    info->exit_code     = result == PROGRAM_EXITED ? (int64_t)(int32_t)(uint32_t)code : 0;
+    info->crashed       = crashed;
+    info->vector        = crashed ? (uint32_t)crash->vector : 0;
+    info->address       = crashed ? crash->rip : 0;
+    info->fault_address = crashed ? crash->address : 0;
+    info->stopped       = result == PROGRAM_STOPPED;
+    info->reserved      = 0;
     return 0;
 }
 

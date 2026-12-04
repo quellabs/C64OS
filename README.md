@@ -82,7 +82,7 @@ not.
   it. `DIR` lists it (`DIR *.TXT` for a selection, `DIR GAMES/` for another
   directory), `TYPE NAME` shows a text file (`TYPE GAMES/README.TXT`). These
   commands work only on the selected drive; paths use `/` and never carry a
-  drive letter. ESC stops a long listing. Long file names are supported.
+  drive letter. STOP (CTRL+ESC) stops a long listing. Long file names are supported.
   Read-only for now. Other existing filesystems may follow, but SIXTYFOUR OS will
   not have a filesystem of its own
 
@@ -158,6 +158,7 @@ and `.\run.ps1` directly.)
 | Delete | Delete under the cursor |
 | Return | Enter the line under the cursor |
 | Esc | Clear the screen |
+| Ctrl+Esc | STOP (the C64's RUN/STOP): stops a BASIC program, a listing or a running .PRG |
 
 ## Source layout
 

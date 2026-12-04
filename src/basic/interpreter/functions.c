@@ -337,8 +337,9 @@ static double peek(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * INKEY: the key pressed, without waiting: a character, or for the cursor
- * keys and others CHR(255) and the key's code, as in FreeBASIC.
+ * INKEY: the key pressed, without waiting: a character (ESC is CHR(27)),
+ * or for the cursor keys and others CHR(255) and the key's code, as in
+ * FreeBASIC.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
@@ -347,13 +348,14 @@ static double peek(interp_t *in, const ast_node_t *node) {
 static basic_string_t *inkey(interp_t *in, const ast_node_t *node) {
     static const char codes[] = { 72, 80, 75, 77, 71, 79, 83 }; /* KEY_UP to KEY_DELETE */
     int               key     = interp_key(in, false, node->line);
-    char              text[2] = { (char)key, 0 };
+    char              text[2] = { (char)(key == KEY_CLEAR ? 27 : key), 0 };
     if (key >= KEY_UP && key <= KEY_DELETE) {
         text[0] = (char)255;
         text[1] = codes[key - KEY_UP];
         return string_new(in->heap, text, 2, node->line);
     }
-    return string_new(in->heap, text, key >= 0 && key < 256 ? 1 : 0, node->line);
+    bool character = (key >= 0 && key < 256) || key == KEY_CLEAR;
+    return string_new(in->heap, text, character ? 1 : 0, node->line);
 }
 
 /**

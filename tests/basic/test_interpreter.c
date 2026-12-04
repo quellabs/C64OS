@@ -322,8 +322,9 @@ static void test_machine(void) {
     reset();
     machine_add_key('A');
     machine_add_key(KEY_UP);
-    execute("PRINT INKEY; ASC(INKEY, 2); INKEY; \"|\"", false);
-    CHECK(strcmp(machine_output(), "A 72|\n") == 0);
+    machine_add_key(KEY_CLEAR);
+    execute("PRINT INKEY; ASC(INKEY, 2); ASC(INKEY); INKEY; \"|\"", false);
+    CHECK(strcmp(machine_output(), "A 72 27|\n") == 0);
 
     CHECK(prints("COLOR 14, 1: COLOR , &H123456: BORDER 2: CLS: LOCATE 3, 5: PRINT CSRLIN",
                  "<FFFF55/0000AA><FFFF55/123456><B00AA00><CLS> 3\n"));
@@ -335,9 +336,9 @@ static void test_machine(void) {
     CHECK(stops("POKE &H1000, 256", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(stops("LOCATE 100, 1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 
-    /* ESC stops a program, even a loop that runs no statements. */
+    /* STOP stops a program, even a loop that runs no statements. */
     reset();
-    machine_add_key(KEY_CLEAR);
+    machine_add_key(KEY_STOP);
     CHECK(!execute("PRINT 1\nDO\nLOOP", false) && errors.code == BASIC_ERR_BREAK && errors.line == 2);
 }
 
@@ -448,7 +449,7 @@ static void test_drives(void) {
 
     /* ESC stops a listing, and the directory is closed. */
     reset();
-    machine_add_key(KEY_CLEAR);
+    machine_add_key(KEY_STOP);
     CHECK(!execute("PRINT 1\nDIR", false) && errors.code == BASIC_ERR_BREAK && errors.line == 2);
     CHECK(machine_open_handles() == 0);
 }

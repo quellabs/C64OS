@@ -18,6 +18,7 @@ enum {
     KEY_END,
     KEY_DELETE,
     KEY_CLEAR, /* ESC */
+    KEY_STOP,  /* CTRL+ESC: the C64's RUN/STOP; ends a running .PRG */
 };
 
 #endif

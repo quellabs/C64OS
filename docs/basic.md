@@ -60,7 +60,9 @@ does not run), and only work at `READY.`: in a program they are
 `?ILLEGAL FUNCTION CALL ERROR`. A program ends with its files closed, the
 screen back in text mode and the palette as it was.
 
-ESC stops a running program: `?BREAK IN GUESS.BAS LINE 14`.
+STOP, which is CTRL+ESC (the C64's RUN/STOP; PCs have no such key),
+stops a running program: `?BREAK IN GUESS.BAS LINE 14`. A native `.PRG`
+is stopped too: `?BREAK IN HELLO.PRG`.
 
 ## An example
 
@@ -381,9 +383,9 @@ screen and for data a program puts in the BASIC area on purpose.
 
 `INKEY` gives a character for ordinary keys, `CHR(13)` for RETURN, and for
 the others two characters: `CHR(255)` followed by the key's code: 72 up,
-80 down, 75 left, 77 right, 71 HOME, 79 END, 83 DELETE. ESC never reaches
-`INKEY`: it stops the program (`?BREAK`). `SLEEP` leaves the key that ends
-it for `INKEY`.
+80 down, 75 left, 77 right, 71 HOME, 79 END, 83 DELETE. ESC is `CHR(27)`.
+STOP (CTRL+ESC) never reaches `INKEY`: it stops the program (`?BREAK`).
+`SLEEP` leaves the key that ends it for `INKEY`.
 
 ## Drives and files
 
@@ -393,7 +395,7 @@ statements work on the selected drive.
 
 | Statement | Does |
 |---|---|
-| `DIR` / `DIR "*.BAS"` / `DIR "GAMES/"` | lists the current directory, or matching entries, or another directory; ESC stops it |
+| `DIR` / `DIR "*.BAS"` / `DIR "GAMES/"` | lists the current directory, or matching entries, or another directory; STOP (CTRL+ESC) stops it |
 | `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `CD` is the same statement, and `CD` alone prints the current directory |
 | `DRIVE "B"` / `DRIVE B` | selects a drive; `DRIVE` alone prints it. A bare letter is the drive, never a variable |
 
@@ -505,7 +507,7 @@ others while it runs.
 | `OUT OF DATA` | `READ` after the last `DATA` |
 | `NO PROGRAM` | `RUN` without a loaded program |
 | `FILE NOT FOUND`, `PATH NOT FOUND`, `DISK`, `DRIVE NOT READY`, `FILE TYPE MISMATCH` (a directory where a file belongs), `TOO MANY FILES`, `BAD FILE NUMBER`, `FILE ALREADY OPEN`, `INPUT PAST END OF FILE` | file and drive errors |
-| `BREAK` | ESC was pressed |
+| `BREAK` | STOP (CTRL+ESC) was pressed |
 
 ## How it works
 
@@ -560,7 +562,7 @@ others while it runs.
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
   mode only has 16 colours).
 - A `GOTO` cannot jump into a block (see "Control flow").
-- ESC stops the program, so `INKEY` never gives `CHR(27)`.
+- STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
 - Numbers are shown with up to 15 significant digits, as `0.5`, `1e+20`
   and `1e-05` (C's `%g` style). FreeBASIC's documentation does not say how
   it shows them, so this may differ in detail.

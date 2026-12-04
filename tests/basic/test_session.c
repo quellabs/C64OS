@@ -104,7 +104,7 @@ static void test_program_errors(void) {
     CHECK(gives("LOAD \"GAMES/MAZE.BAS\"", ""));
     CHECK(gives("RUN", "MAZE\n?SUBSCRIPT OUT OF RANGE ERROR IN GAMES/MAZE.BAS LINE 3\n"));
     CHECK(gives("LOAD \"LOOP.BAS\"", ""));
-    machine_add_key(KEY_CLEAR);
+    machine_add_key(KEY_STOP);
     CHECK(gives("RUN", " 1\n?BREAK IN LOOP.BAS LINE 2\n"));
     CHECK(heap_empty());
 
@@ -124,6 +124,8 @@ static void test_native(void) {
     CHECK(gives("RUN", "<RUN hello.prg>"));
     CHECK(gives("LOAD \"CRASH.PRG\"", ""));
     CHECK(gives("RUN", "<RUN CRASH.PRG>?ILLEGAL ADDRESS ERROR AT 04001020 (ADDRESS 00000000)\n"));
+    CHECK(gives("LOAD \"SPIN.PRG\"", ""));
+    CHECK(gives("RUN", "<RUN SPIN.PRG>?BREAK IN SPIN.PRG\n"));
     CHECK(gives("LOAD \"NONE.PRG\"", "?FILE NOT FOUND ERROR\n"));
 }
 

@@ -136,6 +136,8 @@ typedef struct {
     uint32_t vector;        /* if it crashed: the exception number */
     uint64_t address;       /* if it crashed: the instruction's address */
     uint64_t fault_address; /* if it crashed on a page fault: the address it touched */
+    uint32_t stopped;       /* 1 if STOP (CTRL+ESC) ended it */
+    uint32_t reserved;
 } kernal_run_info_t;
 
 #endif

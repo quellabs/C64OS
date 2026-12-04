@@ -26,6 +26,7 @@ extern const uint64_t isr_stub_table[STUB_COUNT]; /* cpu.asm */
 static idt_entry_t         idt[256] __attribute__((aligned(16)));
 static irq_handler_t       irq_handlers[16];
 static exception_handler_t exception_handler;
+static irq_handler_t       user_hook; /* after IRQs from ring 3 (irq_set_user_hook) */
 
 /**
  * Fills the IDT with the 48 interrupt stubs from cpu.asm (CPU exceptions 0-31
@@ -59,6 +60,16 @@ void idt_init(void) {
 void irq_install(int irq, irq_handler_t handler) {
     irq_handlers[irq] = handler;
     pic_unmask(irq);
+}
+
+/**
+ * Sets a function called after an IRQ that came while ring 3 code ran,
+ * before going back to it. It may not return (it can end the program).
+ *
+ * @param hook  the function, or NULL
+ */
+void irq_set_user_hook(irq_handler_t hook) {
+    user_hook = hook;
 }
 
 /**
@@ -104,5 +115,11 @@ void interrupt_dispatch(const interrupt_frame_t *frame) {
     pic_eoi(irq);
     if (irq_handlers[irq]) {
         irq_handlers[irq]();
+    }
+
+    /* Back to ring 3 (the CS selector's low bits): the hook may end the
+     * program instead. */
+    if ((frame->cs & 3) == 3 && user_hook) {
+        user_hook();
     }
 }

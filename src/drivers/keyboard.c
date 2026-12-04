@@ -10,6 +10,10 @@ static int              buffer[BUFFER_SIZE];
 static volatile uint8_t head; /* written by the producers */
 static volatile uint8_t tail; /* written by the consumer */
 
+/* STOP is in the buffer, not yet taken; and who is told when it is. */
+static volatile bool           stop_pending;
+static keyboard_stop_handler_t stop_handler;
+
 /**
  * Adds a key to the buffer. For keyboard drivers, from their interrupt
  * handler or elsewhere. When the buffer is full the key is dropped, like on the C64.
@@ -25,6 +29,7 @@ void keyboard_push(int key) {
     if (next != tail) { /* full: drop the key, like the C64's 10-key buffer */
         buffer[head] = key;
         head         = next;
+        stop_pending = stop_pending || key == KEY_STOP;
     }
     cpu_irq_restore(flags);
 }
@@ -41,5 +46,42 @@ int keyboard_trygetkey(void) {
 
     int key = buffer[tail];
     tail    = (tail + 1) & (BUFFER_SIZE - 1);
+
+    /* STOP goes to the handler first, which may end a running program. */
+    if (key == KEY_STOP) {
+        if (stop_handler) {
+            stop_handler();
+        }
+        stop_pending = false;
+    }
     return key;
+}
+
+/**
+ * Drops every key in the buffer, STOP too.
+ */
+void keyboard_flush(void) {
+    uint64_t flags = cpu_irq_save();
+    tail           = head;
+    stop_pending   = false;
+    cpu_irq_restore(flags);
+}
+
+/**
+ * Whether STOP (CTRL+ESC) is in the buffer and has not been taken yet.
+ *
+ * @return  true if it is
+ */
+bool keyboard_stop_pending(void) {
+    return stop_pending;
+}
+
+/**
+ * Sets the function called when STOP is taken from the buffer, before it
+ * is handed out. It may not return (it can end the running program).
+ *
+ * @param handler  the function, or NULL
+ */
+void keyboard_set_stop_handler(keyboard_stop_handler_t handler) {
+    stop_handler = handler;
 }

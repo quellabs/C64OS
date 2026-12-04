@@ -23,6 +23,7 @@
 
 /* Modifier bits in byte 0 of a report; usage IDs of keys (HID usage tables, 10). */
 #define MOD_SHIFT   0x22 /* left or right Shift */
+#define MOD_CTRL    0x11 /* left or right Ctrl */
 #define USAGE_FIRST 0x04 /* A */
 #define USAGE_CAPS  0x39
 #define ROLLOVER    0x01 /* more keys held than a report can list */
@@ -31,7 +32,7 @@
 #define REPEAT_EVERY 2              /* ticks between repeats: 30 a second */
 
 /* Usage IDs 0x04-0x38 as characters, US layout, unshifted and shifted. ESC
- * is 0x1B here and becomes KEY_CLEAR. Non-US # and \ (0x32) is the US \. */
+ * is 0x1B here and becomes KEY_CLEAR, or KEY_STOP with Ctrl. Non-US # and \ (0x32) is the US \. */
 // clang-format off
 static const char keymap_normal[] =
     "abcdefghijklmnopqrstuvwxyz" "1234567890"
@@ -113,7 +114,10 @@ static int translate(uint8_t usage, uint8_t modifiers) {
         shift = !shift;
     }
     char c = shift ? keymap_shift[i] : keymap_normal[i];
-    return c == 0x1B ? KEY_CLEAR : (unsigned char)c;
+    if (c == 0x1B) {
+        return modifiers & MOD_CTRL ? KEY_STOP : KEY_CLEAR;
+    }
+    return (unsigned char)c;
 }
 
 /**

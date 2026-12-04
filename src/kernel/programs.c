@@ -9,6 +9,7 @@
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/usermode.h"
+#include "drivers/keyboard.h"
 #include "fs/volumes.h"
 #include "lib/lib.h"
 #include "lib/pe.h"
@@ -42,6 +43,7 @@ typedef struct {
 static program_t       program;
 static program_crash_t crash;
 static bool            crashed;
+static bool            stopped; /* by STOP */
 
 /**
  * Rounds an address up to the start of the next page, if it is not at one.
@@ -90,6 +92,25 @@ static void build_kernal_table(void) {
 void programs_init(void) {
     usermode_init(syscall_dispatch);
     build_kernal_table();
+    keyboard_set_stop_handler(programs_stop_check);
+    irq_set_user_hook(programs_stop_check);
+}
+
+/**
+ * Ends the running program if STOP (CTRL+ESC) was pressed, like the C64's
+ * RUN/STOP-RESTORE: the keys typed are dropped and its caller is told.
+ * Called when STOP is taken from the key buffer and after every interrupt
+ * that came while ring 3 code ran, so a program that never reads the
+ * keyboard is stopped too. Without a program (BASIC alone) it does
+ * nothing: BASIC gets the key and stops its own program.
+ */
+void programs_stop_check(void) {
+    if (!program.running || !keyboard_stop_pending()) {
+        return;
+    }
+    keyboard_flush();
+    stopped = true;
+    usermode_return(0);
 }
 
 /**
@@ -282,14 +303,6 @@ static program_result_t load_image(const file_buffer_t *file, pe_image_t *image)
 }
 
 /**
- * Loads a program from the selected drive into the program area and runs
- * it in ring 3 until it exits or crashes; then frees its memory.
- *
- * @param path       the file (see read_program)
- * @param exit_code  receives the program's exit code if it exited
- * @return           how it went
- */
-/**
  * Sets up the state of a program about to start: an empty heap after its
  * image, its arguments, a fresh set of file handles and its own pen (the
  * caller's are put aside).
@@ -312,6 +325,7 @@ static void start_program(const pe_image_t *image, const char *args) {
     files_suspend();
     graphics_suspend();
     crashed = false;
+    stopped = false;
 }
 
 /**
@@ -334,7 +348,7 @@ static void end_program(const pe_image_t *image) {
 
 /**
  * Loads a program from the selected drive into the program area and runs
- * it in ring 3 until it exits or crashes; then frees its memory. Only one
+ * it in ring 3 until it exits, crashes or is stopped; then frees its memory. Only one
  * program runs at a time: a program cannot start another.
  *
  * @param path       the file (see read_program)
@@ -368,6 +382,9 @@ program_result_t program_run(const char *path, const char *args, uint64_t *exit_
     end_program(&image);
     if (crashed) {
         return PROGRAM_CRASHED;
+    }
+    if (stopped) {
+        return PROGRAM_STOPPED;
     }
     *exit_code = code;
     return PROGRAM_EXITED;

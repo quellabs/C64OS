@@ -369,7 +369,7 @@ static void put_footer(interp_t *in, const listing_t *list) {
 /**
  * DIR: lists the current directory, directories first, each sorted by
  * name; DIR "*.TXT" only what matches, DIR "GAMES/" another directory.
- * ESC stops the listing.
+ * STOP (CTRL+ESC) stops the listing.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
@@ -400,7 +400,7 @@ static void dir(interp_t *in, const ast_node_t *node) {
 /**
  * Prints a piece of a text file for TYPE. Line ends may be LF or CR LF;
  * tabs become spaces; each UTF-8 character outside ASCII shows as '?', and
- * other control characters are left out. ESC is looked for at each line's
+ * other control characters are left out. STOP is looked for at each line's
  * end.
  *
  * @param in      the interpreter

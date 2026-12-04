@@ -31,12 +31,14 @@ static const char keymap_shift[] =
 // clang-format on
 
 #define SC_ESC      0x01
+#define SC_CTRL     0x1D /* left Ctrl; E0 1D is the right one */
 #define SC_LSHIFT   0x2A
 #define SC_RSHIFT   0x36
 #define SC_CAPSLOCK 0x3A
 #define SC_RELEASE  0x80
 
 static bool shift_left, shift_right, caps_lock;
+static bool ctrl_left, ctrl_right;
 static bool extended;   /* previous byte was the 0xE0 prefix */
 static int  skip_bytes; /* remaining bytes of a Pause (0xE1) sequence */
 
@@ -154,11 +156,11 @@ static bool handle_special_byte(uint8_t sc) {
 }
 
 /**
- * Keeps track of Shift and Caps Lock.
+ * Keeps track of Shift, Ctrl and Caps Lock.
  *
  * @param code      the scancode without its release bit
  * @param released  whether the key was released
- * @return          true if the key was Shift or Caps Lock
+ * @return          true if the key was Shift, Ctrl or Caps Lock
  */
 static bool track_modifier(uint8_t code, bool released) {
     switch (code) {
@@ -167,6 +169,9 @@ static bool track_modifier(uint8_t code, bool released) {
         return true;
     case SC_RSHIFT:
         shift_right = !released;
+        return true;
+    case SC_CTRL:
+        ctrl_left = !released;
         return true;
     case SC_CAPSLOCK:
         if (!released) {
@@ -210,7 +215,11 @@ static void handle_scancode(uint8_t sc) {
     /* The second byte of an 0xE0 pair: cursor keys and the like. */
     if (extended) {
         extended = false;
-        int key  = released ? KEY_NONE : extended_key(code);
+        if (code == SC_CTRL) {
+            ctrl_right = !released;
+            return;
+        }
+        int key = released ? KEY_NONE : extended_key(code);
         if (key != KEY_NONE) {
             keyboard_push(key);
         }
@@ -223,7 +232,7 @@ static void handle_scancode(uint8_t sc) {
         return;
     }
     if (code == SC_ESC) {
-        keyboard_push(KEY_CLEAR);
+        keyboard_push(ctrl_left || ctrl_right ? KEY_STOP : KEY_CLEAR);
     } else if (code < sizeof keymap_normal - 1) {
         char c = key_character(code);
         if (c) {

@@ -16,6 +16,7 @@
  *   OPENS.BAS       a program that leaves a file open and graphics shown
  *   HELLO.PRG       a native program: RUN prints <RUN HELLO.PRG>
  *   CRASH.PRG       a native program that crashes on a page fault
+ *   SPIN.PRG        a native program that is stopped with STOP
  *   GAMES/          a directory, with GAMES/MAZE.BAS
  *   .HIDDEN         a hidden file
  */

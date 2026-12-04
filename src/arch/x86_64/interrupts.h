@@ -24,6 +24,7 @@ typedef void (*exception_handler_t)(const interrupt_frame_t *frame);
 
 void idt_init(void);
 void irq_install(int irq, irq_handler_t handler);
+void irq_set_user_hook(irq_handler_t hook);
 
 void exception_set_handler(exception_handler_t handler);
 

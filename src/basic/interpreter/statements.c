@@ -4,7 +4,7 @@
  * declarations and assignments.
  *
  * Every statement, and every round of a loop (an empty one runs no
- * statement), looks for ESC now and then.
+ * statement), looks for STOP now and then.
  *
  * A statement tells its block how it ended (flow_t): most go on with the
  * next statement; EXIT, CONTINUE and RETURN pass up until the loop or call

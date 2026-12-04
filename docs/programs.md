@@ -22,6 +22,11 @@ The program runs in **ring 3**. It can reach its own image, its stack, the
 jump table, the BASIC area and screen memory (registers, text memory, bitmap);
 kernel memory and the framebuffer are out of reach. When the program ends, its memory is freed.
 
+STOP, which is CTRL+ESC (the C64's RUN/STOP), ends the running program at
+once, wherever it is, as RUN/STOP-RESTORE did: the program cannot catch it.
+BASIC says `?BREAK IN HELLO.PRG`; `k_run` gives `stopped` = 1. The keys
+typed are dropped. Plain ESC is an ordinary key (`KEY_CLEAR`).
+
 If the program crashes (a CPU exception), only the program ends. SIXTYFOUR OS
 prints a C64-style error with the address of the instruction, and returns to
 `READY.`:

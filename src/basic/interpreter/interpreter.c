@@ -6,7 +6,7 @@
 #include "shared/keys.h"
 
 #define CALL_DEPTH_MAX 200 /* calls within calls; each takes C stack */
-#define POLL_EVERY     256 /* statements between looks for ESC */
+#define POLL_EVERY     256 /* statements between looks for STOP */
 
 /**
  * Sets up an interpreter with no variables yet.
@@ -281,15 +281,15 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, const ast_node_t *args
 }
 
 /**
- * Takes a key read from the keyboard: ESC stops the program, others wait
- * in the queue for INKEY.
+ * Takes a key read from the keyboard: STOP (CTRL+ESC) stops the program,
+ * others wait in the queue for INKEY.
  *
  * @param in    the interpreter
  * @param key   the key, or KEY_NONE
  * @param line  the program line, for BREAK
  */
 static void take_key(interp_t *in, int key, uint32_t line) {
-    if (key == KEY_CLEAR) {
+    if (key == KEY_STOP) {
         in->key_count = 0;
         interp_raise(in, BASIC_ERR_BREAK, line);
     }
@@ -299,7 +299,7 @@ static void take_key(interp_t *in, int key, uint32_t line) {
 }
 
 /**
- * Looks for ESC now and then, as statements run.
+ * Looks for STOP now and then, as statements run.
  *
  * @param in    the interpreter
  * @param line  the statement's line, for BREAK
@@ -313,7 +313,7 @@ void interp_poll(interp_t *in, uint32_t line) {
 }
 
 /**
- * Looks for ESC at once, as a listing prints each line.
+ * Looks for STOP at once, as a listing prints each line.
  *
  * @param in    the interpreter
  * @param line  the statement's line, for BREAK

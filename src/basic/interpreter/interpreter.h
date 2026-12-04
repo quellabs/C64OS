@@ -31,7 +31,7 @@
 #include "basic/interpreter/value.h"
 #include "basic/symbols.h"
 
-#define KEY_QUEUE   16  /* keys read while looking for ESC, kept for INKEY */
+#define KEY_QUEUE   16  /* keys read while looking for STOP, kept for INKEY */
 #define FILES_MAX   15  /* files open at once (the KERNAL has 16 handles) */
 #define FILE_BUFFER 512 /* bytes read from a file at a time */
 
@@ -93,7 +93,7 @@ typedef struct {
     double             last_random;
     int                keys[KEY_QUEUE];
     uint32_t           key_count;
-    uint32_t           countdown; /* statements until the next look for ESC */
+    uint32_t           countdown; /* statements until the next look for STOP */
     uint32_t           fg, bg;    /* the colours of the screen shown (text or graphics) */
     graphics_t         graphics;
     basic_file_t       files[FILES_MAX];

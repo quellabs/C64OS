@@ -66,7 +66,7 @@ static void put_upper(const char *s) {
 }
 
 /**
- * Whether the user pressed STOP (ESC) since the last check. Other keys
+ * Whether the user pressed STOP (CTRL+ESC) since the last check. Other keys
  * pressed meanwhile are dropped.
  *
  * @return  true if STOP was pressed
@@ -74,7 +74,7 @@ static void put_upper(const char *s) {
 static bool stop_pressed(void) {
     int key;
     while ((key = keyboard_trygetkey()) != KEY_NONE) {
-        if (key == KEY_CLEAR) {
+        if (key == KEY_STOP) {
             return true;
         }
     }
@@ -640,6 +640,9 @@ void put_program_result(program_result_t result) {
         break;
     case PROGRAM_CRASHED:
         put_crash(programs_crash());
+        break;
+    case PROGRAM_STOPPED:
+        console_puts("?BREAK\n");
         break;
     case PROGRAM_NOT_FOUND:
         put_error("FILE NOT FOUND");

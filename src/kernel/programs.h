@@ -3,7 +3,7 @@
  * area, running it in ring 3 until it exits or crashes, and cleaning up.
  * One program runs at a time. A running program has a heap between its
  * image and its stack, which it grows with KERNAL_MEM_GROW, and an argument
- * string. See docs/programs.md.
+ * string. STOP (CTRL+ESC) ends it. See docs/programs.md.
  *
  * BASIC is run the same way, but from its own area (MEMMAP_ROM_BASE), so
  * that the program area is free for the programs it runs.
@@ -23,7 +23,8 @@ typedef enum {
     PROGRAM_TOO_BIG,
     PROGRAM_OUT_OF_MEMORY,
     PROGRAM_DISK_ERROR,
-    PROGRAM_BUSY, /* a program is running already */
+    PROGRAM_BUSY,    /* a program is running already */
+    PROGRAM_STOPPED, /* ended by STOP (CTRL+ESC) */
 } program_result_t;
 
 /* What made a program crash. */
@@ -43,6 +44,8 @@ int64_t programs_mem_info(kernal_mem_info_t *info);
 int64_t programs_args(char *buf, uint64_t size);
 
 const program_crash_t *programs_crash(void);
+
+void programs_stop_check(void);
 
 __attribute__((noreturn)) void programs_fault(const interrupt_frame_t *frame);
 
