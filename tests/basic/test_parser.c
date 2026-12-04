@@ -279,6 +279,11 @@ static void test_member_procedures(void) {
                   "SUB T.go()\n    print = 1: PRINT print\nEND SUB\nSUB other()\n    PRINT 1\nEND SUB",
                   "(TYPE T {(print INTEGER)} {(DECLARE SUB go ())}) "
                   "(SUB T.go () {(= print 1) (CALL PRINT print)}) (SUB other () {(PRINT 1)})"));
+
+    /* SCOPE ... END SCOPE, a block with names of its own. */
+    CHECK(tree_is("SCOPE\n    DIM x AS INTEGER = 1\nEND SCOPE", "(SCOPE {(DIM (x INTEGER = 1))})"));
+    CHECK(fails("END SCOPE", false, BASIC_ERR_END_SCOPE_WITHOUT_SCOPE, 1));
+    CHECK(fails("SCOPE\nPRINT 1", false, BASIC_ERR_EXPECTED_END_SCOPE, 1));
 }
 
 /**

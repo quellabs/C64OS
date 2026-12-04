@@ -224,6 +224,8 @@ static void test_member_procedures(void) {
     /* THIS only inside a member procedure. */
     CHECK(fails("PRINT THIS.x", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("SUB s()\n    PRINT this.x\nEND SUB", BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+
+    CHECK(fails("SCOPE\n    DIM y AS INTEGER\nEND SCOPE\nPRINT y", BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
 }
 
 /**

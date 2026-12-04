@@ -35,6 +35,7 @@ static bool has_body(ast_kind_t kind) {
     case AST_DO:
     case AST_WHILE:
     case AST_WITH:
+    case AST_SCOPE:
     case AST_SELECT:
     case AST_CASE:
     case AST_SUB:

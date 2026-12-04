@@ -105,6 +105,7 @@
  *             later has a RANGE without bounds for each ANY. An alias
  *             (TYPE Score AS INTEGER) has no fields, and its type as a
  *             DECL has it, in op and c
+ *   SCOPE     body: a block with a scope of its own (SCOPE ... END SCOPE)
  *   WITH      a: the record; body; text of length 0: the name of the
  *             block's variable for the record, which ".field" uses (a
  *             NAME of length 0 before the MEMBER)
@@ -169,6 +170,7 @@ typedef enum {
     AST_INCLUDE,
     AST_TYPE,
     AST_WITH,
+    AST_SCOPE,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). FreeBASIC's whole-number

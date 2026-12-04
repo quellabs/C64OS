@@ -538,6 +538,8 @@ static flow_t exec_statement(interp_t *in, const ast_node_t *node) {
         return exec_while(in, node);
     case AST_WITH:
         return exec_with(in, node);
+    case AST_SCOPE:
+        return exec_block(in, node->body);
     case AST_SELECT:
         return exec_select(in, node);
     case AST_EXIT:

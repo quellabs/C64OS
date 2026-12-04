@@ -659,6 +659,11 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     case AST_CASE:
         put_select(w, node);
         break;
+    case AST_SCOPE:
+        put_head(w, "SCOPE");
+        put_block(w, node->body);
+        put(w, ")");
+        break;
     case AST_SUB:
     case AST_FUNCTION:
     case AST_DECLARE:

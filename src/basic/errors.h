@@ -104,6 +104,8 @@
     X(UNDEFINED_REFERENCE, "UNDEFINED REFERENCE", 0)                                               \
     X(EXPECTED_END_OF_LINE, "EXPECTED END-OF-LINE", 0)                                             \
     X(EXPECTED_EQUAL, "EXPECTED '='", 0)                                                           \
+    X(END_SCOPE_WITHOUT_SCOPE, "END SCOPE WITHOUT SCOPE", 0)                                       \
+    X(EXPECTED_END_SCOPE, "EXPECTED 'END SCOPE'", 0)                                               \
     X(KEYWORD_FIELDS_IN_CLASS,                                                                     \
       "FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES", \
       0)

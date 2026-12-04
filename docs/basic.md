@@ -167,9 +167,18 @@ NEXT                                    ' for this loop only
 A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
 one declared in the main program belongs to the main program, and to
 procedures only if declared `DIM SHARED`. As in FreeBASIC, a variable
-declared inside a block (the statements of an `IF`, `FOR`, `DO`, `WHILE` or
-`CASE`) is seen only in that block, and may hide one of the same name
-outside it.
+declared inside a block (the statements of an `IF`, `FOR`, `DO`, `WHILE`,
+`CASE` or `WITH`) is seen only in that block, and may hide one of the same
+name outside it. `SCOPE` ... `END SCOPE` makes a block just for that:
+
+```basic
+DIM x AS INTEGER = 1
+SCOPE
+    DIM x AS INTEGER = 2                ' another x, until END SCOPE
+    PRINT x                             ' 2
+END SCOPE
+PRINT x                                 ' 1
+```
 
 **At `READY.`** the rule is the same, with one leniency for re-running an
 edited line: declaring a name again **with the same type** just assigns the
@@ -726,8 +735,8 @@ keeps high numbers free for them). The numbers never change.
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
 | `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB`; `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |
-| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH` | a block closed that was not opened (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'` | a block left open (*before*) |
+| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE` | a block closed that was not opened (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open (*before*) |
 
 Errors while the program runs, with FreeBASIC's numbers:
 

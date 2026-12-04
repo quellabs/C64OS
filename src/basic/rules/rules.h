@@ -26,6 +26,7 @@ typedef enum {
     BLOCK_END_SUB,
     BLOCK_END_FUNCTION,
     BLOCK_END_WITH,
+    BLOCK_END_SCOPE,
 } block_end_t;
 
 #define BLOCK_ENDS(end) (1u << (end))
@@ -92,6 +93,7 @@ ast_node_t *rule_for(parser_t *p);
 ast_node_t *rule_do(parser_t *p);
 ast_node_t *rule_while(parser_t *p);
 ast_node_t *rule_with(parser_t *p);
+ast_node_t *rule_scope(parser_t *p);
 ast_node_t *rule_select(parser_t *p);
 ast_node_t *rule_procedure(parser_t *p);
 ast_node_t *rule_jump(parser_t *p);

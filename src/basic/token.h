@@ -120,6 +120,7 @@
     X(RND, "RND", 0)               \
     X(RTRIM, "RTRIM", 1)           \
     X(RUN, "RUN", 0)               \
+    X(SCOPE, "SCOPE", 0)           \
     X(SCREEN, "SCREEN", 0)         \
     X(SCREENINFO, "SCREENINFO", 0) \
     X(SCREENRES, "SCREENRES", 0)   \

@@ -152,6 +152,7 @@ bool token_reserved(token_type_t type) {
     case TOK_POKE:
     case TOK_REM:
     case TOK_RETURN:
+    case TOK_SCOPE:
     case TOK_SELECT:
     case TOK_SGN:
     case TOK_SHARED:

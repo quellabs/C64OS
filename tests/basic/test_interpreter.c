@@ -299,6 +299,20 @@ static void test_procedures(void) {
                 BASIC_ERR_OUT_OF_MEMORY, 2));
     CHECK(stops("SUB s (t AS STRING)\n    PRINT t & 1 / 0\nEND SUB\ns \"X\"",
                 BASIC_ERR_DIVISION_BY_ZERO, 2));
+    CHECK(prints("DIM x AS INTEGER = 1\n"
+                 "SCOPE\n"
+                 "    DIM x AS INTEGER = 2\n"
+                 "    PRINT x\n"
+                 "    SCOPE\n"
+                 "        x += 1\n"
+                 "        DIM y AS STRING = \"Y\"\n"
+                 "        PRINT x; y\n"
+                 "    END SCOPE\n"
+                 "END SCOPE\n"
+                 "PRINT x",
+                 " 2\n"
+                 " 3Y\n"
+                 " 1\n"));
 }
 
 /**
