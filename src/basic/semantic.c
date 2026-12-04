@@ -72,6 +72,52 @@ const symbol_t *semantic_record(semantic_t *s, const ast_node_t *typed) {
 }
 
 /**
+ * Whether a parameter changes the caller's variable: when written BYREF,
+ * and, as FreeBASIC passes them by default, a STRING or a record unless
+ * written BYVAL. Arrays are always passed by reference.
+ *
+ * @param param  the parameter's DECL
+ * @return       true if it is passed by reference
+ */
+bool semantic_byref(const ast_node_t *param) {
+    if (param->flags & AST_BYREF) {
+        return true;
+    }
+    return !(param->flags & AST_BYVAL) && (param->op == TOK_STRING || param->op == TOK_IDENTIFIER);
+}
+
+/**
+ * Whether a type keyword is a whole-number type, whose values are rounded.
+ *
+ * @param type  the keyword, or TOK_NONE
+ * @return      true for INTEGER and the others
+ */
+bool semantic_whole_number(token_type_t type) {
+    return type != TOK_NONE && type != TOK_DOUBLE && type != TOK_STRING && type != TOK_IDENTIFIER;
+}
+
+/**
+ * Whether two lists of parameters take the same arguments: as many, each
+ * of the same type, passed the same way. Two member procedures of one
+ * name must differ in this, and a definition must match its DECLARE.
+ *
+ * @param s  the analysis
+ * @param a  the one list (DECLs)
+ * @param b  the other
+ * @return   true if they are alike
+ */
+bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
+    for (; a && b; a = a->next, b = b->next) {
+        if (a->op != b->op || semantic_record(s, a) != semantic_record(s, b)
+            || (a->flags & AST_ARRAY) != (b->flags & AST_ARRAY)
+            || semantic_byref(a) != semantic_byref(b)) {
+            return false;
+        }
+    }
+    return !a && !b;
+}
+
+/**
  * Works out an operator on two numbers known before running, as the
  * interpreter would (expression.c, arithmetic).
  *

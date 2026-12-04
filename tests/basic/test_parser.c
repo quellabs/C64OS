@@ -212,7 +212,7 @@ static void test_records(void) {
     CHECK(fails("REDIM a(ANY)", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("REDIM r.list", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("END WITH", false, BASIC_ERR_END_WITH_WITHOUT_WITH, 1));
-    CHECK(fails("WITH r\n.x\nEND WITH", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(tree_is("WITH r\n.x\nEND WITH", "(WITH r {(CALL .x)})"));
     CHECK(fails("r = TYPE<Vec(1)", false, BASIC_ERR_SYNTAX, 1));
 
     /* A TYPE stands in the program itself, with at least one field. */
@@ -243,8 +243,42 @@ static void test_records(void) {
     CHECK(fails("IF 1 THEN\nTYPE P\n    x AS DOUBLE\nEND TYPE\nEND IF", false, BASIC_ERR_SYNTAX,
                 2));
     CHECK(fails("TYPE P: x AS DOUBLE: END TYPE", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
-    CHECK(fails("r.x", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(tree_is("r.x", "(CALL r.x)"));
     CHECK(fails("r. = 1", false, BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * Member procedures: declared in a TYPE, defined as SUB Type.name, called
+ * as r.name; THIS.
+ */
+static void test_member_procedures(void) {
+    CHECK(tree_is("TYPE T\n    x AS INTEGER\n    DECLARE SUB display()\n"
+                  "    DECLARE FUNCTION sum(k AS INTEGER) AS DOUBLE\nEND TYPE",
+                  "(TYPE T {(x INTEGER)} {(DECLARE SUB display ()) "
+                  "(DECLARE FUNCTION sum ((k INTEGER)) DOUBLE)})"));
+    CHECK(tree_is("SUB T.display(k AS INTEGER)\n    PRINT THIS.x\nEND SUB",
+                  "(SUB T.display ((k INTEGER)) {(PRINT THIS.x)})"));
+    CHECK(tree_is("FUNCTION T.f() AS T\nEND FUNCTION", "(FUNCTION T.f () T {})"));
+    CHECK(tree_is("r.display: r.display(): r.bump 5: r.bump(1, 2): r.bump (1 + 2) * 3, 4",
+                  "(CALL r.display) (CALL r.display) (CALL r.bump 5) (CALL r.bump 1 2) "
+                  "(CALL r.bump (* (+ 1 2) 3) 4)"));
+    CHECK(tree_is("make().display: a(1).b.go 2: THIS.x = r.sum(1) + this.y",
+                  "(CALL make().display) (CALL a(1).b.go 2) (= THIS.x (+ r.sum(1) this.y))"));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE x AS INTEGER\nEND TYPE", false,
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(fails("TYPE T\n    DECLARE SUB display()\nEND TYPE", false, BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(fails("SUB T.(k AS INTEGER)\nEND SUB", false, BASIC_ERR_SYNTAX, 1));
+
+    /* Fields named as FreeBASIC's keywords proper (END) only in a TYPE
+     * without member procedures; never as an operator. Inside a member
+     * procedure, a field named as another keyword hides it. */
+    CHECK(fails("TYPE T\n    end AS INTEGER\n    DECLARE SUB go()\nEND TYPE", false,
+                BASIC_ERR_KEYWORD_FIELDS_IN_CLASS, 4));
+    CHECK(fails("TYPE T\n    and AS INTEGER\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(tree_is("TYPE T\n    print AS INTEGER\n    DECLARE SUB go()\nEND TYPE\n"
+                  "SUB T.go()\n    print = 1: PRINT print\nEND SUB\nSUB other()\n    PRINT 1\nEND SUB",
+                  "(TYPE T {(print INTEGER)} {(DECLARE SUB go ())}) "
+                  "(SUB T.go () {(= print 1) (CALL PRINT print)}) (SUB other () {(PRINT 1)})"));
 }
 
 /**
@@ -476,6 +510,7 @@ void test_parser(void) {
     test_loops();
     test_select();
     test_procedures();
+    test_member_procedures();
     test_graphics();
     test_files_and_data();
     test_prompt();

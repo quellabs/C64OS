@@ -276,21 +276,27 @@ static void pass_arguments(interp_t *in, const ast_node_t *params, const ast_nod
 /**
  * Calls a SUB or FUNCTION: a new frame for its own cells, the arguments
  * in its parameters, a FUNCTION's result made if it is a record, then the
- * body.
+ * body. A member procedure's first cell, THIS, refers to the record it is
+ * called for.
  *
  * @param in    the interpreter
  * @param proc  its symbol
+ * @param self  the record, for a member procedure; else NULL
  * @param args  the arguments
  * @param line  the line of the call, for errors
  * @return      a FUNCTION's result (a SUB's is 0), which the caller owns
  */
-cell_t call_procedure(interp_t *in, const symbol_t *proc, const ast_node_t *args, uint32_t line) {
+cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const ast_node_t *args,
+                      uint32_t line) {
     if (in->depth >= CALL_DEPTH_MAX) {
         interp_raise(in, BASIC_ERR_OUT_OF_MEMORY, line);
     }
     frame_t f = { NULL, cell_number(0), proc, in->frame };
     if (proc->frame > 0) {
         f.cells = heap_alloc_zero(in->heap, proc->frame * sizeof(cell_t), line);
+    }
+    if (self) {
+        f.cells[0] = (cell_t){ .tag = CELL_REF, .ref = self }; /* THIS: resolve_symbols */
     }
     pass_arguments(in, proc->node->a, args, f.cells);
     if (proc->type == TYPE_RECORD) {

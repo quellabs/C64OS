@@ -47,5 +47,8 @@ __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t 
 basic_type_t                   semantic_keyword_type(token_type_t keyword);
 bool                           semantic_fold(const ast_node_t *node, double *value);
 const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);
+bool                           semantic_byref(const ast_node_t *param);
+bool                           semantic_whole_number(token_type_t type);
+bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
 
 #endif

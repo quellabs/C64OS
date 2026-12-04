@@ -42,13 +42,50 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
  * @return        the last MEMBER, or the NAME if no field follows
  */
 ast_node_t *rule_members(parser_t *p, ast_node_t *record) {
+    return rule_members_at(p, record, NULL);
+}
+
+/**
+ * Reads the fields that follow a record, as rule_members does, noting
+ * where the last one's arguments start: for a member procedure's call as
+ * a statement, "r.box (1 + 2) * 3, 4" is read again from there.
+ *
+ * @param p       the parser
+ * @param record  the NAME the first field belongs to
+ * @param before  gets where the last field's arguments start; may be NULL
+ * @return        the last MEMBER, or the NAME if no field follows
+ */
+ast_node_t *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *before) {
     while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
         ast_node_t *member = parser_field_name(p, AST_MEMBER);
-        member->b          = record;
-        member->a          = rule_arguments(p, &member->flags);
-        record             = member;
+        if (before) {
+            *before = lexer_save(&p->lx);
+        }
+        member->b = record;
+        member->a = rule_arguments(p, &member->flags);
+        record    = member;
     }
     return record;
+}
+
+/**
+ * Reads a name a statement or an operand starts with: an identifier,
+ * THIS, the record a member procedure was called for, or a keyword that
+ * names one of its fields (parser_own_field).
+ *
+ * @param p  the parser
+ * @return   its NAME
+ */
+ast_node_t *rule_reference(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type != TOK_THIS && !parser_own_field(p, t)) {
+        return parser_name(p, AST_NAME);
+    }
+    lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_NAME, t.line);
+    node->text       = p->lx.source + t.offset;
+    node->length     = t.length;
+    return node;
 }
 
 /**
@@ -62,6 +99,8 @@ static ast_node_t *literal(parser_t *p, token_t t) {
     if (t.type == TOK_NUMBER) {
         ast_node_t *node = parser_node(p, AST_NUMBER, t.line);
         node->number     = t.number;
+        node->text       = p->lx.source + t.offset; /* tells 1 from 1.0 */
+        node->length     = t.length;
         return node;
     }
 
@@ -99,7 +138,7 @@ ast_node_t *rule_named(parser_t *p) {
     if (lexer_peek(&p->lx).type == TOK_DOT) {
         return rule_members(p, rule_with_record(p));
     }
-    ast_node_t *node = parser_name(p, AST_NAME);
+    ast_node_t *node = rule_reference(p);
     node->a          = rule_arguments(p, &node->flags);
     return rule_members(p, node);
 }
@@ -160,7 +199,8 @@ ast_node_t *rule_primary(parser_t *p) {
     }
 
     /* A name, with or without arguments, and any fields after it. */
-    if (t.type == TOK_IDENTIFIER || t.type == TOK_DOT) {
+    if (t.type == TOK_IDENTIFIER || t.type == TOK_DOT || t.type == TOK_THIS
+        || parser_own_field(p, t)) {
         return rule_named(p);
     }
 

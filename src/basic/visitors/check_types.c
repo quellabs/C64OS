@@ -411,6 +411,26 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks a call of a member procedure: chooses among those of its name by
+ * the arguments (select_overload), then checks them. One that is declared
+ * but never defined cannot be called (UNDEFINED REFERENCE).
+ *
+ * @param s       the analysis
+ * @param member  the MEMBER that names it, resolved
+ * @param args    the arguments
+ */
+static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
+    if (!symbols_is_method(member->symbol)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_EQUAL, member->line); /* r.field as a statement */
+    }
+    member->symbol = select_overload(s, member->symbol, args, member->line);
+    if (member->symbol->node->kind == AST_DECLARE) {
+        semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, member->line);
+    }
+    check_arguments(s, member->symbol, args);
+}
+
+/**
  * The type of a record's field, used as a value or a target, checking the
  * record before it and the field's indexes.
  *
@@ -420,6 +440,15 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
  */
 static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
     check_expression(s, node->b);
+
+    /* A member FUNCTION's result; a SUB gives none. */
+    if (symbols_is_method(node->symbol)) {
+        check_method(s, node, node->a);
+        if (node->symbol->kind == SYM_SUB) {
+            semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+        }
+        return node->symbol->type;
+    }
 
     if (node->symbol->kind == SYM_ARRAY) {
         if (!node->a) {
@@ -708,7 +737,12 @@ static void check_graphics(semantic_t *s, const ast_node_t *node) {
 static void check_call(checker_t *c, ast_node_t *node) {
     switch (node->kind) {
     case AST_CALL:
-        check_arguments(c->s, node->symbol, node->a);
+        if (node->b) {
+            check_expression(c->s, node->b->b);
+            check_method(c->s, node->b, node->a);
+        } else {
+            check_arguments(c->s, node->symbol, node->a);
+        }
         break;
     case AST_COMMAND:
         check_builtin(c->s, builtin_command(node->op), node->a, node->line);

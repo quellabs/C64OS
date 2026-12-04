@@ -22,6 +22,8 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     p->errors = errors;
     p->prompt = prompt;
     p->depth  = 0;
+    p->types  = NULL;
+    p->owner  = NULL;
 }
 
 /**
@@ -74,24 +76,47 @@ ast_node_t *parser_name(parser_t *p, ast_kind_t kind) {
 }
 
 /**
- * Reads the name of a record's field: an identifier, or any keyword, as
- * FreeBASIC allows for fields (TYPE T: print AS INTEGER, then t.print).
- * A keyword written with "$" is not a name.
+ * Reads the name of a record's field: an identifier, or a keyword other
+ * than an operator, as FreeBASIC allows for fields (TYPE T: print AS
+ * INTEGER, then t.print). A keyword written with "$" is not a name.
  *
  * @param p     the parser
  * @param kind  the kind of node to make
- * @return      the node, with the name as written as its text
+ * @return      the node, with the name as written as its text; flags
+ *              KEYWORD for one of FreeBASIC's keywords proper
  */
 ast_node_t *parser_field_name(parser_t *p, ast_kind_t kind) {
     token_t t = lexer_peek(&p->lx);
-    if (t.type < TOK_KEYWORD_FIRST || t.dollar) {
+    if (t.type < TOK_KEYWORD_FIRST || t.dollar || token_operator(t.type)) {
         return parser_name(p, kind);
     }
     lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, kind, t.line);
     node->text       = p->lx.source + t.offset;
     node->length     = t.length;
+    node->flags      = token_reserved(t.type) ? AST_KEYWORD : 0;
     return node;
+}
+
+/**
+ * Whether a keyword is, inside a member procedure, the name of one of its
+ * TYPE's fields, which hides the keyword there as in FreeBASIC (a field
+ * named print makes "print = 1" an assignment to it).
+ *
+ * @param p  the parser
+ * @param t  the token
+ * @return   true if it names such a field
+ */
+bool parser_own_field(const parser_t *p, token_t t) {
+    if (!p->owner || t.type < TOK_KEYWORD_FIRST || t.dollar) {
+        return false;
+    }
+    for (const ast_node_t *field = p->owner->a; field; field = field->next) {
+        if (parser_same_name(field, p->lx.source + t.offset, t.length)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -370,8 +395,12 @@ token_type_t parser_after_group(parser_t *p) {
  */
 ast_node_t *parser_statement(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
+    if (parser_own_field(p, t)) {
+        return rule_assignment(p);
+    }
     switch (t.type) {
     case TOK_IDENTIFIER:
+    case TOK_THIS:
         return rule_assignment(p);
     case TOK_PRINT:
         return rule_print(p);

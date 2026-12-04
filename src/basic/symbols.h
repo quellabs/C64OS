@@ -18,7 +18,10 @@
  * A TYPE ... END TYPE is a symbol of the main program too, seen
  * everywhere. Its fields are symbols of their own, in a list of the
  * TYPE's; a field's slot is its place in a record. Every symbol whose
- * value is a record (TYPE_RECORD) points to its TYPE.
+ * value is a record (TYPE_RECORD) points to its TYPE. Its member
+ * procedures are in another list, several of one name if overloaded;
+ * each has its TYPE as owner, and its first parameter, THIS, refers to
+ * the record it was called for.
  */
 #ifndef SIXTYFOUR_BASIC_SYMBOLS_H
 #define SIXTYFOUR_BASIC_SYMBOLS_H
@@ -61,6 +64,8 @@ struct symbol {
     const ast_node_t *node;       /* a SUB's or FUNCTION's node, a LABEL, a field's DECL */
     symbol_t         *labels;     /* a SUB's or FUNCTION's labels */
     symbol_t         *fields;     /* a TYPE's fields */
+    symbol_t         *methods;    /* a TYPE's member procedures */
+    const symbol_t   *owner;      /* a member procedure's TYPE */
     const symbol_t   *record;     /* the TYPE of a record value (TYPE_RECORD) */
     uint32_t          parameters; /* a SUB's or FUNCTION's parameter count */
     uint32_t          frame;      /* a SUB's or FUNCTION's local slots; a TYPE's fields */
@@ -101,5 +106,7 @@ symbol_t      *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t
                            symbol_kind_t kind);
 symbol_t      *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
 bool           symbols_is_place(const ast_node_t *node);
+bool           symbols_named(const symbol_t *sym, const char *name, uint32_t length);
+bool           symbols_is_method(const symbol_t *sym);
 
 #endif

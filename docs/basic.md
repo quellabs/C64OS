@@ -227,7 +227,8 @@ map(1).spot.x += 1
   `name(bounds) AS type` for an array field, several to a line
   (`x AS DOUBLE, y AS DOUBLE` or `AS DOUBLE x, y`), maybe after `DIM`. A
   field may be named as a keyword (`print AS INTEGER`, then `r.print`;
-  `end` only before `AS`, `(` or `:`). A field's type is any of
+  `end` only before `AS`, `(` or `:`), but not as an operator (`AND`,
+  `MOD`, `NEW`, `NOT`, `OR`, `XOR`). A field's type is any of
   the types above, or another `TYPE`. A `TYPE` stands in the program
   itself, not inside a block or at `READY.`, and like a `SUB` it may be
   used above where it is written.
@@ -294,8 +295,53 @@ map(1).spot.x += 1
   type is written (`DIM best AS Score`). An alias of a `TYPE` is the same
   `TYPE`: `TYPE Place AS Room`. `TYPE AS INTEGER Score, Points` names
   several at once.
-- Not yet: methods, constructors and operators of a `TYPE`, `UNION`, and
-  fixed-length strings.
+- A `TYPE` can have **member procedures**: declared in it with `DECLARE
+  SUB name(parameters)` or `DECLARE FUNCTION name(parameters) AS type`,
+  and written anywhere in the program as `SUB Type.name ... END SUB`, with
+  the same parameters. They are called for a record:
+
+  ```basic
+  TYPE Spot
+      x AS DOUBLE
+      y AS DOUBLE
+      DECLARE SUB move(dx AS DOUBLE, dy AS DOUBLE)
+      DECLARE FUNCTION far() AS DOUBLE
+  END TYPE
+
+  SUB Spot.move(dx AS DOUBLE, dy AS DOUBLE)
+      x += dx
+      THIS.y += dy
+  END SUB
+
+  FUNCTION Spot.far() AS DOUBLE
+      RETURN SQR(x * x + y * y)
+  END FUNCTION
+
+  DIM here AS Spot
+  here.move 3, 4
+  PRINT here.far()
+  ```
+
+  Any record will do: an array element, a field, a `FUNCTION`'s result,
+  `TYPE<Spot>(1, 2).far()`. Inside, `THIS` is the record the procedure was
+  called for; its fields and member procedures can also be named without
+  `THIS.`, unless a variable or parameter of the procedure has the same
+  name. A member `FUNCTION` called without arguments needs no parentheses
+  (`here.far`); a member `SUB` gives no value.
+- Member procedures may share a name if each takes other arguments
+  (overloading). The one called is the one the arguments fit best, as
+  FreeBASIC chooses: the same type best, then a number of the same kind
+  (a whole number for `INTEGER`, `LONG` and the others; `1.5`, a `DOUBLE`
+  or a division for `DOUBLE`), and of those the larger type.
+- A member procedure that is declared but never written may not be
+  called (`?UNDEFINED REFERENCE ERROR`).
+- In a `TYPE` with member procedures, no field may be named as one of
+  FreeBASIC's keywords proper (`END`, `DIM`, `INTEGER`, `IF` and the like);
+  a field named as another word (`PRINT`, `LEN`) means the field inside the
+  member procedures, as in FreeBASIC, so `PRINT` cannot be used there.
+- Not yet: constructors, destructors, properties and operators of a
+  `TYPE`, access rules (`PRIVATE`), static members, inheritance, `UNION`,
+  and fixed-length strings.
 
 ### Operators
 
@@ -393,9 +439,11 @@ PRINT max(3, 7)
   by its arguments, with or without parentheses; a `FUNCTION` is used in an
   expression.
 - They can be written anywhere in the file, before or after their use;
-  there is no `DECLARE`.
+  there is no `DECLARE` (but for a `TYPE`'s member procedures, see
+  "Records").
 - A `FUNCTION` gives its result with `RETURN value`, which also leaves it.
-  `FUNCTION = value` sets the result without leaving.
+  `FUNCTION = value`, or its name, `max = value`, sets the result without
+  leaving.
 - **Numbers are passed by value**: a `SUB` cannot change the caller's
   variable, unless the parameter is marked `BYREF`:
   `SUB swap (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. **Strings and records
@@ -667,7 +715,13 @@ keeps high numbers free for them). The numbers never change.
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array (*before*) |
 | `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor (*before*) |
-| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor (*before*) |
+| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor; a call that none of a member procedure's overloads fits (*before*) |
+| `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well (*before*) |
+| `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name` that the `TYPE` does not declare, with those parameters and result type (*before*) |
+| `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE` (*before*) |
+| `EXPECTED '='` | a field alone as a statement, `r.x` (*before*) |
+| `UNDEFINED REFERENCE` | a call of a member procedure that is declared but never written (*before*) |
+| `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
@@ -788,4 +842,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- Perhaps later: objects. Pointers and overloading are not planned.
+- The rest of objects: constructors, destructors, properties, operators,
+  access rules, static members and inheritance (member procedures exist).
+  Pointers are not planned.

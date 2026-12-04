@@ -109,6 +109,89 @@ token_type_t token_keyword(const char *text, uint32_t length, bool *dollar_allow
 }
 
 /**
+ * Whether a keyword is one of FreeBASIC's keywords proper (its
+ * FB_TKCLASS_KEYWORD, symb-keyword.bas), as opposed to its quirk keywords
+ * (PRINT, LEN) and the words it does not reserve (CLS, SHOW). A field may
+ * be named as one only in a TYPE without member procedures.
+ *
+ * @param type  the token type
+ * @return      true for such a keyword
+ */
+bool token_reserved(token_type_t type) {
+    switch (type) {
+    case TOK_ABS:
+    case TOK_ANY:
+    case TOK_AS:
+    case TOK_BYREF:
+    case TOK_BYTE:
+    case TOK_BYVAL:
+    case TOK_CASE:
+    case TOK_CONST:
+    case TOK_CONTINUE:
+    case TOK_DECLARE:
+    case TOK_DIM:
+    case TOK_DO:
+    case TOK_DOUBLE:
+    case TOK_ELSE:
+    case TOK_ELSEIF:
+    case TOK_END:
+    case TOK_EXIT:
+    case TOK_FIX:
+    case TOK_FOR:
+    case TOK_FUNCTION:
+    case TOK_GOTO:
+    case TOK_IF:
+    case TOK_INT:
+    case TOK_INTEGER:
+    case TOK_IS:
+    case TOK_LONG:
+    case TOK_LONGINT:
+    case TOK_LOOP:
+    case TOK_NEXT:
+    case TOK_PEEK:
+    case TOK_POKE:
+    case TOK_REM:
+    case TOK_RETURN:
+    case TOK_SELECT:
+    case TOK_SGN:
+    case TOK_SHARED:
+    case TOK_SHORT:
+    case TOK_STATIC:
+    case TOK_STEP:
+    case TOK_STRING:
+    case TOK_SUB:
+    case TOK_THEN:
+    case TOK_TO:
+    case TOK_TYPE:
+    case TOK_UBYTE:
+    case TOK_UINTEGER:
+    case TOK_ULONG:
+    case TOK_ULONGINT:
+    case TOK_UNTIL:
+    case TOK_USHORT:
+    case TOK_VAR:
+    case TOK_WEND:
+    case TOK_WHILE:
+    case TOK_WITH:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * Whether a keyword is an operator (FreeBASIC's FB_TKCLASS_OPERATOR),
+ * which cannot name even a field.
+ *
+ * @param type  the token type
+ * @return      true for AND, MOD, NEW, NOT, OR and XOR
+ */
+bool token_operator(token_type_t type) {
+    return type == TOK_AND || type == TOK_MOD || type == TOK_NEW || type == TOK_NOT
+           || type == TOK_OR || type == TOK_XOR;
+}
+
+/**
  * A token type's name, for messages and tests: the keyword's spelling, the
  * symbol itself, or a description such as "NUMBER".
  *

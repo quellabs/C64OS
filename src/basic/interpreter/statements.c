@@ -452,7 +452,8 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         }
         break;
     case AST_CALL: {
-        cell_t result = call_procedure(in, node->symbol, node->a, node->line);
+        cell_t result = node->b ? call_member(in, node->b, node->a)
+                                : call_procedure(in, node->symbol, NULL, node->a, node->line);
         cell_clear(in->heap, &result);
         break;
     }

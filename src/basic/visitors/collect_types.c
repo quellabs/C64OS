@@ -8,8 +8,13 @@
  * type is written with it, the tree gets what it stands for instead, so
  * the passes after this one never see it.
  *
- * Errors: DUPLICATED DEFINITION for a name used twice, or a field twice in
- * one TYPE; UNDEFINED TYPE for a field or alias whose type is no TYPE;
+ * A TYPE's member procedures (DECLARE SUB name) are entered with it, in a
+ * list of their own; their definitions (SUB Type.name) are found later
+ * (collect_procedures).
+ *
+ * Errors: DUPLICATED DEFINITION for a name used twice, a field twice in
+ * one TYPE, a member procedure named as a field, or two of one name that
+ * take the same arguments; UNDEFINED TYPE for a field or alias whose type is no TYPE;
  * RECURSIVE TYPE NOT ALLOWED for a TYPE that holds itself, through its
  * fields or theirs, as it would never end (FreeBASIC's rule), or an alias
  * that stands for itself.
@@ -69,6 +74,38 @@ static void add_fields(semantic_t *s, symbol_t *type) {
 }
 
 /**
+ * Enters a TYPE's member procedures in its list. Several may have one
+ * name if each takes other arguments (overloading).
+ *
+ * @param s     the analysis
+ * @param type  the TYPE's symbol
+ */
+static void add_methods(semantic_t *s, symbol_t *type) {
+    for (ast_node_t *decl = type->node->b; decl; decl = decl->next) {
+        if (symbols_find(type->fields, decl->text, decl->length)) {
+            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+        }
+        for (const symbol_t *m = type->methods; m; m = m->next) {
+            if (symbols_named(m, decl->text, decl->length)
+                && semantic_same_parameters(s, m->node->a, decl->a)) {
+                semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+            }
+        }
+
+        /* The symbol keeps the DECLARE until the definition is found. */
+        symbol_kind_t kind = decl->op == TOK_NONE ? SYM_SUB : SYM_FUNCTION;
+        symbol_t     *m    = symbols_add(s->symbols->arena, &type->methods, decl, kind);
+        m->node            = decl;
+        m->parameters      = ast_list_count(decl->a);
+        m->declared        = decl->op;
+        m->type            = kind == SYM_FUNCTION ? semantic_keyword_type(decl->op) : TYPE_NONE;
+        m->record          = semantic_record(s, decl);
+        m->owner           = type;
+        decl->symbol       = m;
+    }
+}
+
+/**
  * Whether a TYPE holds another, in its fields or in theirs.
  *
  * @param type   the TYPE
@@ -121,7 +158,8 @@ static const ast_node_t *unalias(const aliases_t *a, const ast_node_t *typed) {
  * @return      true: go on into its operands
  */
 static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
-    if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD) {
+    if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD
+        || node->kind == AST_DECLARE) {
         const ast_node_t *typed = unalias((aliases_t *)v, node);
         node->op                = typed->op;
         node->c                 = typed->c;
@@ -171,6 +209,7 @@ void collect_types(semantic_t *s, ast_node_t *program) {
     for (const ast_node_t *node = program; node; node = node->next) {
         if (node->kind == AST_TYPE) {
             add_fields(s, node->symbol);
+            add_methods(s, node->symbol);
         }
     }
     for (const ast_node_t *node = program; node; node = node->next) {

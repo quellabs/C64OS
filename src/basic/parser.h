@@ -23,12 +23,22 @@
 #include "basic/errors.h"
 #include "basic/lexer.h"
 
+/* A TYPE read so far, for the member procedures defined below it. */
+typedef struct parser_type parser_type_t;
+
+struct parser_type {
+    const ast_node_t *type;
+    parser_type_t    *next;
+};
+
 typedef struct {
-    lexer_t        lx;
-    ast_arena_t   *arena;
-    basic_error_t *errors;
-    bool           prompt; /* a line typed at READY. */
-    uint32_t       depth;  /* blocks open around the statement being read */
+    lexer_t           lx;
+    ast_arena_t      *arena;
+    basic_error_t    *errors;
+    bool              prompt; /* a line typed at READY. */
+    uint32_t          depth;  /* blocks open around the statement being read */
+    parser_type_t    *types;  /* the TYPEs read so far */
+    const ast_node_t *owner;  /* the TYPE of the member procedure being read, or NULL */
 } parser_t;
 
 void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,

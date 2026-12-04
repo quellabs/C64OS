@@ -45,7 +45,8 @@
  *             target (a NAME); b: the value
  *   RESULT    a: the value (FUNCTION = value)
  *   CALL      text: the SUB; a: the arguments; flags PARENS if they
- *             were in parentheses
+ *             were in parentheses; b: for a member procedure, the MEMBER
+ *             that names it (r.show), without the arguments
  *   INPUT     a: the prompt (a STRING), if any; op: the separator after
  *             it; b: the variables (NAMEs); c: the file number, if from a
  *             file; flags LINE_INPUT for LINE INPUT
@@ -91,10 +92,16 @@
  *   RESTORE   text: the label, if any
  *   SHOW      text: what to show (DRIVES, PCI or USB)
  *   INCLUDE   text: the file's name
- *   SUB       text: the name; a: the parameters (DECLs); body
+ *   SUB       text: the name; a: the parameters (DECLs); body; d: for a
+ *             member procedure (SUB Vec.show), the TYPE's name (a NAME)
  *   FUNCTION  text: the name; a: the parameters; op: the result's type,
- *             and c its name as in DECL; body
- *   TYPE      text: the name; a: the fields (DECLs); a field sized
+ *             and c its name as in DECL; body; d as for SUB
+ *   DECLARE   a member procedure declared in a TYPE: text: the name; a:
+ *             the parameters; op and c: a FUNCTION's result type, TOK_NONE
+ *             for a SUB
+ *   TYPE      text: the name; a: the fields (DECLs), flags KEYWORD for
+ *             one named as a keyword; b: the member procedures
+ *             (DECLAREs); a field sized
  *             later has a RANGE without bounds for each ANY. An alias
  *             (TYPE Score AS INTEGER) has no fields, and its type as a
  *             DECL has it, in op and c
@@ -149,6 +156,7 @@ typedef enum {
     AST_END,
     AST_SUB,
     AST_FUNCTION,
+    AST_DECLARE,
     AST_POINT,
     AST_PSET,
     AST_LINE,
@@ -194,6 +202,7 @@ enum {
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
     AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value */
+    AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */
 };
 
 typedef struct ast_node ast_node_t;

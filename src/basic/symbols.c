@@ -74,6 +74,28 @@ symbol_t *symbols_find(symbol_t *list, const char *name, uint32_t length) {
 }
 
 /**
+ * Whether a symbol has a given name; case does not matter.
+ *
+ * @param sym     the symbol
+ * @param name    the name
+ * @param length  its length
+ * @return        true if it is the symbol's
+ */
+bool symbols_named(const symbol_t *sym, const char *name, uint32_t length) {
+    return sym->length == length && same_name(sym->name, name, length);
+}
+
+/**
+ * Whether a symbol is a TYPE's member procedure.
+ *
+ * @param sym  the symbol
+ * @return     true for a member SUB or FUNCTION
+ */
+bool symbols_is_method(const symbol_t *sym) {
+    return sym->owner != NULL;
+}
+
+/**
  * Adds a symbol to a list, named after a node. The name is copied, so the
  * symbol outlives the source text (a line typed at READY.).
  *
@@ -121,6 +143,9 @@ static bool seen_inside(const symbol_t *s) {
  */
 bool symbols_is_place(const ast_node_t *node) {
     while (node->kind == AST_MEMBER) {
+        if (symbols_is_method(node->symbol)) {
+            return false; /* a member FUNCTION's result */
+        }
         node = node->b;
     }
     return node->kind == AST_NAME

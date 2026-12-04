@@ -273,7 +273,7 @@ static basic_string_t *literal(interp_t *in, const ast_node_t *node) {
 static cell_t eval_name(interp_t *in, const ast_node_t *node) {
     const symbol_t *sym = node->symbol;
     if (sym->kind == SYM_FUNCTION) {
-        return call_procedure(in, sym, node->a, node->line);
+        return call_procedure(in, sym, NULL, node->a, node->line);
     }
     const cell_t *cell = sym->kind == SYM_ARRAY ? element_cell(in, node) : variable_cell(in, sym);
     return cell_clone(in->heap, cell, node->line);

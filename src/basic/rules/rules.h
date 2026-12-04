@@ -46,6 +46,10 @@ void parser_skip_separators(parser_t *p);
 void parser_top_level(parser_t *p, uint32_t line);
 token_type_t parser_after_group(parser_t *p);
 ast_node_t  *parser_field_name(parser_t *p, ast_kind_t kind);
+ast_node_t  *rule_reference(parser_t *p);
+bool         parser_own_field(const parser_t *p, token_t t);
+ast_node_t  *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *before);
+ast_node_t  *rule_member_declaration(parser_t *p);
 
 /* Expressions (expression.c, primary.c). */
 ast_node_t *rule_expression(parser_t *p);

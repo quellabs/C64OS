@@ -181,6 +181,51 @@ static void test_types(void) {
 #define VEC  "TYPE Vec\n    x AS DOUBLE\n    y AS INTEGER\nEND TYPE\n"
 #define ROOM VEC "TYPE Room\n    title AS STRING\n    exits(1 TO 4) AS INTEGER\n    spot AS Vec\nEND TYPE\n"
 
+#define METHODS                                                                               \
+    "TYPE T\n    x AS INTEGER\n    DECLARE SUB go(a AS INTEGER)\n"                               \
+    "    DECLARE SUB go(a AS STRING)\n    DECLARE FUNCTION f() AS T\n"                            \
+    "    DECLARE SUB later()\nEND TYPE\n"                                                      \
+    "SUB T.go(a AS INTEGER)\nEND SUB\nSUB T.go(a AS STRING)\nEND SUB\n"                         \
+    "FUNCTION T.f() AS T\nEND FUNCTION\nDIM r AS T\n"
+
+/**
+ * Member procedures: declarations, definitions, calls and overloads.
+ */
+static void test_member_procedures(void) {
+    CHECK(passes(METHODS "r.go 1: r.go \"A\": r.f().go(2): PRINT r.f.f.x; r.f().x"));
+    CHECK(passes(METHODS "WITH r\n    .go 1\nEND WITH"));
+
+    /* Definitions must match a declaration, once. */
+    CHECK(fails(METHODS "SUB T.go(a AS DOUBLE)\nEND SUB", BASIC_ERR_DECLARATION_OUTSIDE_CLASS,
+                15));
+    CHECK(fails(METHODS "SUB T.other()\nEND SUB", BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 15));
+    CHECK(fails(METHODS "FUNCTION T.later() AS INTEGER\nEND FUNCTION",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 15));
+    CHECK(fails(METHODS "SUB T.go(a AS INTEGER)\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 15));
+    CHECK(fails("SUB U.go()\nEND SUB", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE SUB x()\nEND TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE SUB s(a AS INTEGER)\n"
+                "    DECLARE SUB s(BYVAL b AS INTEGER)\nEND TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+
+    /* Calls: of a SUB as a statement, with arguments that fit. */
+    CHECK(fails(METHODS "r.later", BASIC_ERR_UNDEFINED_REFERENCE, 15));
+    CHECK(fails(METHODS "PRINT r.go(1)", BASIC_ERR_SYNTAX, 15));
+    CHECK(fails(METHODS "r.x", BASIC_ERR_EXPECTED_EQUAL, 15));
+    CHECK(fails(METHODS "r.go r", BASIC_ERR_NO_MATCHING_OVERLOAD, 15));
+    CHECK(fails(METHODS "r.f 1", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 15));
+    CHECK(fails(METHODS "r.f() = r", BASIC_ERR_SYNTAX, 15));
+    CHECK(fails(METHODS "r.nothing", BASIC_ERR_ELEMENT_NOT_DEFINED, 15));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE SUB s(a AS INTEGER)\n"
+                "    DECLARE SUB s(a AS INTEGER, b AS INTEGER)\nEND TYPE\nDIM r AS T\nr.s",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 7));
+
+    /* THIS only inside a member procedure. */
+    CHECK(fails("PRINT THIS.x", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("SUB s()\n    PRINT this.x\nEND SUB", BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+}
+
 /**
  * TYPEs, their records and fields: what may be done with them.
  */
@@ -549,6 +594,7 @@ void test_semantic(void) {
     test_arrays();
     test_types();
     test_records();
+    test_member_procedures();
     test_builtins();
     test_procedures();
     test_slots();

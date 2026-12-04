@@ -42,6 +42,7 @@
     X(CSRLIN, "CSRLIN", 0)         \
     X(CURDIR, "CURDIR", 1)         \
     X(DATA, "DATA", 0)             \
+    X(DECLARE, "DECLARE", 0)       \
     X(DIM, "DIM", 0)               \
     X(DIR, "DIR", 1)               \
     X(DO, "DO", 0)                 \
@@ -138,6 +139,7 @@
     X(SUB, "SUB", 0)               \
     X(TAN, "TAN", 0)               \
     X(THEN, "THEN", 0)             \
+    X(THIS, "THIS", 0)             \
     X(TIME, "TIME", 1)             \
     X(TIMER, "TIMER", 0)           \
     X(TO, "TO", 0)                 \
@@ -218,6 +220,8 @@ typedef struct {
 } token_t;
 
 token_type_t token_keyword(const char *text, uint32_t length, bool *dollar_allowed);
+bool         token_reserved(token_type_t type);
+bool         token_operator(token_type_t type);
 const char  *token_name(token_type_t type);
 
 #endif

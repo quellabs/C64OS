@@ -164,7 +164,7 @@ static cell_t *member_cell(interp_t *in, const ast_node_t *node, cell_t *temp) {
     /* The record it belongs to. */
     const ast_node_t *base = node->b;
     cell_t           *holder;
-    if (base->kind == AST_MEMBER) {
+    if (base->kind == AST_MEMBER && !symbols_is_method(base->symbol)) {
         holder = member_cell(in, base, temp);
     } else if (symbols_is_place(base)) {
         holder = target_cell(in, base);
@@ -191,10 +191,39 @@ static cell_t *member_cell(interp_t *in, const ast_node_t *node, cell_t *temp) {
  * @return      a copy of the field, which the caller owns
  */
 cell_t eval_member(interp_t *in, const ast_node_t *node) {
+    if (symbols_is_method(node->symbol)) {
+        return call_member(in, node, node->a);
+    }
     cell_t temp  = cell_number(0);
     cell_t value = cell_clone(in->heap, member_cell(in, node, &temp), node->line);
     cell_clear(in->heap, &temp);
     return value;
+}
+
+/**
+ * Calls a member procedure for a record: r.show(1). THIS refers to the
+ * record when it is a place, so the procedure can change it; any other
+ * record (a FUNCTION's result, one made on the spot) is held for the call.
+ *
+ * @param in      the interpreter
+ * @param member  the MEMBER that names the procedure
+ * @param args    the arguments
+ * @return        a FUNCTION's result (a SUB's is 0), which the caller owns
+ */
+cell_t call_member(interp_t *in, const ast_node_t *member, const ast_node_t *args) {
+    const ast_node_t *base = member->b;
+    cell_t            temp = cell_number(0);
+    cell_t           *self = &temp;
+    if (symbols_is_place(base)) {
+        self = target_cell(in, base);
+    } else {
+        temp = eval(in, base);
+    }
+    open_record(in, self, base->symbol->record, member->line);
+
+    cell_t result = call_procedure(in, member->symbol, self, args, member->line);
+    cell_clear(in->heap, &temp);
+    return result;
 }
 
 /**

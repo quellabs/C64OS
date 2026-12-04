@@ -416,6 +416,48 @@ static ast_node_t *aliases(parser_t *p, uint32_t line) {
 }
 
 /**
+ * Reads a TYPE's fields and member procedures, up to and with END TYPE. A
+ * TYPE has at least one field; one named as a keyword proper (END) only
+ * if it has no member procedures, as in FreeBASIC.
+ *
+ * @param p     the parser
+ * @param node  the TYPE, which gets the fields in a, the procedures in b
+ */
+static void type_body(parser_t *p, ast_node_t *node) {
+    ast_list_t list, methods;
+    ast_list_init(&list);
+    ast_list_init(&methods);
+    for (;;) {
+        parser_skip_separators(p);
+        token_type_t next = lexer_peek(&p->lx).type;
+        if (next == TOK_SOURCE_END) {
+            parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, node->line);
+        }
+        if (next == TOK_DECLARE) {
+            ast_list_add(&methods, rule_member_declaration(p));
+        } else if (fields_end(p)) {
+            break;
+        } else {
+            ast_list_add(&list, fields(p));
+        }
+    }
+
+    /* END TYPE, where fbc tells what is wrong with the whole. */
+    token_t end = lexer_match(&p->lx, TOK_END);
+    lexer_match(&p->lx, TOK_TYPE);
+    if (!list.first) {
+        parser_raise(p, BASIC_ERR_EMPTY_TYPE, end.line);
+    }
+    for (const ast_node_t *field = list.first; field && methods.first; field = field->next) {
+        if (field->flags & AST_KEYWORD) {
+            parser_raise(p, BASIC_ERR_KEYWORD_FIELDS_IN_CLASS, end.line);
+        }
+    }
+    node->a = list.first;
+    node->b = methods.first;
+}
+
+/**
  * Reads TYPE name, its fields, and END TYPE; or TYPE name AS type, or TYPE
  * AS type name, ..., other names for a type. Like a SUB, a TYPE stands in
  * the program itself, never inside a block, and cannot be typed at READY.
@@ -436,24 +478,11 @@ ast_node_t *rule_type_declaration(parser_t *p) {
         return node;
     }
 
-    /* The fields, up to END TYPE; a TYPE has at least one. */
-    ast_list_t list;
-    ast_list_init(&list);
-    for (;;) {
-        parser_skip_separators(p);
-        if (lexer_peek(&p->lx).type == TOK_SOURCE_END) {
-            parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, node->line);
-        }
-        if (fields_end(p)) {
-            break;
-        }
-        ast_list_add(&list, fields(p));
-    }
-    token_t end = lexer_match(&p->lx, TOK_END);
-    lexer_match(&p->lx, TOK_TYPE);
-    if (!list.first) {
-        parser_raise(p, BASIC_ERR_EMPTY_TYPE, end.line);
-    }
-    node->a = list.first;
+    type_body(p, node);
+
+    /* Noted for the member procedures defined below (parser_own_field). */
+    parser_type_t *seen = ast_alloc(p->arena, sizeof(parser_type_t), node->line);
+    *seen               = (parser_type_t){ node, p->types };
+    p->types            = seen;
     return node;
 }

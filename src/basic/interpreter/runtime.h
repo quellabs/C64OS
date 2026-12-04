@@ -39,7 +39,9 @@ typedef enum {
 
 /* interpreter.c */
 __attribute__((noreturn)) void interp_raise(interp_t *in, basic_error_code_t code, uint32_t line);
-cell_t call_procedure(interp_t *in, const symbol_t *proc, const ast_node_t *args, uint32_t line);
+cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const ast_node_t *args,
+                      uint32_t line);
+cell_t call_member(interp_t *in, const ast_node_t *member, const ast_node_t *args);
 void   interp_poll(interp_t *in, uint32_t line);
 void   interp_check_break(interp_t *in, uint32_t line);
 int    interp_key(interp_t *in, bool wait, uint32_t line);

@@ -14,8 +14,17 @@
  * as a value; SYNTAX for a call of something that is no SUB.
  *
  * A record's field (room.exits(2)) is resolved to the field of its
- * record's TYPE: ELEMENT NOT DEFINED if that has none of the name, TYPE
- * MISMATCH if what comes before the "." is no record. The bounds of a
+ * record's TYPE, or to a member procedure (r.show): ELEMENT NOT DEFINED
+ * if that has none of the name, TYPE MISMATCH if what comes before the
+ * "." is no record. Of a member procedure's overloads, the first is taken
+ * here; check_types chooses by the arguments.
+ *
+ * Inside a member procedure, THIS is its first parameter, the record it
+ * was called for, and a name that no local variable or parameter hides
+ * may be one of that record's fields or member procedures: x is THIS.x.
+ *
+ * "name = value" inside FUNCTION name, or Type.name in a member FUNCTION,
+ * sets the result, as FUNCTION = value does (it becomes a RESULT). The bounds of a
  * TYPE's array fields may only name CONSTs (EXPECTED CONSTANT).
  */
 #include "basic/interpreter/number.h"
@@ -145,16 +154,6 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
 }
 
 /**
- * Whether a type keyword is a whole-number type, whose values are rounded.
- *
- * @param type  the keyword, or TOK_NONE
- * @return      true for INTEGER and the others
- */
-static bool whole_number(token_type_t type) {
-    return type != TOK_NONE && type != TOK_DOUBLE && type != TOK_STRING;
-}
-
-/**
  * Resolves VAR or CONST: each value, then the name, typed by the value
  * unless CONST gives a type. A VAR may hold a record; a CONST may not.
  *
@@ -176,7 +175,7 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
         /* A CONST's number known now can size an array with starting values. */
         double value;
         if (node->kind == AST_CONST && type == TYPE_DOUBLE && semantic_fold(decl->b, &value)
-            && (whole_number(decl->op) ? value == number_round(value) : true)) {
+            && (semantic_whole_number(decl->op) ? value == number_round(value) : true)) {
             sym->flags |= SYM_FOLDED;
             sym->value = value;
         }
@@ -282,23 +281,24 @@ static void with_statement(resolver_t *r, ast_node_t *node) {
 }
 
 /**
- * Whether a parameter changes the caller's variable: when written BYREF,
- * and, as FreeBASIC passes them by default, a STRING or a record unless
- * written BYVAL. Arrays are always passed by reference.
+ * Makes a node for THIS, the record a member procedure was called for.
  *
- * @param param  the parameter's DECL
- * @return       true if it is passed by reference
+ * @param r     the pass
+ * @param kind  AST_DECL for its parameter, AST_NAME for a use
+ * @param line  the line it is on
+ * @return      the node
  */
-static bool passed_byref(const ast_node_t *param) {
-    if (param->flags & AST_BYREF) {
-        return true;
-    }
-    return !(param->flags & AST_BYVAL) && (param->op == TOK_STRING || param->op == TOK_IDENTIFIER);
+static ast_node_t *this_node(resolver_t *r, ast_kind_t kind, uint32_t line) {
+    ast_node_t *node = ast_new(r->s->arena, kind, line);
+    node->text       = "THIS";
+    node->length     = 4;
+    return node;
 }
 
 /**
  * Starts a SUB or FUNCTION: its scope, with its parameters, which take
- * the first slots of its frame.
+ * the first slots of its frame; a member procedure's first is THIS, a
+ * reference to the record it was called for.
  *
  * @param r     the pass
  * @param node  the SUB or FUNCTION
@@ -306,13 +306,76 @@ static bool passed_byref(const ast_node_t *param) {
 static void procedure(resolver_t *r, ast_node_t *node) {
     r->procedure = node->symbol;
     push(r, true, node->line);
+    if (r->procedure->owner) {
+        declare(r, this_node(r, AST_DECL, node->line), SYM_VARIABLE, TYPE_RECORD,
+                r->procedure->owner, SYM_PARAMETER | SYM_BYREF);
+    }
 
     for (ast_node_t *param = node->a; param; param = param->next) {
         bool     array = param->flags & AST_ARRAY;
         uint32_t flags = SYM_PARAMETER | (array ? SYM_DYNAMIC : 0);
-        flags |= passed_byref(param) ? SYM_BYREF : 0;
+        flags |= semantic_byref(param) ? SYM_BYREF : 0;
         declare_typed(r, param, array ? SYM_ARRAY : SYM_VARIABLE, flags);
     }
+}
+
+/**
+ * Whether a name is declared in the procedure being resolved: a local
+ * variable, a parameter or THIS, in its blocks or its own scope.
+ *
+ * @param r     the pass
+ * @param node  the node with the name
+ * @return      true if it is
+ */
+static bool is_local(const resolver_t *r, const ast_node_t *node) {
+    for (const scope_t *scope = r->scope; scope; scope = scope->outer) {
+        if (symbols_find(scope->symbols, node->text, node->length)) {
+            return true;
+        }
+        if (scope->procedure) {
+            break;
+        }
+    }
+    return false;
+}
+
+/**
+ * The field or member procedure a name stands for inside a member
+ * procedure, when no local name hides it: x for THIS.x.
+ *
+ * @param r     the pass
+ * @param node  the NAME or CALL
+ * @return      the field or member procedure, or NULL if it is none
+ */
+static const symbol_t *own_member(const resolver_t *r, const ast_node_t *node) {
+    const symbol_t *owner = r->procedure ? r->procedure->owner : NULL;
+    if (!owner || is_local(r, node)) {
+        return NULL;
+    }
+    const symbol_t *sym = symbols_find(owner->fields, node->text, node->length);
+    return sym ? sym : symbols_find(owner->methods, node->text, node->length);
+}
+
+/**
+ * Whether an assignment's target names the result of the FUNCTION being
+ * resolved: its own name, or Type.name in a member FUNCTION.
+ *
+ * @param r       the pass
+ * @param target  the target
+ * @return        true if it does
+ */
+static bool names_result(const resolver_t *r, const ast_node_t *target) {
+    const symbol_t *proc = r->procedure;
+    if (!proc || proc->kind != SYM_FUNCTION || (target->flags & AST_PARENS)
+        || !symbols_named(proc, target->text, target->length)) {
+        return false;
+    }
+    if (target->kind == AST_NAME) {
+        return !is_local(r, target);
+    }
+    const ast_node_t *type = target->b;
+    return proc->owner && target->kind == AST_MEMBER && type->kind == AST_NAME
+           && !(type->flags & AST_PARENS) && symbols_named(proc->owner, type->text, type->length);
 }
 
 /**
@@ -372,6 +435,9 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
     symbol_t *field = symbols_find(base->record->fields, node->text, node->length);
+    if (!field) {
+        field = symbols_find(base->record->methods, node->text, node->length);
+    }
     if (!field) {
         semantic_raise(r->s, BASIC_ERR_ELEMENT_NOT_DEFINED, node->line);
     }
@@ -506,7 +572,19 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_TYPE:
         type_statement(r, node);
         return false;
+    case AST_ASSIGN:
+        if (node->op == TOK_EQUAL && names_result(r, node->a)) {
+            node->kind = AST_RESULT;
+            node->a    = node->b;
+            node->b    = NULL;
+        }
+        return true;
     case AST_NAME:
+        if (own_member(r, node)) {
+            node->kind = AST_MEMBER;
+            node->b    = this_node(r, AST_NAME, node->line);
+            return enter(v, node);
+        }
         resolve_name(r, node);
         return true;
     case AST_MEMBER:
@@ -525,6 +603,17 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         ast_walk(v, node->a);
         return false;
     case AST_CALL:
+        if (!node->b && own_member(r, node)) {
+            node->b         = ast_new(r->s->arena, AST_MEMBER, node->line);
+            node->b->text   = node->text;
+            node->b->length = node->length;
+            node->b->b      = this_node(r, AST_NAME, node->line);
+        }
+        if (node->b) {
+            ast_walk(v, node->a);
+            ast_walk(v, node->b);
+            return false;
+        }
         resolve_call(r, node);
         return true;
     case AST_GOTO:

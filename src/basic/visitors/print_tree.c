@@ -406,21 +406,29 @@ static void put_select(writer_t *w, const ast_node_t *node) {
  * @param node  the node
  */
 static void put_procedure(writer_t *w, const ast_node_t *node) {
-    put_head(w, node->kind == AST_SUB ? "SUB " : "FUNCTION ");
+    bool sub = node->kind == AST_SUB || (node->kind == AST_DECLARE && node->op == TOK_NONE);
+    put_head(w, node->kind == AST_DECLARE ? "DECLARE " : "");
+    put(w, sub ? "SUB " : "FUNCTION ");
+    if (node->d) {
+        put_name(w, node->d);
+        put(w, ".");
+    }
     put_name(w, node);
     put(w, " (");
     put_list(w, node->a, " ");
     put(w, ")");
-    if (node->kind == AST_FUNCTION) {
+    if (!sub) {
         put(w, " ");
         put_type_name(w, node);
     }
-    put_block(w, node->body);
+    if (node->kind != AST_DECLARE) {
+        put_block(w, node->body);
+    }
     put(w, ")");
 }
 
 /**
- * Writes a TYPE: (TYPE name {fields}).
+ * Writes a TYPE: (TYPE name {fields} {member procedures}).
  *
  * @param w     the writer
  * @param node  the node
@@ -433,6 +441,9 @@ static void put_type(writer_t *w, const ast_node_t *node) {
         put_type_name(w, node);
     } else {
         put_block(w, node->a);
+    }
+    if (node->b) {
+        put_block(w, node->b);
     }
     put(w, ")");
 }
@@ -546,7 +557,11 @@ static void put_simple(writer_t *w, const ast_node_t *node) {
         break;
     case AST_CALL:
         put_head(w, "CALL ");
-        put_name(w, node);
+        if (node->b) {
+            put_node(w, node->b);
+        } else {
+            put_name(w, node);
+        }
         break;
     case AST_COMMAND:
         put_head(w, token_name(node->op));
@@ -646,6 +661,7 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         break;
     case AST_SUB:
     case AST_FUNCTION:
+    case AST_DECLARE:
         put_procedure(w, node);
         break;
     case AST_TYPE:

@@ -31,74 +31,82 @@
  * runs, which have none. First FreeBASIC's compiler messages, then its
  * run-time errors, then SIXTYFOUR OS's own. New errors go at the end; the
  * numbers never change. */
-#define BASIC_ERRORS(X)                                                       \
-    X(SYNTAX, "SYNTAX", 0)                                                    \
-    X(VARIABLE_NOT_DECLARED, "VARIABLE NOT DECLARED", 0)                      \
-    X(TYPE_MISMATCH, "TYPE MISMATCH", 0)                                      \
-    X(DUPLICATED_DEFINITION, "DUPLICATED DEFINITION", 0)                      \
-    X(ARGUMENT_COUNT_MISMATCH, "ARGUMENT COUNT MISMATCH", 0)                  \
-    X(UNDEFINED_LABEL, "UNDEFINED LABEL", 0)                                  \
-    X(CANNOT_MODIFY_CONSTANT, "CANNOT MODIFY A CONSTANT", 0)                  \
-    X(ARRAY_INDEX_EXPECTED, "ARRAY ACCESS, INDEX EXPECTED", 0)                \
-    X(WRONG_NUMBER_OF_DIMENSIONS, "WRONG NUMBER OF DIMENSIONS", 1019)         \
-    X(ILLEGAL_OUTSIDE_FOR, "ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT", 0)     \
-    X(ILLEGAL_OUTSIDE_DO, "ILLEGAL OUTSIDE A DO COMPOUND STATEMENT", 0)       \
-    X(ILLEGAL_OUTSIDE_WHILE, "ILLEGAL OUTSIDE A WHILE COMPOUND STATEMENT", 0) \
-    X(ILLEGAL_OUTSIDE_SUB, "ILLEGAL OUTSIDE A SUB BLOCK", 0)                  \
-    X(ILLEGAL_OUTSIDE_FUNCTION, "ILLEGAL OUTSIDE A FUNCTION BLOCK", 0)        \
-    X(NEXT_WITHOUT_FOR, "NEXT WITHOUT FOR", 0)                                \
-    X(EXPECTED_NEXT, "EXPECTED 'NEXT'", 0)                                    \
-    X(LOOP_WITHOUT_DO, "LOOP WITHOUT DO", 0)                                  \
-    X(EXPECTED_LOOP, "EXPECTED 'LOOP'", 0)                                    \
-    X(WEND_WITHOUT_WHILE, "WEND WITHOUT WHILE", 0)                            \
-    X(EXPECTED_WEND, "EXPECTED 'WEND'", 0)                                    \
-    X(END_IF_WITHOUT_IF, "END IF WITHOUT IF", 0)                              \
-    X(ELSE_WITHOUT_IF, "ELSE WITHOUT IF", 0)                                  \
-    X(EXPECTED_END_IF, "EXPECTED 'END IF'", 0)                                \
-    X(END_SELECT_WITHOUT_SELECT, "END SELECT WITHOUT SELECT", 0)              \
-    X(EXPECTED_END_SELECT, "EXPECTED 'END SELECT'", 0)                        \
-    X(EXPECTED_END_SUB, "EXPECTED 'END SUB'", 0)                              \
-    X(EXPECTED_END_FUNCTION, "EXPECTED 'END FUNCTION'", 0)                    \
-    X(DIVISION_BY_ZERO, "DIVISION BY ZERO", 1000)                             \
-    X(ILLEGAL_FUNCTION_CALL, "ILLEGAL FUNCTION CALL", 1)                      \
-    X(OUT_OF_MEMORY, "OUT OF MEMORY", 4)                                      \
-    X(OUT_OF_BOUNDS_ARRAY_ACCESS, "OUT OF BOUNDS ARRAY ACCESS", 6)            \
-    X(FILE_NOT_FOUND, "FILE NOT FOUND", 2)                                    \
-    X(END_OF_FILE, "END OF FILE", 17)                                         \
-    X(BLOCK_NOT_ALLOWED_AT_READY, "BLOCK NOT ALLOWED AT READY", 0)            \
-    X(OVERFLOW, "OVERFLOW", 1001)                                             \
-    X(OUT_OF_DATA, "OUT OF DATA", 1002)                                       \
-    X(NO_PROGRAM, "NO PROGRAM", 1003)                                         \
-    X(PATH_NOT_FOUND, "PATH NOT FOUND", 1005)                                 \
-    X(DISK, "DISK", 1006)                                                     \
-    X(DRIVE_NOT_READY, "DRIVE NOT READY", 1007)                               \
-    X(FILE_TYPE_MISMATCH, "FILE TYPE MISMATCH", 1008)                         \
-    X(TOO_MANY_FILES, "TOO MANY FILES", 1009)                                 \
-    X(BAD_FILE_NUMBER, "BAD FILE NUMBER", 1010)                               \
-    X(FILE_ALREADY_OPEN, "FILE ALREADY OPEN", 1011)                           \
-    X(BREAK, "BREAK", 1004)                                                   \
-    X(BAD_FILE_MODE, "BAD FILE MODE", 1012)                                   \
-    X(FILE_ALREADY_EXISTS, "FILE ALREADY EXISTS", 1013)                       \
-    X(DISK_FULL, "DISK FULL", 1014)                                           \
-    X(BAD_FILE_NAME, "BAD FILE NAME", 1015)                                   \
-    X(DIRECTORY_NOT_EMPTY, "DIRECTORY NOT EMPTY", 1016)                       \
-    X(DIRECTORY_IN_USE, "DIRECTORY IN USE", 1017)                             \
-    X(FILE_IS_READ_ONLY, "FILE IS READ-ONLY", 1018)                           \
-    X(EXPECTED_END_TYPE, "EXPECTED 'END TYPE'", 0)                            \
-    X(UNDEFINED_TYPE, "UNDEFINED TYPE", 0)                                    \
-    X(ELEMENT_NOT_DEFINED, "ELEMENT NOT DEFINED", 0)                          \
-    X(RECURSIVE_TYPE, "RECURSIVE TYPE NOT ALLOWED", 0)                        \
-    X(EXPECTED_CONSTANT, "EXPECTED CONSTANT", 0)                              \
-    X(END_WITH_WITHOUT_WITH, "END WITH WITHOUT WITH", 0)                      \
-    X(EXPECTED_END_WITH, "EXPECTED 'END WITH'", 0)                            \
-    X(TOO_MANY_EXPRESSIONS, "TOO MANY EXPRESSIONS", 0)                        \
-    X(EXPECTED_CLOSING_BRACE, "EXPECTED '}'", 0)                              \
-    X(EXPECTED_OPENING_BRACE, "EXPECTED '{'", 0)                              \
-    X(VAR_LEN_ARRAY_INITIALIZED, "VAR-LEN ARRAYS CANNOT BE INITIALIZED", 0)   \
-    X(EXPECTED_ARRAY, "EXPECTED ARRAY", 0)                                    \
-    X(INVALID_DATA_TYPES, "INVALID DATA TYPES", 0)                            \
-    X(NO_MATCHING_OVERLOAD, "NO MATCHING OVERLOADED FUNCTION", 0)             \
-    X(EMPTY_TYPE, "AN ENUM, TYPE OR UNION CANNOT BE EMPTY", 0)
+#define BASIC_ERRORS(X)                                                                            \
+    X(SYNTAX, "SYNTAX", 0)                                                                         \
+    X(VARIABLE_NOT_DECLARED, "VARIABLE NOT DECLARED", 0)                                           \
+    X(TYPE_MISMATCH, "TYPE MISMATCH", 0)                                                           \
+    X(DUPLICATED_DEFINITION, "DUPLICATED DEFINITION", 0)                                           \
+    X(ARGUMENT_COUNT_MISMATCH, "ARGUMENT COUNT MISMATCH", 0)                                       \
+    X(UNDEFINED_LABEL, "UNDEFINED LABEL", 0)                                                       \
+    X(CANNOT_MODIFY_CONSTANT, "CANNOT MODIFY A CONSTANT", 0)                                       \
+    X(ARRAY_INDEX_EXPECTED, "ARRAY ACCESS, INDEX EXPECTED", 0)                                     \
+    X(WRONG_NUMBER_OF_DIMENSIONS, "WRONG NUMBER OF DIMENSIONS", 1019)                              \
+    X(ILLEGAL_OUTSIDE_FOR, "ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT", 0)                          \
+    X(ILLEGAL_OUTSIDE_DO, "ILLEGAL OUTSIDE A DO COMPOUND STATEMENT", 0)                            \
+    X(ILLEGAL_OUTSIDE_WHILE, "ILLEGAL OUTSIDE A WHILE COMPOUND STATEMENT", 0)                      \
+    X(ILLEGAL_OUTSIDE_SUB, "ILLEGAL OUTSIDE A SUB BLOCK", 0)                                       \
+    X(ILLEGAL_OUTSIDE_FUNCTION, "ILLEGAL OUTSIDE A FUNCTION BLOCK", 0)                             \
+    X(NEXT_WITHOUT_FOR, "NEXT WITHOUT FOR", 0)                                                     \
+    X(EXPECTED_NEXT, "EXPECTED 'NEXT'", 0)                                                         \
+    X(LOOP_WITHOUT_DO, "LOOP WITHOUT DO", 0)                                                       \
+    X(EXPECTED_LOOP, "EXPECTED 'LOOP'", 0)                                                         \
+    X(WEND_WITHOUT_WHILE, "WEND WITHOUT WHILE", 0)                                                 \
+    X(EXPECTED_WEND, "EXPECTED 'WEND'", 0)                                                         \
+    X(END_IF_WITHOUT_IF, "END IF WITHOUT IF", 0)                                                   \
+    X(ELSE_WITHOUT_IF, "ELSE WITHOUT IF", 0)                                                       \
+    X(EXPECTED_END_IF, "EXPECTED 'END IF'", 0)                                                     \
+    X(END_SELECT_WITHOUT_SELECT, "END SELECT WITHOUT SELECT", 0)                                   \
+    X(EXPECTED_END_SELECT, "EXPECTED 'END SELECT'", 0)                                             \
+    X(EXPECTED_END_SUB, "EXPECTED 'END SUB'", 0)                                                   \
+    X(EXPECTED_END_FUNCTION, "EXPECTED 'END FUNCTION'", 0)                                         \
+    X(DIVISION_BY_ZERO, "DIVISION BY ZERO", 1000)                                                  \
+    X(ILLEGAL_FUNCTION_CALL, "ILLEGAL FUNCTION CALL", 1)                                           \
+    X(OUT_OF_MEMORY, "OUT OF MEMORY", 4)                                                           \
+    X(OUT_OF_BOUNDS_ARRAY_ACCESS, "OUT OF BOUNDS ARRAY ACCESS", 6)                                 \
+    X(FILE_NOT_FOUND, "FILE NOT FOUND", 2)                                                         \
+    X(END_OF_FILE, "END OF FILE", 17)                                                              \
+    X(BLOCK_NOT_ALLOWED_AT_READY, "BLOCK NOT ALLOWED AT READY", 0)                                 \
+    X(OVERFLOW, "OVERFLOW", 1001)                                                                  \
+    X(OUT_OF_DATA, "OUT OF DATA", 1002)                                                            \
+    X(NO_PROGRAM, "NO PROGRAM", 1003)                                                              \
+    X(PATH_NOT_FOUND, "PATH NOT FOUND", 1005)                                                      \
+    X(DISK, "DISK", 1006)                                                                          \
+    X(DRIVE_NOT_READY, "DRIVE NOT READY", 1007)                                                    \
+    X(FILE_TYPE_MISMATCH, "FILE TYPE MISMATCH", 1008)                                              \
+    X(TOO_MANY_FILES, "TOO MANY FILES", 1009)                                                      \
+    X(BAD_FILE_NUMBER, "BAD FILE NUMBER", 1010)                                                    \
+    X(FILE_ALREADY_OPEN, "FILE ALREADY OPEN", 1011)                                                \
+    X(BREAK, "BREAK", 1004)                                                                        \
+    X(BAD_FILE_MODE, "BAD FILE MODE", 1012)                                                        \
+    X(FILE_ALREADY_EXISTS, "FILE ALREADY EXISTS", 1013)                                            \
+    X(DISK_FULL, "DISK FULL", 1014)                                                                \
+    X(BAD_FILE_NAME, "BAD FILE NAME", 1015)                                                        \
+    X(DIRECTORY_NOT_EMPTY, "DIRECTORY NOT EMPTY", 1016)                                            \
+    X(DIRECTORY_IN_USE, "DIRECTORY IN USE", 1017)                                                  \
+    X(FILE_IS_READ_ONLY, "FILE IS READ-ONLY", 1018)                                                \
+    X(EXPECTED_END_TYPE, "EXPECTED 'END TYPE'", 0)                                                 \
+    X(UNDEFINED_TYPE, "UNDEFINED TYPE", 0)                                                         \
+    X(ELEMENT_NOT_DEFINED, "ELEMENT NOT DEFINED", 0)                                               \
+    X(RECURSIVE_TYPE, "RECURSIVE TYPE NOT ALLOWED", 0)                                             \
+    X(EXPECTED_CONSTANT, "EXPECTED CONSTANT", 0)                                                   \
+    X(END_WITH_WITHOUT_WITH, "END WITH WITHOUT WITH", 0)                                           \
+    X(EXPECTED_END_WITH, "EXPECTED 'END WITH'", 0)                                                 \
+    X(TOO_MANY_EXPRESSIONS, "TOO MANY EXPRESSIONS", 0)                                             \
+    X(EXPECTED_CLOSING_BRACE, "EXPECTED '}'", 0)                                                   \
+    X(EXPECTED_OPENING_BRACE, "EXPECTED '{'", 0)                                                   \
+    X(VAR_LEN_ARRAY_INITIALIZED, "VAR-LEN ARRAYS CANNOT BE INITIALIZED", 0)                        \
+    X(EXPECTED_ARRAY, "EXPECTED ARRAY", 0)                                                         \
+    X(INVALID_DATA_TYPES, "INVALID DATA TYPES", 0)                                                 \
+    X(NO_MATCHING_OVERLOAD, "NO MATCHING OVERLOADED FUNCTION", 0)                                  \
+    X(EMPTY_TYPE, "AN ENUM, TYPE OR UNION CANNOT BE EMPTY", 0)                                     \
+    X(DECLARATION_OUTSIDE_CLASS, "DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS", 0)         \
+    X(AMBIGUOUS_OVERLOAD, "AMBIGUOUS CALL TO OVERLOADED FUNCTION", 0)                              \
+    X(UNDEFINED_REFERENCE, "UNDEFINED REFERENCE", 0)                                               \
+    X(EXPECTED_END_OF_LINE, "EXPECTED END-OF-LINE", 0)                                             \
+    X(EXPECTED_EQUAL, "EXPECTED '='", 0)                                                           \
+    X(KEYWORD_FIELDS_IN_CLASS,                                                                     \
+      "FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES", \
+      0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 
