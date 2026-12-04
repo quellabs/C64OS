@@ -353,8 +353,11 @@ static void test_machine(void) {
     machine_add_key('A');
     machine_add_key(KEY_UP);
     machine_add_key(KEY_CLEAR);
-    execute("PRINT INKEY; ASC(INKEY, 2); ASC(INKEY); INKEY; \"|\"", false);
-    CHECK(strcmp(machine_output(), "A 72 27|\n") == 0);
+    machine_add_key(KEY_CTRL('S'));
+    machine_add_key(KEY_PAGE_DOWN);
+    execute("PRINT INKEY; ASC(INKEY, 2); ASC(INKEY); ASC(INKEY); ASC(INKEY, 2); INKEY; \"|\"",
+            false);
+    CHECK(strcmp(machine_output(), "A 72 27 19 81|\n") == 0);
 
     CHECK(prints("COLOR 14, 1: COLOR , &H123456: BORDER 2: CLS: LOCATE 3, 5: PRINT CSRLIN",
                  "<FFFF55/0000AA><FFFF55/123456><B00AA00><CLS> 3\n"));

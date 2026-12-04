@@ -337,25 +337,35 @@ static double peek(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * INKEY: the key pressed, without waiting: a character (ESC is CHR(27)),
- * or for the cursor keys and others CHR(255) and the key's code, as in
- * FreeBASIC.
+ * INKEY: the key pressed, without waiting, as in FreeBASIC: a character (ESC
+ * is CHR(27), CTRL+A to CTRL+Z are CHR(1) to CHR(26)), or for the cursor keys
+ * and others CHR(255) and the key's code.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
  * @return      the key as a string; "" if none was pressed
  */
 static basic_string_t *inkey(interp_t *in, const ast_node_t *node) {
-    static const char codes[] = { 72, 80, 75, 77, 71, 79, 83 }; /* KEY_UP to KEY_DELETE */
+    /* FreeBASIC's codes for KEY_UP to KEY_PAGE_DOWN; 0 for keys it has none for. */
+    static const char codes[] = { 72, 80, 75, 77, 71, 79, 83, 0, 0, 73, 81 };
     int               key     = interp_key(in, false, node->line);
-    char              text[2] = { (char)(key == KEY_CLEAR ? 27 : key), 0 };
-    if (key >= KEY_UP && key <= KEY_DELETE) {
-        text[0] = (char)255;
-        text[1] = codes[key - KEY_UP];
+
+    /* Keys with a FreeBASIC extended code: CHR(255) and the code. */
+    if (key >= KEY_UP && key <= KEY_PAGE_DOWN && codes[key - KEY_UP]) {
+        const char text[2] = { (char)255, codes[key - KEY_UP] };
         return string_new(in->heap, text, 2, node->line);
     }
-    bool character = (key >= 0 && key < 256) || key == KEY_CLEAR;
-    return string_new(in->heap, text, character ? 1 : 0, node->line);
+
+    /* Characters, ESC and CTRL+letter: one character; anything else: "". */
+    char text[1] = { (char)key };
+    if (key == KEY_CLEAR) {
+        text[0] = 27;
+    } else if (KEY_IS_CTRL(key)) {
+        text[0] = (char)(key - KEY_CTRL_BASE);
+    } else if (key < 0 || key >= 256) {
+        return string_new(in->heap, text, 0, node->line);
+    }
+    return string_new(in->heap, text, 1, node->line);
 }
 
 /**

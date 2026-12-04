@@ -69,25 +69,13 @@ static bool       caps_lock; /* shared by all keyboards, as by the PS/2 one */
  * @return       an ASCII character or KEY_* code, or KEY_NONE
  */
 static int special_key(uint8_t usage) {
-    static const char keypad[] = "/*-+\r1234567890."; /* usages 0x54-0x63 */
+    /* Usages 0x4A-0x52, in order. */
+    static const int  cursor_block[] = { KEY_HOME,  KEY_PAGE_UP, KEY_DELETE, KEY_END, KEY_PAGE_DOWN,
+                                         KEY_RIGHT, KEY_LEFT,    KEY_DOWN,   KEY_UP };
+    static const char keypad[]       = "/*-+\r1234567890."; /* usages 0x54-0x63 */
 
-    switch (usage) {
-    case 0x4A:
-        return KEY_HOME;
-    case 0x4C:
-        return KEY_DELETE;
-    case 0x4D:
-        return KEY_END;
-    case 0x4F:
-        return KEY_RIGHT;
-    case 0x50:
-        return KEY_LEFT;
-    case 0x51:
-        return KEY_DOWN;
-    case 0x52:
-        return KEY_UP;
-    default:
-        break;
+    if (usage >= 0x4A && usage <= 0x52) {
+        return cursor_block[usage - 0x4A];
     }
     if (usage >= 0x54 && usage <= 0x63) {
         return (unsigned char)keypad[usage - 0x54];
@@ -107,10 +95,15 @@ static int translate(uint8_t usage, uint8_t modifiers) {
         return special_key(usage);
     }
 
-    /* Caps Lock turns Shift around, for letters only. */
-    uint8_t i     = (uint8_t)(usage - USAGE_FIRST);
-    bool    shift = (modifiers & MOD_SHIFT) != 0;
-    if (keymap_normal[i] >= 'a' && keymap_normal[i] <= 'z' && caps_lock) {
+    /* Ctrl with a letter is a KEY_CTRL code; Caps Lock turns Shift around,
+     * for letters only. */
+    uint8_t i      = (uint8_t)(usage - USAGE_FIRST);
+    bool    shift  = (modifiers & MOD_SHIFT) != 0;
+    bool    letter = keymap_normal[i] >= 'a' && keymap_normal[i] <= 'z';
+    if (letter && (modifiers & MOD_CTRL)) {
+        return KEY_CTRL(keymap_normal[i]);
+    }
+    if (letter && caps_lock) {
         shift = !shift;
     }
     char c = shift ? keymap_shift[i] : keymap_normal[i];

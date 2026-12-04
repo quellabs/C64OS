@@ -383,7 +383,8 @@ screen and for data a program puts in the BASIC area on purpose.
 
 `INKEY` gives a character for ordinary keys, `CHR(13)` for RETURN, and for
 the others two characters: `CHR(255)` followed by the key's code: 72 up,
-80 down, 75 left, 77 right, 71 HOME, 79 END, 83 DELETE. ESC is `CHR(27)`.
+80 down, 75 left, 77 right, 71 HOME, 79 END, 83 DELETE, 73 PAGE UP, 81 PAGE
+DOWN. ESC is `CHR(27)`; CTRL+A to CTRL+Z are `CHR(1)` to `CHR(26)`.
 STOP (CTRL+ESC) never reaches `INKEY`: it stops the program (`?BREAK`).
 `SLEEP` leaves the key that ends it for `INKEY`.
 

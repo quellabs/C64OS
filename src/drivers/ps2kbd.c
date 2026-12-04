@@ -113,6 +113,10 @@ static int extended_key(uint8_t code) {
         return KEY_END;
     case 0x53:
         return KEY_DELETE;
+    case 0x49:
+        return KEY_PAGE_UP;
+    case 0x51:
+        return KEY_PAGE_DOWN;
     case 0x1C:
         return KEY_RETURN; /* keypad Enter */
     case 0x35:
@@ -184,19 +188,25 @@ static bool track_modifier(uint8_t code, bool released) {
 }
 
 /**
- * The character a key gives with the current Shift and Caps Lock state.
- * Caps Lock only affects letters, and Shift undoes it.
+ * The key a character key gives with the current Shift, Ctrl and Caps Lock
+ * state. Caps Lock only affects letters, and Shift undoes it; Ctrl with a
+ * letter gives a KEY_CTRL code.
  *
  * @param code  the scancode, below sizeof keymap_normal - 1
- * @return      the character, or 0 if the key has none
+ * @return      the character or KEY_CTRL code, or KEY_NONE if the key has none
  */
-static char key_character(uint8_t code) {
+static int key_character(uint8_t code) {
     bool shift = shift_left || shift_right;
     char c     = keymap_normal[code];
-    if (c >= 'a' && c <= 'z' && caps_lock) {
-        shift = !shift;
+    if (c >= 'a' && c <= 'z') {
+        if (ctrl_left || ctrl_right) {
+            return KEY_CTRL(c);
+        }
+        shift = caps_lock ? !shift : shift;
     }
-    return shift ? keymap_shift[code] : c;
+
+    c = shift ? keymap_shift[code] : c;
+    return c ? (unsigned char)c : KEY_NONE;
 }
 
 /**
@@ -234,9 +244,9 @@ static void handle_scancode(uint8_t sc) {
     if (code == SC_ESC) {
         keyboard_push(ctrl_left || ctrl_right ? KEY_STOP : KEY_CLEAR);
     } else if (code < sizeof keymap_normal - 1) {
-        char c = key_character(code);
-        if (c) {
-            keyboard_push((unsigned char)c);
+        int key = key_character(code);
+        if (key != KEY_NONE) {
+            keyboard_push(key);
         }
     }
 }
