@@ -1,0 +1,369 @@
+#include "kernel/files.h"
+#include "fs/volumes.h"
+#include "lib/lib.h"
+#include <stdbool.h>
+
+#define ATTRIBUTE_MASK  (KERNAL_ATTR_READ_ONLY | KERNAL_ATTR_HIDDEN | KERNAL_ATTR_SYSTEM \
+                         | KERNAL_ATTR_DIRECTORY)
+
+typedef enum {
+    HANDLE_FREE,
+    HANDLE_FILE,
+    HANDLE_DIRECTORY,
+} handle_kind_t;
+
+typedef struct {
+    handle_kind_t  kind;
+    volume_t      *volume;
+    fat32_file_t   file;        /* HANDLE_FILE */
+    uint64_t       position;    /* HANDLE_FILE: where the next read starts */
+    fat32_cursor_t cursor;      /* HANDLE_DIRECTORY */
+} handle_t;
+
+static handle_t handles[KERNAL_FILES_MAX];
+
+/**
+ * Turns the result of following a path into a KERNAL error code.
+ *
+ * @param result  what volumes_resolve said
+ * @return        0 for PATH_OK, else a KERNAL_ERR_* code
+ */
+static int64_t path_error(path_result_t result) {
+    switch (result) {
+    case PATH_OK:
+        return 0;
+    case PATH_NOT_FOUND:
+        return KERNAL_ERR_NOT_FOUND;
+    case PATH_NOT_DIRECTORY:
+        return KERNAL_ERR_NOT_DIRECTORY;
+    case PATH_TOO_LONG:
+        return KERNAL_ERR_TOO_LONG;
+    case PATH_DISK_ERROR:
+    default:
+        return KERNAL_ERR_DISK;
+    }
+}
+
+/**
+ * Follows a path on the selected drive.
+ *
+ * @param path    the path
+ * @param entry   receives what it leads to
+ * @param volume  receives the selected drive
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t find(const char *path, fat32_entry_t *entry, volume_t **volume) {
+    static char full_path[VOLUME_PATH_MAX + 1];
+    *volume = volumes_selected();
+    if (!*volume) {
+        return KERNAL_ERR_NO_DRIVE;
+    }
+    return path_error(volumes_resolve(*volume, path, entry, full_path));
+}
+
+/**
+ * Takes a free handle.
+ *
+ * @param kind    what it will be used for
+ * @param volume  the drive it belongs to
+ * @return        the handle's number (from 1), or KERNAL_ERR_TOO_MANY_FILES
+ */
+static int64_t take_handle(handle_kind_t kind, volume_t *volume) {
+    for (int64_t i = 0; i < KERNAL_FILES_MAX; i++) {
+        if (handles[i].kind == HANDLE_FREE) {
+            handles[i].kind   = kind;
+            handles[i].volume = volume;
+            return i + 1;
+        }
+    }
+    return KERNAL_ERR_TOO_MANY_FILES;
+}
+
+/**
+ * An open handle by number.
+ *
+ * @param handle  the number the program passed
+ * @param kind    the kind it must be
+ * @return        the handle, or NULL if it is not open as that kind
+ */
+static handle_t *get_handle(int64_t handle, handle_kind_t kind) {
+    if (handle < 1 || handle > KERNAL_FILES_MAX || handles[handle - 1].kind != kind) {
+        return NULL;
+    }
+    return &handles[handle - 1];
+}
+
+/**
+ * Describes a directory entry the way programs see it.
+ *
+ * @param entry  the entry
+ * @param info   filled in
+ */
+static void describe(const fat32_entry_t *entry, kernal_file_info_t *info) {
+    info->size       = entry->size;
+    info->attributes = entry->attributes & ATTRIBUTE_MASK;
+    memcpy(info->name, entry->name, strlen(entry->name) + 1);
+}
+
+/**
+ * KERNAL_OPEN: opens a file for reading.
+ *
+ * @param path  the file's path
+ * @return      the handle, or a KERNAL_ERR_* code (KERNAL_ERR_IS_DIRECTORY
+ *              for a directory)
+ */
+int64_t files_open(const char *path) {
+    static fat32_entry_t entry;
+    volume_t *volume;
+    int64_t error = find(path, &entry, &volume);
+    if (error) {
+        return error;
+    }
+    if (entry.attributes & FAT32_ATTR_DIRECTORY) {
+        return KERNAL_ERR_IS_DIRECTORY;
+    }
+    int64_t handle = take_handle(HANDLE_FILE, volume);
+    if (handle > 0) {
+        handle_t *h = &handles[handle - 1];
+        fat32_file_start(&entry, &h->file);
+        h->position = 0;
+    }
+    return handle;
+}
+
+/**
+ * KERNAL_READ: reads from an open file, from its position on, and moves
+ * the position past what was read.
+ *
+ * @param handle  the file's handle
+ * @param buf     receives the data (checked by the caller)
+ * @param size    how many bytes to read at most
+ * @return        the number of bytes read (0 at the end of the file), or a
+ *                KERNAL_ERR_* code
+ */
+int64_t files_read(int64_t handle, uint8_t *buf, uint64_t size) {
+    handle_t *h = get_handle(handle, HANDLE_FILE);
+    if (!h) {
+        return KERNAL_ERR_BAD_HANDLE;
+    }
+    if (h->position >= h->file.size) {
+        return 0;
+    }
+    uint64_t got;
+    if (fat32_read_at(&h->volume->fs, &h->file, (uint32_t)h->position, buf, size, &got)
+        != FAT32_OK) {
+        return KERNAL_ERR_DISK;
+    }
+    h->position += got;
+    return (int64_t)got;
+}
+
+/**
+ * KERNAL_SEEK: moves an open file's position.
+ *
+ * @param handle    the file's handle
+ * @param position  bytes from the start of the file, at most its size
+ * @return          0, or a KERNAL_ERR_* code (KERNAL_ERR_BAD_ARGUMENT for a
+ *                  position past the end)
+ */
+int64_t files_seek(int64_t handle, uint64_t position) {
+    handle_t *h = get_handle(handle, HANDLE_FILE);
+    if (!h) {
+        return KERNAL_ERR_BAD_HANDLE;
+    }
+    if (position > h->file.size) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    h->position = position;
+    return 0;
+}
+
+/**
+ * KERNAL_CLOSE: closes a file or directory handle.
+ *
+ * @param handle  the handle
+ * @return        0, or KERNAL_ERR_BAD_HANDLE if it was not open
+ */
+int64_t files_close(int64_t handle) {
+    if (handle < 1 || handle > KERNAL_FILES_MAX || handles[handle - 1].kind == HANDLE_FREE) {
+        return KERNAL_ERR_BAD_HANDLE;
+    }
+    handles[handle - 1].kind = HANDLE_FREE;
+    return 0;
+}
+
+/**
+ * Closes every handle; called when a program ends.
+ */
+void files_close_all(void) {
+    for (size_t i = 0; i < KERNAL_FILES_MAX; i++) {
+        handles[i].kind = HANDLE_FREE;
+    }
+}
+
+/**
+ * KERNAL_STAT: describes a file or directory. The top directory ("/") has
+ * an empty name.
+ *
+ * @param path  its path
+ * @param info  filled in
+ * @return      0, or a KERNAL_ERR_* code
+ */
+int64_t files_stat(const char *path, kernal_file_info_t *info) {
+    static fat32_entry_t entry;
+    volume_t *volume;
+    int64_t error = find(path, &entry, &volume);
+    if (!error) {
+        describe(&entry, info);
+    }
+    return error;
+}
+
+/**
+ * KERNAL_OPENDIR: opens a directory to read its entries with
+ * files_readdir.
+ *
+ * @param path  the directory's path ("" or "." for the current one)
+ * @return      the handle, or a KERNAL_ERR_* code (KERNAL_ERR_NOT_DIRECTORY
+ *              for a file)
+ */
+int64_t files_opendir(const char *path) {
+    static fat32_entry_t entry;
+    volume_t *volume;
+    int64_t error = find(path, &entry, &volume);
+    if (error) {
+        return error;
+    }
+    if (!(entry.attributes & FAT32_ATTR_DIRECTORY)) {
+        return KERNAL_ERR_NOT_DIRECTORY;
+    }
+    int64_t handle = take_handle(HANDLE_DIRECTORY, volume);
+    if (handle > 0) {
+        fat32_dir_start(entry.first_cluster, &handles[handle - 1].cursor);
+    }
+    return handle;
+}
+
+/**
+ * KERNAL_READDIR: the next entry of an open directory, in the order on the
+ * disk, without "." and "..". Hidden and system entries are included.
+ *
+ * @param handle  the directory's handle
+ * @param info    receives the entry
+ * @return        1, 0 after the last entry, or a KERNAL_ERR_* code
+ */
+int64_t files_readdir(int64_t handle, kernal_file_info_t *info) {
+    static fat32_entry_t entry;
+    handle_t *h = get_handle(handle, HANDLE_DIRECTORY);
+    if (!h) {
+        return KERNAL_ERR_BAD_HANDLE;
+    }
+    switch (fat32_dir_next(&h->volume->fs, &h->cursor, &entry)) {
+    case FAT32_OK:
+        describe(&entry, info);
+        return 1;
+    case FAT32_NOT_FOUND:
+        return 0;
+    case FAT32_ERROR:
+    default:
+        return KERNAL_ERR_DISK;
+    }
+}
+
+/**
+ * KERNAL_CHDIR: changes the selected drive's current directory.
+ *
+ * @param path  the new directory
+ * @return      0, or a KERNAL_ERR_* code
+ */
+int64_t files_chdir(const char *path) {
+    volume_t *volume = volumes_selected();
+    if (!volume) {
+        return KERNAL_ERR_NO_DRIVE;
+    }
+    return path_error(volumes_change_directory(volume, path));
+}
+
+/**
+ * KERNAL_GETCWD: the selected drive's current directory, such as "/" or
+ * "/Games/Elite".
+ *
+ * @param buf   receives the path, NUL-terminated (checked by the caller)
+ * @param size  size of buf
+ * @return      the path's length, or a KERNAL_ERR_* code
+ *              (KERNAL_ERR_TOO_LONG if buf is too small)
+ */
+int64_t files_getcwd(char *buf, uint64_t size) {
+    const volume_t *volume = volumes_selected();
+    if (!volume) {
+        return KERNAL_ERR_NO_DRIVE;
+    }
+    size_t len = strlen(volume->path);
+    if (len >= size) {
+        return KERNAL_ERR_TOO_LONG;
+    }
+    memcpy(buf, volume->path, len + 1);
+    return (int64_t)len;
+}
+
+/**
+ * KERNAL_DRIVE_GET: the selected drive.
+ *
+ * @return  its letter, or KERNAL_ERR_NO_DRIVE if there are no drives
+ */
+int64_t files_drive_get(void) {
+    const volume_t *volume = volumes_selected();
+    return volume ? volume->letter : KERNAL_ERR_NO_DRIVE;
+}
+
+/**
+ * A drive by the letter a program passed.
+ *
+ * @param letter  the letter, upper or lower case
+ * @return        the volume, or NULL
+ */
+static volume_t *drive_by_letter(int64_t letter) {
+    if (letter < 0 || letter > 0x7F) {
+        return NULL;
+    }
+    return volumes_find((char)letter);
+}
+
+/**
+ * KERNAL_DRIVE_SET: selects a drive, as DRIVE B does.
+ *
+ * @param letter  the drive's letter, upper or lower case
+ * @return        0, or KERNAL_ERR_NO_DRIVE
+ */
+int64_t files_drive_set(int64_t letter) {
+    volume_t *volume = drive_by_letter(letter);
+    if (!volume) {
+        return KERNAL_ERR_NO_DRIVE;
+    }
+    volumes_select(volume);
+    return 0;
+}
+
+/**
+ * KERNAL_DRIVE_INFO: describes a drive. The first call for a drive may take
+ * a moment, if the free space has to be counted.
+ *
+ * @param letter  the drive's letter, upper or lower case
+ * @param info    filled in
+ * @return        0, or a KERNAL_ERR_* code
+ */
+int64_t files_drive_info(int64_t letter, kernal_drive_info_t *info) {
+    volume_t *volume = drive_by_letter(letter);
+    if (!volume) {
+        return KERNAL_ERR_NO_DRIVE;
+    }
+    uint64_t free;
+    if (fat32_free_bytes(&volume->fs, &free) != FAT32_OK) {
+        return KERNAL_ERR_DISK;
+    }
+    info->total_bytes = (uint64_t)volume->fs.cluster_count * volume->fs.cluster_bytes;
+    info->free_bytes  = free;
+    info->letter      = volume->letter;
+    memcpy(info->label, volume->fs.label, sizeof info->label);
+    return 0;
+}

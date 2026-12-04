@@ -1,5 +1,6 @@
 #include "kernel/syscalls.h"
 #include "kernel/console.h"
+#include "kernel/files.h"
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
@@ -10,6 +11,7 @@
 #define PUTS_MAX        65536       /* longest string KERNAL_PUTS prints */
 #define READLINE_MAX    1024        /* longest line KERNAL_READLINE returns */
 #define FAILED          ((uint64_t)-1)
+#define PATH_SIZE       (KERNAL_NAME_MAX + 1)
 
 /**
  * KERNAL_PUTS: prints a NUL-terminated string from program memory, checking
@@ -80,18 +82,132 @@ static uint64_t get_cursor(uint64_t col_address, uint64_t row_address) {
 }
 
 /**
+ * Whether the program may read (or write) a range of memory.
+ *
+ * @param address  start of the range
+ * @param size     length in bytes; 0 is always fine
+ * @param write    whether the kernel will write to it
+ * @return         true if the whole range is the program's
+ */
+static bool user_memory(uint64_t address, uint64_t size, bool write) {
+    return size == 0 || paging_user_accessible(address, size, write);
+}
+
+/**
+ * Copies a path (a NUL-terminated string) from program memory, checking
+ * each page before reading from it.
+ *
+ * @param address  the string, in program memory
+ * @param out      receives it (PATH_SIZE bytes)
+ * @return         0, KERNAL_ERR_BAD_ARGUMENT if it is not readable memory,
+ *                 or KERNAL_ERR_TOO_LONG
+ */
+static int64_t copy_path(uint64_t address, char *out) {
+    uint64_t checked_to = address;
+    for (size_t i = 0; i < PATH_SIZE; i++) {
+        uint64_t at = address + i;
+        if (at >= checked_to) {
+            uint64_t page_end = (at | 0xFFF) + 1;
+            if (!paging_user_accessible(at, page_end - at, false)) {
+                return KERNAL_ERR_BAD_ARGUMENT;
+            }
+            checked_to = page_end;
+        }
+        out[i] = *(const volatile char *)(uintptr_t)at;
+        if (out[i] == '\0') {
+            return 0;
+        }
+    }
+    return KERNAL_ERR_TOO_LONG;
+}
+
+/**
+ * The file calls that take a path: copies it in, checks the info
+ * structure KERNAL_STAT fills in, and calls the files module.
+ *
+ * @param number  KERNAL_OPEN, KERNAL_STAT, KERNAL_OPENDIR or KERNAL_CHDIR
+ * @param path    the path, in program memory
+ * @param info    KERNAL_STAT: the program's kernal_file_info_t
+ * @return        the call's result
+ */
+static int64_t path_call(uint64_t number, uint64_t path, uint64_t info) {
+    static char buffer[PATH_SIZE];
+    int64_t error = copy_path(path, buffer);
+    if (error) {
+        return error;
+    }
+    switch (number) {
+    case KERNAL_OPEN:
+        return files_open(buffer);
+    case KERNAL_OPENDIR:
+        return files_opendir(buffer);
+    case KERNAL_CHDIR:
+        return files_chdir(buffer);
+    case KERNAL_STAT:
+    default:
+        if (!user_memory(info, sizeof(kernal_file_info_t), true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return files_stat(buffer, (kernal_file_info_t *)(uintptr_t)info);
+    }
+}
+
+/**
+ * The file and drive calls that take no path.
+ *
+ * @param number  which KERNAL function
+ * @param a1      first argument
+ * @param a2      second argument
+ * @param a3      third argument
+ * @return        the call's result
+ */
+static int64_t file_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3) {
+    switch (number) {
+    case KERNAL_READ:
+        if (!user_memory(a2, a3, true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return files_read((int64_t)a1, (uint8_t *)(uintptr_t)a2, a3);
+    case KERNAL_SEEK:
+        return files_seek((int64_t)a1, a2);
+    case KERNAL_CLOSE:
+        return files_close((int64_t)a1);
+    case KERNAL_READDIR:
+        if (!user_memory(a2, sizeof(kernal_file_info_t), true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return files_readdir((int64_t)a1, (kernal_file_info_t *)(uintptr_t)a2);
+    case KERNAL_GETCWD:
+        if (a2 == 0 || !user_memory(a1, a2, true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return files_getcwd((char *)(uintptr_t)a1, a2);
+    case KERNAL_DRIVE_GET:
+        return files_drive_get();
+    case KERNAL_DRIVE_SET:
+        return files_drive_set((int64_t)a1);
+    case KERNAL_DRIVE_INFO:
+        if (!user_memory(a2, sizeof(kernal_drive_info_t), true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return files_drive_info((int64_t)a1, (kernal_drive_info_t *)(uintptr_t)a2);
+    default:
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+}
+
+/**
  * Handles a system call from a program (the syscall handler registered with
  * usermode_init). Runs with interrupts on, on the kernel stack.
  *
  * @param number  which KERNAL function (enum kernal_call)
  * @param a1      first argument
  * @param a2      second argument
- * @param a3      third argument (unused so far)
+ * @param a3      third argument
  * @param a4      fourth argument (unused so far)
  * @return        the function's result; FAILED for an unknown function
  */
 uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
-    (void)a3;
     (void)a4;
     switch (number) {
     case KERNAL_EXIT:
@@ -119,6 +235,20 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
         return read_line(a1, a2);
     case KERNAL_TICKS:
         return timer_ticks();
+    case KERNAL_OPEN:
+    case KERNAL_STAT:
+    case KERNAL_OPENDIR:
+    case KERNAL_CHDIR:
+        return (uint64_t)path_call(number, a1, a2);
+    case KERNAL_READ:
+    case KERNAL_SEEK:
+    case KERNAL_CLOSE:
+    case KERNAL_READDIR:
+    case KERNAL_GETCWD:
+    case KERNAL_DRIVE_GET:
+    case KERNAL_DRIVE_SET:
+    case KERNAL_DRIVE_INFO:
+        return (uint64_t)file_call(number, a1, a2, a3);
     default:
         return FAILED;
     }

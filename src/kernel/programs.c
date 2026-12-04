@@ -1,4 +1,5 @@
 #include "kernel/programs.h"
+#include "kernel/files.h"
 #include "kernel/heap.h"
 #include "kernel/memmap.h"
 #include "kernel/pages.h"
@@ -224,6 +225,7 @@ program_result_t program_run(const char *path, uint64_t *exit_code) {
     crashed = false;
     uint64_t code = usermode_enter(MEMMAP_PROGRAM_BASE + image.entry_rva, STACK_TOP - 40);
     cpu_sti();                          /* a crash returns with interrupts off */
+    files_close_all();
 
     unmap_range(MEMMAP_PROGRAM_BASE, image.image_size);
     unmap_range(STACK_BASE, MEMMAP_STACK_SIZE);

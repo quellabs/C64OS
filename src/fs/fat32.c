@@ -20,11 +20,14 @@
 #define FSINFO_STRUCT       0x61417272
 
 /* Shared buffers (see fat32.h: not reentrant). fat_owner/fat_lba say which
- * FAT sector fat_sector holds; fat_owner NULL means none. */
+ * FAT sector fat_sector holds, cluster_owner/cluster_number which cluster
+ * the cluster buffer holds; an owner of NULL means none. */
 static uint8_t        cluster[CLUSTER_MAX];
 static uint8_t        fat_sector[DRIVE_SECTOR_MAX];
 static const fat32_t *fat_owner;
 static uint64_t       fat_lba;
+static const fat32_t *cluster_owner;
+static uint32_t       cluster_number;
 
 /**
  * Reads a little-endian 16-bit value.
@@ -92,15 +95,25 @@ static bool fat_entry(const fat32_t *fs, uint32_t c, uint32_t *next) {
 }
 
 /**
- * Reads one cluster into the shared cluster buffer.
+ * Reads one cluster into the shared cluster buffer, unless it is there
+ * already.
  *
  * @param fs  the filesystem
  * @param c   a valid cluster number
  * @return    false if the read failed
  */
 static bool read_cluster(const fat32_t *fs, uint32_t c) {
+    if (cluster_owner == fs && cluster_number == c) {
+        return true;
+    }
+    cluster_owner = NULL;
     uint64_t lba = fs->data_start + (uint64_t)(c - 2) * fs->cluster_sectors;
-    return drive_read(fs->drive, lba, fs->cluster_sectors, cluster);
+    if (!drive_read(fs->drive, lba, fs->cluster_sectors, cluster)) {
+        return false;
+    }
+    cluster_owner  = fs;
+    cluster_number = c;
+    return true;
 }
 
 /**
@@ -213,30 +226,37 @@ static void long_name_text(const long_name_t *ln, char *out) {
 }
 
 /**
- * Goes through a directory's entries, following its cluster chain.
+ * Goes through a directory's entries from a cursor on, following its
+ * cluster chain. When visit stops the scan, the cursor is left just after
+ * the entry it stopped at; at the end of the directory it is marked done.
  *
  * @param fs           the filesystem
- * @param directory    the directory's first cluster
+ * @param cursor       where to start; updated
  * @param with_volume  also deliver the volume label entry (name = label)
  * @param visit        called for each entry; false stops the listing
  * @param context      passed to visit
  * @return             FAT32_OK, or FAT32_ERROR on a read error or damage
  */
-static fat32_result_t scan_directory(const fat32_t *fs, uint32_t directory, bool with_volume,
-                                     fat32_visit_t visit, void *context) {
+static fat32_result_t scan_from(const fat32_t *fs, fat32_cursor_t *cursor, bool with_volume,
+                                fat32_visit_t visit, void *context) {
     static long_name_t ln;
     static fat32_entry_t entry;
     ln.valid = false;
+    if (cursor->done) {
+        return FAT32_OK;
+    }
 
-    uint32_t c = directory;
+    uint32_t c = cursor->cluster;
+    uint32_t offset = cursor->offset;
     for (uint32_t steps = 0; steps < fs->cluster_count; steps++) {
         if (!valid_cluster(fs, c) || !read_cluster(fs, c)) {
             return FAT32_ERROR;
         }
-        for (uint32_t offset = 0; offset < fs->cluster_bytes; offset += ENTRY_SIZE) {
+        for (; offset < fs->cluster_bytes; offset += ENTRY_SIZE) {
             const uint8_t *e = cluster + offset;
             uint8_t attributes = e[11];
             if (e[0] == ENTRY_END) {
+                cursor->done = true;
                 return FAT32_OK;
             }
             if (e[0] == ENTRY_DELETED) {
@@ -267,6 +287,8 @@ static fat32_result_t scan_directory(const fat32_t *fs, uint32_t directory, bool
             entry.first_cluster = (uint32_t)get16(e + 20) << 16 | get16(e + 26);
             entry.size          = attributes & FAT32_ATTR_DIRECTORY ? 0 : get32(e + 28);
             if (!visit(&entry, context)) {
+                cursor->cluster = c;
+                cursor->offset  = offset + ENTRY_SIZE;
                 return FAT32_OK;
             }
         }
@@ -275,11 +297,30 @@ static fat32_result_t scan_directory(const fat32_t *fs, uint32_t directory, bool
             return FAT32_ERROR;
         }
         if (next >= END_OF_CHAIN) {
+            cursor->done = true;
             return FAT32_OK;
         }
         c = next;
+        offset = 0;
     }
     return FAT32_ERROR;                     /* the chain loops */
+}
+
+/**
+ * Goes through all of a directory's entries.
+ *
+ * @param fs           the filesystem
+ * @param directory    the directory's first cluster
+ * @param with_volume  also deliver the volume label entry (name = label)
+ * @param visit        called for each entry; false stops the listing
+ * @param context      passed to visit
+ * @return             FAT32_OK, or FAT32_ERROR on a read error or damage
+ */
+static fat32_result_t scan_directory(const fat32_t *fs, uint32_t directory, bool with_volume,
+                                     fat32_visit_t visit, void *context) {
+    fat32_cursor_t cursor;
+    fat32_dir_start(directory, &cursor);
+    return scan_from(fs, &cursor, with_volume, visit, context);
 }
 
 /**
@@ -311,7 +352,8 @@ static bool take_label(const fat32_entry_t *entry, void *context) {
  */
 bool fat32_mount(fat32_t *fs, const drive_t *drive, uint64_t start, uint64_t sectors) {
     uint8_t *b = fat_sector;
-    fat_owner = NULL;
+    fat_owner     = NULL;
+    cluster_owner = NULL;                   /* fs may have held another filesystem */
     if (!drive_read(drive, start, 1, b) || b[510] != 0x55 || b[511] != 0xAA) {
         return false;
     }
@@ -460,6 +502,112 @@ fat32_result_t fat32_read(const fat32_t *fs, const fat32_entry_t *file, fat32_da
 }
 
 /**
+ * Sets a cursor to the start of a directory, for fat32_dir_next.
+ *
+ * @param directory  the directory's first cluster
+ * @param cursor     the cursor
+ */
+void fat32_dir_start(uint32_t directory, fat32_cursor_t *cursor) {
+    cursor->cluster = directory;
+    cursor->offset  = 0;
+    cursor->done    = false;
+}
+
+/**
+ * Takes the first entry it is given (scan_from callback).
+ *
+ * @param entry    a directory entry
+ * @param context  where to copy it (fat32_entry_t *)
+ * @return         false: one is enough
+ */
+static bool take_entry(const fat32_entry_t *entry, void *context) {
+    *(fat32_entry_t *)context = *entry;
+    return false;
+}
+
+/**
+ * The next entry of a directory, as fat32_list would deliver it.
+ *
+ * @param fs      the filesystem
+ * @param cursor  where the previous call left off (see fat32_dir_start)
+ * @param entry   receives the entry
+ * @return        FAT32_OK, FAT32_NOT_FOUND after the last entry, or
+ *                FAT32_ERROR
+ */
+fat32_result_t fat32_dir_next(const fat32_t *fs, fat32_cursor_t *cursor, fat32_entry_t *entry) {
+    if (cursor->done) {
+        return FAT32_NOT_FOUND;
+    }
+    fat32_result_t result = scan_from(fs, cursor, false, take_entry, entry);
+    if (result != FAT32_OK) {
+        return result;
+    }
+    return cursor->done ? FAT32_NOT_FOUND : FAT32_OK;
+}
+
+/**
+ * Prepares to read a file with fat32_read_at.
+ *
+ * @param entry  the file's directory entry
+ * @param file   receives the reading state
+ */
+void fat32_file_start(const fat32_entry_t *entry, fat32_file_t *file) {
+    file->first_cluster = entry->first_cluster;
+    file->size          = entry->size;
+    file->cluster       = entry->first_cluster;
+    file->cluster_start = 0;
+}
+
+/**
+ * Reads part of a file. Reading on from where the last read ended only
+ * follows the cluster chain from there; going back starts from the file's
+ * first cluster.
+ *
+ * @param fs      the filesystem
+ * @param file    the reading state (see fat32_file_start); updated
+ * @param offset  where to start, in bytes from the start of the file
+ * @param out     receives the data
+ * @param length  how many bytes to read at most
+ * @param got     receives how many bytes were read: fewer than length only
+ *                at the end of the file
+ * @return        FAT32_OK, or FAT32_ERROR
+ */
+fat32_result_t fat32_read_at(const fat32_t *fs, fat32_file_t *file, uint32_t offset, uint8_t *out,
+                             uint64_t length, uint64_t *got) {
+    *got = 0;
+    if (offset >= file->size) {
+        return FAT32_OK;
+    }
+    if (length > file->size - offset) {
+        length = file->size - offset;
+    }
+    if (offset < file->cluster_start) {
+        file->cluster       = file->first_cluster;
+        file->cluster_start = 0;
+    }
+    while (*got < length) {
+        uint64_t at = offset + *got;
+        while (at - file->cluster_start >= fs->cluster_bytes) {
+            if (!valid_cluster(fs, file->cluster) || !fat_entry(fs, file->cluster, &file->cluster)) {
+                return FAT32_ERROR;
+            }
+            file->cluster_start += fs->cluster_bytes;
+        }
+        if (!valid_cluster(fs, file->cluster) || !read_cluster(fs, file->cluster)) {
+            return FAT32_ERROR;
+        }
+        uint64_t in = at - file->cluster_start;
+        uint64_t n  = fs->cluster_bytes - in;
+        if (n > length - *got) {
+            n = length - *got;
+        }
+        memcpy(out + *got, cluster + in, n);
+        *got += n;
+    }
+    return FAT32_OK;
+}
+
+/**
  * Free space on the filesystem. Uses the count the filesystem keeps if it
  * looks valid, else counts the free clusters in the FAT (once; that reads
  * the whole FAT, which takes a moment on a large drive).
@@ -477,6 +625,7 @@ fat32_result_t fat32_free_bytes(fat32_t *fs, uint64_t *bytes) {
         uint64_t free      = 0;
         for (uint64_t s = 0; s < sectors; s += per_read) {
             uint32_t n = sectors - s < per_read ? (uint32_t)(sectors - s) : per_read;
+            cluster_owner = NULL;
             if (!drive_read(fs->drive, fs->fat_start + s, n, cluster)) {
                 return FAT32_ERROR;
             }

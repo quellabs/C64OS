@@ -132,4 +132,141 @@ static inline uint64_t k_ticks(void) {
     return KERNAL_FUNCTION(uint64_t (*)(void), KERNAL_TICKS)();
 }
 
+/* ---- Files and drives -----------------------------------------------------
+ * Paths are on the selected drive, from its current directory unless they
+ * start with '/', with '/' between names. Calls that fail return a negative
+ * KERNAL_ERR_* code. Files are read-only for now. Handles still open when
+ * the program ends are closed. */
+
+/**
+ * Opens a file for reading.
+ *
+ * @param path  the file's path
+ * @return      a handle (1 or more), or a KERNAL_ERR_* code
+ */
+static inline int64_t k_open(const char *path) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_OPEN)(path);
+}
+
+/**
+ * Reads from an open file, from where the last read ended (or k_seek put
+ * the position).
+ *
+ * @param handle  from k_open
+ * @param buf     receives the data
+ * @param size    how many bytes to read at most
+ * @return        bytes read (fewer than size only at the end of the file,
+ *                0 at the end), or a KERNAL_ERR_* code
+ */
+static inline int64_t k_read(int64_t handle, void *buf, uint64_t size) {
+    return KERNAL_FUNCTION(int64_t (*)(int64_t, void *, uint64_t), KERNAL_READ)(handle, buf, size);
+}
+
+/**
+ * Moves the position in an open file.
+ *
+ * @param handle    from k_open
+ * @param position  bytes from the start, at most the file's size
+ * @return          0, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_seek(int64_t handle, uint64_t position) {
+    return KERNAL_FUNCTION(int64_t (*)(int64_t, uint64_t), KERNAL_SEEK)(handle, position);
+}
+
+/**
+ * Closes a file or directory handle.
+ *
+ * @param handle  from k_open or k_opendir
+ * @return        0, or KERNAL_ERR_BAD_HANDLE
+ */
+static inline int64_t k_close(int64_t handle) {
+    return KERNAL_FUNCTION(int64_t (*)(int64_t), KERNAL_CLOSE)(handle);
+}
+
+/**
+ * Describes a file or directory; also a way to see whether it exists.
+ *
+ * @param path  its path
+ * @param info  receives its size, attributes and name
+ * @return      0, or a KERNAL_ERR_* code (KERNAL_ERR_NOT_FOUND if it does
+ *              not exist)
+ */
+static inline int64_t k_stat(const char *path, kernal_file_info_t *info) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *, kernal_file_info_t *), KERNAL_STAT)(path, info);
+}
+
+/**
+ * Opens a directory to go through its entries with k_readdir.
+ *
+ * @param path  the directory ("" for the current one)
+ * @return      a handle, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_opendir(const char *path) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_OPENDIR)(path);
+}
+
+/**
+ * The next entry of an open directory, in the order on the disk (not
+ * sorted), without "." and "..".
+ *
+ * @param handle  from k_opendir
+ * @param info    receives the entry
+ * @return        1, 0 after the last entry, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_readdir(int64_t handle, kernal_file_info_t *info) {
+    return KERNAL_FUNCTION(int64_t (*)(int64_t, kernal_file_info_t *), KERNAL_READDIR)(handle, info);
+}
+
+/**
+ * Changes the selected drive's current directory, as CD does.
+ *
+ * @param path  the new directory
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_chdir(const char *path) {
+    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_CHDIR)(path);
+}
+
+/**
+ * The selected drive's current directory, such as "/" or "/GAMES".
+ *
+ * @param buf   receives the path, NUL-terminated
+ * @param size  size of buf (KERNAL_NAME_MAX + 1 is always enough)
+ * @return      the path's length, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_getcwd(char *buf, uint64_t size) {
+    return KERNAL_FUNCTION(int64_t (*)(char *, uint64_t), KERNAL_GETCWD)(buf, size);
+}
+
+/**
+ * The selected drive.
+ *
+ * @return  its letter ('A', 'B', ...), or KERNAL_ERR_NO_DRIVE
+ */
+static inline int64_t k_drive_get(void) {
+    return KERNAL_FUNCTION(int64_t (*)(void), KERNAL_DRIVE_GET)();
+}
+
+/**
+ * Selects a drive, as DRIVE B does. It stays selected after the program.
+ *
+ * @param letter  the drive's letter
+ * @return        0, or KERNAL_ERR_NO_DRIVE
+ */
+static inline int64_t k_drive_set(int letter) {
+    return KERNAL_FUNCTION(int64_t (*)(int), KERNAL_DRIVE_SET)(letter);
+}
+
+/**
+ * Describes a drive: its size, free space and label. Going from 'A' up
+ * until KERNAL_ERR_NO_DRIVE lists all drives.
+ *
+ * @param letter  the drive's letter
+ * @param info    receives the description
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_drive_info(int letter, kernal_drive_info_t *info) {
+    return KERNAL_FUNCTION(int64_t (*)(int, kernal_drive_info_t *), KERNAL_DRIVE_INFO)(letter, info);
+}
+
 #endif

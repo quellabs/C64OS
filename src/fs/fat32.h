@@ -2,7 +2,9 @@
  * FAT32 filesystem, read-only for now.
  *
  * Long file names are supported; characters outside ASCII read as '?'.
- * Directory entries are delivered in on-disk order through a callback. The
+ * Directory entries are delivered in on-disk order, through a callback or
+ * one at a time with a cursor; files are read whole through a callback, or
+ * in pieces from any offset. The
  * module works with static buffers, so it is not reentrant: callbacks must
  * not call fat32 functions themselves.
  */
@@ -46,6 +48,21 @@ typedef struct {
     uint32_t size;                  /* bytes; 0 for a directory */
 } fat32_entry_t;
 
+/* A place in a directory, for reading it an entry at a time. */
+typedef struct {
+    uint32_t cluster;
+    uint32_t offset;                /* of the next entry in the cluster */
+    bool     done;                  /* the end was reached */
+} fat32_cursor_t;
+
+/* A file being read in pieces. */
+typedef struct {
+    uint32_t first_cluster;
+    uint32_t size;
+    uint32_t cluster;               /* the cluster read last... */
+    uint64_t cluster_start;         /* ...and where it starts in the file */
+} fat32_file_t;
+
 /* Return false to stop the listing early. */
 typedef bool (*fat32_visit_t)(const fat32_entry_t *entry, void *context);
 
@@ -61,6 +78,15 @@ fat32_result_t fat32_find(const fat32_t *fs, uint32_t directory, const char *nam
 
 fat32_result_t fat32_read(const fat32_t *fs, const fat32_entry_t *file, fat32_data_t data,
                           void *context);
+
+void fat32_dir_start(uint32_t directory, fat32_cursor_t *cursor);
+
+fat32_result_t fat32_dir_next(const fat32_t *fs, fat32_cursor_t *cursor, fat32_entry_t *entry);
+
+void fat32_file_start(const fat32_entry_t *entry, fat32_file_t *file);
+
+fat32_result_t fat32_read_at(const fat32_t *fs, fat32_file_t *file, uint32_t offset, uint8_t *out,
+                             uint64_t length, uint64_t *got);
 
 fat32_result_t fat32_free_bytes(fat32_t *fs, uint64_t *bytes);
 

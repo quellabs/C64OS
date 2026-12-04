@@ -9,10 +9,13 @@
  *
  * The numbers below are the interface: new functions are only ever added at
  * the end, so programs keep working with newer kernels. Programs use the
- * k_* names from sdk/c64os.h.
+ * k_* names from sdk/c64os.h. Calls that can fail return a negative
+ * KERNAL_ERR_* code.
  */
 #ifndef C64OS_SHARED_KERNAL_H
 #define C64OS_SHARED_KERNAL_H
+
+#include <stdint.h>
 
 #define KERNAL_TABLE    0x0000F000ULL   /* address of entry 0 */
 #define KERNAL_STRIDE   16              /* bytes per entry */
@@ -29,7 +32,57 @@ enum kernal_call {
     KERNAL_TRYKEY,          /* int trykey(void): a key, or KEY_NONE */
     KERNAL_READLINE,        /* int readline(char *buf, int size): edit a line, returns its length */
     KERNAL_TICKS,           /* uint64 ticks(void): 60 Hz counter since boot (the C64's TI) */
+    KERNAL_OPEN,            /* int64 open(const char *path): a file handle, or an error */
+    KERNAL_READ,            /* int64 read(int64 handle, void *buf, uint64 size): bytes read, 0 at the end */
+    KERNAL_SEEK,            /* int64 seek(int64 handle, uint64 position): 0, or an error */
+    KERNAL_CLOSE,           /* int64 close(int64 handle): 0, or an error */
+    KERNAL_STAT,            /* int64 stat(const char *path, kernal_file_info_t *info) */
+    KERNAL_OPENDIR,         /* int64 opendir(const char *path): a directory handle, or an error */
+    KERNAL_READDIR,         /* int64 readdir(int64 handle, kernal_file_info_t *info): 1, 0 at the end */
+    KERNAL_CHDIR,           /* int64 chdir(const char *path): 0, or an error */
+    KERNAL_GETCWD,          /* int64 getcwd(char *buf, uint64 size): the path's length, or an error */
+    KERNAL_DRIVE_GET,       /* int64 drive_get(void): the selected drive's letter, or an error */
+    KERNAL_DRIVE_SET,       /* int64 drive_set(int letter): 0, or an error */
+    KERNAL_DRIVE_INFO,      /* int64 drive_info(int letter, kernal_drive_info_t *info) */
     KERNAL_CALL_COUNT
 };
+
+/* What calls return when they fail: always negative. */
+enum kernal_error {
+    KERNAL_ERR_BAD_ARGUMENT     = -1,   /* a pointer the program cannot use, a bad value */
+    KERNAL_ERR_NOT_FOUND        = -2,   /* no such file or directory */
+    KERNAL_ERR_NOT_DIRECTORY    = -3,   /* a directory was needed, it is a file */
+    KERNAL_ERR_IS_DIRECTORY     = -4,   /* a file was needed, it is a directory */
+    KERNAL_ERR_TOO_LONG         = -5,   /* a path too long, or a buffer too small for it */
+    KERNAL_ERR_DISK             = -6,   /* the drive could not be read, or is damaged */
+    KERNAL_ERR_TOO_MANY_FILES   = -7,   /* all handles are in use */
+    KERNAL_ERR_NO_DRIVE         = -8,   /* no drive with that letter, or no drives at all */
+    KERNAL_ERR_BAD_HANDLE       = -9,   /* not an open handle, or the wrong kind */
+};
+
+#define KERNAL_FILES_MAX    16          /* handles open at once */
+#define KERNAL_NAME_MAX     255         /* longest file name, and longest path */
+#define KERNAL_LABEL_MAX    11          /* longest drive label */
+
+/* File attributes (kernal_file_info_t.attributes). */
+#define KERNAL_ATTR_READ_ONLY   0x01
+#define KERNAL_ATTR_HIDDEN      0x02
+#define KERNAL_ATTR_SYSTEM      0x04
+#define KERNAL_ATTR_DIRECTORY   0x10
+
+/* A file or directory, as KERNAL_STAT and KERNAL_READDIR describe it. */
+typedef struct {
+    uint64_t size;                          /* bytes; 0 for a directory */
+    uint32_t attributes;                    /* KERNAL_ATTR_* */
+    char     name[KERNAL_NAME_MAX + 1];     /* as stored on the disk */
+} kernal_file_info_t;
+
+/* A drive, as KERNAL_DRIVE_INFO describes it. */
+typedef struct {
+    uint64_t total_bytes;
+    uint64_t free_bytes;
+    char     letter;
+    char     label[KERNAL_LABEL_MAX + 1];   /* may be empty */
+} kernal_drive_info_t;
 
 #endif

@@ -71,11 +71,65 @@ later versions of C64OS. The list is in `src/shared/kernal.h`:
 | 8 | `k_trykey()` | a key if one was pressed, else `KEY_NONE` |
 | 9 | `k_readline(buf, size)` | type a line with the screen editor |
 | 10 | `k_ticks()` | 60 Hz ticks since boot |
+| 11 | `k_open(path)` | open a file for reading: a handle |
+| 12 | `k_read(handle, buf, size)` | read from a file: bytes read, 0 at the end |
+| 13 | `k_seek(handle, position)` | move to a position in a file |
+| 14 | `k_close(handle)` | close a file or directory handle |
+| 15 | `k_stat(path, &info)` | size, attributes and name of a file or directory |
+| 16 | `k_opendir(path)` | open a directory: a handle |
+| 17 | `k_readdir(handle, &info)` | the next entry: 1, or 0 after the last |
+| 18 | `k_chdir(path)` | change the current directory (as `CD`) |
+| 19 | `k_getcwd(buf, size)` | the current directory, such as `/GAMES` |
+| 20 | `k_drive_get()` | the selected drive's letter |
+| 21 | `k_drive_set(letter)` | select a drive (as `DRIVE B`) |
+| 22 | `k_drive_info(letter, &info)` | a drive's label, size and free space |
 
 Pointers passed to the kernel are checked: a pointer to memory the program
 cannot reach makes the call fail (it returns -1); it never makes the kernel
 touch memory on the program's behalf that the program could not touch
 itself.
+
+## Files and drives
+
+The file calls work like the commands at the `READY.` prompt. Paths are on
+the **selected drive**, from its current directory unless they start with
+`/`, with `/` between names and `..` for the directory above; case does not
+matter. A path never carries a drive letter: `k_drive_set` selects the
+drive, and it stays selected when the program ends, as does the current
+directory. Files are read-only for now; writing comes later.
+
+`k_open` and `k_opendir` return a **handle**, a number from 1. Up to 16 can
+be open at once; a handle remembers the drive it was opened on, and all
+handles are closed when the program ends. `k_read` reads from where the
+last read ended, any amount at a time; `k_seek` moves that position.
+`k_readdir` gives a directory's entries in the order they are on the disk,
+not sorted, and without `.` and `..`. Both fill in a `kernal_file_info_t`:
+size, attributes (`KERNAL_ATTR_DIRECTORY`, `_HIDDEN`, `_SYSTEM`,
+`_READ_ONLY`) and the name as stored on the disk.
+
+A call that fails returns a negative error code (`shared/kernal.h`):
+
+| Code | Name | |
+|---|---|---|
+| -1 | `KERNAL_ERR_BAD_ARGUMENT` | a pointer the program cannot use, or a bad value |
+| -2 | `KERNAL_ERR_NOT_FOUND` | no such file or directory |
+| -3 | `KERNAL_ERR_NOT_DIRECTORY` | a directory was needed, it is a file |
+| -4 | `KERNAL_ERR_IS_DIRECTORY` | a file was needed, it is a directory |
+| -5 | `KERNAL_ERR_TOO_LONG` | a path too long (over 255), or a buffer too small for it |
+| -6 | `KERNAL_ERR_DISK` | the drive could not be read, or is damaged |
+| -7 | `KERNAL_ERR_TOO_MANY_FILES` | all 16 handles are in use |
+| -8 | `KERNAL_ERR_NO_DRIVE` | no drive with that letter, or no drives at all |
+| -9 | `KERNAL_ERR_BAD_HANDLE` | not an open handle, or the wrong kind |
+
+```c
+kernal_file_info_t info;
+int64_t dir = k_opendir("");            /* the current directory */
+while (k_readdir(dir, &info) == 1) {
+    k_puts(info.name);
+    k_putchar('\n');
+}
+k_close(dir);
+```
 
 ## Writing a program
 
@@ -95,5 +149,7 @@ int main(void) {
 
 Every folder in `src/programs/` is built by `build.ps1` into
 `build/programs/NAME.PRG`, and `run.ps1 -NewDisk` puts them on drive A.
-Two examples come with it: `HELLO` (colours, input, the timer) and `CRASH`
-(tries to read kernel memory, to show that a crash ends only the program).
+Three examples come with it: `HELLO` (colours, input, the timer), `CRASH`
+(tries to read kernel memory, to show that a crash ends only the program)
+and `FILES` (lists the drives and directories, reads `README.TXT`, and
+checks every file call, also the ones that must fail).

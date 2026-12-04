@@ -33,7 +33,9 @@ not.
   it in ring 3, one program at a time. Programs call the kernel through a
   KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
-  and C64OS carries on. A small SDK (`src/sdk`) and two example programs
+  and C64OS carries on. Programs can read files and directories, change
+  directory and select drives through handles (`k_open`, `k_read`,
+  `k_readdir`, ...). A small SDK (`src/sdk`) and three example programs
   come with it
 - A first command interpreter: `HELP`, `CLS`, and the `SHOW` family:
   `SHOW PCI` lists the PCI devices (vendor, device ID and type, such as
@@ -145,6 +147,7 @@ src/
 │   ├── disk_commands.c/h   DRIVE, CD, DIR, TYPE, RUN
 │   ├── programs.c/h        load and run .PRG files, KERNAL jump table, crashes
 │   ├── syscalls.c/h        what the jump table's entries do
+│   ├── files.c/h           files and drives for programs: handles, paths
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
