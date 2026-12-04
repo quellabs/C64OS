@@ -1,21 +1,21 @@
 #include "fs/partitions.h"
 #include "lib/lib.h"
 
-#define MBR_ENTRIES      446     /* offset of the four 16-byte partition entries */
-#define MBR_TYPE_GPT     0xEE    /* protective entry: the drive has a GPT */
-#define GPT_MAX_ENTRIES  256
+#define MBR_ENTRIES     446  /* offset of the four 16-byte partition entries */
+#define MBR_TYPE_GPT    0xEE /* protective entry: the drive has a GPT */
+#define GPT_MAX_ENTRIES 256
 
 /* MBR partition types for FAT32 (plain and "hidden", CHS and LBA). */
 static const uint8_t mbr_fat32_types[] = { 0x0B, 0x0C, 0x1B, 0x1C };
 
 /* GPT partition types that hold FAT, as stored on disk (mixed-endian GUIDs). */
-static const uint8_t gpt_basic_data[16] = {     /* EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 */
-    0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44,
-    0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7,
+static const uint8_t gpt_basic_data[16] = {
+    /* EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 */
+    0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44, 0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7,
 };
-static const uint8_t gpt_efi_system[16] = {     /* C12A7328-F81F-11D2-BA4B-00A0C93EC93B */
-    0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11,
-    0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B,
+static const uint8_t gpt_efi_system[16] = {
+    /* C12A7328-F81F-11D2-BA4B-00A0C93EC93B */
+    0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B,
 };
 
 /* What a GPT header says about its entry array. */
@@ -67,8 +67,8 @@ static bool is_fat32_boot_sector(const uint8_t *s) {
  * @param visit    the callback
  * @param context  passed to the callback
  */
-static void report(const drive_t *drive, uint64_t start, uint64_t sectors,
-                   partition_visit_t visit, void *context) {
+static void report(const drive_t *drive, uint64_t start, uint64_t sectors, partition_visit_t visit,
+                   void *context) {
     if (visit && start > 0 && sectors > 0 && start < drive->sector_count
         && sectors <= drive->sector_count - start) {
         visit(start, sectors, context);

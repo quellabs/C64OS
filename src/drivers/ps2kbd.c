@@ -3,19 +3,21 @@
 #include "arch/x86_64/interrupts.h"
 #include "drivers/keyboard.h"
 
-#define PS2_DATA      0x60
-#define PS2_STATUS    0x64      /* read */
-#define PS2_COMMAND   0x64      /* write */
+#define PS2_DATA    0x60
+#define PS2_STATUS  0x64 /* read */
+#define PS2_COMMAND 0x64 /* write */
 
-#define STATUS_OUTPUT_FULL  0x01
-#define STATUS_INPUT_FULL   0x02
+#define STATUS_OUTPUT_FULL 0x01
+#define STATUS_INPUT_FULL  0x02
 
 #define CFG_PORT1_IRQ       0x01
 #define CFG_PORT2_IRQ       0x02
 #define CFG_PORT1_CLOCK_OFF 0x10
-#define CFG_TRANSLATE       0x40    /* controller translates to scancode set 1 */
+#define CFG_TRANSLATE       0x40 /* controller translates to scancode set 1 */
 
-/* Scancode set 1 -> ASCII, US layout, codes 0x00-0x39 (0 = no character). */
+/* Scancode set 1 -> ASCII, US layout, codes 0x00-0x39 (0 = no character),
+ * one keyboard row per line. */
+// clang-format off
 static const char keymap_normal[] =
     "\0\x1b" "1234567890-=\b\t"
     "qwertyuiop[]\r\0"
@@ -26,16 +28,17 @@ static const char keymap_shift[] =
     "QWERTYUIOP{}\r\0"
     "ASDFGHJKL:\"~\0|"
     "ZXCVBNM<>?\0*\0 ";
+// clang-format on
 
-#define SC_ESC        0x01
-#define SC_LSHIFT     0x2A
-#define SC_RSHIFT     0x36
-#define SC_CAPSLOCK   0x3A
-#define SC_RELEASE    0x80
+#define SC_ESC      0x01
+#define SC_LSHIFT   0x2A
+#define SC_RSHIFT   0x36
+#define SC_CAPSLOCK 0x3A
+#define SC_RELEASE  0x80
 
 static bool shift_left, shift_right, caps_lock;
-static bool extended;           /* previous byte was the 0xE0 prefix */
-static int  skip_bytes;         /* remaining bytes of a Pause (0xE1) sequence */
+static bool extended;   /* previous byte was the 0xE0 prefix */
+static int  skip_bytes; /* remaining bytes of a Pause (0xE1) sequence */
 
 /**
  * Waits until the controller can accept a byte (its input buffer is empty).

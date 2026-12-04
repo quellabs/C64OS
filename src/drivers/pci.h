@@ -10,8 +10,8 @@
 #include <stdint.h>
 
 typedef struct {
-    uint8_t  bus, dev, fn;          /* where it is: written as bus:dev.fn */
-    uint16_t vendor, device;        /* IDs, as assigned by the PCI-SIG and the vendor */
+    uint8_t  bus, dev, fn;   /* where it is: written as bus:dev.fn */
+    uint16_t vendor, device; /* IDs, as assigned by the PCI-SIG and the vendor */
     uint8_t  class_code, subclass, prog_if, revision;
 } pci_device_t;
 
@@ -25,7 +25,7 @@ void pci_enable_device(const pci_device_t *device);
 
 /* Called by pci_enumerate for each device; context is passed through. */
 typedef void (*pci_visit_t)(const pci_device_t *device, void *context);
-void pci_enumerate(pci_visit_t visit, void *context);
+void         pci_enumerate(pci_visit_t visit, void *context);
 
 const char *pci_class_name(const pci_device_t *device);
 

@@ -410,9 +410,9 @@ static bool find_dir_target(const volume_t *v, char *argument, dir_target_t *tar
     }
 
     /* With one, follow the path to a directory ("/" alone is the top). */
-    *slash              = '\0';
-    path_result_t found = volumes_resolve(v, slash == argument ? "/" : argument, &directory,
-                                          full_path);
+    *slash = '\0';
+    path_result_t found =
+        volumes_resolve(v, slash == argument ? "/" : argument, &directory, full_path);
     if (found == PATH_OK && !(directory.attributes & FAT32_ATTR_DIRECTORY)) {
         found = PATH_NOT_DIRECTORY;
     }

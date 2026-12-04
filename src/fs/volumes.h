@@ -17,16 +17,16 @@
 
 typedef struct {
     char     letter;
-    size_t   drive;                         /* number of the drive it is on (drives_get) */
+    size_t   drive; /* number of the drive it is on (drives_get) */
     fat32_t  fs;
-    uint32_t directory;                     /* current directory: its first cluster */
-    char     path[VOLUME_PATH_MAX + 1];     /* current directory: "/" or "/GAMES/ELITE" */
+    uint32_t directory;                 /* current directory: its first cluster */
+    char     path[VOLUME_PATH_MAX + 1]; /* current directory: "/" or "/GAMES/ELITE" */
 } volume_t;
 
 typedef enum {
     PATH_OK,
     PATH_NOT_FOUND,
-    PATH_NOT_DIRECTORY,     /* a name before the last one is a file */
+    PATH_NOT_DIRECTORY, /* a name before the last one is a file */
     PATH_TOO_LONG,
     PATH_DISK_ERROR,
 } path_result_t;

@@ -20,15 +20,15 @@ typedef struct command command_t;
 
 struct command {
     const char      *name;
-    const char      *syntax;        /* arguments for HELP ("[LETTER]"), or NULL: none */
-    const char      *help;          /* one line for HELP; NULL for a family */
-    void           (*run)(const char *args);    /* NULL for a family */
-    const command_t *members;       /* a family's commands, else NULL */
+    const char      *syntax;                   /* arguments for HELP ("[LETTER]"), or NULL: none */
+    const char      *help;                     /* one line for HELP; NULL for a family */
+    void             (*run)(const char *args); /* NULL for a family */
+    const command_t *members;                  /* a family's commands, else NULL */
     size_t           member_count;
 };
 
-#define COUNT(array) (sizeof (array) / sizeof (array)[0])
-#define HELP_WIDTH   17             /* column where HELP's explanations start */
+#define COUNT(array) (sizeof(array) / sizeof(array)[0])
+#define HELP_WIDTH   17 /* column where HELP's explanations start */
 
 static void cmd_cls(const char *args);
 static void cmd_show_drives(const char *args);
@@ -42,15 +42,14 @@ static const command_t show_members[] = {
 };
 
 static const command_t commands[] = {
-    { "CD",      "[PATH]",    "SHOW OR CHANGE THE DIRECTORY", cmd_cd,   NULL, 0 },
-    { "CLS",     NULL,        "CLEAR THE SCREEN",            cmd_cls,   NULL, 0 },
-    { "DIR",     "[PATTERN]", "LIST THE FILES ON THE DRIVE", cmd_dir,   NULL, 0 },
-    { "DRIVE",   "[LETTER]",  "SHOW OR SELECT THE DRIVE",    cmd_drive, NULL, 0 },
-    { "HELP",    NULL,        "LIST THE COMMANDS",           cmd_help,  NULL, 0 },
-    { "RUN",     "NAME",      "RUN A PROGRAM (.PRG)",        cmd_run,   NULL, 0 },
-    { "SHOW",    NULL,        NULL,                          NULL,      show_members,
-                                                                        COUNT(show_members) },
-    { "TYPE",    "NAME",      "SHOW A TEXT FILE",            cmd_type,  NULL, 0 },
+    { "CD",    "[PATH]",    "SHOW OR CHANGE THE DIRECTORY", cmd_cd,    NULL,         0                   },
+    { "CLS",   NULL,        "CLEAR THE SCREEN",             cmd_cls,   NULL,         0                   },
+    { "DIR",   "[PATTERN]", "LIST THE FILES ON THE DRIVE",  cmd_dir,   NULL,         0                   },
+    { "DRIVE", "[LETTER]",  "SHOW OR SELECT THE DRIVE",     cmd_drive, NULL,         0                   },
+    { "HELP",  NULL,        "LIST THE COMMANDS",            cmd_help,  NULL,         0                   },
+    { "RUN",   "NAME",      "RUN A PROGRAM (.PRG)",         cmd_run,   NULL,         0                   },
+    { "SHOW",  NULL,        NULL,                           NULL,      show_members, COUNT(show_members) },
+    { "TYPE",  "NAME",      "SHOW A TEXT FILE",             cmd_type,  NULL,         0                   },
 };
 
 /**
@@ -226,6 +225,7 @@ static void uint_to_text(uint64_t value, char *out) {
  */
 static void size_to_text(uint64_t bytes, char *out) {
     static const char *const units[] = { " KB", " MB", " GB", " TB" };
+
     uint64_t value = bytes / 1000;
     size_t   unit  = 0;
 
@@ -331,11 +331,11 @@ static const char *next_word(const char **cursor, size_t *len) {
  * @param len    length of the word
  * @return       the matching command, or NULL
  */
-static const command_t *find_command(const command_t *table, size_t count,
-                                     const char *word, size_t len) {
+static const command_t *find_command(const command_t *table, size_t count, const char *word,
+                                     size_t len) {
     for (size_t i = 0; i < count; i++) {
         const char *name = table[i].name;
-        size_t j = 0;
+        size_t      j    = 0;
         while (j < len && name[j] && to_upper(word[j]) == name[j]) {
             j++;
         }
@@ -366,6 +366,7 @@ void command_execute(const char *line) {
     const command_t *command = find_command(commands, COUNT(commands), word, len);
     if (command && command->members) {
         const command_t *family = command;
+
         word = next_word(&line, &len);
         if (!word) {
             put_help(family);

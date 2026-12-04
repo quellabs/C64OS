@@ -17,7 +17,7 @@ enum {
     KEY_HOME,
     KEY_END,
     KEY_DELETE,
-    KEY_CLEAR,          /* ESC */
+    KEY_CLEAR, /* ESC */
 };
 
 #endif

@@ -5,7 +5,7 @@
 
 /* The FAT attribute bits programs get to see; they have the same values as
  * the KERNAL_ATTR_* bits. */
-#define ATTRIBUTE_MASK                                                                     \
+#define ATTRIBUTE_MASK \
     (KERNAL_ATTR_READ_ONLY | KERNAL_ATTR_HIDDEN | KERNAL_ATTR_SYSTEM | KERNAL_ATTR_DIRECTORY)
 
 typedef enum {

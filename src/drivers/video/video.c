@@ -3,10 +3,10 @@
 #include "lib/lib.h"
 #include "arch/x86_64/paging.h"
 
-#define MAX_COLS      256
-#define MAX_ROWS      160
-#define MAX_SCALE     8
-#define TARGET_LINES  360   /* scale = screen height / TARGET_LINES, so ~45 rows of text */
+#define MAX_COLS     256
+#define MAX_ROWS     160
+#define MAX_SCALE    8
+#define TARGET_LINES 360 /* scale = screen height / TARGET_LINES, so ~45 rows of text */
 
 /* Default palette: the C64's 16 colours (0xRRGGBB, "Pepto" measurements). */
 static const uint32_t palette_rgb[16] = {
@@ -18,11 +18,11 @@ static uint8_t screen_ram[MAX_COLS * MAX_ROWS];
 static uint8_t color_ram[MAX_COLS * MAX_ROWS];
 
 static video_info_t info;
-static uint32_t *fb;            /* framebuffer base */
-static uint32_t  pitch;         /* pixels per scan line */
-static uint32_t  cell;          /* cell size in pixels */
-static uint32_t  origin_x, origin_y;    /* top-left of the text area */
-static uint32_t  palette_px[16];        /* palette in the framebuffer's pixel format */
+static uint32_t    *fb;                 /* framebuffer base */
+static uint32_t     pitch;              /* pixels per scan line */
+static uint32_t     cell;               /* cell size in pixels */
+static uint32_t     origin_x, origin_y; /* top-left of the text area */
+static uint32_t     palette_px[16];     /* palette in the framebuffer's pixel format */
 
 static uint32_t cursor_col, cursor_row;
 static bool     cursor_visible;
@@ -58,14 +58,14 @@ static void draw_cell(uint32_t col, uint32_t row) {
     uint8_t attr = color_ram[idx];
 
     if (cursor_visible && col == cursor_col && row == cursor_row) {
-        attr = (uint8_t)((attr << 4) | (attr >> 4));   /* reverse video */
+        attr = (uint8_t)((attr << 4) | (attr >> 4)); /* reverse video */
     }
 
     uint32_t       fg    = palette_px[attr & 0x0F];
     uint32_t       bg    = palette_px[attr >> 4];
     const uint8_t *glyph = font8x8[ch < 128 ? ch : '?'];
     uint32_t       line[8 * MAX_SCALE];
-    uint32_t *dst = fb + (size_t)(origin_y + row * cell) * pitch + origin_x + col * cell;
+    uint32_t      *dst = fb + (size_t)(origin_y + row * cell) * pitch + origin_x + col * cell;
 
     /* Each glyph row becomes one scaled pixel line, copied scale times;
      * bit 0 of a glyph byte is its leftmost pixel. */
@@ -195,6 +195,7 @@ void video_put(uint32_t col, uint32_t row, uint8_t ch, uint8_t attr) {
     }
 
     size_t idx = (size_t)row * info.cols + col;
+
     screen_ram[idx] = ch;
     color_ram[idx]  = attr;
     draw_cell(col, row);

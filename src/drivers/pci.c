@@ -2,22 +2,22 @@
 #include "arch/x86_64/cpu.h"
 #include <stddef.h>
 
-#define CONFIG_ADDRESS  0xCF8
-#define CONFIG_DATA     0xCFC
+#define CONFIG_ADDRESS 0xCF8
+#define CONFIG_DATA    0xCFC
 
-#define REG_ID          0x00    /* vendor (low 16 bits), device (high) */
-#define REG_CLASS       0x08    /* revision, prog-if, subclass, class */
-#define REG_HEADER      0x0C    /* header type in bits 16-23 */
-#define MULTI_FUNCTION  0x80    /* in the header type: functions 1-7 exist */
-#define NO_DEVICE       0xFFFF  /* vendor ID read from an empty slot */
+#define REG_ID         0x00   /* vendor (low 16 bits), device (high) */
+#define REG_CLASS      0x08   /* revision, prog-if, subclass, class */
+#define REG_HEADER     0x0C   /* header type in bits 16-23 */
+#define MULTI_FUNCTION 0x80   /* in the header type: functions 1-7 exist */
+#define NO_DEVICE      0xFFFF /* vendor ID read from an empty slot */
 
-#define REG_COMMAND     0x04    /* command (low 16 bits), status (high) */
-#define REG_BAR0        0x10
-#define CMD_MEMORY      0x0002  /* respond to memory accesses (MMIO) */
-#define CMD_BUS_MASTER  0x0004  /* allowed to access memory itself (DMA) */
-#define CMD_INTX_OFF    0x0400  /* no legacy interrupt line */
-#define BAR_IO          0x1     /* in a BAR: an I/O port range, not memory */
-#define BAR_64BIT       0x4     /* in a memory BAR: the next BAR holds bits 32-63 */
+#define REG_COMMAND    0x04 /* command (low 16 bits), status (high) */
+#define REG_BAR0       0x10
+#define CMD_MEMORY     0x0002 /* respond to memory accesses (MMIO) */
+#define CMD_BUS_MASTER 0x0004 /* allowed to access memory itself (DMA) */
+#define CMD_INTX_OFF   0x0400 /* no legacy interrupt line */
+#define BAR_IO         0x1    /* in a BAR: an I/O port range, not memory */
+#define BAR_64BIT      0x4    /* in a memory BAR: the next BAR holds bits 32-63 */
 
 /**
  * Selects a configuration register for the next access through CONFIG_DATA.
@@ -29,7 +29,7 @@
  */
 static void select_register(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t offset) {
     outl(CONFIG_ADDRESS, 0x80000000U | (uint32_t)bus << 16 | (uint32_t)(dev & 31) << 11
-                         | (uint32_t)(fn & 7) << 8 | (offset & 0xFC));
+                             | (uint32_t)(fn & 7) << 8 | (offset & 0xFC));
 }
 
 /**
@@ -113,6 +113,7 @@ static int probe(uint8_t bus, uint8_t dev, uint8_t fn, pci_device_t *d) {
     }
 
     uint32_t class_reg = pci_read32(bus, dev, fn, REG_CLASS);
+
     d->bus        = bus;
     d->dev        = dev;
     d->fn         = fn;
@@ -158,45 +159,45 @@ void pci_enumerate(pci_visit_t visit, void *context) {
 
 typedef struct {
     uint8_t     class_code;
-    uint8_t     subclass;       /* 0xFF: any */
-    int16_t     prog_if;        /* -1: any */
+    uint8_t     subclass; /* 0xFF: any */
+    int16_t     prog_if;  /* -1: any */
     const char *name;
 } class_name_t;
 
 /* First match wins, so specific entries come before general ones. */
 static const class_name_t class_names[] = {
-    { 0x01, 0x01, -1,   "IDE CONTROLLER" },
+    { 0x01, 0x01, -1,   "IDE CONTROLLER"         },
     { 0x01, 0x06, 0x01, "SATA CONTROLLER (AHCI)" },
-    { 0x01, 0x06, -1,   "SATA CONTROLLER" },
-    { 0x01, 0x08, 0x02, "NVME STORAGE" },
-    { 0x01, 0xFF, -1,   "STORAGE CONTROLLER" },
-    { 0x02, 0x00, -1,   "ETHERNET" },
-    { 0x02, 0x80, -1,   "NETWORK" },
-    { 0x02, 0xFF, -1,   "NETWORK" },
-    { 0x03, 0x00, -1,   "DISPLAY (VGA)" },
-    { 0x03, 0xFF, -1,   "DISPLAY" },
-    { 0x04, 0x03, -1,   "AUDIO (HD AUDIO)" },
-    { 0x04, 0xFF, -1,   "MULTIMEDIA" },
-    { 0x05, 0xFF, -1,   "MEMORY CONTROLLER" },
-    { 0x06, 0x00, -1,   "HOST BRIDGE" },
-    { 0x06, 0x01, -1,   "ISA BRIDGE" },
-    { 0x06, 0x04, -1,   "PCI BRIDGE" },
-    { 0x06, 0xFF, -1,   "BRIDGE" },
-    { 0x07, 0x00, -1,   "SERIAL PORT" },
-    { 0x07, 0xFF, -1,   "COMMUNICATION" },
-    { 0x08, 0xFF, -1,   "SYSTEM PERIPHERAL" },
-    { 0x09, 0xFF, -1,   "INPUT DEVICE" },
-    { 0x0C, 0x03, 0x00, "USB CONTROLLER (UHCI)" },
-    { 0x0C, 0x03, 0x10, "USB CONTROLLER (OHCI)" },
-    { 0x0C, 0x03, 0x20, "USB CONTROLLER (EHCI)" },
-    { 0x0C, 0x03, 0x30, "USB CONTROLLER (XHCI)" },
-    { 0x0C, 0x03, 0x40, "USB CONTROLLER (USB4)" },
-    { 0x0C, 0x03, -1,   "USB CONTROLLER" },
-    { 0x0C, 0x05, -1,   "SMBUS" },
-    { 0x0C, 0xFF, -1,   "SERIAL BUS" },
-    { 0x0D, 0xFF, -1,   "WIRELESS" },
-    { 0x10, 0xFF, -1,   "ENCRYPTION" },
-    { 0x11, 0xFF, -1,   "SIGNAL PROCESSING" },
+    { 0x01, 0x06, -1,   "SATA CONTROLLER"        },
+    { 0x01, 0x08, 0x02, "NVME STORAGE"           },
+    { 0x01, 0xFF, -1,   "STORAGE CONTROLLER"     },
+    { 0x02, 0x00, -1,   "ETHERNET"               },
+    { 0x02, 0x80, -1,   "NETWORK"                },
+    { 0x02, 0xFF, -1,   "NETWORK"                },
+    { 0x03, 0x00, -1,   "DISPLAY (VGA)"          },
+    { 0x03, 0xFF, -1,   "DISPLAY"                },
+    { 0x04, 0x03, -1,   "AUDIO (HD AUDIO)"       },
+    { 0x04, 0xFF, -1,   "MULTIMEDIA"             },
+    { 0x05, 0xFF, -1,   "MEMORY CONTROLLER"      },
+    { 0x06, 0x00, -1,   "HOST BRIDGE"            },
+    { 0x06, 0x01, -1,   "ISA BRIDGE"             },
+    { 0x06, 0x04, -1,   "PCI BRIDGE"             },
+    { 0x06, 0xFF, -1,   "BRIDGE"                 },
+    { 0x07, 0x00, -1,   "SERIAL PORT"            },
+    { 0x07, 0xFF, -1,   "COMMUNICATION"          },
+    { 0x08, 0xFF, -1,   "SYSTEM PERIPHERAL"      },
+    { 0x09, 0xFF, -1,   "INPUT DEVICE"           },
+    { 0x0C, 0x03, 0x00, "USB CONTROLLER (UHCI)"  },
+    { 0x0C, 0x03, 0x10, "USB CONTROLLER (OHCI)"  },
+    { 0x0C, 0x03, 0x20, "USB CONTROLLER (EHCI)"  },
+    { 0x0C, 0x03, 0x30, "USB CONTROLLER (XHCI)"  },
+    { 0x0C, 0x03, 0x40, "USB CONTROLLER (USB4)"  },
+    { 0x0C, 0x03, -1,   "USB CONTROLLER"         },
+    { 0x0C, 0x05, -1,   "SMBUS"                  },
+    { 0x0C, 0xFF, -1,   "SERIAL BUS"             },
+    { 0x0D, 0xFF, -1,   "WIRELESS"               },
+    { 0x10, 0xFF, -1,   "ENCRYPTION"             },
+    { 0x11, 0xFF, -1,   "SIGNAL PROCESSING"      },
 };
 
 /**
@@ -210,8 +211,7 @@ static const class_name_t class_names[] = {
 const char *pci_class_name(const pci_device_t *d) {
     for (size_t i = 0; i < sizeof class_names / sizeof class_names[0]; i++) {
         const class_name_t *c = &class_names[i];
-        if (c->class_code == d->class_code
-            && (c->subclass == 0xFF || c->subclass == d->subclass)
+        if (c->class_code == d->class_code && (c->subclass == 0xFF || c->subclass == d->subclass)
             && (c->prog_if < 0 || c->prog_if == d->prog_if)) {
             return c->name;
         }
@@ -225,24 +225,24 @@ typedef struct {
 } vendor_name_t;
 
 static const vendor_name_t vendor_names[] = {
-    { 0x1002, "AMD" },          /* the former ATI graphics */
-    { 0x1022, "AMD" },
-    { 0x106B, "APPLE" },
-    { 0x10DE, "NVIDIA" },
-    { 0x10EC, "REALTEK" },
-    { 0x1106, "VIA" },
-    { 0x1234, "QEMU" },         /* emulated display */
-    { 0x144D, "SAMSUNG" },
-    { 0x14E4, "BROADCOM" },
-    { 0x15AD, "VMWARE" },
-    { 0x168C, "ATHEROS" },
-    { 0x1912, "RENESAS" },
-    { 0x1987, "PHISON" },
-    { 0x1AF4, "VIRTIO" },
-    { 0x1B21, "ASMEDIA" },
-    { 0x1B36, "QEMU" },         /* Red Hat's ID for QEMU's own devices */
+    { 0x1002, "AMD"        }, /* the former ATI graphics */
+    { 0x1022, "AMD"        },
+    { 0x106B, "APPLE"      },
+    { 0x10DE, "NVIDIA"     },
+    { 0x10EC, "REALTEK"    },
+    { 0x1106, "VIA"        },
+    { 0x1234, "QEMU"       }, /* emulated display */
+    { 0x144D, "SAMSUNG"    },
+    { 0x14E4, "BROADCOM"   },
+    { 0x15AD, "VMWARE"     },
+    { 0x168C, "ATHEROS"    },
+    { 0x1912, "RENESAS"    },
+    { 0x1987, "PHISON"     },
+    { 0x1AF4, "VIRTIO"     },
+    { 0x1B21, "ASMEDIA"    },
+    { 0x1B36, "QEMU"       }, /* Red Hat's ID for QEMU's own devices */
     { 0x80EE, "VIRTUALBOX" },
-    { 0x8086, "INTEL" },
+    { 0x8086, "INTEL"      },
 };
 
 /**

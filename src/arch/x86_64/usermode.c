@@ -1,43 +1,43 @@
 #include "arch/x86_64/usermode.h"
 #include "arch/x86_64/cpu.h"
 
-#define TSS_SELECTOR    0x28
-#define TSS_TYPE        0x89            /* present, 64-bit TSS, available */
+#define TSS_SELECTOR 0x28
+#define TSS_TYPE     0x89 /* present, 64-bit TSS, available */
 
-#define MSR_EFER        0xC0000080
-#define MSR_STAR        0xC0000081
-#define MSR_LSTAR       0xC0000082
-#define MSR_SFMASK      0xC0000084
-#define EFER_SCE        0x001           /* syscall/sysret enabled */
+#define MSR_EFER   0xC0000080
+#define MSR_STAR   0xC0000081
+#define MSR_LSTAR  0xC0000082
+#define MSR_SFMASK 0xC0000084
+#define EFER_SCE   0x001 /* syscall/sysret enabled */
 
 /* RFLAGS bits cleared on syscall entry: trap, interrupts, direction, alignment. */
-#define SFMASK_BITS     (0x100 | 0x200 | 0x400 | 0x40000)
+#define SFMASK_BITS (0x100 | 0x200 | 0x400 | 0x40000)
 
 /* STAR: kernel CS (SS = CS + 8) for syscall; for sysret, user SS = base + 8
  * and user CS = base + 16 (see the GDT in cpu.asm). */
-#define STAR_KERNEL     0x08ULL
-#define STAR_USER_BASE  0x10ULL
+#define STAR_KERNEL    0x08ULL
+#define STAR_USER_BASE 0x10ULL
 
-#define CR4_SMAP        (1ULL << 21)    /* would stop the kernel touching user pages */
+#define CR4_SMAP (1ULL << 21) /* would stop the kernel touching user pages */
 
 /* The task state segment: in 64-bit mode only the stacks matter. */
 typedef struct __attribute__((packed)) {
     uint32_t reserved0;
-    uint64_t rsp0;                      /* stack for interrupts from ring 3 */
+    uint64_t rsp0; /* stack for interrupts from ring 3 */
     uint64_t rsp1, rsp2;
     uint64_t reserved1;
     uint64_t ist[7];
     uint64_t reserved2;
     uint16_t reserved3;
-    uint16_t iomap_base;                /* = sizeof: no I/O bitmap, no port access */
+    uint16_t iomap_base; /* = sizeof: no I/O bitmap, no port access */
 } tss_t;
 
 /* Used by cpu.asm. */
 tss_t             usermode_tss;
 syscall_handler_t syscall_handler;
 
-extern uint64_t gdt_tss[2];             /* cpu.asm */
-extern void     syscall_entry(void);    /* cpu.asm */
+extern uint64_t gdt_tss[2];          /* cpu.asm */
+extern void     syscall_entry(void); /* cpu.asm */
 
 /**
  * Prepares ring 3: installs the TSS and turns on the syscall instruction,
@@ -53,8 +53,8 @@ void usermode_init(syscall_handler_t handler) {
     /* The TSS descriptor takes two GDT slots: base and limit scattered over
      * the first, the base's high half in the second. The limit (103) fits
      * in the low 16 limit bits. */
-    gdt_tss[0] = limit | (base & 0xFFFFFF) << 16 | (uint64_t)TSS_TYPE << 40
-               | ((base >> 24) & 0xFF) << 56;
+    gdt_tss[0] =
+        limit | (base & 0xFFFFFF) << 16 | (uint64_t)TSS_TYPE << 40 | ((base >> 24) & 0xFF) << 56;
     gdt_tss[1] = base >> 32;
     __asm__ volatile("ltr %w0" : : "r"(TSS_SELECTOR));
 

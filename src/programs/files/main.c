@@ -6,7 +6,7 @@
  */
 #include "sdk/c64os.h"
 
-#define KERNEL_IMAGE 0xFFFFFFFF80000000ULL     /* kernel memory: out of reach */
+#define KERNEL_IMAGE 0xFFFFFFFF80000000ULL /* kernel memory: out of reach */
 
 static int failures;
 
@@ -16,8 +16,8 @@ static int failures;
  * @param value  the number
  */
 static void put_number(int64_t value) {
-    char digits[21];
-    int  n = 0;
+    char     digits[21];
+    int      n         = 0;
     uint64_t magnitude = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
     if (value < 0) {
         k_putchar('-');
@@ -84,7 +84,7 @@ static void list_drives(void) {
  */
 static int64_t list_directory(const char *path) {
     kernal_file_info_t info;
-    int64_t dir = k_opendir(path);
+    int64_t            dir = k_opendir(path);
     if (dir < 0) {
         return dir;
     }
@@ -131,7 +131,7 @@ static void read_file(void) {
     if (file <= 0) {
         return;
     }
-    char piece[8], first[8];
+    char    piece[8], first[8];
     int64_t total = 0, n;
     while ((n = k_read(file, piece, 7)) > 0) {
         if (total == 0) {
@@ -160,7 +160,7 @@ static void read_file(void) {
  */
 static void check_errors(void) {
     kernal_file_info_t info;
-    char buf[4];
+    char               buf[4];
     check("OPEN MISSING FILE", k_open("NOSUCH.TXT"), KERNAL_ERR_NOT_FOUND);
     check("OPEN A DIRECTORY", k_open("GAMES"), KERNAL_ERR_IS_DIRECTORY);
     check("OPENDIR A FILE", k_opendir("README.TXT"), KERNAL_ERR_NOT_DIRECTORY);
@@ -175,10 +175,10 @@ static void check_errors(void) {
     check("SELECT DRIVE Z", k_drive_set('Z'), KERNAL_ERR_NO_DRIVE);
 
     int64_t opened[KERNAL_FILES_MAX];
-    int all = 1;
+    int     all = 1;
     for (int i = 0; i < KERNAL_FILES_MAX; i++) {
         opened[i] = k_open("README.TXT");
-        all = all && opened[i] > 0;
+        all       = all && opened[i] > 0;
     }
     check("OPEN 16 FILES", all, 1);
     check("OPEN A 17TH", k_open("README.TXT"), KERNAL_ERR_TOO_MANY_FILES);

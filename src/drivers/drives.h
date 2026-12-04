@@ -11,7 +11,7 @@
 #include <stdint.h>
 
 #define DRIVE_MODEL_MAX  40
-#define DRIVE_SECTOR_MAX 4096           /* largest sector size a driver may report */
+#define DRIVE_SECTOR_MAX 4096 /* largest sector size a driver may report */
 
 typedef struct drive drive_t;
 
@@ -23,8 +23,8 @@ struct drive {
 
     /* Reads count sectors from lba on into buffer (any kernel memory);
      * returns false on a device error. Called only with a valid range. */
-    bool (*read)(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer);
-    void *driver_data;                      /* for the driver's own use */
+    bool  (*read)(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer);
+    void *driver_data; /* for the driver's own use */
 };
 
 bool drives_add(const drive_t *drive);

@@ -30,8 +30,11 @@ KeepEmptyLinesAtTheStartOfBlocks: false
 
 # Alignment: columns within a group of lines that belong together
 AlignAfterOpenBracket: Align
+AlignArrayOfStructures: Left
 AlignConsecutiveAssignments: Consecutive
-AlignConsecutiveDeclarations: Consecutive
+AlignConsecutiveDeclarations:
+  Enabled: true
+  AlignFunctionPointers: true
 AlignConsecutiveMacros: Consecutive
 AlignEscapedNewlines: Left
 AlignOperands: Align
@@ -42,7 +45,8 @@ PointerAlignment: Right
 BreakBeforeBinaryOperators: NonAssignment
 BreakBeforeTernaryOperators: true
 
-# Leave alone what is arranged by hand
+# Leave alone what is arranged by hand (and tables that need a layout of
+# their own go between // clang-format off and // clang-format on)
 ReflowComments: false
 SortIncludes: Never
 IncludeBlocks: Preserve

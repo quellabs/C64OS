@@ -61,16 +61,23 @@ static inline void io_wait(void) {
 /**
  * Disables interrupts.
  */
-static inline void cpu_cli(void) { __asm__ volatile("cli" ::: "memory"); }
+static inline void cpu_cli(void) {
+    __asm__ volatile("cli" ::: "memory");
+}
+
 /**
  * Enables interrupts.
  */
-static inline void cpu_sti(void) { __asm__ volatile("sti" ::: "memory"); }
+static inline void cpu_sti(void) {
+    __asm__ volatile("sti" ::: "memory");
+}
 
 /**
  * Sleeps until the next interrupt (forever if interrupts are disabled).
  */
-static inline void cpu_halt(void) { __asm__ volatile("hlt" ::: "memory"); }
+static inline void cpu_halt(void) {
+    __asm__ volatile("hlt" ::: "memory");
+}
 
 /**
  * Reads CR2, which holds the address of the last page fault.

@@ -16,16 +16,16 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "shared/boot_info.h"   /* PHYS_WINDOW_BASE */
+#include "shared/boot_info.h" /* PHYS_WINDOW_BASE */
 
 /* Flags for paging_map. */
-#define PAGE_WRITABLE   0x002ULL
-#define PAGE_USER       0x004ULL    /* reachable from ring 3 (once there is one) */
-#define PAGE_NOCACHE    0x018ULL    /* write-through + cache disable: for device registers */
+#define PAGE_WRITABLE 0x002ULL
+#define PAGE_USER     0x004ULL /* reachable from ring 3 (once there is one) */
+#define PAGE_NOCACHE  0x018ULL /* write-through + cache disable: for device registers */
 
 /* Kernel area for device registers (one PML4 entry: 512 GiB). */
-#define MMIO_BASE       0xFFFFC00000000000ULL
-#define MMIO_END        0xFFFFC08000000000ULL
+#define MMIO_BASE 0xFFFFC00000000000ULL
+#define MMIO_END  0xFFFFC08000000000ULL
 
 /**
  * Kernel pointer to physical memory, through the physical memory window.

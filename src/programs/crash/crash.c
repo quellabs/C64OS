@@ -5,7 +5,7 @@
  */
 #include "sdk/c64os.h"
 
-#define KERNEL_IMAGE 0xFFFFFFFF80000000ULL     /* where the KERNAL is loaded */
+#define KERNEL_IMAGE 0xFFFFFFFF80000000ULL /* where the KERNAL is loaded */
 
 /**
  * Reads from the kernel's image; never gets past that.
@@ -15,7 +15,7 @@
 int main(void) {
     k_puts("READING KERNEL MEMORY...\n");
     volatile const uint8_t *kernel = (volatile const uint8_t *)(uintptr_t)KERNEL_IMAGE;
-    uint8_t byte = *kernel;
+    uint8_t                 byte   = *kernel;
     k_puts("THIS LINE SHOULD NEVER APPEAR\n");
     return byte;
 }

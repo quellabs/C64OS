@@ -1,8 +1,8 @@
 #include "fs/fat32.h"
 #include "lib/lib.h"
 
-#define CLUSTER_MAX        65536      /* largest cluster size accepted */
-#define FAT32_MIN_CLUSTERS 65525      /* fewer clusters: FAT12 or FAT16 */
+#define CLUSTER_MAX        65536 /* largest cluster size accepted */
+#define FAT32_MIN_CLUSTERS 65525 /* fewer clusters: FAT12 or FAT16 */
 #define FAT32_MAX_CLUSTERS 0x0FFFFFF5
 #define ENTRY_MASK         0x0FFFFFFF /* FAT entries use 28 bits */
 #define END_OF_CHAIN       0x0FFFFFF8 /* and above */
@@ -397,9 +397,9 @@ static fat32_result_t scan_directory(const fat32_t *fs, uint32_t directory, bool
  * @return         false if it is not a usable FAT32 filesystem
  */
 static bool read_layout(const uint8_t *b, const drive_t *drive, uint64_t sectors, layout_t *l) {
-    uint32_t fats     = b[16];
-    uint32_t total    = get16(b + 19) ? get16(b + 19) : get32(b + 32);
-    uint32_t fat_size = get32(b + 36);
+    uint32_t fats       = b[16];
+    uint32_t total      = get16(b + 19) ? get16(b + 19) : get32(b + 32);
+    uint32_t fat_size   = get32(b + 36);
     l->bytes_per_sector = get16(b + 11);
     l->per_cluster      = b[13];
     l->reserved         = get16(b + 14);
@@ -422,7 +422,7 @@ static bool read_layout(const uint8_t *b, const drive_t *drive, uint64_t sectors
     }
     l->clusters = (total - l->metadata) / l->per_cluster;
     return l->clusters >= FAT32_MIN_CLUSTERS && l->clusters <= FAT32_MAX_CLUSTERS
-        && (uint64_t)fat_size * l->bytes_per_sector / 4 >= l->clusters + 2;
+           && (uint64_t)fat_size * l->bytes_per_sector / 4 >= l->clusters + 2;
 }
 
 /**

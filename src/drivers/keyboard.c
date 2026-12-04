@@ -1,12 +1,12 @@
 #include "drivers/keyboard.h"
 
-#define BUFFER_SIZE 64      /* power of two */
+#define BUFFER_SIZE 64 /* power of two */
 
 /* Single producer (the keyboard IRQ) and single consumer (the main loop):
  * each index is written by one side only, so no locking is needed. */
 static int              buffer[BUFFER_SIZE];
-static volatile uint8_t head;   /* written by the producer */
-static volatile uint8_t tail;   /* written by the consumer */
+static volatile uint8_t head; /* written by the producer */
+static volatile uint8_t tail; /* written by the consumer */
 
 /**
  * Adds a key to the buffer. For keyboard drivers; called from their interrupt
@@ -21,7 +21,7 @@ void keyboard_push(int key) {
     }
 
     buffer[head] = key;
-    head = next;
+    head         = next;
 }
 
 /**
@@ -35,6 +35,6 @@ int keyboard_trygetkey(void) {
     }
 
     int key = buffer[tail];
-    tail = (tail + 1) & (BUFFER_SIZE - 1);
+    tail    = (tail + 1) & (BUFFER_SIZE - 1);
     return key;
 }

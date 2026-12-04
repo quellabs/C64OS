@@ -6,54 +6,54 @@
 #include "lib/lib.h"
 #include <stdbool.h>
 
-#define PAGE                4096
+#define PAGE 4096
 
 /* PCI class of an NVMe controller: mass storage, non-volatile memory, NVMe. */
-#define CLASS_STORAGE       0x01
-#define SUBCLASS_NVM        0x08
-#define PROG_IF_NVME        0x02
+#define CLASS_STORAGE 0x01
+#define SUBCLASS_NVM  0x08
+#define PROG_IF_NVME  0x02
 
 /* Controller registers (offsets into BAR 0). */
-#define REG_CAP             0x00    /* capabilities (64-bit) */
-#define REG_CC              0x14    /* configuration */
-#define REG_CSTS            0x1C    /* status */
-#define REG_AQA             0x24    /* admin queue sizes */
-#define REG_ASQ             0x28    /* admin submission queue address (64-bit) */
-#define REG_ACQ             0x30    /* admin completion queue address (64-bit) */
-#define REG_DOORBELLS       0x1000
-#define REGISTERS_SIZE      0x10000 /* mapped: registers plus plenty of doorbells */
+#define REG_CAP        0x00 /* capabilities (64-bit) */
+#define REG_CC         0x14 /* configuration */
+#define REG_CSTS       0x1C /* status */
+#define REG_AQA        0x24 /* admin queue sizes */
+#define REG_ASQ        0x28 /* admin submission queue address (64-bit) */
+#define REG_ACQ        0x30 /* admin completion queue address (64-bit) */
+#define REG_DOORBELLS  0x1000
+#define REGISTERS_SIZE 0x10000 /* mapped: registers plus plenty of doorbells */
 
-#define CC_ENABLE           0x00000001
-#define CC_IOSQES_64        0x00060000  /* submission entries are 2^6 bytes */
-#define CC_IOCQES_16        0x00400000  /* completion entries are 2^4 bytes */
-#define CSTS_READY          0x1
-#define CSTS_FATAL          0x2
+#define CC_ENABLE    0x00000001
+#define CC_IOSQES_64 0x00060000 /* submission entries are 2^6 bytes */
+#define CC_IOCQES_16 0x00400000 /* completion entries are 2^4 bytes */
+#define CSTS_READY   0x1
+#define CSTS_FATAL   0x2
 
 /* Command opcodes. */
-#define ADMIN_CREATE_SQ     0x01
-#define ADMIN_CREATE_CQ     0x05
-#define ADMIN_IDENTIFY      0x06
-#define IO_READ             0x02
+#define ADMIN_CREATE_SQ 0x01
+#define ADMIN_CREATE_CQ 0x05
+#define ADMIN_IDENTIFY  0x06
+#define IO_READ         0x02
 
 /* Identify CNS values (what to identify). */
 #define IDENTIFY_NAMESPACE  0x00
 #define IDENTIFY_CONTROLLER 0x01
 #define IDENTIFY_NS_LIST    0x02
 
-#define QUEUE_ENTRIES       32      /* per queue, if the controller allows that many */
-#define BOUNCE_PAGES        2       /* largest transfer: two pages, so PRP1 + PRP2 */
-#define COMMAND_TIMEOUT     (2 * TIMER_HZ)
+#define QUEUE_ENTRIES   32 /* per queue, if the controller allows that many */
+#define BOUNCE_PAGES    2  /* largest transfer: two pages, so PRP1 + PRP2 */
+#define COMMAND_TIMEOUT (2 * TIMER_HZ)
 
-#define MAX_CONTROLLERS     4
-#define MAX_NAMESPACES      4       /* per controller */
+#define MAX_CONTROLLERS 4
+#define MAX_NAMESPACES  4 /* per controller */
 
 /* A submission queue entry: one command. */
 typedef struct {
-    uint32_t cdw0;          /* opcode (bits 0-7), command ID (bits 16-31) */
-    uint32_t nsid;          /* namespace */
+    uint32_t cdw0; /* opcode (bits 0-7), command ID (bits 16-31) */
+    uint32_t nsid; /* namespace */
     uint64_t reserved;
     uint64_t mptr;
-    uint64_t prp1, prp2;    /* data: physical addresses of up to two pages */
+    uint64_t prp1, prp2; /* data: physical addresses of up to two pages */
     uint32_t cdw10, cdw11, cdw12, cdw13, cdw14, cdw15;
 } command_t;
 
@@ -63,12 +63,12 @@ typedef struct {
     uint32_t reserved;
     uint16_t sq_head, sq_id;
     uint16_t command_id;
-    uint16_t status;        /* bit 0: phase tag; bits 1-15: status (0 = success) */
+    uint16_t status; /* bit 0: phase tag; bits 1-15: status (0 = success) */
 } completion_t;
 
 typedef struct {
-    command_t                   *sq;    /* submission queue (through the window) */
-    volatile const completion_t *cq;    /* completion queue: written by the device */
+    command_t                   *sq; /* submission queue (through the window) */
+    volatile const completion_t *cq; /* completion queue: written by the device */
     volatile uint32_t           *sq_doorbell, *cq_doorbell;
     uint16_t                     size, sq_tail, cq_head, next_id;
     uint16_t                     phase; /* phase tag of new completions: 1, then 0, ... */
@@ -77,8 +77,8 @@ typedef struct {
 typedef struct {
     volatile uint8_t *regs;
     queue_t           admin, io;
-    uint64_t          bounce;           /* physical address of BOUNCE_PAGES pages */
-    uint64_t          ready_timeout;    /* ticks to wait for enable / disable */
+    uint64_t          bounce;        /* physical address of BOUNCE_PAGES pages */
+    uint64_t          ready_timeout; /* ticks to wait for enable / disable */
     char              model[DRIVE_MODEL_MAX + 1];
 } controller_t;
 
@@ -171,8 +171,8 @@ static bool wait_ready(const controller_t *c, bool ready) {
  * @param size    entries per queue
  * @param stride  doorbell stride in bytes
  */
-static void queue_setup(const controller_t *c, queue_t *q, uint16_t id, uint64_t sq,
-                        uint64_t cq, uint16_t size, uint32_t stride) {
+static void queue_setup(const controller_t *c, queue_t *q, uint16_t id, uint64_t sq, uint64_t cq,
+                        uint16_t size, uint32_t stride) {
     q->sq          = phys_to_virt(sq);
     q->cq          = phys_to_virt(cq);
     q->sq_doorbell = (volatile uint32_t *)(c->regs + REG_DOORBELLS + (2 * id) * stride);
@@ -301,29 +301,29 @@ static void copy_trimmed(char *out, const uint8_t *in, size_t len) {
  * @return        false on a device error
  */
 static bool namespace_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    const namespace_t *ns = drive->driver_data;
-    controller_t *c = ns->controller;
-    uint32_t per_command = BOUNCE_PAGES * PAGE / drive->sector_size;
-    uint8_t *out = buffer;
+    const namespace_t *ns          = drive->driver_data;
+    controller_t      *c           = ns->controller;
+    uint32_t           per_command = BOUNCE_PAGES * PAGE / drive->sector_size;
+    uint8_t           *out         = buffer;
 
     while (count > 0) {
-        uint32_t n     = count < per_command ? count : per_command;
-        uint32_t bytes = n * drive->sector_size;
-        command_t cmd = {
+        uint32_t  n     = count < per_command ? count : per_command;
+        uint32_t  bytes = n * drive->sector_size;
+        command_t cmd   = {
             .cdw0  = IO_READ,
             .nsid  = ns->nsid,
             .prp1  = c->bounce,
             .prp2  = bytes > PAGE ? c->bounce + PAGE : 0,
             .cdw10 = (uint32_t)lba,
             .cdw11 = (uint32_t)(lba >> 32),
-            .cdw12 = n - 1,                 /* number of sectors, minus one */
+            .cdw12 = n - 1, /* number of sectors, minus one */
         };
         if (!run_command(&c->io, &cmd, NULL)) {
             return false;
         }
         memcpy(out, phys_to_virt(c->bounce), bytes);
-        out   += bytes;
-        lba   += n;
+        out += bytes;
+        lba += n;
         count -= n;
     }
     return true;
@@ -556,8 +556,8 @@ typedef struct {
  */
 static void collect_controller(const pci_device_t *d, void *context) {
     found_t *found = context;
-    if (d->class_code == CLASS_STORAGE && d->subclass == SUBCLASS_NVM
-        && d->prog_if == PROG_IF_NVME && found->count < MAX_CONTROLLERS) {
+    if (d->class_code == CLASS_STORAGE && d->subclass == SUBCLASS_NVM && d->prog_if == PROG_IF_NVME
+        && found->count < MAX_CONTROLLERS) {
         found->list[found->count++] = *d;
     }
 }

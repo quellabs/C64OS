@@ -13,7 +13,7 @@ typedef enum {
     TABLE_NONE,
     TABLE_MBR,
     TABLE_GPT,
-    TABLE_ERROR,        /* the drive could not be read */
+    TABLE_ERROR, /* the drive could not be read */
 } partition_table_t;
 
 /* Called for each candidate partition: its first sector and its length. */

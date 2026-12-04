@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-#define TIMER_HZ 60     /* the C64's own interrupt rate */
+#define TIMER_HZ 60 /* the C64's own interrupt rate */
 
 void     timer_init(void);
 uint64_t timer_ticks(void);

@@ -6,9 +6,9 @@
 #include <stdint.h>
 
 typedef struct {
-    uint64_t image_base;    /* link address (virtual) */
-    uint64_t image_size;    /* SizeOfImage, rounded up to whole pages */
-    uint64_t entry_rva;     /* entry point, relative to image_base */
+    uint64_t image_base; /* link address (virtual) */
+    uint64_t image_size; /* SizeOfImage, rounded up to whole pages */
+    uint64_t entry_rva;  /* entry point, relative to image_base */
 } pe_image_t;
 
 const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out);

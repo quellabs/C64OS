@@ -15,24 +15,36 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "shared/boot_info.h"   /* framebuffer_t, pixel_format_t */
+#include "shared/boot_info.h" /* framebuffer_t, pixel_format_t */
 
 enum {
-    COLOR_BLACK, COLOR_WHITE, COLOR_RED, COLOR_CYAN,
-    COLOR_PURPLE, COLOR_GREEN, COLOR_BLUE, COLOR_YELLOW,
-    COLOR_ORANGE, COLOR_BROWN, COLOR_LIGHT_RED, COLOR_DARK_GREY,
-    COLOR_GREY, COLOR_LIGHT_GREEN, COLOR_LIGHT_BLUE, COLOR_LIGHT_GREY,
+    COLOR_BLACK,
+    COLOR_WHITE,
+    COLOR_RED,
+    COLOR_CYAN,
+    COLOR_PURPLE,
+    COLOR_GREEN,
+    COLOR_BLUE,
+    COLOR_YELLOW,
+    COLOR_ORANGE,
+    COLOR_BROWN,
+    COLOR_LIGHT_RED,
+    COLOR_DARK_GREY,
+    COLOR_GREY,
+    COLOR_LIGHT_GREEN,
+    COLOR_LIGHT_BLUE,
+    COLOR_LIGHT_GREY,
 };
 
 #define ATTR(fg, bg) ((uint8_t)(((bg) << 4) | ((fg) & 0x0F)))
 
 typedef struct {
-    uint32_t width, height;     /* framebuffer size in pixels */
-    uint32_t cols, rows;        /* text grid size in cells */
-    uint32_t scale;             /* glyph magnification (cell = 8*scale pixels) */
+    uint32_t width, height; /* framebuffer size in pixels */
+    uint32_t cols, rows;    /* text grid size in cells */
+    uint32_t scale;         /* glyph magnification (cell = 8*scale pixels) */
 } video_info_t;
 
-bool video_init(const framebuffer_t *fb);
+bool                video_init(const framebuffer_t *fb);
 const video_info_t *video_info(void);
 
 void    video_set_border(uint8_t color);

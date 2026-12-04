@@ -2,9 +2,9 @@
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/interrupts.h"
 
-#define PIT_CHANNEL0   0x40
-#define PIT_COMMAND    0x43
-#define PIT_BASE_HZ    1193182      /* the PIT's input clock */
+#define PIT_CHANNEL0 0x40
+#define PIT_COMMAND  0x43
+#define PIT_BASE_HZ  1193182 /* the PIT's input clock */
 
 static volatile uint64_t ticks;
 
@@ -35,5 +35,5 @@ void timer_init(void) {
  * @return  ticks, TIMER_HZ per second
  */
 uint64_t timer_ticks(void) {
-    return ticks;   /* a single aligned 64-bit load: atomic on x86-64 */
+    return ticks; /* a single aligned 64-bit load: atomic on x86-64 */
 }

@@ -1,18 +1,18 @@
 #include "lib/pe.h"
 #include "lib/lib.h"
 
-#define IMAGE_FILE_MACHINE_AMD64   0x8664
-#define PE32PLUS_MAGIC             0x020B
-#define PAGE_SIZE                  4096
+#define IMAGE_FILE_MACHINE_AMD64 0x8664
+#define PE32PLUS_MAGIC           0x020B
+#define PAGE_SIZE                4096
 
 typedef struct __attribute__((packed)) {
-    uint16_t e_magic;               /* "MZ" */
+    uint16_t e_magic; /* "MZ" */
     uint8_t  unused[58];
-    uint32_t e_lfanew;              /* offset of the PE signature */
+    uint32_t e_lfanew; /* offset of the PE signature */
 } dos_header_t;
 
 typedef struct __attribute__((packed)) {
-    uint32_t signature;             /* "PE\0\0" */
+    uint32_t signature; /* "PE\0\0" */
     uint16_t machine;
     uint16_t number_of_sections;
     uint32_t time_date_stamp;
@@ -64,9 +64,8 @@ typedef struct __attribute__((packed)) {
  * @param sections   receives the section table
  * @return           NULL on success, or an error message
  */
-static const char *headers(const uint8_t *file, uint64_t file_size,
-                           const pe_header_t **pe, const optional_header_t **opt,
-                           const section_header_t **sections) {
+static const char *headers(const uint8_t *file, uint64_t file_size, const pe_header_t **pe,
+                           const optional_header_t **opt, const section_header_t **sections) {
     /* The DOS header ("MZ") says where the PE header is. */
     const dos_header_t *dos = (const dos_header_t *)file;
     if (file_size < sizeof *dos || dos->e_magic != 0x5A4D) {
@@ -142,8 +141,8 @@ const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out)
     }
 
     /* The image is loaded in whole pages, at a page-aligned base. */
-    uint64_t image_size = ((uint64_t)opt->size_of_image + PAGE_SIZE - 1)
-                        & ~(uint64_t)(PAGE_SIZE - 1);
+    uint64_t image_size =
+        ((uint64_t)opt->size_of_image + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1);
     if (opt->image_base & (PAGE_SIZE - 1)) {
         return "image base not page-aligned";
     }

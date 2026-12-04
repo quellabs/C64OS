@@ -4,10 +4,10 @@
 #include "lib/lib.h"
 #include <stdbool.h>
 
-static uint64_t *bitmap;        /* bit n set: page n is in use (or is not RAM) */
-static uint64_t  page_count;    /* pages the bitmap covers */
+static uint64_t *bitmap;     /* bit n set: page n is in use (or is not RAM) */
+static uint64_t  page_count; /* pages the bitmap covers */
 static uint64_t  free_count;
-static uint64_t  search_start;  /* there is no free page below this one */
+static uint64_t  search_start; /* there is no free page below this one */
 
 /**
  * Whether the OS may use memory of a memory-map type: free memory, and the
@@ -18,9 +18,8 @@ static uint64_t  search_start;  /* there is no free page below this one */
  * @return      true if the page allocator may hand it out
  */
 static bool is_usable(uint32_t type) {
-    return type == BOOT_MEM_CONVENTIONAL
-        || type == BOOT_MEM_BOOT_SERVICES_CODE
-        || type == BOOT_MEM_BOOT_SERVICES_DATA;
+    return type == BOOT_MEM_CONVENTIONAL || type == BOOT_MEM_BOOT_SERVICES_CODE
+           || type == BOOT_MEM_BOOT_SERVICES_DATA;
 }
 
 /**

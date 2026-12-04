@@ -235,8 +235,7 @@ static bool read_program(const char *path, file_buffer_t *file, program_result_t
  */
 static program_result_t load_image(const file_buffer_t *file, pe_image_t *image) {
     /* It must be a PE32+ image linked for the program area. */
-    if (pe_inspect(file->data, file->length, image)
-        || image->image_base != MEMMAP_PROGRAM_BASE) {
+    if (pe_inspect(file->data, file->length, image) || image->image_base != MEMMAP_PROGRAM_BASE) {
         return PROGRAM_NOT_A_PROGRAM;
     }
     if (image->image_size > IMAGE_MAX) {

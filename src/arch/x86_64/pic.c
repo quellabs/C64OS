@@ -3,15 +3,15 @@
 #include "arch/x86_64/interrupts.h"
 #include <stddef.h>
 
-#define PIC1_CMD   0x20
-#define PIC1_DATA  0x21
-#define PIC2_CMD   0xA0
-#define PIC2_DATA  0xA1
+#define PIC1_CMD  0x20
+#define PIC1_DATA 0x21
+#define PIC2_CMD  0xA0
+#define PIC2_DATA 0xA1
 
-#define ICW1_INIT  0x11     /* initialise, cascade mode, ICW4 follows */
-#define ICW4_8086  0x01
-#define OCW3_ISR   0x0B     /* next read of the command port returns the in-service register */
-#define CMD_EOI    0x20
+#define ICW1_INIT 0x11 /* initialise, cascade mode, ICW4 follows */
+#define ICW4_8086 0x01
+#define OCW3_ISR  0x0B /* next read of the command port returns the in-service register */
+#define CMD_EOI   0x20
 
 /**
  * Initialises both 8259 PICs: remaps IRQ 0-15 to vectors 32-47 and masks
@@ -24,15 +24,16 @@ void pic_init(void) {
         uint16_t port;
         uint8_t  value;
     } sequence[] = {
-        { PIC1_CMD, ICW1_INIT },
-        { PIC2_CMD, ICW1_INIT },
-        { PIC1_DATA, IRQ_BASE_VECTOR },     /* master: IRQ 0-7  -> 32-39 */
+        { PIC1_CMD,  ICW1_INIT           },
+        { PIC2_CMD,  ICW1_INIT           },
+        { PIC1_DATA, IRQ_BASE_VECTOR     }, /* master: IRQ 0-7  -> 32-39 */
         { PIC2_DATA, IRQ_BASE_VECTOR + 8 }, /* slave:  IRQ 8-15 -> 40-47 */
-        { PIC1_DATA, 0x04 },                /* slave is attached to master IRQ 2 */
-        { PIC2_DATA, 0x02 },                /* slave's cascade identity */
-        { PIC1_DATA, ICW4_8086 },
-        { PIC2_DATA, ICW4_8086 },
+        { PIC1_DATA, 0x04                }, /* slave is attached to master IRQ 2 */
+        { PIC2_DATA, 0x02                }, /* slave's cascade identity */
+        { PIC1_DATA, ICW4_8086           },
+        { PIC2_DATA, ICW4_8086           },
     };
+
     for (size_t i = 0; i < sizeof sequence / sizeof sequence[0]; i++) {
         outb(sequence[i].port, sequence[i].value);
         io_wait();
@@ -91,7 +92,7 @@ bool pic_is_spurious(int irq) {
     if (irq == 15) {
         outb(PIC2_CMD, OCW3_ISR);
         if (!(inb(PIC2_CMD) & 0x80)) {
-            outb(PIC1_CMD, CMD_EOI);    /* the master did see IRQ 2 */
+            outb(PIC1_CMD, CMD_EOI); /* the master did see IRQ 2 */
             return true;
         }
     }

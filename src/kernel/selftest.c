@@ -47,9 +47,8 @@ static void test_pages(void) {
     check(a && b && run, "PAGE SELF-TEST: ALLOCATION FAILED");
     check(a % PAGE_SIZE == 0 && b % PAGE_SIZE == 0 && run % PAGE_SIZE == 0,
           "PAGE SELF-TEST: UNALIGNED PAGE");
-    check(!overlap(a, PAGE_SIZE, b, PAGE_SIZE)
-          && !overlap(a, PAGE_SIZE, run, 16 * PAGE_SIZE)
-          && !overlap(b, PAGE_SIZE, run, 16 * PAGE_SIZE),
+    check(!overlap(a, PAGE_SIZE, b, PAGE_SIZE) && !overlap(a, PAGE_SIZE, run, 16 * PAGE_SIZE)
+              && !overlap(b, PAGE_SIZE, run, 16 * PAGE_SIZE),
           "PAGE SELF-TEST: PAGES OVERLAP");
     check(pages_free() == before - 18, "PAGE SELF-TEST: WRONG FREE COUNT");
 
@@ -133,19 +132,20 @@ static void test_memmap(void) {
     /* Null pointers fault, and the loader's identity map is gone. */
     check(!paging_translate(0, &phys), "MEMORY MAP SELF-TEST: ADDRESS 0 IS MAPPED");
     check(!paging_translate(boot_info->kernel_phys_base, &phys)
-          || phys != boot_info->kernel_phys_base,
+              || phys != boot_info->kernel_phys_base,
           "MEMORY MAP SELF-TEST: IDENTITY MAP STILL THERE");
 
     /* The BASIC area: first and last byte work, and are the RAM behind them. */
     volatile uint8_t *first = (volatile uint8_t *)(uintptr_t)MEMMAP_BASIC_BASE;
     volatile uint8_t *last  = first + MEMMAP_BASIC_SIZE - 1;
+
     *first = 0x64;
     *last  = 0xC6;
     check(paging_translate(MEMMAP_BASIC_BASE, &phys)
-          && *(const uint8_t *)phys_to_virt(phys) == 0x64,
+              && *(const uint8_t *)phys_to_virt(phys) == 0x64,
           "MEMORY MAP SELF-TEST: BASIC AREA START");
     check(paging_translate(MEMMAP_BASIC_BASE + MEMMAP_BASIC_SIZE - 1, &phys)
-          && *(const uint8_t *)phys_to_virt(phys) == 0xC6,
+              && *(const uint8_t *)phys_to_virt(phys) == 0xC6,
           "MEMORY MAP SELF-TEST: BASIC AREA END");
     check(!paging_translate(MEMMAP_BASIC_BASE + MEMMAP_BASIC_SIZE, &phys),
           "MEMORY MAP SELF-TEST: BASIC AREA TOO BIG");

@@ -1,11 +1,11 @@
 #include "arch/x86_64/paging.h"
 #include "lib/lib.h"
 
-#define PTE_PRESENT     0x001ULL
-#define PTE_LARGE       0x080ULL                /* 1 GiB or 2 MiB page */
-#define PTE_ADDR_MASK   0x000FFFFFFFFFF000ULL
-#define LOWER_HALF_END  0x0000800000000000ULL
-#define ENTRIES         512
+#define PTE_PRESENT    0x001ULL
+#define PTE_LARGE      0x080ULL /* 1 GiB or 2 MiB page */
+#define PTE_ADDR_MASK  0x000FFFFFFFFFF000ULL
+#define LOWER_HALF_END 0x0000800000000000ULL
+#define ENTRIES        512
 
 static uint64_t          *pml4;
 static uint64_t           pml4_phys;
@@ -58,7 +58,7 @@ void paging_init(uint64_t pml4_address, page_table_alloc_t alloc) {
     for (unsigned i = 0; i < ENTRIES / 2; i++) {
         pml4[i] = 0;
     }
-    load_cr3(pml4_phys);    /* flushes the old translations */
+    load_cr3(pml4_phys); /* flushes the old translations */
 }
 
 /**
@@ -110,8 +110,8 @@ static bool map_page(uint64_t virt, uint64_t phys, uint64_t flags) {
     }
 
     /* Map it, and drop any stale translation the CPU still holds. */
-    table[index_of(virt, 1)] = phys | PTE_PRESENT
-                             | (flags & (PAGE_WRITABLE | PAGE_USER | PAGE_NOCACHE));
+    table[index_of(virt, 1)] =
+        phys | PTE_PRESENT | (flags & (PAGE_WRITABLE | PAGE_USER | PAGE_NOCACHE));
     __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
     return true;
 }
@@ -153,7 +153,7 @@ bool paging_unmap(uint64_t virt, uint64_t *phys) {
         return false;
     }
 
-    *phys = table[index_of(virt, 1)] & PTE_ADDR_MASK;
+    *phys                    = table[index_of(virt, 1)] & PTE_ADDR_MASK;
     table[index_of(virt, 1)] = 0;
     __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
     return true;
@@ -255,6 +255,7 @@ bool paging_translate(uint64_t virt, uint64_t *phys) {
         /* A page at this level: 4 KiB at level 1, 2 MiB or 1 GiB above. */
         if (level == 1 || (entry & PTE_LARGE)) {
             uint64_t page_size = 1ULL << (12 + 9 * (level - 1));
+
             *phys = (entry & PTE_ADDR_MASK & ~(page_size - 1)) + virt % page_size;
             return true;
         }

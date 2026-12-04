@@ -4,18 +4,18 @@
 #include "arch/x86_64/paging.h"
 #include <stdint.h>
 
-#define ALIGN       16
-#define HEADER      16          /* size + magic; the payload starts after it */
-#define MIN_BLOCK   32          /* header plus room for the free-list link */
-#define GROW_PAGES  16          /* take at least 64 KiB from the page allocator */
+#define ALIGN      16
+#define HEADER     16 /* size + magic; the payload starts after it */
+#define MIN_BLOCK  32 /* header plus room for the free-list link */
+#define GROW_PAGES 16 /* take at least 64 KiB from the page allocator */
 
-#define MAGIC_USED  0x55534544C64B4C42ULL
-#define MAGIC_FREE  0x46524545C64B4C42ULL
+#define MAGIC_USED 0x55534544C64B4C42ULL
+#define MAGIC_FREE 0x46524545C64B4C42ULL
 
 typedef struct block {
-    uint64_t      size;         /* whole block in bytes, header included */
-    uint64_t      magic;        /* MAGIC_USED or MAGIC_FREE */
-    struct block *next;         /* free blocks only: next free block by address */
+    uint64_t      size;  /* whole block in bytes, header included */
+    uint64_t      magic; /* MAGIC_USED or MAGIC_FREE */
+    struct block *next;  /* free blocks only: next free block by address */
 } block_t;
 
 static block_t *free_list;
@@ -50,13 +50,13 @@ static void insert_free(block_t *b) {
     b->next  = next;
     if (next && end_of(b) == (uint8_t *)next) {
         b->size += next->size;
-        b->next  = next->next;
+        b->next = next->next;
     }
 
     /* Link prev to it, or let prev swallow it if they touch. */
     if (prev && end_of(prev) == (uint8_t *)b) {
         prev->size += b->size;
-        prev->next  = b->next;
+        prev->next = b->next;
     } else if (prev) {
         prev->next = b;
     } else {
@@ -84,7 +84,7 @@ static int grow(size_t need) {
 
     /* The pages become one free block. */
     block_t *b = phys_to_virt(addr);
-    b->size = pages * PAGE_SIZE;
+    b->size    = pages * PAGE_SIZE;
     insert_free(b);
     return 1;
 }

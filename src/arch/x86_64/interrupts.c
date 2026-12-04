@@ -17,11 +17,11 @@ typedef struct __attribute__((packed)) {
     uint64_t base;
 } idt_pointer_t;
 
-#define KERNEL_CS          0x08
-#define GATE_INTERRUPT     0x8E     /* present, ring 0, 64-bit interrupt gate */
-#define STUB_COUNT         48
+#define KERNEL_CS      0x08
+#define GATE_INTERRUPT 0x8E /* present, ring 0, 64-bit interrupt gate */
+#define STUB_COUNT     48
 
-extern const uint64_t isr_stub_table[STUB_COUNT];   /* cpu.asm */
+extern const uint64_t isr_stub_table[STUB_COUNT]; /* cpu.asm */
 
 static idt_entry_t         idt[256] __attribute__((aligned(16)));
 static irq_handler_t       irq_handlers[16];
@@ -34,6 +34,7 @@ static exception_handler_t exception_handler;
 void idt_init(void) {
     for (int v = 0; v < STUB_COUNT; v++) {
         uint64_t addr = isr_stub_table[v];
+
         idt[v] = (idt_entry_t){
             .offset_low  = (uint16_t)addr,
             .selector    = KERNEL_CS,

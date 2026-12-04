@@ -3,6 +3,8 @@
 #include "arch/x86_64/cpu.h"
 #include "drivers/video/video.h"
 
+/* CPU exception names by vector, four to a line (Intel SDM vol. 3, 6.3.1). */
+// clang-format off
 static const char *const exception_names[32] = {
     "DIVIDE ERROR", "DEBUG", "NMI", "BREAKPOINT",
     "OVERFLOW", "BOUND RANGE EXCEEDED", "INVALID OPCODE", "DEVICE NOT AVAILABLE",
@@ -13,6 +15,7 @@ static const char *const exception_names[32] = {
     "RESERVED", "RESERVED", "RESERVED", "RESERVED",
     "HYPERVISOR INJECTION", "VMM COMMUNICATION", "SECURITY", "RESERVED",
 };
+// clang-format on
 
 #define PAGE_FAULT 14
 
@@ -84,12 +87,18 @@ static void reg_row(const char *const names[3], const uint64_t values[3]) {
  */
 static void put_general_registers(const interrupt_frame_t *f) {
     static const char *const names[5][3] = {
-        { "RAX", "RBX", "RCX" }, { "RDX", "RSI", "RDI" }, { "RBP", "R8 ", "R9 " },
-        { "R10", "R11", "R12" }, { "R13", "R14", "R15" },
+        { "RAX", "RBX", "RCX" },
+        { "RDX", "RSI", "RDI" },
+        { "RBP", "R8 ", "R9 " },
+        { "R10", "R11", "R12" },
+        { "R13", "R14", "R15" },
     };
     const uint64_t values[5][3] = {
-        { f->rax, f->rbx, f->rcx }, { f->rdx, f->rsi, f->rdi }, { f->rbp, f->r8, f->r9 },
-        { f->r10, f->r11, f->r12 }, { f->r13, f->r14, f->r15 },
+        { f->rax, f->rbx, f->rcx },
+        { f->rdx, f->rsi, f->rdi },
+        { f->rbp, f->r8,  f->r9  },
+        { f->r10, f->r11, f->r12 },
+        { f->r13, f->r14, f->r15 },
     };
 
     for (int row = 0; row < 5; row++) {
@@ -118,7 +127,7 @@ void panic_exception(const interrupt_frame_t *f) {
         reg("CR2", cpu_read_cr2());
     }
 
-    static const char *const names[3] = { "RSP", "RFL", "CS " };
+    static const char *const names[3]  = { "RSP", "RFL", "CS " };
     const uint64_t           values[3] = { f->rsp, f->rflags, f->cs };
     reg_row(names, values);
     console_puts("\n");

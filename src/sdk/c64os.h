@@ -22,9 +22,22 @@
 
 /* Colours for k_color: the palette indexes of the video chip. */
 enum {
-    K_BLACK, K_WHITE, K_RED, K_CYAN, K_PURPLE, K_GREEN, K_BLUE, K_YELLOW,
-    K_ORANGE, K_BROWN, K_LIGHT_RED, K_DARK_GREY, K_GREY, K_LIGHT_GREEN,
-    K_LIGHT_BLUE, K_LIGHT_GREY,
+    K_BLACK,
+    K_WHITE,
+    K_RED,
+    K_CYAN,
+    K_PURPLE,
+    K_GREEN,
+    K_BLUE,
+    K_YELLOW,
+    K_ORANGE,
+    K_BROWN,
+    K_LIGHT_RED,
+    K_DARK_GREY,
+    K_GREY,
+    K_LIGHT_GREEN,
+    K_LIGHT_BLUE,
+    K_LIGHT_GREY,
 };
 
 /**
@@ -192,7 +205,8 @@ static inline int64_t k_close(int64_t handle) {
  *              not exist)
  */
 static inline int64_t k_stat(const char *path, kernal_file_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *, kernal_file_info_t *), KERNAL_STAT)(path, info);
+    return KERNAL_FUNCTION(int64_t (*)(const char *, kernal_file_info_t *), KERNAL_STAT)(path,
+                                                                                         info);
 }
 
 /**
@@ -214,7 +228,8 @@ static inline int64_t k_opendir(const char *path) {
  * @return        1, 0 after the last entry, or a KERNAL_ERR_* code
  */
 static inline int64_t k_readdir(int64_t handle, kernal_file_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(int64_t, kernal_file_info_t *), KERNAL_READDIR)(handle, info);
+    return KERNAL_FUNCTION(int64_t (*)(int64_t, kernal_file_info_t *), KERNAL_READDIR)(handle,
+                                                                                       info);
 }
 
 /**
@@ -266,7 +281,8 @@ static inline int64_t k_drive_set(int letter) {
  * @return        0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_drive_info(int letter, kernal_drive_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(int, kernal_drive_info_t *), KERNAL_DRIVE_INFO)(letter, info);
+    return KERNAL_FUNCTION(int64_t (*)(int, kernal_drive_info_t *), KERNAL_DRIVE_INFO)(letter,
+                                                                                       info);
 }
 
 #endif

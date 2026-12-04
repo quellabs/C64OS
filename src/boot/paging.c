@@ -2,14 +2,14 @@
 #include "lib/lib.h"
 
 #define PAGE_SIZE       0x1000ULL
-#define LARGE_PAGE_SIZE 0x200000ULL         /* 2 MiB */
+#define LARGE_PAGE_SIZE 0x200000ULL /* 2 MiB */
 #define GIB             0x40000000ULL
-#define PML4_SPAN       0x8000000000ULL     /* 512 GiB per PML4 entry */
+#define PML4_SPAN       0x8000000000ULL /* 512 GiB per PML4 entry */
 
-#define PTE_PRESENT     0x001ULL
-#define PTE_WRITABLE    0x002ULL
-#define PTE_LARGE       0x080ULL            /* in a PD entry: maps 2 MiB */
-#define PTE_ADDR_MASK   0x000FFFFFFFFFF000ULL
+#define PTE_PRESENT   0x001ULL
+#define PTE_WRITABLE  0x002ULL
+#define PTE_LARGE     0x080ULL /* in a PD entry: maps 2 MiB */
+#define PTE_ADDR_MASK 0x000FFFFFFFFFF000ULL
 
 /* Page-table pages come from one block allocated up front. */
 static uint64_t *pool;
@@ -24,7 +24,7 @@ static uint64_t *alloc_table(void) {
     if (pool_used >= pool_pages) {
         return NULL;
     }
-    return pool + 512 * pool_used++;    /* the pool was zeroed on allocation */
+    return pool + 512 * pool_used++; /* the pool was zeroed on allocation */
 }
 
 /**

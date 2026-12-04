@@ -210,8 +210,7 @@ static const char *read_whole(EFI_FILE_PROTOCOL *file, uint8_t **data, uint64_t 
  * @param size   receives the file's size in bytes
  * @return       NULL on success, or an error message
  */
-static const char *read_file(EFI_HANDLE image, const CHAR16 *path, uint8_t **data,
-                             uint64_t *size) {
+static const char *read_file(EFI_HANDLE image, const CHAR16 *path, uint8_t **data, uint64_t *size) {
     EFI_FILE_PROTOCOL *root, *file;
     const char        *error = open_boot_volume(image, &root);
     if (error) {
@@ -315,8 +314,8 @@ static EFI_STATUS load_kernel(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe)
  */
 static bool fetch_memory_map(memory_map_t *map) {
     map->size = map->capacity;
-    return !EFI_ERROR(bs->GetMemoryMap(&map->size, (EFI_MEMORY_DESCRIPTOR *)map->buffer,
-                                       &map->key, &map->desc_size, &map->desc_version));
+    return !EFI_ERROR(bs->GetMemoryMap(&map->size, (EFI_MEMORY_DESCRIPTOR *)map->buffer, &map->key,
+                                       &map->desc_size, &map->desc_version));
 }
 
 /**

@@ -32,7 +32,7 @@ int main(void) {
     k_color(K_LIGHT_BLUE, K_BLUE);
 
     uint64_t start = k_ticks();
-    char name[40];
+    char     name[40];
     k_puts("WHAT IS YOUR NAME? ");
     k_readline(name, sizeof name);
     uint64_t seconds = (k_ticks() - start) / 60;

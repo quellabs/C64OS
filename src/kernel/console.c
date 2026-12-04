@@ -4,14 +4,14 @@
 #include "drivers/timer.h"
 #include "drivers/video/video.h"
 
-#define BLINK_TICKS 20      /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
+#define BLINK_TICKS 20 /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
 
 static uint32_t col, row;
 static uint8_t  attr;
-static bool     reversed;       /* attr has fg and bg swapped (console_reverse) */
+static bool     reversed; /* attr has fg and bg swapped (console_reverse) */
 
-static bool     cursor_on;      /* currently drawn in reverse video */
-static uint64_t blink_start;    /* tick at which the current "on" phase began */
+static bool     cursor_on;   /* currently drawn in reverse video */
+static uint64_t blink_start; /* tick at which the current "on" phase began */
 
 /**
  * Shows the cursor at the current position and restarts its blink cycle, so
@@ -238,7 +238,7 @@ int console_getkey(void) {
             return key;
         }
         blink();
-        cpu_halt();     /* the 60 Hz timer guarantees we wake up again soon */
+        cpu_halt(); /* the 60 Hz timer guarantees we wake up again soon */
     }
 }
 
