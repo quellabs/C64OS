@@ -1,0 +1,17 @@
+/*
+ * A very small test framework for BASIC's host-side tests: CHECK records a
+ * failure with its file and line and carries on, and every test file adds
+ * its tests to the list in test_main.c.
+ */
+#ifndef C64OS_TEST_H
+#define C64OS_TEST_H
+
+#include <stdbool.h>
+
+#define CHECK(cond) test_check((cond), #cond, __FILE__, __LINE__)
+
+void test_check(bool ok, const char *what, const char *file, int line);
+
+void test_lexer(void);
+
+#endif

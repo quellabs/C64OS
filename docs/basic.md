@@ -125,7 +125,8 @@ become real types later, without changing what programs see.
 Numbers are written `42`, `-3.5`, `1.5E3`; hex numbers `&H10000`, octal
 `&O17` and binary `&B1010`, as in FreeBASIC. Hex may also be written
 `$10000` or `0x10000`, as at today's `READY.`. Strings are written
-`"HELLO"`; they have no escape characters, and `CHR(34)` is a quote.
+`"HELLO"`; a quote inside one is written twice (`"SAY ""HI"""`), as in
+FreeBASIC, and there are no other escape characters.
 
 ### Declaring variables
 
@@ -192,7 +193,7 @@ numbers, so they serve both as logic and for masks:
 `PEEK32($1000) AND $FF`.
 
 Assignment is `x = 5`; compound assignments are `x += 1`, `x -= 2`,
-`x *= 3`, `x /= 4` and `s &= "!"`.
+`x *= 3`, `x /= 4`, `x \= 2`, `x ^= 2` and `s &= "!"`.
 
 ## Control flow
 

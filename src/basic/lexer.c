@@ -1,0 +1,677 @@
+#include "basic/lexer.h"
+#include <float.h>
+
+#define EXPONENT_MAX 10000 /* written exponents are kept within +/- this */
+#define DIGITS_MAX   19    /* significant digits that fit a uint64_t exactly */
+
+/* Exact powers of ten: every one up to 10^27 fits the x87's 80-bit long
+ * double (64-bit mantissa) without rounding. Numbers are scaled in long
+ * double and rounded to a double once, at the end. */
+#define POWER_MAX 27
+static const long double powers_of_ten[POWER_MAX + 1] = {
+    1e0L,  1e1L,  1e2L,  1e3L,  1e4L,  1e5L,  1e6L,  1e7L,  1e8L,  1e9L,
+    1e10L, 1e11L, 1e12L, 1e13L, 1e14L, 1e15L, 1e16L, 1e17L, 1e18L, 1e19L,
+    1e20L, 1e21L, 1e22L, 1e23L, 1e24L, 1e25L, 1e26L, 1e27L,
+};
+
+static token_t scan_token(lexer_t *lx);
+
+/**
+ * The character a number of places ahead of the scanning position.
+ *
+ * @param lx     the lexer
+ * @param ahead  0 for the current character, 1 for the next, ...
+ * @return       the character, or '\0' past the end of the source
+ */
+static char char_at(const lexer_t *lx, uint32_t ahead) {
+    uint32_t pos = lx->state.pos + ahead;
+    return pos < lx->length ? lx->source[pos] : '\0';
+}
+
+/**
+ * Whether a character is a letter.
+ *
+ * @param c  the character
+ * @return   true for A-Z and a-z
+ */
+static bool is_letter(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+/**
+ * Whether a character is a decimal digit.
+ *
+ * @param c  the character
+ * @return   true for 0-9
+ */
+static bool is_digit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+/**
+ * Whether a character can be part of a name after its first letter.
+ *
+ * @param c  the character
+ * @return   true for letters, digits and "_"
+ */
+static bool is_name_char(char c) {
+    return is_letter(c) || is_digit(c) || c == '_';
+}
+
+/**
+ * The value of a digit in a number base.
+ *
+ * @param c      the character
+ * @param radix  2, 8, 10 or 16
+ * @return       its value, or -1 if it is no digit of that base
+ */
+static int digit_value(char c, uint32_t radix) {
+    int v = -1;
+    if (is_digit(c)) {
+        v = c - '0';
+    } else if (c >= 'A' && c <= 'F') {
+        v = c - 'A' + 10;
+    } else if (c >= 'a' && c <= 'f') {
+        v = c - 'a' + 10;
+    }
+    return v >= 0 && (uint32_t)v < radix ? v : -1;
+}
+
+/**
+ * Makes a token that starts at a given place.
+ *
+ * @param lx     the lexer, scanned up to just after the token
+ * @param type   the token's type
+ * @param start  where its text starts
+ * @param line   the line it is on
+ * @return       the token, its text running up to the scanning position
+ */
+static token_t make_token(const lexer_t *lx, token_type_t type, uint32_t start, uint32_t line) {
+    token_t t = { 0 };
+    t.type    = type;
+    t.line    = line;
+    t.offset  = start;
+    t.length  = lx->state.pos - start;
+    return t;
+}
+
+/**
+ * Makes a token for something the lexer cannot read.
+ *
+ * @param lx     the lexer, scanned past the unreadable text
+ * @param error  what is wrong with it
+ * @param start  where it starts
+ * @param line   the line it is on
+ * @return       a TOK_ERROR token
+ */
+static token_t make_error(const lexer_t *lx, basic_error_code_t error, uint32_t start,
+                          uint32_t line) {
+    token_t t = make_token(lx, TOK_ERROR, start, line);
+    t.error   = (uint32_t)error;
+    return t;
+}
+
+/**
+ * Moves to the end of the line, leaving the newline itself to be scanned.
+ *
+ * @param lx  the lexer
+ */
+static void skip_to_line_end(lexer_t *lx) {
+    while (lx->state.pos < lx->length && lx->source[lx->state.pos] != '\n') {
+        lx->state.pos++;
+    }
+}
+
+/**
+ * Skips a block comment, /' to '/, with block comments nested inside it.
+ *
+ * @param lx  the lexer, at the comment's "/'"
+ * @return    false if the source ends before the comment does
+ */
+static bool skip_block_comment(lexer_t *lx) {
+    uint32_t depth = 0;
+
+    while (lx->state.pos < lx->length) {
+        char c = char_at(lx, 0), d = char_at(lx, 1);
+        if (c == '/' && d == '\'') {
+            depth++;
+            lx->state.pos += 2;
+        } else if (c == '\'' && d == '/') {
+            lx->state.pos += 2;
+            if (--depth == 0) {
+                return true;
+            }
+        } else {
+            lx->state.line += c == '\n';
+            lx->state.pos++;
+        }
+    }
+    return false;
+}
+
+/**
+ * Skips a line continuation: "_", then optionally spaces and a comment, then
+ * the newline, so the next line goes on with this one.
+ *
+ * @param lx  the lexer, at the "_"
+ * @return    false if something else follows the "_" on its line
+ */
+static bool skip_continuation(lexer_t *lx) {
+    lx->state.pos++;
+    while (char_at(lx, 0) == ' ' || char_at(lx, 0) == '\t' || char_at(lx, 0) == '\r') {
+        lx->state.pos++;
+    }
+    if (char_at(lx, 0) == '\'') {
+        skip_to_line_end(lx);
+    }
+
+    /* The newline is swallowed: no statement ends here. */
+    if (char_at(lx, 0) == '\n') {
+        lx->state.pos++;
+        lx->state.line++;
+        return true;
+    }
+    return lx->state.pos >= lx->length;
+}
+
+/**
+ * Skips what lies between tokens: spaces, tabs, carriage returns, comments
+ * and line continuations. Newlines are tokens, so they stay.
+ *
+ * @param lx  the lexer
+ * @return    BASIC_OK, or BASIC_ERR_SYNTAX for an unterminated block comment
+ *            or text after a line continuation
+ */
+static basic_error_code_t skip_blanks(lexer_t *lx) {
+    for (;;) {
+        char c = char_at(lx, 0), d = char_at(lx, 1);
+        if (c == ' ' || c == '\t' || c == '\r') {
+            lx->state.pos++;
+        } else if (c == '/' && d == '\'') {
+            if (!skip_block_comment(lx)) {
+                return BASIC_ERR_SYNTAX;
+            }
+        } else if (c == '\'') {
+            skip_to_line_end(lx);
+        } else if (c == '_' && !is_name_char(d)) {
+            if (!skip_continuation(lx)) {
+                return BASIC_ERR_SYNTAX;
+            }
+        } else {
+            return BASIC_OK;
+        }
+    }
+}
+
+/**
+ * Scans the digits of a whole number in base 2, 8 or 16 (after its &H, $,
+ * 0x or other prefix).
+ *
+ * @param lx     the lexer, at the first digit
+ * @param start  where the number's text starts, prefix included
+ * @param line   the line it is on
+ * @param radix  2, 8 or 16
+ * @return       a TOK_NUMBER, or a TOK_ERROR (OVERFLOW) past 64 bits
+ */
+static token_t scan_radix(lexer_t *lx, uint32_t start, uint32_t line, uint32_t radix) {
+    uint32_t bits  = radix == 16 ? 4 : radix == 8 ? 3 : 1;
+    uint64_t value = 0;
+    bool     over  = false;
+
+    for (int d; (d = digit_value(char_at(lx, 0), radix)) >= 0; lx->state.pos++) {
+        over  = over || (value >> (64 - bits)) != 0;
+        value = (value << bits) | (uint64_t)d;
+    }
+    if (over) {
+        return make_error(lx, BASIC_ERR_OVERFLOW, start, line);
+    }
+
+    token_t t = make_token(lx, TOK_NUMBER, start, line);
+    t.number  = (double)value;
+    return t;
+}
+
+/**
+ * Multiplies a number by a power of ten, in long double, dividing by exact
+ * powers for negative exponents (which rounds less than multiplying by
+ * inexact ones).
+ *
+ * @param m  the number
+ * @param e  the power, within +/-EXPONENT_MAX plus the digits of a number
+ * @return   m * 10^e; above DBL_MAX if it does not fit a double
+ */
+static long double scale10(long double m, int e) {
+    while (e > POWER_MAX && m <= DBL_MAX) {
+        m *= powers_of_ten[POWER_MAX];
+        e -= POWER_MAX;
+    }
+    while (e < -POWER_MAX && m != 0) {
+        m /= powers_of_ten[POWER_MAX];
+        e += POWER_MAX;
+    }
+    if (e > POWER_MAX || e < -POWER_MAX) {
+        return m; /* already too big, or 0 */
+    }
+    return e >= 0 ? m * powers_of_ten[e] : m / powers_of_ten[-e];
+}
+
+/**
+ * Adds one decimal digit to a number being scanned. Leading zeros are not
+ * significant; digits past the 19th are dropped, keeping their place value.
+ *
+ * @param mant      the significant digits so far
+ * @param digits    how many there are
+ * @param exponent  the power of ten the digits are scaled by
+ * @param d         the digit, 0-9
+ * @param fraction  whether the digit is after the decimal point
+ */
+static void add_digit(uint64_t *mant, int *digits, int *exponent, int d, bool fraction) {
+    if (*mant == 0 && d == 0) {
+        *exponent -= fraction; /* a leading zero only moves the point */
+    } else if (*digits < DIGITS_MAX) {
+        *mant = *mant * 10 + (uint64_t)d;
+        (*digits)++;
+        *exponent -= fraction;
+    } else if (!fraction) {
+        (*exponent)++; /* a dropped whole-number digit still counts as a place */
+    }
+}
+
+/**
+ * Scans the exponent of a decimal number, if there is one: E or D, an
+ * optional sign and digits.
+ *
+ * @param lx  the lexer, just after the digits
+ * @return    the exponent's value, kept within +/-EXPONENT_MAX; 0 if there is
+ *            none (and nothing is scanned)
+ */
+static int scan_exponent(lexer_t *lx) {
+    char     c    = char_at(lx, 0) & ~0x20; /* upper case */
+    char     sign = char_at(lx, 1);
+    uint32_t skip = sign == '+' || sign == '-' ? 2 : 1;
+    if ((c != 'E' && c != 'D') || !is_digit(char_at(lx, skip))) {
+        return 0;
+    }
+    lx->state.pos += skip;
+
+    int e = 0;
+    while (is_digit(char_at(lx, 0))) {
+        e = e < EXPONENT_MAX ? e * 10 + (char_at(lx, 0) - '0') : EXPONENT_MAX;
+        lx->state.pos++;
+    }
+    return sign == '-' ? -e : e;
+}
+
+/**
+ * Scans a decimal number: digits, an optional fraction, an optional
+ * exponent.
+ *
+ * @param lx  the lexer, at the first digit or the decimal point
+ * @return    a TOK_NUMBER, or a TOK_ERROR (OVERFLOW) if it does not fit a
+ *            double
+ */
+static token_t scan_decimal(lexer_t *lx) {
+    uint32_t start = lx->state.pos, line = lx->state.line;
+    uint64_t mant   = 0;
+    int      digits = 0, exponent = 0;
+
+    for (; is_digit(char_at(lx, 0)); lx->state.pos++) {
+        add_digit(&mant, &digits, &exponent, char_at(lx, 0) - '0', false);
+    }
+    if (char_at(lx, 0) == '.') {
+        for (lx->state.pos++; is_digit(char_at(lx, 0)); lx->state.pos++) {
+            add_digit(&mant, &digits, &exponent, char_at(lx, 0) - '0', true);
+        }
+    }
+
+    /* The value: the significant digits, scaled by the place and exponent. */
+    long double value = scale10((long double)mant, exponent + scan_exponent(lx));
+    if (value > DBL_MAX) {
+        return make_error(lx, BASIC_ERR_OVERFLOW, start, line);
+    }
+    token_t t = make_token(lx, TOK_NUMBER, start, line);
+    t.number  = (double)value;
+    return t;
+}
+
+/**
+ * Scans a number with a base prefix if one starts here: &H, &O, &B, $, 0x
+ * or 0b followed by a digit of that base.
+ *
+ * @param lx   the lexer
+ * @param out  receives the number
+ * @return     false (scanning nothing) if no such number starts here
+ */
+static bool scan_prefixed(lexer_t *lx, token_t *out) {
+    char     c = char_at(lx, 0), p = char_at(lx, 1) & ~0x20;
+    uint32_t skip = 2, radix = 0;
+    if (c == '&' || c == '0') {
+        radix = p == 'H' || p == 'X' ? 16 : p == 'O' ? 8 : p == 'B' ? 2 : 0;
+        radix = (c == '0' && p != 'X' && p != 'B') || (c == '&' && p == 'X') ? 0 : radix;
+    } else if (c == '$') {
+        radix = 16;
+        skip  = 1;
+    }
+    if (radix == 0 || digit_value(char_at(lx, skip), radix) < 0) {
+        return false;
+    }
+
+    uint32_t start = lx->state.pos;
+    lx->state.pos += skip;
+    *out = scan_radix(lx, start, lx->state.line, radix);
+    return true;
+}
+
+/**
+ * Scans a string in double quotes. A quote inside it is written twice.
+ *
+ * @param lx  the lexer, at the opening quote
+ * @return    a TOK_STRING_LITERAL whose text is what lies between the quotes, or a
+ *            TOK_ERROR (SYNTAX) if the line ends before the closing quote
+ */
+static token_t scan_string(lexer_t *lx) {
+    uint32_t start = ++lx->state.pos, line = lx->state.line;
+    bool     quotes = false;
+
+    for (;;) {
+        char c = char_at(lx, 0);
+        if (c == '\0' || c == '\n' || c == '\r') {
+            return make_error(lx, BASIC_ERR_SYNTAX, start - 1, line);
+        }
+        if (c == '"' && char_at(lx, 1) != '"') {
+            break;
+        }
+        quotes = quotes || c == '"';
+        lx->state.pos += c == '"' ? 2 : 1;
+    }
+
+    token_t t = make_token(lx, TOK_STRING_LITERAL, start, line);
+    t.quotes  = quotes;
+    lx->state.pos++; /* the closing quote */
+    return t;
+}
+
+/**
+ * Scans a name or keyword, with an optional "$" after a built-in string
+ * function. REM makes the rest of the line a comment.
+ *
+ * @param lx  the lexer, at the first letter
+ * @return    a keyword token, a TOK_IDENTIFIER, or a TOK_ERROR (SYNTAX) for a
+ *            name too long or a "$" where it does not belong
+ */
+static token_t scan_name(lexer_t *lx) {
+    uint32_t start = lx->state.pos, line = lx->state.line;
+    while (is_name_char(char_at(lx, 0))) {
+        lx->state.pos++;
+    }
+
+    uint32_t     length         = lx->state.pos - start;
+    bool         dollar_allowed = false;
+    token_type_t type           = token_keyword(lx->source + start, length, &dollar_allowed);
+    if (type == TOK_REM) {
+        skip_to_line_end(lx);
+        return scan_token(lx);
+    }
+
+    /* A "$" belongs only after built-in string functions. */
+    bool dollar = char_at(lx, 0) == '$';
+    lx->state.pos += dollar;
+    if (length > BASIC_NAME_MAX || (dollar && !dollar_allowed)) {
+        return make_error(lx, BASIC_ERR_SYNTAX, start, line);
+    }
+    token_t t = make_token(lx, type, start, line);
+    t.length  = length;
+    t.dollar  = dollar;
+    return t;
+}
+
+/**
+ * The token for an operator that may be followed by "=" to make a compound
+ * assignment.
+ *
+ * @param lx      the lexer, just after the operator
+ * @param plain   the operator's own token
+ * @param assign  its compound assignment's token
+ * @return        assign (taking the "=") if "=" follows, otherwise plain
+ */
+static token_type_t with_assign(lexer_t *lx, token_type_t plain, token_type_t assign) {
+    if (char_at(lx, 0) != '=') {
+        return plain;
+    }
+    lx->state.pos++;
+    return assign;
+}
+
+/**
+ * The token for a comparison: <, <=, <>, > or >=.
+ *
+ * @param lx  the lexer, just after the "<" or ">"
+ * @param c   which of the two it was
+ * @return    the comparison's token, taking a second character if it belongs
+ */
+static token_type_t comparison(lexer_t *lx, char c) {
+    char d = char_at(lx, 0);
+    if (c == '<' && (d == '>' || d == '=')) {
+        lx->state.pos++;
+        return d == '>' ? TOK_UNEQUAL : TOK_LESS_EQUAL;
+    }
+    if (c == '>' && d == '=') {
+        lx->state.pos++;
+        return TOK_GREATER_EQUAL;
+    }
+    return c == '<' ? TOK_LESS : TOK_GREATER;
+}
+
+/**
+ * The token for an operator or punctuation character.
+ *
+ * @param lx  the lexer, just after the character
+ * @param c   the character
+ * @return    its token, or TOK_ERROR for a character BASIC does not use
+ */
+static token_type_t symbol(lexer_t *lx, char c) {
+    switch (c) {
+    case ':':
+        return TOK_COLON;
+    case ',':
+        return TOK_COMMA;
+    case ';':
+        return TOK_SEMICOLON;
+    case '(':
+        return TOK_PAREN_OPEN;
+    case ')':
+        return TOK_PAREN_CLOSE;
+    case '#':
+        return TOK_HASH;
+    case '?':
+        return TOK_PRINT;
+    case '=':
+        return TOK_EQUAL;
+    case '+':
+        return with_assign(lx, TOK_PLUS, TOK_PLUS_ASSIGN);
+    case '-':
+        return with_assign(lx, TOK_MINUS, TOK_MINUS_ASSIGN);
+    case '*':
+        return with_assign(lx, TOK_STAR, TOK_STAR_ASSIGN);
+    case '/':
+        return with_assign(lx, TOK_SLASH, TOK_SLASH_ASSIGN);
+    case '\\':
+        return with_assign(lx, TOK_BACKSLASH, TOK_BACKSLASH_ASSIGN);
+    case '^':
+        return with_assign(lx, TOK_CARET, TOK_CARET_ASSIGN);
+    case '&':
+        return with_assign(lx, TOK_AMPERSAND, TOK_AMPERSAND_ASSIGN);
+    case '<':
+    case '>':
+        return comparison(lx, c);
+    default:
+        return TOK_ERROR;
+    }
+}
+
+/**
+ * Scans the next token from the scanning position.
+ *
+ * @param lx  the lexer
+ * @return    the token; TOK_SOURCE_END at the end (again and again)
+ */
+static token_t scan_token(lexer_t *lx) {
+    uint32_t           start = lx->state.pos, line = lx->state.line;
+    basic_error_code_t error = skip_blanks(lx);
+    if (error != BASIC_OK) {
+        return make_error(lx, error, start, line);
+    }
+
+    /* Words, numbers and strings. */
+    char    c = char_at(lx, 0);
+    token_t t;
+    start = lx->state.pos;
+    line  = lx->state.line;
+    if (start >= lx->length) {
+        return make_token(lx, TOK_SOURCE_END, start, line);
+    }
+    if (is_letter(c)) {
+        return scan_name(lx);
+    }
+    if (scan_prefixed(lx, &t)) {
+        return t;
+    }
+    if (is_digit(c) || (c == '.' && is_digit(char_at(lx, 1)))) {
+        return scan_decimal(lx);
+    }
+    if (c == '"') {
+        return scan_string(lx);
+    }
+
+    /* A newline, or an operator or punctuation. */
+    lx->state.pos++;
+    if (c == '\n') {
+        lx->state.line++;
+        return make_token(lx, TOK_NEWLINE, start, line);
+    }
+    token_type_t type = symbol(lx, c);
+    return type == TOK_ERROR ? make_error(lx, BASIC_ERR_SYNTAX, start, line)
+                             : make_token(lx, type, start, line);
+}
+
+/**
+ * Starts lexing a source text: scans the first two tokens ahead.
+ *
+ * @param lx      the lexer
+ * @param source  the text (not NUL-terminated); it must stay in place while
+ *                the lexer is used, as tokens point into it
+ * @param length  its length in bytes
+ * @param errors  where lexer_next and lexer_match raise errors to
+ */
+void lexer_init(lexer_t *lx, const char *source, uint32_t length, basic_error_t *errors) {
+    lx->source      = source;
+    lx->length      = length;
+    lx->errors      = errors;
+    lx->state       = (lexer_state_t){ 0 };
+    lx->state.line  = 1;
+    lx->state.next  = scan_token(lx);
+    lx->state.after = scan_token(lx);
+}
+
+/**
+ * The next token, without taking it.
+ *
+ * @param lx  the lexer
+ * @return    the token (TOK_ERROR too: only taking it raises the error)
+ */
+token_t lexer_peek(const lexer_t *lx) {
+    return lx->state.next;
+}
+
+/**
+ * The type of the token after the next one, without taking anything.
+ *
+ * @param lx  the lexer
+ * @return    its type
+ */
+token_type_t lexer_lookahead(const lexer_t *lx) {
+    return lx->state.after.type;
+}
+
+/**
+ * Takes the next token. A token the lexer could not read raises its error.
+ *
+ * @param lx  the lexer
+ * @return    the token
+ */
+token_t lexer_next(lexer_t *lx) {
+    token_t t = lx->state.next;
+    if (t.type == TOK_ERROR) {
+        basic_raise(lx->errors, (basic_error_code_t)t.error, t.line);
+    }
+
+    lx->state.next  = lx->state.after;
+    lx->state.after = scan_token(lx);
+    return t;
+}
+
+/**
+ * Takes the next token, which must be of a given type.
+ *
+ * @param lx    the lexer
+ * @param type  the type it must have
+ * @return      the token; any other raises a SYNTAX error (or its own error
+ *              if the lexer could not read it)
+ */
+token_t lexer_match(lexer_t *lx, token_type_t type) {
+    token_t t = lx->state.next;
+    if (t.type != type && t.type != TOK_ERROR) {
+        basic_raise(lx->errors, BASIC_ERR_SYNTAX, t.line);
+    }
+    return lexer_next(lx);
+}
+
+/**
+ * Takes the next token if it is of a given type.
+ *
+ * @param lx    the lexer
+ * @param type  the type wanted
+ * @param out   receives the token if taken; may be NULL
+ * @return      true if it was of that type and has been taken
+ */
+bool lexer_optional_match(lexer_t *lx, token_type_t type, token_t *out) {
+    if (lx->state.next.type != type) {
+        return false;
+    }
+
+    token_t t = lexer_next(lx);
+    if (out) {
+        *out = t;
+    }
+    return true;
+}
+
+/**
+ * The line the next token is on, for errors.
+ *
+ * @param lx  the lexer
+ * @return    the line, from 1
+ */
+uint32_t lexer_line(const lexer_t *lx) {
+    return lx->state.next.line;
+}
+
+/**
+ * Remembers where the lexer is, to come back with lexer_restore.
+ *
+ * @param lx  the lexer
+ * @return    its state
+ */
+lexer_state_t lexer_save(const lexer_t *lx) {
+    return lx->state;
+}
+
+/**
+ * Goes back to where lexer_save was called.
+ *
+ * @param lx     the lexer
+ * @param state  what lexer_save returned
+ */
+void lexer_restore(lexer_t *lx, lexer_state_t state) {
+    lx->state = state;
+}

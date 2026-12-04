@@ -139,3 +139,13 @@ foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
     Link-Image (Join-Path $programs "$($dir.Name.ToUpper()).PRG") (@($startup) + @($objects) + @($libObject)) @(
         '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$programBase")
 }
+
+# BASIC: src/basic becomes build/programs/BASIC.PRG, linked like the other
+# programs. Its host-side tests (tests/basic) run after it is built.
+$basicObjects = Build-Objects @('basic')
+Link-Image (Join-Path $programs 'BASIC.PRG') (@($startup) + @($basicObjects) + @($libObject)) @(
+    '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$programBase")
+
+Write-Host 'Running BASIC tests...'
+& (Join-Path $root 'tools\test-basic.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'BASIC tests failed' }
