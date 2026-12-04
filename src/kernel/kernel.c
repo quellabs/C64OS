@@ -2,6 +2,7 @@
 #include "kernel/banner.h"
 #include "kernel/commands.h"
 #include "kernel/console.h"
+#include "kernel/disk_commands.h"
 #include "kernel/panic.h"
 #include "kernel/pages.h"
 #include "kernel/programs.h"
@@ -83,8 +84,31 @@ static void init_memory_and_drives(const boot_info_t *info) {
 }
 
 /**
+ * Runs BASIC, the READY. prompt, if the loader found it: afresh after it
+ * crashes (saying how) or ends. Returns only if BASIC cannot start.
+ *
+ * @param info  the boot info, with BASIC's file
+ */
+static void run_basic(const boot_info_t *info) {
+    if (info->basic_size == 0) {
+        console_puts("NO BASIC: THE KERNEL'S OWN COMMANDS\n");
+        return;
+    }
+    const uint8_t *file = phys_to_virt(info->basic_phys);
+    for (;;) {
+        program_result_t result = programs_run_basic(file, info->basic_size);
+        if (result != PROGRAM_EXITED && result != PROGRAM_CRASHED) {
+            console_puts("BASIC CANNOT START: THE KERNEL'S OWN COMMANDS\n");
+            return;
+        }
+        put_program_result(result);
+    }
+}
+
+/**
  * The kernel: checks the boot info, sets up the screen, CPU tables,
- * interrupts, devices and memory, shows the banner and runs the READY. loop.
+ * interrupts, devices and memory, shows the banner and runs BASIC, or
+ * without it the kernel's own READY. loop.
  * Called by kernel_entry (arch/x86_64/entry.asm) on the kernel stack.
  *
  * @param boot_info_phys  physical address of the boot info from the loader
@@ -108,8 +132,11 @@ void kernel_main(uint64_t boot_info_phys) {
     console_clear();
     init_memory_and_drives(info);
     banner_print(have_keyboard);
+    run_basic(info);
 
-    /* The READY. loop: edit a line on screen, RETURN runs it. */
+    /* Without BASIC, the kernel's own READY. loop: edit a line on screen,
+     * RETURN runs it. */
+    console_puts("READY.\n");
     char line[256];
     for (;;) {
         console_read_line(line, sizeof line);

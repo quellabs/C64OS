@@ -634,7 +634,7 @@ static void put_crash(const program_crash_t *crash) {
  *
  * @param result  what program_run said
  */
-static void put_program_result(program_result_t result) {
+void put_program_result(program_result_t result) {
     switch (result) {
     case PROGRAM_EXITED:
         break;

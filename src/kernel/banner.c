@@ -112,7 +112,7 @@ static void put_keyboards(bool have_ps2) {
 
 /**
  * Prints the start-up banner: version, RAM and BASIC bytes, processor, screen
- * and keyboard, followed by the first READY.
+ * and keyboard. BASIC, or the kernel's own prompt, prints the first READY.
  *
  * @param have_keyboard  whether a PS/2 keyboard controller was found
  */
@@ -133,5 +133,5 @@ void banner_print(bool have_keyboard) {
     console_puts("\n");
     put_screen();
     put_keyboards(have_keyboard);
-    console_puts("\n\nREADY.\n");
+    console_puts("\n\n");
 }

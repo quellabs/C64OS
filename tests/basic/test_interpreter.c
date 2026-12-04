@@ -38,7 +38,7 @@ static void reset(void) {
  * Parses, analyzes and runs a source text with the current symbols and
  * interpreter, as a program or a line at READY. An error found before the
  * line runs declares nothing; one while it runs leaves the heap to be
- * cleaned up, as BASIC.PRG does.
+ * cleaned up, as BASIC does.
  *
  * @param src     the source text
  * @param prompt  true for a line at READY.

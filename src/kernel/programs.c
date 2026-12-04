@@ -19,6 +19,12 @@
 #define IMAGE_MAX  (MEMMAP_PROGRAM_SIZE - MEMMAP_STACK_SIZE)
 #define HEAP_LIMIT (STACK_BASE - PAGE_SIZE) /* an unmapped guard page below the stack */
 
+/* BASIC's "ROM": its image from the start of its area, its stack at the
+ * top, an unmapped guard page below the stack. */
+#define ROM_STACK_TOP  (MEMMAP_ROM_BASE + MEMMAP_ROM_SIZE)
+#define ROM_STACK_BASE (ROM_STACK_TOP - MEMMAP_STACK_SIZE)
+#define ROM_IMAGE_MAX  (MEMMAP_ROM_SIZE - MEMMAP_STACK_SIZE - PAGE_SIZE)
+
 /* A file being read into memory. */
 typedef struct {
     uint8_t *data;
@@ -365,6 +371,64 @@ program_result_t program_run(const char *path, const char *args, uint64_t *exit_
     }
     *exit_code = code;
     return PROGRAM_EXITED;
+}
+
+/**
+ * Maps BASIC's "ROM" afresh from its file: the image at MEMMAP_ROM_BASE
+ * and its stack.
+ *
+ * @param file   the file, as the loader read it
+ * @param size   its size
+ * @param image  receives what the PE header says
+ * @return       PROGRAM_EXITED if it is ready to run (a placeholder for
+ *               "fine"), else why not
+ */
+static program_result_t load_rom(const uint8_t *file, uint64_t size, pe_image_t *image) {
+    if (pe_inspect(file, size, image) || image->image_base != MEMMAP_ROM_BASE) {
+        return PROGRAM_NOT_A_PROGRAM;
+    }
+    if (image->image_size > ROM_IMAGE_MAX) {
+        return PROGRAM_TOO_BIG;
+    }
+    if (!map_range(MEMMAP_ROM_BASE, image->image_size)) {
+        return PROGRAM_OUT_OF_MEMORY;
+    }
+    if (!map_range(ROM_STACK_BASE, MEMMAP_STACK_SIZE)) {
+        unmap_range(MEMMAP_ROM_BASE, image->image_size);
+        return PROGRAM_OUT_OF_MEMORY;
+    }
+    pe_load(file, image, (uint8_t *)(uintptr_t)MEMMAP_ROM_BASE);
+    return PROGRAM_EXITED;
+}
+
+/**
+ * Runs BASIC, the READY. prompt, in ring 3 from a fresh copy of its "ROM"
+ * until it ends or crashes. It is not a program: it lives outside the
+ * program area, so it can run programs with KERNAL_RUN. Its files are
+ * closed and the screen goes back to text when it ends.
+ *
+ * @param file  BASIC's file, as the loader read it
+ * @param size  its size
+ * @return      PROGRAM_EXITED, PROGRAM_CRASHED (see programs_crash), or
+ *              why it could not start
+ */
+program_result_t programs_run_basic(const uint8_t *file, uint64_t size) {
+    pe_image_t       image;
+    program_result_t result = load_rom(file, size, &image);
+    if (result != PROGRAM_EXITED) {
+        return result;
+    }
+
+    /* Called like a program's entry point (see program_run). */
+    crashed = false;
+    usermode_enter(MEMMAP_ROM_BASE + image.entry_rva, ROM_STACK_TOP - 40);
+    cpu_sti();
+
+    files_close_all();
+    graphics_mode(SCREEN_MODE_TEXT);
+    unmap_range(MEMMAP_ROM_BASE, image.image_size);
+    unmap_range(ROM_STACK_BASE, MEMMAP_STACK_SIZE);
+    return crashed ? PROGRAM_CRASHED : PROGRAM_EXITED;
 }
 
 /**

@@ -2,7 +2,7 @@
  * Numbers for the interpreter: the mathematical functions, rounding, and
  * turning numbers into text and back.
  *
- * BASIC.PRG has no C library, so the functions are built on the x87 FPU's
+ * BASIC has no C library, so the functions are built on the x87 FPU's
  * own instructions (fsin, fyl2x, f2xm1 and so on), worked out in its 80-bit
  * long double and rounded to double at the end.
  *

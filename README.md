@@ -37,18 +37,28 @@ not.
   it is shown is drawn into it
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
 - CPU exceptions in the kernel show a red panic screen with the register contents
-- Programs ([docs/programs.md](docs/programs.md)): `RUN HELLO` loads
-  `HELLO.PRG` (a PE32+ file) into the program area at `0x04000000` and runs
-  it in ring 3, one program at a time. Programs call the kernel through a
+- BASIC ([docs/basic.md](docs/basic.md)) is the `READY.` prompt: a subset
+  of FreeBASIC, structured and without line numbers. A line typed runs at
+  once; programs are `.BAS` text files, run with `LOAD "GUESS.BAS"` and
+  `RUN`, checked as a whole before they start. Files, drives (`DIR`, `CD`,
+  `DRIVE`, `TYPE`), graphics (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE`
+  and `SHOW` are BASIC statements. Like the C64's BASIC ROM it comes with
+  the system: the loader reads `\C64OS\BASIC` and the kernel runs it in
+  ring 3 at `0x02000000`, outside the program area
+- Programs ([docs/programs.md](docs/programs.md)): `LOAD "HELLO.PRG"` and
+  `RUN` load `HELLO.PRG` (a PE32+ file) into the program area at
+  `0x04000000` and run it in ring 3, one program at a time, then come back
+  to BASIC. Programs call the kernel through a
   KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
   and C64OS carries on. Programs can read files and directories, change
   directory and select drives through handles (`k_open`, `k_read`,
   `k_readdir`, ...), grow a heap (`k_mem_grow`), and read their arguments
-  (`RUN NAME ARGS`, `k_args`). `k_run` runs a program and returns, for
-  BASIC later. A small SDK (`src/sdk`) and four example programs come with
+  (`k_args`). `k_run` runs a program and returns, which is how BASIC runs
+  them. A small SDK (`src/sdk`) and four example programs come with
   it
-- A first command interpreter: `HELP`, `CLS`, and the `SHOW` family:
+- The kernel's own small prompt, used only when `\C64OS\BASIC` is
+  missing: `HELP`, `CLS`, `RUN NAME ARGS`, and the `SHOW` family:
   `SHOW PCI` lists the PCI devices (vendor, device ID and type, such as
   `USB CONTROLLER (XHCI)`); `SHOW DRIVES` lists the drives (type, size,
   partition table, drive letters, model); `SHOW USB` lists the USB devices
@@ -84,7 +94,7 @@ devices plugged in later are not seen yet.
 
 1. ~~Boot: separate UEFI loader and kernel, boot info, ExitBootServices~~
 2. ~~Minimal kernel: physical page allocator, heap, console, `READY.` prompt~~
-3. Interactive environment: minimal command interpreter (started), later a BASIC-like language
+3. Interactive environment: BASIC at the `READY.` prompt (started: files, drives, graphics, programs)
 4. Privilege separation: TSS, ring 3, system calls, page permissions
    (started: programs run in ring 3, with file, memory and run calls)
 5. Cooperative tasks
@@ -159,14 +169,14 @@ src/
 │   └── keys.h              key codes
 ├── boot/                 the loader, BOOTX64.EFI: the only code that talks to the firmware
 │   ├── boot.asm            efi_main entry point
-│   ├── loader.c            framebuffer, ACPI, load kernel, memory map, ExitBootServices
+│   ├── loader.c            framebuffer, ACPI, load kernel and BASIC, memory map, ExitBootServices
 │   ├── paging.c/h          initial page tables (identity map, physical window, kernel)
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
-│   ├── kernel.c/h          kernel_main and the READY. loop
-│   ├── commands.c/h        command interpreter (HELP, CLS, SHOW ...)
+│   ├── kernel.c/h          kernel_main: starts BASIC, or its own READY. loop without it
+│   ├── commands.c/h        the kernel's own commands (HELP, CLS, SHOW ...)
 │   ├── disk_commands.c/h   DRIVE, CD, DIR, TYPE, RUN
-│   ├── programs.c/h        load and run .PRG files, KERNAL jump table, crashes
+│   ├── programs.c/h        load and run .PRG files and BASIC's ROM, KERNAL jump table, crashes
 │   ├── syscalls.c/h        what the jump table's entries do
 │   ├── files.c/h           files and drives for programs: handles, paths
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
@@ -176,6 +186,13 @@ src/
 │   ├── memmap.c/h          public memory map (BASIC area, framebuffer)
 │   ├── selftest.c/h        boot-time checks of memory management
 │   └── panic.c/h           panic screen
+├── basic/                BASIC, the READY. prompt (\C64OS\BASIC, at 0x02000000)
+│   ├── lexer, parser, rules/, ast/   reading a program into a syntax tree
+│   ├── semantic, visitors/, symbols  checking it before it runs
+│   ├── interpreter/        running the tree: values, heap, statements, files, graphics
+│   ├── program.c/h         LOAD: the program in memory, #INCLUDE
+│   ├── session.c/h         READY.: lines typed, RUN, errors
+│   └── main.c              the KERNAL calls BASIC uses
 ├── fs/                   filesystems
 │   ├── partitions.c/h      GPT and MBR partition tables
 │   ├── fat32.c/h           FAT32 (read-only)

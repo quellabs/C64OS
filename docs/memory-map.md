@@ -22,6 +22,7 @@ published, an address does not move.
 | `0x0000F000` | 4 KiB | KERNAL jump table (read-only) | done |
 | `0x00010000` | up to 960 KiB | Text memory | done |
 | `0x01000000` | 16 MiB | BASIC area | done (mapped, zeroed RAM) |
+| `0x02000000` | 32 MiB | BASIC's "ROM": its code, then its stack at the top | done |
 | `0x04000000` | 192 MiB | Program area: the running `.PRG`, its stack at the top | done |
 | `0x40000000` | | Native application regions | later (milestone 5/6) |
 | `0xD0000000` | up to 256 MiB | Bitmap | done |
@@ -49,6 +50,18 @@ memory (`src/basic/main.c`):
 Programs use it with `PEEK`/`POKE`; nothing in it is allocated by the
 kernel. 16 MiB is enough for
 most BASIC programs; a BASIC-style way to get more memory may come later.
+
+### BASIC's "ROM": `0x02000000`, 32 MiB
+
+BASIC itself, the `READY.` prompt. Like the C64's BASIC ROM it comes with
+the system: the loader reads `\C64OS\BASIC` from the boot volume next to
+the KERNAL, and the kernel maps it here and runs it in ring 3 at start-up,
+with a 1 MiB stack at the top of the area (an unmapped guard page below
+it). It uses only the KERNAL jump table, like any program, but lives
+outside the program area, so the program area is free for the programs it
+runs. If BASIC crashes, the kernel says how and starts it afresh; without
+the file, the kernel keeps a small prompt of its own (DIR, TYPE, RUN, ...).
+Its pages are writable for now: a program could change BASIC's code.
 
 ### Program area: `0x04000000`, 192 MiB
 

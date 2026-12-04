@@ -3,7 +3,8 @@
  *
  *  1. Finds the GOP framebuffer and the ACPI RSDP.
  *  2. Loads \C64OS\KERNAL (a PE32+ image) from the volume it was started
- *     from, into fresh pages.
+ *     from, into fresh pages, and \C64OS\BASIC (BASIC's "ROM") as it is,
+ *     for the kernel to map.
  *  3. Builds page tables: physical memory identity-mapped and again at
  *     PHYS_WINDOW_BASE, plus the kernel at its link address.
  *  4. Calls ExitBootServices, switches to the new page tables and jumps to
@@ -16,6 +17,7 @@
 #include "shared/boot_info.h"
 
 #define KERNEL_PATH u"\\C64OS\\KERNAL"
+#define BASIC_PATH  u"\\C64OS\\BASIC"
 #define PAGE_SIZE   4096ULL
 #define MAP_SLACK   32 /* extra descriptors: allocations grow the map */
 
@@ -307,6 +309,34 @@ static EFI_STATUS load_kernel(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe)
 }
 
 /**
+ * Reads BASIC's "ROM" into fresh pages, which the kernel keeps: it maps
+ * the image itself (and again whenever BASIC starts afresh). Without the
+ * file the kernel keeps its own prompt, so it is not an error.
+ *
+ * @param image  the loader's image handle
+ * @param bi     the boot information; receives where the file is
+ * @return       EFI_SUCCESS, or the status fail gave after reporting
+ */
+static EFI_STATUS load_basic(EFI_HANDLE image, boot_info_t *bi) {
+    uint8_t *file;
+    uint64_t file_size;
+    if (read_file(image, BASIC_PATH, &file, &file_size) != NULL) {
+        return EFI_SUCCESS;
+    }
+
+    uint64_t phys;
+    uint64_t pages = (file_size + PAGE_SIZE - 1) / PAGE_SIZE;
+    if (EFI_ERROR(bs->AllocatePages(AllocateAnyPages, EfiLoaderData, pages, &phys))) {
+        return fail("out of memory for BASIC", NULL);
+    }
+    memcpy((void *)(uintptr_t)phys, file, file_size);
+    bs->FreePool(file);
+    bi->basic_phys = phys;
+    bi->basic_size = file_size;
+    return EFI_SUCCESS;
+}
+
+/**
  * Fetches the current memory map into its buffer.
  *
  * @param map  the map; size, key and descriptor details are updated
@@ -376,6 +406,9 @@ static EFI_STATUS prepare(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe, mem
     find_acpi(bi);
 
     EFI_STATUS status = load_kernel(image, bi, pe);
+    if (status == EFI_SUCCESS) {
+        status = load_basic(image, bi);
+    }
     if (status != EFI_SUCCESS) {
         return status;
     }

@@ -1,8 +1,9 @@
 /*
- * BASIC.PRG: C64OS BASIC at READY. (session.h does the work). This file
+ * C64OS BASIC, the READY. prompt (session.h does the work). This file
  * is the machine: the io hooks the interpreter uses, made of KERNAL calls
- * and the screen registers. Until BASIC replaces the kernel's own READY.,
- * an empty line goes back to it.
+ * and the screen registers. BASIC is the kernel's "ROM": the loader reads
+ * it and the kernel runs it at start-up, at MEMMAP_ROM_BASE, outside the
+ * program area, so it can run programs (docs/memory-map.md).
  */
 #include "sdk/c64os.h"
 #include "basic/session.h"
@@ -500,21 +501,21 @@ static void take_colours(void) {
 }
 
 /**
- * Runs lines until an empty one.
+ * Runs the lines typed, for ever; an empty line does nothing.
  *
- * @return  0
+ * @return  never
  */
 int main(void) {
     char line[LINE_MAX];
 
     take_colours();
     session_init(&session, &machine, (uint8_t *)(uintptr_t)BASIC_AREA, BASIC_SIZE, &sizes);
-    k_puts("C64OS BASIC. AN EMPTY LINE GOES BACK TO THE KERNEL.\nREADY.\n");
+    k_puts("READY.\n");
 
     for (;;) {
         int length = k_readline(line, LINE_MAX);
         if (length <= 0) {
-            return 0;
+            continue;
         }
         session_line(&session, line, (uint32_t)length);
         k_puts("READY.\n");

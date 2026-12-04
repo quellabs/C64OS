@@ -1,10 +1,10 @@
 # Programs (.PRG)
 
-A C64OS program is a file with the extension `.PRG`, started with
-`RUN "NAME"` (`RUN HELLO` also finds `HELLO.PRG`). The rest of the line is
-the program's argument string: `RUN COPY A.TXT B.TXT` passes `A.TXT B.TXT`.
-`RUN` is a temporary command; once BASIC takes over the `READY.` prompt it
-becomes a BASIC statement.
+A C64OS program is a file with the extension `.PRG`, started from BASIC
+with `LOAD "HELLO.PRG"` and `RUN` (docs/basic.md). BASIC runs it with
+`k_run` and no arguments. The kernel's own prompt, which is only there
+when BASIC is missing, still has `RUN NAME ARGS`: `RUN HELLO` also finds
+`HELLO.PRG`, and `RUN COPY A.TXT B.TXT` passes `A.TXT B.TXT`.
 
 ## The model
 
@@ -190,7 +190,8 @@ program gets its own file handles; the caller's stay open meanwhile.
 
 There is only one program area, so a `.PRG` cannot start another: it gets
 `KERNAL_ERR_BUSY`. `k_run` is there for BASIC, which runs from its own
-memory outside the program area and will start programs this way.
+memory outside the program area (its "ROM" at `0x02000000`, see
+memory-map.md) and starts programs this way.
 
 A program reads its argument string with `k_args`: at most 255 characters,
 as typed after the program's name.

@@ -4,6 +4,9 @@
  * One program runs at a time. A running program has a heap between its
  * image and its stack, which it grows with KERNAL_MEM_GROW, and an argument
  * string. See docs/programs.md.
+ *
+ * BASIC is run the same way, but from its own area (MEMMAP_ROM_BASE), so
+ * that the program area is free for the programs it runs.
  */
 #ifndef C64OS_PROGRAMS_H
 #define C64OS_PROGRAMS_H
@@ -33,6 +36,7 @@ typedef struct {
 void programs_init(void);
 
 program_result_t program_run(const char *path, const char *args, uint64_t *exit_code);
+program_result_t programs_run_basic(const uint8_t *file, uint64_t size);
 
 int64_t programs_mem_grow(int64_t bytes);
 int64_t programs_mem_info(kernal_mem_info_t *info);

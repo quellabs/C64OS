@@ -1,6 +1,6 @@
 /*
  * What the interpreter needs from the machine: the screen, the keyboard,
- * the clock, memory, drives and files, and graphics. BASIC.PRG fills it in
+ * the clock, memory, drives and files, and graphics. BASIC (main.c) fills it in
  * with KERNAL calls (sdk/c64os.h), which most of these mirror one for
  * one: the same arguments, the same negative KERNAL_ERR_* codes. The
  * host-side tests fill it in with a pretend screen that records what is

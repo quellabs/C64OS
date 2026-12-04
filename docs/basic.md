@@ -503,10 +503,12 @@ others while it runs.
 
 ## How it works
 
-- **BASIC is a "ROM"**: a program loaded with the KERNAL at start-up, at
-  its own address (see [memory-map.md](memory-map.md)), using only the
-  KERNAL jump table, like any `.PRG`. The kernel knows nothing of the
-  language.
+- **BASIC is a "ROM"**: a program loaded with the KERNAL at start-up
+  (`\C64OS\BASIC` on the boot volume), at its own address, `0x02000000`
+  (see [memory-map.md](memory-map.md)), using only the KERNAL jump table,
+  like any `.PRG`. The kernel knows nothing of the language. Because BASIC
+  is outside the program area, `RUN` can start a `.PRG` there and come back.
+  An empty line at `READY.` does nothing.
 - **Checked before it runs**: `RUN` (or a prompt line) reads the whole
   program once into a syntax tree and checks it: declarations, types,
   arguments, labels and blocks. That is why typing errors show up before

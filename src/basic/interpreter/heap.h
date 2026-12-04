@@ -1,6 +1,6 @@
 /*
  * The interpreter's heap: memory for strings, arrays and the frames of
- * SUB and FUNCTION calls, taken from a fixed area (in BASIC.PRG, part of
+ * SUB and FUNCTION calls, taken from a fixed area (part of
  * the BASIC area) and given back when no longer used.
  *
  * The area is a row of blocks, each with a header giving its size and

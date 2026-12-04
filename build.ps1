@@ -164,11 +164,14 @@ foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
         '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$programBase")
 }
 
-# BASIC: src/basic becomes build/programs/BASIC.PRG, linked like the other
-# programs. Its host-side tests (tests/basic) run after it is built.
+# BASIC: src/basic becomes BASIC's "ROM", \C64OS\BASIC next to the KERNAL,
+# linked like a program but at MEMMAP_ROM_BASE (src/kernel/memmap.h); the
+# loader reads it and the kernel runs it. Its host-side tests (tests/basic)
+# run after it is built.
+$romBase      = '0x02000000'
 $basicObjects = Build-Objects @('basic')
-Link-Image (Join-Path $programs 'BASIC.PRG') (@($startup) + @($basicObjects) + @($libObject)) @(
-    '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$programBase")
+Link-Image (Join-Path $esp 'C64OS\BASIC') (@($startup) + @($basicObjects) + @($libObject)) @(
+    '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$romBase")
 
 Write-Host 'Running BASIC tests...'
 & (Join-Path $root 'tools\test-basic.ps1')

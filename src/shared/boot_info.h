@@ -20,7 +20,7 @@
 #include <stdint.h>
 
 #define BOOT_INFO_MAGIC   0x4F464E4953363443ULL /* "C64SINFO" */
-#define BOOT_INFO_VERSION 2
+#define BOOT_INFO_VERSION 3
 
 /* Where the kernel is linked and mapped (top 2 GiB of the address space). */
 #define KERNEL_VIRT_BASE 0xFFFFFFFF80000000ULL
@@ -101,6 +101,9 @@ typedef struct {
     uint64_t kernel_size;      /* bytes, page-aligned */
 
     uint64_t page_tables; /* PML4 the loader built; page-table pages are LOADER_DATA */
+
+    uint64_t basic_phys; /* \C64OS\BASIC as read from the disk (LOADER_DATA pages) */
+    uint64_t basic_size; /* its size in bytes; 0 if there is none */
 } boot_info_t;
 
 #endif
