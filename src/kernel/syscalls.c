@@ -108,9 +108,12 @@ static int64_t copy_string(uint64_t address, char *out, size_t size) {
  *
  * @param address  the program's buffer
  * @param size     its size in bytes, including room for the NUL
- * @return         the line's length, or FAILED for a bad buffer
+ * @param flags    KERNAL_READLINE_STOP to let STOP (CTRL+ESC) end the
+ *                 editing; without it STOP is ignored, as at READY.
+ * @return         the line's length, FAILED for a bad buffer, or
+ *                 KERNAL_ERR_STOPPED if STOP ended the editing
  */
-static uint64_t read_line(uint64_t address, uint64_t size) {
+static uint64_t read_line(uint64_t address, uint64_t size, uint64_t flags) {
     static char line[READLINE_MAX + 1];
 
     if (size == 0 || !paging_user_accessible(address, size, true)) {
@@ -118,13 +121,17 @@ static uint64_t read_line(uint64_t address, uint64_t size) {
     }
 
     /* Edit in a kernel buffer, then copy the line and its NUL out. */
-    size_t limit = size < sizeof line ? (size_t)size : sizeof line;
-    size_t len   = console_read_input(line, limit);
-    char  *out   = (char *)(uintptr_t)address;
+    size_t limit   = size < sizeof line ? (size_t)size : sizeof line;
+    bool   stopped = false;
+    size_t len = console_read_input(line, limit, flags & KERNAL_READLINE_STOP ? &stopped : NULL);
+    char  *out = (char *)(uintptr_t)address;
     for (size_t i = 0; i <= len; i++) {
         out[i] = line[i];
     }
-    return len;
+
+    /* A running .PRG never gets here on STOP (the stop handler ends it);
+     * BASIC does, and stops its own program. */
+    return stopped ? (uint64_t)(int64_t)KERNAL_ERR_STOPPED : len;
 }
 
 /**
@@ -153,9 +160,10 @@ static uint64_t get_cursor(uint64_t col_address, uint64_t row_address) {
  * @param number  which KERNAL function
  * @param a1      first argument
  * @param a2      second argument
+ * @param a3      third argument
  * @return        the call's result
  */
-static uint64_t console_call(uint64_t number, uint64_t a1, uint64_t a2) {
+static uint64_t console_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3) {
     switch (number) {
     case KERNAL_EXIT:
         usermode_return((uint32_t)a1);
@@ -179,7 +187,7 @@ static uint64_t console_call(uint64_t number, uint64_t a1, uint64_t a2) {
     case KERNAL_TRYKEY:
         return (uint64_t)(int64_t)keyboard_trygetkey();
     case KERNAL_READLINE:
-        return read_line(a1, a2);
+        return read_line(a1, a2, a3);
     case KERNAL_TICKS:
     default:
         return timer_ticks();
@@ -431,7 +439,7 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
     (void)a4; /* the jump table passes four; no call takes a fourth yet */
 
     if (number <= KERNAL_TICKS) {
-        return console_call(number, a1, a2);
+        return console_call(number, a1, a2, a3);
     }
     switch (number) {
     case KERNAL_OPEN:

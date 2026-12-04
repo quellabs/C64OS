@@ -373,6 +373,17 @@ static void test_machine(void) {
     reset();
     machine_add_key(KEY_STOP);
     CHECK(!execute("PRINT 1\nDO\nLOOP", false) && errors.code == BASIC_ERR_BREAK && errors.line == 2);
+
+    /* And STOP while INPUT or LINE INPUT waits for a line. */
+    reset();
+    machine_add_line(NULL);
+    CHECK(!execute("DIM s AS STRING\nLINE INPUT s", false) && errors.code == BASIC_ERR_BREAK
+          && errors.line == 2);
+    reset();
+    machine_add_line("5");
+    machine_add_line(NULL);
+    CHECK(!execute("DIM n AS DOUBLE\nINPUT n\nINPUT n", false) && errors.code == BASIC_ERR_BREAK
+          && errors.line == 3);
 }
 
 /**

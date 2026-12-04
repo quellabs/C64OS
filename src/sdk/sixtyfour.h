@@ -137,12 +137,15 @@ static inline int k_trykey(void) {
  * Lets the user type a line with the screen editor, from the cursor on (a
  * prompt printed before is not part of it), until RETURN.
  *
- * @param buf   receives the line, NUL-terminated
- * @param size  size of buf
- * @return      the line's length, or -1 if buf is not writable
+ * @param buf    receives the line, NUL-terminated
+ * @param size   size of buf
+ * @param flags  0, or KERNAL_READLINE_STOP to let STOP (CTRL+ESC) end the
+ *               typing (for BASIC's INPUT: STOP ends a .PRG anyway)
+ * @return       the line's length, -1 if buf is not writable, or
+ *               KERNAL_ERR_STOPPED if STOP ended the typing
  */
-static inline int k_readline(char *buf, int size) {
-    return KERNAL_FUNCTION(int (*)(char *, int), KERNAL_READLINE)(buf, size);
+static inline int k_readline(char *buf, int size, int flags) {
+    return KERNAL_FUNCTION(int (*)(char *, int, int), KERNAL_READLINE)(buf, size, flags);
 }
 
 /**

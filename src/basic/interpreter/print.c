@@ -246,7 +246,7 @@ static void input_file(interp_t *in, const ast_node_t *node) {
  * Runs INPUT or LINE INPUT: the prompt, then a line typed with the screen
  * editor, its values put into the variables. LINE INPUT takes the whole
  * line; INPUT values separated by commas, numbers read as VAL reads them,
- * and 0 or "" for values not typed.
+ * and 0 or "" for values not typed. STOP (CTRL+ESC) while typing is BREAK.
  *
  * @param in    the interpreter
  * @param node  the INPUT
@@ -257,9 +257,13 @@ void exec_input(interp_t *in, const ast_node_t *node) {
         return;
     }
     prompt(in, node);
-    char     line[INPUT_MAX];
-    int      got    = in->io->read_line(in->io, line, INPUT_MAX);
-    uint32_t length = got > 0 ? (uint32_t)got : 0;
+    char line[INPUT_MAX];
+    int  got = in->io->read_line(in->io, line, INPUT_MAX);
+    if (got < 0) {
+        /* STOP while typing stops the program, as it does anywhere else. */
+        interp_raise(in, BASIC_ERR_BREAK, node->line);
+    }
+    uint32_t length = (uint32_t)got;
 
     if (node->flags & AST_LINE_INPUT) {
         assign(in, node->b, cell_string(string_new(in->heap, line, length, node->line)));

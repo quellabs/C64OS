@@ -31,7 +31,7 @@ enum kernal_call {
     KERNAL_COLOR,      /* void color(uint32 fg, uint32 bg): text colours, 0x00RRGGBB */
     KERNAL_GETKEY,     /* int getkey(void): wait for a key */
     KERNAL_TRYKEY,     /* int trykey(void): a key, or KEY_NONE */
-    KERNAL_READLINE,   /* int readline(char *buf, int size): edit a line, returns its length */
+    KERNAL_READLINE,   /* int readline(char *buf, int size, int flags): edit a line */
     KERNAL_TICKS,      /* uint64 ticks(void): 60 Hz counter since boot (the C64's TI) */
     KERNAL_OPEN,       /* int64 open(const char *path): a file handle, or an error */
     KERNAL_READ,    /* int64 read(int64 handle, void *buf, uint64 size): bytes read, 0 at the end */
@@ -81,11 +81,15 @@ enum kernal_error {
     KERNAL_ERR_NOT_EMPTY      = -16, /* the directory still holds files or directories */
     KERNAL_ERR_IN_USE         = -17, /* the file is open, or the directory is a current one */
     KERNAL_ERR_READ_ONLY      = -18, /* the file is read-only, or open for reading only */
+    KERNAL_ERR_STOPPED        = -19, /* STOP (CTRL+ESC) was pressed while waiting for input */
 };
 
-#define KERNAL_FILES_MAX 16  /* handles open at once */
-#define KERNAL_NAME_MAX  255 /* longest file name, and longest path */
-#define KERNAL_LABEL_MAX 11  /* longest drive label */
+#define KERNAL_FILES_MAX 16 /* handles open at once */
+
+/* KERNAL_READLINE's flags. */
+#define KERNAL_READLINE_STOP 1   /* STOP (CTRL+ESC) ends the typing: KERNAL_ERR_STOPPED */
+#define KERNAL_NAME_MAX      255 /* longest file name, and longest path */
+#define KERNAL_LABEL_MAX     11  /* longest drive label */
 
 /* The kinds of hardware KERNAL_DEVICE describes. */
 #define KERNAL_DEVICE_DISK     0 /* a drive (disk), as SHOW DRIVES lists them */

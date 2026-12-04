@@ -552,20 +552,35 @@ static void edit_key(int key) {
  * @param size        size of buf in bytes
  * @param from_start  leave out what was left of the cursor when editing
  *                    began (a prompt), if RETURN is pressed on that line
+ * @param stopped     if not NULL, STOP (CTRL+ESC) ends the editing too: buf
+ *                    is then empty and this is set; NULL ignores STOP
  * @return            length of the text in buf
  */
-static size_t edit_line(char *buf, size_t size, bool from_start) {
+static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped) {
     sync_surface();
     prompt_row = (int32_t)row;
     prompt_col = col;
     editing    = true;
     update_cursor();
 
+    if (stopped) {
+        *stopped = false;
+    }
+
     for (;;) {
         int key = console_getkey();
         if (key == KEY_RETURN) {
             editing = false;
             return take_line(buf, size, from_start);
+        }
+
+        /* STOP leaves the line as RETURN would, but hands back nothing. */
+        if (key == KEY_STOP && stopped) {
+            editing = false;
+            take_line(buf, size, from_start);
+            buf[0]   = '\0';
+            *stopped = true;
+            return 0;
         }
 
         if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN
@@ -587,19 +602,21 @@ static size_t edit_line(char *buf, size_t size, bool from_start) {
  * @return      length of the text in buf
  */
 size_t console_read_line(char *buf, size_t size) {
-    return edit_line(buf, size, false);
+    return edit_line(buf, size, false, NULL);
 }
 
 /**
  * Like console_read_line, but without the text left of the cursor (such as
  * a prompt printed just before), as the C64's INPUT does.
  *
- * @param buf   receives the text, trailing spaces stripped, NUL-terminated
- * @param size  size of buf in bytes
- * @return      length of the text in buf
+ * @param buf      receives the text, trailing spaces stripped, NUL-terminated
+ * @param size     size of buf in bytes
+ * @param stopped  if not NULL, STOP (CTRL+ESC) ends the editing too and sets
+ *                 this (buf is then empty); NULL ignores STOP
+ * @return         length of the text in buf
  */
-size_t console_read_input(char *buf, size_t size) {
-    return edit_line(buf, size, true);
+size_t console_read_input(char *buf, size_t size, bool *stopped) {
+    return edit_line(buf, size, true, stopped);
 }
 
 /**

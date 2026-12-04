@@ -59,16 +59,22 @@ static void note(const char *format, unsigned a, unsigned b, unsigned c) {
 }
 
 /**
- * Types the next line the test gave, echoing it as the screen would.
+ * Types the next line the test gave, echoing it as the screen would; a
+ * NULL line is STOP (CTRL+ESC) pressed instead.
  *
  * @param io    the machine
  * @param buf   receives the line
  * @param size  size of buf
- * @return      its length; 0 when there are no more
+ * @return      its length; 0 when there are no more; -1 for STOP
  */
 static int io_read_line(basic_io_t *io, char *buf, int size) {
     if (line_next >= line_count) {
         return 0;
+    }
+    if (!lines[line_next]) {
+        line_next++;
+        io_write(io, "\n", 1);
+        return -1;
     }
     int length = (int)strlen(lines[line_next]);
     length     = length < size ? length : size - 1;
@@ -419,7 +425,7 @@ void machine_clear_output(void) {
 /**
  * Adds a line for the keyboard to type when asked for one.
  *
- * @param line  the line
+ * @param line  the line, or NULL for STOP (CTRL+ESC) instead of a line
  */
 void machine_add_line(const char *line) {
     if (line_count < LINES) {

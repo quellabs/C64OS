@@ -34,7 +34,7 @@ int main(void) {
     uint64_t start = k_ticks();
     char     name[40];
     k_puts("WHAT IS YOUR NAME? ");
-    k_readline(name, sizeof name);
+    k_readline(name, sizeof name, 0);
     uint64_t seconds = (k_ticks() - start) / 60;
 
     k_puts("HELLO, ");

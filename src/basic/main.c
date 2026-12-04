@@ -43,11 +43,11 @@ static void io_write(basic_io_t *io, const char *text, uint32_t length) {
  * @param io    the machine
  * @param buf   receives the line
  * @param size  size of buf
- * @return      its length
+ * @return      its length, or KERNAL_ERR_STOPPED for STOP (CTRL+ESC)
  */
 static int io_read_line(basic_io_t *io, char *buf, int size) {
     (void)io;
-    return k_readline(buf, size);
+    return k_readline(buf, size, KERNAL_READLINE_STOP);
 }
 
 /**
@@ -529,7 +529,8 @@ int main(void) {
     k_puts("READY.\n");
 
     for (;;) {
-        int length = k_readline(line, LINE_MAX);
+        /* STOP does nothing at READY.: the line being typed stays. */
+        int length = k_readline(line, LINE_MAX, 0);
         if (length <= 0) {
             continue;
         }
