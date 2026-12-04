@@ -22,10 +22,16 @@ not.
   including what the firmware used during boot) and a kernel heap
   (`kmalloc`/`kfree`). Both are checked by a self-test at every boot
 - A fixed public memory map, the same on every PC
-  ([docs/memory-map.md](docs/memory-map.md)): 16 MB BASIC area at `0x00010000`,
-  framebuffer at `0xE0000000`, nothing at address 0
-- Draws its own character screen on the framebuffer: 8×8 font, scaled to the
-  resolution (about 45 rows), C64 palette, border, blinking cursor
+  ([docs/memory-map.md](docs/memory-map.md)): screen registers at `0x1000`,
+  text memory at `0x10000`, 16 MB BASIC area at `0x01000000`, bitmap at
+  `0xD0000000`, framebuffer at `0xE0000000`, nothing at address 0
+- Screen memory, like a video chip: text memory holds a character and its
+  own text and background colour (any RGB colour, no palette) per cell, and
+  the kernel scans it 60 times a second and redraws what changed, so a
+  write shows up on screen by itself. 8×8 font, scaled to the resolution
+  (about 45 rows), border, blinking cursor. A bitmap mode shows a bitmap
+  instead of the text (the text stays and comes back), drawn on with
+  `PLOT`-style calls (`k_gfx_*`) or directly
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it
 - CPU exceptions in the kernel show a red panic screen with the register contents
 - Programs ([docs/programs.md](docs/programs.md)): `RUN HELLO` loads
@@ -42,10 +48,17 @@ not.
 - A first command interpreter: `HELP`, `CLS`, and the `SHOW` family:
   `SHOW PCI` lists the PCI devices (vendor, device ID and type, such as
   `USB CONTROLLER (XHCI)`); `SHOW DRIVES` lists the drives (type, size,
-  partition table, drive letters, model); `SHOW` alone lists what it can
-  show. Anything else gets `?SYNTAX ERROR`
+  partition table, drive letters, model); `SHOW USB` lists the USB devices
+  (port, speed, IDs, type, name); `SHOW` alone lists what it can
+  show. `PEEK`, `POKE`, `PEEK32` and `POKE32` read and change the BASIC
+  area and screen memory (`POKE $10000,65` puts an A in the top-left
+  corner). Anything else gets `?SYNTAX ERROR`
 - NVMe driver (M.2 SSDs): finds every NVMe controller and reads its drives,
   polled, read-only for now
+- USB driver (xHCI): takes every xHCI controller over from the firmware and
+  finds the devices on its ports, with their descriptors. Polled. Devices
+  behind a hub are not found yet, and no device is used yet: keyboards,
+  mice and storage need class drivers
 - Drives and files, inspired by CP/M: every FAT32 partition (GPT, MBR, or a
   drive without a partition table) gets a drive letter, A, B, ... `DRIVE B`
   selects a drive, `DRIVE` shows which one is selected. Each drive has its
@@ -59,7 +72,8 @@ not.
 
 **Keyboard on real hardware:** only PS/2 keyboards work for now. That covers QEMU and
 the built-in keyboard of many laptops, but most desktop USB keyboards won't work
-until there is a USB (xHCI) driver.
+until there is a USB keyboard (HID) driver: the xHCI driver finds the keyboard,
+but nothing reads it yet.
 
 ## Roadmap
 

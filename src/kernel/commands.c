@@ -4,6 +4,7 @@
 #include "kernel/memory_commands.h"
 #include "drivers/drives.h"
 #include "drivers/pci.h"
+#include "drivers/usb/usb.h"
 #include "fs/partitions.h"
 #include "fs/volumes.h"
 #include "lib/lib.h"
@@ -34,12 +35,14 @@ struct command {
 static void cmd_cls(const char *args);
 static void cmd_show_drives(const char *args);
 static void cmd_show_pci(const char *args);
+static void cmd_show_usb(const char *args);
 static void cmd_help(const char *args);
 
 /* Tables in alphabetical order, as HELP lists them. */
 static const command_t show_members[] = {
     { "DRIVES", NULL, "LIST THE DRIVES (DISKS)", cmd_show_drives, NULL, 0 },
     { "PCI",    NULL, "LIST THE PCI DEVICES",    cmd_show_pci,    NULL, 0 },
+    { "USB",    NULL, "LIST THE USB DEVICES",    cmd_show_usb,    NULL, 0 },
 };
 
 static const command_t commands[] = {
@@ -198,6 +201,66 @@ static void cmd_show_pci(const char *args) {
     console_puts(" ");
     console_put_uint(count);
     console_puts(count == 1 ? " DEVICE\n" : " DEVICES\n");
+}
+
+/**
+ * Prints one USB device as a row of SHOW USB: where it is (controller-port),
+ * speed, vendor and product ID, type and name.
+ *
+ * @param d  the device
+ */
+static void print_usb_device(const usb_device_t *d) {
+    const char *type = usb_class_name(d);
+
+    console_puts(" ");
+    console_put_uint(d->controller);
+    console_puts("-");
+    console_put_uint(d->port);
+    console_puts(d->port < 10 ? "    " : "   ");
+    put_padded(usb_speed_name(d->speed), 7);
+    console_put_hex(d->vendor, 4);
+    console_puts(":");
+    console_put_hex(d->product, 4);
+    console_puts("  ");
+
+    /* The type by name if it is known, else the raw class code. */
+    if (type) {
+        put_padded(type, 16);
+    } else {
+        console_puts("CLASS ");
+        console_put_hex(d->class_code, 2);
+        console_puts("        ");
+    }
+    console_puts(d->name[0] ? d->name : d->manufacturer);
+    console_puts("\n");
+}
+
+/**
+ * SHOW USB: lists the USB devices with their place, speed, IDs, type and
+ * name. Devices behind a hub are not found yet.
+ *
+ * @param args  unused (always empty)
+ */
+static void cmd_show_usb(const char *args) {
+    (void)args;
+    size_t controllers = usb_controller_count(), count = usb_device_count();
+    if (controllers == 0) {
+        console_puts(" NO USB CONTROLLERS FOUND\n");
+        return;
+    }
+
+    /* One row per device, then the totals. */
+    if (count > 0) {
+        console_puts(" PORT   SPEED  ID         TYPE            NAME\n");
+    }
+    for (size_t i = 0; i < count; i++) {
+        print_usb_device(usb_device_get(i));
+    }
+    console_puts(" ");
+    console_put_uint(count);
+    console_puts(count == 1 ? " DEVICE ON " : " DEVICES ON ");
+    console_put_uint(controllers);
+    console_puts(controllers == 1 ? " CONTROLLER\n" : " CONTROLLERS\n");
 }
 
 /**

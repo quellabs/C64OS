@@ -14,6 +14,7 @@
 #include "drivers/nvme.h"
 #include "drivers/ps2kbd.h"
 #include "drivers/timer.h"
+#include "drivers/usb/usb.h"
 #include "drivers/video/video.h"
 #include "fs/volumes.h"
 
@@ -61,7 +62,7 @@ static bool init_cpu(void) {
 }
 
 /**
- * Sets up memory management, screen memory, programs and the drives. Memory management
+ * Sets up memory management, screen memory, programs, the drives and USB. Memory management
  * comes after init_cpu: the firmware's tables were in boot-services memory,
  * which the page allocator hands out, and identity-mapped, which
  * memmap_init removes. The disk drivers need memory (queues, buffers) and
@@ -77,6 +78,7 @@ static void init_memory_and_drives(const boot_info_t *info) {
     programs_init();
 
     nvme_init(page_alloc);
+    usb_init(page_alloc);
     volumes_init();
 }
 

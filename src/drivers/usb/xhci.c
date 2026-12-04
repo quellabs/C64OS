@@ -1,0 +1,819 @@
+#include "drivers/usb/xhci.h"
+#include "drivers/pci.h"
+#include "drivers/timer.h"
+#include "arch/x86_64/paging.h"
+#include "lib/lib.h"
+
+#define PAGE           4096
+#define REGISTERS_SIZE 0x10000 /* mapped: all register blocks of the controllers seen */
+
+/* PCI class of an xHCI controller: serial bus, USB, xHCI. */
+#define CLASS_SERIAL_BUS 0x0C
+#define SUBCLASS_USB     0x03
+#define PROG_IF_XHCI     0x30
+
+/* Capability registers (xHCI spec 5.3). */
+#define CAP_LENGTH 0x00 /* byte: where the operational registers start */
+#define CAP_HCS1   0x04 /* slots (bits 0-7), ports (24-31) */
+#define CAP_HCS2   0x08 /* scratchpad buffers (bits 21-25 high, 27-31 low) */
+#define CAP_HCC1   0x10 /* 64-bit addressing (bit 0), 64-byte contexts (bit 2), xECP (16-31) */
+#define CAP_DBOFF  0x14
+#define CAP_RTSOFF 0x18
+
+/* Operational registers (5.4). */
+#define OP_USBCMD   0x00
+#define OP_USBSTS   0x04
+#define OP_PAGESIZE 0x08
+#define OP_CRCR     0x18
+#define OP_DCBAAP   0x30
+#define OP_CONFIG   0x38
+#define OP_PORTSC   0x400 /* port n at OP_PORTSC + 0x10 * (n - 1) */
+
+#define CMD_RUN       0x1
+#define CMD_RESET     0x2
+#define STS_HALTED    0x1
+#define STS_NOT_READY 0x800
+
+/* PORTSC bits (5.4.8). The change bits (17-23) are cleared by writing 1, and
+ * so is the enabled bit (1): writes keep only the power bit from a read. */
+#define PORT_CONNECTED    0x1
+#define PORT_ENABLED      0x2
+#define PORT_RESET        0x10
+#define PORT_POWER        0x200
+#define PORT_CHANGES      0xFE0000
+#define PORT_RESET_CHANGE 0x200000
+#define PORT_SPEED(v)     (((v) >> 10) & 0xF)
+
+/* Interrupter 0 in the runtime registers (5.5.2). */
+#define RT_ERSTSZ 0x28
+#define RT_ERSTBA 0x30
+#define RT_ERDP   0x38
+#define ERDP_BUSY 0x8 /* event handler busy: written as 1 to clear it */
+
+/* The USB legacy support capability, for taking over from the firmware (7.1). */
+#define XCAP_LEGACY       1
+#define LEGACY_BIOS_OWNED 0x00010000
+#define LEGACY_OS_OWNED   0x01000000
+
+/* TRB types (6.4.6) and control bits. */
+#define TRB_SETUP            2
+#define TRB_DATA             3
+#define TRB_STATUS           4
+#define TRB_LINK             6
+#define TRB_ENABLE_SLOT      9
+#define TRB_ADDRESS_DEVICE   11
+#define TRB_EVALUATE_CONTEXT 13
+#define TRB_RESET_ENDPOINT   14
+#define TRB_SET_DEQUEUE      16
+#define TRB_TRANSFER_EVENT   32
+#define TRB_COMMAND_EVENT    33
+#define TRB_TYPE(t)          ((uint32_t)(t) << 10)
+#define TRB_GET_TYPE(c)      (((c) >> 10) & 0x3F)
+#define TRB_CYCLE            0x1
+#define TRB_TOGGLE           0x2     /* link TRB: flip the cycle bit when following it */
+#define TRB_IOC              0x20    /* an event when this TRB completes */
+#define TRB_IDT              0x40    /* the data is in the TRB itself (setup packets) */
+#define TRB_DIR_IN           0x10000 /* data and status stages: device to host */
+#define TRB_SETUP_IN         0x30000 /* setup stage: an IN data stage follows */
+#define TRB_SLOT(s)          ((uint32_t)(s) << 24)
+
+#define CC_SUCCESS      1
+#define CC_SHORT_PACKET 13
+
+#define RING_TRBS       (PAGE / 16) /* one page per ring */
+#define MAX_CONTROLLERS 4
+#define MAX_SLOTS       32
+#define TIMEOUT         TIMER_HZ       /* 1 s for anything the controller does */
+#define SETTLE          (TIMER_HZ / 4) /* after starting, for ports to see their devices */
+#define RESET_RECOVERY \
+    (TIMER_HZ / 30 + 1) /* after a port reset: 10 ms at least (USB 2.0, 7.1.7.5) */
+
+/* A transfer request block: what rings hold (4.11). */
+typedef struct {
+    uint64_t param;
+    uint32_t status;
+    uint32_t control;
+} trb_t;
+
+/* A ring of TRBs in one page: a producer ring ends in a link TRB back to
+ * its start. The cycle bit marks which TRBs are new (4.9). */
+typedef struct {
+    volatile trb_t *trbs;
+    uint64_t        phys;
+    uint32_t        index; /* the next TRB to write, or to read */
+    uint32_t        cycle; /* the cycle bit of new TRBs */
+} ring_t;
+
+typedef struct {
+    volatile uint8_t  *cap, *op, *rt;
+    volatile uint32_t *doorbells;
+    uint32_t           ports, slots, context_size;
+    uint64_t          *dcbaa; /* device context base addresses, by slot */
+    ring_t             commands, events;
+    uint64_t           buffer; /* one page for control transfer data */
+    usb_page_alloc_t   alloc;
+    uint8_t            number; /* from 1 */
+} controller_t;
+
+/* A device being set up: its slot, its contexts and its control endpoint's ring. */
+typedef struct {
+    controller_t *c;
+    uint32_t      slot;
+    uint8_t      *input; /* input context */
+    uint64_t      input_phys;
+    ring_t        ep0;
+} device_t;
+
+typedef struct {
+    pci_device_t list[MAX_CONTROLLERS];
+    size_t       count;
+} found_t;
+
+static controller_t controllers[MAX_CONTROLLERS];
+
+/**
+ * Reads a 32-bit register.
+ *
+ * @param base    the register block
+ * @param offset  the register's offset in it
+ * @return        its value
+ */
+static uint32_t rd(volatile uint8_t *base, uint32_t offset) {
+    return *(volatile uint32_t *)(base + offset);
+}
+
+/**
+ * Writes a 32-bit register.
+ *
+ * @param base    the register block
+ * @param offset  the register's offset in it
+ * @param value   what to write
+ */
+static void wr(volatile uint8_t *base, uint32_t offset, uint32_t value) {
+    *(volatile uint32_t *)(base + offset) = value;
+}
+
+/**
+ * Writes a 64-bit register as two 32-bit halves, low half first, which
+ * every controller accepts (5.1).
+ *
+ * @param base    the register block
+ * @param offset  the register's offset in it
+ * @param value   what to write
+ */
+static void wr64(volatile uint8_t *base, uint32_t offset, uint64_t value) {
+    wr(base, offset, (uint32_t)value);
+    wr(base, offset + 4, (uint32_t)(value >> 32));
+}
+
+/**
+ * Waits until bits of a register have a value.
+ *
+ * @param base    the register block
+ * @param offset  the register's offset in it
+ * @param mask    the bits to look at
+ * @param value   the value they must have
+ * @param ticks   how long to wait at most
+ * @return        false on a timeout
+ */
+static bool wait_bits(volatile uint8_t *base, uint32_t offset, uint32_t mask, uint32_t value,
+                      uint64_t ticks) {
+    uint64_t deadline = timer_ticks() + ticks;
+    while ((rd(base, offset) & mask) != value) {
+        if (timer_ticks() > deadline) {
+            return false;
+        }
+        __asm__ volatile("pause");
+    }
+    return true;
+}
+
+/**
+ * Waits a number of timer ticks.
+ *
+ * @param ticks  how many
+ */
+static void delay(uint64_t ticks) {
+    uint64_t end = timer_ticks() + ticks;
+    while (timer_ticks() < end) {
+        __asm__ volatile("pause");
+    }
+}
+
+/**
+ * Allocates zeroed pages.
+ *
+ * @param c      the controller they are for (its page allocator)
+ * @param count  number of contiguous pages
+ * @return       physical address of the first, or 0 if memory ran out
+ */
+static uint64_t zeroed_pages(const controller_t *c, uint64_t count) {
+    uint64_t pages = c->alloc(count);
+    if (pages) {
+        memset(phys_to_virt(pages), 0, count * PAGE);
+    }
+    return pages;
+}
+
+/**
+ * Sets up a ring in a fresh page. A producer ring (commands, transfers)
+ * gets a link TRB at the end, back to the start, that flips the cycle bit.
+ *
+ * @param c       the controller
+ * @param r       the ring
+ * @param linked  true for a producer ring
+ * @return        false if memory ran out
+ */
+static bool ring_init(const controller_t *c, ring_t *r, bool linked) {
+    r->phys = zeroed_pages(c, 1);
+    if (!r->phys) {
+        return false;
+    }
+    r->trbs  = phys_to_virt(r->phys);
+    r->index = 0;
+    r->cycle = 1;
+    if (linked) {
+        r->trbs[RING_TRBS - 1].param   = r->phys;
+        r->trbs[RING_TRBS - 1].control = TRB_TYPE(TRB_LINK) | TRB_TOGGLE;
+    }
+    return true;
+}
+
+/**
+ * Puts a TRB on a producer ring, handing it to the controller by writing
+ * its cycle bit last. At the link TRB the ring goes round.
+ *
+ * @param r        the ring
+ * @param param    the TRB's parameter
+ * @param status   its status field
+ * @param control  its control field, without the cycle bit
+ * @return         the TRB's physical address, as events refer to it
+ */
+static uint64_t ring_push(ring_t *r, uint64_t param, uint32_t status, uint32_t control) {
+    volatile trb_t *t    = &r->trbs[r->index];
+    uint64_t        phys = r->phys + r->index * sizeof(trb_t);
+
+    t->param  = param;
+    t->status = status;
+    __asm__ volatile("" ::: "memory");
+    t->control = control | r->cycle;
+
+    /* Hand over the link TRB too, and go on at the start with the other cycle. */
+    if (++r->index == RING_TRBS - 1) {
+        r->trbs[r->index].control = TRB_TYPE(TRB_LINK) | TRB_TOGGLE | r->cycle;
+        r->index                  = 0;
+        r->cycle ^= 1;
+    }
+    return phys;
+}
+
+/**
+ * Takes the next event from the event ring, if there is one, and tells the
+ * controller how far the ring has been read.
+ *
+ * @param c    the controller
+ * @param out  receives the event
+ * @return     false if there is no new event
+ */
+static bool next_event(controller_t *c, trb_t *out) {
+    ring_t               *r = &c->events;
+    const volatile trb_t *t = &r->trbs[r->index];
+    if ((t->control & TRB_CYCLE) != r->cycle) {
+        return false;
+    }
+    out->param   = t->param;
+    out->status  = t->status;
+    out->control = t->control;
+
+    /* The event ring has no link TRB: it wraps by itself (4.9.4). */
+    if (++r->index == RING_TRBS) {
+        r->index = 0;
+        r->cycle ^= 1;
+    }
+    wr64(c->rt, RT_ERDP, (r->phys + r->index * sizeof(trb_t)) | ERDP_BUSY);
+    return true;
+}
+
+/**
+ * Waits for an event of one type about one TRB, passing over the others
+ * (port status changes, for example).
+ *
+ * @param c     the controller
+ * @param type  TRB_COMMAND_EVENT or TRB_TRANSFER_EVENT
+ * @param trb   the physical address of the TRB the event must be about
+ * @param out   receives the event
+ * @return      false on a timeout
+ */
+static bool wait_event(controller_t *c, uint32_t type, uint64_t trb, trb_t *out) {
+    uint64_t deadline = timer_ticks() + TIMEOUT;
+    while (timer_ticks() <= deadline) {
+        if (!next_event(c, out)) {
+            __asm__ volatile("pause");
+        } else if (TRB_GET_TYPE(out->control) == type && out->param == trb) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Runs a command on the command ring and waits for it to complete.
+ *
+ * @param c        the controller
+ * @param param    the command TRB's parameter
+ * @param control  its control field: type and slot
+ * @param slot     receives the slot the completion names (may be NULL)
+ * @return         false if it failed or timed out
+ */
+static bool run_command(controller_t *c, uint64_t param, uint32_t control, uint32_t *slot) {
+    uint64_t trb    = ring_push(&c->commands, param, 0, control);
+    c->doorbells[0] = 0; /* doorbell 0, target 0: the command ring */
+
+    trb_t event;
+    if (!wait_event(c, TRB_COMMAND_EVENT, trb, &event) || event.status >> 24 != CC_SUCCESS) {
+        return false;
+    }
+    if (slot) {
+        *slot = event.control >> 24;
+    }
+    return true;
+}
+
+/**
+ * Waits for the transfer event that ends a transfer on a device: the one
+ * about its last TRB, or the first one reporting a failure.
+ *
+ * @param c     the controller
+ * @param slot  the device's slot
+ * @param last  physical address of the transfer's last TRB (the one with IOC)
+ * @return      false if a stage failed or it timed out
+ */
+static bool wait_transfer(controller_t *c, uint32_t slot, uint64_t last) {
+    uint64_t deadline = timer_ticks() + TIMEOUT;
+    trb_t    event;
+
+    while (timer_ticks() <= deadline) {
+        if (!next_event(c, &event) || TRB_GET_TYPE(event.control) != TRB_TRANSFER_EVENT
+            || event.control >> 24 != slot) {
+            __asm__ volatile("pause");
+            continue;
+        }
+
+        /* A short data stage is fine; anything else but success is not. */
+        uint32_t code = event.status >> 24;
+        if (code != CC_SUCCESS && code != CC_SHORT_PACKET) {
+            return false;
+        }
+        if (event.param == last) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Brings a device's control endpoint back after a failed transfer. A STALL
+ * (a request the device does not support) halts the endpoint until it is
+ * reset (4.6.8); then its ring goes on after the failed transfer (4.6.10).
+ *
+ * @param d  the device
+ */
+static void recover_ep0(device_t *d) {
+    uint32_t target  = TRB_SLOT(d->slot) | 1u << 16; /* endpoint 1: the control endpoint */
+    uint64_t dequeue = d->ep0.phys + d->ep0.index * sizeof(trb_t);
+
+    run_command(d->c, 0, TRB_TYPE(TRB_RESET_ENDPOINT) | target, NULL);
+    run_command(d->c, dequeue | d->ep0.cycle, TRB_TYPE(TRB_SET_DEQUEUE) | target, NULL);
+}
+
+/**
+ * A control transfer that reads (or moves no data) on a device's control
+ * endpoint: setup, data and status stages; a short data stage is fine.
+ * (usb_control_t's in().)
+ *
+ * @param context  the device (device_t *)
+ * @param setup    the SETUP packet; length at most one page
+ * @param data     receives what came in
+ * @return         false if a stage failed or it timed out
+ */
+static bool control_in(void *context, const usb_setup_t *setup, void *data) {
+    device_t     *d      = context;
+    controller_t *c      = d->c;
+    uint16_t      length = setup->length;
+    uint64_t      packet;
+    if (length > PAGE) {
+        return false;
+    }
+
+    /* The setup packet goes in the TRB itself; the data to the buffer page. */
+    memcpy(&packet, setup, sizeof packet);
+    ring_push(&d->ep0, packet, 8, TRB_TYPE(TRB_SETUP) | TRB_IDT | (length ? TRB_SETUP_IN : 0));
+    if (length) {
+        ring_push(&d->ep0, c->buffer, length, TRB_TYPE(TRB_DATA) | TRB_DIR_IN);
+    }
+    uint32_t status_dir   = length ? 0 : TRB_DIR_IN; /* the other way than the data */
+    uint64_t last         = ring_push(&d->ep0, 0, 0, TRB_TYPE(TRB_STATUS) | TRB_IOC | status_dir);
+    c->doorbells[d->slot] = 1; /* target 1: the control endpoint */
+
+    if (!wait_transfer(c, d->slot, last)) {
+        recover_ep0(d);
+        return false;
+    }
+    memcpy(data, phys_to_virt(c->buffer), length);
+    return true;
+}
+
+/**
+ * Takes the controller over from the firmware, which may be using it (for a
+ * USB keyboard at boot): sets the OS-owned semaphore in the USB legacy
+ * support capability, waits for the firmware to let go, and turns off the
+ * SMIs it used (4.22.1, 7.1).
+ *
+ * @param c  the controller
+ */
+static void take_from_firmware(controller_t *c) {
+    uint32_t offset = (rd(c->cap, CAP_HCC1) >> 16) * 4;
+
+    /* The extended capabilities are a list, each giving the distance to the next. */
+    while (offset) {
+        uint32_t cap = rd(c->cap, offset);
+        if ((cap & 0xFF) == XCAP_LEGACY) {
+            c->cap[offset + 3] = 1; /* the OS-owned semaphore is a byte of its own */
+            wait_bits(c->cap, offset, LEGACY_BIOS_OWNED, 0, TIMEOUT);
+
+            /* USBLEGCTLSTS: SMI enables off (bits 0, 4, 13-15), events cleared (29-31). */
+            wr(c->cap, offset + 4, (rd(c->cap, offset + 4) & 0x1FFF1FEE) | 0xE0000000);
+            return;
+        }
+        uint32_t next = (cap >> 8) & 0xFF;
+        offset        = next ? offset + next * 4 : 0;
+    }
+}
+
+/**
+ * Maps a controller's registers and reads where its register blocks are
+ * and what it has.
+ *
+ * @param c  the controller to fill in
+ * @param d  its PCI device
+ * @return   false if it cannot be used: no registers, or no 64-bit
+ *           addressing (RAM may be anywhere), or no 4 KiB pages
+ */
+static bool map_controller(controller_t *c, const pci_device_t *d) {
+    uint64_t bar = pci_bar_address(d, 0);
+    if (!bar) {
+        return false;
+    }
+    pci_enable_device(d);
+    c->cap = paging_map_mmio(bar, REGISTERS_SIZE);
+    if (!c->cap) {
+        return false;
+    }
+
+    /* The other register blocks are at offsets the capability registers give. */
+    uint32_t hcs1 = rd(c->cap, CAP_HCS1), hcc1 = rd(c->cap, CAP_HCC1);
+    c->op           = c->cap + (rd(c->cap, CAP_LENGTH) & 0xFF);
+    c->rt           = c->cap + (rd(c->cap, CAP_RTSOFF) & ~0x1Fu);
+    c->doorbells    = (volatile uint32_t *)(c->cap + (rd(c->cap, CAP_DBOFF) & ~0x3u));
+    c->ports        = hcs1 >> 24;
+    c->slots        = (hcs1 & 0xFF) < MAX_SLOTS ? hcs1 & 0xFF : MAX_SLOTS;
+    c->context_size = hcc1 & 0x4 ? 64 : 32;
+    return (hcc1 & 0x1) && (rd(c->op, OP_PAGESIZE) & 0x1);
+}
+
+/**
+ * Stops and resets a controller, so it starts from a known state whatever
+ * the firmware did with it (4.2).
+ *
+ * @param c  the controller
+ * @return   false if it did not stop, reset or become ready in time
+ */
+static bool reset_controller(controller_t *c) {
+    wr(c->op, OP_USBCMD, rd(c->op, OP_USBCMD) & ~CMD_RUN);
+    if (!wait_bits(c->op, OP_USBSTS, STS_HALTED, STS_HALTED, TIMEOUT)) {
+        return false;
+    }
+
+    /* Some controllers need a moment after the reset before reading registers. */
+    wr(c->op, OP_USBCMD, CMD_RESET);
+    delay(1);
+    return wait_bits(c->op, OP_USBCMD, CMD_RESET, 0, TIMEOUT)
+           && wait_bits(c->op, OP_USBSTS, STS_NOT_READY, 0, TIMEOUT);
+}
+
+/**
+ * Gives the controller the scratchpad pages it asks for, if any: memory of
+ * its own, listed in an array that device context slot 0 points to (4.20).
+ *
+ * @param c  the controller
+ * @return   false if memory ran out
+ */
+static bool setup_scratchpads(controller_t *c) {
+    uint32_t hcs2  = rd(c->cap, CAP_HCS2);
+    uint32_t count = ((hcs2 >> 21) & 0x1F) << 5 | hcs2 >> 27;
+    if (count == 0) {
+        return true;
+    }
+
+    uint64_t array = zeroed_pages(c, (count * 8 + PAGE - 1) / PAGE);
+    uint64_t pages = zeroed_pages(c, count);
+    if (!array || !pages) {
+        return false;
+    }
+    uint64_t *entries = phys_to_virt(array);
+    for (uint32_t i = 0; i < count; i++) {
+        entries[i] = pages + (uint64_t)i * PAGE;
+    }
+    c->dcbaa[0] = array;
+    return true;
+}
+
+/**
+ * Gives interrupter 0 its event ring: one segment, described in an event
+ * ring segment table (6.5). Events are polled, so interrupts stay off.
+ *
+ * @param c  the controller, with its event ring set up
+ * @return   false if memory ran out
+ */
+static bool setup_event_ring(controller_t *c) {
+    uint64_t erst = zeroed_pages(c, 1);
+    if (!erst) {
+        return false;
+    }
+
+    /* The table's one entry: the segment's address and size in TRBs. */
+    uint64_t *entry = phys_to_virt(erst);
+    entry[0]        = c->events.phys;
+    entry[1]        = RING_TRBS;
+    wr(c->rt, RT_ERSTSZ, 1);
+    wr64(c->rt, RT_ERDP, c->events.phys);
+    wr64(c->rt, RT_ERSTBA, erst);
+    return true;
+}
+
+/**
+ * Sets up the controller's memory: the device context array, scratchpads,
+ * the command ring, the event ring and a buffer page for transfers.
+ *
+ * @param c  a controller just reset
+ * @return   false if memory ran out
+ */
+static bool setup_memory(controller_t *c) {
+    uint64_t dcbaa = zeroed_pages(c, 1);
+    c->buffer      = zeroed_pages(c, 1);
+    if (!dcbaa || !c->buffer || !ring_init(c, &c->commands, true)
+        || !ring_init(c, &c->events, false)) {
+        return false;
+    }
+    c->dcbaa = phys_to_virt(dcbaa);
+    if (!setup_scratchpads(c)) {
+        return false;
+    }
+
+    /* The command ring starts with cycle bit 1 (CRCR bit 0). */
+    wr(c->op, OP_CONFIG, c->slots);
+    wr64(c->op, OP_DCBAAP, dcbaa);
+    wr64(c->op, OP_CRCR, c->commands.phys | 1);
+    return setup_event_ring(c);
+}
+
+/**
+ * The offset of a port's status and control register.
+ *
+ * @param port  the port, from 1
+ * @return      the offset in the operational registers
+ */
+static uint32_t port_offset(uint32_t port) {
+    return OP_PORTSC + 0x10 * (port - 1);
+}
+
+/**
+ * Turns on the ports' power where the controller lets software switch it
+ * (most keep it on).
+ *
+ * @param c  the controller
+ */
+static void power_ports(controller_t *c) {
+    for (uint32_t port = 1; port <= c->ports; port++) {
+        uint32_t sc = rd(c->op, port_offset(port));
+        if (!(sc & PORT_POWER)) {
+            wr(c->op, port_offset(port), PORT_POWER);
+        }
+    }
+}
+
+/**
+ * Gets a port with a device on it ready for addressing: a USB 2 port must be
+ * reset to enable it; a USB 3 port enables itself once its link is up, and
+ * is reset only if that has not happened (4.3.1). Clears the port's change
+ * bits.
+ *
+ * @param c     the controller
+ * @param port  the port, from 1
+ * @return      true if a device is there and the port is enabled
+ */
+static bool port_enable(controller_t *c, uint32_t port) {
+    uint32_t off = port_offset(port);
+    uint32_t sc  = rd(c->op, off);
+    if (!(sc & PORT_CONNECTED)) {
+        return false;
+    }
+
+    if (!(sc & PORT_ENABLED)) {
+        wr(c->op, off, (sc & PORT_POWER) | PORT_RESET);
+        if (!wait_bits(c->op, off, PORT_RESET_CHANGE, PORT_RESET_CHANGE, TIMEOUT)) {
+            return false;
+        }
+        delay(RESET_RECOVERY);
+    }
+
+    /* Clear the change bits (by writing 1), keeping the power on. */
+    sc = rd(c->op, off);
+    wr(c->op, off, (sc & PORT_POWER) | (sc & PORT_CHANGES));
+    return (sc & PORT_ENABLED) != 0;
+}
+
+/**
+ * One context of a device's input context: 0 is the input control
+ * context, 1 the slot, 2 the control endpoint (6.2.5).
+ *
+ * @param d  the device
+ * @param i  which context
+ * @return   its first dword
+ */
+static uint32_t *input_context(const device_t *d, uint32_t i) {
+    return (uint32_t *)(d->input + i * d->c->context_size);
+}
+
+/**
+ * The control endpoint's packet size to start with, before the device
+ * descriptor says what it is (USB 2.0 spec 5.5.3; USB 3.2 spec 9.6.1).
+ *
+ * @param speed  USB_SPEED_*
+ * @return       the size in bytes
+ */
+static uint32_t first_packet_size(uint32_t speed) {
+    if (speed >= USB_SPEED_SUPER) {
+        return 512;
+    }
+    return speed == USB_SPEED_HIGH ? 64 : 8;
+}
+
+/**
+ * Gives a device on a slot its contexts and control endpoint ring, and an
+ * address (Address Device command, 4.6.5).
+ *
+ * @param d      the device, with its slot
+ * @param port   its root port
+ * @param speed  its speed, USB_SPEED_*
+ * @return       false if memory ran out or the controller refused
+ */
+static bool address_device(device_t *d, uint32_t port, uint32_t speed) {
+    controller_t *c      = d->c;
+    uint64_t      output = zeroed_pages(c, 1);
+    d->input_phys        = zeroed_pages(c, 1);
+    if (!output || !d->input_phys || !ring_init(c, &d->ep0, true)) {
+        return false;
+    }
+    d->input          = phys_to_virt(d->input_phys);
+    c->dcbaa[d->slot] = output;
+
+    /* Add the slot and the control endpoint (6.2.5.1). The slot context
+     * (6.2.2): speed, one endpoint context, the root port. The endpoint
+     * context (6.2.3): 3 retries, type control (4), the packet size, the
+     * ring and its cycle bit, and an average TRB length of 8. */
+    uint32_t *ep0          = input_context(d, 2);
+    input_context(d, 0)[1] = 0x3;
+    input_context(d, 1)[0] = speed << 20 | 1u << 27;
+    input_context(d, 1)[1] = port << 16;
+    ep0[1]                 = 3u << 1 | 4u << 3 | first_packet_size(speed) << 16;
+    ep0[2]                 = (uint32_t)d->ep0.phys | 1;
+    ep0[3]                 = (uint32_t)(d->ep0.phys >> 32);
+    ep0[4]                 = 8;
+    return run_command(c, d->input_phys, TRB_TYPE(TRB_ADDRESS_DEVICE) | TRB_SLOT(d->slot), NULL);
+}
+
+/**
+ * Reads the first 8 bytes of the device descriptor, which give the control
+ * endpoint's real packet size, and tells the controller if it differs from
+ * the size guessed (Evaluate Context command, 4.6.7).
+ *
+ * @param d      an addressed device
+ * @param speed  its speed, USB_SPEED_*
+ * @return       false if the device or the controller failed
+ */
+static bool set_packet_size(device_t *d, uint32_t speed) {
+    usb_setup_t setup = { .request_type = 0x80, .request = 6, .value = 1 << 8, .length = 8 };
+    uint8_t     head[8];
+    if (!control_in(d, &setup, head)) {
+        return false;
+    }
+
+    /* bMaxPacketSize0: bytes, or for USB 3 the power of two. */
+    uint32_t  size = speed >= USB_SPEED_SUPER ? 1u << (head[7] & 0xF) : head[7];
+    uint32_t *ep0  = input_context(d, 2);
+    if (size == ep0[1] >> 16) {
+        return true;
+    }
+    input_context(d, 0)[1] = 0x2; /* evaluate the control endpoint only */
+    ep0[1]                 = (ep0[1] & 0xFFFF) | size << 16;
+    return run_command(d->c, d->input_phys, TRB_TYPE(TRB_EVALUATE_CONTEXT) | TRB_SLOT(d->slot),
+                       NULL);
+}
+
+/**
+ * Sets up the device on a port, if there is one, and adds it to the USB
+ * device list: enable the port, get a slot, address the device, fix the
+ * packet size, and read its descriptors.
+ *
+ * @param c     the controller
+ * @param port  the port, from 1
+ */
+static void setup_port(controller_t *c, uint32_t port) {
+    if (!port_enable(c, port)) {
+        return;
+    }
+    uint32_t speed = PORT_SPEED(rd(c->op, port_offset(port)));
+
+    device_t d = { .c = c };
+    if (!run_command(c, 0, TRB_TYPE(TRB_ENABLE_SLOT), &d.slot) || d.slot == 0 || d.slot > c->slots
+        || !address_device(&d, port, speed) || !set_packet_size(&d, speed)) {
+        return;
+    }
+
+    /* The controller's part is done; the descriptors are USB's business. */
+    usb_device_t  device  = { .controller = c->number,
+                              .port       = (uint8_t)port,
+                              .speed      = (uint8_t)speed };
+    usb_control_t control = { control_in, &d };
+    if (usb_describe(&control, &device)) {
+        usb_add_device(&device);
+    }
+}
+
+/**
+ * Takes over, resets and starts a controller, and sets up the devices on
+ * its ports.
+ *
+ * @param c  the controller to fill in; its number and allocator set
+ * @param d  its PCI device
+ * @return   false if the controller could not be started
+ */
+static bool controller_start(controller_t *c, const pci_device_t *d) {
+    if (!map_controller(c, d)) {
+        return false;
+    }
+    take_from_firmware(c);
+    if (!reset_controller(c) || !setup_memory(c)) {
+        return false;
+    }
+
+    /* Run, and give the ports time to see their devices (USB 3 links train). */
+    wr(c->op, OP_USBCMD, CMD_RUN);
+    if (!wait_bits(c->op, OP_USBSTS, STS_HALTED, 0, TIMEOUT)) {
+        return false;
+    }
+    power_ports(c);
+    delay(SETTLE);
+    for (uint32_t port = 1; port <= c->ports; port++) {
+        setup_port(c, port);
+    }
+    return true;
+}
+
+/**
+ * Remembers each xHCI controller pci_enumerate finds (callback).
+ *
+ * @param d        a PCI device
+ * @param context  the controllers found so far (found_t *)
+ */
+static void collect_controller(const pci_device_t *d, void *context) {
+    found_t *found = context;
+    if (d->class_code == CLASS_SERIAL_BUS && d->subclass == SUBCLASS_USB
+        && d->prog_if == PROG_IF_XHCI && found->count < MAX_CONTROLLERS) {
+        found->list[found->count++] = *d;
+    }
+}
+
+/**
+ * Finds and starts every xHCI controller, and adds the devices on their
+ * root ports to the USB device list.
+ *
+ * @param alloc  supplies pages for rings, contexts and buffers
+ * @return       number of controllers started
+ */
+int xhci_init(usb_page_alloc_t alloc) {
+    found_t found = { 0 };
+    pci_enumerate(collect_controller, &found);
+
+    int started = 0;
+    for (size_t i = 0; i < found.count; i++) {
+        controller_t *c = &controllers[started];
+        c->alloc        = alloc;
+        c->number       = (uint8_t)(started + 1);
+        if (controller_start(c, &found.list[i])) {
+            started++;
+        }
+    }
+    return started;
+}
