@@ -34,8 +34,7 @@ ast_node_t *rule_procedure(parser_t *p) {
     /* The statements, up to the matching END. */
     block_end_t end = sub ? BLOCK_END_SUB : BLOCK_END_FUNCTION;
     node->body      = parser_body(p, BLOCK_ENDS(end));
-    parser_end_block(p, end,
-                     sub ? BASIC_ERR_SUB_WITHOUT_END_SUB : BASIC_ERR_FUNCTION_WITHOUT_END_FUNCTION,
+    parser_end_block(p, end, sub ? BASIC_ERR_EXPECTED_END_SUB : BASIC_ERR_EXPECTED_END_FUNCTION,
                      node->line);
     return node;
 }

@@ -284,8 +284,8 @@ ast_node_t *parser_body(parser_t *p, uint32_t ends) {
  *
  * @param p         the parser
  * @param end       the end expected
- * @param unclosed  the error if the source ends first, such as FOR WITHOUT
- *                  NEXT (at READY.: BLOCK NOT ALLOWED AT READY)
+ * @param unclosed  the error if the source ends first, such as EXPECTED
+ *                  'NEXT' (at READY.: BLOCK NOT ALLOWED AT READY)
  * @param line      the line the block starts on, for that error
  */
 void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed, uint32_t line) {

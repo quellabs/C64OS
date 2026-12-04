@@ -236,11 +236,11 @@ static basic_string_t *text_finish(interp_t *in, text_t *t, uint32_t line) {
  * @param in    the interpreter
  * @param f     the file
  * @param line  the program line, for errors
- * @return      the line; raises INPUT PAST END OF FILE at the end
+ * @return      the line; raises END OF FILE at the end
  */
 basic_string_t *file_read_line(interp_t *in, basic_file_t *f, uint32_t line) {
     if (at_end(f)) {
-        interp_raise(in, BASIC_ERR_INPUT_PAST_END_OF_FILE, line);
+        interp_raise(in, BASIC_ERR_END_OF_FILE, line);
     }
 
     text_t t = { .length = 0, .done = NULL };
@@ -279,13 +279,13 @@ static void skip_blanks(interp_t *in, basic_file_t *f, bool line_ends, uint32_t 
  * @param in    the interpreter
  * @param f     the file
  * @param line  the program line, for errors
- * @return      the value's text; raises INPUT PAST END OF FILE at the end
+ * @return      the value's text; raises END OF FILE at the end
  */
 basic_string_t *file_read_field(interp_t *in, basic_file_t *f, uint32_t line) {
     skip_blanks(in, f, true, line);
     int c = peek_byte(in, f, line);
     if (c < 0) {
-        interp_raise(in, BASIC_ERR_INPUT_PAST_END_OF_FILE, line);
+        interp_raise(in, BASIC_ERR_END_OF_FILE, line);
     }
 
     /* Between quotes, or up to the comma with the blanks before it kept

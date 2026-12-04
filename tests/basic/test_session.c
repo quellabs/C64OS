@@ -102,7 +102,7 @@ static void test_program_errors(void) {
     CHECK(gives("LOAD \"ERRINC.BAS\"", ""));
     CHECK(gives("RUN", "?VARIABLE NOT DECLARED ERROR IN BADINC.BAS LINE 3\n"));
     CHECK(gives("LOAD \"GAMES/MAZE.BAS\"", ""));
-    CHECK(gives("RUN", "MAZE\n?SUBSCRIPT OUT OF RANGE ERROR IN GAMES/MAZE.BAS LINE 3\n"));
+    CHECK(gives("RUN", "MAZE\n?OUT OF BOUNDS ARRAY ACCESS ERROR IN GAMES/MAZE.BAS LINE 3\n"));
     CHECK(gives("LOAD \"LOOP.BAS\"", ""));
     machine_add_key(KEY_STOP);
     CHECK(gives("RUN", " 1\n?BREAK IN LOOP.BAS LINE 2\n"));

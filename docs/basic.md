@@ -170,7 +170,7 @@ outside it.
 **At `READY.`** the rule is the same, with one leniency for re-running an
 edited line: declaring a name again **with the same type** just assigns the
 new value, so `VAR a = 5: PRINT a * 2` can be run as often as you like.
-Declaring it again with another type is `?DUPLICATE DEFINITION ERROR`.
+Declaring it again with another type is `?DUPLICATED DEFINITION ERROR`.
 A line with an error declares nothing, even what comes before the error.
 
 ### Arrays
@@ -183,7 +183,7 @@ REDIM names(5)
 REDIM PRESERVE names(20)              ' bigger, keeping what was there
 ```
 
-An index outside the bounds is `?SUBSCRIPT OUT OF RANGE ERROR`.
+An index outside the bounds is `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
 `UBOUND(a)` and `LBOUND(a)` give the bounds (`UBOUND(a, 2)` for the second
 dimension).
 
@@ -433,7 +433,7 @@ between quotes, commas and all), `LINE INPUT #n` a whole line (ending in
 LF or CR LF), `EOF(n)` tells whether the end is reached, `LOF(n)` gives the
 size, `FREEFILE` a free file number. File numbers go from 1 to 255, and up
 to 15 files can be open at once. `CLOSE` closes the files named, or all of
-them. Reading past the end is `?INPUT PAST END OF FILE ERROR`. Drives are
+them. Reading past the end is `?END OF FILE ERROR`. Drives are
 read-only for now, so there is no `FOR OUTPUT` yet, and `PRINT #` is
 `?BAD FILE NUMBER ERROR`.
 
@@ -476,14 +476,15 @@ today's `RUN NAME` becomes `LOAD "NAME.PRG"` and `RUN`.
 
 ## Errors
 
-Errors use QuickBASIC's wording in the C64's shape: a question mark,
-capitals, the word `ERROR`, and where it happened. At the prompt there is
-no place:
+Errors use FreeBASIC's wording in the C64's shape: a question mark,
+capitals, the word `ERROR`, and where it happened. Errors found before a
+program runs use the messages of FreeBASIC's compiler, errors while it runs
+FreeBASIC's run-time errors. At the prompt there is no place:
 
 ```text
 ?DIVISION BY ZERO ERROR
 ?SYNTAX ERROR IN GUESS.BAS LINE 12
-?SUBSCRIPT OUT OF RANGE ERROR IN MAZE.BAS LINE 40
+?OUT OF BOUNDS ARRAY ACCESS ERROR IN MAZE.BAS LINE 40
 ```
 
 Errors marked *before* are found by `RUN` before the program starts; the
@@ -491,22 +492,35 @@ others while it runs.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC; also, *before*: a statement out of place (`EXIT FOR` outside a `FOR`, `RETURN` outside a `SUB` or `FUNCTION`, `DIM SHARED` inside a block), a value put into a `CONST`, a call of a `SUB` that does not exist |
+| `SYNTAX` | the line cannot be read as BASIC; also, *before*: `DIM SHARED` inside a block, a `RETURN` of the wrong kind inside a `SUB` or `FUNCTION`, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST` (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a variable used as an array, an array without indexes outside a call, a `SUB` used as a value (*before*) |
-| `DUPLICATE DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
-| `ARGUMENT-COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (*before*) |
-| `LABEL NOT DEFINED` | a `GOTO` or `RESTORE` to a missing label (*before*) |
-| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `FOR WITHOUT NEXT`, `DO WITHOUT LOOP`, `BLOCK IF WITHOUT END IF`, ... | unbalanced blocks (*before*) |
-| `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
-| `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)` or `POKE` outside its memory |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a variable used as an array, a `SUB` used as a value (*before*) |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
+| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (*before*) |
+| `UNDEFINED LABEL` | a `GOTO` or `RESTORE` to a missing label (*before*) |
+| `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
+| `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
+| `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
+| `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
+| `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB`; `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |
+| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT` | a block closed that was not opened (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'` | a block left open (*before*) |
 | `DIVISION BY ZERO` | |
-| `OVERFLOW` | a number too big for where it goes |
-| `SUBSCRIPT OUT OF RANGE` | an array index outside its bounds; *before*, an array used with the wrong number of indexes |
+| `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)`, `POKE` outside its memory or an array's upper bound below its lower one |
 | `OUT OF MEMORY` | the BASIC area is full |
+| `OUT OF BOUNDS ARRAY ACCESS` | an array index outside its bounds, or an array not sized yet |
+| `FILE NOT FOUND` | no such file |
+| `END OF FILE` | reading past the end of a file |
+
+FreeBASIC has no message for the following; they are SIXTYFOUR OS's own:
+
+| Error | When |
+|---|---|
+| `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
+| `OVERFLOW` | a number too big for where it goes (FreeBASIC does not check) |
 | `OUT OF DATA` | `READ` after the last `DATA` |
 | `NO PROGRAM` | `RUN` without a loaded program |
-| `FILE NOT FOUND`, `PATH NOT FOUND`, `DISK`, `DRIVE NOT READY`, `FILE TYPE MISMATCH` (a directory where a file belongs), `TOO MANY FILES`, `BAD FILE NUMBER`, `FILE ALREADY OPEN`, `INPUT PAST END OF FILE` | file and drive errors |
+| `PATH NOT FOUND`, `DISK`, `DRIVE NOT READY`, `FILE TYPE MISMATCH` (a directory where a file belongs), `TOO MANY FILES`, `BAD FILE NUMBER`, `FILE ALREADY OPEN` | file and drive errors, which FreeBASIC all reports as `FILE I/O ERROR` |
 | `BREAK` | STOP (CTRL+ESC) was pressed |
 
 ## How it works

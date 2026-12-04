@@ -1,13 +1,15 @@
 /*
  * The validate_placement pass: statements that may stand only in certain
- * places. Each is a ?SYNTAX ERROR elsewhere, as for anything FreeBASIC
- * would not take (docs/basic.md, "Known differences from FreeBASIC"):
- *   - EXIT and CONTINUE FOR, DO or WHILE inside such a loop; EXIT SUB and
- *     EXIT FUNCTION inside one;
- *   - RETURN inside a SUB (without a value) or a FUNCTION (with one), and
- *     FUNCTION = value inside a FUNCTION;
- *   - DIM SHARED only in the main program, outside any block;
- *   - OPEN only FOR INPUT, while drives are read-only.
+ * places, with FreeBASIC's errors where they stand elsewhere:
+ *   - EXIT and CONTINUE FOR, DO or WHILE inside such a loop (ILLEGAL
+ *     OUTSIDE A FOR COMPOUND STATEMENT, and so on); EXIT SUB and EXIT
+ *     FUNCTION inside one (ILLEGAL OUTSIDE A SUB BLOCK, ... FUNCTION
+ *     BLOCK);
+ *   - RETURN with a value and FUNCTION = value inside a FUNCTION, RETURN
+ *     without one inside a SUB (the same errors outside them; SYNTAX for
+ *     the wrong one inside them);
+ *   - DIM SHARED only in the main program, outside any block (SYNTAX);
+ *   - OPEN only FOR INPUT, while drives are read-only (SYNTAX).
  */
 #include "basic/visitors/visitors.h"
 
@@ -41,6 +43,27 @@ static token_type_t loop_keyword(ast_kind_t kind) {
 }
 
 /**
+ * The error for a statement that belongs inside a kind of block.
+ *
+ * @param kind  TOK_FOR, TOK_DO, TOK_WHILE, TOK_SUB or TOK_FUNCTION
+ * @return      ILLEGAL OUTSIDE A ... for it
+ */
+static basic_error_code_t outside(token_type_t kind) {
+    switch (kind) {
+    case TOK_FOR:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_FOR;
+    case TOK_DO:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_DO;
+    case TOK_WHILE:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_WHILE;
+    case TOK_SUB:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_SUB;
+    default:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION;
+    }
+}
+
+/**
  * Checks EXIT or CONTINUE: the block it leaves must be open around it.
  *
  * @param pl    the pass
@@ -54,7 +77,7 @@ static void check_jump(placement_t *pl, const ast_node_t *node) {
         ok = *loops(pl, node->op) > 0;
     }
     if (!ok) {
-        semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
+        semantic_raise(pl->s, outside(node->op), node->line);
     }
 }
 
@@ -65,13 +88,12 @@ static void check_jump(placement_t *pl, const ast_node_t *node) {
  * @param node  the RETURN or RESULT
  */
 static void check_return(placement_t *pl, const ast_node_t *node) {
-    bool ok;
-    if (node->kind == AST_RESULT) {
-        ok = pl->procedure == TOK_FUNCTION;
-    } else {
-        ok = (pl->procedure == TOK_SUB && !node->a) || (pl->procedure == TOK_FUNCTION && node->a);
+    /* What it needs: a FUNCTION for a value, a SUB for a bare RETURN. */
+    token_type_t needs = node->kind == AST_RESULT || node->a ? TOK_FUNCTION : TOK_SUB;
+    if (pl->procedure == TOK_NONE) {
+        semantic_raise(pl->s, outside(needs), node->line);
     }
-    if (!ok) {
+    if (pl->procedure != needs) {
         semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
     }
 }

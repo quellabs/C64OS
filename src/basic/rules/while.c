@@ -15,6 +15,6 @@ ast_node_t *rule_while(parser_t *p) {
     node->a          = rule_expression(p);
 
     node->body = parser_body(p, BLOCK_ENDS(BLOCK_END_WEND));
-    parser_end_block(p, BLOCK_END_WEND, BASIC_ERR_WHILE_WITHOUT_WEND, node->line);
+    parser_end_block(p, BLOCK_END_WEND, BASIC_ERR_EXPECTED_WEND, node->line);
     return node;
 }

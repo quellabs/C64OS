@@ -1,9 +1,11 @@
 /*
  * BASIC's errors: the codes, their messages, and raising one.
  *
- * Messages use QuickBASIC's wording, printed in the C64's shape by whoever
- * reports them: "?SYNTAX ERROR IN GUESS.BAS LINE 12" (docs/basic.md,
- * "Errors").
+ * Messages use FreeBASIC's wording (its compiler's messages for errors
+ * found before a program runs, its run-time errors for the others), in
+ * capitals and printed in the C64's shape by whoever reports them:
+ * "?SYNTAX ERROR IN GUESS.BAS LINE 12" (docs/basic.md, "Errors"). Where
+ * FreeBASIC has no message of its own, SIXTYFOUR OS adds one.
  *
  * Raising works like an exception: the code that starts a piece of work
  * (checking a program, running a line) calls basic_setjmp on a
@@ -23,44 +25,54 @@
 #include <stdint.h>
 #include "basic/jump.h"
 
-/* Every error: its code's name, and its message without "?" and " ERROR". */
-#define BASIC_ERRORS(X)                                               \
-    X(SYNTAX, "SYNTAX")                                               \
-    X(VARIABLE_NOT_DECLARED, "VARIABLE NOT DECLARED")                 \
-    X(TYPE_MISMATCH, "TYPE MISMATCH")                                 \
-    X(DUPLICATE_DEFINITION, "DUPLICATE DEFINITION")                   \
-    X(ARGUMENT_COUNT_MISMATCH, "ARGUMENT-COUNT MISMATCH")             \
-    X(LABEL_NOT_DEFINED, "LABEL NOT DEFINED")                         \
-    X(NEXT_WITHOUT_FOR, "NEXT WITHOUT FOR")                           \
-    X(FOR_WITHOUT_NEXT, "FOR WITHOUT NEXT")                           \
-    X(LOOP_WITHOUT_DO, "LOOP WITHOUT DO")                             \
-    X(DO_WITHOUT_LOOP, "DO WITHOUT LOOP")                             \
-    X(WEND_WITHOUT_WHILE, "WEND WITHOUT WHILE")                       \
-    X(WHILE_WITHOUT_WEND, "WHILE WITHOUT WEND")                       \
-    X(END_IF_WITHOUT_IF, "END IF WITHOUT IF")                         \
-    X(ELSE_WITHOUT_IF, "ELSE WITHOUT IF")                             \
-    X(BLOCK_IF_WITHOUT_END_IF, "BLOCK IF WITHOUT END IF")             \
-    X(END_SELECT_WITHOUT_SELECT, "END SELECT WITHOUT SELECT")         \
-    X(SELECT_WITHOUT_END_SELECT, "SELECT WITHOUT END SELECT")         \
-    X(SUB_WITHOUT_END_SUB, "SUB WITHOUT END SUB")                     \
-    X(FUNCTION_WITHOUT_END_FUNCTION, "FUNCTION WITHOUT END FUNCTION") \
-    X(BLOCK_NOT_ALLOWED_AT_READY, "BLOCK NOT ALLOWED AT READY")       \
-    X(ILLEGAL_FUNCTION_CALL, "ILLEGAL FUNCTION CALL")                 \
-    X(DIVISION_BY_ZERO, "DIVISION BY ZERO")                           \
-    X(OVERFLOW, "OVERFLOW")                                           \
-    X(SUBSCRIPT_OUT_OF_RANGE, "SUBSCRIPT OUT OF RANGE")               \
-    X(OUT_OF_MEMORY, "OUT OF MEMORY")                                 \
-    X(OUT_OF_DATA, "OUT OF DATA")                                     \
-    X(NO_PROGRAM, "NO PROGRAM")                                       \
-    X(FILE_NOT_FOUND, "FILE NOT FOUND")                               \
-    X(PATH_NOT_FOUND, "PATH NOT FOUND")                               \
-    X(DISK, "DISK")                                                   \
-    X(DRIVE_NOT_READY, "DRIVE NOT READY")                             \
-    X(FILE_TYPE_MISMATCH, "FILE TYPE MISMATCH")                       \
-    X(TOO_MANY_FILES, "TOO MANY FILES")                               \
-    X(BAD_FILE_NUMBER, "BAD FILE NUMBER")                             \
-    X(FILE_ALREADY_OPEN, "FILE ALREADY OPEN")                         \
-    X(INPUT_PAST_END_OF_FILE, "INPUT PAST END OF FILE")               \
+/* Every error: its code's name, and its message without "?" and " ERROR".
+ * First FreeBASIC's compiler messages (found before a program runs), then
+ * its run-time errors, then SIXTYFOUR OS's own. */
+#define BASIC_ERRORS(X)                                                    \
+    X(SYNTAX, "SYNTAX")                                                    \
+    X(VARIABLE_NOT_DECLARED, "VARIABLE NOT DECLARED")                      \
+    X(TYPE_MISMATCH, "TYPE MISMATCH")                                      \
+    X(DUPLICATED_DEFINITION, "DUPLICATED DEFINITION")                      \
+    X(ARGUMENT_COUNT_MISMATCH, "ARGUMENT COUNT MISMATCH")                  \
+    X(UNDEFINED_LABEL, "UNDEFINED LABEL")                                  \
+    X(CANNOT_MODIFY_CONSTANT, "CANNOT MODIFY A CONSTANT")                  \
+    X(ARRAY_INDEX_EXPECTED, "ARRAY ACCESS, INDEX EXPECTED")                \
+    X(WRONG_NUMBER_OF_DIMENSIONS, "WRONG NUMBER OF DIMENSIONS")            \
+    X(ILLEGAL_OUTSIDE_FOR, "ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT")     \
+    X(ILLEGAL_OUTSIDE_DO, "ILLEGAL OUTSIDE A DO COMPOUND STATEMENT")       \
+    X(ILLEGAL_OUTSIDE_WHILE, "ILLEGAL OUTSIDE A WHILE COMPOUND STATEMENT") \
+    X(ILLEGAL_OUTSIDE_SUB, "ILLEGAL OUTSIDE A SUB BLOCK")                  \
+    X(ILLEGAL_OUTSIDE_FUNCTION, "ILLEGAL OUTSIDE A FUNCTION BLOCK")        \
+    X(NEXT_WITHOUT_FOR, "NEXT WITHOUT FOR")                                \
+    X(EXPECTED_NEXT, "EXPECTED 'NEXT'")                                    \
+    X(LOOP_WITHOUT_DO, "LOOP WITHOUT DO")                                  \
+    X(EXPECTED_LOOP, "EXPECTED 'LOOP'")                                    \
+    X(WEND_WITHOUT_WHILE, "WEND WITHOUT WHILE")                            \
+    X(EXPECTED_WEND, "EXPECTED 'WEND'")                                    \
+    X(END_IF_WITHOUT_IF, "END IF WITHOUT IF")                              \
+    X(ELSE_WITHOUT_IF, "ELSE WITHOUT IF")                                  \
+    X(EXPECTED_END_IF, "EXPECTED 'END IF'")                                \
+    X(END_SELECT_WITHOUT_SELECT, "END SELECT WITHOUT SELECT")              \
+    X(EXPECTED_END_SELECT, "EXPECTED 'END SELECT'")                        \
+    X(EXPECTED_END_SUB, "EXPECTED 'END SUB'")                              \
+    X(EXPECTED_END_FUNCTION, "EXPECTED 'END FUNCTION'")                    \
+    X(DIVISION_BY_ZERO, "DIVISION BY ZERO")                                \
+    X(ILLEGAL_FUNCTION_CALL, "ILLEGAL FUNCTION CALL")                      \
+    X(OUT_OF_MEMORY, "OUT OF MEMORY")                                      \
+    X(OUT_OF_BOUNDS_ARRAY_ACCESS, "OUT OF BOUNDS ARRAY ACCESS")            \
+    X(FILE_NOT_FOUND, "FILE NOT FOUND")                                    \
+    X(END_OF_FILE, "END OF FILE")                                          \
+    X(BLOCK_NOT_ALLOWED_AT_READY, "BLOCK NOT ALLOWED AT READY")            \
+    X(OVERFLOW, "OVERFLOW")                                                \
+    X(OUT_OF_DATA, "OUT OF DATA")                                          \
+    X(NO_PROGRAM, "NO PROGRAM")                                            \
+    X(PATH_NOT_FOUND, "PATH NOT FOUND")                                    \
+    X(DISK, "DISK")                                                        \
+    X(DRIVE_NOT_READY, "DRIVE NOT READY")                                  \
+    X(FILE_TYPE_MISMATCH, "FILE TYPE MISMATCH")                            \
+    X(TOO_MANY_FILES, "TOO MANY FILES")                                    \
+    X(BAD_FILE_NUMBER, "BAD FILE NUMBER")                                  \
+    X(FILE_ALREADY_OPEN, "FILE ALREADY OPEN")                              \
     X(BREAK, "BREAK")
 
 #define BASIC_ERROR_ENUM(name, text) BASIC_ERR_##name,

@@ -6,7 +6,7 @@
  * line ends, labels, and the blocks they form (FOR ... NEXT and the
  * others). Each kind of statement, and expressions, are read by a rule of
  * their own in rules/, one per file. A block left open, or closed without
- * having been opened, raises its error ("FOR WITHOUT NEXT", "NEXT WITHOUT
+ * having been opened, raises its error ("EXPECTED 'NEXT'", "NEXT WITHOUT
  * FOR"); at READY. a block must close on the line it opens on, or it is
  * "BLOCK NOT ALLOWED AT READY".
  *

@@ -3,9 +3,10 @@
  * and "Operators"). It notes each expression's type on its node, and
  * raises TYPE MISMATCH where a string stands for a number or the other way
  * round. It also checks the built-in functions' and statements' arguments
- * against their signatures (builtins.h): their number (ARGUMENT-COUNT
+ * against their signatures (builtins.h): their number (ARGUMENT COUNT
  * MISMATCH) and types, and that a value is only put into a variable or an
- * array element (anything else, such as a CONST, is a SYNTAX error).
+ * array element (CANNOT MODIFY A CONSTANT for a CONST, ARRAY ACCESS, INDEX
+ * EXPECTED for a whole array, SYNTAX for anything else).
  *
  * The rules for operators: + adds two numbers or joins two strings; &
  * joins anything as text; comparisons take two of the same type and give
@@ -158,7 +159,7 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
         check_arguments(s, sym, node->a);
     } else if (sym->kind == SYM_ARRAY) {
         if (!node->a) {
-            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+            semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
         }
         expect_numbers(s, node->a);
     }
@@ -247,13 +248,19 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
  *
  * @param s     the analysis
  * @param node  the target, a NAME
- * @return      its type; anything else (a CONST, a FUNCTION, a whole
- *              array) raises SYNTAX
+ * @return      its type; anything else raises an error: CANNOT MODIFY A
+ *              CONSTANT for a CONST, ARRAY ACCESS, INDEX EXPECTED for a
+ *              whole array, SYNTAX for the rest (such as a FUNCTION)
  */
 static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
     const symbol_t *sym = node->kind == AST_NAME ? node->symbol : NULL;
-    bool            ok  = sym && (sym->kind == SYM_VARIABLE || (sym->kind == SYM_ARRAY && node->a));
-    if (!ok) {
+    if (sym && sym->kind == SYM_CONST) {
+        semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+    }
+    if (sym && sym->kind == SYM_ARRAY && !node->a) {
+        semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
+    }
+    if (!sym || (sym->kind != SYM_VARIABLE && sym->kind != SYM_ARRAY)) {
         semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
     }
     expect_numbers(s, node->a);

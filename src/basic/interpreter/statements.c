@@ -267,7 +267,7 @@ static void array_shape(interp_t *in, const ast_node_t *range, basic_array_t *sh
     shape->dimensions = 0;
     for (; range; range = range->next) {
         if (shape->dimensions == ARRAY_DIMENSIONS_MAX) {
-            interp_raise(in, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, line);
+            interp_raise(in, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, line);
         }
         uint32_t d      = shape->dimensions++;
         shape->lower[d] = range->a ? eval_integer(in, range->a) : 0;

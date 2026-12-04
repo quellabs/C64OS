@@ -35,7 +35,7 @@ ast_node_t *rule_do(parser_t *p) {
     bool        top  = condition(p, node);
 
     node->body = parser_body(p, BLOCK_ENDS(BLOCK_END_LOOP));
-    parser_end_block(p, BLOCK_END_LOOP, BASIC_ERR_DO_WITHOUT_LOOP, node->line);
+    parser_end_block(p, BLOCK_END_LOOP, BASIC_ERR_EXPECTED_LOOP, node->line);
 
     /* A condition at the bottom, but not at both ends. */
     uint32_t line = lexer_line(&p->lx);

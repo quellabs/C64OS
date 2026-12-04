@@ -3,7 +3,7 @@
  * jump forwards as well as back. Each SUB and FUNCTION has labels of its
  * own, the main program has the rest (docs/basic.md, "Control flow": GOTO
  * goes to a label "in the same SUB, FUNCTION or main program"). A label
- * used twice in one of them is a DUPLICATE DEFINITION.
+ * used twice in one of them is a DUPLICATED DEFINITION.
  */
 #include "basic/visitors/visitors.h"
 
@@ -26,7 +26,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         l->labels = &node->symbol->labels;
     } else if (node->kind == AST_LABEL) {
         if (symbols_find(*l->labels, node->text, node->length)) {
-            semantic_raise(l->s, BASIC_ERR_DUPLICATE_DEFINITION, node->line);
+            semantic_raise(l->s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
         }
         node->symbol       = symbols_add(l->s->arena, l->labels, node, SYM_LABEL);
         node->symbol->node = node;

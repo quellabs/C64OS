@@ -28,7 +28,7 @@ static ast_node_t *variable(parser_t *p) {
  * @param node  the FOR it closes
  */
 static void next(parser_t *p, const ast_node_t *node) {
-    parser_end_block(p, BLOCK_END_NEXT, BASIC_ERR_FOR_WITHOUT_NEXT, node->line);
+    parser_end_block(p, BLOCK_END_NEXT, BASIC_ERR_EXPECTED_NEXT, node->line);
 
     token_t name;
     if (lexer_optional_match(&p->lx, TOK_IDENTIFIER, &name)

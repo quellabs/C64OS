@@ -12,9 +12,9 @@
  *                          before they are written;
  *   3. collect_labels      the labels, per SUB, FUNCTION and main program;
  *   4. resolve_symbols     declarations and scopes: every name to its
- *                          symbol (VARIABLE NOT DECLARED, DUPLICATE
- *                          DEFINITION, ARGUMENT-COUNT MISMATCH, LABEL NOT
- *                          DEFINED);
+ *                          symbol (VARIABLE NOT DECLARED, DUPLICATED
+ *                          DEFINITION, ARGUMENT COUNT MISMATCH, UNDEFINED
+ *                          LABEL);
  *   5. validate_jumps      GOTO only to a label in its own block or one
  *                          around it, never into a block;
  *   6. check_types         the types of values (TYPE MISMATCH), and the

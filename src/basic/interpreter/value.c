@@ -185,21 +185,22 @@ int string_compare(const basic_string_t *a, const basic_string_t *b) {
  * @param lower       the lower bound of each
  * @param upper       the upper bound of each
  * @param line        the program line, for the error
- * @return            the array; raises SUBSCRIPT OUT OF RANGE for too many
- *                    dimensions or an upper bound below the lower one, OUT
- *                    OF MEMORY if it does not fit
+ * @return            the array; raises WRONG NUMBER OF DIMENSIONS for too
+ *                    many dimensions, ILLEGAL FUNCTION CALL for an upper
+ *                    bound below the lower one, OUT OF MEMORY if it does
+ *                    not fit
  */
 basic_array_t *array_new(heap_t *heap, uint32_t dimensions, const int64_t *lower,
                          const int64_t *upper, uint32_t line) {
     if (dimensions == 0 || dimensions > ARRAY_DIMENSIONS_MAX) {
-        basic_raise(heap->errors, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, line);
+        basic_raise(heap->errors, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, line);
     }
 
     /* The number of elements, which must fit the heap. */
     uint64_t count = 1;
     for (uint32_t i = 0; i < dimensions; i++) {
         if (upper[i] < lower[i]) {
-            basic_raise(heap->errors, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, line);
+            basic_raise(heap->errors, BASIC_ERR_ILLEGAL_FUNCTION_CALL, line);
         }
         uint64_t size = (uint64_t)(upper[i] - lower[i]) + 1;
         if (size > heap->size / sizeof(cell_t) || count * size > heap->size / sizeof(cell_t)) {

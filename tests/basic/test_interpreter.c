@@ -318,9 +318,9 @@ static void test_arrays(void) {
     CHECK(prints("SUB grow (list() AS DOUBLE)\n    REDIM list(3)\n    list(3) = 7\nEND SUB\n"
                  "DIM v() AS DOUBLE\ngrow v()\nPRINT v(3)",
                  " 7\n"));
-    CHECK(stops("DIM a(3) AS DOUBLE\nPRINT a(4)", BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, 2));
-    CHECK(stops("DIM a() AS DOUBLE\nPRINT a(0)", BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, 2));
-    CHECK(stops("DIM a(-1) AS DOUBLE", BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, 1));
+    CHECK(stops("DIM a(3) AS DOUBLE\nPRINT a(4)", BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 2));
+    CHECK(stops("DIM a() AS DOUBLE\nPRINT a(0)", BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 2));
+    CHECK(stops("DIM a(-1) AS DOUBLE", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 }
 
 /**
@@ -418,7 +418,7 @@ static void test_files(void) {
                 BASIC_ERR_FILE_ALREADY_OPEN, 2));
     CHECK(stops("DIM t AS STRING\nOPEN \"README.TXT\" FOR INPUT AS #1\nLINE INPUT #1, t\n"
                 "LINE INPUT #1, t\nLINE INPUT #1, t",
-                BASIC_ERR_INPUT_PAST_END_OF_FILE, 5));
+                BASIC_ERR_END_OF_FILE, 5));
 }
 
 /**

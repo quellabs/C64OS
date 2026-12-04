@@ -4,12 +4,12 @@
  * must be declared above where it is used (docs/basic.md, "Declaring
  * variables"); SUBs, FUNCTIONs and labels were collected beforehand.
  *
- * Errors: VARIABLE NOT DECLARED for an unknown name; DUPLICATE DEFINITION
+ * Errors: VARIABLE NOT DECLARED for an unknown name; DUPLICATED DEFINITION
  * for a name declared twice in one scope (at READY., only with another
  * type: with the same one the declaration just assigns again);
- * ARGUMENT-COUNT MISMATCH for a SUB or FUNCTION called with the wrong
- * number of arguments; SUBSCRIPT OUT OF RANGE for an array used with the
- * wrong number of indexes; LABEL NOT DEFINED for GOTO or RESTORE to a
+ * ARGUMENT COUNT MISMATCH for a SUB or FUNCTION called with the wrong
+ * number of arguments; WRONG NUMBER OF DIMENSIONS for an array used with
+ * the wrong number of indexes; UNDEFINED LABEL for GOTO or RESTORE to a
  * missing label; TYPE MISMATCH for a variable used as an array or a SUB
  * as a value; SYNTAX for a call of something that is no SUB.
  */
@@ -79,7 +79,7 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     /* Twice in one scope is an error, but for re-running a line at READY. */
     if (existing) {
         if (!r->s->prompt || !main || existing->kind != kind || existing->type != type) {
-            semantic_raise(r->s, BASIC_ERR_DUPLICATE_DEFINITION, decl->line);
+            semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
         }
         existing->declared = decl->op;
         decl->symbol       = existing;
@@ -163,11 +163,11 @@ static void redim_name(resolver_t *r, ast_node_t *decl) {
         }
         sym = declare(r, decl, SYM_ARRAY, semantic_keyword_type(decl->op), SYM_DYNAMIC);
     } else if (sym->kind != SYM_ARRAY || !(sym->flags & SYM_DYNAMIC)) {
-        semantic_raise(r->s, BASIC_ERR_DUPLICATE_DEFINITION, decl->line);
+        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
     } else if (decl->op != TOK_NONE && semantic_keyword_type(decl->op) != sym->type) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
     } else if (sym->dimensions != 0 && sym->dimensions != count) {
-        semantic_raise(r->s, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, decl->line);
+        semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
     }
     sym->dimensions = count;
     decl->symbol    = sym;
@@ -235,7 +235,7 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
         break;
     case SYM_ARRAY:
         if (count > 0 && sym->dimensions > 0 && count != sym->dimensions) {
-            semantic_raise(r->s, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, node->line);
+            semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, node->line);
         }
         ok = true;
         break;
@@ -287,7 +287,7 @@ static void resolve_label(resolver_t *r, ast_node_t *node) {
         sym = symbols_find(r->s->labels, node->text, node->length);
     }
     if (!sym) {
-        semantic_raise(r->s, BASIC_ERR_LABEL_NOT_DEFINED, node->line);
+        semantic_raise(r->s, BASIC_ERR_UNDEFINED_LABEL, node->line);
     }
     node->symbol = sym;
 }

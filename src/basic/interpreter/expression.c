@@ -78,15 +78,16 @@ cell_t *variable_cell(interp_t *in, const symbol_t *sym) {
  *
  * @param in    the interpreter
  * @param name  the NAME with its indexes
- * @return      the element's cell; raises SUBSCRIPT OUT OF RANGE for an
- *              index outside the bounds, or an array not sized yet
+ * @return      the element's cell; raises OUT OF BOUNDS ARRAY ACCESS for
+ *              an index outside the bounds or an array not sized yet, WRONG
+ *              NUMBER OF DIMENSIONS for the wrong number of indexes
  */
 cell_t *element_cell(interp_t *in, const ast_node_t *name) {
     int64_t  index[ARRAY_DIMENSIONS_MAX];
     uint32_t count = 0;
     for (const ast_node_t *arg = name->a; arg; arg = arg->next) {
         if (count == ARRAY_DIMENSIONS_MAX) {
-            interp_raise(in, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, name->line);
+            interp_raise(in, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, name->line);
         }
         index[count++] = eval_integer(in, arg);
     }
@@ -94,13 +95,16 @@ cell_t *element_cell(interp_t *in, const ast_node_t *name) {
     /* The array is looked up after the indexes, which may call a FUNCTION
      * that resizes it. */
     basic_array_t *a = variable_cell(in, name->symbol)->array;
-    if (!a || a->dimensions != count) {
-        interp_raise(in, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, name->line);
+    if (!a) {
+        interp_raise(in, BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, name->line);
+    }
+    if (a->dimensions != count) {
+        interp_raise(in, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, name->line);
     }
     uint64_t at = 0;
     for (uint32_t d = 0; d < count; d++) {
         if (index[d] < a->lower[d] || index[d] > a->upper[d]) {
-            interp_raise(in, BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, name->line);
+            interp_raise(in, BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, name->line);
         }
         at = at * (uint64_t)(a->upper[d] - a->lower[d] + 1) + (uint64_t)(index[d] - a->lower[d]);
     }

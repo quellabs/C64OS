@@ -90,9 +90,9 @@ static void test_declarations(void) {
     CHECK(passes("DIM x AS DOUBLE\nx = 1"));
     CHECK(fails("x = 1", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("PRINT x\nDIM x AS DOUBLE", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
-    CHECK(fails("DIM x AS DOUBLE\nDIM x AS STRING", BASIC_ERR_DUPLICATE_DEFINITION, 2));
-    CHECK(fails("DIM x AS DOUBLE\nDIM x AS DOUBLE", BASIC_ERR_DUPLICATE_DEFINITION, 2));
-    CHECK(fails("DIM AS DOUBLE a, a", BASIC_ERR_DUPLICATE_DEFINITION, 1));
+    CHECK(fails("DIM x AS DOUBLE\nDIM x AS STRING", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DIM x AS DOUBLE\nDIM x AS DOUBLE", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DIM AS DOUBLE a, a", BASIC_ERR_DUPLICATED_DEFINITION, 1));
 
     /* A block's names are its own, and may hide those outside. */
     CHECK(passes("DIM x AS DOUBLE\nIF 1 THEN\nDIM x AS STRING\nx = \"A\"\nEND IF\nx = 1"));
@@ -103,7 +103,7 @@ static void test_declarations(void) {
     /* VAR takes its value's type; CONST cannot change. */
     CHECK(passes("VAR t = \"A\", n = 2 * 3\nt = \"B\": n = 1"));
     CHECK(fails("VAR t = \"A\"\nt = 1", BASIC_ERR_TYPE_MISMATCH, 2));
-    CHECK(fails("CONST W = 320\nW = 1", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("CONST W = 320\nW = 1", BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
     CHECK(fails("CONST S AS STRING = 1", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("DIM s AS STRING = 5", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("VAR v = v", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
@@ -114,9 +114,10 @@ static void test_declarations(void) {
  */
 static void test_arrays(void) {
     CHECK(passes("DIM g(1 TO 8, 1 TO 8) AS DOUBLE\ng(1, 2) = 3\nPRINT UBOUND(g), LBOUND(g, 2)"));
-    CHECK(fails("DIM g(8, 8) AS DOUBLE\ng(1) = 3", BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, 2));
+    CHECK(fails("DIM g(8, 8) AS DOUBLE\ng(1) = 3", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 2));
     CHECK(fails("DIM x AS DOUBLE\nx(1) = 2", BASIC_ERR_TYPE_MISMATCH, 2));
-    CHECK(fails("DIM a(3) AS DOUBLE\nPRINT a", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM a(3) AS DOUBLE\nPRINT a", BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
+    CHECK(fails("DIM a(3) AS DOUBLE\na = 1", BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
     CHECK(fails("DIM a(3) AS DOUBLE\na(\"1\") = 2", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails("DIM a(3) AS DOUBLE = 1", BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DIM x AS DOUBLE\nPRINT UBOUND(x)", BASIC_ERR_TYPE_MISMATCH, 2));
@@ -124,9 +125,10 @@ static void test_arrays(void) {
     /* REDIM sizes arrays declared without bounds, or declares new ones. */
     CHECK(passes("DIM n() AS STRING\nREDIM n(5)\nREDIM PRESERVE n(20)\nn(1) = \"A\""));
     CHECK(passes("REDIM b(5) AS DOUBLE\nb(0) = 1"));
-    CHECK(fails("DIM a(3) AS DOUBLE\nREDIM a(5)", BASIC_ERR_DUPLICATE_DEFINITION, 2));
+    CHECK(fails("DIM a(3) AS DOUBLE\nREDIM a(5)", BASIC_ERR_DUPLICATED_DEFINITION, 2));
     CHECK(fails("REDIM c(5)", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
-    CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5)\nREDIM n(2, 2)", BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE, 3));
+    CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5)\nREDIM n(2, 2)", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS,
+                3));
     CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5) AS STRING", BASIC_ERR_TYPE_MISMATCH, 2));
 }
 
@@ -150,7 +152,7 @@ static void test_types(void) {
     /* INPUT and READ fill variables; LINE INPUT a string. */
     CHECK(passes("DIM a AS DOUBLE, s AS STRING\nINPUT \"N\"; a, s\nLINE INPUT s\nREAD a"));
     CHECK(fails("DIM a AS DOUBLE\nLINE INPUT a", BASIC_ERR_TYPE_MISMATCH, 2));
-    CHECK(fails("CONST C = 1\nREAD C", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("CONST C = 1\nREAD C", BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
 
     /* SELECT CASE: the tests have the value's type. */
     CHECK(passes("DIM key AS STRING, running AS DOUBLE, digit AS DOUBLE\n"
@@ -211,9 +213,9 @@ static void test_procedures(void) {
     CHECK(fails("DIM x AS DOUBLE\nSUB s\nx = 1\nEND SUB", BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
     CHECK(passes("DIM SHARED x AS DOUBLE\nSUB s\nx = 1\nEND SUB"));
     CHECK(passes("CONST W = 3\nSUB s\nPRINT W\nEND SUB"));
-    CHECK(fails("SUB s\nEND SUB\nSUB s\nEND SUB", BASIC_ERR_DUPLICATE_DEFINITION, 3));
-    CHECK(fails("DIM s AS DOUBLE\nSUB s\nEND SUB", BASIC_ERR_DUPLICATE_DEFINITION, 1));
-    CHECK(fails("SUB s (a AS DOUBLE, a AS STRING)\nEND SUB", BASIC_ERR_DUPLICATE_DEFINITION, 1));
+    CHECK(fails("SUB s\nEND SUB\nSUB s\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("DIM s AS DOUBLE\nSUB s\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("SUB s (a AS DOUBLE, a AS STRING)\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 1));
 
     /* Arrays are passed whole, to array parameters. */
     CHECK(passes("DIM a(3) AS DOUBLE\ntotal a()\nSUB total (list() AS DOUBLE)\n"
@@ -247,14 +249,18 @@ static void test_slots(void) {
  * Statements where they may stand.
  */
 static void test_placement(void) {
-    CHECK(fails("EXIT FOR", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("EXIT FOR", BASIC_ERR_ILLEGAL_OUTSIDE_FOR, 1));
     CHECK(passes("FOR i AS INTEGER = 1 TO 2\nIF i THEN EXIT FOR\nCONTINUE FOR\nNEXT"));
-    CHECK(fails("DO\nCONTINUE FOR\nLOOP", BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("RETURN", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DO\nCONTINUE FOR\nLOOP", BASIC_ERR_ILLEGAL_OUTSIDE_FOR, 2));
+    CHECK(fails("FOR i AS INTEGER = 1 TO 2\nEXIT DO\nNEXT", BASIC_ERR_ILLEGAL_OUTSIDE_DO, 2));
+    CHECK(fails("CONTINUE WHILE", BASIC_ERR_ILLEGAL_OUTSIDE_WHILE, 1));
+    CHECK(fails("RETURN", BASIC_ERR_ILLEGAL_OUTSIDE_SUB, 1));
+    CHECK(fails("RETURN 1", BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION, 1));
     CHECK(fails("SUB s\nRETURN 1\nEND SUB", BASIC_ERR_SYNTAX, 2));
     CHECK(fails("FUNCTION f AS DOUBLE\nRETURN\nEND FUNCTION", BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("FUNCTION = 1", BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("SUB s\nEXIT FUNCTION\nEND SUB", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("FUNCTION = 1", BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION, 1));
+    CHECK(fails("SUB s\nEXIT FUNCTION\nEND SUB", BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION, 2));
+    CHECK(fails("EXIT SUB", BASIC_ERR_ILLEGAL_OUTSIDE_SUB, 1));
     CHECK(passes("SUB s\nEXIT SUB\nRETURN\nEND SUB"));
     CHECK(fails("IF 1 THEN\nDIM SHARED x AS DOUBLE\nEND IF", BASIC_ERR_SYNTAX, 2));
     CHECK(fails("SUB s\nDIM SHARED x AS DOUBLE\nEND SUB", BASIC_ERR_SYNTAX, 2));
@@ -266,9 +272,9 @@ static void test_placement(void) {
  */
 static void test_labels(void) {
     CHECK(passes("GOTO done\nPRINT 1\ndone:"));
-    CHECK(fails("GOTO nowhere", BASIC_ERR_LABEL_NOT_DEFINED, 1));
-    CHECK(fails("a:\na:", BASIC_ERR_DUPLICATE_DEFINITION, 2));
-    CHECK(fails("top:\nSUB s\nGOTO top\nEND SUB", BASIC_ERR_LABEL_NOT_DEFINED, 3));
+    CHECK(fails("GOTO nowhere", BASIC_ERR_UNDEFINED_LABEL, 1));
+    CHECK(fails("a:\na:", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("top:\nSUB s\nGOTO top\nEND SUB", BASIC_ERR_UNDEFINED_LABEL, 3));
     CHECK(passes("SUB s\ntop:\nGOTO top\nEND SUB\ntop:"));
     CHECK(passes("levels:\nDATA 1\nSUB s\nRESTORE levels\nEND SUB"));
 
@@ -308,7 +314,7 @@ static void test_prompt(void) {
     uint32_t slot = symbols_find(symbols.main.symbols, "a", 1)->slot;
     CHECK(prompt_line("VAR a = 6: PRINT a * 2"));
     CHECK(symbols_find(symbols.main.symbols, "A", 1)->slot == slot);
-    CHECK(!prompt_line("VAR a = \"X\"") && errors.code == BASIC_ERR_DUPLICATE_DEFINITION);
+    CHECK(!prompt_line("VAR a = \"X\"") && errors.code == BASIC_ERR_DUPLICATED_DEFINITION);
     CHECK(prompt_line("a = 1"));
 
     /* A line with an error declares nothing. */

@@ -169,7 +169,7 @@ static void test_if(void) {
                   "(IF (> score high) {(= high score)} {(ELSEIF (= score high) {(PRINT \"TIE\")} "
                   "{(PRINT \"TRY AGAIN\")})}) (PRINT high)"));
     CHECK(tree_is("IF a THEN\nEND IF", "(IF a {})"));
-    CHECK(fails("IF a THEN\nx = 1\n", false, BASIC_ERR_BLOCK_IF_WITHOUT_END_IF, 1));
+    CHECK(fails("IF a THEN\nx = 1\n", false, BASIC_ERR_EXPECTED_END_IF, 1));
     CHECK(fails("x = 1\nEND IF", false, BASIC_ERR_END_IF_WITHOUT_IF, 2));
     CHECK(fails("ELSE", false, BASIC_ERR_ELSE_WITHOUT_IF, 1));
     CHECK(fails("x = 1 ELSE", false, BASIC_ERR_SYNTAX, 1));
@@ -192,13 +192,13 @@ static void test_loops(void) {
     CHECK(tree_is("WHILE INKEY = \"\"\nWEND", "(WHILE (= INKEY \"\") {})"));
     CHECK(tree_is("FOR i = 1 TO 2\nFOR j = 1 TO 2\nNEXT\nNEXT",
                   "(FOR i 1 2 {(FOR j 1 2 {})})"));
-    CHECK(fails("FOR i = 1 TO 3\nPRINT i", false, BASIC_ERR_FOR_WITHOUT_NEXT, 1));
+    CHECK(fails("FOR i = 1 TO 3\nPRINT i", false, BASIC_ERR_EXPECTED_NEXT, 1));
     CHECK(fails("PRINT 1\nNEXT", false, BASIC_ERR_NEXT_WITHOUT_FOR, 2));
     CHECK(fails("FOR i = 1 TO 3\nNEXT j", false, BASIC_ERR_NEXT_WITHOUT_FOR, 2));
     CHECK(fails("DO\nWEND", false, BASIC_ERR_WEND_WITHOUT_WHILE, 2));
-    CHECK(fails("DO\n", false, BASIC_ERR_DO_WITHOUT_LOOP, 1));
+    CHECK(fails("DO\n", false, BASIC_ERR_EXPECTED_LOOP, 1));
     CHECK(fails("LOOP", false, BASIC_ERR_LOOP_WITHOUT_DO, 1));
-    CHECK(fails("WHILE 1", false, BASIC_ERR_WHILE_WITHOUT_WEND, 1));
+    CHECK(fails("WHILE 1", false, BASIC_ERR_EXPECTED_WEND, 1));
     CHECK(fails("DO WHILE a\nLOOP UNTIL b", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("FOR i = 1 TO 2\nWEND\nNEXT", false, BASIC_ERR_WEND_WITHOUT_WHILE, 2));
     CHECK(fails("CONTINUE SUB", false, BASIC_ERR_SYNTAX, 1));
@@ -223,7 +223,7 @@ static void test_select(void) {
                   "(CASE ELSE {(PRINT key ;)})})"));
     CHECK(tree_is("SELECT CASE x\nEND SELECT", "(SELECT x {})"));
     CHECK(fails("SELECT CASE x\nPRINT 1\nEND SELECT", false, BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("SELECT CASE x\nCASE 1\n", false, BASIC_ERR_SELECT_WITHOUT_END_SELECT, 1));
+    CHECK(fails("SELECT CASE x\nCASE 1\n", false, BASIC_ERR_EXPECTED_END_SELECT, 1));
     CHECK(fails("END SELECT", false, BASIC_ERR_END_SELECT_WITHOUT_SELECT, 1));
     CHECK(fails("CASE 1", false, BASIC_ERR_SYNTAX, 1));
 }
@@ -246,7 +246,7 @@ static void test_procedures(void) {
     CHECK(tree_is("SUB s\nRETURN\nEND SUB", "(SUB s () {(RETURN)})"));
     CHECK(tree_is("again:\nGOTO again\nEND", "(LABEL again) (GOTO again) (END)"));
     CHECK(tree_is("  top: PRINT 1", "(LABEL top) (PRINT 1)"));
-    CHECK(fails("SUB s\n", false, BASIC_ERR_SUB_WITHOUT_END_SUB, 1));
+    CHECK(fails("SUB s\n", false, BASIC_ERR_EXPECTED_END_SUB, 1));
     CHECK(fails("FUNCTION f AS DOUBLE\nEND SUB", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("FOR i = 1 TO 2\nSUB s\nEND SUB\nNEXT", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("FUNCTION f\nEND FUNCTION", false, BASIC_ERR_SYNTAX, 1));

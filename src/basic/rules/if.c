@@ -58,7 +58,7 @@ static ast_node_t *block_if(parser_t *p, ast_node_t *node) {
         lexer_next(&p->lx);
         node->b = parser_body(p, BLOCK_ENDS(BLOCK_END_IF));
     }
-    parser_end_block(p, BLOCK_END_IF, BASIC_ERR_BLOCK_IF_WITHOUT_END_IF, node->line);
+    parser_end_block(p, BLOCK_END_IF, BASIC_ERR_EXPECTED_END_IF, node->line);
     return node;
 }
 

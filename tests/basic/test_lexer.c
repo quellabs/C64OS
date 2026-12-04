@@ -307,7 +307,7 @@ static void test_taking(void) {
     CHECK(lexer_optional_match(&lx, TOK_EQUAL, NULL));
     lexer_restore(&lx, saved);
     CHECK(lexer_peek(&lx).type == TOK_IDENTIFIER);
-    CHECK(strcmp(basic_error_message(BASIC_ERR_SUBSCRIPT_OUT_OF_RANGE), "SUBSCRIPT OUT OF RANGE")
+    CHECK(strcmp(basic_error_message(BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS), "OUT OF BOUNDS ARRAY ACCESS")
           == 0);
 }
 

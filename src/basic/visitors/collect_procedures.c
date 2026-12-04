@@ -3,7 +3,7 @@
  * program's scope before anything else is resolved, since a program may
  * call them before (above) where they are written (docs/basic.md, "SUBs
  * and FUNCTIONs": "there is no DECLARE"). A name used twice is a
- * DUPLICATE DEFINITION.
+ * DUPLICATED DEFINITION.
  *
  * SUBs and FUNCTIONs stand only in the program itself (the parser sees to
  * that), so this pass needs no walk: the top-level list is all there is.
@@ -22,7 +22,7 @@ void collect_procedures(semantic_t *s, ast_node_t *program) {
             continue;
         }
         if (symbols_find(s->symbols->main.symbols, node->text, node->length)) {
-            semantic_raise(s, BASIC_ERR_DUPLICATE_DEFINITION, node->line);
+            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
         }
 
         /* The symbol keeps the node, for its parameters and labels. */

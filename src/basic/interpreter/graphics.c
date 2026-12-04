@@ -194,8 +194,8 @@ static uint32_t part(interp_t *in, const ast_node_t *node, int64_t max) {
 }
 
 /**
- * PALETTE index, colour (FreeBASIC's &HBBGGRR, each part 0-63, as in
- * QuickBASIC) or PALETTE index, r, g, b (each 0-255); PALETTE alone puts
+ * PALETTE index, colour (FreeBASIC's &HBBGGRR, each part 0-63) or
+ * PALETTE index, r, g, b (each 0-255); PALETTE alone puts
  * the default palette back.
  *
  * @param in    the interpreter

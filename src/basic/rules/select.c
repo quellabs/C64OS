@@ -80,6 +80,6 @@ ast_node_t *rule_select(parser_t *p) {
         ast_list_add(&cases, case_clause(p));
     }
     node->body = cases.first;
-    parser_end_block(p, BLOCK_END_SELECT, BASIC_ERR_SELECT_WITHOUT_END_SELECT, node->line);
+    parser_end_block(p, BLOCK_END_SELECT, BASIC_ERR_EXPECTED_END_SELECT, node->line);
     return node;
 }
