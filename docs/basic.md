@@ -159,6 +159,7 @@ The types are FreeBASIC's (as 64-bit FreeBASIC has them):
 | `UINTEGER`, `ULONGINT`, `ULONG`, `USHORT`, `UBYTE` | the same sizes without a sign: 0 up to 18446744073709551615, 4294967295, 65535, 255 | `0` |
 | `DOUBLE` | a 64-bit floating-point number, 16 digits shown | `0` |
 | `SINGLE` | a 32-bit floating-point number, 7 digits shown | `0` |
+| `BOOLEAN` | true or false, 8 bits | `false` |
 | `STRING` | text of any length (as memory allows) | `""` |
 
 Numbers behave as in FreeBASIC:
@@ -183,6 +184,25 @@ Numbers behave as in FreeBASIC:
   by a constant 0 found before the program runs.
 - `PRINT` puts a space in front of a number that is not negative, where its
   sign would go; an unsigned number has none, so it gets no space.
+
+A `BOOLEAN` is FreeBASIC's:
+
+- `TRUE` and `FALSE` are its constants; they are names, not keywords, and
+  a program may declare its own with `CONST` (`CONST TRUE = -1`), but not
+  use them for anything else.
+- `PRINT`, `STR`, `&` and `WRITE` show it as `true` or `false` (with no
+  space in front). As a number it is -1 or 0: a number put into it is
+  `true` unless it is 0, and it put into a number is -1 or 0.
+- `NOT`, `AND`, `OR`, `XOR`, `EQV`, `IMP`, `ANDALSO`, `ORELSE`, `=` and
+  `<>` of two `BOOLEAN`s give a `BOOLEAN`; with a number on one side they
+  work on the numbers (`TRUE AND 1` is 1). Any other operator, a `FOR`
+  loop's variable, and the functions on numbers (`ABS`, `SQR`, ...) take
+  no `BOOLEAN`: `?TYPE MISMATCH ERROR` or `?INVALID DATA TYPES ERROR`, as
+  in fbc. A comparison is still an `INTEGER`, -1 or 0 (`(1 = 1) = TRUE`
+  is `true`).
+- `CBOOL(x)` converts to it; a string is `true` when it is `"true"` (in
+  any case), or a number other than 0 (`CBOOL("2")`), as `READ`, `INPUT`
+  and `INPUT #` read one.
 
 Records of your own, made of these, are declared with `TYPE` (see
 "Records" below).
@@ -1011,7 +1031,10 @@ PRINT max(3, 7)
   leaving.
 - **Numbers are passed by value**: a `SUB` cannot change the caller's
   variable, unless the parameter is marked `BYREF`:
-  `SUB trade (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. **Strings and records
+  `SUB trade (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. A variable given to
+  a `BYREF` number parameter is of its type, or a whole number of its size
+  (a `LONGINT` or `UINTEGER` for an `INTEGER`); any other is `?TYPE
+  MISMATCH ERROR`, as in fbc, even in parentheses. **Strings and records
   are passed by reference**, unless the parameter is marked `BYVAL`. Arrays
   are always passed by reference, and take neither word:
   `SUB total (list() AS DOUBLE)`.
@@ -1278,7 +1301,7 @@ As in FreeBASIC:
 | Kind | Functions |
 |---|---|
 | Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1, see below) |
-| Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
+| Strings | `LEN` (of a number, its size in bytes, as fbc's `SIZEOF`: `LEN(TRUE)` is 1, `LEN(5)` 8), `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `VALINT(s)`, `VALLNG(s)`, `VALUINT(s)`, `VALULNG(s)` (see below), `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)`; to a type: `CBYTE`, `CUBYTE`, `CSHORT`, `CUSHORT`, `CINT`, `CUINT`, `CLNG`, `CULNG`, `CLNGINT`, `CULNGINT`, `CSNG`, `CDBL`, `CSIGN`, `CUNSG`, `CAST(type, x)` (see below) |
 | Choosing | `IIF(condition, yes, no)` (see below) |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
@@ -1317,7 +1340,7 @@ front.
 `CINT(x)` and its kin convert a value to a type: `CBYTE` to `BYTE`,
 `CUBYTE` to `UBYTE`, and so on through `CSHORT`, `CUSHORT`, `CINT`
 (`INTEGER`), `CUINT` (`UINTEGER`), `CLNG` (`LONG`), `CULNG`, `CLNGINT`,
-`CULNGINT`, `CSNG` and `CDBL`. `CINT<bits>(x)` and `CUINT<bits>(x)` take
+`CULNGINT`, `CSNG`, `CDBL` and `CBOOL` (`BOOLEAN`). `CINT<bits>(x)` and `CUINT<bits>(x)` take
 the size, a constant 8, 16, 32 or 64 (`CINT<8>(200)` is -56), and
 `CAST(type, x)` any type: a number's, `STRING`, or a `TYPE`'s. As in
 FreeBASIC, a number converts as a variable of the type takes it: rounded,

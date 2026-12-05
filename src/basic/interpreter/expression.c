@@ -353,7 +353,7 @@ static cell_t binary(interp_t *in, const ast_node_t *node) {
     }
 
     /* ANDALSO and ORELSE work out their right operand only if needed, and
-     * give an INTEGER, -1 or 0. */
+     * give an INTEGER, -1 or 0, or a BOOLEAN of two (numeric_keyword). */
     cell_t a = eval(in, node->a);
     if (node->op == TOK_ANDALSO || node->op == TOK_ORELSE) {
         bool truth = numeric_double(&a) != 0;
@@ -361,7 +361,7 @@ static cell_t binary(interp_t *in, const ast_node_t *node) {
             cell_t b = eval(in, node->b);
             truth    = numeric_double(&b) != 0;
         }
-        return cell_whole(TOK_INTEGER, truth ? -1 : 0);
+        return cell_whole(numeric_keyword(node), truth ? -1 : 0);
     }
     return operate(in, node->op, a, eval(in, node->b), node->line);
 }

@@ -4,6 +4,36 @@
 #include "basic/symbols.h"
 
 /**
+ * Adds TRUE or FALSE to the main program's scope: a CONST, the BOOLEAN of
+ * a value, as CONST name AS BOOLEAN = value would declare it.
+ *
+ * @param table  the table
+ * @param name   "TRUE" or "FALSE"
+ * @param value  -1 or 0
+ */
+static void predefine_boolean(symbols_t *table, const char *name, int64_t value) {
+    ast_node_t *number = ast_new(table->arena, AST_NUMBER, 0);
+    number->numeric    = TOK_BOOLEAN;
+    number->whole      = value;
+    number->number     = (double)value;
+    number->type       = TYPE_DOUBLE;
+
+    ast_node_t *decl = ast_new(table->arena, AST_DECL, 0);
+    decl->text       = name;
+    decl->length     = value ? 4 : 5;
+    decl->op         = TOK_BOOLEAN;
+    decl->b          = number;
+
+    symbol_t *sym = symbols_add(table->arena, &table->main.symbols, decl, SYM_CONST);
+    sym->type     = TYPE_DOUBLE;
+    sym->declared = TOK_BOOLEAN;
+    sym->flags    = SYM_LITERAL | SYM_FOLDED;
+    sym->value    = (double)value;
+    sym->node     = decl;
+    decl->symbol  = sym;
+}
+
+/**
  * Sets up an empty table for a main program.
  *
  * @param table  the table
@@ -24,6 +54,10 @@ void symbols_init(symbols_t *table, ast_arena_t *arena) {
     object->record   = object;
     object->flags    = SYM_RTTI;
     node->symbol     = object;
+
+    /* TRUE and FALSE, FreeBASIC's own CONSTs. */
+    predefine_boolean(table, "TRUE", -1);
+    predefine_boolean(table, "FALSE", 0);
 }
 
 /**

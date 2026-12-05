@@ -79,6 +79,8 @@ static const fb_info_t fb_info[FB_TYPES] = {
  */
 static fb_type_t fb_type(token_type_t keyword) {
     switch (keyword) {
+    case TOK_BOOLEAN:
+        return FB_BOOLEAN;
     case TOK_BYTE:
         return FB_BYTE;
     case TOK_UBYTE:

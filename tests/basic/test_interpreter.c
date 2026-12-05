@@ -9075,6 +9075,214 @@ static void test_on_error_caught(void) {
 }
 
 /**
+ * BOOLEAN, TRUE and FALSE: printed as "true" and "false", -1 and 0 as
+ * numbers, the operators that take them, CBOOL, READ, INPUT, files, and
+ * TRUE and FALSE as names. The outputs are fbc's; INPUT from the keyboard
+ * reads as fbc's run-time library does (fb_InputBool).
+ */
+static void test_boolean(void) {
+    CHECK(prints("DIM b AS BOOLEAN, c AS BOOLEAN, n AS INTEGER, d AS DOUBLE\n"
+                 "PRINT b; TRUE; FALSE; NOT TRUE; NOT b\n"
+                 "PRINT \"[\"; STR(TRUE); \"|\"; \"x\" & FALSE; \"]\"\n"
+                 "PRINT TRUE, FALSE, 1\n"
+                 "WRITE TRUE, b, 2",
+                 "falsetruefalsefalsetrue\n"
+                 "[true|xfalse]\n"
+                 "true          false          1\n"
+                 "true,false,2\n"));
+    CHECK(prints("DIM b AS BOOLEAN, c AS BOOLEAN, n AS INTEGER, d AS DOUBLE\n"
+                 "b = 5: PRINT b;\n"
+                 "b = 0: PRINT b;\n"
+                 "b = 0.25: PRINT b;\n"
+                 "b = -1: PRINT b\n"
+                 "n = TRUE: d = TRUE: PRINT n; d\n"
+                 "PRINT CINT(TRUE); CDBL(TRUE); CUBYTE(TRUE); CBYTE(TRUE); CULNG(TRUE); "
+                 "CSIGN(TRUE); CUNSG(TRUE)\n"
+                 "PRINT CBOOL(5); CBOOL(0); CBOOL(-0.5); CBOOL(1E-300); CAST(BOOLEAN, 7); "
+                 "CAST(INTEGER, TRUE)",
+                 "truefalsetruetrue\n"
+                 "-1-1\n"
+                 "-1-1255-14294967295truetrue\n"
+                 "truefalsetruetruetrue-1\n"));
+    CHECK(prints("DIM b AS BOOLEAN, c AS BOOLEAN, n AS INTEGER, d AS DOUBLE\n"
+                 "PRINT CBOOL(\"true\"); CBOOL(\"FALSE\"); CBOOL(\"tRuE\"); CBOOL(\"abc\"); "
+                 "CBOOL(\"2\"); CBOOL(\"0.0\")\n"
+                 "PRINT CBOOL(\"\"); CBOOL(\" true\"); CBOOL(\"&h1\"); CBOOL(\"-0\"); "
+                 "CAST(BOOLEAN, \"true\")",
+                 "truefalsetruefalsetruefalse\n"
+                 "falsefalsetruefalsetrue\n"));
+    CHECK(prints("DIM b AS BOOLEAN, c AS BOOLEAN, n AS INTEGER, d AS DOUBLE\n"
+                 "PRINT TRUE AND FALSE; TRUE OR FALSE; TRUE XOR TRUE; TRUE EQV FALSE; "
+                 "TRUE IMP FALSE\n"
+                 "PRINT TRUE AND 1; TRUE OR 2; 3 XOR FALSE; TRUE = -1; TRUE = 1; TRUE = TRUE; "
+                 "TRUE <> FALSE\n"
+                 "PRINT TRUE ANDALSO FALSE; TRUE ORELSE FALSE; 1 ANDALSO 2; TRUE ANDALSO 2; "
+                 "b ORELSE 0\n"
+                 "PRINT TRUE = -1.0; TRUE = 1.5; FALSE = 0.0; (1 = 1) = TRUE; "
+                 "TRUE OR FALSE AND TRUE",
+                 "falsetruefalsefalsefalse\n"
+                 " 1-1 3-1 0truetrue\n"
+                 "falsetrue-1-1 0\n"
+                 "-1 0-1-1true\n"));
+    CHECK(prints("DIM b AS BOOLEAN, c AS BOOLEAN, n AS INTEGER, d AS DOUBLE\n"
+                 "b = TRUE\n"
+                 "b AND= FALSE: PRINT b;\n"
+                 "b OR= TRUE: PRINT b;\n"
+                 "b XOR= 1: PRINT b\n"
+                 "n = 6: n AND= TRUE: PRINT n\n"
+                 "n = 7: b = n > 3: PRINT b; n > 3\n"
+                 "c = b = TRUE: PRINT c",
+                 "falsetruetrue\n"
+                 " 6\n"
+                 "true-1\n"
+                 "true\n"));
+    CHECK(prints("DIM b AS BOOLEAN, c AS BOOLEAN, n AS INTEGER, d AS DOUBLE\n"
+                 "b = TRUE\n"
+                 "IF b THEN PRINT \"y\" ELSE PRINT \"n\"\n"
+                 "IF NOT b THEN PRINT \"y2\" ELSE PRINT \"n2\"\n"
+                 "SELECT CASE b\n"
+                 "CASE FALSE\n"
+                 "    PRINT \"f\"\n"
+                 "CASE -1\n"
+                 "    PRINT \"m1\"\n"
+                 "END SELECT\n"
+                 "n = 3\n"
+                 "SELECT CASE n\n"
+                 "CASE TRUE\n"
+                 "    PRINT 1\n"
+                 "CASE ELSE\n"
+                 "    PRINT 2\n"
+                 "END SELECT\n"
+                 "PRINT IIF(b, TRUE, 5); IIF(b, c, TRUE); IIF(FALSE, TRUE, 5); "
+                 "IIF(TRUE, TRUE, 2.5)\n"
+                 "ON TRUE GOTO l1\n"
+                 "PRINT \"n\"\n"
+                 "l1:\n"
+                 "PRINT \"e\"",
+                 "y\n"
+                 "n2\n"
+                 "m1\n"
+                 " 2\n"
+                 "-1false 5true\n"
+                 "n\n"
+                 "e\n"));
+    CHECK(prints("CONST k = TRUE\n"
+                 "CONST k2 AS BOOLEAN = 7\n"
+                 "VAR v = FALSE\n"
+                 "VAR w = 1 = 1\n"
+                 "PRINT k; k2; v; w\n"
+                 "DIM a(2) AS BOOLEAN = {TRUE, 0}\n"
+                 "PRINT a(0); a(1); a(2)\n"
+                 "TYPE T\n"
+                 "    f AS BOOLEAN\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "PRINT r.f;\n"
+                 "r.f = 3\n"
+                 "PRINT r.f\n"
+                 "DIM n AS INTEGER, y AS BYTE\n"
+                 "PRINT LEN(TRUE); LEN(v); LEN(TRUE AND FALSE); LEN(1 = 1); LEN(n); LEN(y); LEN(5)",
+                 "truetruefalse-1\n"
+                 "truefalsefalse\n"
+                 "falsetrue\n"
+                 " 1 1 1 8 8 1 8\n"));
+    CHECK(prints("SUB p(x AS BOOLEAN)\n"
+                 "    PRINT x;\n"
+                 "END SUB\n"
+                 "SUB q(x AS INTEGER)\n"
+                 "    PRINT x;\n"
+                 "END SUB\n"
+                 "SUB r(BYREF x AS BOOLEAN)\n"
+                 "    x = 7\n"
+                 "END SUB\n"
+                 "FUNCTION f() AS BOOLEAN\n"
+                 "    RETURN 5\n"
+                 "END FUNCTION\n"
+                 "DIM b AS BOOLEAN\n"
+                 "p 5: p 0: p 1.5: q TRUE: q FALSE\n"
+                 "r b\n"
+                 "PRINT b; f(); f() = TRUE",
+                 "truefalsetrue-1 0truetruetrue\n"));
+    CHECK(prints("TYPE T\n"
+                 "    x AS INTEGER\n"
+                 "    DECLARE SUB o(v AS INTEGER)\n"
+                 "    DECLARE SUB o(v AS BOOLEAN)\n"
+                 "END TYPE\n"
+                 "SUB T.o(v AS INTEGER)\n"
+                 "    PRINT \"int \";\n"
+                 "END SUB\n"
+                 "SUB T.o(v AS BOOLEAN)\n"
+                 "    PRINT \"bool \";\n"
+                 "END SUB\n"
+                 "DIM r AS T, b AS BOOLEAN\n"
+                 "r.o TRUE: r.o 1: r.o 1 = 1: r.o b: r.o 1.5: r.o NOT b: r.o b AND TRUE: "
+                 "r.o b AND 1",
+                 "bool int int bool int bool bool int "));
+    CHECK(prints("DIM b AS BOOLEAN, c AS BOOLEAN, n AS INTEGER\n"
+                 "READ b, c, n\n"
+                 "PRINT b; c; n\n"
+                 "READ b, c\n"
+                 "PRINT b; c\n"
+                 "DATA true, \"FALSE\", 5, 2, \"abc\"\n"
+                 "OPEN \"bt.txt\" FOR OUTPUT AS #1\n"
+                 "WRITE #1, TRUE, FALSE\n"
+                 "PRINT #1, TRUE; FALSE\n"
+                 "CLOSE #1\n"
+                 "OPEN \"bt.txt\" FOR INPUT AS #1\n"
+                 "INPUT #1, c, b\n"
+                 "DIM s AS STRING\n"
+                 "LINE INPUT #1, s\n"
+                 "CLOSE #1\n"
+                 "PRINT c; b; s\n"
+                 "b = TRUE: n = 2\n"
+                 "SWAP b, n\n"
+                 "PRINT b; n\n"
+                 "PRINT HEX(TRUE); OCT(TRUE); BIN(FALSE)",
+                 "truefalse 5\n"
+                 "truefalse\n"
+                 "truefalsetruefalse\n"
+                 "true-1\n"
+                 "FF3770\n"));
+    CHECK(prints("CONST TRUE = -1, FALSE = 0\n"
+                 "PRINT TRUE; FALSE; NOT FALSE",
+                 "-1 0-1\n"));
+    CHECK(prints("DIM b AS BOOLEAN\n"
+                 "PRINT b; True; fAlSe; true$\n"
+                 "TYPE T\n"
+                 "    true AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "r.true = 3\n"
+                 "PRINT r.true",
+                 "falsetruefalsetrue\n"
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "    x AS INTEGER\n"
+                 "    DECLARE OPERATOR CAST() AS BOOLEAN\n"
+                 "END TYPE\n"
+                 "OPERATOR T.CAST() AS BOOLEAN\n"
+                 "    RETURN x <> 0\n"
+                 "END OPERATOR\n"
+                 "DIM r AS T\n"
+                 "r.x = 2\n"
+                 "PRINT CBOOL(r)\n"
+                 "IF r THEN PRINT \"y\"\n"
+                 "DIM b AS BOOLEAN = r\n"
+                 "DIM n AS INTEGER = r\n"
+                 "PRINT b; n",
+                 "true\n"
+                 "y\n"
+                 "true-1\n"));
+
+    reset();
+    machine_add_line("True, 0, 2.5, abc");
+    execute("DIM a AS BOOLEAN, b AS BOOLEAN, c AS BOOLEAN, d AS BOOLEAN\n"
+            "INPUT \"\", a, b, c, d\nPRINT a; b; c; d",
+            false);
+    CHECK(strcmp(machine_output(), "True, 0, 2.5, abc\ntruefalsetruefalse\n") == 0);
+}
+
+/**
  * Assignments as fbc reads them: "=>" for "=" wherever a value is put or
  * given to start; a target in parentheses, (n) = 5, (r).x = 1, (r).show;
  * p(1) = 1 a call of p with "(1) = 1". The outputs are fbc's.
@@ -9233,6 +9441,7 @@ void test_interpreter(void) {
     test_on_error_ends();
     test_end_code();
     test_assignment_forms();
+    test_boolean();
     test_data();
     test_data_values();
     test_data_conversions();

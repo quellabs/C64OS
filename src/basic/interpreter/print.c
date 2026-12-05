@@ -5,6 +5,7 @@
 #include "basic/interpreter/number.h"
 #include "basic/numeric.h"
 #include "basic/interpreter/runtime.h"
+#include "basic/visitors/visitors.h"
 
 #define ZONE      14  /* PRINT's comma moves to the next multiple of this column */
 #define INPUT_MAX 256 /* the longest line INPUT takes */
@@ -61,7 +62,8 @@ static void out_string(interp_t *in, basic_file_t *f, basic_string_t *s, uint32_
 /**
  * Prints one of PRINT's values: a string as it is, a number with a space
  * in front where the sign would go if it is not negative; an unsigned
- * number has no sign, so no space either, as in fbc.
+ * number has no sign, so no space either, as in fbc, nor has a BOOLEAN
+ * ("true", "false").
  *
  * @param in    the interpreter
  * @param f     the file, or NULL for the screen
@@ -77,7 +79,7 @@ static void print_value(interp_t *in, basic_file_t *f, const ast_node_t *item) {
     char     text[NUMBER_TEXT_MAX + 1];
     uint32_t length = numeric_format(&x, text + 1);
     text[0]         = ' ';
-    bool bare       = text[1] == '-' || numeric_unsigned(x.kind);
+    bool bare       = text[1] == '-' || numeric_unsigned(x.kind) || x.kind == TOK_BOOLEAN;
     out(in, f, bare ? text + 1 : text, bare ? length : length + 1, item->line);
 }
 
@@ -225,6 +227,26 @@ static void prompt(interp_t *in, const ast_node_t *node, basic_string_t *text) {
 }
 
 /**
+ * Reads one of INPUT's values into a number: a BOOLEAN as fbc reads one
+ * (fb_InputBool: "true", "false" or a number), any other number as INPUT
+ * reads it (numeric_parse).
+ *
+ * @param in      the interpreter
+ * @param target  the variable it goes into
+ * @param text    the value's text
+ * @param length  its length
+ * @param line    the program line, for errors
+ * @return        the number
+ */
+static cell_t number_field(interp_t *in, const ast_node_t *target, const char *text,
+                           uint32_t length, uint32_t line) {
+    if (numeric_keyword(target) == TOK_BOOLEAN) {
+        return text_number(TOK_BOOLEAN, text, length);
+    }
+    return numeric_parse(in, text, length, line);
+}
+
+/**
  * Runs INPUT # or LINE INPUT # : values, or a whole line, from a file.
  * INPUT # reads values separated by commas or line ends, numbers as VAL
  * reads them.
@@ -248,7 +270,7 @@ static void input_file(interp_t *in, const ast_node_t *node) {
             fill(in, target, cell_string(text));
             continue;
         }
-        cell_t x = numeric_parse(in, string_text(text), string_length(text), node->line);
+        cell_t x = number_field(in, target, string_text(text), string_length(text), node->line);
         string_release(in->heap, text);
         fill(in, target, x);
     }
@@ -311,7 +333,7 @@ void exec_input(interp_t *in, const ast_node_t *node) {
         if (target->type == TYPE_STRING) {
             value = cell_string(string_new(in->heap, f.text, f.length, node->line));
         } else {
-            value = numeric_parse(in, f.text, f.length, node->line);
+            value = number_field(in, target, f.text, f.length, node->line);
         }
         fill(in, target, value);
     }

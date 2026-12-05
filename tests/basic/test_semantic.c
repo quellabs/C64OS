@@ -804,13 +804,97 @@ static void test_records(void) {
 }
 
 /**
+ * Tests BOOLEAN's errors, as fbc gives them: the operators and functions
+ * that take no BOOLEAN, strings, a FOR loop, SELECT CASE, CBOOL, a BYREF
+ * parameter of another type, and TRUE and FALSE as names.
+ */
+static void test_boolean_errors(void) {
+#define BOOL_HEAD "DIM b AS BOOLEAN, n AS INTEGER, s AS STRING\n"
+#define BOOL_RECORD "TYPE T\n" "    x AS INTEGER\n" "END TYPE\n" "DIM r AS T\n"
+#define BOOL_CAST "TYPE T\n" "    x AS INTEGER\n" "    DECLARE OPERATOR CAST() AS BOOLEAN\n" \
+    "END TYPE\n" "OPERATOR T.CAST() AS BOOLEAN\n" "    RETURN x <> 0\n" "END OPERATOR\n" \
+    "DIM r AS T\n"
+#define BOOL_INT_CAST "TYPE T\n" "    x AS INTEGER\n" "    DECLARE OPERATOR CAST() AS INTEGER\n" \
+    "END TYPE\n" "OPERATOR T.CAST() AS INTEGER\n" "    RETURN x\n" "END OPERATOR\n" \
+    "DIM r AS T\n"
+#define BOOL_BYREF                                                                         \
+    "DIM y AS BYTE, l AS LONGINT, u AS UINTEGER, g AS SINGLE, a(2) AS BYTE, b AS BOOLEAN\n" \
+    "SUB q(BYREF x AS INTEGER)\n" "    x = 7\n" "END SUB\n" "SUB w(BYREF x AS BOOLEAN)\n" \
+    "    x = 7\n" "END SUB\n"
+    CHECK(fails(BOOL_HEAD "PRINT TRUE + 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT TRUE < FALSE", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT -TRUE", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT +TRUE", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT TRUE SHL 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT TRUE MOD 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT TRUE ^ 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT TIMER + TRUE", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT b * 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "b += 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "s = TRUE", BASIC_ERR_INVALID_ASSIGNMENT, 2));
+    CHECK(fails(BOOL_HEAD "b = \"true\"", BASIC_ERR_INVALID_ASSIGNMENT, 2));
+    CHECK(fails(BOOL_HEAD "DIM e AS BOOLEAN = \"true\"", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "CONST k AS BOOLEAN = \"a\"", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "FUNCTION f() AS BOOLEAN\n    RETURN \"a\"\nEND FUNCTION",
+                BASIC_ERR_INVALID_ASSIGNMENT, 3));
+    CHECK(fails(BOOL_HEAD "FOR b = FALSE TO TRUE\nNEXT", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT ABS(TRUE)", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "PRINT SGN(b)", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "PRINT INT(TRUE)", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "PRINT SQR(TRUE)", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "PRINT COS(TRUE)", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "PRINT VAL(TRUE)", BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
+    CHECK(fails(BOOL_HEAD "PRINT LCASE(TRUE)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT \"x\" + TRUE", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "PRINT TRUE = \"a\"", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails(BOOL_HEAD "SELECT CASE b\nCASE IS > FALSE\nEND SELECT",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(fails(BOOL_HEAD "SELECT CASE b\nCASE FALSE TO TRUE\nEND SELECT",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(fails(BOOL_HEAD "PRINT CBOOL()", BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails(BOOL_HEAD "PRINT CBOOL(1, 2)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+    CHECK(fails(BOOL_HEAD "PRINT IIF(b, TRUE, \"a\")", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_RECORD "PRINT CBOOL(r)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(BOOL_INT_CAST "PRINT CBOOL(r)", BASIC_ERR_TYPE_MISMATCH, 9));
+    CHECK(fails(BOOL_CAST "PRINT r + 1", BASIC_ERR_TYPE_MISMATCH, 9));
+    CHECK(fails(BOOL_HEAD "DIM true AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails(BOOL_HEAD "SUB p(true AS INTEGER)\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails(BOOL_HEAD "SUB p\n    DIM false AS STRING\nEND SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails(BOOL_HEAD "FUNCTION true() AS INTEGER\n    RETURN 1\nEND FUNCTION",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails(BOOL_HEAD "true = 5", BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(fails(BOOL_HEAD "READ true\nDATA 1", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "SWAP true, false", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails(BOOL_HEAD "FOR true = 1 TO 2\nNEXT", BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(fails(BOOL_HEAD "CONST c = 5\nFOR c = 1 TO 2\nNEXT", BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(fails(BOOL_HEAD "PRINT TRUE(1)", BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails(BOOL_HEAD "PRINT true.x", BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails(BOOL_HEAD "CONST c = 5\nPRINT c.x", BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(fails(BOOL_HEAD "DIM boolean AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails(BOOL_BYREF "q b", BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails(BOOL_BYREF "DIM n AS INTEGER\nw n", BASIC_ERR_TYPE_MISMATCH, 9));
+    CHECK(fails(BOOL_BYREF "q y", BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails(BOOL_BYREF "q g", BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails(BOOL_BYREF "q (g)", BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails(BOOL_BYREF "q a(1)", BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(passes(BOOL_BYREF "q l: q u: q CINT(g): q y + 0: w TRUE"));
+    CHECK(passes(BOOL_HEAD "PRINT TRUE & 1; \"x\" & b"));
+#undef BOOL_HEAD
+#undef BOOL_RECORD
+#undef BOOL_CAST
+#undef BOOL_INT_CAST
+#undef BOOL_BYREF
+}
+
+/**
  * Built-in functions and statements against their signatures.
  */
 static void test_builtins(void) {
     CHECK(passes("PRINT LEFT(\"ABC\", 2), MID(\"ABC\", 2), INSTR(\"AB\", \"B\"), "
                  "INSTR(2, \"AB\", \"B\"), STRING(3, \"*\"), STRING(3, 42), INKEY, TIMER"));
     CHECK(fails("PRINT LEFT(\"ABC\")", BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
-    CHECK(fails("PRINT LEN(5)", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(passes("PRINT LEN(5)")); /* a number's size, as fbc's SIZEOF */
     CHECK(fails("PRINT INSTR(\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("PRINT INKEY(1)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
     CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: SixtyFour.Poke32 $1004, RGB(1, 2, 3): CLS"));
@@ -7836,6 +7920,7 @@ void test_semantic(void) {
     test_properties();
     test_no_class();
     test_builtins();
+    test_boolean_errors();
     test_procedures();
     test_declare();
     test_operators();

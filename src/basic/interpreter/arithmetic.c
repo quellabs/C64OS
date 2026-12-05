@@ -54,13 +54,16 @@ double numeric_double(const cell_t *c) {
  * even; up to LONG through 32 bits, ULONG and the 64-bit signed types
  * through 64, the 64-bit unsigned ones as C converts to them. A number
  * that does not fit becomes what the processor gives for it (the lowest
- * number, 0x8000...).
+ * number, 0x8000...). A BOOLEAN is true for any number but 0, 0.5 too.
  *
  * @param x     the number
  * @param kind  the whole-number type
  * @return      its bits
  */
 static int64_t from_double(double x, token_type_t kind) {
+    if (kind == TOK_BOOLEAN) {
+        return x != 0 ? -1 : 0;
+    }
     double   r    = number_round(x);
     uint32_t bits = numeric_bits(kind);
     if (bits < 32 || kind == TOK_LONG) {
@@ -270,8 +273,9 @@ static int64_t float_compare(token_type_t op, double a, double b) {
  */
 cell_t operate(interp_t *in, token_type_t op, cell_t a, cell_t b, uint32_t line) {
     if (op == TOK_ANDALSO || op == TOK_ORELSE) {
-        bool l = numeric_double(&a) != 0, r = numeric_double(&b) != 0;
-        return cell_whole(TOK_INTEGER, (op == TOK_ANDALSO ? l && r : l || r) ? -1 : 0);
+        bool         l = numeric_double(&a) != 0, r = numeric_double(&b) != 0;
+        token_type_t kind = numeric_binary(op, numeric_kind(&a), numeric_kind(&b));
+        return cell_whole(kind, (op == TOK_ANDALSO ? l && r : l || r) ? -1 : 0);
     }
     token_type_t ka = numeric_kind(&a), kb = numeric_kind(&b);
     token_type_t kind = numeric_operands(op, ka, kb);
@@ -319,13 +323,22 @@ cell_t operate_unary(token_type_t op, cell_t a) {
 
 /**
  * Turns a number into text, as PRINT and STR show it: a whole number in
- * full, a SINGLE with up to 7 significant digits, a DOUBLE with up to 16.
+ * full, a SINGLE with up to 7 significant digits, a DOUBLE with up to 16,
+ * a BOOLEAN as "true" or "false" (fbc's fb_hBoolToStr).
  *
  * @param c    the cell, holding a number
  * @param out  receives the text (NUMBER_TEXT_MAX bytes), not NUL-terminated
  * @return     its length
  */
 uint32_t numeric_format(const cell_t *c, char *out) {
+    if (c->kind == TOK_BOOLEAN) {
+        const char *text   = c->whole ? "true" : "false";
+        uint32_t    length = 0;
+        for (; text[length]; length++) {
+            out[length] = text[length];
+        }
+        return length;
+    }
     if (!numeric_whole(c->kind)) {
         return c->kind == TOK_SINGLE ? number_format_single(c->number, out)
                                      : number_format(c->number, out);

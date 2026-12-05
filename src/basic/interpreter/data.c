@@ -115,10 +115,51 @@ static basic_string_t *value_text(interp_t *in, const ast_node_t *value, uint32_
 }
 
 /**
+ * Whether a text is a word, its letters in any case.
+ *
+ * @param text    the text
+ * @param length  its length
+ * @param word    the word, in lower case
+ * @return        true if it is
+ */
+static bool is_word(const char *text, uint32_t length, const char *word) {
+    uint32_t i = 0;
+    for (; i < length && word[i]; i++) {
+        char c = text[i] >= 'A' && text[i] <= 'Z' ? (char)(text[i] + 32) : text[i];
+        if (c != word[i]) {
+            return false;
+        }
+    }
+    return i == length && !word[i];
+}
+
+/**
+ * Reads a text into a BOOLEAN, as fbc's run-time library does
+ * (fb_hStr2Bool): "true" or "false" in any case, else true for a number
+ * VAL reads as anything but 0.
+ *
+ * @param text    the text
+ * @param length  its length
+ * @return        the BOOLEAN
+ */
+static cell_t text_boolean(const char *text, uint32_t length) {
+    bool value;
+    if (is_word(text, length, "false")) {
+        value = false;
+    } else if (is_word(text, length, "true")) {
+        value = true;
+    } else {
+        value = number_val(text, length) != 0;
+    }
+    return cell_whole(TOK_BOOLEAN, value ? -1 : 0);
+}
+
+/**
  * Reads a text into a number of a type, as fbc's run-time library does
  * for READ (fb_DataRead*) and a conversion of a string (rtlStrToVal): a
  * BYTE, SHORT or LONG as VALINT, an unsigned one as VALUINT, the 64-bit
- * ones as VALLNG and VALULNG, SINGLE and DOUBLE as VAL.
+ * ones as VALLNG and VALULNG, SINGLE and DOUBLE as VAL, a BOOLEAN as
+ * text_boolean.
  *
  * @param type    the number's type
  * @param text    the text
@@ -126,6 +167,9 @@ static basic_string_t *value_text(interp_t *in, const ast_node_t *value, uint32_
  * @return        the number
  */
 cell_t text_number(token_type_t type, const char *text, uint32_t length) {
+    if (type == TOK_BOOLEAN) {
+        return text_boolean(text, length);
+    }
     if (!numeric_whole(type)) {
         return cell_number(number_val(text, length));
     }

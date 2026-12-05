@@ -98,6 +98,7 @@ bool token_reserved(token_type_t type) {
     case TOK_ANY:
     case TOK_AS:
     case TOK_BASE:
+    case TOK_BOOLEAN:
     case TOK_BYREF:
     case TOK_BYTE:
     case TOK_BYVAL:

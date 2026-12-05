@@ -31,12 +31,14 @@
     X(ATN, "ATN")                 \
     X(BASE, "BASE")               \
     X(BIN, "BIN")                 \
+    X(BOOLEAN, "BOOLEAN")         \
     X(BORDER, "BORDER")           \
     X(BYREF, "BYREF")             \
     X(BYTE, "BYTE")               \
     X(BYVAL, "BYVAL")             \
     X(CASE, "CASE")               \
     X(CAST, "CAST")               \
+    X(CBOOL, "CBOOL")             \
     X(CBYTE, "CBYTE")             \
     X(CD, "CD")                   \
     X(CDBL, "CDBL")               \

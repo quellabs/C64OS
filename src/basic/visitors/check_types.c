@@ -641,6 +641,34 @@ static void expect_indexed(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
+ * Checks a variable given to a BYREF number parameter, which it stands
+ * for: of the parameter's type, or a whole number of its size of either
+ * sign (INTEGER for LONGINT); any other, a BOOLEAN for a BYTE too, is a
+ * TYPE MISMATCH, as in fbc. A value that is no variable is passed as a
+ * copy.
+ *
+ * @param s      the analysis
+ * @param arg    the argument, a number
+ * @param param  the parameter's DECL
+ */
+static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_node_t *param) {
+    if (!semantic_byref(param) || !(arg->kind == AST_NAME || arg->kind == AST_MEMBER)
+        || !symbols_is_place(arg)) {
+        return;
+    }
+    token_type_t want = param->op == TOK_NONE ? TOK_DOUBLE : param->op;
+    token_type_t have = numeric_keyword(arg);
+    bool         fits = want == have;
+    if (!fits && want != TOK_BOOLEAN && have != TOK_BOOLEAN) {
+        fits =
+            numeric_whole(want) && numeric_whole(have) && numeric_bits(want) == numeric_bits(have);
+    }
+    if (!fits) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+    }
+}
+
+/**
  * Checks the arguments of a call of a SUB or FUNCTION against its
  * parameters (their number was checked when it was resolved).
  *
@@ -659,6 +687,9 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
                 convert(s, arg, param->op, BASIC_ERR_TYPE_MISMATCH);
             }
             expect_like(s, arg, type, record);
+            if (type == TYPE_DOUBLE) {
+                expect_byref_number(s, arg, param);
+            }
             continue;
         }
 
@@ -1031,6 +1062,26 @@ static basic_type_t record_operation(semantic_t *s, ast_node_t *node, ast_node_t
 }
 
 /**
+ * Raises TYPE MISMATCH for an operator fbc does not allow on a BOOLEAN
+ * (ast-node-bop.bas, ast-node-uop.bas): any but the bitwise ones, "=",
+ * "<>", ANDALSO and ORELSE (numeric_boolean_operator), and any sign; NOT
+ * takes one.
+ *
+ * @param s     the analysis
+ * @param node  the UNARY or BINARY, or a compound ASSIGN, its operands
+ *              numbers
+ */
+static void expect_boolean_operator(semantic_t *s, const ast_node_t *node) {
+    bool unary   = node->kind == AST_UNARY;
+    bool boolean = numeric_keyword(node->a) == TOK_BOOLEAN
+                   || (!unary && numeric_keyword(node->b) == TOK_BOOLEAN);
+    bool allowed = unary ? node->op == TOK_NOT : numeric_boolean_operator(node->op);
+    if (boolean && !allowed) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+}
+
+/**
  * The type of a sign's or NOT's result, checking its operand: a number,
  * or a record an OPERATOR takes, or else its most precise CAST.
  *
@@ -1050,7 +1101,38 @@ static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
     if (type != TYPE_DOUBLE) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
+    expect_boolean_operator(s, node);
     return TYPE_DOUBLE;
+}
+
+/**
+ * Checks a number given to a built-in function fbc counts as an operator
+ * (ABS, SIN, LEN ...): LEN of a number is its size in bytes, which the
+ * call becomes, as fbc's SIZEOF; the others take no BOOLEAN (INVALID DATA
+ * TYPES, as fbc's operators).
+ *
+ * @param s     the analysis
+ * @param node  the BUILTIN, of one argument, a number
+ * @return      true if the call became LEN's number
+ */
+static bool operator_on_number(semantic_t *s, ast_node_t *node) {
+    static const char *const digits[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8" };
+    token_type_t             type     = numeric_keyword(node->a);
+    if (node->op == TOK_LEN) {
+        uint32_t size = numeric_bytes(type);
+        node->kind    = AST_NUMBER;
+        node->numeric = TOK_INTEGER;
+        node->whole   = size;
+        node->number  = size;
+        node->text    = digits[size];
+        node->length  = 1;
+        node->a       = NULL;
+        return true;
+    }
+    if (type == TOK_BOOLEAN) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* ABS(TRUE) */
+    }
+    return false;
 }
 
 /**
@@ -1077,6 +1159,10 @@ static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
             return record_operation(s, node, arg);
         }
         convert(s, arg, TOK_NONE, BASIC_ERR_INVALID_DATA_TYPES);
+    }
+    if (token_operator_function(node->op) && arg && !arg->next
+        && check_expression(s, arg) == TYPE_DOUBLE && operator_on_number(s, node)) {
+        return TYPE_DOUBLE;
     }
     const builtin_t *sig = builtin_function(node->op);
     check_builtin(s, sig, node->a, node->line);
@@ -1146,6 +1232,9 @@ static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
         convert_operands(s, node);
         left  = check_expression(s, node->a);
         right = check_expression(s, node->b);
+    }
+    if (left == TYPE_DOUBLE && right == TYPE_DOUBLE && node->op != TOK_AMPERSAND) {
+        expect_boolean_operator(s, node); /* TRUE + 1; TRUE & 1 joins texts */
     }
 
     switch (node->op) {
@@ -1298,7 +1387,8 @@ static token_type_t signedness_type(semantic_t *s, const ast_node_t *node) {
  * Whether a conversion converts nothing, as fbc makes none (astNewCONV):
  * a string to a string, a number to its own type or one of its size and
  * sign (INTEGER and LONGINT), a record to its own TYPE. The value then
- * stands for itself: CINT(n) passes n BYREF.
+ * stands for itself: CINT(n) passes n BYREF. A BOOLEAN is its own type,
+ * though a BYTE has its size.
  *
  * @param node  the CONVERT, its value checked
  * @return      true if it does
@@ -1308,7 +1398,7 @@ static bool converts_nothing(const ast_node_t *node) {
         return node->op == TOK_STRING || node->op == TOK_IDENTIFIER;
     }
     token_type_t from = numeric_keyword(node->a), to = node->op;
-    if (!numeric_whole(from) || !numeric_whole(to)) {
+    if (!numeric_whole(from) || !numeric_whole(to) || from == TOK_BOOLEAN || to == TOK_BOOLEAN) {
         return from == to;
     }
     return numeric_bits(from) == numeric_bits(to) && numeric_unsigned(from) == numeric_unsigned(to);
@@ -1463,6 +1553,7 @@ typedef enum {
  * Whether a conversion converts between whole numbers of one size, of
  * either sign: fbc makes no conversion of it (astNewCONV's doconv), which
  * an assignment takes away (astRemoveNoConvCAST): CUNSG(n) = -1 sets n.
+ * To or from a BOOLEAN it converts.
  *
  * @param node  the CONVERT, checked
  * @return      true if it does
@@ -1472,6 +1563,9 @@ static bool converts_bits_alone(const ast_node_t *node) {
         return false;
     }
     token_type_t from = numeric_keyword(node->a);
+    if (from == TOK_BOOLEAN || node->op == TOK_BOOLEAN) {
+        return from == node->op;
+    }
     return numeric_whole(from) && numeric_whole(node->op)
            && numeric_bits(from) == numeric_bits(node->op);
 }
@@ -1752,6 +1846,9 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         semantic_raise(
             s, node->op == TOK_EQUAL ? BASIC_ERR_INVALID_ASSIGNMENT : BASIC_ERR_TYPE_MISMATCH,
             node->line); /* fbc's, n = "a" and n += "a" */
+    }
+    if (node->op != TOK_EQUAL && target == TYPE_DOUBLE) {
+        expect_boolean_operator(s, node); /* b += 1 */
     }
     expect_divisor(s, node->op, node->b);
 }
@@ -2094,8 +2191,8 @@ static void check_for_operators(semantic_t *s, const ast_node_t *node) {
  */
 static void check_for(semantic_t *s, ast_node_t *node) {
     const symbol_t *var = node->a->symbol;
-    if (!var || node->a->kind == AST_MEMBER) {
-        return; /* an own field, which the resolver reported */
+    if (!var || node->a->kind == AST_MEMBER || var->kind == SYM_CONST) {
+        return; /* an own field or a CONST, which the resolver reported */
     }
     if (node->a->kind == AST_NAME) {
         check_target(s, node->a);
@@ -2106,6 +2203,8 @@ static void check_for(semantic_t *s, ast_node_t *node) {
     }
     if (var->kind == SYM_VARIABLE && var->type == TYPE_STRING) {
         semantic_raise(s, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->a->line); /* FOR s, as fbc */
+    } else if (var->declared == TOK_BOOLEAN) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->a->line); /* FOR b, as fbc */
     } else if (var->kind != SYM_VARIABLE || var->type != TYPE_DOUBLE) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->a->line);
     }
@@ -2124,7 +2223,29 @@ static void check_for(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks a SELECT CASE: every test has the value's type.
+ * Checks a CASE test of a BOOLEAN value against a BOOLEAN as fbc compares
+ * them, by the operators that take two BOOLEANs: IS with "=" or "<>" only,
+ * and no range (INVALID DATA TYPES); a number next to a BOOLEAN is
+ * compared as an INTEGER.
+ *
+ * @param s     the analysis
+ * @param test  the test: an expression, a RANGE or a CASE_IS, checked
+ */
+static void expect_boolean_test(semantic_t *s, const ast_node_t *test) {
+    bool bad = false;
+    if (test->kind == AST_RANGE) {
+        bad = numeric_keyword(test->a) == TOK_BOOLEAN || numeric_keyword(test->b) == TOK_BOOLEAN;
+    } else if (test->kind == AST_CASE_IS) {
+        bad = numeric_keyword(test->a) == TOK_BOOLEAN && !numeric_boolean_operator(test->op);
+    }
+    if (bad) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, test->line); /* CASE IS > FALSE */
+    }
+}
+
+/**
+ * Checks a SELECT CASE: every test has the value's type, and one of a
+ * BOOLEAN compares as fbc allows (expect_boolean_test).
  *
  * @param s     the analysis
  * @param node  the SELECT
@@ -2141,6 +2262,9 @@ static void check_select(semantic_t *s, ast_node_t *node) {
                 expect(s, test->b, type);
             } else {
                 expect(s, test->kind == AST_CASE_IS ? test->a : test, type);
+            }
+            if (type == TYPE_DOUBLE && numeric_keyword(node->a) == TOK_BOOLEAN) {
+                expect_boolean_test(s, test);
             }
         }
     }

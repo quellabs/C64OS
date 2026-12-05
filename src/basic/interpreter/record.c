@@ -378,7 +378,8 @@ static cell_t *member_cell(interp_t *in, const ast_node_t *node) {
 
 /**
  * Works out a field's value: of a variable's record, of a FUNCTION's
- * result, or of a record made on the spot.
+ * result, or of a record made on the spot; a number of the field's type
+ * (a field never set is that type's 0, a BOOLEAN's false).
  *
  * @param in    the interpreter
  * @param node  the MEMBER
@@ -388,7 +389,7 @@ cell_t eval_member(interp_t *in, const ast_node_t *node) {
     if (symbols_is_method(node->symbol)) {
         return call_member(in, node, node->a);
     }
-    return cell_clone(in->heap, member_cell(in, node), node->line);
+    return typed(node->symbol, cell_clone(in->heap, member_cell(in, node), node->line));
 }
 
 /**

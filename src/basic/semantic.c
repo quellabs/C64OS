@@ -433,7 +433,8 @@ static bool fold_operator(token_type_t op, double a, double b, double *value) {
 /**
  * Works out a conversion of a number before the program runs: to a whole
  * number rounded, halves to even, and kept to the bits its type holds; to
- * a SINGLE with 24 bits of precision.
+ * a SINGLE with 24 bits of precision; to a BOOLEAN -1 for any number but
+ * 0.
  *
  * @param type   the type's keyword
  * @param x      the number
@@ -441,6 +442,10 @@ static bool fold_operator(token_type_t op, double a, double b, double *value) {
  * @return       false for a number no 64-bit whole number holds
  */
 static bool fold_conversion(token_type_t type, double x, double *value) {
+    if (type == TOK_BOOLEAN) {
+        *value = x != 0 ? -1 : 0;
+        return true;
+    }
     if (!numeric_whole(type)) {
         *value = type == TOK_SINGLE ? numeric_single(x) : x;
         return true;

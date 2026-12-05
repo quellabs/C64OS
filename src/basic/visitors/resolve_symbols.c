@@ -89,6 +89,53 @@ static void give_slot(resolver_t *r, symbol_t *sym) {
 }
 
 /**
+ * Lets a CONST take over the name of TRUE or FALSE, FreeBASIC's own
+ * CONSTs, as fbc allows (symbSetCanRedef); any other name declared so, in
+ * any scope, is a DUPLICATED DEFINITION.
+ *
+ * @param r     the pass
+ * @param decl  the DECL that names it
+ * @param kind  what it is
+ * @return      TRUE's or FALSE's symbol, for the CONST to take over; NULL
+ *              for a name that is neither
+ */
+static symbol_t *literal_name(resolver_t *r, const ast_node_t *decl, symbol_kind_t kind) {
+    symbol_t *seen = symbols_lookup(r->scope, decl->text, decl->length);
+    if (!seen || !(seen->flags & SYM_LITERAL)) {
+        return NULL;
+    }
+    if (kind != SYM_CONST) {
+        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+        return NULL;
+    }
+    return r->scope == &r->s->symbols->main ? seen : NULL;
+}
+
+/**
+ * Makes TRUE's or FALSE's symbol a CONST of the program's (literal_name).
+ *
+ * @param r       the pass
+ * @param sym     the symbol
+ * @param decl    the CONST's DECL
+ * @param type    its type of value
+ * @param record  its TYPE, for a record; else NULL
+ * @param flags   SYM_SHARED and the others
+ * @return        the symbol
+ */
+static symbol_t *take_over(resolver_t *r, symbol_t *sym, ast_node_t *decl, basic_type_t type,
+                           const symbol_t *record, uint32_t flags) {
+    sym->type     = type;
+    sym->record   = record;
+    sym->declared = decl->op;
+    sym->flags    = flags;
+    sym->line     = decl->line;
+    sym->node     = decl;
+    give_slot(r, sym);
+    decl->symbol = sym;
+    return sym;
+}
+
+/**
  * Declares a name in the current scope.
  *
  * @param r      the pass
@@ -104,6 +151,10 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
                          const symbol_t *record, uint32_t flags) {
     bool      main     = r->scope == &r->s->symbols->main;
     symbol_t *existing = symbols_find(r->scope->symbols, decl->text, decl->length);
+    symbol_t *literal  = literal_name(r, decl, kind);
+    if (literal) {
+        return take_over(r, literal, decl, type, record, flags);
+    }
 
     /* Twice in one scope is an error, but for re-running a line at READY. */
     if (existing) {
@@ -282,7 +333,7 @@ static void fold_constant(symbol_t *sym, const ast_node_t *decl) {
     if (sym->type == TYPE_DOUBLE && semantic_fold(decl->b, &value)
         && (semantic_whole_number(decl->op) ? value == number_round(value) : true)) {
         sym->flags |= SYM_FOLDED;
-        sym->value = value;
+        sym->value = decl->op == TOK_BOOLEAN && value != 0 ? -1 : value;
     }
 }
 
@@ -418,6 +469,10 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
     }
     if (node->a->kind == AST_MEMBER) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->a->line); /* a field */
+        return;
+    }
+    if (node->a->symbol && node->a->symbol->kind == SYM_CONST) {
+        semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->a->line); /* FOR c, FOR true */
         return;
     }
 
@@ -921,6 +976,9 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
 static void resolve_member(resolver_t *r, ast_node_t *node) {
     const symbol_t *base = node->b->symbol;
     bool qualified = node->b->kind == AST_NAME && base && base->kind == SYM_TYPE; /* Type.name */
+    if (node->b->kind == AST_NAME && base && base->kind == SYM_CONST) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* c.x, as fbc */
+    }
     if (!base || (!qualified && !base->record)) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }

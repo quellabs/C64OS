@@ -16,6 +16,8 @@
  */
 token_type_t rule_conversion_type(token_type_t keyword) {
     switch (keyword) {
+    case TOK_CBOOL:
+        return TOK_BOOLEAN;
     case TOK_CBYTE:
         return TOK_BYTE;
     case TOK_CUBYTE:

@@ -42,6 +42,11 @@
  * when the program runs (SYM_RTTI), which VIRTUAL member procedures and
  * IS need. A member procedure with the name and parameters of a VIRTUAL
  * one of a base overrides it (overrides).
+ *
+ * TRUE and FALSE are CONSTs of the main program from the start too, the
+ * BOOLEANs -1 and 0, as in FreeBASIC (symb-keyword.bas,
+ * symbKeywordConstsInit): a CONST may take either name over, as old
+ * programs do (CONST TRUE = -1), but no other name may be declared so.
  */
 #ifndef SIXTYFOUR_BASIC_SYMBOLS_H
 #define SIXTYFOUR_BASIC_SYMBOLS_H
@@ -84,6 +89,8 @@ enum {
     SYM_ABSTRACT      = 1 << 17, /* a member procedure declared ABSTRACT: no body */
     SYM_RTTI          = 1 << 18, /* a TYPE whose records know their TYPE: OBJECT, or one
                                     extending it */
+    SYM_LITERAL       = 1 << 19, /* TRUE or FALSE, FreeBASIC's own CONSTs: only a CONST may
+                                    take the name */
 };
 
 struct symbol {
