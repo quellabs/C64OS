@@ -99,9 +99,7 @@ static const ast_node_t *next_value(interp_t *in) {
 
 /**
  * The text of a DATA value, as fbc keeps every value (astConstFlushToStr):
- * a string as it is, a number as STR writes it, of its type. Its CONSTs
- * are worked out from their values, as fbc knows them before the program
- * runs.
+ * a string as it is, a number as STR writes it, of its type.
  *
  * @param in     the interpreter
  * @param value  the value
@@ -109,10 +107,7 @@ static const ast_node_t *next_value(interp_t *in) {
  * @return       its text (NULL for ""), which the caller owns
  */
 static basic_string_t *value_text(interp_t *in, const ast_node_t *value, uint32_t line) {
-    bool constants = in->constants;
-    in->constants  = true;
-    cell_t v       = eval(in, value);
-    in->constants  = constants;
+    cell_t v = eval(in, value);
     if (v.tag == CELL_STRING) {
         return v.string;
     }

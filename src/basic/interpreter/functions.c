@@ -209,33 +209,65 @@ static double asc(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * A character code for CHR or STRING.
+ * A character code for STRING: an INTEGER cut to its low byte, as fbc's
+ * run-time library takes it (fb_StrFill1).
  *
  * @param in    the interpreter
  * @param node  the code's expression
- * @return      the code; raises ILLEGAL FUNCTION CALL outside 0-255
+ * @return      the code
  */
 static char char_code(interp_t *in, const ast_node_t *node) {
-    int64_t code = eval_integer(in, node);
-    if (code < 0 || code > 255) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
-    }
-    return (char)code;
+    return (char)numeric_value(eval(in, node), TOK_INTEGER).whole;
 }
 
 /**
- * CHR, SPACE and STRING: a character, or one repeated.
+ * CHR: a character for each code. Codes that are constants, none 0, fbc
+ * works out before the program runs (cStrCHR): each as a ULONG, past 255
+ * counting as 255, and a 0 ends the text, kept as a literal. Otherwise
+ * each is an INTEGER cut to its low byte, as the run-time library does
+ * (fb_CHR).
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      the string, a new one
+ */
+static basic_string_t *chr(interp_t *in, const ast_node_t *node) {
+    cell_t   codes[32];
+    uint32_t count  = 0;
+    bool     folded = node->flags & AST_FOLDED;
+    for (const ast_node_t *arg = node->a; arg && count < 32; arg = arg->next) {
+        codes[count] = eval(in, arg);
+        folded       = folded && numeric_double(&codes[count]) != 0;
+        count++;
+    }
+
+    char text[32] = { 0 };
+    for (uint32_t i = 0; i < count; i++) {
+        if (folded) {
+            uint64_t code = (uint32_t)numeric_value(codes[i], TOK_ULONG).whole;
+            text[i]       = (char)(code > 255 ? 255 : code);
+        } else {
+            text[i] = (char)numeric_value(codes[i], TOK_INTEGER).whole;
+        }
+        if (folded && text[i] == 0) {
+            count = i;
+            break;
+        }
+    }
+    return string_new(in->heap, text, count, node->line);
+}
+
+/**
+ * SPACE and STRING: a character repeated.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
  * @return      the string, a new one
  */
 static basic_string_t *repeat(interp_t *in, const ast_node_t *node) {
-    int64_t count = node->op == TOK_CHR ? 1 : eval_integer(in, node->a);
+    int64_t count = eval_integer(in, node->a);
     char    c     = ' ';
-    if (node->op == TOK_CHR) {
-        c = char_code(in, node->a);
-    } else if (node->op == TOK_STRING && required(in, node, 1)->type == TYPE_STRING) {
+    if (node->op == TOK_STRING && required(in, node, 1)->type == TYPE_STRING) {
         basic_string_t *s = eval_string(in, required(in, node, 1));
         if (!s) {
             interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
@@ -395,6 +427,7 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
     case TOK_MID:
         return substring(in, node);
     case TOK_CHR:
+        return chr(in, node);
     case TOK_SPACE:
     case TOK_STRING:
         return repeat(in, node);

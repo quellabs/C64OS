@@ -461,6 +461,26 @@ static bool constant_function(token_type_t op) {
 }
 
 /**
+ * Whether a built-in's arguments are all constants. A code of CHR that is
+ * 0 is none, as fbc calls the run-time library for it (cStrCHR).
+ *
+ * @param node  the BUILTIN, resolved
+ * @return      true if they are
+ */
+static bool constant_arguments(const ast_node_t *node) {
+    for (const ast_node_t *arg = node->a; arg; arg = arg->next) {
+        double value;
+        if (!semantic_constant(arg)) {
+            return false;
+        }
+        if (node->op == TOK_CHR && semantic_fold(arg, &value) && value == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Whether an expression is a constant, as a CONST's value and DATA's
  * values must be (else EXPECTED CONSTANT): numbers, strings, CONSTs, and
  * operators and the functions fbc works out (constant_function) of them.
@@ -483,12 +503,7 @@ bool semantic_constant(const ast_node_t *node) {
         if (!constant_function(node->op)) {
             return false;
         }
-        for (const ast_node_t *arg = node->a; arg; arg = arg->next) {
-            if (!semantic_constant(arg)) {
-                return false;
-            }
-        }
-        return true;
+        return constant_arguments(node);
     default:
         return false;
     }

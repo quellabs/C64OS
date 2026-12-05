@@ -115,7 +115,8 @@ END SUB
 
 ### Names
 
-A name starts with a letter and goes on with letters, digits and `_`, up to
+A name starts with a letter or `_` and goes on with letters, digits and
+`_` (`_` alone is a line continuation), up to
 40 characters, all of which count. Names carry no type marks (no `$` or
 `%`): the type comes from the declaration. Keywords cannot be names,
 except of a record's fields (see "Records"); `DIM print AS INTEGER` is
@@ -219,6 +220,9 @@ FOR i AS INTEGER = 1 TO 10              ' a loop variable declared by FOR,
 NEXT                                    ' for this loop only
 ```
 
+A `CONST` has its value from where it stands on, also where a `GOTO`
+jumps past it, as FreeBASIC knows it before the program runs.
+
 A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
 one declared in the main program belongs to the main program, and to
 procedures only if declared `DIM SHARED`. As in FreeBASIC, a variable
@@ -276,7 +280,10 @@ passed to a `SUB` or `FUNCTION` (`total(scores())`, where `total(scores)`
 is `?ARRAY ACCESS, INDEX EXPECTED ERROR`), and `a` in `UBOUND` and
 `LBOUND`; anywhere else a whole array is an error, and the `(` of `a()`
 ends it as FreeBASIC reads it (`PRINT a()`: `?EXPECTED END-OF-LINE ERROR`;
-`UBOUND(a())`: `?EXPECTED ')' ERROR`).
+`UBOUND(a())`: `?EXPECTED ')' ERROR`). `UBOUND` and `LBOUND` of something
+else is `?EXPECTED ARRAY ERROR` (of an element, `UBOUND(a(1))`, a
+`?TYPE MISMATCH ERROR`; of a number or `CONST`, `?INVALID DATA TYPES
+ERROR`).
 
 ### Records
 
@@ -1291,6 +1298,14 @@ an infinity and a NaN, `"0x10"` is `0`. Without a number it is `0`.
 `VALUINT` read one into a `LONG` or `ULONG`, a decimal number past
 4294967295 counting as 4294967295 (`VALINT("9999999999")` is `-1`).
 
+`CHR(code, ...)` gives a character for each of up to 32 codes. As in
+FreeBASIC, codes that are all constants and none 0 are worked out before
+the program runs: one past 255 counts as 255 and one that comes out as
+0 (`CHR(65, 0.2)`) ends the text there. Otherwise each code is cut to
+its lowest byte (`CHR(n)` with `n` 300 is `CHR(44)`), as is the code of
+`STRING(n, code)`. `ASC` gives a `ULONG`, which prints without a space in
+front.
+
 ## At READY.
 
 Besides any BASIC statement, the prompt keeps today's commands as
@@ -1423,7 +1438,7 @@ EXPRESSION ERROR` for an array.
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
-| `EXPECTED ARRAY` | braces for something that is not an array (*before*) |
+| `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND` or `LBOUND` of something that is not an array (*before*) |
 | `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a start, end or step a record `FOR` loop's `TYPE` cannot take (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |

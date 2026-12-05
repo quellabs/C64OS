@@ -271,7 +271,7 @@ static void test_functions(void) {
                  "LO 4ab  ***AA\n"));
     CHECK(prints("PRINT STR(5); VAL(\"12.5abc\") + 1; CHR(65); ASC(\"A\"); HEX(255); OCT(8); "
                  "BIN(5); HEX(-1); HEX(5, 4)",
-                 "5 13.5A 65FF10101FFFFFFFFFFFFFFFF0005\n"));
+                 "5 13.5A65FF10101FFFFFFFFFFFFFFFF0005\n"));
     CHECK(prints("PRINT VAL(\"&HFF\"); VAL(\" -2E3\"); VAL(\"X\")", " 255-2000 0\n"));
     CHECK(prints("PRINT INT(-2.5); FIX(-2.5); ABS(-3); SGN(-2); SQR(16); EXP(0); LOG(1); "
                  "SIN(0); COS(0); ATN(1) * 4",
@@ -282,7 +282,6 @@ static void test_functions(void) {
                  "-1-1-1\n"));
     CHECK(prints("PRINT RGB(255, 128, 1); TIME", "1674444900:00:00\n"));
     CHECK(prints("PRINT SQR(-1); LOG(0); LOG(-1); EXP(1000)", "-1.#IND-1.#INF 1.#QNAN 1.#INF\n"));
-    CHECK(stops("PRINT CHR(256)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(prints("PRINT LOG(1 / 0); EXP(1 / 0); EXP(-1 / 0); SQR(1 / 0); SIN(1 / 0); COS(1 / 0)",
                  " 1.#INF 1.#INF 0 1.#INF 1.#QNAN 1.#QNAN\n"));
 }
@@ -2152,6 +2151,73 @@ static void test_data_conversions(void) {
  * Tests VAL and the whole-number VAL functions, and more of READ, as fbc reads
  * text (output taken from fbc).
  */
+/**
+ * CHR as fbc: up to 32 codes; constant ones worked out before the program
+ * runs (past 255 is 255, a 0 ends the text), others cut to a byte. ASC is
+ * a ULONG, STRING's code is cut to a byte, a CONST skipped by GOTO keeps
+ * its value, names may start with "_". The outputs are fbc's.
+ */
+static void test_chr_codes(void) {
+    CHECK(prints("DIM s AS STRING = CHR(256, 321, -1, 1E10)\n"
+                 "PRINT LEN(s); ASC(s, 1); ASC(s, 4)",
+                 " 4255255\n"));
+    CHECK(prints("DIM n AS INTEGER = 300\n"
+                 "DIM s AS STRING = CHR(n, -191, 65)\n"
+                 "PRINT LEN(s); ASC(s, 1); ASC(s, 2); ASC(s, 3)",
+                 " 3446565\n"));
+    CHECK(prints("DIM n AS INTEGER = 256\n"
+                 "DIM s AS STRING = CHR(n, 65.5, 66.5)\n"
+                 "PRINT ASC(s, 1); ASC(s, 2); ASC(s, 3)",
+                 "06666\n"));
+    CHECK(prints("DIM s AS STRING = CHR(65.5, 66.5, 300.5)\n"
+                 "PRINT LEFT(s, 2); ASC(s, 3)",
+                 "BB255\n"));
+    CHECK(prints("DIM s AS STRING = CHR(65, -0.4, 66)\n"
+                 "PRINT LEN(s); s",
+                 " 1A\n"));
+    CHECK(prints("DIM s AS STRING = CHR(65, 0, 66)\n"
+                 "PRINT LEN(s); ASC(s, 2); ASC(s, 3)",
+                 " 3066\n"));
+    CHECK(prints("DIM s AS STRING = CHR(4294967361, -4294967231, 1D19)\n"
+                 "PRINT LEN(s); s",
+                 " 2AA\n"));
+    CHECK(prints("DIM n AS DOUBLE = 1E10\n"
+                 "DIM s AS STRING = CHR(n, -n)\n"
+                 "PRINT LEN(s); ASC(s, 1); ASC(s, 2)",
+                 " 200\n"));
+    CHECK(prints("CONST k = CHR(66, 300)\n"
+                 "DATA CHR(67, 1000)\n"
+                 "DIM s AS STRING\n"
+                 "READ s\n"
+                 "PRINT ASC(k, 2); ASC(s, 2)",
+                 "255255\n"));
+    CHECK(prints("DIM s AS STRING = CHR(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, "
+                 "17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32)\n"
+                 "PRINT LEN(s); ASC(s, 32)",
+                 " 3232\n"));
+    CHECK(prints("DIM s AS STRING = \"AB\"\n"
+                 "PRINT ASC(\"A\"); ASC(s); ASC(s, 2); ASC(\"\"); -ASC(s); ASC(s) - 100",
+                 "6565660-65-35\n"));
+    CHECK(prints("DIM n AS INTEGER = -191\n"
+                 "PRINT STRING(2, 300); STRING(2, -191); STRING(2, n); STRING(2, 65.5)",
+                 ",,AAAABB\n"));
+    CHECK(prints("GOTO a\n"
+                 "CONST j = 2\n"
+                 "CONST k = j * 4\n"
+                 "CONST t = \"x\" + \"y\"\n"
+                 "a:\n"
+                 "PRINT j; k; t",
+                 " 2 8xy\n"));
+    CHECK(prints("DIM _x AS INTEGER = 4, __ AS INTEGER = 5, _0 AS INTEGER = 6\n"
+                 "PRINT _x; __; _0",
+                 " 4 5 6\n"));
+    CHECK(prints("SUB _f()\n"
+                 "    PRINT \"f\"\n"
+                 "END SUB\n"
+                 "_f()",
+                 "f\n"));
+}
+
 static void test_val_functions(void) {
     CHECK(prints("DIM s AS STRING\n"
                  "DATA \"a\", 2\n"
@@ -2233,7 +2299,7 @@ static void test_machine(void) {
     machine_add_key(KEY_PAGE_DOWN);
     execute("PRINT INKEY; ASC(INKEY, 2); ASC(INKEY); ASC(INKEY); ASC(INKEY, 2); INKEY; \"|\"",
             false);
-    CHECK(strcmp(machine_output(), "A 72 27 19 81|\n") == 0);
+    CHECK(strcmp(machine_output(), "A72271981|\n") == 0);
 
     CHECK(prints("COLOR 14, 1: COLOR , &H123456: SixtyFour.Border 2: CLS: LOCATE 3, 5\n"
                  "PRINT CSRLIN",
@@ -8870,6 +8936,7 @@ void test_interpreter(void) {
     test_data_values();
     test_data_conversions();
     test_val_functions();
+    test_chr_codes();
     test_machine();
     test_prompt();
     test_files();

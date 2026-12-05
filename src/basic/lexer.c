@@ -629,7 +629,9 @@ static token_t scan_token(lexer_t *lx) {
     if (start >= lx->length || (lx->halt && lx->source + start >= lx->halt)) {
         return make_token(lx, TOK_SOURCE_END, start, line);
     }
-    if (is_letter(c)) {
+    /* A name starts with a letter or "_" ("_" alone is a line continuation,
+     * skipped above). */
+    if (is_letter(c) || c == '_') {
         return scan_name(lx);
     }
     if (scan_prefixed(lx, &t)) {

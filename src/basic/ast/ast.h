@@ -261,6 +261,7 @@ enum {
     AST_DISCARD     = 1 << 15, /* a COMMAND that calls the function of its name, its value let
                                   go (DIR in a program, SixtyFour.Peek32) */
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */
+    AST_FOLDED      = 1 << 16, /* a CHR of constant codes, worked out before the program runs */
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
     AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value */
     AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */

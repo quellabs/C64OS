@@ -44,6 +44,7 @@ static void         check_initializer(semantic_t *s, ast_node_t *value, const sy
                                       const ast_node_t *bounds);
 static void         check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args);
 static void         check_declaration(semantic_t *s, const ast_node_t *node);
+static void         expect_variable(semantic_t *s, const ast_node_t *t);
 
 /**
  * Checks that an expression has the given type.
@@ -707,6 +708,44 @@ static void record_argument(semantic_t *s, token_type_t keyword, uint32_t index,
 }
 
 /**
+ * Checks what UBOUND or LBOUND takes, a whole array, as fbc reads it
+ * there (cVarOrDeref): only an operation's first operand, so EXPECTED ')'
+ * after an array followed by an operator; EXPECTED IDENTIFIER for an
+ * operator in front; INVALID DATA TYPES for a number or a numeric CONST;
+ * TYPE MISMATCH for an array's element; EXPECTED ARRAY for any other
+ * name, call or string.
+ *
+ * @param s    the analysis
+ * @param arg  the argument
+ */
+static void expect_array(semantic_t *s, ast_node_t *arg) {
+    const ast_node_t *first = arg;
+    while (first->kind == AST_BINARY) {
+        first = first->a;
+    }
+    if (first->kind == AST_UNARY) {
+        semantic_raise_early(s, BASIC_ERR_EXPECTED_IDENTIFIER, arg->line);
+    }
+    expect_variable(s, first);
+
+    /* The array's name alone, or with "()" that fbc does not read. */
+    bool named = first->kind == AST_NAME || (first->kind == AST_MEMBER && symbols_is_place(first));
+    if (!named || !first->symbol || first->symbol->kind != SYM_ARRAY) {
+        semantic_raise_early(s, BASIC_ERR_EXPECTED_ARRAY, arg->line);
+    }
+    if (first->a) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+    }
+    if (first != arg) {
+        semantic_raise_early(s, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, arg->line);
+    }
+    if (arg->flags & AST_PARENS) {
+        semantic_cut(s, arg, 0);
+    }
+    whole_array(s, arg);
+}
+
+/**
  * Checks one argument of a built-in against its letter in the signature.
  *
  * @param s       the analysis
@@ -722,12 +761,7 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
         expect(s, arg, TYPE_STRING);
         break;
     case 'A':
-        if (is_whole_array(arg) && (arg->flags & AST_PARENS)) {
-            semantic_cut(s, arg, 0); /* fbc: UBOUND(a), not UBOUND(a()) */
-        }
-        if (!whole_array(s, arg)) {
-            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
-        }
+        expect_array(s, arg);
         arg->type = arg->symbol->type;
         break;
     case 'V':
@@ -743,7 +777,7 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
 
 /**
  * The error for a call of a built-in with too few or too many arguments:
- * ARGUMENT COUNT MISMATCH; for ERR and a run-time procedure of
+ * ARGUMENT COUNT MISMATCH; for CHR, ERR and a run-time procedure of
  * FreeBASIC's without parameters EXPECTED ')', and for an overloaded one NO MATCHING
  * OVERLOADED FUNCTION, as fbc says.
  *
@@ -751,6 +785,9 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
  * @return     the error
  */
 static basic_error_code_t count_error(const builtin_t *sig) {
+    if (sig->keyword == TOK_CHR) {
+        return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS; /* fbc reads 32 codes at most */
+    }
     if (sig->max == 0 && (token_runtime(sig->keyword) || sig->keyword == TOK_ERR)) {
         return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS; /* TIMER(1), ERR(1) */
     }
@@ -1021,6 +1058,11 @@ static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
     }
     const builtin_t *sig = builtin_function(node->op);
     check_builtin(s, sig, node->a, node->line);
+
+    /* fbc works out CHR of constant codes before the program runs. */
+    if (node->op == TOK_CHR && semantic_constant(node)) {
+        node->flags |= AST_FOLDED;
+    }
     return sig->result;
 }
 

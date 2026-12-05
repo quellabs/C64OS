@@ -140,6 +140,15 @@ static bool fails(const char *src, basic_error_code_t code, uint32_t line) {
  * MOD by 0, and an index outside a fixed array's bounds (as with -exx).
  */
 static void test_constant_errors(void) {
+    CHECK(fails("DATA CHR(0)", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(fails("DATA CHR(65, 0)", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(fails("DIM s AS STRING = CHR(1, \"a\")", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM s AS STRING = CHR(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, "
+                "18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("DIM n AS INTEGER\nn = 1_000", BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("DIM n AS INTEGER\nn = &HFF_FF", BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("PRINT 1 _a", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("DIM n AS INTEGER\nDATA n", BASIC_ERR_EXPECTED_CONSTANT, 2));
     CHECK(fails("DATA 1, UCASE(\"a\")", BASIC_ERR_EXPECTED_CONSTANT, 1));
     CHECK(fails("DATA VAL(\"5\")", BASIC_ERR_EXPECTED_CONSTANT, 1));
@@ -218,7 +227,21 @@ static void test_arrays(void) {
     CHECK(fails("DIM x AS DOUBLE = {1}", BASIC_ERR_EXPECTED_ARRAY, 1));
     CHECK(fails("DIM a(1) AS DOUBLE = {1, \"A\"}", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("DIM x AS DOUBLE = (1, 2)", BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("DIM x AS DOUBLE\nPRINT UBOUND(x)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM x AS DOUBLE\nPRINT UBOUND(x)", BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("DIM x AS DOUBLE\nPRINT LBOUND(x + 1)", BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("DIM s AS STRING\nPRINT UBOUND(s, 1)", BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("PRINT LBOUND(\"a\")", BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("FUNCTION f() AS INTEGER\nEND FUNCTION\nPRINT LBOUND(f())",
+                BASIC_ERR_EXPECTED_ARRAY, 3));
+    CHECK(fails("TYPE T\n    x AS INTEGER\nEND TYPE\nDIM r AS T\nPRINT LBOUND(r.x)",
+                BASIC_ERR_EXPECTED_ARRAY, 5));
+    CHECK(fails("DIM n AS INTEGER\nPRINT LBOUND(-n)", BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(fails("PRINT LBOUND(1.5)", BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("CONST k = 3\nPRINT LBOUND(k)", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("DIM n AS INTEGER\nPRINT LBOUND(5 + n)", BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("DIM a(3) AS INTEGER\nPRINT LBOUND(a(1))", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM a(3) AS INTEGER\nPRINT LBOUND(a + 1)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
 
     /* REDIM sizes arrays declared without bounds, or declares new ones. */
     CHECK(passes("DIM n() AS STRING\nREDIM n(5)\nREDIM PRESERVE n(20)\nn(1) = \"A\""));

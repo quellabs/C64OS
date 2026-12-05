@@ -121,7 +121,6 @@ typedef struct {
     uint32_t           data_count;
     uint32_t           data_index; /* the DATA statement READ is at */
     const ast_node_t  *data_item;  /* and its next value */
-    bool               constants;  /* CONSTs are worked out from their values (a DATA value) */
     basic_jump_t       end;        /* where END jumps to */
     random_t           random;     /* RND's generators */
     int                keys[KEY_QUEUE];
