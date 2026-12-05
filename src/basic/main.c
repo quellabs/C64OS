@@ -43,11 +43,12 @@ static void io_write(basic_io_t *io, const char *text, uint32_t length) {
  * @param io    the machine
  * @param buf   receives the line
  * @param size  size of buf
+ * @param stay  leave the cursor just after the text, not on the next row
  * @return      its length, or KERNAL_ERR_STOPPED for STOP (CTRL+ESC)
  */
-static int io_read_line(basic_io_t *io, char *buf, int size) {
+static int io_read_line(basic_io_t *io, char *buf, int size, bool stay) {
     (void)io;
-    return k_readline(buf, size, KERNAL_READLINE_STOP);
+    return k_readline(buf, size, KERNAL_READLINE_STOP | (stay ? KERNAL_READLINE_STAY : 0));
 }
 
 /**

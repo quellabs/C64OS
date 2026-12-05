@@ -60,9 +60,11 @@
  *   BASE_INIT a constructor's BASE(arguments), which makes the base part
  *             of its record: a: the arguments; flags PARENS if they were
  *             in parentheses; symbol: the base's constructor, if any
- *   INPUT     a: the prompt (a STRING), if any; op: the separator after
- *             it; b: the variables (NAMEs); c: the file number, if from a
- *             file; flags LINE_INPUT for LINE INPUT
+ *   INPUT     a: the prompt, if any (a STRING; LINE INPUT's any string);
+ *             op: the separator after it (LINE INPUT may have one without
+ *             a prompt); b: what is filled (rule_target), a list; c: the
+ *             file number, if from a file; flags LINE_INPUT for LINE
+ *             INPUT, STAY for INPUT; (the cursor stays on the line)
  *   COMMAND   op: the statement's keyword (TOK_CLS); a: the arguments
  *   DIM       a: the DECLs; flags SHARED, or STATIC for STATIC
  *   REDIM     a: the DECLs; flags PRESERVE
@@ -240,6 +242,7 @@ enum {
     AST_CASE_ELSE   = 1 << 11,
     AST_LINE_INPUT  = 1 << 12,
     AST_BOX         = 1 << 13,
+    AST_STAY        = 1 << 13, /* an INPUT written INPUT; or LINE INPUT; */
     AST_FILLED      = 1 << 14,
     AST_VIRTUAL     = 1 << 12, /* a SUB, FUNCTION or DECLARE written VIRTUAL (or ABSTRACT) */
     AST_ABSTRACT    = 1 << 13, /* a SUB, FUNCTION or DECLARE written ABSTRACT */

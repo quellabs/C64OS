@@ -51,19 +51,36 @@ ast_node_t *rule_data(parser_t *p) {
 }
 
 /**
- * Reads the variables a statement fills: names, with indexes for array
- * elements and any record fields, separated by commas.
+ * Reads one thing INPUT, LINE INPUT or READ fills, as fbc reads it
+ * (cVarOrDeref): one operand without operators around it, which is a
+ * variable, an element or a field, or anything fbc lets these statements
+ * fill, checked once its kind is known (check_types). What starts no
+ * operand, or a sign or NOT, is EXPECTED IDENTIFIER.
  *
- * @param p    the parser
- * @param one  true if only one variable is allowed
- * @return     their NAME and MEMBER nodes, as a list
+ * @param p  the parser
+ * @return   the operand
  */
-ast_node_t *rule_targets(parser_t *p, bool one) {
+ast_node_t *rule_target(parser_t *p) {
+    token_t t    = lexer_peek(&p->lx);
+    bool    sign = t.type == TOK_MINUS || t.type == TOK_PLUS || t.type == TOK_NOT;
+    if (!lexer_halted(&p->lx) && (sign || !rule_starts_operand(p))) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
+    }
+    return rule_primary(p);
+}
+
+/**
+ * Reads the list INPUT or READ fills (rule_target), separated by commas.
+ *
+ * @param p  the parser
+ * @return   the operands, as a list
+ */
+ast_node_t *rule_targets(parser_t *p) {
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_list_add(&list, rule_named(p));
-    } while (!one && lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+        ast_list_add(&list, rule_target(p));
+    } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
 }
 
@@ -76,7 +93,7 @@ ast_node_t *rule_targets(parser_t *p, bool one) {
 ast_node_t *rule_read(parser_t *p) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_READ, t.line);
-    node->a          = rule_targets(p, false);
+    node->a          = rule_targets(p);
     return node;
 }
 

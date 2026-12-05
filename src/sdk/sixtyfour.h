@@ -140,7 +140,8 @@ static inline int k_trykey(void) {
  * @param buf    receives the line, NUL-terminated
  * @param size   size of buf
  * @param flags  0, or KERNAL_READLINE_STOP to let STOP (CTRL+ESC) end the
- *               typing (for BASIC's INPUT: STOP ends a .PRG anyway)
+ *               typing (for BASIC's INPUT: STOP ends a .PRG anyway); with
+ *               KERNAL_READLINE_STAY the cursor stays just after the text
  * @return       the line's length, -1 if buf is not writable, or
  *               KERNAL_ERR_STOPPED if STOP ended the typing
  */

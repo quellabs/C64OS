@@ -80,7 +80,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 6 | `k_color(fg, bg)` | text colours, `0x00RRGGBB` |
 | 7 | `k_getkey()` | wait for a key |
 | 8 | `k_trykey()` | a key if one was pressed, else `KEY_NONE` |
-| 9 | `k_readline(buf, size, flags)` | type a line with the screen editor; its length. `flags` is 0, or `KERNAL_READLINE_STOP` to let STOP end the typing with `KERNAL_ERR_STOPPED` (BASIC's `INPUT` uses this; a `.PRG` is ended by STOP anyway) |
+| 9 | `k_readline(buf, size, flags)` | type a line with the screen editor; its length. `flags` is 0, or `KERNAL_READLINE_STOP` to let STOP end the typing with `KERNAL_ERR_STOPPED` (BASIC's `INPUT` uses this; a `.PRG` is ended by STOP anyway), with `KERNAL_READLINE_STAY` to leave the cursor just after the text instead of on the next row (`INPUT;`) |
 | 10 | `k_ticks()` | 60 Hz ticks since boot |
 | 11 | `k_open(path)` | open a file for reading: a handle |
 | 12 | `k_read(handle, buf, size)` | read from a file: bytes read, 0 at the end |

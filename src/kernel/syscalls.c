@@ -109,7 +109,8 @@ static int64_t copy_string(uint64_t address, char *out, size_t size) {
  * @param address  the program's buffer
  * @param size     its size in bytes, including room for the NUL
  * @param flags    KERNAL_READLINE_STOP to let STOP (CTRL+ESC) end the
- *                 editing; without it STOP is ignored, as at READY.
+ *                 editing (without it STOP is ignored, as at READY.);
+ *                 KERNAL_READLINE_STAY to leave the cursor after the text
  * @return         the line's length, FAILED for a bad buffer, or
  *                 KERNAL_ERR_STOPPED if STOP ended the editing
  */
@@ -123,8 +124,10 @@ static uint64_t read_line(uint64_t address, uint64_t size, uint64_t flags) {
     /* Edit in a kernel buffer, then copy the line and its NUL out. */
     size_t limit   = size < sizeof line ? (size_t)size : sizeof line;
     bool   stopped = false;
-    size_t len = console_read_input(line, limit, flags & KERNAL_READLINE_STOP ? &stopped : NULL);
-    char  *out = (char *)(uintptr_t)address;
+    bool   stay    = (flags & KERNAL_READLINE_STAY) != 0;
+    size_t len =
+        console_read_input(line, limit, flags & KERNAL_READLINE_STOP ? &stopped : NULL, stay);
+    char *out = (char *)(uintptr_t)address;
     for (size_t i = 0; i <= len; i++) {
         out[i] = line[i];
     }

@@ -282,6 +282,52 @@ void assign(interp_t *in, const ast_node_t *target, cell_t value) {
 }
 
 /**
+ * Whether INPUT, LINE INPUT or READ puts what it takes into what it fills:
+ * a variable, an element or a field. Anything else fbc lets them fill (a
+ * FUNCTION's value) is only worked out (unfilled), the value let go.
+ *
+ * @param target  what is filled
+ * @return        true for a variable, element or field
+ */
+static bool fillable(const ast_node_t *target) {
+    const symbol_t *sym = target->symbol;
+    if (target->kind == AST_NAME) {
+        return sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY);
+    }
+    return target->kind == AST_MEMBER && sym && !symbols_is_method(sym);
+}
+
+/**
+ * Works out what INPUT, LINE INPUT or READ fills if it is no variable,
+ * element or field, as fbc does before it reads, and lets the value go.
+ *
+ * @param in      the interpreter
+ * @param target  what is filled
+ */
+void unfilled(interp_t *in, const ast_node_t *target) {
+    if (!fillable(target)) {
+        cell_t value = eval(in, target);
+        cell_clear(in->heap, &value);
+    }
+}
+
+/**
+ * Puts a value INPUT, LINE INPUT or READ took into what it fills, or, for
+ * what is no variable, element or field, lets it go.
+ *
+ * @param in      the interpreter
+ * @param target  what is filled
+ * @param value   the value, of the target's type
+ */
+void fill(interp_t *in, const ast_node_t *target, cell_t value) {
+    if (fillable(target)) {
+        assign(in, target, value);
+        return;
+    }
+    cell_clear(in->heap, &value);
+}
+
+/**
  * A string literal's value: its text, with doubled quotes made single.
  *
  * @param in    the interpreter

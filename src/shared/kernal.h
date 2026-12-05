@@ -90,6 +90,7 @@ enum kernal_error {
 
 /* KERNAL_READLINE's flags. */
 #define KERNAL_READLINE_STOP 1 /* STOP (CTRL+ESC) ends the typing: KERNAL_ERR_STOPPED */
+#define KERNAL_READLINE_STAY 2 /* the cursor stays just after the text, not on the next row */
 
 /* The kinds of hardware KERNAL_DEVICE describes. */
 #define KERNAL_DEVICE_DISK     0 /* a drive (disk), as SHOW DRIVES lists them */

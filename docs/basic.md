@@ -237,7 +237,12 @@ cannot have any (`?VAR-LEN ARRAYS CANNOT BE INITIALIZED ERROR`).
 `DIM a(ANY, ANY)` fixes it. An index outside the bounds is
 `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
 `UBOUND(a)` and `LBOUND(a)` give the bounds (`UBOUND(a, 2)` for the second
-dimension).
+dimension). As in FreeBASIC, a whole array is written `a()` where it is
+passed to a `SUB` or `FUNCTION` (`total(scores())`, where `total(scores)`
+is `?ARRAY ACCESS, INDEX EXPECTED ERROR`), and `a` in `UBOUND` and
+`LBOUND`; anywhere else a whole array is an error, and the `(` of `a()`
+ends it as FreeBASIC reads it (`PRINT a()`: `?EXPECTED END-OF-LINE ERROR`;
+`UBOUND(a())`: `?EXPECTED ')' ERROR`).
 
 ### Records
 
@@ -937,7 +942,7 @@ PRINT max(3, 7)
   leaving.
 - **Numbers are passed by value**: a `SUB` cannot change the caller's
   variable, unless the parameter is marked `BYREF`:
-  `SUB swap (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. **Strings and records
+  `SUB trade (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. **Strings and records
   are passed by reference**, unless the parameter is marked `BYVAL`. Arrays
   are always passed by reference, and take neither word:
   `SUB total (list() AS DOUBLE)`.
@@ -1034,8 +1039,9 @@ area: it is shut off while the program runs.
 
 | Statement / function | Does |
 |---|---|
-| `INPUT "PROMPT"; a, b` | asks for values, typed with the screen editor and separated by commas; `;` after the prompt adds `? `, `,` adds nothing; `INPUT a` prints `? `. A number is read as `VAL` reads it; values not typed are `0` or `""` |
-| `LINE INPUT "PROMPT"; s` | a whole line, commas included; no `? ` is added |
+| `INPUT "PROMPT"; a, b` | asks for values, typed with the screen editor and separated by commas; `;` after the prompt adds `? `, `,` adds nothing; `INPUT a` prints `? `. A number is read as `VAL` reads it; values not typed are `0` or `""`. The prompt is a string literal |
+| `LINE INPUT "PROMPT"; s` | a whole line, commas included; the prompt may be any string (`LINE INPUT name + ": ", s`); `;` after it adds `? `, `,` adds nothing, and without a prompt nothing is printed |
+| `INPUT; ...`, `LINE INPUT; ...` | the same, but the cursor stays just after what was typed instead of going to the next line |
 | `INKEY` | the key pressed, or `""` if none; does not wait |
 | `SLEEP` / `SLEEP ms` | waits for a key / for ms milliseconds or a key |
 
@@ -1044,6 +1050,16 @@ the others two characters: `CHR(255)` followed by the key's code: 72 up,
 80 down, 75 left, 77 right, 71 HOME, 79 END, 83 DELETE, 73 PAGE UP, 81 PAGE
 DOWN. ESC is `CHR(27)`; CTRL+A to CTRL+Z are `CHR(1)` to `CHR(26)`.
 STOP (CTRL+ESC) never reaches `INKEY`: it stops the program (`?BREAK`), also while `INPUT` or `LINE INPUT` waits for a line.
+
+`INPUT`, `LINE INPUT` and `READ` fill variables, array elements and
+fields. As in FreeBASIC they also take a `FUNCTION`'s value (`INPUT f()`):
+the function is called and what is read let go, and `LINE INPUT s` without
+a prompt any string (`LINE INPUT a + b`: the line is read and let go).
+`READ` into a record reads nothing. A number, a `CONST` or an operation is
+`?INVALID DATA TYPES ERROR`; a string literal or a string `CONST`, and a
+member procedure or property, `?EXPECTED IDENTIFIER ERROR` (`READ` of a
+string `CONST`: `?CANNOT MODIFY A CONSTANT ERROR`, where FreeBASIC's
+program crashes writing into the constant).
 `SLEEP` leaves the key that ends it for `INKEY`.
 
 ## Drives and files
@@ -1226,7 +1242,8 @@ EXPRESSION ERROR` for an array.
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, or `RESUME`, which only FreeBASIC's older dialects have (*before*) |
 | `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set (*before*) |
 | `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`), or after a block's first line; arguments without parentheses to a `SUB` without parameters (*before*) |
-| `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
+| `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
+| `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
 | `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...` (*before*) |
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |

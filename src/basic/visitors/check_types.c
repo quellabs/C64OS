@@ -573,6 +573,24 @@ static bool whole_array(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Raises fbc's error for an array's name without indexes where an element
+ * belongs: a() ends at its "(" (semantic_cut), as fbc reads it; a alone is
+ * ARRAY ACCESS, INDEX EXPECTED (and a( cut off by the halt the parse error).
+ *
+ * @param s     the analysis
+ * @param node  the array's NAME or MEMBER
+ */
+static void expect_indexed(semantic_t *s, const ast_node_t *node) {
+    if (node->a) {
+        return;
+    }
+    if ((node->flags & AST_PARENS) && !(node->flags & AST_HALTED)) {
+        semantic_cut(s, node, 0);
+    }
+    semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
+}
+
+/**
  * Checks the arguments of a call of a SUB or FUNCTION against its
  * parameters (their number was checked when it was resolved).
  *
@@ -594,7 +612,10 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
             continue;
         }
 
-        /* An array parameter takes a whole array of the same type. */
+        /* An array parameter takes a whole array of the same type, a(). */
+        if (is_whole_array(arg) && !(arg->flags & AST_PARENS)) {
+            semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, arg->line);
+        }
         if (!whole_array(s, arg) || arg->symbol->type != type || arg->symbol->record != record) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
@@ -669,6 +690,9 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
         expect(s, arg, TYPE_STRING);
         break;
     case 'A':
+        if (is_whole_array(arg) && (arg->flags & AST_PARENS)) {
+            semantic_cut(s, arg, 0); /* fbc: UBOUND(a), not UBOUND(a()) */
+        }
         if (!whole_array(s, arg)) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
@@ -807,9 +831,7 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
         expect_defined(s, sym, node->line);
         check_arguments(s, sym, node->a);
     } else if (sym->kind == SYM_ARRAY) {
-        if (!node->a) {
-            semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
-        }
+        expect_indexed(s, node);
         expect_numbers(s, node->a);
     }
     return sym->type;
@@ -891,9 +913,7 @@ static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
     }
 
     if (node->symbol->kind == SYM_ARRAY) {
-        if (!node->a) {
-            semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
-        }
+        expect_indexed(s, node);
         expect_numbers(s, node->a);
     }
     return node->symbol->type;
@@ -1183,8 +1203,8 @@ static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
     if (sym && sym->kind == SYM_CONST) {
         semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
     }
-    if (sym && sym->kind == SYM_ARRAY && !node->a) {
-        semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
+    if (sym && sym->kind == SYM_ARRAY) {
+        expect_indexed(s, node);
     }
     if (!sym || (sym->kind != SYM_VARIABLE && sym->kind != SYM_ARRAY)) {
         semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
@@ -1378,9 +1398,92 @@ static void expect_constructible(semantic_t *s, const ast_node_t *node, const as
 }
 
 /**
+ * Raises fbc's errors for what INPUT, LINE INPUT # or READ cannot fill, as
+ * fbc reads it there (cVarOrDeref): INVALID DATA TYPES for a number, a
+ * numeric CONST or an operation (ABS too); EXPECTED IDENTIFIER for a
+ * member procedure (a PROPERTY too).
+ *
+ * @param s  the analysis
+ * @param t  what is filled
+ */
+static void expect_variable(semantic_t *s, const ast_node_t *t) {
+    const symbol_t *sym     = t->kind == AST_NAME ? t->symbol : NULL;
+    bool            operand = t->kind == AST_NAME || t->kind == AST_MEMBER || t->kind == AST_STRING
+                              || (t->kind == AST_BUILTIN && !token_operator_function(t->op));
+    if (!operand || (sym && sym->kind == SYM_CONST && sym->type != TYPE_STRING)) {
+        semantic_raise_early(s, BASIC_ERR_INVALID_DATA_TYPES, t->line);
+    }
+    if (t->kind == AST_MEMBER && symbols_is_method(t->symbol)) {
+        semantic_raise_early(s, BASIC_ERR_EXPECTED_IDENTIFIER, t->line);
+    }
+}
+
+/**
+ * The type of one thing INPUT, LINE INPUT or READ fills, with fbc's errors
+ * for what it cannot (expect_variable; LINE INPUT without a prompt reads
+ * any expression there, as fbc's cExpression does): EXPECTED IDENTIFIER for
+ * a string or a string CONST (READ: CANNOT MODIFY A CONSTANT, where fbc's
+ * program crashes writing into it). Other values, such as a FUNCTION's,
+ * fbc fills too: they are worked out, and the value let go.
+ *
+ * @param s     the analysis
+ * @param node  the statement
+ * @param t     what it fills
+ * @return      its type
+ */
+static basic_type_t filled_type(semantic_t *s, const ast_node_t *node, ast_node_t *t) {
+    const symbol_t *sym = t->kind == AST_NAME ? t->symbol : NULL;
+    if (node->kind == AST_READ || !(node->flags & AST_LINE_INPUT) || node->c || node->op) {
+        expect_variable(s, t);
+    }
+    if (t->kind == AST_STRING || (sym && sym->kind == SYM_CONST && sym->type == TYPE_STRING)) {
+        semantic_raise_early(s,
+                             node->kind == AST_READ ? BASIC_ERR_CANNOT_MODIFY_CONSTANT
+                                                    : BASIC_ERR_EXPECTED_IDENTIFIER,
+                             t->line);
+    }
+
+    /* A variable, element or field is filled; anything else let go. */
+    bool place = (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY))
+                 || (t->kind == AST_MEMBER && !symbols_is_method(t->symbol));
+    return place ? check_target(s, t) : check_expression(s, t);
+}
+
+/**
+ * Checks what INPUT, LINE INPUT or READ fills (filled_type), then what the
+ * statement asks of it, as fbc: INPUT fills no record and LINE INPUT only
+ * a string (else INVALID DATA TYPES); READ reads nothing into a record,
+ * which ends its list (EXPECTED END-OF-LINE after it). LINE INPUT's prompt
+ * is a string, or a record a STRING CAST converts (else TYPE MISMATCH).
+ *
+ * @param s     the analysis
+ * @param node  the INPUT or READ
+ */
+static void check_filled(semantic_t *s, const ast_node_t *node) {
+    bool whole_line = node->kind == AST_INPUT && (node->flags & AST_LINE_INPUT);
+    for (ast_node_t *t = node->kind == AST_INPUT ? node->b : node->a; t; t = t->next) {
+        basic_type_t type = (t->flags & AST_HALTED) ? TYPE_STRING : filled_type(s, node, t);
+        if (node->kind == AST_READ && type == TYPE_RECORD && t->next) {
+            semantic_raise_early(s, BASIC_ERR_EXPECTED_END_OF_LINE, t->line);
+        }
+        if (node->kind == AST_INPUT
+            && (type == TYPE_RECORD || (whole_line && type != TYPE_STRING))) {
+            semantic_raise_early(s, BASIC_ERR_INVALID_DATA_TYPES, t->line);
+        }
+    }
+
+    if (whole_line && node->a) {
+        convert(s, node->a, TOK_STRING, BASIC_ERR_TYPE_MISMATCH);
+        if (value_type(s, node->a) != TYPE_STRING) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->a->line);
+        }
+    }
+}
+
+/**
  * Checks PRINT, INPUT and READ: what PRINT shows may be any number or
  * string, or a record a STRING CAST converts (else INVALID DATA TYPES);
- * INPUT and READ fill variables, LINE INPUT a string.
+ * INPUT and READ fill what check_filled allows.
  *
  * @param s     the analysis
  * @param node  the statement
@@ -1399,16 +1502,7 @@ static void check_io(semantic_t *s, ast_node_t *node) {
         return;
     }
 
-    /* INPUT's variables are in b, READ's in a. */
-    for (ast_node_t *t = node->kind == AST_INPUT ? node->b : node->a; t; t = t->next) {
-        basic_type_t type = check_target(s, t);
-        if (type == TYPE_RECORD && node->kind == AST_INPUT) {
-            semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, t->line);
-        }
-        if (type == TYPE_RECORD || ((node->flags & AST_LINE_INPUT) && type != TYPE_STRING)) {
-            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, t->line);
-        }
-    }
+    check_filled(s, node);
 }
 
 /**
@@ -1880,8 +1974,7 @@ static void check_condition(semantic_t *s, ast_node_t *node) {
  * Checks one of SWAP's operands, which must be a variable, an array's
  * element or a field, as fbc says: CANNOT MODIFY A CONSTANT for a string,
  * NO MATCHING OVERLOADED FUNCTION for a property, INVALID DATA TYPES for
- * anything else; a whole array is ARRAY ACCESS, INDEX EXPECTED, and a()
- * ends before its "(" (semantic_cut).
+ * anything else; a whole array as expect_indexed says.
  *
  * @param s     the analysis
  * @param node  the operand
@@ -1889,11 +1982,8 @@ static void check_condition(semantic_t *s, ast_node_t *node) {
  */
 static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
     const symbol_t *sym = node->symbol;
-    if (node->kind == AST_NAME && sym && sym->kind == SYM_ARRAY && !node->a) {
-        if (node->flags & AST_PARENS) {
-            semantic_cut(s, node, 0);
-        }
-        semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
+    if (node->kind == AST_NAME && sym && sym->kind == SYM_ARRAY) {
+        expect_indexed(s, node);
     }
     if (node->kind == AST_STRING) {
         semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);

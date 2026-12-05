@@ -65,10 +65,11 @@ static void note(const char *format, unsigned a, unsigned b, unsigned c) {
  * @param io    the machine
  * @param buf   receives the line
  * @param size  size of buf
+ * @param stay  leave the cursor just after the text, not on the next row
  * @return      its length; 0 when there are no more; KERNAL_ERR_STOPPED
  *              for STOP
  */
-static int io_read_line(basic_io_t *io, char *buf, int size) {
+static int io_read_line(basic_io_t *io, char *buf, int size, bool stay) {
     if (line_next >= line_count) {
         return 0;
     }
@@ -81,7 +82,9 @@ static int io_read_line(basic_io_t *io, char *buf, int size) {
     length     = length < size ? length : size - 1;
     memcpy(buf, lines[line_next++], (size_t)length);
     io_write(io, buf, (uint32_t)length);
-    io_write(io, "\n", 1);
+    if (!stay) {
+        io_write(io, "\n", 1);
+    }
     return length;
 }
 

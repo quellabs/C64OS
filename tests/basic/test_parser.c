@@ -131,7 +131,7 @@ static void test_simple_statements(void) {
     CHECK(tree_is("LINE INPUT \"LINE\", s: LINE INPUT #1, s: INPUT #f, a, b",
                   "(LINE INPUT \"LINE\" , s) (LINE INPUT #1 s) (INPUT #f a b)"));
     CHECK(fails("LINE INPUT \"p\"; a, b", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
-    CHECK(fails("INPUT \"X\" a", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("INPUT \"X\" a", false, BASIC_ERR_EXPECTED_COMMA_OR_SEMICOLON, 1));
     CHECK(fails("PRINT a b", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("x = 1 y = 2", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("PRINT 1\n)", false, BASIC_ERR_SYNTAX, 2));
@@ -543,7 +543,7 @@ static void test_files_and_data(void) {
     CHECK(fails("OPEN \"X\" AS 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DATA x", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DATA -\"A\"", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("READ 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("READ -1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
     CHECK(fails("SHOW MEMORY", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("#INCLUDE UTILS", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("#INCLUDE twice \"x\"", false, BASIC_ERR_SYNTAX, 1));

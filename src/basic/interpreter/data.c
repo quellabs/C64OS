@@ -107,6 +107,10 @@ static const ast_node_t *next_value(interp_t *in, uint32_t line) {
  */
 void exec_read(interp_t *in, const ast_node_t *node) {
     for (const ast_node_t *target = node->a; target; target = target->next) {
+        if (target->type == TYPE_RECORD) {
+            continue; /* fbc reads nothing into a record */
+        }
+        unfilled(in, target);
         const ast_node_t *value = next_value(in, node->line);
         if (target->type == TYPE_DOUBLE && value->kind != AST_NUMBER) {
             interp_raise(in, BASIC_ERR_TYPE_MISMATCH, node->line);
@@ -116,7 +120,7 @@ void exec_read(interp_t *in, const ast_node_t *node) {
         if (target->type == TYPE_STRING && value->kind == AST_NUMBER) {
             v = cell_string(number_text(in, v.number, node->line));
         }
-        assign(in, target, v);
+        fill(in, target, v);
     }
 }
 

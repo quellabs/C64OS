@@ -131,6 +131,21 @@ static void join(parser_t *p, ast_node_t *node, token_t t) {
 }
 
 /**
+ * Makes the node for one string literal.
+ *
+ * @param p  the parser
+ * @param t  its token, already taken
+ * @return   the STRING node
+ */
+static ast_node_t *string_node(parser_t *p, token_t t) {
+    ast_node_t *node = parser_node(p, AST_STRING, t.line);
+    node->text       = p->lx.source + t.offset;
+    node->length     = t.length;
+    node->flags      = t.quotes ? AST_QUOTES : 0;
+    return node;
+}
+
+/**
  * Makes the node for a literal: a number or a string.
  *
  * @param p  the parser
@@ -146,14 +161,23 @@ static ast_node_t *literal(parser_t *p, token_t t) {
         return node;
     }
 
-    ast_node_t *node = parser_node(p, AST_STRING, t.line);
-    node->text       = p->lx.source + t.offset;
-    node->length     = t.length;
-    node->flags      = t.quotes ? AST_QUOTES : 0;
+    /* String literals side by side are one, as in fbc. */
+    ast_node_t *node = string_node(p, t);
     while (lexer_peek(&p->lx).type == TOK_STRING_LITERAL) {
         join(p, node, lexer_next(&p->lx));
     }
     return node;
+}
+
+/**
+ * Reads one string literal, without joining the ones after it, as fbc
+ * reads INPUT's prompt.
+ *
+ * @param p  the parser, at the literal
+ * @return   its STRING node
+ */
+ast_node_t *rule_string(parser_t *p) {
+    return string_node(p, lexer_next(&p->lx));
 }
 
 /**

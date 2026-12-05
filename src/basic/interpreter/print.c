@@ -201,20 +201,20 @@ static field_t take_field(const char *line, uint32_t length, uint32_t *pos) {
 }
 
 /**
- * Prints INPUT's prompt: its text, then "? " after a ; or without a text.
- * LINE INPUT adds no "? ".
+ * Prints INPUT's prompt: its text, then "? " after a ";", and for INPUT
+ * also without a prompt (fbc's addquestion).
  *
  * @param in    the interpreter
  * @param node  the INPUT
+ * @param text  the prompt's text, worked out before; let go here
  */
-static void prompt(interp_t *in, const ast_node_t *node) {
-    if (node->a) {
-        basic_string_t *s = eval_string(in, node->a);
-        put(in, string_text(s), string_length(s));
-        string_release(in->heap, s);
+static void prompt(interp_t *in, const ast_node_t *node, basic_string_t *text) {
+    if (text) {
+        put(in, string_text(text), string_length(text));
+        string_release(in->heap, text);
     }
     bool line_input = node->flags & AST_LINE_INPUT;
-    if (!line_input && (!node->a || node->op == TOK_SEMICOLON)) {
+    if (node->op == TOK_SEMICOLON || (!line_input && !node->a)) {
         put(in, "? ", 2);
     }
 }
@@ -230,28 +230,52 @@ static void prompt(interp_t *in, const ast_node_t *node) {
 static void input_file(interp_t *in, const ast_node_t *node) {
     basic_file_t *f = file_for(in, node->c);
     if (node->flags & AST_LINE_INPUT) {
-        assign(in, node->b, cell_string(file_read_line(in, f, node->line)));
+        unfilled(in, node->b);
+        fill(in, node->b, cell_string(file_read_line(in, f, node->line)));
         return;
     }
 
     /* A number's text is let go once it is read. */
     for (const ast_node_t *target = node->b; target; target = target->next) {
+        unfilled(in, target);
         basic_string_t *text = file_read_field(in, f, node->line);
         if (target->type == TYPE_STRING) {
-            assign(in, target, cell_string(text));
+            fill(in, target, cell_string(text));
             continue;
         }
         double x = number_parse(string_text(text), string_length(text), in->errors, node->line);
         string_release(in->heap, text);
-        assign(in, target, cell_number(x));
+        fill(in, target, cell_number(x));
     }
 }
 
 /**
+ * Lets the user type a line with the screen editor, for INPUT. The cursor
+ * then goes to the next row, or for INPUT; stays after the text. STOP
+ * (CTRL+ESC) while typing is BREAK.
+ *
+ * @param in    the interpreter
+ * @param node  the INPUT
+ * @param line  receives the line, INPUT_MAX bytes
+ * @return      its length; 0 for any other failure, as a line left empty
+ */
+static uint32_t type_line(interp_t *in, const ast_node_t *node, char *line) {
+    int got = in->io->read_line(in->io, line, INPUT_MAX, (node->flags & AST_STAY) != 0);
+    if (got == KERNAL_ERR_STOPPED) {
+        /* STOP while typing stops the program, as it does anywhere else,
+         * and drops keys waiting for INKEY, as take_key does. */
+        in->key_count = 0;
+        interp_raise(in, BASIC_ERR_BREAK, node->line);
+    }
+    return got > 0 ? (uint32_t)got : 0;
+}
+
+/**
  * Runs INPUT or LINE INPUT: the prompt, then a line typed with the screen
- * editor, its values put into the variables. LINE INPUT takes the whole
- * line; INPUT values separated by commas, numbers read as VAL reads them,
- * and 0 or "" for values not typed. STOP (CTRL+ESC) while typing is BREAK.
+ * editor, its values put into what is filled. LINE INPUT takes the whole
+ * line, its prompt and string worked out first (as fbc's arguments are);
+ * INPUT values separated by commas, numbers read as VAL reads them, and 0
+ * or "" for values not typed.
  *
  * @param in    the interpreter
  * @param node  the INPUT
@@ -261,26 +285,22 @@ void exec_input(interp_t *in, const ast_node_t *node) {
         input_file(in, node);
         return;
     }
-    prompt(in, node);
-    char line[INPUT_MAX];
-    int  got = in->io->read_line(in->io, line, INPUT_MAX);
-    if (got == KERNAL_ERR_STOPPED) {
-        /* STOP while typing stops the program, as it does anywhere else,
-         * and drops keys waiting for INKEY, as take_key does. */
-        in->key_count = 0;
-        interp_raise(in, BASIC_ERR_BREAK, node->line);
+    bool            whole_line = node->flags & AST_LINE_INPUT;
+    basic_string_t *text       = node->a ? eval_string(in, node->a) : NULL;
+    if (whole_line) {
+        unfilled(in, node->b);
     }
-
-    /* Any other failure reads as a line left empty. */
-    uint32_t length = got > 0 ? (uint32_t)got : 0;
-
-    if (node->flags & AST_LINE_INPUT) {
-        assign(in, node->b, cell_string(string_new(in->heap, line, length, node->line)));
+    prompt(in, node, text);
+    char     line[INPUT_MAX];
+    uint32_t length = type_line(in, node, line);
+    if (whole_line) {
+        fill(in, node->b, cell_string(string_new(in->heap, line, length, node->line)));
         return;
     }
 
     uint32_t pos = 0;
     for (const ast_node_t *target = node->b; target; target = target->next) {
+        unfilled(in, target);
         field_t f = take_field(line, length, &pos);
         cell_t  value;
         if (target->type == TYPE_STRING) {
@@ -288,6 +308,6 @@ void exec_input(interp_t *in, const ast_node_t *node) {
         } else {
             value = cell_number(number_parse(f.text, f.length, in->errors, node->line));
         }
-        assign(in, target, value);
+        fill(in, target, value);
     }
 }

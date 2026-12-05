@@ -73,6 +73,8 @@ cell_t         *index_array(interp_t *in, basic_array_t *a, const int64_t *index
                             uint32_t line);
 void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line);
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
+void            unfilled(interp_t *in, const ast_node_t *target);
+void            fill(interp_t *in, const ast_node_t *target, cell_t value);
 
 /* record.c */
 cell_t          record_fields(interp_t *in, const symbol_t *type, uint32_t line);

@@ -472,19 +472,23 @@ static void put_type(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes an INPUT: (INPUT #file "prompt" ; variables), LINE INPUT alike.
+ * Writes an INPUT: (INPUT #file "prompt" ; variables), LINE INPUT alike;
+ * (INPUT; ...) for one that keeps the cursor on the line.
  *
  * @param w     the writer
  * @param node  the node
  */
 static void put_input(writer_t *w, const ast_node_t *node) {
     put_head(w, (node->flags & AST_LINE_INPUT) ? "LINE INPUT" : "INPUT");
+    put(w, (node->flags & AST_STAY) ? ";" : "");
     if (node->c) {
         put(w, " #");
         put_node(w, node->c);
     }
     if (node->a) {
         put_part(w, node->a);
+    }
+    if (node->op && !node->c) {
         put(w, " ");
         put(w, token_name(node->op));
     }

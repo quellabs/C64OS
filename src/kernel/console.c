@@ -437,16 +437,36 @@ int console_getkey(void) {
 }
 
 /**
+ * Moves the cursor off the line RETURN took: to a column of a row, or, past
+ * the row's last column, to the start of the next row (scrolling at the
+ * bottom).
+ *
+ * @param r  the row
+ * @param c  the column; the row's width or more for the next row
+ */
+static void leave_line(uint32_t r, uint32_t c) {
+    row = r;
+    if (c < video_cols()) {
+        col = c;
+    } else {
+        newline();
+    }
+    update_cursor();
+}
+
+/**
  * Copies the text of the logical line the cursor is on, for RETURN: its
- * first row and every row joined to it. Then moves to the row after it.
+ * first row and every row joined to it. Then moves to the row after it, or
+ * to stay just after the text.
  *
  * @param buf         receives the text, trailing spaces stripped, NUL-terminated
  * @param size        size of buf in bytes
  * @param from_start  leave out the prompt, if the line is the one editing
  *                    began on
+ * @param stay        leave the cursor just after the text (see leave_line)
  * @return            length of the text in buf
  */
-static size_t take_line(char *buf, size_t size, bool from_start) {
+static size_t take_line(char *buf, size_t size, bool from_start, bool stay) {
     uint32_t cols = video_cols(), start = row, end = row;
     while (row_joined(start)) {
         start--;
@@ -458,9 +478,14 @@ static size_t take_line(char *buf, size_t size, bool from_start) {
     /* The rows one after the other; spaces at the very end go. */
     size_t   len   = 0;
     uint32_t first = from_start && prompt_row == (int32_t)start ? prompt_col : 0;
+    uint32_t after = first, after_row = start; /* just after the last character */
     for (uint32_t r = start; r <= end; r++, first = 0) {
         for (uint32_t c = first; c < cols && len + 1 < size; c++) {
             buf[len++] = (char)video_get(c, r).ch;
+            if (buf[len - 1] != ' ') {
+                after     = c + 1;
+                after_row = r;
+            }
         }
     }
     while (len > 0 && buf[len - 1] == ' ') {
@@ -468,9 +493,7 @@ static size_t take_line(char *buf, size_t size, bool from_start) {
     }
     buf[len] = '\0';
 
-    row = end;
-    newline();
-    update_cursor();
+    leave_line(stay ? after_row : end, stay ? after : cols);
     return len;
 }
 
@@ -578,9 +601,10 @@ static int next_end_key(bool stop) {
  *                    began (a prompt), if RETURN is pressed on that line
  * @param stopped     if not NULL, STOP (CTRL+ESC) ends the editing too: buf
  *                    is then empty and this is set; NULL ignores STOP
+ * @param stay        leave the cursor just after the text, not on the next row
  * @return            length of the text in buf
  */
-static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped) {
+static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped, bool stay) {
     sync_surface();
     prompt_row = (int32_t)row;
     prompt_col = col;
@@ -594,7 +618,7 @@ static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped) 
     /* Edit until RETURN, or STOP when it is wanted. */
     int key       = next_end_key(stopped != NULL);
     editing       = false;
-    size_t length = take_line(buf, size, from_start);
+    size_t length = take_line(buf, size, from_start, stay);
 
     /* STOP leaves the line as RETURN would, but hands back nothing. */
     if (key == KEY_STOP && stopped) {
@@ -614,7 +638,7 @@ static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped) 
  * @return      length of the text in buf
  */
 size_t console_read_line(char *buf, size_t size) {
-    return edit_line(buf, size, false, NULL);
+    return edit_line(buf, size, false, NULL, false);
 }
 
 /**
@@ -625,10 +649,11 @@ size_t console_read_line(char *buf, size_t size) {
  * @param size     size of buf in bytes
  * @param stopped  if not NULL, STOP (CTRL+ESC) ends the editing too and sets
  *                 this (buf is then empty); NULL ignores STOP
+ * @param stay     leave the cursor just after the text, not on the next row
  * @return         length of the text in buf
  */
-size_t console_read_input(char *buf, size_t size, bool *stopped) {
-    return edit_line(buf, size, true, stopped);
+size_t console_read_input(char *buf, size_t size, bool *stopped, bool stay) {
+    return edit_line(buf, size, true, stopped, stay);
 }
 
 /**
