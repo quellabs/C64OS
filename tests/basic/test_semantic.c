@@ -710,7 +710,7 @@ static void test_records(void) {
     CHECK(fails(VEC "DIM m(1) AS Vec = {(1, 2), 3}", BASIC_ERR_INVALID_DATA_TYPES, 5));
 
     /* A TYPE with a constructor of FreeBASIC's making: empty, or a copy. */
-    CHECK(fails(ROOM "DIM r AS Room = (\"A\", 2)", BASIC_ERR_SYNTAX, 10));
+    CHECK(fails(ROOM "DIM r AS Room = (\"A\", 2)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 10));
     CHECK(fails(ROOM "DIM r AS Room = (\"A\")", BASIC_ERR_INVALID_DATA_TYPES, 10));
     CHECK(fails(ROOM "DIM r AS Room = TYPE<Room>(\"A\")", BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
     CHECK(fails("TYPE T\n    n AS DOUBLE = 5\nEND TYPE\nDIM r AS T = (1)", BASIC_ERR_INVALID_DATA_TYPES,

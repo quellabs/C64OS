@@ -325,6 +325,42 @@ static void construct_from(semantic_t *s, ast_node_t *node, const symbol_t *reco
 }
 
 /**
+ * Whether FreeBASIC adds a copy constructor of its making beside a TYPE's
+ * one constructor (semantic_copy_made), which then is overloaded: unless
+ * that one is a copy constructor itself.
+ *
+ * @param type  the TYPE, with constructors
+ * @return      true if it does
+ */
+static bool copy_beside(const symbol_t *type) {
+    const symbol_t *ctor = type->constructors;
+    if (ctor->next || !semantic_copy_made(type)) {
+        return false;
+    }
+    return ctor->parameters != 1 || ctor->node->a->symbol->record != type;
+}
+
+/**
+ * The error for values given to a record made on the spot of a TYPE that
+ * has constructors of FreeBASIC's making only, as fbc gives it: as a
+ * starting value, (value) is INVALID DATA TYPES and (values) EXPECTED ')',
+ * fbc reading an expression in parentheses. TYPE<T>(values) calls its
+ * constructors: a default and a copy one (semantic_copy_made) that none
+ * fits, or the default one alone, which takes nothing (EXPECTED ')').
+ *
+ * @param node   the RECORD
+ * @param count  how many values it has
+ * @return       the error
+ */
+static basic_error_code_t made_values_error(const ast_node_t *node, uint32_t count) {
+    if (node->flags & AST_INITIALIZER) {
+        return count == 1 ? BASIC_ERR_INVALID_DATA_TYPES : BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS;
+    }
+    return semantic_copy_made(node->symbol) ? overload_unmatched(node->a, 1)
+                                            : BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS;
+}
+
+/**
  * Checks a record made by one of its TYPE's constructors, TYPE<T>(5) or
  * T(5): the one the arguments fit (it becomes a CONSTRUCT), which runs and
  * so must be defined, as must the destructor. One record of the TYPE that
@@ -335,10 +371,17 @@ static void construct_from(semantic_t *s, ast_node_t *node, const symbol_t *reco
  * @return      its type, TYPE_RECORD
  */
 static basic_type_t constructor_type(semantic_t *s, ast_node_t *node) {
-    const symbol_t *type = node->symbol;
-    bool            copy = node->a && is_copy(s, node);
+    const symbol_t *type   = node->symbol;
+    bool            copy   = node->a && is_copy(s, node);
+    bool            beside = copy_beside(type);
     symbol_t *ctor = select_overload(s, type->constructors, type->constructors, node->a, node->line,
-                                     copy ? OVERLOAD_OPTIONAL : OVERLOAD_REQUIRED);
+                                     copy || beside ? OVERLOAD_OPTIONAL : OVERLOAD_REQUIRED);
+
+    /* With the copy constructor beside it, the TYPE's one is overloaded. */
+    if (!ctor && beside && !copy) {
+        uint32_t most = type->constructors->parameters > 1 ? type->constructors->parameters : 1;
+        semantic_raise(s, overload_unmatched(node->a, most), node->line);
+    }
     if (!ctor) {
         node->flags |= AST_COPY;
         return TYPE_RECORD;
@@ -467,7 +510,7 @@ static void check_part(semantic_t *s, ast_node_t *arg, const symbol_t *base) {
  * from where it goes (give_context), TYPE(...) is INCOMPLETE TYPE, and
  * (...) a TYPE MISMATCH; without values, EXPECTED EXPRESSION, as fbc
  * reads none, but for a TYPE with a constructor, its own or of
- * FreeBASIC's making (semantic_constructed).
+ * FreeBASIC's making (semantic_initialized; a destructor gives none).
  *
  * @param s     the analysis
  * @param node  the RECORD
@@ -484,7 +527,7 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
     if (type->constructors) {
         return constructor_type(s, node);
     }
-    if (!node->a && (node->flags & AST_PARENS) && !anything && !semantic_constructed(type)) {
+    if (!node->a && (node->flags & AST_PARENS) && !anything && !semantic_initialized(type)) {
         semantic_raise(s, BASIC_ERR_EXPECTED_EXPRESSION, node->line); /* TYPE<T>() */
     }
     uint32_t count = ast_list_count(node->a);
@@ -494,12 +537,8 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
     }
 
     /* A TYPE with a constructor takes no values (FreeBASIC's errors). */
-    if (count > 0 && semantic_constructed(type)) {
-        semantic_raise(s,
-                       !(node->flags & AST_INITIALIZER) ? BASIC_ERR_NO_MATCHING_OVERLOAD
-                       : count == 1                     ? BASIC_ERR_INVALID_DATA_TYPES
-                                                        : BASIC_ERR_SYNTAX,
-                       node->line);
+    if (count > 0 && semantic_initialized(type)) {
+        semantic_raise(s, made_values_error(node, count), node->line);
     }
 
     /* The values, a part's gathered (take_values); then the base's part

@@ -483,8 +483,16 @@ map(1).spot.x += 1
 - A `TYPE` with a `STRING` field, a field with a starting value, an array
   field sized later, or a field of such a `TYPE` has a constructor (made by
   BASIC, as in FreeBASIC): its records made on the spot can only be empty
-  or copies. `TYPE<Room>("HALL")` is `?NO MATCHING OVERLOADED FUNCTION
-  ERROR`; set the fields one by one instead.
+  or copies, and `Room(...)` calls it as `TYPE<Room>(...)` does. A
+  destructor alone gives no constructor. A field with a starting value
+  alone gives a default constructor only, so `TYPE<T>(1)` is
+  `?EXPECTED ')' ERROR`. Any of the others also gives a copy constructor,
+  so `TYPE<Room>("HALL")` is `?NO MATCHING OVERLOADED FUNCTION ERROR` and
+  three values or more are `?ARGUMENT COUNT MISMATCH ERROR`. A `TYPE` with
+  one constructor of its own gets the copy constructor beside it, so that
+  constructor is overloaded. As a starting value, `(value)` is `?INVALID
+  DATA TYPES ERROR` and `(values)` is `?EXPECTED ')' ERROR`. Set the fields
+  one by one instead.
 - A whole record can be put into another of the same `TYPE` (`a = b`
   copies it), passed to a `SUB` or `FUNCTION`, given back by a `FUNCTION`
   (`FUNCTION origin () AS Spot`), or give a `VAR` its value. It cannot be
@@ -1244,8 +1252,10 @@ PRINT max(3, 7)
   the one its arguments fit best, chosen as among a `TYPE`'s member
   procedures (see "Records"): `?NO MATCHING OVERLOADED FUNCTION ERROR` if
   none fits, `?AMBIGUOUS CALL TO OVERLOADED FUNCTION ERROR` if two fit as
-  well. A record parameter also takes a value one of its `TYPE`'s
-  constructors takes alone (made into a record by it), or a record whose
+  well; two or more arguments beyond the most any of them takes are
+  `?ARGUMENT COUNT MISMATCH ERROR`, as fbc stops reading there. A record
+  parameter also takes a value one of its `TYPE`'s constructors takes
+  alone (made into a record by it), or a record whose
   `TYPE` has a `CAST` to the parameter's (converted by it), though less well
   than a value of its own type, as fbc ranks them; this holds for a
   procedure without overloads too. The value is not converted by a second

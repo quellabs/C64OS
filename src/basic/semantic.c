@@ -377,6 +377,23 @@ void semantic_access(semantic_t *s, const symbol_t *member, basic_error_code_t c
     }
 }
 
+static bool constructs(const symbol_t *type, bool destructor);
+
+/**
+ * Whether a field must be made when its record is: a STRING (not a
+ * STRING * n), an array sized later, or a record of a TYPE with a
+ * constructor (constructs).
+ *
+ * @param f           the field
+ * @param destructor  whether a destructor gives a TYPE a constructor
+ * @return            true if it must
+ */
+static bool field_made(const symbol_t *f, bool destructor) {
+    bool fixed = f->node->op == TOK_STRING && f->node->c; /* STRING * n: no STRING */
+    return (f->type == TYPE_STRING && !fixed) || (f->flags & SYM_DYNAMIC)
+           || (f->record && constructs(f->record, destructor));
+}
+
 /**
  * Whether a TYPE has a constructor, its own or of FreeBASIC's making
  * (semantic_constructed).
@@ -391,9 +408,7 @@ static bool constructs(const symbol_t *type, bool destructor) {
         return true;
     }
     for (const symbol_t *f = type->fields; f; f = f->next) {
-        bool fixed = f->node->op == TOK_STRING && f->node->c; /* STRING * n: no STRING */
-        if ((f->type == TYPE_STRING && !fixed) || f->node->b || (f->flags & SYM_DYNAMIC)
-            || (f->record && constructs(f->record, destructor))) {
+        if (field_made(f, destructor) || f->node->b) {
             return true;
         }
     }
@@ -426,6 +441,30 @@ bool semantic_constructed(const symbol_t *type) {
  */
 bool semantic_initialized(const symbol_t *type) {
     return constructs(type, false);
+}
+
+/**
+ * Whether FreeBASIC gives a TYPE a copy constructor of its making (and a
+ * default one, if it has no constructors of its own), as fbc does for a
+ * TYPE with a part that must be made (symb-comp.bas, HasCtorField): a
+ * STRING field (not a STRING * n), an array field sized later, a field of
+ * a TYPE with a constructor, a base with one, or OBJECT as its base. A
+ * field with a starting value alone gives a default constructor only, a
+ * destructor none.
+ *
+ * @param type  the TYPE
+ * @return      true if it does
+ */
+bool semantic_copy_made(const symbol_t *type) {
+    if ((type->flags & SYM_RTTI) || (type->base && semantic_initialized(type->base))) {
+        return true;
+    }
+    for (const symbol_t *f = type->fields; f; f = f->next) {
+        if (field_made(f, false)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**

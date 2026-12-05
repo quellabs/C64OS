@@ -813,7 +813,8 @@ static void runtime_overload(resolver_t *r, ast_node_t *node) {
 
 /**
  * Whether a name is a constructor's call, Type(arguments), which then
- * becomes the record made on the spot it is, TYPE<Type>(arguments).
+ * becomes the record made on the spot it is, TYPE<Type>(arguments): for
+ * a TYPE with constructors, its own or of FreeBASIC's making.
  *
  * @param r     the pass
  * @param node  the NAME
@@ -825,7 +826,8 @@ static bool constructor_call(resolver_t *r, ast_node_t *node) {
     if (!sym) {
         sym = semantic_type(r->s, node);
     }
-    if (!sym || sym->kind != SYM_TYPE || !sym->constructors || !(node->flags & AST_PARENS)) {
+    if (!sym || sym->kind != SYM_TYPE || !semantic_initialized(sym)
+        || !(node->flags & AST_PARENS)) {
         return false;
     }
     ast_node_t *name = ast_new(r->s->arena, AST_NAME, node->line);

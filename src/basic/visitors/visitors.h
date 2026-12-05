@@ -82,20 +82,22 @@ symbol_t   *cast_find(const symbol_t *type, token_type_t want, const symbol_t *r
 ast_node_t *cast_wrap(semantic_t *s, ast_node_t *node, symbol_t *cast);
 bool        cast_to(semantic_t *s, ast_node_t *node, token_type_t want, const symbol_t *record);
 symbol_t   *select_constructor(semantic_t *s, const symbol_t *record, const ast_node_t *value);
-void        property_get(semantic_t *s, ast_node_t *member, bool indexed);
-void        property_set(semantic_t *s, ast_node_t *member);
-void        property_call(semantic_t *s, const ast_node_t *call);
-symbol_t   *operator_global(semantic_t *s, token_type_t op, ast_node_t *args, uint32_t line);
-symbol_t   *operator_member(semantic_t *s, const symbol_t *type, token_type_t op, ast_node_t *args,
-                            uint32_t line);
-void        operator_call(semantic_t *s, ast_node_t *node, symbol_t *op, ast_node_t *args);
-void        operator_assign(semantic_t *s, ast_node_t *node, symbol_t *op);
-uint32_t    fixed_length(semantic_t *s, const ast_node_t *typed);
-void        fixed_declare(semantic_t *s, const ast_node_t *decl, symbol_t *sym);
-void        fixed_expect_passable(semantic_t *s, const ast_node_t *param);
-void        fixed_read_whole(ast_node_t *node);
-bool        fixed_reads_whole(token_type_t op);
-void        fixed_expect_array(semantic_t *s, const symbol_t *param, const ast_node_t *arg);
-void        fixed_cast(semantic_t *s, const ast_node_t *node);
+uint32_t    overload_most_parameters(const symbol_t *list, const symbol_t *first);
+basic_error_code_t overload_unmatched(const ast_node_t *args, uint32_t most);
+void               property_get(semantic_t *s, ast_node_t *member, bool indexed);
+void               property_set(semantic_t *s, ast_node_t *member);
+void               property_call(semantic_t *s, const ast_node_t *call);
+symbol_t          *operator_global(semantic_t *s, token_type_t op, ast_node_t *args, uint32_t line);
+symbol_t *operator_member(semantic_t *s, const symbol_t *type, token_type_t op, ast_node_t *args,
+                          uint32_t line);
+void      operator_call(semantic_t *s, ast_node_t *node, symbol_t *op, ast_node_t *args);
+void      operator_assign(semantic_t *s, ast_node_t *node, symbol_t *op);
+uint32_t  fixed_length(semantic_t *s, const ast_node_t *typed);
+void      fixed_declare(semantic_t *s, const ast_node_t *decl, symbol_t *sym);
+void      fixed_expect_passable(semantic_t *s, const ast_node_t *param);
+void      fixed_read_whole(ast_node_t *node);
+bool      fixed_reads_whole(token_type_t op);
+void      fixed_expect_array(semantic_t *s, const symbol_t *param, const ast_node_t *arg);
+void      fixed_cast(semantic_t *s, const ast_node_t *node);
 
 #endif

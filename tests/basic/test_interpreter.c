@@ -4086,6 +4086,461 @@ static void test_record_conversions(void) {
 }
 
 /**
+ * Tests records made on the spot of a TYPE with constructors of
+ * FreeBASIC's making: a default and a copy one for a part that must be
+ * made, a default one alone for a field with a starting value, none for
+ * a destructor; and the errors fbc gives when too many arguments are
+ * given to overloads. The outputs come from fbc.
+ */
+static void test_made_constructors(void) {
+    CHECK(prints("TYPE TA EXTENDS OBJECT\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE TB EXTENDS TA\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB t(BYVAL va AS TA)\n"
+                 "  PRINT va IS TB\n"
+                 "END SUB\n"
+                 "DIM vb AS TB\n"
+                 "t(vb)",
+                 " 0\n"));
+    CHECK(prints("TYPE TA EXTENDS OBJECT\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE TB EXTENDS TA\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM vb AS TB\n"
+                 "DIM va AS TA = vb\n"
+                 "PRINT va IS TB",
+                 " 0\n"));
+    CHECK(prints("TYPE TA EXTENDS OBJECT\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE TB EXTENDS TA\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM vb AS TB\n"
+                 "DIM w AS TA\n"
+                 "w = vb\n"
+                 "PRINT w IS TB",
+                 " 0\n"));
+    CHECK(prints("TYPE TI\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE TQ\n"
+                 "  i AS TI\n"
+                 "  c AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM q AS TQ = ((1, 2), 3)\n"
+                 "PRINT q.i.a; q.i.b; q.c",
+                 " 1 2 3\n"));
+    CHECK(prints("TYPE TI\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE TQ\n"
+                 "  i AS TI\n"
+                 "  c AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM q AS TQ = (1, 2)\n"
+                 "PRINT q.i.a; q.i.b; q.c",
+                 " 1 2 0\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR T()\n"
+                 "END DESTRUCTOR\n"
+                 "DIM v AS T = TYPE<T>(1)",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING\n"
+                 "  DECLARE CONSTRUCTOR(a AS INTEGER, b AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T(a AS INTEGER, b AS INTEGER)\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM v AS T = TYPE<T>(1, 2)",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR T()\n"
+                 "  PRINT \"d\";\n"
+                 "END DESTRUCTOR\n"
+                 "DIM v AS T = TYPE<T>(4)\n"
+                 "PRINT v.x",
+                 " 4\n"
+                 "d"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR T()\n"
+                 "END DESTRUCTOR\n"
+                 "DIM v AS T = (4)\n"
+                 "PRINT v.x",
+                 " 4\n"));
+
+    /* The errors fbc gives. */
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, \"a\")",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = (1, \"a\")\n"
+                "PRINT v.x; v.s",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR T(BYVAL v AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    CHECK(stops("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB = TYPE<TB>(1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 8));
+    CHECK(stops("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB = (1, \"a\", 2)\n"
+                "PRINT vb.x; vb.s; vb.y",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 8));
+    CHECK(stops("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB = TYPE<TB>(1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    CHECK(stops("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA = (3)",
+                BASIC_ERR_INVALID_DATA_TYPES, 4));
+    CHECK(stops("TYPE U\n"
+                "  k AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR U()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE T\n"
+                "  f AS U\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 11));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER = 5\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(stops("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA = TYPE<TA>(1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(stops("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA = (1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, \"a\", 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 7));
+    CHECK(stops("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB = TYPE<TB>(7)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_TOO_MANY_EXPRESSIONS, 7));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3)",
+                BASIC_ERR_TOO_MANY_EXPRESSIONS, 7));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER = 5\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER = 5\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER = 5\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 5));
+    CHECK(stops("TYPE U\n"
+                "  k AS INTEGER = 1\n"
+                "END TYPE\n"
+                "TYPE T\n"
+                "  f AS U\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 8));
+    CHECK(stops("TYPE U\n"
+                "  k AS INTEGER = 1\n"
+                "END TYPE\n"
+                "TYPE T\n"
+                "  f AS U\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 8));
+    CHECK(stops("TYPE U\n"
+                "  k AS INTEGER = 1\n"
+                "END TYPE\n"
+                "TYPE T\n"
+                "  f AS U\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 8));
+    CHECK(stops("TYPE T EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 4));
+    CHECK(stops("TYPE T EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 4));
+    CHECK(stops("TYPE T EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(stops("TYPE T\n"
+                "  s AS STRING\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER, b AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER, b AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 7));
+    CHECK(stops("TYPE T\n"
+                "  s AS STRING\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER, b AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER, b AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 7));
+    CHECK(stops("TYPE T\n"
+                "  s AS STRING\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER, b AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER, b AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3, 4)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 7));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 7));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = T(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 7));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = T(1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER = 5\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = (1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM v AS T = (1, 2)",
+                BASIC_ERR_TOO_MANY_EXPRESSIONS, 7));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 7));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = T(1, 2, 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 7));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM v AS T = T(1, 2, 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER = 5\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = (1, 2, 3)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM v AS T = (1, 2, 3)",
+                BASIC_ERR_TOO_MANY_EXPRESSIONS, 7));
+    CHECK(stops("SUB p OVERLOAD (a AS INTEGER)\n"
+                "END SUB\n"
+                "SUB p(a AS STRING)\n"
+                "END SUB\n"
+                "p 1, 2",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(stops("SUB p OVERLOAD (a AS INTEGER)\n"
+                "END SUB\n"
+                "SUB p(a AS STRING)\n"
+                "END SUB\n"
+                "p 1, 2, 3",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = T(1, 2, 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 10));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = TYPE<T>(1, 2, 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 10));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM v AS T = TYPE<T>()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 7));
+}
+
+/**
  * The text of one of DIR's rows.
  *
  * @param name  the name as shown
@@ -14343,6 +14798,7 @@ void test_interpreter(void) {
     test_field_alignment();
     test_misplaced_ends();
     test_record_conversions();
+    test_made_constructors();
     test_drives();
     test_show();
     test_graphics();

@@ -14,7 +14,9 @@
  * Constructors are chosen alike, among a TYPE's, and a PROPERTY's getters
  * for a value, its setters for an assignment.
  *
- * Errors: ARGUMENT COUNT MISMATCH when there is only one, NO MATCHING
+ * Errors: ARGUMENT COUNT MISMATCH when there is only one, or when there
+ * are two or more arguments more than any overload has parameters (fbc
+ * stops reading them there, parser-proccall-args.bas); NO MATCHING
  * OVERLOADED FUNCTION when none fits, AMBIGUOUS CALL TO OVERLOADED
  * FUNCTION when two fit as well.
  */
@@ -258,6 +260,38 @@ static bool candidate(const symbol_t *m, const symbol_t *first) {
 }
 
 /**
+ * The most parameters any of the procedures a call chooses among has.
+ *
+ * @param list   the procedures
+ * @param first  the one resolved
+ * @return       the most
+ */
+uint32_t overload_most_parameters(const symbol_t *list, const symbol_t *first) {
+    uint32_t most = 0;
+    for (const symbol_t *m = list; m; m = m->next) {
+        if (candidate(m, first) && m->parameters > most) {
+            most = m->parameters;
+        }
+    }
+    return most;
+}
+
+/**
+ * The error for a call that no overload fits: fbc reads no more arguments
+ * than the most any overload takes, and one more past a comma, so two or
+ * more past them are ARGUMENT COUNT MISMATCH; else NO MATCHING OVERLOADED
+ * FUNCTION.
+ *
+ * @param args  the call's arguments
+ * @param most  the most parameters an overload has
+ * @return      the error
+ */
+basic_error_code_t overload_unmatched(const ast_node_t *args, uint32_t most) {
+    return ast_list_count(args) > most + 1 ? BASIC_ERR_ARGUMENT_COUNT_MISMATCH
+                                           : BASIC_ERR_NO_MATCHING_OVERLOAD;
+}
+
+/**
  * Chooses the member procedure or constructor a call is of, among those
  * of its name in a list.
  *
@@ -300,7 +334,7 @@ symbol_t *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, 
         return NULL;
     }
     if (!best) {
-        semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, line);
+        semantic_raise(s, overload_unmatched(args, overload_most_parameters(list, first)), line);
     }
     if (tie) {
         semantic_raise(s, BASIC_ERR_AMBIGUOUS_OVERLOAD, line);
