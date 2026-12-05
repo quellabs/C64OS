@@ -2680,6 +2680,24 @@ static bool known_bounds(const ast_node_t *range) {
 }
 
 /**
+ * Checks a TYPE's FIELD = n: a number known before the program runs, as
+ * fbc wants it (EXPECTED CONSTANT); FIELD = 1.5 and FIELD = 3 are, though
+ * they pack nothing.
+ *
+ * @param s     the analysis
+ * @param node  the TYPE
+ */
+static void expect_alignment(semantic_t *s, const ast_node_t *node) {
+    double value;
+    if (!node->body) {
+        return;
+    }
+    if (check_expression(s, node->body) != TYPE_DOUBLE || !semantic_fold(node->body, &value)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, node->line);
+    }
+}
+
+/**
  * Checks a declaration: array bounds are numbers, a starting value has
  * the declared type; the destructor that destroys a record declared may
  * be used here (DESTRUCTOR HAS NO PUBLIC ACCESS for a PRIVATE one).
@@ -3043,6 +3061,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_TYPE: {
         const symbol_t *within = s->within;
         s->within              = node->symbol; /* its fields' starting values */
+        expect_alignment(s, node);
         check_declaration(s, node);
         for (const ast_node_t *member = node->b; member; member = member->next) {
             check_parameters(s, member);

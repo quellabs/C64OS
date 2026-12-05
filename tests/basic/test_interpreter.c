@@ -3266,6 +3266,142 @@ static void test_procedure_attributes(void) {
 }
 
 /**
+ * Tests a TYPE's FIELD = n, which packs nothing here but is checked as fbc
+ * checks it. The outputs come from fbc.
+ */
+static void test_field_alignment(void) {
+    CHECK(prints("TYPE t FIELD = 1\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t FIELD = 3\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t FIELD = 0\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t FIELD = 16\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t FIELD = -1\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t FIELD = 1.5\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("CONST n = 2\n"
+                 "TYPE t FIELD = n\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t FIELD = 1 + 1\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t EXTENDS OBJECT FIELD = 1\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE b\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE t EXTENDS b FIELD = 2\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "DIM v AS t\n"
+                 "v.x = 3\n"
+                 "PRINT v.x",
+                 " 3\n"));
+    CHECK(prints("TYPE t FIELD = 2\n"
+                 "  a AS BYTE\n"
+                 "  b AS LONG\n"
+                 "END TYPE\n"
+                 "DIM v AS t\n"
+                 "v.a = 1\n"
+                 "v.b = 2\n"
+                 "PRINT v.a; v.b",
+                 " 1 2\n"));
+    CHECK(prints("TYPE t field = 1\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t FIELD = 65\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t FIELD = 2147483648\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE t\n"
+                 "  field AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS t\n"
+                 "v.field = 2\n"
+                 "PRINT v.field",
+                 " 2\n"));
+    CHECK(prints("TYPE t FIELD = (2)\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+
+    /* The errors fbc gives. */
+    CHECK(stops("TYPE t FIELD = \"a\"\n"
+                "  a AS BYTE\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("DIM n AS INTEGER = 2\n"
+                "TYPE t FIELD = n\n"
+                "  a AS BYTE\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("TYPE t FIELD =\n"
+                "  a AS BYTE\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("TYPE t FIELD\n"
+                "  a AS BYTE\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("TYPE t FIELD = 1 EXTENDS OBJECT\n"
+                "  a AS BYTE\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("TYPE t FIELD = 1 AS INTEGER",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM field AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("TYPE t FIELD = 1 FIELD = 2\n"
+                "  a AS BYTE\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+}
+
+/**
  * The text of one of DIR's rows.
  *
  * @param name  the name as shown
@@ -13520,6 +13656,7 @@ void test_interpreter(void) {
     test_manage();
     test_clock_and_file_bi();
     test_procedure_attributes();
+    test_field_alignment();
     test_drives();
     test_show();
     test_graphics();

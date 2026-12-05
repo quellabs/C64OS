@@ -932,7 +932,26 @@ static void type_body(parser_t *p, ast_node_t *node) {
 }
 
 /**
- * Reads TYPE name [EXTENDS base], its fields, and END TYPE; or TYPE name
+ * Reads FIELD = n after a TYPE's name (and base), if it is there: how its
+ * fields would be packed, which changes nothing here; n must be a number
+ * known before the program runs (check_types). It goes to body.
+ *
+ * @param p     the parser
+ * @param node  the TYPE
+ */
+static void field_alignment(parser_t *p, ast_node_t *node) {
+    token_t t;
+    if (!lexer_optional_match(&p->lx, TOK_FIELD, &t)) {
+        return;
+    }
+    if (!lexer_optional_match(&p->lx, TOK_EQUAL, NULL)) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    }
+    node->body = rule_expression(p);
+}
+
+/**
+ * Reads TYPE name [EXTENDS base] [FIELD = n], its fields, and END TYPE; or TYPE name
  * AS type, or TYPE AS type name, ..., other names for a type. A TYPE may
  * stand in a block or a procedure, as in FreeBASIC, where only the block
  * sees it (collect_block_types), but cannot be typed at READY.
@@ -958,6 +977,7 @@ ast_node_t *rule_type_declaration(parser_t *p) {
     if (lexer_optional_match(&p->lx, TOK_EXTENDS, NULL)) {
         node->d = base_type(p);
     }
+    field_alignment(p, node);
 
     type_body(p, node);
     note_type(p, node);

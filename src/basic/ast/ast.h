@@ -173,7 +173,8 @@
  *             CONSTANT); b: the member procedures
  *             (DECLAREs, flags STATIC for a STATIC one); a field sized
  *             later has a RANGE without bounds for each ANY; d: the
- *             base's name (a NAME) of TYPE name EXTENDS base; number:
+ *             base's name (a NAME) of TYPE name EXTENDS base; body: n of
+ *             FIELD = n, if it is written; number:
  *             the line of its END TYPE. An alias
  *             (TYPE Score AS INTEGER) has no fields, and its type as a
  *             DECL has it, in op and c (op is TOK_NONE for a TYPE)

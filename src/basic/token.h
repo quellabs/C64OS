@@ -90,6 +90,7 @@
     X(EXP, "EXP")                   \
     X(EXPORT, "EXPORT")             \
     X(EXTENDS, "EXTENDS")           \
+    X(FIELD, "FIELD")               \
     X(FILEATTR, "FILEATTR")         \
     X(FILECOPY, "FILECOPY")         \
     X(FILEDATETIME, "FILEDATETIME") \

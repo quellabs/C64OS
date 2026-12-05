@@ -1308,6 +1308,7 @@ static void expect_constant(semantic_t *s, const ast_node_t *list) {
 static void type_statement(resolver_t *r, const ast_node_t *node) {
     const symbol_t *within = r->s->within;
     r->s->within           = node->symbol;
+    ast_walk(&r->base, node->body); /* FIELD = n */
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         if (decl->flags & AST_CONSTANT) {
             ast_walk(&r->base, decl->b);

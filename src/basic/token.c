@@ -119,6 +119,7 @@ bool token_reserved(token_type_t type) {
     case TOK_EXIT:
     case TOK_EXPORT:
     case TOK_EXTENDS:
+    case TOK_FIELD:
     case TOK_FIX:
     case TOK_FOR:
     case TOK_FRAC:

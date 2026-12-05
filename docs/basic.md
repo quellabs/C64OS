@@ -426,6 +426,10 @@ map(1).spot.x += 1
   `MOD`, `NEW`, `NOT`, `OR`, `XOR`). A field's type is any of
   the types above, or another `TYPE`. A `TYPE` may be used above where
   it is written, like a `SUB`, but not typed at `READY.`.
+- `TYPE name FIELD = n` (after `EXTENDS base`, if there is one) says how
+  tightly FreeBASIC packs the fields in memory. It changes nothing here,
+  but `n` must be a number known before the program runs (`?EXPECTED
+  CONSTANT ERROR`), as in fbc.
 - A `TYPE` may stand in a block (`SCOPE`, `IF`, a loop) or in a `SUB` or
   `FUNCTION`, as in FreeBASIC: only that block sees it, and a `TYPE` of a
   name already seen there is `?DUPLICATED DEFINITION ERROR`. Such a `TYPE`
