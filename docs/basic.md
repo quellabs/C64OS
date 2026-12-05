@@ -329,6 +329,19 @@ n` only up to its 0 character. A string that is no variable (`MID(s &
 `?CANNOT MODIFY A CONSTANT ERROR`; a number for `s` or `text`, or a
 string for `start` or `length`, `?TYPE MISMATCH ERROR`.
 
+`LSET s = text` and `RSET s = text` (or `LSET s, text`) put `text` into
+`s` without changing its length, as in FreeBASIC: at its left end
+(`LSET`) or its right end (`RSET`), cut to fit, with spaces in the rest.
+`s = "abcdef": RSET s = "XY"` makes it `"    XY"`; an empty `s` stays
+empty. A `STRING * n` is set in all its n characters, a `ZSTRING * n`
+only up to its 0 character, and a `STRING * n` as `text` gives all n.
+`LSET r = other` copies a record of the same `TYPE` field by field,
+without its `LET` operator. A record of another `TYPE` is copied byte by
+byte in FreeBASIC, which needs the records' memory layout, not here yet:
+`?INVALID DATA TYPES ERROR` until then. So is `RSET` of a record, a
+number, or a record and a string mixed; a `CONST` or a string in quotes
+is `?CANNOT MODIFY A CONSTANT ERROR`.
+
 ### Arrays
 
 ```basic
@@ -1718,7 +1731,7 @@ EXPRESSION ERROR` for an array.
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
-| `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`; the `MID` statement on a `CONST` or a string in quotes (*before*) |
+| `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`; `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
 | `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program") (*before*) |

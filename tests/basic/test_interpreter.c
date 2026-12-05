@@ -11202,6 +11202,176 @@ static void test_mid_and_redim(void) {
 }
 
 /**
+ * LSET and RSET, with fbc's results; a record's STRING field is copied
+ * as a value, where fbc shares it (docs/freebasic-bugs.md).
+ */
+static void test_lset(void) {
+    CHECK(prints("DIM s AS STRING = \"abcdef\"\n"
+                 "LSET s = \"XY\"\n"
+                 "PRINT \"[\" & s & \"]\"\n"
+                 "RSET s = \"XY\"\n"
+                 "PRINT \"[\" & s & \"]\"\n"
+                 "LSET s, \"123456789\"\n"
+                 "PRINT \"[\" & s & \"]\"\n"
+                 "RSET s, \"987654321\"\n"
+                 "PRINT \"[\" & s & \"]\"",
+                 "[XY    ]\n"
+                 "[    XY]\n"
+                 "[123456]\n"
+                 "[987654]\n"));
+    CHECK(prints("DIM s AS STRING\n"
+                 "LSET s = \"abc\"\n"
+                 "PRINT \"[\" & s & \"]\"; LEN(s)\n"
+                 "RSET s = \"abc\"\n"
+                 "PRINT \"[\" & s & \"]\"; LEN(s)",
+                 "[] 0\n"
+                 "[] 0\n"));
+    CHECK(prints("DIM f AS STRING * 6 = \"ab\"\n"
+                 "LSET f = \"XY\"\n"
+                 "PRINT \"[\" & f & \"]\"; LEN(f & \"\")\n"
+                 "RSET f = \"XY\"\n"
+                 "PRINT \"[\" & f & \"]\"; LEN(f & \"\")\n"
+                 "RSET f = \"123456789\"\n"
+                 "PRINT \"[\" & f & \"]\"",
+                 "[XY    ] 6\n"
+                 "[    XY] 6\n"
+                 "[123456]\n"));
+    CHECK(prints("DIM z AS ZSTRING * 6 = \"abc\"\n"
+                 "LSET z = \"X\"\n"
+                 "PRINT \"[\" & z & \"]\"; LEN(z)\n"
+                 "RSET z = \"Y\"\n"
+                 "PRINT \"[\" & z & \"]\"; LEN(z)\n"
+                 "DIM y AS ZSTRING * 6\n"
+                 "RSET y = \"Y\"\n"
+                 "PRINT \"[\" & y & \"]\"; LEN(y)",
+                 "[X  ] 3\n"
+                 "[  Y] 3\n"
+                 "[] 0\n"));
+    CHECK(prints("DIM s AS STRING = \"abcdef\"\n"
+                 "DIM f AS STRING * 4 = \"xy\"\n"
+                 "LSET s = f\n"
+                 "PRINT LEN(s); ASC(s, 2); ASC(s, 3); ASC(s, 5)\n"
+                 "RSET s = f\n"
+                 "PRINT LEN(s); ASC(s, 1); ASC(s, 3); ASC(s, 6)",
+                 " 6121032\n"
+                 " 6321200\n"));
+    CHECK(prints("DIM a(2) AS STRING\n"
+                 "a(1) = \"hello\"\n"
+                 "RSET a(1) = \"x\"\n"
+                 "PRINT \"[\" & a(1) & \"]\"\n"
+                 "TYPE T\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "r.s = \"1234\"\n"
+                 "LSET r.s = \"ab\"\n"
+                 "PRINT \"[\" & r.s & \"]\"",
+                 "[    x]\n"
+                 "[ab  ]\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T, y AS T\n"
+                 "y.a = 1: y.b = 2\n"
+                 "LSET x = y\n"
+                 "PRINT x.a; x.b",
+                 " 1 2\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "LSET s => \"x\"\n"
+                 "PRINT \"[\" & s & \"]\"",
+                 "[x  ]\n"));
+    CHECK(prints("FUNCTION f () AS STRING\n"
+                 "  RETURN \"abc\"\n"
+                 "END FUNCTION\n"
+                 "LSET f() = \"x\"\n"
+                 "PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "LSET (s) = \"x\"\n"
+                 "PRINT s",
+                 "x  \n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "LSET s = \"x\" & \"y\"\n"
+                 "PRINT \"[\" & s & \"]\"",
+                 "[xy ]\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "IF 1 THEN LSET s = \"x\": PRINT \"[\" & s & \"]\"",
+                 "[x  ]\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "LSET$ s = \"x\"\n"
+                 "PRINT s",
+                 "x  \n"));
+    CHECK(prints("SUB p (BYREF t AS STRING)\n"
+                 "  RSET t = \"Z\"\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"abc\"\n"
+                 "p s\n"
+                 "PRINT \"[\" & s & \"]\"",
+                 "[  Z]\n"));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING * 3\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T, y AS T\n"
+                 "y.s = \"abc\": y.n = 3\n"
+                 "LSET x = y\n"
+                 "PRINT x.s; x.n",
+                 "abc 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE OPERATOR LET (BYREF o AS T)\n"
+                 "END TYPE\n"
+                 "OPERATOR T.LET (BYREF o AS T)\n"
+                 "  PRINT \"let\"\n"
+                 "  n = o.n + 100\n"
+                 "END OPERATOR\n"
+                 "DIM x AS T, y AS T\n"
+                 "y.n = 3\n"
+                 "LSET x = y\n"
+                 "PRINT x.n",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM a(1) AS T\n"
+                 "a(1).n = 4\n"
+                 "LSET a(0) = a(1)\n"
+                 "PRINT a(0).n",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION f () AS T\n"
+                 "  DIM r AS T\n"
+                 "  r.n = 7\n"
+                 "  RETURN r\n"
+                 "END FUNCTION\n"
+                 "DIM x AS T\n"
+                 "LSET x = f()",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T, y AS T\n"
+                 "LSET x, y\n"
+                 "PRINT x.n",
+                 " 0\n"));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T, y AS T\n"
+                 "y.s = \"hello\": y.n = 3\n"
+                 "LSET x = y\n"
+                 "y.s = \"changed\"\n"
+                 "PRINT x.s; x.n\n"
+                 "x.s = \"\"\n"
+                 "PRINT y.s",
+                 "hello 3\nchanged\n"));
+}
+
+/**
  * ERASE: fixed arrays cleared, others freed, as fbc does.
  */
 static void test_erase(void) {
@@ -11687,4 +11857,5 @@ void test_interpreter(void) {
     test_fixed_strings();
     test_fixed_strings_more();
     test_mid_and_redim();
+    test_lset();
 }

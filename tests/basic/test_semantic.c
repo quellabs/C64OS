@@ -8617,6 +8617,81 @@ static void test_mid_and_redim_errors(void) {
 }
 
 /**
+ * LSET and RSET errors, as fbc gives them; LSET of a record of another
+ * TYPE waits for the memory model (INVALID DATA TYPES until then).
+ */
+static void test_lset_errors(void) {
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T, y AS T\n"
+                "RSET x = y",
+                BASIC_ERR_INVALID_DATA_TYPES, 5));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "LSET n = \"a\"",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("DIM s AS STRING\n"
+                "LSET s = 5",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("CONST c = \"abc\"\n"
+                "LSET c = \"x\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(fails("LSET \"abc\" = \"x\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 1));
+    CHECK(fails("DIM s AS STRING\n"
+                "LSET s \"x\"",
+                BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("LSET",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM s AS STRING\n"
+                "LSET s",
+                BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("DIM s AS STRING\n"
+                "LSET s += \"x\"",
+                BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("DIM lset AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T\n"
+                "DIM s AS STRING\n"
+                "LSET x = s",
+                BASIC_ERR_INVALID_DATA_TYPES, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T\n"
+                "DIM s AS STRING\n"
+                "LSET s = x",
+                BASIC_ERR_INVALID_DATA_TYPES, 6));
+    CHECK(fails("DIM a(2) AS STRING\n"
+                "LSET a = \"x\"",
+                BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "LSET s = \"x\" ELSE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("DIM b AS BOOLEAN\n"
+                "LSET b = \"x\"",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T\n"
+                "LSET x = TYPE<T>(5)",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE U\n"
+                "  c AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T, y AS U\n"
+                "LSET x = y",
+                BASIC_ERR_INVALID_DATA_TYPES, 8));
+}
+
+/**
  * ERASE's errors, as fbc gives them.
  */
 static void test_erase_errors(void) {
@@ -8770,6 +8845,7 @@ void test_semantic(void) {
     test_erase_errors();
     test_fixed_string_errors();
     test_mid_and_redim_errors();
+    test_lset_errors();
     test_slots();
     test_placement();
     test_labels();

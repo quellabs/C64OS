@@ -552,6 +552,9 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_swap(p);
     case TOK_MID:
         return rule_mid(p);
+    case TOK_LSET:
+    case TOK_RSET:
+        return rule_lset(p);
     case TOK_ERASE:
         return rule_erase(p);
     case TOK_PRINT:

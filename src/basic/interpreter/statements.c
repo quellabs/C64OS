@@ -754,6 +754,23 @@ static void exec_swap(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Puts the string MID, LSET or RSET changed back where it came from, or
+ * lets it go if it is no place's (a FUNCTION's value).
+ *
+ * @param in      the interpreter
+ * @param target  the NAME or MEMBER it came from
+ * @param dst     its cell, or NULL for no place
+ * @param value   the string, which this takes over
+ */
+static void put_back(interp_t *in, const ast_node_t *target, cell_t *dst, cell_t value) {
+    if (dst) {
+        store(in, target->symbol, dst, value, target->line);
+    } else {
+        cell_clear(in->heap, &value);
+    }
+}
+
+/**
  * The MID statement: puts text's characters over the string's from start
  * on, as fbc's fb_StrAssignMid does: at most length of them (all of them
  * for a length below 0), never past the string's end, which stays where
@@ -791,12 +808,69 @@ static void exec_mid(interp_t *in, const ast_node_t *node) {
         cell_clear(in->heap, &was);
         was = cell_string(out);
     }
-    if (dst) {
-        store(in, node->a->symbol, dst, was, node->line);
-    } else {
-        cell_clear(in->heap, &was);
-    }
+    put_back(in, node->a, dst, was);
     cell_clear(in->heap, &text);
+}
+
+/**
+ * A string as LSET or RSET leaves it, as fbc's fb_StrLset and fb_StrRset
+ * make it: as long as it was, the text at its left (LSET) or right (RSET)
+ * end, cut to fit, and spaces in the rest. An empty string stays empty.
+ *
+ * @param in    the interpreter
+ * @param was   the string set, which the result takes over
+ * @param text  the text
+ * @param right true for RSET
+ * @param line  the program line, for errors
+ * @return      the string set
+ */
+static cell_t lset_text(interp_t *in, cell_t was, const cell_t *text, bool right, uint32_t line) {
+    uint32_t size = string_length(was.string);
+    uint32_t have = string_length(text->string);
+    if (size == 0) {
+        return was;
+    }
+
+    /* Spaces first, then the text where it goes. */
+    uint32_t        keep = have < size ? have : size;
+    uint32_t        from = right ? size - keep : 0;
+    basic_string_t *out  = string_new(in->heap, NULL, size, line);
+    for (uint32_t i = 0; i < size; i++) {
+        out->text[i] = ' ';
+    }
+    for (uint32_t i = 0; i < keep; i++) {
+        out->text[from + i] = string_text(text->string)[i];
+    }
+    cell_clear(in->heap, &was);
+    return cell_string(out);
+}
+
+/**
+ * Runs LSET or RSET. A string target is set by lset_text; a STRING * n
+ * in all its n characters. A record is copied field by field, as fbc
+ * copies its bytes: no LET operator runs. A target that is no place (a
+ * FUNCTION's value) is worked out and let go. The value is worked out
+ * first, as fbc passes it last.
+ *
+ * @param in    the interpreter
+ * @param node  the LSET
+ */
+static void exec_lset(interp_t *in, const ast_node_t *node) {
+    cell_t  value = settle(in, node->b, eval(in, node->b));
+    cell_t *dst   = symbols_is_place(node->a) ? target_cell(in, node->a) : NULL;
+    if (value.tag == CELL_RECORD) {
+        if (dst) {
+            store(in, node->a->symbol, dst, value, node->line);
+            return;
+        }
+        temporary(in, value, node->line);
+        temporary(in, eval(in, node->a), node->line);
+        return;
+    }
+
+    cell_t was = lset_text(in, eval(in, node->a), &value, node->op == TOK_RSET, node->line);
+    put_back(in, node->a, dst, was);
+    cell_clear(in->heap, &value);
 }
 
 /**
@@ -815,6 +889,9 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     case AST_MID:
         exec_mid(in, node);
+        break;
+    case AST_LSET:
+        exec_lset(in, node);
         break;
     case AST_ERASE:
         exec_erase(in, node);

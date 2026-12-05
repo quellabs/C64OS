@@ -2781,6 +2781,75 @@ static void check_mid(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Whether an LSET's target or record value is something fbc finds a
+ * symbol for: a variable, element, field or a FUNCTION's value. Anything
+ * else (a value in parentheses with operators, TYPE<T>(...)) is EXPECTED
+ * IDENTIFIER.
+ *
+ * @param node  the target or value
+ * @return      true if it is
+ */
+static bool lset_named(const ast_node_t *node) {
+    return node->kind == AST_NAME || node->kind == AST_MEMBER || node->kind == AST_CALL;
+}
+
+/**
+ * Checks LSET's or RSET's target, with fbc's errors: a whole array is
+ * ARRAY ACCESS, INDEX EXPECTED; anything but a string or record (and a
+ * record for RSET) INVALID DATA TYPES; a constant string CANNOT MODIFY A
+ * CONSTANT; what has no symbol EXPECTED IDENTIFIER.
+ *
+ * @param s     the analysis
+ * @param node  the LSET
+ * @return      the target's type
+ */
+static basic_type_t lset_target(semantic_t *s, ast_node_t *node) {
+    ast_node_t *target = node->a;
+    if (target->kind == AST_NAME && target->symbol && target->symbol->kind == SYM_ARRAY) {
+        expect_indexed(s, target);
+    }
+    basic_type_t type = check_expression(s, target);
+    if ((type != TYPE_STRING && type != TYPE_RECORD)
+        || (type == TYPE_RECORD && node->op == TOK_RSET)) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    if (semantic_constant(target)) {
+        semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+    }
+    if (!lset_named(target)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line);
+    }
+    return type;
+}
+
+/**
+ * Checks LSET or RSET as fbc does (lset_target): the value is a string
+ * or a record, a record only for a record (INVALID DATA TYPES), and a
+ * record value has a symbol (EXPECTED IDENTIFIER). A record of another
+ * TYPE would be copied byte by byte, which needs the records' memory
+ * layout (the memory model): INVALID DATA TYPES until then. A STRING * n
+ * is set, and read, in all its n characters.
+ *
+ * @param s     the analysis
+ * @param node  the LSET
+ */
+static void check_lset(semantic_t *s, ast_node_t *node) {
+    basic_type_t type  = lset_target(s, node);
+    basic_type_t value = check_expression(s, node->b);
+    if ((value != TYPE_STRING && value != TYPE_RECORD) || value != type) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    if (type == TYPE_RECORD && !lset_named(node->b)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line);
+    }
+    if (type == TYPE_RECORD && node->a->symbol->record != node->b->symbol->record) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    fixed_read_whole(node->a);
+    fixed_read_whole(node->b);
+}
+
+/**
  * Checks ERASE's arrays, with fbc's errors: an array with indexes is a
  * TYPE MISMATCH (fbc passes the element where the array is wanted), a
  * CONST or any other value INVALID DATA TYPES, a variable, field or
@@ -2854,6 +2923,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_MID:
         check_mid(s, node);
+        break;
+    case AST_LSET:
+        check_lset(s, node);
         break;
     case AST_ERASE:
         check_erase(s, node);

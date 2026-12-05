@@ -86,6 +86,8 @@
  *   DIM       a: the DECLs; flags SHARED, or STATIC for STATIC
  *   REDIM     a: the DECLs; flags PRESERVE, SHARED
  *   ERASE     a: the arrays (NAMEs or MEMBERs, without indexes)
+ *   LSET      LSET or RSET (op TOK_LSET or TOK_RSET): a: what is set (as
+ *             rule_target reads it); b: the value
  *   MID       the MID statement, MID(a, b[, c]) = d: a: the string
  *             changed; b: where from; c: how many characters, if given;
  *             d: the characters put in
@@ -205,6 +207,7 @@ typedef enum {
     AST_ASSIGN,
     AST_SWAP,
     AST_MID,
+    AST_LSET,
     AST_ERASE,
     AST_RESULT,
     AST_CALL,

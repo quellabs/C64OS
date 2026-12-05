@@ -125,6 +125,7 @@
     X(LONGINT, "LONGINT")         \
     X(LOOP, "LOOP")               \
     X(LPRINT, "LPRINT")           \
+    X(LSET, "LSET")               \
     X(LTRIM, "LTRIM")             \
     X(MID, "MID")                 \
     X(MKDIR, "MKDIR")             \
@@ -166,6 +167,7 @@
     X(RIGHT, "RIGHT")             \
     X(RMDIR, "RMDIR")             \
     X(RND, "RND")                 \
+    X(RSET, "RSET")               \
     X(RTRIM, "RTRIM")             \
     X(RUN, "RUN")                 \
     X(SCOPE, "SCOPE")             \

@@ -187,6 +187,18 @@ as bugs.
   does not have yet.
 - **Issue:** none filed.
 
+### LSET of a record with a STRING field
+
+- **fbc:** `LSET x = y` for records of a `TYPE` with a `STRING` field
+  copies the record's bytes, so the field's string itself is not copied:
+  both records then point at the same text. After `y.s = "changed"`,
+  `x.s` reads `"chang"` (the old length over the new text), and once
+  either is changed again the other holds garbage.
+- **Expected:** each record has its own text, as a field-by-field copy
+  gives.
+- **BASIC:** copies the field's value: `x.s` stays `"hello"`.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

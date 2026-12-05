@@ -321,6 +321,31 @@ ast_node_t *rule_mid(parser_t *p) {
 }
 
 /**
+ * Reads LSET or RSET target = value, as fbc's cLRSetStmt does: the target
+ * as a variable is read (rule_target), then "," or "=" (or "=>").
+ *
+ * @param p  the parser
+ * @return   its LSET node, op the keyword
+ */
+ast_node_t *rule_lset(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_LSET, t.line);
+    node->op         = t.type;
+    if (parser_at_statement_end(p)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line); /* LSET alone */
+    }
+    node->a = rule_target(p);
+
+    /* fbc takes a "," as well as an "=", and asks for a "," if neither. */
+    if (!lexer_optional_match(&p->lx, TOK_COMMA, NULL)
+        && !lexer_optional_match(&p->lx, TOK_EQUAL, NULL)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_COMMA, t.line);
+    }
+    node->b = rule_expression(p);
+    return node;
+}
+
+/**
  * Reads ERASE array, ...: each a name or array field, as fbc reads a
  * variable there; what is no array is an error once its kind is known
  * (check_types). Empty parentheses end the name, as in fbc (EXPECTED

@@ -204,6 +204,8 @@ static void test_declarations(void) {
     CHECK(tree_is("MID(s, 2, n) = \"ab\": MID$(s, 1) => t", "(MID s 2 n \"ab\") (MID s 1 t)"));
     CHECK(fails("REDIM s AS STRING", false, BASIC_ERR_EXPECTED_ARRAY, 1));
     CHECK(fails("REDIM SHARED a(3)", false, BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(tree_is("LSET s = \"ab\": RSET a(1), t", "(LSET s \"ab\") (RSET a(1) t)"));
+    CHECK(fails("LSET s \"x\"", false, BASIC_ERR_EXPECTED_COMMA, 1));
     CHECK(fails("MID s, 1 = \"x\"", false, BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
     CHECK(tree_is("VAR title = \"MAZE\", x = 7", "(VAR (title = \"MAZE\") (x = 7))"));
     CHECK(tree_is("CONST W = 320, H AS DOUBLE = 200", "(CONST (W = 320) (H DOUBLE = 200))"));

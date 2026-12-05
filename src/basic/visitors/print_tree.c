@@ -701,6 +701,12 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         put_part(w, node->b);
         put(w, ")");
         break;
+    case AST_LSET:
+        put_head(w, node->op == TOK_RSET ? "RSET" : "LSET");
+        put_part(w, node->a);
+        put_part(w, node->b);
+        put(w, ")");
+        break;
     case AST_MID:
         put_head(w, "MID");
         put_part(w, node->a);
