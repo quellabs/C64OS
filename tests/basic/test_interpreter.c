@@ -310,7 +310,7 @@ static void test_functions(void) {
     CHECK(prints("RANDOMIZE 1\nDIM r AS DOUBLE = RND\nRANDOMIZE 1\nPRINT RND = r; RND(0) = r; "
                  "RND < 1",
                  "-1-1-1\n"));
-    CHECK(prints("PRINT RGB(255, 128, 1); TIME", "1674444900:00:00\n"));
+    CHECK(prints("PRINT RGB(255, 128, 1); TIME", "429493452900:00:00\n"));
     CHECK(prints("PRINT SQR(-1); LOG(0); LOG(-1); EXP(1000)", "-1.#IND-1.#INF 1.#QNAN 1.#INF\n"));
     CHECK(prints("PRINT LOG(1 / 0); EXP(1 / 0); EXP(-1 / 0); SQR(1 / 0); SIN(1 / 0); COS(1 / 0)",
                  " 1.#INF 1.#INF 0 1.#INF 1.#QNAN 1.#QNAN\n"));
@@ -2553,7 +2553,7 @@ static void test_machine(void) {
     CHECK(prints("SLEEP 100: PRINT TIMER > 0", "-1\n"));
     CHECK(stops("POKE 0, 1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(stops("POKE &H1000, 256", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
-    CHECK(stops("LOCATE 100, 1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("LOCATE 100, 1: PRINT ERR", " 0\n"));
 
     /* STOP stops a program, even a loop that runs no statements. */
     reset();
@@ -2859,7 +2859,7 @@ static void test_graphics(void) {
     CHECK(prints("SCREEN 13: COLOR 5: PSET (0, 0): PRINT POINT(0, 0)",
                  "<GFX 320x200x8><MODE 1><00000F/000000><000005/000000>5\n"));
     CHECK(prints("SCREENRES 10, 10, 32: PSET (0, 0), &HFF8000: PRINT HEX(POINT(0, 0))",
-                 "<GFX 10x10x32><MODE 1><FFFFFF/000000>FF8000\n"));
+                 "<GFX 10x10x32><MODE 1><FFFFFFFF/FF000000>FF8000\n"));
     CHECK(prints("COLOR 14, 1: SCREEN 13: SCREEN 0",
                  "<FFFF55/0000AA><GFX 320x200x8><MODE 1><00000F/000000><MODE 0><FFFF55/0000AA>"));
     CHECK(prints("PALETTE 1, 255, 0, 0: PALETTE 1, &H3F0000: PALETTE",
@@ -2871,7 +2871,8 @@ static void test_graphics(void) {
     CHECK(stops("PSET (0, 0)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(stops("SCREEN 3", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(stops("SCREEN 13, 24", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
-    CHECK(stops("SCREEN 13\nCOLOR 256", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 2));
+    CHECK(prints("SCREEN 13: COLOR 261: PSET (0, 0): PRINT POINT(0, 0)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><000005/000000>5\n"));
     CHECK(stops("SCREEN 13\nPSET (70000, 0)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 2));
     CHECK(stops("PALETTE 1, 64", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 }
@@ -11898,6 +11899,649 @@ static void test_type_names(void) {
 }
 
 /**
+ * Corners of FreeBASIC, with fbc's results: RGB and RGBA as fbc's macros
+ * (with the alpha byte), a name and ":" that calls a SUB declared above,
+ * UBOUND and LBOUND of a dimension that is not there, TYPE(...) taking
+ * its TYPE from where its value goes, and TYPE names that are keywords.
+ */
+static void test_fbc_corners(void) {
+    CHECK(prints("PRINT RGB(1, 2, 3)",
+                 "4278256131\n"));
+    CHECK(prints("PRINT HEX(RGB(255, 0, 128))",
+                 "FFFF0080\n"));
+    CHECK(prints("DIM c AS ULONG = RGB(10, 20, 30)\n"
+                 "PRINT c AND &HFFFFFF",
+                 " 660510\n"));
+    CHECK(prints("DIM n AS INTEGER = RGB(1, 2, 3)\n"
+                 "PRINT n",
+                 " 4278256131\n"));
+    CHECK(prints("DIM n AS LONG = RGB(1, 2, 3)\n"
+                 "PRINT n",
+                 "-16711165\n"));
+    CHECK(prints("PRINT RGB(256, -1, 3.7)",
+                 "4278255364\n"));
+    CHECK(prints("PRINT RGB(\"a\", 2, 3)",
+                 "4278190595\n"));
+    CHECK(prints("PRINT LEN(RGB(1,2,3))",
+                 " 4\n"));
+    CHECK(prints("PRINT RGB(1, 2, 3) + 1",
+                 " 4278256132\n"));
+    CHECK(prints("PRINT -RGB(0, 0, 0)",
+                 "-4278190080\n"));
+    CHECK(prints("SUB p\n"
+                 "  PRINT \"called\"\n"
+                 "END SUB\n"
+                 "p: p",
+                 "called\n"
+                 "called\n"));
+    CHECK(prints("SUB p\n"
+                 "  PRINT \"called\"\n"
+                 "END SUB\n"
+                 "p:\n"
+                 "PRINT \"after\"",
+                 "called\n"
+                 "after\n"));
+    CHECK(prints("DIM p AS INTEGER\n"
+                 "p: PRINT \"lbl\"",
+                 "lbl\n"));
+    CHECK(prints("p: PRINT \"lbl\"\n"
+                 "SUB p\n"
+                 "  PRINT \"called\"\n"
+                 "END SUB",
+                 "lbl\n"));
+    CHECK(prints("SUB p(n AS INTEGER = 4)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "p:",
+                 " 4\n"));
+    CHECK(prints("FUNCTION f() AS INTEGER\n"
+                 "  PRINT \"f\"\n"
+                 "  RETURN 1\n"
+                 "END FUNCTION\n"
+                 "f:",
+                 "f\n"));
+    CHECK(prints("SUB p\n"
+                 "  PRINT \"called\"\n"
+                 "END SUB\n"
+                 "SUB q\n"
+                 "  p:\n"
+                 "END SUB\n"
+                 "q",
+                 "called\n"));
+    CHECK(prints("SUB p\n"
+                 "  PRINT \"called\"\n"
+                 "END SUB\n"
+                 "IF 1 THEN p: PRINT \"x\"",
+                 "called\n"
+                 "x\n"));
+    CHECK(prints("SUB p\n"
+                 "  PRINT \"called\"\n"
+                 "END SUB\n"
+                 "   p:   \n"
+                 "PRINT \"b\"",
+                 "called\n"
+                 "b\n"));
+    CHECK(prints("DIM a(1 TO 3, 5) AS INTEGER\n"
+                 "PRINT UBOUND(a, 0); LBOUND(a, 0)",
+                 " 2 1\n"));
+    CHECK(prints("DIM a(1 TO 3, 5) AS INTEGER\n"
+                 "PRINT UBOUND(a, 3); LBOUND(a, 3)",
+                 "-1 0\n"));
+    CHECK(prints("DIM a(1 TO 3, 5) AS INTEGER\n"
+                 "PRINT UBOUND(a, -1); LBOUND(a, -1)",
+                 "-1 0\n"));
+    CHECK(prints("DIM a(1 TO 3, 5) AS INTEGER\n"
+                 "DIM d AS INTEGER = 0\n"
+                 "PRINT UBOUND(a, d); LBOUND(a, d)",
+                 " 2 1\n"));
+    CHECK(prints("DIM a(1 TO 3, 5) AS INTEGER\n"
+                 "DIM d AS INTEGER = 7\n"
+                 "PRINT UBOUND(a, d); LBOUND(a, d)",
+                 "-1 0\n"));
+    CHECK(prints("DIM a() AS INTEGER\n"
+                 "PRINT UBOUND(a, 0); LBOUND(a, 0); UBOUND(a, 1); LBOUND(a, 1)",
+                 " 0 1-1 0\n"));
+    CHECK(prints("DIM a() AS INTEGER\n"
+                 "PRINT UBOUND(a); LBOUND(a)",
+                 "-1 0\n"));
+    CHECK(prints("DIM a(2 TO 4) AS INTEGER\n"
+                 "PRINT UBOUND(a, 0); LBOUND(a, 0); UBOUND(a, 1); UBOUND(a, 2); LBOUND(a, 2)",
+                 " 1 1 4-1 0\n"));
+    CHECK(prints("DIM a(1 TO 3, 5) AS INTEGER\n"
+                 "DIM d AS INTEGER = -3\n"
+                 "PRINT UBOUND(a, d); LBOUND(a, d)",
+                 "-1 0\n"));
+    CHECK(prints("DIM a(1 TO 3, 5) AS INTEGER\n"
+                 "PRINT UBOUND(a, 2.6)",
+                 "-1\n"));
+    CHECK(prints("LOCATE 100, 100\n"
+                 "PRINT \"x\"",
+                 "x\n"));
+    CHECK(prints("LOCATE 0, 0\n"
+                 "PRINT \"x\"",
+                 "x\n"));
+    CHECK(prints("LOCATE -1\n"
+                 "PRINT \"x\"",
+                 "x\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T\n"
+                 "x = TYPE(1, 2)\n"
+                 "PRINT x.a; x.b",
+                 " 1 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T = TYPE(1, 2)\n"
+                 "PRINT x.a; x.b",
+                 " 1 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p(y AS T)\n"
+                 "  PRINT y.a\n"
+                 "END SUB\n"
+                 "p TYPE(5, 6)",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION f() AS T\n"
+                 "  RETURN TYPE(3, 4)\n"
+                 "END FUNCTION\n"
+                 "PRINT f().b",
+                 " 4\n"));
+    CHECK(prints("TYPE PRINT\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s(v AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.s(v AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE PROPERTY p(v AS INTEGER)\n"
+                 "  DECLARE PROPERTY p AS INTEGER\n"
+                 "END TYPE\n"
+                 "PROPERTY T.p(v AS INTEGER)\n"
+                 "END PROPERTY\n"
+                 "PROPERTY T.p AS INTEGER\n"
+                 "  RETURN 1\n"
+                 "END PROPERTY",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR(v AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T(v AS INTEGER)\n"
+                 "END CONSTRUCTOR",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s(x AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.s(x AS INTEGER)\n"
+                 "  DIM v AS INTEGER\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE STATIC SUB s(v AS INTEGER)\n"
+                 "END TYPE\n"
+                 "STATIC SUB T.s(v AS INTEGER)\n"
+                 "  PRINT v\n"
+                 "END SUB\n"
+                 "T.s 4",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s(V AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.s(V AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s(w AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.s(v AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  FOR v AS INTEGER = 1 TO 2\n"
+                 "  NEXT\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE OPERATOR LET(v AS INTEGER)\n"
+                 "END TYPE\n"
+                 "OPERATOR T.LET(v AS INTEGER)\n"
+                 "END OPERATOR",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE FUNCTION f(v AS INTEGER) AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION T.f(v AS INTEGER) AS INTEGER\n"
+                 "  RETURN v\n"
+                 "END FUNCTION",
+                 ""));
+    CHECK(prints("TYPE B\n"
+                 "  v AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE T EXTENDS B\n"
+                 "  w AS INTEGER\n"
+                 "  DECLARE SUB s(v AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.s(v AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS INTEGER\n"
+                 "n = TYPE(5)\n"
+                 "PRINT n",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM s AS STRING\n"
+                 "s = TYPE(\"a\")\n"
+                 "PRINT s",
+                 "a\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS INTEGER = TYPE(7)\n"
+                 "PRINT n",
+                 " 7\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS DOUBLE = TYPE(7.5)\n"
+                 "PRINT n",
+                 " 7.5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION f() AS INTEGER\n"
+                 "  RETURN TYPE(3)\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS INTEGER\n"
+                 "n += TYPE(2)\n"
+                 "PRINT n",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "p TYPE(4)",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS INTEGER\n"
+                 "n = TYPE(1) + 1\n"
+                 "PRINT n",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T\n"
+                 "x = TYPE(1)\n"
+                 "PRINT x.a; x.b",
+                 " 1 0\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T\n"
+                 "x = TYPE(1) \n"
+                 "PRINT x.a",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS BYTE\n"
+                 "n = TYPE(300)\n"
+                 "PRINT n",
+                 " 44\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT TYPE<T>(1, 2).b",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS INTEGER\n"
+                 "n = (TYPE(5))\n"
+                 "PRINT n",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T\n"
+                 "x = (TYPE(1, 2))\n"
+                 "PRINT x.a",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T\n"
+                 "SWAP x, x\n"
+                 "x = IIF(1, TYPE(1, 2), x)",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS INTEGER = 3\n"
+                 "n = TYPE(n * 2)\n"
+                 "PRINT n",
+                 " 6\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM a(2) AS INTEGER\n"
+                 "a(1) = TYPE(9)\n"
+                 "PRINT a(1)",
+                 " 9\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS T\n"
+                 "x.a = TYPE(9)\n"
+                 "PRINT x.a",
+                 " 9\n"));
+    CHECK(prints("PRINT CAST(INTEGER, \"x\")",
+                 " 0\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS BYTE\n"
+                 "n = TYPE(300) + 0\n"
+                 "PRINT n",
+                 " 44\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM n AS INTEGER\n"
+                 "n = TYPE(2.5) * 2\n"
+                 "PRINT n",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T\n"
+                 "  a = 4\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM x AS T\n"
+                 "x = TYPE<T>()\n"
+                 "PRINT x.a\n"
+                 "x = TYPE()\n"
+                 "PRINT x.a",
+                 " 4\n"
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  STATIC c AS INTEGER\n"
+                 "  DECLARE SUB s(c AS INTEGER)\n"
+                 "END TYPE\n"
+                 "DIM T.c AS INTEGER\n"
+                 "SUB T.s(c AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  STATIC c AS INTEGER\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "DIM T.c AS INTEGER\n"
+                 "SUB T.s()\n"
+                 "  DIM c AS INTEGER\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB m()\n"
+                 "END TYPE\n"
+                 "SUB T.m()\n"
+                 "END SUB\n"
+                 "SUB other(m AS INTEGER)\n"
+                 "  PRINT m\n"
+                 "END SUB\n"
+                 "other 3",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR(t AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T(t AS INTEGER)\n"
+                 "END CONSTRUCTOR",
+                 ""));
+    CHECK(prints("TYPE B\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB m()\n"
+                 "END TYPE\n"
+                 "SUB B.m()\n"
+                 "END SUB\n"
+                 "TYPE T EXTENDS B\n"
+                 "  w AS INTEGER\n"
+                 "  DECLARE SUB s(m AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.s(m AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB m()\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.m()\n"
+                 "END SUB\n"
+                 "SUB T.s()\n"
+                 "  m: PRINT 1\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s(x AS INTEGER)\n"
+                 "END TYPE\n"
+                 "TYPE U\n"
+                 "  w AS INTEGER\n"
+                 "  DECLARE SUB q()\n"
+                 "END TYPE\n"
+                 "SUB U.q()\n"
+                 "END SUB\n"
+                 "SUB T.s(x AS INTEGER)\n"
+                 "  DIM t AS INTEGER\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s(x AS INTEGER)\n"
+                 "END TYPE\n"
+                 "TYPE U\n"
+                 "  w AS INTEGER\n"
+                 "  DECLARE SUB q()\n"
+                 "END TYPE\n"
+                 "SUB U.q()\n"
+                 "END SUB\n"
+                 "SUB T.s(x AS INTEGER)\n"
+                 "  DIM u AS INTEGER\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s(x AS INTEGER)\n"
+                 "END TYPE\n"
+                 "TYPE U\n"
+                 "  w AS INTEGER\n"
+                 "  DECLARE SUB q()\n"
+                 "END TYPE\n"
+                 "SUB U.q()\n"
+                 "END SUB\n"
+                 "SUB T.s(t AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE SUB s(x AS INTEGER)\n"
+                 "END TYPE\n"
+                 "TYPE U\n"
+                 "  w AS INTEGER\n"
+                 "  DECLARE SUB q()\n"
+                 "END TYPE\n"
+                 "SUB U.q()\n"
+                 "END SUB\n"
+                 "SUB T.s(u AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR(t AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T(t AS INTEGER)\n"
+                 "  DIM q AS INTEGER = t\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM x AS T = T(4)\n"
+                 "PRINT x.v",
+                 " 0\n"));
+    CHECK(prints("SUB f(a AS INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "f((5))",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER = 3\n"
+                 "END TYPE\n"
+                 "DIM x AS T = TYPE<T>()\n"
+                 "PRINT x.a",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM x AS T\n"
+                 "x = TYPE()\n"
+                 "PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("TYPE U\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "TYPE T\n"
+                 "  u AS U\n"
+                 "END TYPE\n"
+                 "DIM x AS T = TYPE<T>()\n"
+                 "PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("TYPE PRINT\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS PRINT\n"
+                 "x.a = 3\n"
+                 "PRINT x.a",
+                 " 3\n"));
+    CHECK(prints("TYPE LEN\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE",
+                 ""));
+    CHECK(prints("TYPE CLS\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS CLS\n"
+                 "x.a = 4\n"
+                 "PRINT x.a",
+                 " 4\n"));
+    CHECK(prints("TYPE INPUT\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE",
+                 ""));
+    CHECK(prints("TYPE PRINT AS INTEGER\n"
+                 "DIM n AS PRINT = 3\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(prints("TYPE MID\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE",
+                 ""));
+    CHECK(prints("TYPE CHR\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE",
+                 ""));
+    CHECK(prints("TYPE COLOR\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE",
+                 ""));
+    CHECK(prints("TYPE OPEN\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE",
+                 ""));
+    CHECK(prints("TYPE AS INTEGER x\n"
+                 "DIM n AS x = 3\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(prints("PRINT RGB(1, 2, 3); \"|\"; 5UL; \"|\"; CULNG(7); \"|\"",
+                 "4278256131|5|7|\n"));
+
+    /* Colours in graphics modes keep fbc's alpha byte at 32 bits. */
+    CHECK(prints("SCREENRES 64, 64, 32\nPRINT POINT(1, 1)\nPSET (1, 1)\nPRINT POINT(1, 1)\nCLS\n"
+                 "PRINT POINT(1, 1)",
+                 "<GFX 64x64x32><MODE 1><FFFFFFFF/FF000000>4278190080\n4294967295\n<CLS>"
+                 "4278190080\n"));
+    CHECK(prints("SCREENRES 64, 64, 32\nPSET (1, 1), RGB(1, 2, 3)\nPSET (2, 1), &H010203\n"
+                 "PRINT POINT(1, 1); POINT(2, 1); POINT(3, 1)",
+                 "<GFX 64x64x32><MODE 1><FFFFFFFF/FF000000>4278256131660514278190080\n"));
+    CHECK(prints("SCREENRES 64, 64, 16\nPSET (1, 1), RGB(255, 255, 255)\n"
+                 "PRINT POINT(1, 1); POINT(3, 1)",
+                 "<GFX 64x64x16><MODE 1><FFFFFF/000000>167772150\n"));
+    CHECK(prints("SCREENRES 64, 64, 8\nPSET (1, 1), RGB(1, 2, 3)\nPSET (2, 1), 300\n"
+                 "PRINT POINT(1, 1); POINT(2, 1)",
+                 "<GFX 64x64x8><MODE 1><00000F/000000>344\n"));
+    CHECK(prints("SCREENRES 64, 64, 32\nPSET (1, 1), -1\nPRINT POINT(1, 1)",
+                 "<GFX 64x64x32><MODE 1><FFFFFFFF/FF000000>4294967295\n"));
+}
+
+/**
  * ERASE: fixed arrays cleared, others freed, as fbc does.
  */
 static void test_erase(void) {
@@ -12385,4 +13029,5 @@ void test_interpreter(void) {
     test_mid_and_redim();
     test_lset();
     test_type_names();
+    test_fbc_corners();
 }

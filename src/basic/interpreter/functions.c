@@ -305,22 +305,27 @@ static basic_string_t *radix_text(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * LBOUND and UBOUND: an array's bounds.
+ * LBOUND and UBOUND: an array's bounds, as FreeBASIC's fb_ArrayLBound and
+ * fb_ArrayUBound give them. Dimension 0 tells how many dimensions the
+ * array has (UBOUND; LBOUND gives 1); a dimension it does not have, or
+ * any of an array not sized yet, gives 0 and -1.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
- * @return      the bound; for an array not sized yet, 0 and -1
+ * @return      the bound
  */
 static double bound(interp_t *in, const ast_node_t *node) {
-    const basic_array_t *a = array_cell(in, node->a)->array;
-    int64_t              d = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 1;
-    if (!a) {
-        return node->op == TOK_LBOUND ? 0 : -1;
+    const basic_array_t *a     = array_cell(in, node->a)->array;
+    int64_t              d     = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 1;
+    bool                 lower = node->op == TOK_LBOUND;
+    int64_t              dimensions = a ? a->dimensions : 0;
+    if (d == 0) {
+        return lower ? 1 : (double)dimensions;
     }
-    if (d < 1 || d > a->dimensions) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+    if (d < 0 || d > dimensions) {
+        return lower ? 0 : -1;
     }
-    return (double)(node->op == TOK_LBOUND ? a->lower[d - 1] : a->upper[d - 1]);
+    return (double)(lower ? a->lower[d - 1] : a->upper[d - 1]);
 }
 
 /**
@@ -487,11 +492,6 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         double          n = string_length(s);
         string_release(in->heap, s);
         return n;
-    }
-    case TOK_RGB: {
-        int64_t r = eval_integer(in, node->a), g = eval_integer(in, required(in, node, 1));
-        int64_t b = eval_integer(in, required(in, node, 2));
-        return (double)((r & 255) << 16 | (g & 255) << 8 | (b & 255));
     }
     case TOK_CSRLIN:
     case TOK_POS:

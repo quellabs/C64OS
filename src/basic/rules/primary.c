@@ -266,8 +266,10 @@ static ast_node_t *temporary(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_RECORD, t.line);
     if (lexer_optional_match(&p->lx, TOK_LESS, NULL)) {
         node->op = TOK_IDENTIFIER;
-        node->c  = parser_name(p, AST_NAME);
+        node->c  = rule_type_name(p, AST_NAME);
         lexer_match(&p->lx, TOK_GREATER);
+    } else if (lexer_peek(&p->lx).type != TOK_PAREN_OPEN) {
+        parser_raise(p, BASIC_ERR_INCOMPLETE_TYPE, t.line); /* PRINT TYPE */
     }
     lexer_match(&p->lx, TOK_PAREN_OPEN);
     node->flags = AST_PARENS;
@@ -288,7 +290,8 @@ static ast_node_t *temporary(parser_t *p) {
 /**
  * Makes the operand that stands in for one past where the source was
  * stopped for a parse error (lexer_halted): the analysis gives way to that
- * error once it reaches it (resolve_symbols).
+ * error once it reaches it (resolve_symbols). For a group in parentheses
+ * the halt cuts off, it holds what the group has so far as a.
  *
  * @param p  the parser
  * @return   a NUMBER flagged HALTED
@@ -339,6 +342,8 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_TYPE:
     case TOK_CAST:
     case TOK_IIF:
+    case TOK_RGB:
+    case TOK_RGBA:
     case TOK_WIDTH:
     case TOK_MINUS:
     case TOK_PLUS:
@@ -388,6 +393,11 @@ ast_node_t *rule_primary(parser_t *p) {
     if (t.type == TOK_PAREN_OPEN) {
         lexer_next(&p->lx);
         ast_node_t *inner = rule_expression(p);
+        if (lexer_halted(&p->lx)) {
+            ast_node_t *halted = halted_operand(p); /* (1, 2) cut off at its "," */
+            halted->a          = inner;
+            return halted;
+        }
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
         return rule_members(p, inner); /* (r).x, as in FreeBASIC */
     }
@@ -402,6 +412,9 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     if (t.type == TOK_IIF) {
         return rule_iif(p);
+    }
+    if (t.type == TOK_RGB || t.type == TOK_RGBA) {
+        return rule_colour_macro(p);
     }
     if (t.type == TOK_WIDTH) {
         return rule_width(p, true);

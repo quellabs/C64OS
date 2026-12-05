@@ -164,6 +164,7 @@
     X(RESUME, "RESUME")           \
     X(RETURN, "RETURN")           \
     X(RGB, "RGB")                 \
+    X(RGBA, "RGBA")               \
     X(RIGHT, "RIGHT")             \
     X(RMDIR, "RMDIR")             \
     X(RND, "RND")                 \

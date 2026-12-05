@@ -373,7 +373,9 @@ another (`?DUPLICATED DEFINITION ERROR`, also for `INTEGER` and
 field's `?EXPECTED VAR-LEN ARRAY ERROR`), as in fbc. An index outside the bounds is
 `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
 `UBOUND(a)` and `LBOUND(a)` give the bounds (`UBOUND(a, 2)` for the second
-dimension). As in FreeBASIC, a whole array is written `a()` where it is
+dimension). As in FreeBASIC, `UBOUND(a, 0)` is the number of dimensions
+and `LBOUND(a, 0)` is 1; a dimension the array does not have gives `-1`
+and `0`, not an error. Also as in FreeBASIC, a whole array is written `a()` where it is
 passed to a `SUB` or `FUNCTION` (`total(scores())`, where `total(scores)`
 is `?ARRAY ACCESS, INDEX EXPECTED ERROR`), and `a` in `UBOUND` and
 `LBOUND`; anywhere else a whole array is an error, and the `(` of `a()`
@@ -454,8 +456,20 @@ map(1).spot.x += 1
 - `TYPE<Spot>(1, 2)` makes a record on the spot: the values go to the
   fields in order, and fields left out are `0`. `TYPE<Spot>(here.spot)` is
   a copy, `TYPE<Spot>()` an empty record. Where the `TYPE` is clear from
-  where the record goes (`DIM`, `=`, an argument, `RETURN`) it can be left
-  out: `here.spot = TYPE(1, 2)`.
+  where the record goes (`DIM`, `=` and `+=`, an argument, `RETURN`, also
+  inside operators and `IIF` there) it can be left out:
+  `here.spot = TYPE(1, 2)`. Where a number or string goes, `TYPE(x)` is
+  just `x` (`n = TYPE(5)`; a string for a number is `?INVALID DATA TYPES
+  ERROR`, more values `?EXPECTED ')' ERROR`). Anywhere else (`PRINT`, `IF`,
+  `WITH`, `SWAP`, a `CONST`, an index, `TYPE(1, 2).x`) it is `?INCOMPLETE
+  TYPE ERROR`, as in fbc. `TYPE<Spot>()` or `TYPE()` with no values is
+  `?EXPECTED EXPRESSION ERROR`, unless the `TYPE` has a constructor, its
+  own or the one FreeBASIC makes for it (a `STRING` field, a field with a
+  starting value).
+- As in FreeBASIC, a `TYPE` may be named as a keyword that is not reserved:
+  the name of a built-in statement or function (`TYPE print`, then
+  `DIM x AS print`). Other keywords (`TYPE TO`, `TYPE INTEGER`), a number
+  or nothing are `?EXPECTED IDENTIFIER ERROR`.
 - As a starting value, a record's fields can be written in parentheses,
   `DIM s AS Spot = (1, 2)`, `(1)` for the first field alone, and an array
   field's values in braces: with `TYPE Track`, `laps AS INTEGER`,
@@ -1068,6 +1082,9 @@ WEND
   innermost block of that kind.
 - `CONTINUE FOR`, `CONTINUE DO`, `CONTINUE WHILE` go on with the next
   round.
+- A name and `:` at the start of a line is a label, but where a `SUB` or
+  `FUNCTION` of that name is declared above it, it calls that, as in
+  FreeBASIC (`p: PRINT 1` calls `p`, then prints).
 - `GOTO label` jumps to `label:` on a line of its own, in the same `SUB`,
   `FUNCTION` or main program. As in FreeBASIC it may leave blocks and
   also jump into one (`IF`, `ELSEIF`, `ELSE`, `CASE`, `FOR`, `DO`, `WHILE`,
@@ -1244,9 +1261,19 @@ graphics screen each keep their contents and their cursor while the other
 is shown.
 
 **Colours** are, in text mode and in 16- and 32-bit graphics, `&HRRGGBB`
-numbers, any of 16 million: `RGB(r, g, b)` builds one from 0-255 parts. In
-8-bit graphics they are palette numbers, 0-255; the palette starts as
-FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
+numbers, any of 16 million: `RGB(r, g, b)` builds one from 0-255 parts. As
+in FreeBASIC, `RGB` and `RGBA(r, g, b, a)` are macros: each part is cut to
+0-255 (`CUBYTE`), and the result is a `ULONG` `&HAARRGGBB`, `RGB`'s alpha
+byte `&HFF` (`RGB(1, 2, 3)` is `4278256131`). The names are FreeBASIC's
+macros, so a variable, `SUB` or `FUNCTION` named `RGB` is `?DUPLICATED
+DEFINITION ERROR` (with parentheses and the wrong number of values,
+`?ARGUMENT COUNT MISMATCH ERROR`). A 32-bit graphics screen keeps the
+alpha byte as fbc's does: it starts as `&HFF000000`, `COLOR` and `PSET`
+store the colour as given, and `POINT` gives all 32 bits; the screen
+shows only the `RRGGBB`. At 16 bits `POINT` has no alpha byte. In 8-bit
+graphics colours are palette numbers, 0-255 (a larger number is cut to
+its low byte); the palette starts as FreeBASIC's (the VGA's) and
+`PALETTE` changes it. No colour is an error. In text mode the numbers
 0-15 are the palette's first 16 colours, so FreeBASIC's `COLOR 14, 1`
 (yellow on blue) works; anything above 15 is an RGB colour.
 
@@ -1259,7 +1286,7 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT`; `SPC`, `TAB` and `USING` are below |
 | `WIDTH` | see below: the screen keeps its size |
 | `CLS` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it) |
-| `LOCATE row, col` | moves the cursor (from 1); either may be left out |
+| `LOCATE row, col` | moves the cursor (from 1); either may be left out (or 0: stays). As in FreeBASIC, a place off the screen does nothing, and is no error |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
 | `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. Coordinates may be off the screen, up to ±65535 |
@@ -1270,7 +1297,8 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 |---|---|
 | `POINT(x, y)` | a pixel's colour (a palette number at 8 bits); -1 off the screen |
 | `CSRLIN`, `POS` | the cursor's row and column |
-| `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255 |
+| `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255, alpha `&HFF` |
+| `RGBA(r, g, b, a)` | the same with its alpha part |
 
 FreeBASIC's mode numbers:
 
@@ -1525,7 +1553,7 @@ As in FreeBASIC:
 - A `DATA` value is a constant: a number, a string, a `CONST`, or
   operators and the functions FreeBASIC works out before the program runs
   of them (`2 + 3`, `k * 2`, `CHR(65) + "b"`, `LEN("abc")`). The functions
-  are those on numbers, `ASC`, `CHR`, `LEN`, `STR` and `RGB`; anything
+  are those on numbers, `ASC`, `CHR`, `LEN` and `STR`, and `RGB` and `RGBA`; anything
   else, such as a variable or `UCASE("a")`, is `?EXPECTED CONSTANT ERROR`
   before the program runs. The same holds for a `CONST`'s value.
 - `DATA` stands in the main program itself, not inside a `SUB` or
@@ -1720,11 +1748,11 @@ EXPRESSION ERROR` for an array.
 |---|---|
 | `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
-| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
+| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`) (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
 | `EXPECTED ';'` | anything but `;` after `SPC(n)`, `TAB(n)` or `USING`'s format, or between `USING`'s values (*before*) |
 | `EXPECTED FILE NUMBER EXPRESSION` | `#` without a number after it (`WIDTH #`) (*before*) |
-| `ILLEGAL SPECIFICATION` | a value for an array parameter to pass when left out, other than `= ANY`; a `BYVAL` parameter of `STRING * n` or `ZSTRING * n`, an array parameter of `STRING * n`, or a parameter of a `TYPE` alias of one (*before*) |
+| `ILLEGAL SPECIFICATION` | a value for an array parameter to pass when left out, other than `= ANY`; a `BYVAL` parameter of `STRING * n` or `ZSTRING * n`, an array parameter of `STRING * n`, or a parameter of a `TYPE` alias of one; a parameter whose type is no type (`SUB f(a AS TO)`, `SUB f(a AS Nope)`) (*before*) |
 | `FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED)` | a parameter of `STRING * n` or `ZSTRING * n`, but `BYVAL` or an array (*before*) |
 | `FIXED-LEN STRINGS CANNOT BE RETURNED FROM FUNCTIONS` | a `FUNCTION`, `PROPERTY` or `OPERATOR` that gives a `STRING * n` or `ZSTRING * n` (*before*) |
 | `PARAMETER CANNOT BE OPTIONAL` | a value to pass when left out for a `PROPERTY`'s parameter or an `OPERATOR`'s operand (*before*) |
@@ -1733,8 +1761,8 @@ EXPRESSION ERROR` for an array.
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
-| `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set (*before*) |
-| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()` (*before*) |
+| `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set; a list in parentheses where one value goes (`DIM n AS INTEGER = (1, 2)`, `f((1, 2))`, `n = TYPE(1, 2)`) (*before*) |
+| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()`; `ANY`, `BYVAL` or `BYREF` as a statement (*before*) |
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
 | `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
@@ -1743,8 +1771,9 @@ EXPRESSION ERROR` for an array.
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
+| `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type; in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`; `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
@@ -1915,8 +1944,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - `\` or `MOD` by 0, and `-9223372036854775808 \ -1`, stop the program
   with `?DIVISION BY ZERO ERROR` and `?OVERFLOW ERROR`, where FreeBASIC's
   program crashes.
-- `RGB` gives the colour without FreeBASIC's alpha byte (`&HFF000000`),
-  as the screen's colours take it.
 - Graphics modes are scaled into the screen rather than switching the
   monitor's resolution, and are never full screen without a border.
 - The old 2-, 4- and 16-colour modes (`SCREEN 1` to `12`) have the full

@@ -29,6 +29,17 @@ static bool is_type_keyword(token_type_t type) {
 }
 
 /**
+ * Whether a token may start a type: a type's keyword or a TYPE's name
+ * (rule_is_type_name).
+ *
+ * @param type  the token type
+ * @return      true if it may
+ */
+bool rule_starts_type(token_type_t type) {
+    return is_type_keyword(type) || rule_is_type_name(type);
+}
+
+/**
  * Reads the length of STRING * n or ZSTRING * n, after the "*": an
  * expression in which "=" compares only in parentheses, as in fbc. A
  * number of 0 or less is SYNTAX at once, as fbc says; check_types checks
@@ -64,13 +75,13 @@ static ast_node_t *fixed_length(parser_t *p) {
 token_type_t rule_type(parser_t *p, ast_node_t **name) {
     token_type_t next = lexer_peek(&p->lx).type;
     token_t      t;
-    if (name && (next == TOK_IDENTIFIER || token_runtime(next))) {
-        *name = parser_name(p, AST_NAME); /* TYPE left: no word FreeBASIC reserves */
+    if (name && rule_is_type_name(next)) {
+        *name = rule_type_name(p, AST_NAME); /* TYPE left: no word FreeBASIC reserves */
         t     = (token_t){ .type = TOK_IDENTIFIER, .line = (*name)->line };
     } else {
         t = lexer_next(&p->lx);
         if (!is_type_keyword(t.type)) {
-            parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+            parser_raise(p, name ? BASIC_ERR_EXPECTED_IDENTIFIER : BASIC_ERR_SYNTAX, t.line);
         }
     }
 
@@ -89,6 +100,38 @@ token_type_t rule_type(parser_t *p, ast_node_t **name) {
         parser_raise(p, BASIC_ERR_EXPECTED_POINTER, t.line);
     }
     return t.type;
+}
+
+/**
+ * Whether a token may be a TYPE's name, as fbc allows: a name, or a
+ * keyword it does not reserve, neither a keyword proper (token_reserved)
+ * nor an operator (TYPE print, DIM x AS print).
+ *
+ * @param type  the token's type
+ * @return      true if it may
+ */
+bool rule_is_type_name(token_type_t type) {
+    return type == TOK_IDENTIFIER
+           || (type >= TOK_KEYWORD_FIRST && !token_reserved(type) && !token_operator(type));
+}
+
+/**
+ * Takes a TYPE's name where one is declared or used as a type
+ * (rule_is_type_name); anything else is EXPECTED IDENTIFIER, as fbc says.
+ *
+ * @param p     the parser
+ * @param kind  the node's kind
+ * @return      the node, its text the name
+ */
+ast_node_t *rule_type_name(parser_t *p, ast_kind_t kind) {
+    token_t t = lexer_peek(&p->lx);
+    if (!rule_is_type_name(t.type)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
+    }
+    if (t.type == TOK_IDENTIFIER || token_runtime(t.type)) {
+        return parser_name(p, kind);
+    }
+    return parser_field_name(p, kind); /* a keyword taken as it is written */
 }
 
 /**
@@ -563,6 +606,9 @@ static ast_node_t *parameter(parser_t *p) {
         decl->flags |= AST_ARRAY;
     }
     lexer_match(&p->lx, TOK_AS);
+    if (!rule_starts_type(lexer_peek(&p->lx).type)) {
+        parser_raise(p, BASIC_ERR_ILLEGAL_SPECIFICATION, decl->line); /* f(a AS TO) */
+    }
     rule_typed(p, decl);
     expect_passable(p, decl);
     parameter_default(p, decl);
@@ -728,7 +774,7 @@ static ast_node_t *aliases(parser_t *p, uint32_t line) {
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_node_t *node = parser_name(p, AST_TYPE);
+        ast_node_t *node = rule_type_name(p, AST_TYPE);
         node->line       = line;
         rule_set_type(node, type, name);
         ast_list_add(&list, node);
@@ -899,7 +945,7 @@ ast_node_t *rule_type_declaration(parser_t *p) {
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         return aliases(p, t.line);
     }
-    ast_node_t *node = parser_name(p, AST_TYPE);
+    ast_node_t *node = rule_type_name(p, AST_TYPE);
     node->line       = t.line;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         rule_typed(p, node);

@@ -2,10 +2,12 @@
 #include "gfx/gfx.h"
 
 /**
- * Turns a colour as programs give it into a pixel value for a depth.
+ * Turns a colour as programs give it into a pixel value for a depth. A
+ * 32-bit pixel keeps the colour's top byte, FreeBASIC's alpha
+ * (&HFF000000 from RGB), which the screen does not show.
  *
  * @param depth   bits per pixel: 8, 16 or 32
- * @param colour  a palette index at 8 bits, otherwise 0x00RRGGBB
+ * @param colour  a palette index at 8 bits, otherwise 0xAARRGGBB
  * @return        the value to store in a pixel
  */
 uint32_t gfx_encode(uint32_t depth, uint32_t colour) {
@@ -15,7 +17,7 @@ uint32_t gfx_encode(uint32_t depth, uint32_t colour) {
     if (depth == 16) {
         return ((colour >> 8) & 0xF800) | ((colour >> 5) & 0x07E0) | ((colour >> 3) & 0x001F);
     }
-    return colour & 0xFFFFFF;
+    return colour;
 }
 
 /**
@@ -25,7 +27,8 @@ uint32_t gfx_encode(uint32_t depth, uint32_t colour) {
  *
  * @param depth  bits per pixel: 8, 16 or 32
  * @param value  the pixel, as stored
- * @return       a palette index at 8 bits, otherwise 0x00RRGGBB
+ * @return       a palette index at 8 bits, 0xAARRGGBB at 32, otherwise
+ *               0x00RRGGBB
  */
 uint32_t gfx_decode(uint32_t depth, uint32_t value) {
     if (depth != 16) {

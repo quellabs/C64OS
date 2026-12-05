@@ -13,7 +13,8 @@
 #include "basic/interpreter/runtime.h"
 
 #define WHITE_RGB   0xFFFFFF
-#define WHITE_INDEX 15 /* in the default palette */
+#define ALPHA       0xFF000000u /* FreeBASIC's alpha byte, which RGB sets */
+#define WHITE_INDEX 15          /* in the default palette */
 
 /* FreeBASIC's 16 text colours (the EGA's), for COLOR 0 to 15 in text mode. */
 static const uint32_t text_colors[16] = {
@@ -43,39 +44,34 @@ static const uint16_t mode_sizes[22][2] = {
 
 /**
  * A colour as text mode takes it, for BORDER and COLOR in text mode: 0 to
- * 15 FreeBASIC's text colours, anything above an RGB colour.
+ * 15 FreeBASIC's text colours, anything else an RGB colour. As in
+ * FreeBASIC, no colour is wrong: only its low 32 bits count, and of an
+ * RGB colour the low 24 (RGB's alpha byte goes).
  *
  * @param in    the interpreter
  * @param node  the colour's expression
- * @return      the colour, 0x00RRGGBB; raises ILLEGAL FUNCTION CALL if
- *              negative or above &HFFFFFF
+ * @return      the colour, 0x00RRGGBB
  */
 uint32_t rgb_value(interp_t *in, const ast_node_t *node) {
-    int64_t n = eval_integer(in, node);
-    if (n < 0 || n > 0xFFFFFF) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
-    }
-    return n < 16 ? text_colors[n] : (uint32_t)n;
+    uint32_t n = (uint32_t)eval_integer(in, node);
+    return n < 16 ? text_colors[n] : n & 0xFFFFFF;
 }
 
 /**
  * A colour as the screen shown takes it: as rgb_value in text mode, a
- * palette number in an 8-bit mode, an RGB colour in the others.
+ * palette number (its low 8 bits) in an 8-bit mode, the low 32 bits in
+ * the others, alpha included, as FreeBASIC keeps them.
  *
  * @param in    the interpreter
  * @param node  the colour's expression
- * @return      the colour; raises ILLEGAL FUNCTION CALL if out of range
+ * @return      the colour
  */
 uint32_t colour_value(interp_t *in, const ast_node_t *node) {
     if (!in->graphics.shown) {
         return rgb_value(in, node);
     }
-    int64_t n   = eval_integer(in, node);
-    int64_t max = in->graphics.surface.depth == 8 ? 255 : 0xFFFFFF;
-    if (n < 0 || n > max) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
-    }
-    return (uint32_t)n;
+    uint32_t n = (uint32_t)eval_integer(in, node);
+    return in->graphics.surface.depth == 8 ? n & 0xFF : n;
 }
 
 /**
@@ -118,7 +114,9 @@ void graphics_reset_palette(interp_t *in) {
 
 /**
  * Opens a graphics mode: a black bitmap of the size and depth asked for,
- * shown in place of text, white text on black, drawing from (0, 0).
+ * shown in place of text, white text on black, drawing from (0, 0). At 32
+ * bits, white and black are FreeBASIC's, with their alpha byte
+ * (&HFFFFFFFF, &HFF000000), and the bitmap starts so.
  *
  * @param in      the interpreter
  * @param width   pixels across
@@ -153,9 +151,12 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
     g->shown = true;
     g->x     = 0;
     g->y     = 0;
-    in->fg   = depth == 8 ? WHITE_INDEX : WHITE_RGB;
-    in->bg   = 0;
+    in->fg   = depth == 8 ? WHITE_INDEX : depth == 32 ? ALPHA | WHITE_RGB : WHITE_RGB;
+    in->bg   = depth == 32 ? ALPHA : 0;
     graphics_colors(in);
+    if (depth == 32) {
+        gfx_clear(&g->surface, in->bg);
+    }
 }
 
 /**

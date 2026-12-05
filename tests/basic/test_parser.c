@@ -134,7 +134,8 @@ static void test_simple_statements(void) {
     CHECK(tree_is("? a; b, c;", "(PRINT a ; b , c ;)"));
     CHECK(tree_is("PRINT , x", "(PRINT , x)"));
     CHECK(tree_is("CLS: COLOR 14, 1: COLOR , 2", "(CLS) (COLOR 14 1) (COLOR _ 2)"));
-    CHECK(ready_tree_is("POKE32 $1004, RGB(255, 0, 0)", "(POKE32 4100 RGB(255, 0, 0))"));
+    CHECK(ready_tree_is("POKE32 $1004, RGB(255, 0, 0)",
+                        "(POKE32 4100 (ULONG (OR (OR (OR (SHL (ULONG (UBYTE 255)) 16) (SHL (ULONG (UBYTE 0)) 8)) (ULONG (UBYTE 0))) 4278190080)))"));
     CHECK(ready_tree_is("LOAD \"GUESS.BAS\": RUN", "(LOAD \"GUESS.BAS\") (RUN)"));
     CHECK(ready_tree_is("CD \"..\": DRIVE \"B\"", "(CD \"..\") (DRIVE \"B\")"));
     CHECK(ready_tree_is("DRIVE b: DRIVE disk", "(DRIVE \"b\") (DRIVE disk)"));
@@ -211,7 +212,7 @@ static void test_declarations(void) {
     CHECK(tree_is("CONST W = 320, H AS DOUBLE = 200", "(CONST (W = 320) (H DOUBLE = 200))"));
     CHECK(tree_is("STATIC count AS DOUBLE", "(STATIC (count DOUBLE))"));
     CHECK(fails("DIM x", false, BASIC_ERR_DEFAULT_TYPES, 1));
-    CHECK(fails("DIM x AS 5", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM x AS 5", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
     CHECK(tree_is("FOR i AS Score = 1 TO 2: NEXT: CONST c AS Score = 1",
                   "(FOR (i Score) 1 2 {}) (CONST (c Score = 1))"));
     CHECK(fails("VAR x", false, BASIC_ERR_EXPECTED_EQUAL, 1));
@@ -567,7 +568,7 @@ static void test_graphics(void) {
     CHECK(tree_is("LINE (x, y)-(x + w, y + h), , B",
                   "(LINE (x, y) ((+ x w), (+ y h)) _ B)"));
     CHECK(tree_is("LINE (0, 0)-(9, 9), 15, bf", "(LINE (0, 0) (9, 9) 15 BF)"));
-    CHECK(tree_is("LINE -(5, 5), RGB(1, 2, 3)", "(LINE _ (5, 5) RGB(1, 2, 3))"));
+    CHECK(tree_is("LINE -(5, 5), 7", "(LINE _ (5, 5) 7)"));
     CHECK(tree_is("LINE (0, 0)-(9, 9)", "(LINE (0, 0) (9, 9))"));
     CHECK(fails("LINE (0, 0)-(9, 9), 1, X", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("LINE (0, 0)-(9, 9), 1,", false, BASIC_ERR_SYNTAX, 1));
@@ -672,7 +673,7 @@ static void test_example(void) {
                   "(IF (< guess secret) {(PRINT \"HIGHER\")} "
                   "{(ELSEIF (> guess secret) {(PRINT \"LOWER\")})})} LOOP UNTIL (= guess secret)) "
                   "(CALL celebrate tries) (END) "
-                  "(SUB celebrate ((n DOUBLE)) {(BORDER RGB(255, 0, 0)) "
+                  "(SUB celebrate ((n DOUBLE)) {(BORDER (ULONG (OR (OR (OR (SHL (ULONG (UBYTE 255)) 16) (SHL (ULONG (UBYTE 0)) 8)) (ULONG (UBYTE 0))) 4278190080))) "
                   "(PRINT \"GOT IT IN\" ; n ; \" TRIES!\")})"));
 }
 

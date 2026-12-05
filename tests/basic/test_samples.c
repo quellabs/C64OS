@@ -126,5 +126,5 @@ void test_samples(const char *folder) {
     interpreter_reset();
     machine_add_key(' ');
     CHECK(sample_prints(folder, "LINES.BAS", "<GFX 640x480x32>"));
-    CHECK(machine_pixel(0, 0) == 0xFFFFFF);
+    CHECK(machine_pixel(0, 0) == 0xFFFFFFFF);
 }

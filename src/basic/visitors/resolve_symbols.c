@@ -528,6 +528,7 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
  */
 static void with_statement(resolver_t *r, ast_node_t *node) {
     ast_walk(&r->base, node->a);
+    semantic_expect_typed(r->s, node->a);
     const symbol_t *sym = node->a->symbol;
     if (!sym || !sym->record) {
         semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* WITH n, as fbc */
@@ -940,19 +941,71 @@ static symbol_t *overload_function(const resolver_t *r, symbol_t *sym) {
 }
 
 /**
+ * Whether a value holds an operand standing in for one past the halt
+ * (halted_operand).
+ *
+ * @param node  the value
+ * @return      true if it does
+ */
+static bool holds_halt(const ast_node_t *node) {
+    if (!node) {
+        return false;
+    }
+    if (node->kind == AST_NUMBER && (node->flags & AST_HALTED)) {
+        return true;
+    }
+    return holds_halt(node->a) || holds_halt(node->b) || holds_halt(node->c);
+}
+
+/**
+ * Whether the source stops for a parse error inside a value, past its
+ * start: in an operand or a group in parentheses (halted_operand). One
+ * that is nothing but the halt is an argument left out.
+ *
+ * @param node  the value
+ * @return      true if it does
+ */
+static bool halted_inside(const ast_node_t *node) {
+    if (node && node->kind == AST_NUMBER && (node->flags & AST_HALTED)) {
+        return node->a != NULL;
+    }
+    return holds_halt(node);
+}
+
+/**
  * Checks a call's arguments against a SUB or FUNCTION: as many as it
  * takes. Of one that others of its name overload, check_types chooses the
- * one that takes them.
+ * one that takes them. When the source stops for a parse error inside
+ * the last argument, fbc never reaches the list's end, so only too many
+ * count (f((1, 2)) is EXPECTED ')', f(1 is ARGUMENT COUNT MISMATCH); a
+ * last argument that is nothing but the halt is one left out (f(1,).
  *
  * @param r     the pass
  * @param sym   the SUB or FUNCTION
- * @param args  the arguments
- * @param line  the call's line
+ * @param call  the NAME or CALL, its arguments in a
  */
-static void expect_count(const resolver_t *r, const symbol_t *sym, const ast_node_t *args,
-                         uint32_t line) {
-    if (!(sym->flags & SYM_OVERLOADED)) {
-        semantic_expect_arguments(r->s, sym, args, line);
+static void expect_count(const resolver_t *r, const symbol_t *sym, const ast_node_t *call) {
+    const ast_node_t *before = NULL;
+    ast_node_t       *last   = call->a;
+    while (last && last->next) {
+        before = last;
+        last   = last->next;
+    }
+    bool halted = call->flags & AST_HALTED;
+    if ((halted && halted_inside(last) && ast_list_count(call->a) <= sym->parameters)
+        || (sym->flags & SYM_OVERLOADED)) {
+        return;
+    }
+
+    /* An argument that is nothing but the halt is left out: f(1, */
+    bool left_out =
+        halted && before && last->kind == AST_NUMBER && (last->flags & AST_HALTED) && !last->a;
+    if (left_out) {
+        last->kind = AST_OMITTED;
+    }
+    semantic_expect_arguments(r->s, sym, call->a, call->line);
+    if (left_out) {
+        last->kind = AST_NUMBER;
     }
 }
 
@@ -1087,7 +1140,7 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
         ok = true;
         break;
     case SYM_FUNCTION:
-        expect_count(r, sym, node->a, node->line);
+        expect_count(r, sym, node);
         ok = true;
         break;
     case SYM_SUB:
@@ -1112,6 +1165,7 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
  * @param node  the MEMBER
  */
 __attribute__((noreturn)) static void not_a_record(resolver_t *r, const ast_node_t *node) {
+    semantic_expect_typed(r->s, node->b); /* TYPE(1, 2).a */
     const symbol_t *base = node->b->symbol;
     if (node->b->kind == AST_NAME && base
         && (base->kind == SYM_VARIABLE || base->kind == SYM_ARRAY)) {
@@ -1509,7 +1563,7 @@ static void resolve_call(resolver_t *r, ast_node_t *node) {
         && !(sym->flags & SYM_OVERLOADED)) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* s 1 */
     }
-    expect_count(r, sym, node->a, node->line);
+    expect_count(r, sym, node);
     node->symbol = sym;
 }
 

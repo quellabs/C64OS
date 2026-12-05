@@ -27,6 +27,8 @@ static uint64_t    tick;
 static uint8_t     memory[256];
 static uint8_t     pixels[PIXELS * 4];
 static gfx_surface_t bitmap; /* over pixels, once a size is set */
+static bool          shown;  /* the bitmap is shown, not text */
+static uint32_t      back;   /* the background colour, which CLS fills with */
 static uint32_t    palette[256];
 
 /**
@@ -185,7 +187,8 @@ static void io_screen_size(basic_io_t *io, int *c, int *r) {
 }
 
 /**
- * Clears the screen, noted in the output as <CLS>.
+ * Clears the screen, noted in the output as <CLS>; a bitmap shown is
+ * filled with the background colour, as the KERNAL does.
  *
  * @param io  the machine
  */
@@ -193,6 +196,9 @@ static void io_clear(basic_io_t *io) {
     io_write(io, "<CLS>", 5);
     clear_grid();
     col = row = 0;
+    if (shown && bitmap.pixels) {
+        gfx_clear(&bitmap, back);
+    }
 }
 
 /**
@@ -204,6 +210,7 @@ static void io_clear(basic_io_t *io) {
  */
 static void io_colors(basic_io_t *io, uint32_t fg, uint32_t bg) {
     (void)io;
+    back = bg;
     note("<%06X/%06X>", fg, bg, 0);
 }
 
@@ -321,6 +328,7 @@ static int64_t io_device(basic_io_t *io, int kind, uint64_t index, kernal_device
  */
 static int64_t io_gfx_mode(basic_io_t *io, int mode) {
     (void)io;
+    shown = mode == SCREEN_MODE_BITMAP;
     note("<MODE %u>", (unsigned)mode, 0, 0);
     return 0;
 }
@@ -449,6 +457,7 @@ void machine_reset(void) {
     key_count = key_next = 0;
     drive_reset();
     bitmap = (gfx_surface_t){ 0 };
+    shown  = false;
     for (uint32_t i = 0; i < 256; i++) {
         palette[i] = i * 0x010101;
     }

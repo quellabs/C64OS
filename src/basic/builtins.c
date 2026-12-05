@@ -56,7 +56,6 @@ static const builtin_t builtins[] = {
     { TOK_CSRLIN,     D, 0, 0,  "",                                 0                      },
     { TOK_POS,        D, 0, 1,  "D",                                0                      },
     { TOK_POINT,      D, 2, 2,  "DD",                               0                      },
-    { TOK_RGB,        D, 3, 3,  "DDD",                              0                      },
     { TOK_PEEK,       D, 1, 1,  "D",                                0                      },
     { TOK_PEEK32,     D, 1, 1,  "D",                                0                      },
     { TOK_FRE,        D, 0, 1,  "D",                                0                      },

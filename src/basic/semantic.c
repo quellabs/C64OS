@@ -227,11 +227,43 @@ symbol_t *semantic_type(semantic_t *s, const ast_node_t *name) {
 }
 
 /**
+ * Raises INCOMPLETE TYPE for TYPE(...) written without its TYPE where
+ * nothing gives it one (WITH, SWAP, a field after it), as fbc does.
+ *
+ * @param s     the analysis
+ * @param node  the value
+ */
+void semantic_expect_typed(semantic_t *s, const ast_node_t *node) {
+    if (node->kind == AST_RECORD && !node->symbol && node->op != TOK_IDENTIFIER
+        && !(node->flags & AST_INITIALIZER)) {
+        semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, node->line);
+    }
+}
+
+/**
+ * Checks a name declared in a TYPE's member procedure, as fbc does: one
+ * of the TYPE's own member procedures or CONSTs is DUPLICATED DEFINITION
+ * (its fields and its base's members may be named so).
+ *
+ * @param s      the analysis
+ * @param named  the node that declares the name
+ */
+static void expect_free_member_name(semantic_t *s, const ast_node_t *named) {
+    const symbol_t *type   = s->within;
+    const symbol_t *member = symbols_find((symbol_t *)type->statics, named->text, named->length);
+    if (symbols_find((symbol_t *)type->methods, named->text, named->length)
+        || (member && member->kind == SYM_CONST)) {
+        semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, named->line);
+    }
+}
+
+/**
  * Checks a name declared below a TYPE of the same name that keeps its
  * name to itself (symbols_unique), with fbc's error: DUPLICATED
  * DEFINITION, or EXPECTED PERIOD ('.') where fbc takes the name for the
  * TYPE's, as the start of Type.name (a SUB's or FUNCTION's name, or a
- * DIM's where the TYPE has STATIC fields).
+ * DIM's where the TYPE has STATIC fields). In a member procedure the
+ * TYPEs do not count, its TYPE's members do (expect_free_member_name).
  *
  * @param s     the analysis
  * @param named  the node that declares the name
@@ -239,6 +271,10 @@ symbol_t *semantic_type(semantic_t *s, const ast_node_t *name) {
  *              SEMANTIC_NAME_PROCEDURE
  */
 void semantic_expect_free_name(semantic_t *s, const ast_node_t *named, semantic_name_t how) {
+    if (s->within) {
+        expect_free_member_name(s, named);
+        return;
+    }
     const symbol_t *type = semantic_type(s, named);
     if (!type || !symbols_unique(type) || type->line > named->line) {
         return;
@@ -566,8 +602,9 @@ bool semantic_fold(const ast_node_t *node, double *value) {
 
 /**
  * Whether a built-in function of constants is a constant, as fbc works it
- * out before the program runs: the functions on numbers, ASC, CHR, LEN,
- * STR and RGB; not the other string functions, nor VAL.
+ * out before the program runs: the functions on numbers, ASC, CHR, LEN
+ * and STR; not the other string functions, nor VAL. RGB and RGBA are
+ * operators on their parts (rule_colour_macro), constant as those are.
  *
  * @param op  the function's keyword
  * @return    true for those
@@ -592,7 +629,6 @@ static bool constant_function(token_type_t op) {
     case TOK_CHR:
     case TOK_LEN:
     case TOK_STR:
-    case TOK_RGB:
         return true;
     default:
         return false;

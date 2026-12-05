@@ -8,6 +8,7 @@
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
 #include "drivers/timer.h"
+#include "drivers/video/video.h"
 #include "shared/kernal.h"
 #include <stdbool.h>
 
@@ -182,9 +183,12 @@ static uint64_t console_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
         return get_cursor(a1, a2);
     case KERNAL_CURSOR_SET:
         return console_set_cursor((uint32_t)a1, (uint32_t)a2) ? 0 : FAILED;
-    case KERNAL_COLOR:
-        console_set_color((uint32_t)a1 & 0xFFFFFF, (uint32_t)a2 & 0xFFFFFF);
+    case KERNAL_COLOR: {
+        /* A bitmap keeps a colour's top byte (gfx_encode); text cells do not. */
+        uint32_t mask = video_mode() == SCREEN_MODE_BITMAP ? 0xFFFFFFFF : 0xFFFFFF;
+        console_set_color((uint32_t)a1 & mask, (uint32_t)a2 & mask);
         return 0;
+    }
     case KERNAL_GETKEY:
         return (uint64_t)(int64_t)console_getkey();
     case KERNAL_TRYKEY:

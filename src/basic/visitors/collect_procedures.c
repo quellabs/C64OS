@@ -145,6 +145,22 @@ static void expect_virtual_as_declared(semantic_t *s, const symbol_t *m, const a
 }
 
 /**
+ * Checks that every parameter's type is known: a name that is no TYPE
+ * is ILLEGAL SPECIFICATION, as fbc says of a parameter (elsewhere it is
+ * EXPECTED IDENTIFIER, semantic_record).
+ *
+ * @param s     the analysis
+ * @param node  the SUB, FUNCTION or DECLARE
+ */
+static void expect_parameter_types(semantic_t *s, const ast_node_t *node) {
+    for (const ast_node_t *param = node->a; param; param = param->next) {
+        if (param->op == TOK_IDENTIFIER && !semantic_type(s, param->c)) {
+            semantic_raise(s, BASIC_ERR_ILLEGAL_SPECIFICATION, param->line);
+        }
+    }
+}
+
+/**
  * Checks that a procedure takes and gives no record of a TYPE with
  * ABSTRACT member procedures nothing overrides, as no such record can be
  * made: a parameter passed BYVAL, or the result.
@@ -362,6 +378,7 @@ void collect_procedures(semantic_t *s, ast_node_t *program) {
         if (node->kind != AST_SUB && node->kind != AST_FUNCTION && node->kind != AST_DECLARE) {
             continue;
         }
+        expect_parameter_types(s, node);
         if (!(node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR))) {
             expect_concrete_records(s, node);
         }

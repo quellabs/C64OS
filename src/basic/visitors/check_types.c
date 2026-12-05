@@ -115,12 +115,83 @@ static bool related(const symbol_t *have, const symbol_t *want) {
 static void unwrap_value(semantic_t *s, ast_node_t *node, basic_type_t type) {
     while (node->kind == AST_RECORD && !node->symbol && type != TYPE_RECORD
            && (node->flags & AST_INITIALIZER)) {
-        if (!node->a || node->a->next) {
-            semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+        if (!node->a) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_EXPRESSION, node->line);
+        }
+        if (node->a->next) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, node->line); /* = (1, 2) */
         }
         ast_node_t *next = node->next;
         *node            = *node->a;
         node->next       = next;
+    }
+}
+
+/**
+ * Gives a TYPE(...) written without its TYPE the type where its value
+ * goes, as fbc's parser does (cAnonType, parser.ctxsym): the record of
+ * the TYPE wanted, or for a number or string its one value as it is
+ * (EXPECTED EXPRESSION for none, EXPECTED ')' for more, INVALID DATA
+ * TYPES for a string where a number goes or the other way round).
+ *
+ * @param s       the analysis
+ * @param node    the TYPE(...)
+ * @param type    the type wanted
+ * @param record  the TYPE wanted, for a record
+ */
+static void give_type(semantic_t *s, ast_node_t *node, basic_type_t type, const symbol_t *record) {
+    if (type == TYPE_RECORD) {
+        node->symbol = (symbol_t *)record;
+        return;
+    }
+    if (!node->a) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_EXPRESSION, node->line); /* TYPE() */
+    }
+    if (node->a->next) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, node->line);
+    }
+    basic_type_t value = check_expression(s, node->a);
+    if ((value == TYPE_STRING) != (type == TYPE_STRING)) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    ast_node_t *next = node->next;
+    *node            = *node->a;
+    node->next       = next;
+}
+
+/**
+ * Gives every TYPE(...) without its TYPE in a value, through its
+ * operators and IIF's choices, the type where the value goes
+ * (give_type): an assignment's, a starting value's, a FUNCTION's result,
+ * a parameter's. Anywhere else it is INCOMPLETE TYPE (record_type).
+ *
+ * @param s       the analysis
+ * @param node    the value
+ * @param type    the type wanted
+ * @param record  the TYPE wanted, for a record
+ */
+static void give_context(semantic_t *s, ast_node_t *node, basic_type_t type,
+                         const symbol_t *record) {
+    if (!node) {
+        return;
+    }
+    switch (node->kind) {
+    case AST_RECORD:
+        if (!node->symbol && node->op != TOK_IDENTIFIER && !(node->flags & AST_INITIALIZER)) {
+            give_type(s, node, type, record);
+        }
+        break;
+    case AST_BINARY:
+    case AST_UNARY:
+        give_context(s, node->a, type, record);
+        give_context(s, node->b, type, record);
+        break;
+    case AST_IIF:
+        give_context(s, node->b, type, record);
+        give_context(s, node->c, type, record);
+        break;
+    default:
+        break;
     }
 }
 
@@ -395,20 +466,28 @@ static void check_part(semantic_t *s, ast_node_t *arg, const symbol_t *base) {
  * order, the fields left over keep their starting values. A PRIVATE field
  * given one is ILLEGAL MEMBER ACCESS outside the TYPE's member procedures. One value that
  * is a record of the TYPE itself is copied. Without a TYPE of its own or
- * from where it goes (expect_like), it is a TYPE MISMATCH.
+ * from where it goes (give_context), TYPE(...) is INCOMPLETE TYPE, and
+ * (...) a TYPE MISMATCH; without values, EXPECTED EXPRESSION, as fbc
+ * reads none, but for a TYPE with a constructor, its own or of
+ * FreeBASIC's making (semantic_constructed).
  *
  * @param s     the analysis
  * @param node  the RECORD
  * @return      its type, TYPE_RECORD
  */
 static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
-    const symbol_t *type = node->symbol;
+    const symbol_t *type     = node->symbol;
+    bool            anything = node->flags & AST_INITIALIZER;
     if (!type) {
-        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        semantic_raise(s, anything ? BASIC_ERR_TYPE_MISMATCH : BASIC_ERR_INCOMPLETE_TYPE,
+                       node->line);
     }
     semantic_expect_concrete(s, type, node->line);
     if (type->constructors) {
         return constructor_type(s, node);
+    }
+    if (!node->a && (node->flags & AST_PARENS) && !anything && !semantic_constructed(type)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_EXPRESSION, node->line); /* TYPE<T>() */
     }
     uint32_t count = ast_list_count(node->a);
     if (is_copy(s, node)) {
@@ -459,6 +538,9 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
  * @param sym    the variable, array, field or CONST it starts
  */
 static void expect_start(semantic_t *s, ast_node_t *value, const symbol_t *sym) {
+    if (sym->kind != SYM_CONST) {
+        give_context(s, value, sym->type, sym->record); /* a CONST gives none, as in fbc */
+    }
     unwrap_value(s, value, sym->type);
     bool record = value->kind == AST_RECORD || check_expression(s, value) == TYPE_RECORD;
     bool other  = record && value->kind != AST_RECORD && value->kind != AST_CONSTRUCT
@@ -687,6 +769,7 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
         basic_type_t    type   = semantic_keyword_type(param->op);
         const symbol_t *record = param->symbol->record;
         if (!(param->flags & AST_ARRAY)) {
+            give_context(s, arg, type, record);
             construct_from(s, arg, record, semantic_byref(param));
             if (type != TYPE_RECORD && arg->kind != AST_RECORD) {
                 convert(s, arg, param->op, BASIC_ERR_TYPE_MISMATCH);
@@ -1871,6 +1954,7 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         return;
     }
     basic_type_t target = check_target(s, node->a);
+    give_context(s, node->b, target, node->a->symbol->record);
     if (target == TYPE_RECORD) {
         if (assign_operator(s, node)) {
             return;
@@ -2494,6 +2578,7 @@ static void check_call(checker_t *c, ast_node_t *node) {
         check_command(c->s, node);
         break;
     default: /* RETURN and RESULT: the FUNCTION's type */
+        give_context(c->s, node->a, c->procedure->type, c->procedure->record);
         if (node->a && node->kind == AST_RETURN) {
             construct_from(c->s, node->a, c->procedure->record, false);
         }
@@ -2736,6 +2821,7 @@ static void check_condition(semantic_t *s, ast_node_t *node) {
  * @return      its type
  */
 static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
+    semantic_expect_typed(s, node);
     expect_converted_variable(s, node);
     const symbol_t *sym = node->symbol;
     if (node->kind == AST_NAME && sym && sym->kind == SYM_ARRAY) {

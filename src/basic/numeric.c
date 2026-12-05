@@ -286,7 +286,6 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
         return arg == TOK_SINGLE ? TOK_SINGLE : TOK_DOUBLE;
     case TOK_PEEK:
         return TOK_UBYTE;
-    case TOK_RGB:
     case TOK_POINT:
     case TOK_PEEK32:
         return TOK_ULONG;

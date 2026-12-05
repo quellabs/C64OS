@@ -86,6 +86,11 @@ ast_node_t *rule_expression_before_equal(parser_t *p);
 token_type_t rule_conversion_type(token_type_t keyword);
 ast_node_t  *rule_conversion(parser_t *p);
 ast_node_t  *rule_iif(parser_t *p);
+void         rule_expect_no_macro(parser_t *p);
+bool         rule_is_type_name(token_type_t type);
+bool         rule_starts_type(token_type_t type);
+ast_node_t  *rule_type_name(parser_t *p, ast_kind_t kind);
+ast_node_t  *rule_colour_macro(parser_t *p);
 
 /* Declarations (declaration.c). */
 token_type_t rule_type(parser_t *p, ast_node_t **name);

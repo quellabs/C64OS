@@ -85,12 +85,14 @@ ast_node_t *parser_node(parser_t *p, ast_kind_t kind, uint32_t line) {
 /**
  * Takes a name: an identifier, or the name of one of FreeBASIC's run-time
  * procedures (token_runtime), which it does not reserve. One of those with
- * "$" is DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN ..., as in fbc.
+ * "$" is DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN ..., as in fbc; a
+ * macro's name, fbc's error for it (rule_expect_no_macro).
  *
  * @param p  the parser
  * @return   its token; raises SYNTAX if no name is next
  */
 token_t parser_name_token(parser_t *p) {
+    rule_expect_no_macro(p);
     token_t t = lexer_peek(&p->lx);
     if (token_runtime(t.type) && t.dollar) {
         parser_raise(p, BASIC_ERR_DEFAULT_TYPES, t.line);
@@ -639,6 +641,9 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_PUBLIC:
         return rule_linkage(p);
     case TOK_OVERLOAD:
+    case TOK_ANY:
+    case TOK_BYVAL:
+    case TOK_BYREF:
         parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, t.line); /* as fbc */
     case TOK_RESUME:
         parser_raise(p, BASIC_ERR_ONLY_VALID_IN_LANG, t.line);

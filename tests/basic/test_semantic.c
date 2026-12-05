@@ -344,7 +344,8 @@ static void test_arrays(void) {
                 BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, 2));
     CHECK(fails("DIM x AS DOUBLE = {1}", BASIC_ERR_EXPECTED_ARRAY, 1));
     CHECK(fails("DIM a(1) AS DOUBLE = {1, \"A\"}", BASIC_ERR_INVALID_DATA_TYPES, 1));
-    CHECK(fails("DIM x AS DOUBLE = (1, 2)", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM x AS DOUBLE = (1, 2)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("DIM x AS DOUBLE = ()", BASIC_ERR_EXPECTED_EXPRESSION, 1));
     CHECK(fails("DIM x AS DOUBLE\nPRINT UBOUND(x)", BASIC_ERR_EXPECTED_ARRAY, 2));
     CHECK(fails("DIM x AS DOUBLE\nPRINT LBOUND(x + 1)", BASIC_ERR_EXPECTED_ARRAY, 2));
     CHECK(fails("DIM s AS STRING\nPRINT UBOUND(s, 1)", BASIC_ERR_EXPECTED_ARRAY, 2));
@@ -729,9 +730,9 @@ static void test_records(void) {
     CHECK(fails("TYPE T\n    n AS DOUBLE\nEND TYPE\nDIM x AS T = ({5})", BASIC_ERR_EXPECTED_ARRAY, 4));
     CHECK(fails("TYPE T\n    a(1) AS DOUBLE = {1, 2, 3}\nEND TYPE", BASIC_ERR_EXPECTED_CLOSING_BRACE, 2));
     CHECK(fails("TYPE T\n    x(2) AS DOUBLE = 1\nEND TYPE", BASIC_ERR_EXPECTED_OPENING_BRACE, 2));
-    CHECK(fails(VEC "DIM x AS DOUBLE = TYPE(1)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(passes(VEC "DIM x AS DOUBLE = TYPE(1)"));
     CHECK(fails(VEC "PRINT TYPE<Nope>(1).x", BASIC_ERR_EXPECTED_IDENTIFIER, 5));
-    CHECK(fails(VEC "PRINT TYPE(1, 2).x", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "PRINT TYPE(1, 2).x", BASIC_ERR_INCOMPLETE_TYPE, 5));
 
     /* WITH: the innermost one's record; its own scope. */
     CHECK(passes(ROOM "FUNCTION f() AS Room\nEND FUNCTION\nDIM m(2) AS Room\nWITH m(1)\n"
@@ -9031,6 +9032,694 @@ static void test_type_names_errors(void) {
 }
 
 /**
+ * Errors of the same corners (test_fbc_corners in test_interpreter.c), as
+ * fbc gives them: RGB used as a name, TYPE(...) where nothing gives it a
+ * TYPE, a list in parentheses where one value goes, keywords where a
+ * TYPE's name goes, and names a member procedure may not declare.
+ */
+static void test_fbc_corners_errors(void) {
+    CHECK(fails("PRINT RGB(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT RGB(1, 2, 3, 4)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("FUNCTION rgb(a AS INTEGER) AS INTEGER\n"
+                "  RETURN a\n"
+                "END FUNCTION",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("SUB rgb\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("CONST rgb = 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("PRINT RGB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("SUB p\n"
+                "  PRINT \"called\"\n"
+                "END SUB\n"
+                "GOTO p\n"
+                "p:\n"
+                "PRINT \"x\"",
+                BASIC_ERR_BRANCH_OUTSIDE_PROCEDURE, 4));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB m\n"
+                "END TYPE\n"
+                "SUB T.m\n"
+                "  PRINT \"m\"\n"
+                "END SUB\n"
+                "SUB T2\n"
+                "END SUB\n"
+                "DIM t AS T\n"
+                "WITH t\n"
+                ".m:\n"
+                "END WITH",
+                BASIC_ERR_DUPLICATED_DEFINITION, 10));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT TYPE(1, 2)",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "IF TYPE(1, 2) THEN PRINT 1",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T\n"
+                "WITH TYPE(1, 2)\n"
+                "END WITH",
+                BASIC_ERR_INCOMPLETE_TYPE, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T\n"
+                "SWAP x, TYPE(1, 2)",
+                BASIC_ERR_INCOMPLETE_TYPE, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "SELECT CASE TYPE(1, 2)\n"
+                "END SELECT",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER\n"
+                "n = TYPE(1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM s AS STRING\n"
+                "s = TYPE(1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT TYPE(1, 2).a",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER = TYPE(1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1 + TYPE(1, 2)",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT LEN(TYPE(1, 2))",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T\n"
+                "PRINT x.a = TYPE(1)",
+                BASIC_ERR_INCOMPLETE_TYPE, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "FUNCTION f() AS INTEGER\n"
+                "  RETURN TYPE(3, 4)\n"
+                "END FUNCTION",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT TYPE()",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T\n"
+                "x = TYPE()\n"
+                "PRINT x.a",
+                BASIC_ERR_EXPECTED_EXPRESSION, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "WHILE TYPE(1, 2)\n"
+                "WEND",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER\n"
+                "n += TYPE(1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM a(2) AS INTEGER\n"
+                "a(TYPE(1, 2)) = 1",
+                BASIC_ERR_INCOMPLETE_TYPE, 6));
+    CHECK(fails("SUB f(a AS INTEGER, b AS INTEGER)\n"
+                "END SUB\n"
+                "f((1, 2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+    CHECK(fails("FUNCTION f(a AS INTEGER) AS INTEGER\n"
+                "  RETURN a\n"
+                "END FUNCTION\n"
+                "PRINT f((1, 2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 4));
+    CHECK(fails("SUB f(a AS INTEGER)\n"
+                "END SUB\n"
+                "f (1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(fails("PRINT ((1, 2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("DIM n AS INTEGER = (1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("TYPE TO\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE AS TO x",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE 5\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("ANY",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("BYVAL",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("BYREF",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("ANY x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("PRINT 1: ANY",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "  DIM v AS INTEGER = 3\n"
+                "  PRINT v\n"
+                "END SUB\n"
+                "DIM t AS T\n"
+                "t.s",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "END SUB\n"
+                "SUB T.m()\n"
+                "  DIM s AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s(m AS INTEGER)\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB T.s(m AS INTEGER)\n"
+                "END SUB\n"
+                "SUB T.m()\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(fails("TYPE T\n"
+                "  STATIC c AS INTEGER\n"
+                "  DECLARE SUB s(c AS INTEGER)\n"
+                "END TYPE\n"
+                "DIM T.c AS INTEGER\n"
+                "SUB T.s(c AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_EMPTY_TYPE, 4));
+    CHECK(fails("TYPE T\n"
+                "  CONST c = 1\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s(c AS INTEGER)\n"
+                "END TYPE\n"
+                "SUB T.s(c AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER\n"
+                "n = TYPE()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER\n"
+                "n = TYPE(\"x\")",
+                BASIC_ERR_INVALID_DATA_TYPES, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "SUB p(n AS INTEGER)\n"
+                "  PRINT n\n"
+                "END SUB\n"
+                "p TYPE(4, 5)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 8));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER\n"
+                "n = TYPE(1, 2) + 1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T\n"
+                "x = TYPE<T>()\n"
+                "PRINT x.a",
+                BASIC_ERR_EXPECTED_EXPRESSION, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS T = TYPE()\n"
+                "PRINT x.a",
+                BASIC_ERR_EXPECTED_EXPRESSION, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "FUNCTION f() AS T\n"
+                "  RETURN TYPE()\n"
+                "END FUNCTION",
+                BASIC_ERR_EXPECTED_EXPRESSION, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT TYPE",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER\n"
+                "IF n = TYPE(5) THEN PRINT 1",
+                BASIC_ERR_INCOMPLETE_TYPE, 6));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "CONST c AS INTEGER = TYPE(4)\n"
+                "PRINT c",
+                BASIC_ERR_INCOMPLETE_TYPE, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER\n"
+                "n = TYPE(5\n"
+                "PRINT n",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 6));
+    CHECK(fails("PRINT CAST(STRING, 5)",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM s AS STRING\n"
+                "s = CAST(STRING, 5)",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM s AS STRING\n"
+                "s = TYPE(5)\n"
+                "PRINT s",
+                BASIC_ERR_INVALID_DATA_TYPES, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER\n"
+                "n = TYPE(T)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "  DECLARE SUB s(p AS INTEGER)\n"
+                "END TYPE\n"
+                "PROPERTY T.p AS INTEGER\n"
+                "  RETURN 1\n"
+                "END PROPERTY\n"
+                "SUB T.s(p AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  CONST k = 2\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "  DIM k AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  CONST k = 2\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "  SCOPE\n"
+                "    DIM k AS INTEGER\n"
+                "  END SCOPE\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "END SUB\n"
+                "SUB T.s()\n"
+                "  FOR m AS INTEGER = 1 TO 2\n"
+                "  NEXT\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "END SUB\n"
+                "SUB T.s()\n"
+                "  CONST m = 4\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "  DIM s AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s(s AS INTEGER)\n"
+                "END TYPE\n"
+                "SUB T.s(s AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE STATIC SUB m()\n"
+                "  DECLARE SUB s(m AS INTEGER)\n"
+                "END TYPE\n"
+                "STATIC SUB T.m()\n"
+                "END SUB\n"
+                "SUB T.s(m AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "END SUB\n"
+                "SUB T.s()\n"
+                "  STATIC m AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "END SUB\n"
+                "SUB T.s()\n"
+                "  VAR m = 3\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "END SUB\n"
+                "SUB T.s()\n"
+                "  DIM m(3) AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "END SUB\n"
+                "SUB T.s()\n"
+                "  REDIM m(3) AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "  DIM m AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "  DECLARE FUNCTION f(m AS INTEGER) AS INTEGER\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "END SUB\n"
+                "FUNCTION T.f(m AS INTEGER) AS INTEGER\n"
+                "  RETURN 0\n"
+                "END FUNCTION",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s(x AS INTEGER)\n"
+                "END TYPE\n"
+                "TYPE U\n"
+                "  w AS INTEGER\n"
+                "  DECLARE SUB q()\n"
+                "END TYPE\n"
+                "SUB U.q()\n"
+                "END SUB\n"
+                "SUB T.s(x AS INTEGER)\n"
+                "END SUB\n"
+                "SUB p(t AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 13));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s(x AS INTEGER)\n"
+                "END TYPE\n"
+                "TYPE U\n"
+                "  w AS INTEGER\n"
+                "  DECLARE SUB q()\n"
+                "END TYPE\n"
+                "SUB U.q()\n"
+                "END SUB\n"
+                "SUB T.s(x AS INTEGER)\n"
+                "END SUB\n"
+                "SUB p()\n"
+                "  DIM t AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 14));
+    CHECK(fails("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB s(x AS INTEGER)\n"
+                "END TYPE\n"
+                "TYPE U\n"
+                "  w AS INTEGER\n"
+                "  DECLARE SUB q()\n"
+                "END TYPE\n"
+                "SUB U.q()\n"
+                "END SUB\n"
+                "SUB T.s(x AS INTEGER)\n"
+                "END SUB\n"
+                "SUB p(u AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 13));
+    CHECK(fails("SUB f(a AS INTEGER)\n"
+                "END SUB\n"
+                "f((1, 2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+    CHECK(fails("DIM n AS INTEGER = ()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "SUB f(r AS T)\n"
+                "  PRINT r.a; r.b\n"
+                "END SUB\n"
+                "f((1, 2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 8));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "SUB f(n AS INTEGER, r AS T)\n"
+                "  PRINT r.a; r.b\n"
+                "END SUB\n"
+                "f(5, (1, 2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 8));
+    CHECK(fails("SUB f(a AS INTEGER, b AS INTEGER)\n"
+                "END SUB\n"
+                "f(3, (1, 2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+    CHECK(fails("FUNCTION g(a AS INTEGER) AS INTEGER\n"
+                "  RETURN a\n"
+                "END FUNCTION\n"
+                "DIM n AS INTEGER = g((1, 2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 4));
+    CHECK(fails("DIM a(1) AS INTEGER = {(1, 2), 3}",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("SUB f(a AS STRING)\n"
+                "END SUB\n"
+                "f((\"a\", \"b\"))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+    CHECK(fails("SUB f(a AS INTEGER, b AS INTEGER)\n"
+                "END SUB\n"
+                "f(1",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(fails("SUB f(a AS INTEGER, b AS INTEGER)\n"
+                "END SUB\n"
+                "f(1,",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(fails("SUB f(a AS INTEGER, b AS INTEGER)\n"
+                "END SUB\n"
+                "f(1 +",
+                BASIC_ERR_EXPECTED_EXPRESSION, 3));
+    CHECK(fails("SUB f(a AS INTEGER)\n"
+                "END SUB\n"
+                "f(1, 2",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(fails("SUB f(a AS INTEGER, b AS INTEGER)\n"
+                "END SUB\n"
+                "f((1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+    CHECK(fails("SUB f(a AS INTEGER, b AS INTEGER)\n"
+                "END SUB\n"
+                "f(1 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(fails("TYPE AND\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE INTEGER\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE IF\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE NEXT\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE \"x\"\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE TO AS INTEGER",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE LOOP\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE STRING\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE DIM\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM x AS TO",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM x AS 5",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM x AS Foo",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM x AS PRINT",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("SUB f(a AS TO)\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(fails("DECLARE FUNCTION f() AS TO",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM x AS IF",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM x AS",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("BYVAL x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("PRINT 1: BYVAL",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("SUB f(a AS)\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(fails("SUB f(a AS 5)\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(fails("SUB f(a AS Foo)\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(fails("PRINT CAST(TO, 1)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT CAST(Foo, 1)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("FOR i AS TO = 1 TO 2\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("FUNCTION f() AS IF\n"
+                "END FUNCTION",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE T\n"
+                "  a AS TO\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(fails("DIM AS TO x",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("REDIM x(2) AS TO",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+}
+
+/**
  * ERASE's errors, as fbc gives them.
  */
 static void test_erase_errors(void) {
@@ -9186,6 +9875,7 @@ void test_semantic(void) {
     test_mid_and_redim_errors();
     test_lset_errors();
     test_type_names_errors();
+    test_fbc_corners_errors();
     test_slots();
     test_placement();
     test_labels();

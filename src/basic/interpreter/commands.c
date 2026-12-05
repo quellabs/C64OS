@@ -41,25 +41,30 @@ static void color(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * LOCATE row, col: moves the cursor, counting from 1; one left out stays
- * as it is. A third value (FreeBASIC's cursor on or off) is ignored.
+ * LOCATE row, col: moves the cursor, counting from 1; one left out, or 0,
+ * stays as it is. A third value (FreeBASIC's cursor on or off) is
+ * ignored. As fbc's fb_Locate, a row or column off the screen moves
+ * nothing and is no error; ERR is 0 either way (it locates again with
+ * nothing to change, which clears the error).
  *
  * @param in    the interpreter
  * @param node  the COMMAND
  */
 static void locate(interp_t *in, const ast_node_t *node) {
-    int col, row;
+    int col, row, cols, rows;
     in->io->cursor_get(in->io, &col, &row);
-    int64_t r = argument(node, 0) ? eval_integer(in, argument(node, 0)) - 1 : row;
-    int64_t c = argument(node, 1) ? eval_integer(in, argument(node, 1)) - 1 : col;
+    in->io->screen_size(in->io, &cols, &rows);
+    int64_t r = argument(node, 0) ? eval_integer(in, argument(node, 0)) : 0;
+    int64_t c = argument(node, 1) ? eval_integer(in, argument(node, 1)) : 0;
     if (argument(node, 2)) {
         eval_number(in, argument(node, 2));
     }
 
-    bool fits = r >= 0 && c >= 0 && r < 0x10000 && c < 0x10000;
-    if (!fits || in->io->cursor_set(in->io, (int)c, (int)r) < 0) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+    in->err = 0;
+    if ((r != 0 && (r < 1 || r > rows)) || (c != 0 && (c < 1 || c > cols))) {
+        return;
     }
+    in->io->cursor_set(in->io, c ? (int)c - 1 : col, r ? (int)r - 1 : row);
 }
 
 /**
@@ -141,7 +146,6 @@ void exec_command(interp_t *in, const ast_node_t *node) {
         break;
     case TOK_LOCATE:
         locate(in, node);
-        in->err = 0; /* as fbc's run-time library sets it */
         break;
     case TOK_BORDER:
         in->io->border(in->io, rgb_value(in, required(in, node, 0)));

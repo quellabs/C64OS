@@ -75,6 +75,7 @@ bool                           semantic_constant(const ast_node_t *node);
 const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);
 symbol_t                      *semantic_type(semantic_t *s, const ast_node_t *name);
 void semantic_expect_free_name(semantic_t *s, const ast_node_t *named, semantic_name_t how);
+void semantic_expect_typed(semantic_t *s, const ast_node_t *node);
 bool semantic_byref(const ast_node_t *param);
 bool semantic_whole_number(token_type_t type);
 bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
