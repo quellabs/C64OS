@@ -2439,6 +2439,11 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_BASE_INIT:
         check_base_init(c, node);
         break;
+    case AST_END:
+        if (node->a) {
+            expect(s, node->a, TYPE_DOUBLE); /* the exit code */
+        }
+        break;
     case AST_DIM:
     case AST_REDIM:
     case AST_VAR:

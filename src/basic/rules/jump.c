@@ -197,7 +197,13 @@ ast_node_t *rule_jump(parser_t *p) {
         }
         return node;
     }
-    default:
-        return parser_node(p, AST_END, t.line);
+    default: {
+        /* END [code]: the program's exit code, as in FreeBASIC. */
+        ast_node_t *node = parser_node(p, AST_END, t.line);
+        if (!parser_at_statement_end(p)) {
+            node->a = rule_expression(p);
+        }
+        return node;
+    }
     }
 }

@@ -826,7 +826,11 @@ static flow_t exec_jump(interp_t *in, const ast_node_t *node) {
         in->target = node->symbol->node;
         in->into   = (node->flags & AST_INTO) != 0;
         return FLOW_GOTO;
-    default: /* END */
+    default: /* END: its exit code is worked out, of no use here */
+        if (node->a) {
+            cell_t code = eval(in, node->a);
+            cell_clear(in->heap, &code);
+        }
         basic_longjmp(&in->end, 1);
     }
 }

@@ -69,7 +69,8 @@ as bugs.
   reads the wrong values of the module's variables (garbage, or a crash
   with -O 2).
 - **Expected:** the handler sees the module's own variables.
-- **BASIC:** right: the handler runs in the module's frame.
+- **BASIC:** right: the handler runs in the module's frame, and the
+  issue's program prints `marker= 4711 counter= 13`.
 - **Issue:** [#483](https://github.com/freebasic/fbc/issues/483).
 
 ### REDIM of an array field of an array element

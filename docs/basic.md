@@ -969,7 +969,9 @@ WEND
   `NEXT j, i` ends the loop around too (`?FOR/NEXT VARIABLE NAME
   MISMATCH ERROR` for another name). A record as the variable runs the
   loop by its `TYPE`'s operators (see Objects).
-- `END` ends the program.
+- `END` ends the program. `END code` gives FreeBASIC's exit code, a
+  number: it is worked out (`END f()` calls `f`), but SIXTYFOUR OS has no
+  use for it.
 
 ## SUBs and FUNCTIONs
 

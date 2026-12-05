@@ -9075,6 +9075,24 @@ static void test_on_error_caught(void) {
 }
 
 /**
+ * END with an exit code, as fbc: a number, worked out (a call in it is
+ * made) and then let go; what follows END is never run. A handler at
+ * module level for an error in a SUB sees the module's variables, where
+ * fbc's sees garbage (fbc issue #483, a bug not copied).
+ */
+static void test_end_code(void) {
+    CHECK(prints("DECLARE SUB d()\nd()\nEND 1\nSUB d()\n    PRINT \"d\"\nEND SUB", "d\n"));
+    CHECK(prints("FUNCTION f() AS INTEGER\n    PRINT \"f\";\n    RETURN 5\nEND FUNCTION\n"
+                 "DIM n AS INTEGER = 4\nEND f() + n * 2: PRINT 2",
+                 "f"));
+    CHECK(prints("END (2)\nPRINT 1", ""));
+    CHECK(prints("DECLARE SUB dowork()\nDIM marker AS INTEGER = 4711\nON ERROR GOTO handler\n"
+                 "dowork()\nPRINT \"no error\"\nEND 1\nhandler:\nPRINT \"marker=\"; marker\n"
+                 "END 0\nSUB dowork()\n    DIM f AS INTEGER = 7\n    ERROR 5\nEND SUB",
+                 "marker= 4711\n"));
+}
+
+/**
  * What fbc's programs show only on their error output: an error no handler
  * takes ends the program with the error of its number (ERROR 5 is ILLEGAL
  * RESUME, ERROR 1000 this interpreter's DIVISION BY ZERO, one no error
@@ -9143,6 +9161,7 @@ void test_interpreter(void) {
     test_on_error_rest();
     test_on_error_caught();
     test_on_error_ends();
+    test_end_code();
     test_data();
     test_data_values();
     test_data_conversions();

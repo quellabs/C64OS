@@ -110,7 +110,7 @@
  *             TOK_FUNCTION, TOK_CONSTRUCTOR, TOK_DESTRUCTOR or TOK_PROPERTY
  *   CONTINUE  op: TOK_FOR, TOK_DO or TOK_WHILE
  *   RETURN    a: the value, if any
- *   END       (END on its own: ends the program)
+ *   END       (END on its own: ends the program) a: the exit code, if any
  *   POINT     a, b: x and y, as in PSET (x, y)
  *   PSET      a: the POINT; c: the colour, if any
  *   LINE      a: the start POINT (NULL: where drawing ended); b: the end
