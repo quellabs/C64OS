@@ -28,6 +28,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         if (symbols_find(*l->labels, node->text, node->length)) {
             semantic_raise(l->s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
         }
+        semantic_expect_free_name(l->s, node, SEMANTIC_NAME_OTHER);
         node->symbol       = symbols_add(l->s->arena, l->labels, node, SYM_LABEL);
         node->symbol->node = node;
     }

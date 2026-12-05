@@ -46,7 +46,15 @@
  * TRUE and FALSE are CONSTs of the main program from the start too, the
  * BOOLEANs -1 and 0, as in FreeBASIC (symb-keyword.bas,
  * symbKeywordConstsInit): a CONST may take either name over, as old
- * programs do (CONST TRUE = -1), but no other name may be declared so.
+ * programs do (CONST TRUE = -1), but no other name may be declared so,
+ * but for a TYPE's.
+ *
+ * TYPEs have names of their own, as in FreeBASIC: a variable, CONST,
+ * procedure or label may share a TYPE's name (DIM r AS R), and a TYPE
+ * may be named as one (TYPE true). A TYPE with member procedures, STATIC
+ * members or a base keeps its name to itself from where it is written on
+ * (symbols_unique). A lookup for a TYPE passes over the other symbols of
+ * its name, and one for anything else over the TYPEs (symbols_find_kind).
  */
 #ifndef SIXTYFOUR_BASIC_SYMBOLS_H
 #define SIXTYFOUR_BASIC_SYMBOLS_H
@@ -157,6 +165,8 @@ void              symbols_init(symbols_t *table, ast_arena_t *arena);
 symbols_mark_t    symbols_mark(const symbols_t *table);
 void              symbols_rollback(symbols_t *table, symbols_mark_t mark);
 symbol_t         *symbols_find(symbol_t *list, const char *name, uint32_t length);
+symbol_t         *symbols_find_kind(symbol_t *list, const char *name, uint32_t length, bool type);
+bool              symbols_unique(const symbol_t *type);
 symbol_t         *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
                               symbol_kind_t kind);
 symbol_t         *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);

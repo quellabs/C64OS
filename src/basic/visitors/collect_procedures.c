@@ -59,9 +59,8 @@
  */
 static symbol_t *find_class(semantic_t *s, const ast_node_t *node) {
     const ast_node_t *name = node->d;
-    symbol_t *type = name ? symbols_find(s->symbols->main.symbols, name->text, name->length) : NULL;
-    if (type
-        && (type->kind != SYM_TYPE || !(type->methods || type->constructors || type->destructor))) {
+    symbol_t         *type = name ? semantic_type(s, name) : NULL;
+    if (type && !(type->methods || type->constructors || type->destructor)) {
         type = NULL;
     }
 
@@ -334,7 +333,8 @@ static void add_procedure(semantic_t *s, ast_node_t *node) {
     }
 
     /* One more of a name written OVERLOAD, or the body of a DECLARE. */
-    symbol_t *sym  = symbols_find(s->symbols->main.symbols, node->text, node->length);
+    semantic_expect_free_name(s, node, SEMANTIC_NAME_PROCEDURE);
+    symbol_t *sym  = symbols_find_kind(s->symbols->main.symbols, node->text, node->length, false);
     bool      proc = sym && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION);
     if (proc && (sym->flags & SYM_OVERLOADED)) {
         add_overload(s, node, SYM_OVERLOADED);

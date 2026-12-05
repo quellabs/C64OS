@@ -23,6 +23,7 @@ void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool p
     s->prompt   = prompt;
     s->labels   = NULL;
     s->within   = NULL;
+    s->scope    = NULL;
     s->deferred = 0;
 }
 
@@ -199,11 +200,55 @@ const symbol_t *semantic_record(semantic_t *s, const ast_node_t *typed) {
         return NULL;
     }
     const ast_node_t *name = typed->c;
-    const symbol_t   *sym  = symbols_find(s->symbols->main.symbols, name->text, name->length);
-    if (!sym || sym->kind != SYM_TYPE) {
-        semantic_raise(s, BASIC_ERR_UNDEFINED_TYPE, name->line);
+    const symbol_t   *sym  = semantic_type(s, name);
+    if (!sym) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, name->line); /* as fbc */
     }
     return sym;
+}
+
+/**
+ * The TYPE a name stands for where it is used, past any variable, CONST
+ * or procedure that shares its name (symbols_find_kind): one of the block
+ * being resolved or a block around it (s->scope), else the program's.
+ *
+ * @param s     the analysis
+ * @param name  the NAME
+ * @return      the TYPE, or NULL if there is none of that name
+ */
+symbol_t *semantic_type(semantic_t *s, const ast_node_t *name) {
+    for (const scope_t *scope = s->scope; scope; scope = scope->outer) {
+        symbol_t *sym = symbols_find_kind(scope->symbols, name->text, name->length, true);
+        if (sym) {
+            return sym;
+        }
+    }
+    return symbols_find_kind(s->symbols->main.symbols, name->text, name->length, true);
+}
+
+/**
+ * Checks a name declared below a TYPE of the same name that keeps its
+ * name to itself (symbols_unique), with fbc's error: DUPLICATED
+ * DEFINITION, or EXPECTED PERIOD ('.') where fbc takes the name for the
+ * TYPE's, as the start of Type.name (a SUB's or FUNCTION's name, or a
+ * DIM's where the TYPE has STATIC fields).
+ *
+ * @param s     the analysis
+ * @param named  the node that declares the name
+ * @param how   SEMANTIC_NAME_OTHER, SEMANTIC_NAME_DIM or
+ *              SEMANTIC_NAME_PROCEDURE
+ */
+void semantic_expect_free_name(semantic_t *s, const ast_node_t *named, semantic_name_t how) {
+    const symbol_t *type = semantic_type(s, named);
+    if (!type || !symbols_unique(type) || type->line > named->line) {
+        return;
+    }
+    bool prefix = how == SEMANTIC_NAME_PROCEDURE;
+    for (const symbol_t *f = type->statics; f && how == SEMANTIC_NAME_DIM; f = f->next) {
+        prefix = prefix || f->kind != SYM_CONST;
+    }
+    semantic_raise(s, prefix ? BASIC_ERR_EXPECTED_PERIOD : BASIC_ERR_DUPLICATED_DEFINITION,
+                   named->line);
 }
 
 /**

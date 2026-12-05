@@ -11372,6 +11372,532 @@ static void test_lset(void) {
 }
 
 /**
+ * TYPE names, with fbc's results: a variable, CONST, SUB or label may
+ * share a TYPE's name, a TYPE may be named as a CONST (TYPE true), and a
+ * TYPE may stand in a block or procedure, seen only there.
+ */
+static void test_type_names(void) {
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS R\n"
+                 "r.a = 5\n"
+                 "PRINT r.a",
+                 " 5\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER\n"
+                 "r = 5\n"
+                 "PRINT r",
+                 " 5\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "CONST r = 3\n"
+                 "PRINT r",
+                 " 3\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB r\n"
+                 "  PRINT \"sub\"\n"
+                 "END SUB\n"
+                 "r",
+                 "sub\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION r() AS INTEGER\n"
+                 "  RETURN 4\n"
+                 "END FUNCTION\n"
+                 "PRINT r()",
+                 " 4\n"));
+    CHECK(prints("DIM r AS INTEGER\n"
+                 "TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS R\n"
+                 "x.a = 1\n"
+                 "r = 2\n"
+                 "PRINT x.a; r",
+                 " 1 2\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r(3) AS R\n"
+                 "r(1).a = 7\n"
+                 "PRINT r(1).a",
+                 " 7\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE S\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS S\n"
+                 "r.a = 1\n"
+                 "PRINT r.a",
+                 " 1\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS R\n"
+                 "DIM y AS R\n"
+                 "y.a = 2\n"
+                 "r = y\n"
+                 "PRINT r.a",
+                 " 2\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p(r AS R)\n"
+                 "  PRINT r.a\n"
+                 "END SUB\n"
+                 "DIM x AS R\n"
+                 "x.a = 9\n"
+                 "p x",
+                 " 9\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p\n"
+                 "  DIM r AS R\n"
+                 "  r.a = 3\n"
+                 "  PRINT r.a\n"
+                 "END SUB\n"
+                 "p",
+                 " 3\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "r: PRINT \"x\"",
+                 "x\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER\n"
+                 "DIM q AS R\n"
+                 "q.a = r\n"
+                 "PRINT q.a",
+                 " 0\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER\n"
+                 "PRINT LEN(r)",
+                 " 8\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER\n"
+                 "DIM z AS r\n"
+                 "z.a = 1\n"
+                 "PRINT z.a",
+                 " 1\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS R\n"
+                 "PRINT TYPE<R>(4).a",
+                 " 4\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER = 6\n"
+                 "DIM x AS R = TYPE<R>(r)\n"
+                 "PRINT x.a",
+                 " 6\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM SHARED r AS R\n"
+                 "r.a = 4\n"
+                 "PRINT r.a",
+                 " 4\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DECLARE SUB r\n"
+                 "r\n"
+                 "SUB r\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB",
+                 "s\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS R\n"
+                 "WITH r\n"
+                 "  .a = 3\n"
+                 "  PRINT .a\n"
+                 "END WITH",
+                 " 3\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "FOR r AS INTEGER = 1 TO 2\n"
+                 "  PRINT r\n"
+                 "NEXT",
+                 " 1\n"
+                 " 2\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER\n"
+                 "FOR r = 1 TO 2\n"
+                 "  PRINT r\n"
+                 "NEXT",
+                 " 1\n"
+                 " 2\n"));
+    CHECK(prints("SUB show\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB\n"
+                 "show",
+                 "s\n"));
+    CHECK(prints("SUB border(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "border 3",
+                 " 3\n"));
+    CHECK(prints("CONST load = 4\n"
+                 "PRINT load",
+                 " 4\n"));
+    CHECK(prints("TYPE true\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS true\n"
+                 "x.a = 1\n"
+                 "PRINT x.a; true",
+                 " 1true\n"));
+    CHECK(prints("TYPE false\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT false",
+                 "false\n"));
+    CHECK(prints("CONST true = 1",
+                 ""));
+    CHECK(prints("SCOPE\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.a = 2\n"
+                 "  PRINT x.a\n"
+                 "END SCOPE",
+                 " 2\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.a = 3\n"
+                 "  PRINT x.a\n"
+                 "END SUB\n"
+                 "p",
+                 " 3\n"));
+    CHECK(prints("IF 1 THEN\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.a = 4\n"
+                 "  PRINT x.a\n"
+                 "END IF",
+                 " 4\n"));
+    CHECK(prints("FOR i AS INTEGER = 1 TO 2\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.a = i\n"
+                 "  PRINT x.a\n"
+                 "NEXT",
+                 " 1\n"
+                 " 2\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "END SUB\n"
+                 "SUB q\n"
+                 "  TYPE T\n"
+                 "    b AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.b = 1\n"
+                 "  PRINT x.b\n"
+                 "END SUB\n"
+                 "q",
+                 " 1\n"));
+    CHECK(prints("DO\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  EXIT DO\n"
+                 "LOOP\n"
+                 "PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("SELECT CASE 1\n"
+                 "CASE 1\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  PRINT \"c\"\n"
+                 "END SELECT",
+                 "c\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x(2) AS T\n"
+                 "  x(1).a = 8\n"
+                 "  PRINT x(1).a\n"
+                 "END SUB\n"
+                 "p",
+                 " 8\n"));
+    CHECK(prints("SCOPE\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.a = 1\n"
+                 "  SCOPE\n"
+                 "    TYPE U\n"
+                 "      t AS T\n"
+                 "    END TYPE\n"
+                 "    DIM y AS U\n"
+                 "    y.t.a = 2\n"
+                 "    PRINT x.a; y.t.a\n"
+                 "  END SCOPE\n"
+                 "END SCOPE",
+                 " 1 2\n"));
+    CHECK(prints("DIM r AS INTEGER\n"
+                 "TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "  DECLARE SUB s\n"
+                 "END TYPE\n"
+                 "SUB R.s\n"
+                 "END SUB\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("CONST r = 2\n"
+                 "TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "  DECLARE SUB s\n"
+                 "END TYPE\n"
+                 "SUB R.s\n"
+                 "END SUB\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("SUB r\n"
+                 "END SUB\n"
+                 "TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "  DECLARE SUB s\n"
+                 "END TYPE\n"
+                 "SUB R.s\n"
+                 "END SUB\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS R\n"
+                 "SUB p\n"
+                 "  DIM q AS R\n"
+                 "  q.a = 1\n"
+                 "  PRINT q.a\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE S\n"
+                 "  x AS R\n"
+                 "  r AS R\n"
+                 "END TYPE\n"
+                 "DIM v AS S\n"
+                 "v.r.a = 2\n"
+                 "PRINT v.r.a",
+                 " 2\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER = 3\n"
+                 "SELECT CASE r\n"
+                 "CASE 3\n"
+                 "  PRINT \"three\"\n"
+                 "END SELECT",
+                 "three\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE A AS R\n"
+                 "DIM a AS A\n"
+                 "a.a = 5\n"
+                 "PRINT a.a",
+                 " 5\n"));
+    CHECK(prints("TYPE R AS INTEGER\n"
+                 "DIM r AS R = 4\n"
+                 "PRINT r",
+                 " 4\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM SHARED r AS INTEGER\n"
+                 "SUB p\n"
+                 "  r = 4\n"
+                 "  DIM q AS R\n"
+                 "  q.a = r\n"
+                 "  PRINT q.a\n"
+                 "END SUB\n"
+                 "p",
+                 " 4\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER\n"
+                 "SUB p\n"
+                 "  DIM q AS R\n"
+                 "  q.a = 1\n"
+                 "  PRINT q.a\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS INTEGER\n"
+                 "DIM x AS R = (5)\n"
+                 "PRINT x.a",
+                 " 5\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r(2) AS INTEGER\n"
+                 "r(1) = 3\n"
+                 "PRINT r(1); UBOUND(r)",
+                 " 3 2\n"));
+    CHECK(prints("TYPE R\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION r(n AS INTEGER) AS R\n"
+                 "  DIM x AS R\n"
+                 "  x.a = n\n"
+                 "  RETURN x\n"
+                 "END FUNCTION\n"
+                 "PRINT r(5).a",
+                 " 5\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "    CONST c = 4\n"
+                 "  END TYPE\n"
+                 "  PRINT T.c\n"
+                 "END SUB\n"
+                 "p",
+                 " 4\n"));
+    CHECK(prints("TYPE B\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p\n"
+                 "  TYPE T EXTENDS B\n"
+                 "    c AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.a = 1: x.c = 2\n"
+                 "  PRINT x.a; x.c\n"
+                 "END SUB\n"
+                 "p",
+                 " 1 2\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE N AS INTEGER\n"
+                 "  DIM x AS N = 3\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p",
+                 " 3\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM t AS T\n"
+                 "  t.a = 9\n"
+                 "  PRINT t.a\n"
+                 "END SUB\n"
+                 "p",
+                 " 9\n"));
+    CHECK(prints("SCOPE\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T = (5)\n"
+                 "  PRINT x.a; TYPE<T>(6).a\n"
+                 "END SCOPE",
+                 " 5 6\n"));
+    CHECK(prints("SCOPE\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.a = 5\n"
+                 "  PRINT x.a\n"
+                 "  SCOPE\n"
+                 "    DIM T AS INTEGER = 2\n"
+                 "    PRINT T\n"
+                 "  END SCOPE\n"
+                 "END SCOPE",
+                 " 5\n"
+                 " 2\n"));
+    CHECK(prints("SCOPE\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "    b(2) AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x(1) AS T\n"
+                 "  x(1).b(2) = 7\n"
+                 "  PRINT x(1).b(2)\n"
+                 "END SCOPE",
+                 " 7\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  x.a = 1\n"
+                 "  WITH x\n"
+                 "    PRINT .a\n"
+                 "  END WITH\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T\n"
+                 "  DIM y AS T\n"
+                 "  x.a = 3\n"
+                 "  y = x\n"
+                 "  PRINT y.a\n"
+                 "END SUB\n"
+                 "p",
+                 " 3\n"));
+    CHECK(prints("SUB p\n"
+                 "  TYPE T\n"
+                 "    a AS INTEGER\n"
+                 "    b AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM x AS T = (1, 2)\n"
+                 "  PRINT x.a + x.b\n"
+                 "END SUB\n"
+                 "p",
+                 " 3\n"));
+}
+
+/**
  * ERASE: fixed arrays cleared, others freed, as fbc does.
  */
 static void test_erase(void) {
@@ -11858,4 +12384,5 @@ void test_interpreter(void) {
     test_fixed_strings_more();
     test_mid_and_redim();
     test_lset();
+    test_type_names();
 }

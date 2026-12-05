@@ -422,9 +422,25 @@ map(1).spot.x += 1
   field may be named as a keyword (`print AS INTEGER`, then `r.print`;
   `end` only before `AS`, `(` or `:`), but not as an operator (`AND`,
   `MOD`, `NEW`, `NOT`, `OR`, `XOR`). A field's type is any of
-  the types above, or another `TYPE`. A `TYPE` stands in the program
-  itself, not inside a block or at `READY.`, and like a `SUB` it may be
-  used above where it is written.
+  the types above, or another `TYPE`. A `TYPE` may be used above where
+  it is written, like a `SUB`, but not typed at `READY.`.
+- A `TYPE` may stand in a block (`SCOPE`, `IF`, a loop) or in a `SUB` or
+  `FUNCTION`, as in FreeBASIC: only that block sees it, and a `TYPE` of a
+  name already seen there is `?DUPLICATED DEFINITION ERROR`. Such a `TYPE`
+  cannot have member procedures, nor anything that needs a constructor or
+  destructor: a `STRING` field, a field with a starting value, an array
+  field sized later, a field of such a `TYPE`, or `EXTENDS OBJECT`
+  (`?OBJECTS WITH DEFAULT [CON|DE]STRUCTORS OR METHODS ARE ONLY ALLOWED IN
+  THE MODULE LEVEL ERROR` at its `END TYPE`), nor `STATIC` fields.
+- A `TYPE`'s name is apart from other names, as in FreeBASIC: `DIM r AS
+  R` is allowed, and so is a `CONST`, `SUB`, `FUNCTION` or label of a
+  `TYPE`'s name, or a `TYPE` named `true`. A `TYPE` with member
+  procedures, constructors, operators, `STATIC` fields, `CONST`s or a
+  base (`EXTENDS`) keeps its name to itself below where it is written:
+  a variable, `CONST`, parameter or label of that name there is
+  `?DUPLICATED DEFINITION ERROR`, a `SUB` or `FUNCTION` `?EXPECTED PERIOD
+  ('.') ERROR` (FreeBASIC reads the name as the start of `Type.name`), and
+  so is a `DIM` where the `TYPE` has `STATIC` fields.
 - A field may have a starting value: `hp AS INTEGER = 10`. A record is made
   with every field at its starting value, else `0`, `""` or a new record;
   `DIM` makes it afresh, and every element of an array of records is made
@@ -1704,7 +1720,7 @@ EXPRESSION ERROR` for an array.
 |---|---|
 | `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
-| `EXPECTED IDENTIFIER` | no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
+| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
 | `EXPECTED ';'` | anything but `;` after `SPC(n)`, `TAB(n)` or `USING`'s format, or between `USING`'s values (*before*) |
 | `EXPECTED FILE NUMBER EXPRESSION` | `#` without a number after it (`WIDTH #`) (*before*) |
@@ -1728,7 +1744,7 @@ EXPRESSION ERROR` for an array.
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`; `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
@@ -1788,7 +1804,9 @@ EXPRESSION ERROR` for an array.
 | `NOT EXTENDING A TYPE/UNION (A TYPE/UNION CAN ONLY EXTEND OTHER TYPES/UNIONS)` | `EXTENDS` followed by a keyword's type, or an alias of one (*before*) |
 | `ILLEGAL OUTSIDE A CLASS, TYPE OR UNION METHOD` | `BASE` outside a member procedure that has `this` (*before*) |
 | `CLASS, TYPE OR UNION NOT DERIVED` | `BASE` in a `TYPE` without a base, or more `BASE`s than it has (*before*) |
-| `EXPECTED PERIOD ('.')` | `BASE` not followed by `.` (*before*) |
+| `EXPECTED PERIOD ('.')` | `BASE` not followed by `.`; a `SUB` or `FUNCTION` named as a `TYPE` with member procedures written above it, or a `DIM` of the name of one with `STATIC` fields (*before*) |
+| `OBJECTS WITH DEFAULT [CON\|DE]STRUCTORS OR METHODS ARE ONLY ALLOWED IN THE MODULE LEVEL` | a `TYPE` in a block or procedure with member procedures, or one that needs a constructor or destructor (*before*) |
+| `STATIC MEMBER VARIABLE IN NESTED UDT (ONLY ALLOWED IN TOPLEVEL UDTS)` | a `STATIC` field in a `TYPE` in a block or procedure (*before*) |
 | `ARRAY OUT-OF-BOUNDS` | a constant index outside the constant bounds of an array that is not dynamic (`DIM a(2)`: `a(5)`), as fbc finds it when it checks bounds (*before*) |
 | `BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR` | `BASE(...)` after anything that runs, or twice (*before*) |
 | `EXPECTED A CLASS, TYPE OR UNION SYMBOL TYPE`, `SYMBOL TYPE HAS NO RUN-TIME TYPE INFO (RTTI)`, `TYPES HAVE NO HIERARCHICAL RELATION` | `IS` on something that is no record, or of a `TYPE` that does not extend `OBJECT`; `IS` with a `TYPE` that does not extend the record's (*before*) |
@@ -1818,13 +1836,12 @@ Errors while the program runs, with FreeBASIC's numbers:
 | 17 | `END OF FILE` | reading past the end of a file |
 
 FreeBASIC has no message for the following; they are SIXTYFOUR OS's own.
-`BLOCK NOT ALLOWED AT READY` and `UNDEFINED TYPE` are found before a line
-runs; the others have numbers:
+`BLOCK NOT ALLOWED AT READY` is found before a line runs; the others have
+numbers:
 
 | Number | Error | When |
 |---|---|---|
 | | `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
-| | `UNDEFINED TYPE` | `AS name` where no `TYPE` has that name |
 | 1000 | `DIVISION BY ZERO` | `\` or `MOD` by 0 (FreeBASIC's program stops without a message); by a constant 0 found *before* |
 | 1001 | `OVERFLOW` | a number written with more than 64 bits (`&H` and the others), or a floating-point number too big for a whole-number statement argument such as an array index |
 | 1003 | `NO PROGRAM` | `RUN` without a loaded program |

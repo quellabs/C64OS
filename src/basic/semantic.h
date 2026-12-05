@@ -38,6 +38,8 @@ typedef struct {
     bool            prompt; /* a line typed at READY. */
     symbol_t       *labels; /* the main program's labels */
     const symbol_t *within; /* the TYPE whose member procedure or body is analyzed, or NULL */
+    const scope_t  *scope;  /* the scope resolve_symbols is in, where TYPEs are looked for
+                               first (semantic_type); NULL for the main program's */
 
     /* An error that fbc reports later than where it is found (a label's,
      * at END SUB or the end of the source): code 0 for none. */
@@ -45,6 +47,13 @@ typedef struct {
     uint32_t           deferred_line; /* the line it is reported on, 0 for none */
     uint32_t           deferred_at;   /* errors on this line or after give way to it */
 } semantic_t;
+
+/* What declares a name, for semantic_expect_free_name. */
+typedef enum {
+    SEMANTIC_NAME_OTHER,     /* a CONST, a parameter, a label */
+    SEMANTIC_NAME_DIM,       /* a variable or array */
+    SEMANTIC_NAME_PROCEDURE, /* a SUB or FUNCTION */
+} semantic_name_t;
 
 void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool prompt,
                    basic_error_t *errors);
@@ -64,8 +73,10 @@ basic_type_t                   semantic_keyword_type(token_type_t keyword);
 bool                           semantic_fold(const ast_node_t *node, double *value);
 bool                           semantic_constant(const ast_node_t *node);
 const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);
-bool                           semantic_byref(const ast_node_t *param);
-bool                           semantic_whole_number(token_type_t type);
+symbol_t                      *semantic_type(semantic_t *s, const ast_node_t *name);
+void semantic_expect_free_name(semantic_t *s, const ast_node_t *named, semantic_name_t how);
+bool semantic_byref(const ast_node_t *param);
+bool semantic_whole_number(token_type_t type);
 bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
 bool semantic_same_signature(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
 void semantic_access(semantic_t *s, const symbol_t *member, basic_error_code_t code, uint32_t line);

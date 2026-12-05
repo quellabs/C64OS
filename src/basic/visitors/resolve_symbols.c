@@ -61,6 +61,7 @@ static void push(resolver_t *r, bool procedure, uint32_t line) {
     scope_t *scope = ast_alloc(r->s->arena, sizeof(scope_t), line);
     *scope         = (scope_t){ r->scope, NULL, procedure };
     r->scope       = scope;
+    r->s->scope    = scope;
 }
 
 /**
@@ -69,7 +70,8 @@ static void push(resolver_t *r, bool procedure, uint32_t line) {
  * @param r  the pass
  */
 static void pop(resolver_t *r) {
-    r->scope = r->scope->outer;
+    r->scope    = r->scope->outer;
+    r->s->scope = r->scope == &r->s->symbols->main ? NULL : r->scope;
 }
 
 /**
@@ -150,8 +152,10 @@ static symbol_t *take_over(resolver_t *r, symbol_t *sym, ast_node_t *decl, basic
 static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, basic_type_t type,
                          const symbol_t *record, uint32_t flags) {
     bool      main     = r->scope == &r->s->symbols->main;
-    symbol_t *existing = symbols_find(r->scope->symbols, decl->text, decl->length);
+    symbol_t *existing = symbols_find_kind(r->scope->symbols, decl->text, decl->length, false);
     symbol_t *literal  = literal_name(r, decl, kind);
+    bool      dim      = kind != SYM_CONST && !(flags & SYM_PARAMETER);
+    semantic_expect_free_name(r->s, decl, dim ? SEMANTIC_NAME_DIM : SEMANTIC_NAME_OTHER);
     if (literal) {
         return take_over(r, literal, decl, type, record, flags);
     }
@@ -258,11 +262,8 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
     if (r->scope != &r->s->symbols->main) {
         semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
     }
-    const ast_node_t *name = decl->d;
-    symbol_t         *type = symbols_find(r->s->symbols->main.symbols, name->text, name->length);
-    symbol_t         *sym  = type && type->kind == SYM_TYPE
-                                 ? symbols_find(type->statics, decl->text, decl->length)
-                                 : NULL;
+    const symbol_t *type = semantic_type(r->s, decl->d);
+    symbol_t       *sym  = type ? symbols_find(type->statics, decl->text, decl->length) : NULL;
     if (!sym || sym->kind == SYM_CONST) {
         semantic_raise(r->s, BASIC_ERR_DEFAULT_TYPES, decl->line);
     }
@@ -815,7 +816,7 @@ static bool constructor_call(resolver_t *r, ast_node_t *node) {
     /* A procedure sees the program's TYPEs, not its other names. */
     const symbol_t *sym = symbols_lookup(r->scope, node->text, node->length);
     if (!sym) {
-        sym = symbols_find(r->s->symbols->main.symbols, node->text, node->length);
+        sym = semantic_type(r->s, node);
     }
     if (!sym || sym->kind != SYM_TYPE || !sym->constructors || !(node->flags & AST_PARENS)) {
         return false;
@@ -1205,7 +1206,7 @@ static bool type_name(resolver_t *r, ast_node_t *base) {
     }
     symbol_t *sym = symbols_lookup(r->scope, base->text, base->length);
     if (!sym) {
-        sym = symbols_find(r->s->symbols->main.symbols, base->text, base->length);
+        sym = semantic_type(r->s, base);
     }
     if (!sym || sym->kind != SYM_TYPE) {
         return false;
@@ -1245,7 +1246,8 @@ static void expect_constant(semantic_t *s, const ast_node_t *list) {
  * @param node  the TYPE
  */
 static void type_statement(resolver_t *r, const ast_node_t *node) {
-    r->s->within = node->symbol;
+    const symbol_t *within = r->s->within;
+    r->s->within           = node->symbol;
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         if (decl->flags & AST_CONSTANT) {
             ast_walk(&r->base, decl->b);
@@ -1268,7 +1270,7 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
     for (const ast_node_t *member = node->b; member; member = member->next) {
         parameter_defaults(r, member, node->symbol);
     }
-    r->s->within = NULL;
+    r->s->within = within;
 }
 
 /**
@@ -1407,8 +1409,8 @@ static void resolve_convert(resolver_t *r, ast_node_t *node) {
     resolve_length(r, node);
     if (node->c && node->op == TOK_IDENTIFIER) {
         ast_node_t *name = node->c;
-        symbol_t   *sym  = symbols_find(r->s->symbols->main.symbols, name->text, name->length);
-        if (!sym || sym->kind != SYM_TYPE) {
+        symbol_t   *sym  = semantic_type(r->s, name);
+        if (!sym) {
             semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
         }
         name->symbol = sym;
@@ -1448,8 +1450,7 @@ static void resolve_is(resolver_t *r, ast_node_t *node) {
     ast_walk(&r->base, node->a);
     const ast_node_t *name = node->c;
     if (name) {
-        symbol_t *sym = symbols_find(r->s->symbols->main.symbols, name->text, name->length);
-        node->symbol  = sym && sym->kind == SYM_TYPE ? sym : NULL;
+        node->symbol = semantic_type(r->s, name);
     }
 }
 
@@ -1755,18 +1756,19 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
 }
 
 /**
- * Opens a block's scope. A procedure's body shares the scope its
- * parameters are in.
+ * Opens a block's scope, with the TYPEs that stand in it. A procedure's
+ * body shares the scope its parameters are in.
  *
  * @param v      the pass
  * @param owner  the statement the block belongs to
  * @param list   its statements
  */
 static void enter_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
-    (void)list;
+    resolver_t *r = (resolver_t *)v;
     if (owner->kind != AST_SUB && owner->kind != AST_FUNCTION) {
-        push((resolver_t *)v, false, owner->line);
+        push(r, false, owner->line);
     }
+    collect_block_types(r->s, r->scope, list);
 }
 
 /**

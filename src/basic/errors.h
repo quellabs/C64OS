@@ -101,7 +101,6 @@
     X(RETURN_WITHOUT_GOSUB, "RETURN WITHOUT GOSUB", 16)                                            \
     X(NUMBERED, "", 0)                                                                             \
     X(EXPECTED_END_TYPE, "EXPECTED 'END TYPE'", 0)                                                 \
-    X(UNDEFINED_TYPE, "UNDEFINED TYPE", 0)                                                         \
     X(ELEMENT_NOT_DEFINED, "ELEMENT NOT DEFINED", 0)                                               \
     X(RECURSIVE_TYPE, "RECURSIVE TYPE NOT ALLOWED", 0)                                             \
     X(EXPECTED_CONSTANT, "EXPECTED CONSTANT", 0)                                                   \
@@ -254,7 +253,10 @@
     X(LOCAL_REFERENCED, "LOCAL SYMBOLS CAN'T BE REFERENCED", 0)                                    \
     X(BYREF_FIXED_STRING, "FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED)", 0)            \
     X(FIXED_STRING_RESULT, "FIXED-LEN STRINGS CANNOT BE RETURNED FROM FUNCTIONS", 0)               \
-    X(NOT_A_TYPE, "SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE", 0)
+    X(NOT_A_TYPE, "SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE", 0)                               \
+    X(CLASS_IN_BLOCK,                                                                              \
+      "OBJECTS WITH DEFAULT [CON|DE]STRUCTORS OR METHODS ARE ONLY ALLOWED IN THE MODULE LEVEL", 0) \
+    X(STATIC_IN_BLOCK, "STATIC MEMBER VARIABLE IN NESTED UDT (ONLY ALLOWED IN TOPLEVEL UDTS)", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

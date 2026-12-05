@@ -119,6 +119,41 @@ symbol_t *symbols_find(symbol_t *list, const char *name, uint32_t length) {
 }
 
 /**
+ * Finds a name in one list of symbols, among its TYPEs only or among its
+ * other symbols only: a variable, CONST or procedure may have a TYPE's
+ * name, as in FreeBASIC (symbols_unique).
+ *
+ * @param list    the list
+ * @param name    the name
+ * @param length  its length
+ * @param type    true for a TYPE, false for anything else
+ * @return        the symbol, or NULL if the list does not have one such
+ */
+symbol_t *symbols_find_kind(symbol_t *list, const char *name, uint32_t length, bool type) {
+    for (symbol_t *s = list; s; s = s->next) {
+        if ((s->kind == SYM_TYPE) == type && s->length == length
+            && same_name(s->name, name, length)) {
+            return s;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Whether a TYPE's name is its own, so no other symbol written below it
+ * may have it: one with member procedures, STATIC fields or CONSTs, or a
+ * base, as FreeBASIC's (symbCanDuplicate; hBeginNesting in
+ * parser-decl-struct.bas makes such a TYPE "unique").
+ *
+ * @param type  the TYPE
+ * @return      true if it is
+ */
+bool symbols_unique(const symbol_t *type) {
+    return type->methods || type->constructors || type->destructor || type->statics || type->base
+           || (type->flags & SYM_RTTI);
+}
+
+/**
  * Whether a symbol has a given name; case does not matter.
  *
  * @param sym     the symbol
@@ -284,7 +319,8 @@ bool symbols_is_place(const ast_node_t *node) {
 
 /**
  * Finds what a name stands for where it is used: in the innermost scope
- * that has it, going outwards.
+ * that has it, going outwards. A TYPE is found only where no scope has
+ * anything else of its name (TYPE true leaves TRUE as it was).
  *
  * @param scope   the scope it is used in
  * @param name    the name
@@ -294,12 +330,20 @@ bool symbols_is_place(const ast_node_t *node) {
 symbol_t *symbols_lookup(const scope_t *scope, const char *name, uint32_t length) {
     bool inside = false; /* past a SUB's or FUNCTION's own scope */
 
-    for (; scope; scope = scope->outer) {
-        symbol_t *s = symbols_find(scope->symbols, name, length);
+    for (const scope_t *at = scope; at; at = at->outer) {
+        symbol_t *s = symbols_find_kind(at->symbols, name, length, false);
         if (s && (!inside || seen_inside(s))) {
             return s;
         }
-        inside = inside || scope->procedure;
+        inside = inside || at->procedure;
+    }
+
+    /* A TYPE is seen in every block inside the one it stands in. */
+    for (const scope_t *at = scope; at; at = at->outer) {
+        symbol_t *s = symbols_find_kind(at->symbols, name, length, true);
+        if (s) {
+            return s;
+        }
     }
     return NULL;
 }

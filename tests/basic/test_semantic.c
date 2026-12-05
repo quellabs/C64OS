@@ -659,13 +659,13 @@ static void test_records(void) {
     CHECK(passes("CONST N = 3\nTYPE T\n    a(1 TO N * 2) AS DOUBLE\nEND TYPE"));
 
     /* The TYPEs themselves. */
-    CHECK(fails("DIM r AS Room", BASIC_ERR_UNDEFINED_TYPE, 1));
-    CHECK(fails("TYPE T\n    a AS U\nEND TYPE", BASIC_ERR_UNDEFINED_TYPE, 2));
+    CHECK(fails("DIM r AS Room", BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE T\n    a AS U\nEND TYPE", BASIC_ERR_EXPECTED_IDENTIFIER, 2));
     CHECK(fails(VEC "TYPE Vec\n    z AS DOUBLE\nEND TYPE", BASIC_ERR_DUPLICATED_DEFINITION, 5));
     CHECK(fails("TYPE T\n    a AS DOUBLE\n    a AS STRING\nEND TYPE",
                 BASIC_ERR_DUPLICATED_DEFINITION, 3));
-    CHECK(fails(VEC "DIM Vec AS DOUBLE", BASIC_ERR_DUPLICATED_DEFINITION, 5));
-    CHECK(fails(VEC "SUB Vec\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(passes(VEC "DIM Vec AS DOUBLE"));
+    CHECK(passes(VEC "SUB Vec\nEND SUB"));
     CHECK(fails(VEC "PRINT Vec", BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
     CHECK(fails("TYPE A\n    a AS A\nEND TYPE", BASIC_ERR_RECURSIVE_TYPE, 1));
     CHECK(fails("TYPE A\n    b AS B\nEND TYPE\nTYPE B\n    a(2) AS A\nEND TYPE",
@@ -730,7 +730,7 @@ static void test_records(void) {
     CHECK(fails("TYPE T\n    a(1) AS DOUBLE = {1, 2, 3}\nEND TYPE", BASIC_ERR_EXPECTED_CLOSING_BRACE, 2));
     CHECK(fails("TYPE T\n    x(2) AS DOUBLE = 1\nEND TYPE", BASIC_ERR_EXPECTED_OPENING_BRACE, 2));
     CHECK(fails(VEC "DIM x AS DOUBLE = TYPE(1)", BASIC_ERR_TYPE_MISMATCH, 5));
-    CHECK(fails(VEC "PRINT TYPE<Nope>(1).x", BASIC_ERR_UNDEFINED_TYPE, 5));
+    CHECK(fails(VEC "PRINT TYPE<Nope>(1).x", BASIC_ERR_EXPECTED_IDENTIFIER, 5));
     CHECK(fails(VEC "PRINT TYPE(1, 2).x", BASIC_ERR_TYPE_MISMATCH, 5));
 
     /* WITH: the innermost one's record; its own scope. */
@@ -746,7 +746,7 @@ static void test_records(void) {
                      "FOR i AS Score = 1 TO 2: NEXT\nCONST c AS Score = 2\ns v, c: p = TYPE<Place>(1, 2)\n"
                      "REDIM a(2) AS Score"));
     CHECK(fails("TYPE A AS B\nTYPE B AS A", BASIC_ERR_RECURSIVE_TYPE, 1));
-    CHECK(fails("TYPE A AS Nope", BASIC_ERR_UNDEFINED_TYPE, 1));
+    CHECK(fails("TYPE A AS Nope", BASIC_ERR_EXPECTED_IDENTIFIER, 1));
     CHECK(fails("TYPE A AS INTEGER\nTYPE A AS DOUBLE", BASIC_ERR_DUPLICATED_DEFINITION, 2));
     CHECK(fails("TYPE Score AS INTEGER\nPRINT TYPE<Score>(1)", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails(VEC "CONST c AS Vec = 1", BASIC_ERR_TYPE_MISMATCH, 5));
@@ -8692,6 +8692,345 @@ static void test_lset_errors(void) {
 }
 
 /**
+ * TYPE name errors, as fbc gives them: a name below a TYPE with member
+ * procedures, STATIC members or a base, and what a TYPE in a block may
+ * not have.
+ */
+static void test_type_names_errors(void) {
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB s\n"
+                "END TYPE\n"
+                "SUB R.s\n"
+                "END SUB\n"
+                "DIM r AS R",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails("TYPE B\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE R EXTENDS B\n"
+                "  c AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS R",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE R\n"
+                "  b AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("DIM r AS INTEGER\n"
+                "DIM r AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS INTEGER = 6\n"
+                "DIM x AS R = R(r)\n"
+                "PRINT x.a",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 5));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(n AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR R(n AS INTEGER)\n"
+                "  a = n\n"
+                "END CONSTRUCTOR\n"
+                "DIM r AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "r = 5",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT r",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(fails("TYPE T\n"
+                "  show AS INTEGER\n"
+                "  DECLARE SUB p\n"
+                "END TYPE\n"
+                "SUB T.p\n"
+                "END SUB\n"
+                "DIM t AS T\n"
+                "t.show = 2\n"
+                "PRINT t.show",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails("DIM true AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("SUB true\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("SCOPE\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "END SCOPE\n"
+                "DIM x AS T",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 6));
+    CHECK(fails("SUB p\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "    DECLARE SUB q\n"
+                "  END TYPE\n"
+                "END SUB",
+                BASIC_ERR_CLASS_IN_BLOCK, 5));
+    CHECK(fails("SCOPE\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "  TYPE T\n"
+                "    b AS INTEGER\n"
+                "  END TYPE\n"
+                "END SCOPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "SCOPE\n"
+                "  TYPE T\n"
+                "    b AS INTEGER\n"
+                "  END TYPE\n"
+                "  DIM x AS T\n"
+                "  x.b = 5\n"
+                "  PRINT x.b\n"
+                "END SCOPE\n"
+                "DIM y AS T\n"
+                "y.a = 6\n"
+                "PRINT y.a",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails("SUB p\n"
+                "  TYPE T EXTENDS OBJECT\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "END SUB",
+                BASIC_ERR_CLASS_IN_BLOCK, 4));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB s\n"
+                "END TYPE\n"
+                "SUB R.s\n"
+                "END SUB\n"
+                "SUB p\n"
+                "  DIM r AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB s\n"
+                "END TYPE\n"
+                "SUB R.s\n"
+                "END SUB\n"
+                "SUB p(r AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB s\n"
+                "END TYPE\n"
+                "SUB R.s\n"
+                "END SUB\n"
+                "CONST r = 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB s\n"
+                "END TYPE\n"
+                "SUB R.s\n"
+                "END SUB\n"
+                "SUB r\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_PERIOD, 7));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB s\n"
+                "END TYPE\n"
+                "SUB R.s\n"
+                "END SUB\n"
+                "r: PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  STATIC c AS INTEGER\n"
+                "END TYPE\n"
+                "DIM R.c AS INTEGER\n"
+                "DIM r AS INTEGER",
+                BASIC_ERR_EXPECTED_PERIOD, 6));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  CONST c = 1\n"
+                "END TYPE\n"
+                "DIM r AS INTEGER\n"
+                "PRINT r",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails("DIM object AS INTEGER\n"
+                "PRINT object",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR\n"
+                "END TYPE\n"
+                "CONSTRUCTOR R\n"
+                "END CONSTRUCTOR\n"
+                "FUNCTION r() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_EXPECTED_PERIOD, 7));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS INTEGER\n"
+                "DIM x AS R\n"
+                "PRINT x IS R",
+                BASIC_ERR_NO_RTTI, 6));
+    CHECK(fails("TYPE R EXTENDS OBJECT\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS INTEGER\n"
+                "r.a = 1",
+                BASIC_ERR_NOT_A_TYPE, 5));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS INTEGER\n"
+                "SUB p\n"
+                "  PRINT r\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 6));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS INTEGER = 6\n"
+                "PRINT CAST(R, r)",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR R.CAST() AS INTEGER\n"
+                "  RETURN a\n"
+                "END OPERATOR\n"
+                "DIM r AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE R\n"
+                "  a AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS INTEGER\n"
+                "TYPE S EXTENDS R\n"
+                "  b AS INTEGER\n"
+                "END TYPE\n"
+                "DIM s AS S\n"
+                "s.a = 2\n"
+                "PRINT s.a",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("SCOPE\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "    DECLARE SUB q\n"
+                "  END TYPE\n"
+                "END SCOPE",
+                BASIC_ERR_CLASS_IN_BLOCK, 5));
+    CHECK(fails("IF 1 THEN\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "    DECLARE SUB q\n"
+                "  END TYPE\n"
+                "END IF",
+                BASIC_ERR_CLASS_IN_BLOCK, 5));
+    CHECK(fails("SUB p\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "    STATIC c AS INTEGER\n"
+                "  END TYPE\n"
+                "END SUB",
+                BASIC_ERR_STATIC_IN_BLOCK, 5));
+    CHECK(fails("DIM x AS Foo",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("SUB p\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "    DECLARE CONSTRUCTOR\n"
+                "  END TYPE\n"
+                "END SUB",
+                BASIC_ERR_CLASS_IN_BLOCK, 5));
+    CHECK(fails("SUB p\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "    DECLARE OPERATOR LET(b AS INTEGER)\n"
+                "  END TYPE\n"
+                "END SUB",
+                BASIC_ERR_CLASS_IN_BLOCK, 5));
+    CHECK(fails("SUB p\n"
+                "  TYPE T\n"
+                "    a AS STRING\n"
+                "  END TYPE\n"
+                "  DIM x AS T\n"
+                "  x.a = \"hi\"\n"
+                "  PRINT x.a\n"
+                "END SUB\n"
+                "p: p",
+                BASIC_ERR_CLASS_IN_BLOCK, 4));
+    CHECK(fails("SCOPE\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "END SCOPE\n"
+                "SCOPE\n"
+                "  TYPE T\n"
+                "    s AS STRING\n"
+                "  END TYPE\n"
+                "  DIM x AS T\n"
+                "  x.s = \"z\"\n"
+                "  PRINT x.s\n"
+                "END SCOPE",
+                BASIC_ERR_CLASS_IN_BLOCK, 9));
+    CHECK(fails("SUB p\n"
+                "  TYPE T EXTENDS OBJECT\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_CLASS_IN_BLOCK, 4));
+    CHECK(fails("SCOPE\n"
+                "  TYPE T EXTENDS OBJECT\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "END SCOPE",
+                BASIC_ERR_CLASS_IN_BLOCK, 4));
+    CHECK(fails("SUB p\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "END SUB\n"
+                "DIM x AS T",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 6));
+    CHECK(fails("SUB p\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "  DIM x AS T\n"
+                "  PRINT x IS T\n"
+                "END SUB",
+                BASIC_ERR_NO_RTTI, 6));
+    CHECK(fails("SUB p\n"
+                "  TYPE T\n"
+                "    a AS INTEGER\n"
+                "  END TYPE\n"
+                "  PRINT CAST(T, 1).a\n"
+                "END SUB",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+}
+
+/**
  * ERASE's errors, as fbc gives them.
  */
 static void test_erase_errors(void) {
@@ -8846,6 +9185,7 @@ void test_semantic(void) {
     test_fixed_string_errors();
     test_mid_and_redim_errors();
     test_lset_errors();
+    test_type_names_errors();
     test_slots();
     test_placement();
     test_labels();

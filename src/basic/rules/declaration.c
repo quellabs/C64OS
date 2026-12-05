@@ -884,19 +884,18 @@ static void type_body(parser_t *p, ast_node_t *node) {
 
 /**
  * Reads TYPE name [EXTENDS base], its fields, and END TYPE; or TYPE name
- * AS type, or TYPE AS type name, ..., other names for a type. Like a SUB,
- * a TYPE stands in the program itself, never inside a block, and cannot
- * be typed at READY.
+ * AS type, or TYPE AS type name, ..., other names for a type. A TYPE may
+ * stand in a block or a procedure, as in FreeBASIC, where only the block
+ * sees it (collect_block_types), but cannot be typed at READY.
  *
  * @param p  the parser
  * @return   its TYPE node; for several names, one each, chained
  */
 ast_node_t *rule_type_declaration(parser_t *p) {
     token_t t = lexer_next(&p->lx);
-    if (p->depth > 0 && !p->prompt) {
-        parser_raise(p, BASIC_ERR_SYNTAX, t.line); /* TYPEs inside blocks come later */
+    if (p->prompt) {
+        parser_raise(p, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, t.line);
     }
-    parser_top_level(p, t.line);
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         return aliases(p, t.line);
     }

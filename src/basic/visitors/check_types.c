@@ -1569,7 +1569,6 @@ static basic_type_t is_type(semantic_t *s, ast_node_t *node) {
     if (!node->symbol) {
         semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
     }
-    node->symbol = (symbol_t *)semantic_record(s, node);
     if (!(node->symbol->flags & SYM_RTTI)) {
         semantic_raise(s, BASIC_ERR_NO_RTTI, node->line);
     }
@@ -2950,15 +2949,17 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_CONST:
         check_declaration(s, node);
         break;
-    case AST_TYPE:
-        s->within = node->symbol; /* its fields' starting values */
+    case AST_TYPE: {
+        const symbol_t *within = s->within;
+        s->within              = node->symbol; /* its fields' starting values */
         check_declaration(s, node);
         for (const ast_node_t *member = node->b; member; member = member->next) {
             check_parameters(s, member);
             check_parameter_defaults(s, member, node->symbol);
         }
-        s->within = NULL;
+        s->within = within;
         break;
+    }
     case AST_PRINT:
     case AST_INPUT:
     case AST_READ:

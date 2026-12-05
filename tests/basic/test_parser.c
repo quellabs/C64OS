@@ -302,8 +302,8 @@ static void test_records(void) {
     CHECK(fails("SUB s(BYVAL a() AS DOUBLE)\nEND SUB", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("TYPE P\n    x() AS DOUBLE\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
     CHECK(fails("TYPE P\n    PRINT 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("IF 1 THEN\nTYPE P\n    x AS DOUBLE\nEND TYPE\nEND IF", false, BASIC_ERR_SYNTAX,
-                2));
+    CHECK(tree_is("IF 1 THEN\nTYPE P\n    x AS DOUBLE\nEND TYPE\nEND IF",
+                  "(IF 1 {(TYPE P {(x DOUBLE)})})"));
     CHECK(fails("TYPE P: x AS DOUBLE: END TYPE", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
     CHECK(tree_is("r.x", "(CALL r.x)"));
     CHECK(fails("r. = 1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));

@@ -48,9 +48,16 @@
  * ...). A field of a TYPE with ABSTRACT procedures nothing overrides is
  * UDT HAS UNIMPLEMENTED ABSTRACT METHODS.
  *
- * TYPEs stand only in the program itself (the parser sees to that). The
- * bounds of array fields are resolved later, where the TYPE stands
- * (resolve_symbols), as they may name CONSTs.
+ * A TYPE in a block or a procedure is seen only there, as in FreeBASIC:
+ * resolve_symbols enters a block's TYPEs as it opens the block
+ * (collect_block_types), each with the checks above. Such a TYPE cannot
+ * have member procedures, nor a constructor or destructor of fbc's making
+ * (OBJECTS WITH DEFAULT [CON|DE]STRUCTORS OR METHODS ARE ONLY ALLOWED IN
+ * THE MODULE LEVEL: a STRING field gives it both), nor STATIC fields
+ * (STATIC MEMBER VARIABLE IN NESTED UDT), as fbc checks at its END TYPE
+ * (hDisallowNestedClasses). A TYPE named as one seen where it stands is
+ * DUPLICATED DEFINITION. The bounds of array fields are resolved later,
+ * where the TYPE stands (resolve_symbols), as they may name CONSTs.
  */
 #include "basic/visitors/visitors.h"
 
@@ -61,16 +68,17 @@ typedef struct {
 } aliases_t;
 
 /**
- * Enters a TYPE in the main program's scope.
+ * Enters a TYPE in the scope it stands in.
  *
  * @param s     the analysis
+ * @param list  the scope's symbols
  * @param node  the TYPE
  */
-static void add_type(semantic_t *s, ast_node_t *node) {
-    if (symbols_find(s->symbols->main.symbols, node->text, node->length)) {
+static void add_type(semantic_t *s, symbol_t **list, ast_node_t *node) {
+    if (semantic_type(s, node)) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
-    symbol_t *sym = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node, SYM_TYPE);
+    symbol_t *sym = symbols_add(s->symbols->arena, list, node, SYM_TYPE);
     sym->node     = node;
     sym->record   = sym; /* what a record made on the spot is a record of */
     node->symbol  = sym;
@@ -88,12 +96,11 @@ static void link_base(semantic_t *s, symbol_t *type) {
     if (!name) {
         return;
     }
-    const symbol_t *base = symbols_find(s->symbols->main.symbols, name->text, name->length);
-    while (base && base->kind == SYM_TYPE && base->node->op == TOK_IDENTIFIER) {
-        name = base->node->c; /* an alias of a TYPE, followed */
-        base = symbols_find(s->symbols->main.symbols, name->text, name->length);
+    const symbol_t *base = semantic_type(s, name);
+    while (base && base->node->op == TOK_IDENTIFIER) {
+        base = semantic_type(s, base->node->c); /* an alias of a TYPE, followed */
     }
-    if (!base || base->kind != SYM_TYPE || base->node->op != TOK_NONE) {
+    if (!base || base->node->op != TOK_NONE) {
         semantic_raise(s, BASIC_ERR_EXPECTED_CLASS_TYPE, type->line);
     }
     type->base  = base;
@@ -450,8 +457,8 @@ static bool holds(const symbol_t *type, const symbol_t *inner, uint32_t depth) {
 static const ast_node_t *unalias(const aliases_t *a, const ast_node_t *typed) {
     for (uint32_t depth = 0; typed->op == TOK_IDENTIFIER; depth++) {
         const ast_node_t *name = typed->c;
-        const symbol_t   *sym = symbols_find(a->s->symbols->main.symbols, name->text, name->length);
-        if (!sym || sym->kind != SYM_TYPE || sym->node->op == TOK_NONE) {
+        const symbol_t   *sym  = semantic_type(a->s, name);
+        if (!sym || sym->node->op == TOK_NONE) {
             break; /* a TYPE of its own, or none (UNDEFINED TYPE, later) */
         }
         if (depth > a->count) {
@@ -504,21 +511,27 @@ static void replace_aliases(semantic_t *s, ast_node_t *program, uint32_t count) 
 }
 
 /**
- * Runs the pass: first every TYPE's name, so fields may name TYPEs written
- * below them, then the aliases, then each TYPE's base, fields and member
- * procedures, in order (a base is written above), then the check that no
- * TYPE holds itself, then what its records need.
+ * Enters the TYPEs of a list of statements in the scope they stand in:
+ * first every TYPE's name, so fields may name TYPEs written below them,
+ * then the aliases, then each TYPE's base, fields and member procedures,
+ * in order (a base is written above), then the check that no TYPE holds
+ * itself, then what its records need.
  *
  * @param s        the analysis
- * @param program  the program's statements
+ * @param list     the scope's symbols
+ * @param program  the statements
+ * @return         how many TYPEs they have
  */
-void collect_types(semantic_t *s, ast_node_t *program) {
+static uint32_t collect(semantic_t *s, symbol_t **list, ast_node_t *program) {
     uint32_t count = 0;
     for (ast_node_t *node = program; node; node = node->next) {
         if (node->kind == AST_TYPE) {
-            add_type(s, node);
+            add_type(s, list, node);
             count++;
         }
+    }
+    if (count == 0) {
+        return 0;
     }
     replace_aliases(s, program, count);
 
@@ -541,6 +554,77 @@ void collect_types(semantic_t *s, ast_node_t *program) {
                 expect_base_records(s, node->symbol);
             }
             node->symbol->flags |= destructs(node->symbol) ? SYM_DESTRUCTS : 0;
+        }
+    }
+    return count;
+}
+
+/**
+ * Runs the pass: enters the TYPEs of the program itself in the main
+ * program's scope.
+ *
+ * @param s        the analysis
+ * @param program  the program's statements
+ */
+void collect_types(semantic_t *s, ast_node_t *program) {
+    collect(s, &s->symbols->main.symbols, program);
+}
+
+/**
+ * The line of the first member of a TYPE that a TYPE in a block cannot
+ * have: a member procedure (DECLARE), or a STATIC field.
+ *
+ * @param list    the TYPE's fields or its DECLAREs
+ * @param static_only  true to look only at STATIC fields
+ * @return        the line, or 0 if there is none
+ */
+static uint32_t first_class_member(const ast_node_t *list, bool static_only) {
+    for (const ast_node_t *member = list; member; member = member->next) {
+        if (!static_only || (member->flags & AST_STATIC)) {
+            return member->line;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Checks a TYPE in a block as fbc does at its END TYPE: the first of its
+ * member procedures and STATIC fields is an error, and so is a
+ * constructor or destructor of fbc's making.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE
+ */
+static void expect_plain_type(semantic_t *s, const symbol_t *type) {
+    const ast_node_t *node   = type->node;
+    uint32_t          method = first_class_member(node->b, false);
+    uint32_t          shared = first_class_member(node->a, true);
+    if (method && (!shared || method < shared)) {
+        semantic_raise(s, BASIC_ERR_CLASS_IN_BLOCK, (uint32_t)node->number);
+    }
+    if (shared) {
+        semantic_raise(s, BASIC_ERR_STATIC_IN_BLOCK, (uint32_t)node->number);
+    }
+    if (semantic_constructed(type)) {
+        semantic_raise(s, BASIC_ERR_CLASS_IN_BLOCK, (uint32_t)node->number);
+    }
+}
+
+/**
+ * Enters the TYPEs of a block or procedure in its scope, as resolve_symbols
+ * opens it (s->scope), each checked as a TYPE in a block must be.
+ *
+ * @param s           the analysis
+ * @param scope       the block's scope
+ * @param statements  its statements
+ */
+void collect_block_types(semantic_t *s, scope_t *scope, ast_node_t *statements) {
+    if (collect(s, &scope->symbols, statements) == 0) {
+        return;
+    }
+    for (const ast_node_t *node = statements; node; node = node->next) {
+        if (node->kind == AST_TYPE && node->op == TOK_NONE) {
+            expect_plain_type(s, node->symbol);
         }
     }
 }
