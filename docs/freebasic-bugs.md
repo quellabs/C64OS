@@ -1,0 +1,107 @@
+# Bugs in FreeBASIC's compiler
+
+SIXTYFOUR OS BASIC follows FreeBASIC, checked against fbc 1.10.1. Where
+fbc does something that is a bug, BASIC does not copy it: it does what
+FreeBASIC means to do. This file lists those bugs.
+
+Some odd behaviour of fbc is documented and so is no bug: BASIC follows
+it. Such cases are at the end, so they are not taken for bugs again.
+
+Each entry says what fbc does, what it should do, what BASIC does, and
+the fbc issue, if there is one. The open issues are at
+<https://github.com/freebasic/fbc/issues>.
+
+## Copied so far, to be undone
+
+These were copied from fbc before they were known as bugs.
+
+### CHR of a constant code above 255
+
+- **fbc:** `CHR(300)` with a constant code gives `CHR(255)`: the
+  compiler clamps the code (cStrCHR). With the code in a variable,
+  `CHR(n)` gives `CHR(44)`: the run-time library keeps the low byte. So
+  `ASC(CHR(300))` is 255, and `ASC(CHR(n))` with n = 300 is 44.
+- **Expected:** one answer, whether or not the code is constant.
+- **BASIC:** copies both answers (8bea2fd).
+- **Issue:** none filed.
+
+### CSIGN of a string in quotes
+
+- **fbc:** `CSIGN("12")` reads the string into a `BYTE` (12), because a
+  string in quotes or a string `CONST` is a `ZSTRING` and fbc takes its
+  characters as unsigned bytes. `CSIGN(s)` of a `STRING` variable stays
+  the string. So `CSIGN("12") + 1` is 13, but `CSIGN(s) + "a"` is `"12a"`.
+- **Expected:** a string in quotes converts as a string variable does.
+- **BASIC:** copies it (00ac1a2).
+- **Issue:** none filed. It is related to #111: fbc mixes up a
+  `ZSTRING`'s text with its first character's code.
+
+### CAST(STRING, ...) of a string in quotes
+
+- **fbc:** `CAST(STRING, "a")`, and `CAST(STRING, k)` of a string
+  `CONST`, are TYPE MISMATCH, again because such a string is a `ZSTRING`.
+  `CAST(STRING, s)` of a variable works.
+- **Expected:** a `ZSTRING` casts to `STRING`, as it is assigned to one.
+- **BASIC:** copies it (00ac1a2).
+- **Issue:** none filed.
+
+### A conversion of a call as a statement
+
+- **fbc:** `CINT(f())`, `CAST(DOUBLE, f())` and `CINT(s)` (a string read
+  into a number) are accepted as statements: the value is thrown away.
+  fbc looks through the conversions for a call whose result it may
+  ignore (cMaybeIgnoreCallResult), though a conversion is no call.
+  `CINT(d)` of a variable is INVALID DATA TYPES, and `CINT(f()) = 5` is
+  EXPECTED END-OF-LINE.
+- **Expected:** a conversion as a statement is an error, whatever it
+  converts.
+- **BASIC:** copies it (4c441a0).
+- **Issue:** none filed.
+
+## Not copied
+
+### ON ERROR GOTO a module-level handler from inside a SUB
+
+- **fbc:** when an error happens in a SUB or FUNCTION and the handler is
+  at module level, the handler runs with the SUB's stack frame, so it
+  reads the wrong values of the module's variables (garbage, or a crash
+  with -O 2).
+- **Expected:** the handler sees the module's own variables.
+- **BASIC:** right: the handler runs in the module's frame.
+- **Issue:** [#483](https://github.com/freebasic/fbc/issues/483).
+
+### REDIM of an array field of an array element
+
+- **fbc:** `REDIM test(0, 0).array(3)` is EXPECTED END-OF-LINE: fbc takes
+  `test(0, 0)` for a declaration. It needs `REDIM (test(0, 0).array)(3)`.
+- **Expected:** the field is sized.
+- **BASIC:** right: the field is sized.
+- **Issue:** [#355](https://github.com/freebasic/fbc/issues/355).
+
+## Open fbc issues for features BASIC does not have yet
+
+To check when the feature comes:
+
+- [#111](https://github.com/freebasic/fbc/issues/111): `*zstringptr`
+  assigned to a number gives the first character's code. For the
+  pointers group.
+- [#292](https://github.com/freebasic/fbc/issues/292): a `BOOLEAN`
+  bitfield is written as 32 or 64 bits. For the `BOOLEAN` group.
+- [#445](https://github.com/freebasic/fbc/issues/445),
+  [#450](https://github.com/freebasic/fbc/issues/450),
+  [#451](https://github.com/freebasic/fbc/issues/451): `LEFT`, `RIGHT`,
+  `UCASE`, `LCASE` and `CHR` with `WSTRING`. For a `WSTRING` group.
+
+## Documented, so no bugs
+
+- **IIF with a constant condition** picks its value while compiling,
+  with looser rules: the wiki's IIF page says it "can for example return
+  a reference or even return a function call". So `IIF(1, n, d) = 5`
+  sets `n`, and `IIF(0, 1, "a")` is `"a"`.
+- **`lhs => rhs`** is an assignment, the same as `lhs = rhs` (the wiki's
+  page on the assignment operator). BASIC does not take it yet.
+- **A conversion that changes nothing may be assigned to**:
+  `CINT(n) = 5` sets an `INTEGER` `n`, and `CUNSG(n) = -1` sets `n`. The
+  wiki does not mention this, but fbc's source allows it on purpose: a
+  comment in cAssignmentOrPtrCall says such casts are allowed on the
+  left of an assignment.
