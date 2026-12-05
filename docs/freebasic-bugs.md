@@ -81,6 +81,14 @@ as bugs.
 - **BASIC:** right: the field is sized.
 - **Issue:** [#355](https://github.com/freebasic/fbc/issues/355).
 
+### A record's starting value that starts with a string
+
+- **fbc:** `DIM v AS Vec = ("A", 2)`, for a `TYPE Vec` of two numbers, is
+  EXPECTED ')', as is `TYPE("A", 2)`; `(1, "A")` is INVALID DATA TYPES.
+- **Expected:** the same error for a string in any field.
+- **BASIC:** INVALID DATA TYPES for both.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:
@@ -102,7 +110,7 @@ To check when the feature comes:
   a reference or even return a function call". So `IIF(1, n, d) = 5`
   sets `n`, and `IIF(0, 1, "a")` is `"a"`.
 - **`lhs => rhs`** is an assignment, the same as `lhs = rhs` (the wiki's
-  page on the assignment operator). BASIC does not take it yet.
+  page on the assignment operator), and `=>` gives a starting value too.
 - **A conversion that changes nothing may be assigned to**:
   `CINT(n) = 5` sets an `INTEGER` `n`, and `CUNSG(n) = -1` sets `n`. The
   wiki does not mention this, but fbc's source allows it on purpose: a

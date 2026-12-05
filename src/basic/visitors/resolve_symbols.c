@@ -689,6 +689,91 @@ static bool constructor_call(resolver_t *r, ast_node_t *node) {
 static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym);
 
 /**
+ * Whether an operator binds no tighter than a comparison (rules/
+ * expression.c's levels): ANDALSO, ORELSE, XOR, EQV, IMP, OR, AND and the
+ * comparisons.
+ *
+ * @param op  the operator's token
+ * @return    true if it does
+ */
+static bool loose_operator(token_type_t op) {
+    switch (op) {
+    case TOK_ANDALSO:
+    case TOK_ORELSE:
+    case TOK_XOR:
+    case TOK_EQV:
+    case TOK_IMP:
+    case TOK_OR:
+    case TOK_AND:
+        return true;
+    default:
+        return op >= TOK_EQUAL && op <= TOK_GREATER_EQUAL;
+    }
+}
+
+/**
+ * Makes "(arg) = value" of an assignment "p(arg) = value" to a SUB or
+ * FUNCTION, as fbc reads it: the call's one argument, a comparison. The
+ * comparison takes the value's first operand under its looser operators,
+ * as reading "(arg) = value" from the start would: (1) = 1 AND 2 is
+ * ((1) = 1) AND 2.
+ *
+ * @param r      the pass
+ * @param arg    the argument in the parentheses
+ * @param value  the value after "="
+ * @return       the argument
+ */
+static ast_node_t *compared_argument(resolver_t *r, ast_node_t *arg, ast_node_t *value) {
+    ast_node_t **slot = &value;
+    while ((*slot)->kind == AST_BINARY && loose_operator((*slot)->op)) {
+        slot = &(*slot)->a;
+    }
+    ast_node_t *compare = ast_new(r->s->arena, AST_BINARY, arg->line);
+    compare->op         = TOK_EQUAL;
+    compare->a          = arg;
+    compare->b          = *slot;
+    *slot               = compare;
+    return value;
+}
+
+/**
+ * Resolves an assignment to a SUB's or FUNCTION's name (not the result of
+ * the FUNCTION it is in), as fbc reads one: without parentheses, FUNCTION
+ * RESULT ASSIGNMENT OUTSIDE OF THE FUNCTION; "p(arg) = value" calls p
+ * with "(arg) = value"; anything else calls it with what the parentheses
+ * hold, and the rest is EXPECTED END-OF-LINE (f() = 5).
+ *
+ * @param r     the pass
+ * @param node  the ASSIGN; it becomes the CALL
+ * @return      true if it was one
+ */
+static bool procedure_assign(resolver_t *r, ast_node_t *node) {
+    ast_node_t     *name = node->a;
+    const symbol_t *sym  = name->kind == AST_NAME && !(node->flags & AST_GROUPED)
+                               ? symbols_lookup(r->scope, name->text, name->length)
+                               : NULL;
+    if (!sym || (sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION)) {
+        return false;
+    }
+    if (!(name->flags & AST_PARENS)) {
+        semantic_raise(r->s, BASIC_ERR_RESULT_OUTSIDE_FUNCTION, node->line);
+    }
+    if (node->op != TOK_EQUAL || !node->b || !name->a || name->a->next) {
+        semantic_expect_count(r->s, sym->parameters, ast_list_count(name->a), node->line);
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+    }
+
+    /* The call, its one argument the comparison. */
+    node->kind   = AST_CALL;
+    node->text   = name->text;
+    node->length = name->length;
+    node->flags  = 0;
+    node->a      = compared_argument(r, name->a, node->b);
+    node->b      = NULL;
+    return true;
+}
+
+/**
  * Resolves a name used in an expression or as a target: a variable, an
  * array element, a whole array, or a FUNCTION's call.
  *
@@ -1289,6 +1374,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             node->a    = node->b;
             node->b    = NULL;
             r->procedure->flags |= SYM_RESULT_SET;
+        } else if (procedure_assign(r, node)) {
+            return enter(v, node);
         }
         return true;
     case AST_RESULT:

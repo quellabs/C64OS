@@ -52,6 +52,9 @@ static bool at_operator(const parser_t *p, int n) {
     if (n != LEVEL_COMPARISON && lexer_lookahead(&p->lx) == TOK_EQUAL) {
         return false;
     }
+    if (lexer_at_arrow(&p->lx)) {
+        return false; /* "=>" assigns: it compares nothing */
+    }
     for (int i = 0; i < LEVEL_OPERATORS && levels[n].operators[i] != TOK_NONE; i++) {
         if (levels[n].operators[i] == t) {
             return true;

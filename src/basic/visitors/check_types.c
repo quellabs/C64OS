@@ -438,12 +438,13 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
 /**
  * Checks a starting value that is no list: a record for a record, which a
  * number or string is not, and a record converts to a number or string
- * only by a CAST (else INVALID DATA TYPES, as FreeBASIC says here); else
- * like any value put.
+ * only by a CAST (else INVALID DATA TYPES, as FreeBASIC says here); a
+ * string for a number, or a number for a string, is INVALID DATA TYPES
+ * too (but TYPE MISMATCH for a string CONST, as fbc says).
  *
  * @param s      the analysis
  * @param value  the value
- * @param sym    the variable, array or field it starts
+ * @param sym    the variable, array, field or CONST it starts
  */
 static void expect_start(semantic_t *s, ast_node_t *value, const symbol_t *sym) {
     bool record = value->kind == AST_RECORD || check_expression(s, value) == TYPE_RECORD;
@@ -454,6 +455,12 @@ static void expect_start(semantic_t *s, ast_node_t *value, const symbol_t *sym) 
     }
     if (sym->type != TYPE_RECORD && value->kind != AST_RECORD) {
         convert(s, value, symbol_keyword(sym), BASIC_ERR_INVALID_DATA_TYPES);
+        /* fbc's errors: a number for a string CONST is a TYPE MISMATCH. */
+        bool string_const = sym->kind == SYM_CONST && sym->type == TYPE_STRING;
+        if (check_expression(s, value) != sym->type) {
+            semantic_raise(s, string_const ? BASIC_ERR_TYPE_MISMATCH : BASIC_ERR_INVALID_DATA_TYPES,
+                           value->line); /* AS INTEGER = "a" */
+        }
     }
     expect_like(s, value, sym->type, sym->record);
 }
@@ -1504,11 +1511,11 @@ static void expect_converted_variable(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks a statement that starts with a conversion or IIF
+ * Checks a statement that starts with a conversion, IIF or "("
  * (rule_converted_assignment), as fbc does: one standing for a variable
- * is assigned to (without "=": EXPECTED '='); an IIF that picks a call
- * calls it (with more after it: EXPECTED END-OF-LINE); anything else is
- * INVALID DATA TYPES. fbc takes a conversion of a call as the call too, a
+ * is assigned to (without "=": EXPECTED '='); a call in parentheses, or
+ * one an IIF picks, is made (with more after it: EXPECTED END-OF-LINE);
+ * anything else, (n + 1) = 5, is INVALID DATA TYPES. fbc takes a conversion of a call as the call too, a
  * bug not copied (docs/freebasic-bugs.md).
  *
  * @param s     the analysis
@@ -1682,14 +1689,16 @@ static void convert_value(semantic_t *s, ast_node_t *node, basic_type_t target) 
 /**
  * Checks an assignment: = takes the target's type (for a record, its
  * TYPE), += numbers or strings, &= gives a string anything, the others
- * take numbers. A conversion assigned to is the variable it stands for
- * (converted_assign).
+ * take numbers. A conversion assigned to, or a target in parentheses, is
+ * the variable it stands for (converted_assign).
  *
  * @param s     the analysis
  * @param node  the ASSIGN
  */
 static void check_assign(semantic_t *s, ast_node_t *node) {
-    if ((node->a->kind == AST_CONVERT || node->a->kind == AST_IIF) && !converted_assign(s, node)) {
+    bool read_as_value =
+        node->a->kind == AST_CONVERT || node->a->kind == AST_IIF || (node->flags & AST_GROUPED);
+    if (read_as_value && !converted_assign(s, node)) {
         return;
     }
     if (node->a->kind == AST_MEMBER && symbols_is_method(node->a->symbol)) {
@@ -1728,7 +1737,9 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         break;
     }
     if (!ok) {
-        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        semantic_raise(
+            s, node->op == TOK_EQUAL ? BASIC_ERR_INVALID_ASSIGNMENT : BASIC_ERR_TYPE_MISMATCH,
+            node->line); /* fbc's, n = "a" and n += "a" */
     }
     expect_divisor(s, node->op, node->b);
 }
@@ -2219,6 +2230,9 @@ static void check_call(checker_t *c, ast_node_t *node) {
         }
         if (node->a && c->procedure->type != TYPE_RECORD && node->a->kind != AST_RECORD) {
             convert(c->s, node->a, symbol_keyword(c->procedure), BASIC_ERR_INVALID_ASSIGNMENT);
+            if (check_expression(c->s, node->a) != c->procedure->type) {
+                semantic_raise(c->s, BASIC_ERR_INVALID_ASSIGNMENT, node->line); /* RETURN "a" */
+            }
         }
         if (node->a) {
             expect_like(c->s, node->a, c->procedure->type, c->procedure->record);

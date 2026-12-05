@@ -371,7 +371,7 @@ ast_node_t *rule_primary(parser_t *p) {
         lexer_next(&p->lx);
         ast_node_t *inner = rule_expression(p);
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
-        return inner;
+        return rule_members(p, inner); /* (r).x, as in FreeBASIC */
     }
     if (t.type == TOK_TYPE) {
         return rule_members(p, temporary(p));

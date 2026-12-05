@@ -14,9 +14,10 @@
 static ast_node_t *test(parser_t *p) {
     token_t is;
     if (lexer_optional_match(&p->lx, TOK_IS, &is)) {
-        ast_node_t *node = parser_node(p, AST_CASE_IS, is.line);
-        token_t     op   = lexer_next(&p->lx);
-        if (op.type < TOK_EQUAL || op.type > TOK_GREATER_EQUAL) {
+        ast_node_t *node  = parser_node(p, AST_CASE_IS, is.line);
+        token_t     op    = lexer_next(&p->lx);
+        bool        arrow = op.type == TOK_EQUAL && op.length == 2; /* "=>" compares nothing */
+        if (op.type < TOK_EQUAL || op.type > TOK_GREATER_EQUAL || arrow) {
             parser_raise(p, BASIC_ERR_SYNTAX, op.line);
         }
         node->op = op.type;

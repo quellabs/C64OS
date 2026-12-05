@@ -9075,6 +9075,76 @@ static void test_on_error_caught(void) {
 }
 
 /**
+ * Assignments as fbc reads them: "=>" for "=" wherever a value is put or
+ * given to start; a target in parentheses, (n) = 5, (r).x = 1, (r).show;
+ * p(1) = 1 a call of p with "(1) = 1". The outputs are fbc's.
+ */
+static void test_assignment_forms(void) {
+    CHECK(prints("DIM n AS INTEGER, s AS STRING, a(3) AS INTEGER\n"
+                 "n => 5: a(1) => 2: s => \"x\"\n"
+                 "n +=> 1: n MOD=> 4\n"
+                 "PRINT n; a(1); s",
+                 " 2 2x\n"));
+    CHECK(prints("DIM AS INTEGER x => 4\n"
+                 "VAR v => 1\n"
+                 "CONST k AS INTEGER => 5\n"
+                 "DIM b(1) AS INTEGER => {1, 2}\n"
+                 "PRINT x; v; k; b(1)",
+                 " 4 1 5 2\n"));
+    CHECK(prints("FOR i AS INTEGER => 1 TO 2\n"
+                 "    PRINT i;\n"
+                 "NEXT\n"
+                 "PRINT",
+                 " 1 2\n"));
+    CHECK(prints("FUNCTION f() AS INTEGER\n"
+                 "    FUNCTION => 6\n"
+                 "END FUNCTION\n"
+                 "ERR => 5\n"
+                 "PRINT f(); ERR",
+                 " 6 0\n"));
+    CHECK(prints("DIM n AS INTEGER, s AS STRING, a(3) AS INTEGER\n"
+                 "(n) = 5: (a(1)) = 2: ((n)) += 2: (s) = \"q\"\n"
+                 "PRINT n; a(1); s",
+                 " 7 2q\n"));
+    CHECK(prints("TYPE T\n"
+                 "    x AS INTEGER => 5\n"
+                 "    DECLARE SUB show()\n"
+                 "END TYPE\n"
+                 "SUB T.show()\n"
+                 "    PRINT \"show\"; x\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "(r).x = 1\n"
+                 "PRINT (r).x\n"
+                 "(r).show\n"
+                 "(r).show()",
+                 " 1\n"
+                 "show 1\n"
+                 "show 1\n"));
+    CHECK(prints("FUNCTION g(x AS INTEGER) AS INTEGER\n"
+                 "    PRINT \"g\"; x\n"
+                 "    RETURN x\n"
+                 "END FUNCTION\n"
+                 "SUB p(x AS INTEGER)\n"
+                 "    PRINT \"p\"; x\n"
+                 "END SUB\n"
+                 "g(1) = 1\n"
+                 "p(1) = 1\n"
+                 "p(2) = 1 AND 0\n"
+                 "p (3) = 3 OR 1",
+                 "g-1\n"
+                 "p-1\n"
+                 "p 0\n"
+                 "p-1\n"));
+    CHECK(prints("FUNCTION f() AS INTEGER\n"
+                 "    PRINT \"f\"\n"
+                 "    RETURN 1\n"
+                 "END FUNCTION\n"
+                 "(f())",
+                 "f\n"));
+}
+
+/**
  * END with an exit code, as fbc: a number, worked out (a call in it is
  * made) and then let go; what follows END is never run. A handler at
  * module level for an error in a SUB sees the module's variables, where
@@ -9162,6 +9232,7 @@ void test_interpreter(void) {
     test_on_error_caught();
     test_on_error_ends();
     test_end_code();
+    test_assignment_forms();
     test_data();
     test_data_values();
     test_data_conversions();

@@ -585,6 +585,9 @@ static token_type_t symbol(lexer_t *lx, char c) {
     case '?':
         return TOK_PRINT;
     case '=':
+        /* "=>" is FreeBASIC's other "=" of an assignment or a starting
+         * value, no comparison: a TOK_EQUAL two characters long. */
+        lx->state.pos += char_at(lx, 0) == '>';
         return TOK_EQUAL;
     case '+':
         return TOK_PLUS;
@@ -728,6 +731,17 @@ token_t lexer_peek(const lexer_t *lx) {
  */
 bool lexer_halted(const lexer_t *lx) {
     return lx->halt && lx->state.next.type == TOK_SOURCE_END;
+}
+
+/**
+ * Whether the next token is "=>", FreeBASIC's other "=" of an assignment,
+ * which is no comparison.
+ *
+ * @param lx  the lexer
+ * @return    true if it is
+ */
+bool lexer_at_arrow(const lexer_t *lx) {
+    return lx->state.next.type == TOK_EQUAL && lx->state.next.length == 2;
 }
 
 /**

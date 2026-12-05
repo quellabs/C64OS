@@ -57,7 +57,10 @@
  *   SEPARATOR op: TOK_SEMICOLON or TOK_COMMA, between PRINT's items
  *   ASSIGN    op: TOK_EQUAL, or a compound one's operator (TOK_PLUS for
  *             +=, TOK_MOD for MOD=); a: the
- *             target (a NAME); b: the value
+ *             target (a NAME; or a conversion, an IIF, or one in
+ *             parentheses, flags GROUPED: rule_converted_assignment); b:
+ *             the value (NULL for the target alone); flags HALTED if
+ *             something it does not read follows
  *   RESULT    a: the value (FUNCTION = value); op: TOK_FUNCTION or
  *             TOK_PROPERTY as written, TOK_NONE for "name = value"
  *   CALL      text: the SUB; a: the arguments; flags PARENS if they
@@ -245,6 +248,7 @@ typedef enum {
 enum {
     AST_PARENS      = 1 << 0,
     AST_QUOTES      = 1 << 1,
+    AST_GROUPED     = 1 << 1, /* an ASSIGN whose target is written in parentheses: (n) = 5 */
     AST_ARRAY       = 1 << 2,
     AST_BYREF       = 1 << 3,
     AST_BYVAL       = 1 << 4,

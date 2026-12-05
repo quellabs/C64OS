@@ -93,19 +93,20 @@ static void expect_uncut(parser_t *p) {
  *
  * @param p       the parser
  * @param member  the MEMBER that names the procedure
- * @param before  where its arguments start
+ * @param before  where its arguments start; NULL if the statement ends
+ *                after them, as read
  * @return        its CALL node, the MEMBER in b
  */
-static ast_node_t *member_call(parser_t *p, ast_node_t *member, lexer_state_t before) {
+static ast_node_t *member_call(parser_t *p, ast_node_t *member, const lexer_state_t *before) {
     ast_node_t *call = parser_node(p, AST_CALL, member->line);
     call->text       = member->text;
     call->length     = member->length;
     call->b          = member;
-    if (!((member->flags & AST_PARENS) && parser_at_statement_end(p))) {
-        lexer_restore(&p->lx, before);
+    if (before && !((member->flags & AST_PARENS) && parser_at_statement_end(p))) {
+        lexer_restore(&p->lx, *before);
         member->a = rule_expression_list(p);
     } else {
-        call->flags = AST_PARENS;
+        call->flags = member->flags & AST_PARENS;
     }
     call->a   = member->a;
     member->a = NULL;
@@ -131,7 +132,7 @@ static ast_node_t *field_statement(parser_t *p, ast_node_t *record) {
     if (target->kind != AST_MEMBER) {
         parser_unexpected(p);
     }
-    return member_call(p, target, before);
+    return member_call(p, target, &before);
 }
 
 /**
@@ -169,32 +170,44 @@ ast_node_t *rule_assignment(parser_t *p) {
         call->flags = AST_PARENS | (name->flags & AST_HALTED);
         return call;
     }
+    if ((name->flags & AST_PARENS) && !name->a) {
+        /* "()" starts no argument: fbc has the call, f() + 1. */
+        parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, lexer_line(&p->lx));
+    }
     lexer_restore(&p->lx, after);
     call->a = rule_expression_list(p);
     return call;
 }
 
 /**
- * Reads a statement that starts with a conversion or IIF, as fbc reads
- * one (cAssignmentOrPtrCall): its value, and then an assignment to it.
- * What the value stands for, a variable or a call, check_types knows: so
- * the statement is an ASSIGN all the same. Without "=", it has no value
- * (b); with something else after it, that is passed over and the ASSIGN
- * marked HALTED.
+ * Reads a statement that starts with a conversion, IIF or "(", as fbc
+ * reads one (cAssignmentOrPtrCall): its value, and then an assignment to
+ * it. What the value stands for, a variable or a call, check_types knows:
+ * so the statement is an ASSIGN all the same, marked GROUPED for "(".
+ * Without "=", it has no value (b); with something else after it, that
+ * is passed over and the ASSIGN marked HALTED.
  *
- * @param p  the parser, at the keyword
+ * @param p  the parser, at the keyword or "("
  * @return   its ASSIGN
  */
 ast_node_t *rule_converted_assignment(parser_t *p) {
-    ast_node_t *target = rule_primary(p);
+    uint32_t    grouped = lexer_peek(&p->lx).type == TOK_PAREN_OPEN ? AST_GROUPED : 0;
+    ast_node_t *target  = rule_primary(p);
     if (at_assignment(p)) {
-        return assignment(p, target);
+        ast_node_t *node = assignment(p, target);
+        node->flags |= grouped;
+        return node;
     }
 
-    /* The value alone, or with something after it that fbc does not read. */
+    /* A member procedure's call, (r).show; else the value alone, or with
+     * something after it that fbc does not read. */
+    if (target->kind == AST_MEMBER && parser_at_statement_end(p)) {
+        return member_call(p, target, NULL);
+    }
     ast_node_t *node = parser_node(p, AST_ASSIGN, target->line);
     node->op         = TOK_EQUAL;
     node->a          = target;
+    node->flags      = grouped;
     if (!parser_at_statement_end(p)) {
         node->flags |= AST_HALTED;
         while (!parser_at_statement_end(p)) {

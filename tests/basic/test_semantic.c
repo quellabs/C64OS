@@ -170,6 +170,28 @@ static void test_constant_errors(void) {
     CHECK(fails("PRINT IIF(1, 1, 2, 3)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
     CHECK(fails("DIM n AS INTEGER\nIIF(n, 1, 2)", BASIC_ERR_INVALID_DATA_TYPES, 2));
     CHECK(fails("IIF(zz, 1, 2)", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+#define ASSIGN_HEAD                                                                                \
+    "DIM n AS INTEGER\nFUNCTION f() AS INTEGER\n    RETURN 1\nEND FUNCTION\n"                     \
+    "FUNCTION g(x AS INTEGER) AS INTEGER\n    RETURN x\nEND FUNCTION\n"
+    CHECK(fails(ASSIGN_HEAD "(n + 1) = 5", BASIC_ERR_INVALID_DATA_TYPES, 8));
+    CHECK(fails(ASSIGN_HEAD "(5) = 5", BASIC_ERR_INVALID_DATA_TYPES, 8));
+    CHECK(fails(ASSIGN_HEAD "(n)", BASIC_ERR_EXPECTED_EQUAL, 8));
+    CHECK(fails(ASSIGN_HEAD "(n), 5", BASIC_ERR_EXPECTED_EQUAL, 8));
+    CHECK(fails(ASSIGN_HEAD "(f()) = 5", BASIC_ERR_EXPECTED_END_OF_LINE, 8));
+    CHECK(fails(ASSIGN_HEAD "f() = 5", BASIC_ERR_EXPECTED_END_OF_LINE, 8));
+    CHECK(fails(ASSIGN_HEAD "f() + 1", BASIC_ERR_EXPECTED_END_OF_LINE, 8));
+    CHECK(fails(ASSIGN_HEAD "f = 5", BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 8));
+    CHECK(fails(ASSIGN_HEAD "g(1, 2) = 5", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 8));
+    CHECK(fails(ASSIGN_HEAD "g(1) += 5", BASIC_ERR_EXPECTED_END_OF_LINE, 8));
+    CHECK(fails(ASSIGN_HEAD "n = > 5", BASIC_ERR_EXPECTED_EXPRESSION, 8));
+    CHECK(fails(ASSIGN_HEAD "n += > 5", BASIC_ERR_EXPECTED_EXPRESSION, 8));
+    CHECK(fails(ASSIGN_HEAD "IF n => 5 THEN PRINT 1", BASIC_ERR_EXPECTED_THEN, 8));
+    CHECK(fails(ASSIGN_HEAD "n = \"a\"", BASIC_ERR_INVALID_ASSIGNMENT, 8));
+    CHECK(fails(ASSIGN_HEAD "n += \"a\"", BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails(ASSIGN_HEAD "n = \"a\" + 1", BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails(ASSIGN_HEAD "DIM m AS INTEGER = \"a\"", BASIC_ERR_INVALID_DATA_TYPES, 8));
+    CHECK(fails(ASSIGN_HEAD "CONST k AS INTEGER = \"a\"", BASIC_ERR_INVALID_DATA_TYPES, 8));
+#undef ASSIGN_HEAD
     CHECK(fails("END \"a\"", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("END 1, 2", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("END 1 PRINT 2", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
@@ -248,10 +270,10 @@ static void test_declarations(void) {
 
     /* VAR takes its value's type; CONST cannot change. */
     CHECK(passes("VAR t = \"A\", n = 2 * 3\nt = \"B\": n = 1"));
-    CHECK(fails("VAR t = \"A\"\nt = 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("VAR t = \"A\"\nt = 1", BASIC_ERR_INVALID_ASSIGNMENT, 2));
     CHECK(fails("CONST W = 320\nW = 1", BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
     CHECK(fails("CONST S AS STRING = 1", BASIC_ERR_TYPE_MISMATCH, 1));
-    CHECK(fails("DIM s AS STRING = 5", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM s AS STRING = 5", BASIC_ERR_INVALID_DATA_TYPES, 1));
     CHECK(fails("PRINT \"a\" ANDALSO 1", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("DIM s AS STRING\ns MOD= 2", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails("VAR v = v", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
@@ -281,7 +303,7 @@ static void test_arrays(void) {
     CHECK(fails("DIM n AS DOUBLE = 2\nDIM a(n) AS DOUBLE = {1, 2}",
                 BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, 2));
     CHECK(fails("DIM x AS DOUBLE = {1}", BASIC_ERR_EXPECTED_ARRAY, 1));
-    CHECK(fails("DIM a(1) AS DOUBLE = {1, \"A\"}", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM a(1) AS DOUBLE = {1, \"A\"}", BASIC_ERR_INVALID_DATA_TYPES, 1));
     CHECK(fails("DIM x AS DOUBLE = (1, 2)", BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DIM x AS DOUBLE\nPRINT UBOUND(x)", BASIC_ERR_EXPECTED_ARRAY, 2));
     CHECK(fails("DIM x AS DOUBLE\nPRINT LBOUND(x + 1)", BASIC_ERR_EXPECTED_ARRAY, 2));
@@ -617,12 +639,12 @@ static void test_records(void) {
                  "END FUNCTION\nTYPE T\n    a AS DOUBLE = N + f()\n    AS STRING b = s, c\nEND TYPE"));
     CHECK(fails("DIM n AS DOUBLE\nTYPE T\n    a AS DOUBLE = n\nEND TYPE",
                 BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
-    CHECK(fails("TYPE T\n    a AS DOUBLE = \"X\"\nEND TYPE", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("TYPE T\n    a AS DOUBLE = \"X\"\nEND TYPE", BASIC_ERR_INVALID_DATA_TYPES, 2));
     CHECK(fails(VEC "TYPE T\n    v AS Vec = 1\nEND TYPE", BASIC_ERR_INVALID_DATA_TYPES, 6));
 
     /* Fields. */
     CHECK(fails(ROOM "DIM r AS Room\nr.z = 1", BASIC_ERR_ELEMENT_NOT_DEFINED, 11));
-    CHECK(fails(ROOM "DIM r AS Room\nr.title = 1", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nr.title = 1", BASIC_ERR_INVALID_ASSIGNMENT, 11));
     CHECK(fails(ROOM "DIM x AS DOUBLE\nx.y = 1", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM m(2) AS Room\nm.title = \"\"", BASIC_ERR_ARRAY_INDEX_EXPECTED, 11));
     CHECK(fails(ROOM "DIM r AS Room\nr.exits = 1", BASIC_ERR_ARRAY_INDEX_EXPECTED, 11));
@@ -643,7 +665,7 @@ static void test_records(void) {
                       "DIM m(1) AS Vec = {(1, 2), TYPE(3, 4)}"));
     CHECK(fails(VEC "DIM v AS Vec = (1, 2, 3)", BASIC_ERR_TOO_MANY_EXPRESSIONS, 5));
     CHECK(fails(VEC "DIM v AS Vec = TYPE<Vec>(1, 2, 3)", BASIC_ERR_TOO_MANY_EXPRESSIONS, 5));
-    CHECK(fails(VEC "DIM v AS Vec = (\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "DIM v AS Vec = (\"A\", 2)", BASIC_ERR_INVALID_DATA_TYPES, 5));
     CHECK(fails(VEC "DIM m(1) AS Vec = {(1, 2), 3}", BASIC_ERR_INVALID_DATA_TYPES, 5));
 
     /* A TYPE with a constructor of FreeBASIC's making: empty, or a copy. */
@@ -689,7 +711,7 @@ static void test_records(void) {
     CHECK(fails("TYPE Score AS INTEGER\nPRINT TYPE<Score>(1)", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails(VEC "CONST c AS Vec = 1", BASIC_ERR_TYPE_MISMATCH, 5));
     CHECK(fails(VEC "FOR i AS Vec = 1 TO 2: NEXT", BASIC_ERR_INVALID_DATA_TYPES, 5));
-    CHECK(fails("TYPE S AS STRING\nDIM n AS S = 1", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("TYPE S AS STRING\nDIM n AS S = 1", BASIC_ERR_INVALID_DATA_TYPES, 2));
 
     /* Array fields sized later. */
     CHECK(passes(VEC "TYPE T\n    list(ANY) AS DOUBLE\n    vs(ANY, ANY) AS Vec\nEND TYPE\n"
@@ -758,7 +780,7 @@ static void test_builtins(void) {
     CHECK(ready_fails("LOAD 5", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("SixtyFour.Border \"RED\"", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("SixtyFour.Show 5", BASIC_ERR_TYPE_MISMATCH, 1));
-    CHECK(fails("DIM s AS STRING = SixtyFour.Peek32(1)", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM s AS STRING = SixtyFour.Peek32(1)", BASIC_ERR_INVALID_DATA_TYPES, 1));
     CHECK(passes("DIM border AS INTEGER, load AS STRING, help AS DOUBLE\nborder = 1"));
     CHECK(fails("KILL OLD.TXT", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("RUN \"OTHER.BAS\"", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
@@ -788,8 +810,8 @@ static void test_procedures(void) {
                  "IF a > b THEN RETURN a\nRETURN b\nEND FUNCTION"));
     CHECK(passes("FUNCTION fact (n AS DOUBLE) AS DOUBLE\nIF n < 2 THEN RETURN 1\n"
                  "RETURN n * fact(n - 1)\nEND FUNCTION"));
-    CHECK(fails("FUNCTION f AS STRING\nRETURN 1\nEND FUNCTION", BASIC_ERR_TYPE_MISMATCH, 2));
-    CHECK(fails("FUNCTION f AS STRING\nFUNCTION = 1\nEND FUNCTION", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("FUNCTION f AS STRING\nRETURN 1\nEND FUNCTION", BASIC_ERR_INVALID_ASSIGNMENT, 2));
+    CHECK(fails("FUNCTION f AS STRING\nFUNCTION = 1\nEND FUNCTION", BASIC_ERR_INVALID_ASSIGNMENT, 2));
     CHECK(fails("SUB s\nEND SUB\nPRINT s", BASIC_ERR_TYPE_MISMATCH, 3));
     CHECK(fails("prnt 5", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("DIM v AS DOUBLE\nv", BASIC_ERR_EXPECTED_EQUAL, 2));
