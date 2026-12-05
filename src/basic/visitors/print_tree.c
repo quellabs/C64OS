@@ -563,7 +563,8 @@ static void put_named(writer_t *w, const ast_node_t *node) {
 
 /**
  * Writes a statement whose parts are a keyword or name and its operands:
- * PRINT, CALL, COMMAND, RESULT, RETURN, EXIT, CONTINUE, GOTO, LABEL, END.
+ * PRINT, CALL, COMMAND, RESULT, RETURN, EXIT, CONTINUE, GOTO, LABEL, ON,
+ * ERROR, END.
  *
  * @param w     the writer
  * @param node  the node
@@ -598,6 +599,13 @@ static void put_simple(writer_t *w, const ast_node_t *node) {
         break;
     case AST_RETURN:
         put_head(w, "RETURN");
+        break;
+    case AST_ON:
+        put_head(w, (node->flags & AST_LOCAL) ? "ON LOCAL" : "ON");
+        put(w, node->a ? "" : " ERROR");
+        break;
+    case AST_ERROR:
+        put_head(w, token_name(node->op));
         break;
     case AST_EXIT:
     case AST_CONTINUE:

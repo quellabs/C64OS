@@ -700,6 +700,7 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     case AST_INPUT:
         exec_input(in, node);
+        in->err = 0;
         break;
     case AST_COMMAND:
         exec_command(in, node);
@@ -719,6 +720,7 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     case AST_REDIM:
         exec_redim(in, node);
+        in->err = 0; /* as fbc's run-time library sets it */
         break;
     case AST_CALL: {
         cell_t result = node->b ? call_member(in, node->b, node->a)
@@ -743,9 +745,11 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     case AST_OPEN:
         exec_open(in, node);
+        in->err = 0;
         break;
     case AST_CLOSE:
         exec_close(in, node);
+        in->err = 0;
         break;
     case AST_SHOW:
         exec_show(in, node);
@@ -818,6 +822,11 @@ static flow_t run_statement(interp_t *in, const ast_node_t *node) {
         return exec_block(in, node->body);
     case AST_SELECT:
         return exec_select(in, node);
+    case AST_ON:
+        return exec_on(in, node);
+    case AST_ERROR:
+        exec_error(in, node);
+        return FLOW_NEXT;
     case AST_EXIT:
     case AST_CONTINUE:
     case AST_RETURN:

@@ -257,7 +257,8 @@ void exec_open(interp_t *in, const ast_node_t *node) {
 
 /**
  * Runs CLOSE: the files named, or all of them, writing out what they have
- * waiting. A number that is not open is passed over.
+ * waiting. A number that is not open is ILLEGAL FUNCTION CALL, as in
+ * FreeBASIC (rtlib file_close.c), the files before it closed.
  *
  * @param in    the interpreter
  * @param node  the CLOSE
@@ -269,8 +270,11 @@ void exec_close(interp_t *in, const ast_node_t *node) {
     }
     for (const ast_node_t *n = node->a; n; n = n->next) {
         basic_file_t *f = find(in, eval_integer(in, n));
-        int64_t       r = f ? close_file(in, f) : 0;
-        error           = error < 0 ? error : r;
+        if (!f) {
+            interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, n->line);
+        }
+        int64_t r = close_file(in, f);
+        error     = error < 0 ? error : r;
     }
     if (error < 0) {
         kernal_error(in, error, node->line);

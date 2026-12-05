@@ -55,7 +55,8 @@ static void put_number(session_t *s, uint64_t value, uint32_t radix, uint32_t di
 
 /**
  * Prints an error, as ?DIVISION BY ZERO ERROR, and in a program where:
- * ?SYNTAX ERROR IN GUESS.BAS LINE 12. STOP (CTRL+ESC) prints ?BREAK.
+ * ?SYNTAX ERROR IN GUESS.BAS LINE 12. STOP (CTRL+ESC) prints ?BREAK, and
+ * ERROR n for a number no error has ?ERROR n.
  *
  * @param s        the session
  * @param program  the error is in the program, not a line typed
@@ -63,9 +64,15 @@ static void put_number(session_t *s, uint64_t value, uint32_t radix, uint32_t di
 static void report(session_t *s, bool program) {
     basic_error_code_t code = s->errors.code;
     uint32_t           line = s->errors.line;
-    put(s, "?");
-    put(s, basic_error_message(code));
-    put(s, code == BASIC_ERR_BREAK ? "" : " ERROR");
+    if (code == BASIC_ERR_NUMBERED) {
+        int32_t number = s->errors.number;
+        put(s, number < 0 ? "?ERROR -" : "?ERROR ");
+        put_number(s, number < 0 ? -(uint64_t)number : (uint64_t)number, 10, 1);
+    } else {
+        put(s, "?");
+        put(s, basic_error_message(code));
+        put(s, code == BASIC_ERR_BREAK ? "" : " ERROR");
+    }
 
     if (program && line != 0) {
         put(s, " IN ");
@@ -172,7 +179,7 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
         if (!running) {
             symbols_rollback(&s->symbols, mark);
         } else {
-            s->interp.err = basic_error_number(s->errors.code);
+            s->interp.err = basic_error_value(&s->errors);
         }
         interp_recover(&s->interp);
         report(s, false);
@@ -265,7 +272,7 @@ static void run_program(session_t *s) {
         if (running) {
             interp_recover(&s->interp);
             interp_leave_program(&s->interp);
-            s->interp.err = basic_error_number(s->errors.code);
+            s->interp.err = basic_error_value(&s->errors);
         }
         report(s, true);
         return;

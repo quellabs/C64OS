@@ -8,7 +8,8 @@
  * below the innermost one around both, that is any such declaration
  * before the label; in that one, any between the GOTO and a label after
  * it. fbc reports the error at its procedure's END, for the main program
- * at the end of the source (semantic_defer).
+ * at the end of the source (semantic_defer). ON ERROR's and ON n's labels
+ * (GOTOs marked TOK_ON) may go into blocks too, and are not checked.
  *
  * Every label stands directly in a list of statements. The walk notes the
  * blocks open around every GOTO and label; they are compared once it is
@@ -249,7 +250,7 @@ static void check_goto(jumps_t *j, const place_t *g, const place_t *l) {
     if (c != l->open) {
         g->node->flags |= AST_INTO;
     }
-    if (crossing) {
+    if (crossing && g->node->op != TOK_ON) {
         uint32_t at = g->procedure ? (uint32_t)g->procedure->number : AT_END;
         semantic_defer(j->s, BASIC_ERR_BRANCH_CROSSING, g->node->line, at);
     }

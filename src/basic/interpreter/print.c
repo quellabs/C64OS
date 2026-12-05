@@ -26,7 +26,8 @@ static void put(interp_t *in, const char *text, uint32_t length) {
 }
 
 /**
- * Puts out text for PRINT or WRITE: on the screen, or into a file.
+ * Puts out text for PRINT or WRITE: on the screen, or into a file. As
+ * FreeBASIC's device writes do, a write that works sets ERR to 0.
  *
  * @param in      the interpreter
  * @param f       the file, or NULL for the screen
@@ -40,6 +41,7 @@ static void out(interp_t *in, basic_file_t *f, const char *text, uint32_t length
     } else {
         put(in, text, length);
     }
+    in->err = 0;
 }
 
 /**

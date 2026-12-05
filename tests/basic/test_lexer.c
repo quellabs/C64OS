@@ -37,7 +37,7 @@ static bool lexes_to(const char *src, ...) {
         token_type_t want = (token_type_t)va_arg(ap, int);
         token_t      got  = lexer_peek(&lx);
         ok                = ok && got.type == want;
-        if (want == TOK_SOURCE_END || got.type == TOK_ERROR || got.type == TOK_SOURCE_END) {
+        if (want == TOK_SOURCE_END || got.type == TOK_BAD || got.type == TOK_SOURCE_END) {
             ok = ok && want == got.type;
             break;
         }
@@ -82,7 +82,7 @@ static bool number_is(const char *src, double value) {
  */
 static bool error_is(const char *src, basic_error_code_t code) {
     token_t t = first(src);
-    return t.type == TOK_ERROR && t.error == (uint32_t)code;
+    return t.type == TOK_BAD && t.error == (uint32_t)code;
 }
 
 /**
@@ -218,7 +218,7 @@ static void test_lines(void) {
     CHECK(lexes_to("PRINT 1, _\n 2", TOK_PRINT, TOK_NUMBER, TOK_COMMA, TOK_NUMBER, TOK_SOURCE_END));
     CHECK(lexes_to("PRINT 1, _ ' more\r\n 2", TOK_PRINT, TOK_NUMBER, TOK_COMMA, TOK_NUMBER,
                    TOK_SOURCE_END));
-    CHECK(lexes_to("PRINT _ x", TOK_PRINT, TOK_ERROR));
+    CHECK(lexes_to("PRINT _ x", TOK_PRINT, TOK_BAD));
     CHECK(lexes_to("a_b", TOK_IDENTIFIER, TOK_SOURCE_END));
 
     /* Newlines, LF or CR LF, are tokens; each moves the line on. */

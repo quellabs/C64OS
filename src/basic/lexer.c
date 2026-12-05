@@ -103,11 +103,11 @@ static token_t make_token(const lexer_t *lx, token_type_t type, uint32_t start, 
  * @param error  what is wrong with it
  * @param start  where it starts
  * @param line   the line it is on
- * @return       a TOK_ERROR token
+ * @return       a TOK_BAD token
  */
 static token_t make_error(const lexer_t *lx, basic_error_code_t error, uint32_t start,
                           uint32_t line) {
-    token_t t = make_token(lx, TOK_ERROR, start, line);
+    token_t t = make_token(lx, TOK_BAD, start, line);
     t.error   = (uint32_t)error;
     return t;
 }
@@ -212,7 +212,7 @@ static basic_error_code_t skip_blanks(lexer_t *lx) {
  * @param start  where the number's text starts, prefix included
  * @param line   the line it is on
  * @param radix  2, 8 or 16
- * @return       a TOK_NUMBER, or a TOK_ERROR (OVERFLOW) past 64 bits
+ * @return       a TOK_NUMBER, or a TOK_BAD (OVERFLOW) past 64 bits
  */
 static token_t scan_radix(lexer_t *lx, uint32_t start, uint32_t line, uint32_t radix) {
     uint32_t bits  = radix == 16 ? 4 : radix == 8 ? 3 : 1;
@@ -308,7 +308,7 @@ static int scan_exponent(lexer_t *lx) {
  * exponent.
  *
  * @param lx  the lexer, at the first digit or the decimal point
- * @return    a TOK_NUMBER, or a TOK_ERROR (OVERFLOW) if it does not fit a
+ * @return    a TOK_NUMBER, or a TOK_BAD (OVERFLOW) if it does not fit a
  *            double
  */
 static token_t scan_decimal(lexer_t *lx) {
@@ -368,7 +368,7 @@ static bool scan_prefixed(lexer_t *lx, token_t *out) {
  *
  * @param lx  the lexer, at the opening quote
  * @return    a TOK_STRING_LITERAL whose text is what lies between the quotes, or a
- *            TOK_ERROR (SYNTAX) if the line ends before the closing quote
+ *            TOK_BAD (SYNTAX) if the line ends before the closing quote
  */
 static token_t scan_string(lexer_t *lx) {
     uint32_t start = ++lx->state.pos, line = lx->state.line;
@@ -398,7 +398,7 @@ static token_t scan_string(lexer_t *lx) {
  * a comment.
  *
  * @param lx  the lexer, at the first letter
- * @return    a keyword token, a TOK_IDENTIFIER, or a TOK_ERROR (SYNTAX) for a
+ * @return    a keyword token, a TOK_IDENTIFIER, or a TOK_BAD (SYNTAX) for a
  *            name too long
  */
 static token_t scan_name(lexer_t *lx) {
@@ -451,7 +451,7 @@ static token_type_t comparison(lexer_t *lx, char c) {
  *
  * @param lx  the lexer, just after the character
  * @param c   the character
- * @return    its token, or TOK_ERROR for a character BASIC does not use
+ * @return    its token, or TOK_BAD for a character BASIC does not use
  */
 static token_type_t symbol(lexer_t *lx, char c) {
     switch (c) {
@@ -495,7 +495,7 @@ static token_type_t symbol(lexer_t *lx, char c) {
     case '>':
         return comparison(lx, c);
     default:
-        return TOK_ERROR;
+        return TOK_BAD;
     }
 }
 
@@ -540,8 +540,8 @@ static token_t scan_token(lexer_t *lx) {
         return make_token(lx, TOK_NEWLINE, start, line);
     }
     token_type_t type = symbol(lx, c);
-    return type == TOK_ERROR ? make_error(lx, BASIC_ERR_SYNTAX, start, line)
-                             : make_token(lx, type, start, line);
+    return type == TOK_BAD ? make_error(lx, BASIC_ERR_SYNTAX, start, line)
+                           : make_token(lx, type, start, line);
 }
 
 /**
@@ -584,7 +584,7 @@ void lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t fi
  * The next token, without taking it.
  *
  * @param lx  the lexer
- * @return    the token (TOK_ERROR too: only taking it raises the error)
+ * @return    the token (TOK_BAD too: only taking it raises the error)
  */
 token_t lexer_peek(const lexer_t *lx) {
     return lx->state.next;
@@ -619,7 +619,7 @@ token_type_t lexer_lookahead(const lexer_t *lx) {
  */
 token_t lexer_next(lexer_t *lx) {
     token_t t = lx->state.next;
-    if (t.type == TOK_ERROR) {
+    if (t.type == TOK_BAD) {
         lx->errors->position = lx->source + t.offset;
         basic_raise(lx->errors, (basic_error_code_t)t.error, t.line);
     }
@@ -671,7 +671,7 @@ token_t lexer_match(lexer_t *lx, token_type_t type) {
         t.type = type;
         return t;
     }
-    if (t.type != type && t.type != TOK_ERROR) {
+    if (t.type != type && t.type != TOK_BAD) {
         lx->errors->position = lx->source + t.offset;
         basic_raise(lx->errors, expected_error(type), t.line);
     }

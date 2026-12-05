@@ -15,6 +15,9 @@
  *   label.
  * - RESTORE's labels are the main program's; one it does not have is
  *   UNDEFINED LABEL, with no line, last of all.
+ * - ON ERROR GOTO's and ON n GOTO's labels (GOTOs marked TOK_ON) are
+ *   their procedure's; one it does not have is UNDEFINED LABEL, with no
+ *   line, in the main program last of all.
  */
 #include "basic/visitors/visitors.h"
 
@@ -27,7 +30,7 @@ typedef struct {
     uint32_t          undefined; /* the procedure's first GOTO to no label: UNDEFINED LABEL */
     uint32_t          outside;   /* its first to the main program's: on this line */
     uint32_t          branch;    /* the main program's first GOTO to no label: its line */
-    bool              restore;   /* a RESTORE to no label was found */
+    bool              restore;   /* a RESTORE, or the main program's ON, to no label was found */
 } labels_t;
 
 /**
@@ -52,6 +55,11 @@ static void resolve_goto(labels_t *l, ast_node_t *node) {
     symbol_t *own = l->procedure ? l->procedure->symbol->labels : l->s->labels;
     node->symbol  = symbols_find(own, node->text, node->length);
     if (node->symbol) {
+        return;
+    }
+    if (node->op == TOK_ON) {
+        l->undefined = l->undefined ? l->undefined : node->line;
+        l->restore   = l->restore || !l->procedure;
         return;
     }
 
@@ -95,7 +103,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         l->procedure = node;
         l->undefined = 0;
         l->outside   = 0;
-    } else if (node->kind == AST_GOTO && node->length > 0) {
+    } else if (node->kind == AST_GOTO && (node->length > 0 || node->op == TOK_ON)) {
         resolve_goto(l, node);
     } else if (node->kind == AST_RESTORE && node->length > 0) {
         resolve_restore(l, node);

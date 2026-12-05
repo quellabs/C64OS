@@ -7503,6 +7503,128 @@ static void test_goto_errors(void) {
 }
 
 /**
+ * The errors fbc gives for ON ERROR GOTO, ON n GOTO, ERROR, ERR and ERL. The cases
+ * and errors come from fbc.
+ */
+static void test_on_errors(void) {
+    CHECK(fails("ON ERROR GOTO h\n"
+                "ERROR 5\n"
+                "END\n"
+                "h:\n"
+                "RESUME NEXT",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 5));
+    CHECK(fails("ON LOCAL ERROR GOTO h\n"
+                "h:",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("ON ERROR GOTO nolabel\n"
+                "PRINT 1",
+                BASIC_ERR_UNDEFINED_LABEL, 0));
+    CHECK(fails("ON 1 GOSUB a\n"
+                "a:",
+                BASIC_ERR_ONLY_VALID_IN_FBLITE, 1));
+    CHECK(fails("ON ERROR GOSUB a\n"
+                "a:",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("ERROR \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("ON ERROR h",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM erl AS INTEGER\n"
+                "PRINT erl",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM on AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM local AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM error AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM gosub AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM err AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("PRINT ERR(1)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("ERR = \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("ERR 5",
+                BASIC_ERR_EXPECTED_EQUAL, 1));
+    CHECK(fails("ERR += 1\n"
+                "PRINT ERR",
+                BASIC_ERR_EXPECTED_EQUAL, 1));
+    CHECK(fails("SUB erl\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("ON 1 GOTO nolabel\n"
+                "PRINT 1",
+                BASIC_ERR_UNDEFINED_LABEL, 0));
+    CHECK(fails("SUB f\n"
+                "    ON 1 GOTO nolabel\n"
+                "END SUB",
+                BASIC_ERR_UNDEFINED_LABEL, 0));
+    CHECK(fails("SUB f\n"
+                "    ON ERROR GOTO nolabel\n"
+                "END SUB",
+                BASIC_ERR_UNDEFINED_LABEL, 0));
+    CHECK(fails("ON 1 GOTO\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("ON 1 GOTO a,\n"
+                "a:",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("ON 1 GOTO a b\n"
+                "a:",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("ON 1 GOTO 10",
+                BASIC_ERR_UNDEFINED_LABEL, 0));
+    CHECK(fails("ON \"a\" GOTO a\n"
+                "a:",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("ON GOTO a\n"
+                "a:",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("ON",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("ON ERROR",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("ON ERROR GOTO",
+                BASIC_ERR_UNDEFINED_LABEL, 0));
+}
+
+/**
+ * More of test_on_errors.
+ */
+static void test_on_errors_more(void) {
+    CHECK(fails("ON ERROR GOTO 0 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("ON ERROR GOTO 1\n"
+                "PRINT 1",
+                BASIC_ERR_UNDEFINED_LABEL, 0));
+    CHECK(fails("ON ERROR GOTO a b\n"
+                "a:",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("ERROR",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("ERROR 1, 2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("ERROR 1 2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("SUB f\n"
+                "    ON LOCAL GOTO a\n"
+                "    a:\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM n AS INTEGER = 1\n"
+                "ON n GOTO a\n"
+                "PRINT y\n"
+                "a:",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(fails("ON ERROR GOTO a\n"
+                "PRINT y\n"
+                "a:",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -7536,6 +7658,8 @@ void test_semantic(void) {
     test_input_errors_more();
     test_input_errors_rest();
     test_goto_errors();
+    test_on_errors();
+    test_on_errors_more();
     test_slots();
     test_placement();
     test_labels();

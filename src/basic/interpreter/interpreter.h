@@ -76,11 +76,34 @@ typedef struct {
 /* The cells of one call of a SUB or FUNCTION. */
 typedef struct frame frame_t;
 
+/* Where an error goes back to when an ON ERROR handler takes it: the start
+ * of the main program or of a call, entered again at the handler's label
+ * (handler.c). */
+typedef struct catch {
+    basic_jump_t jump;
+    frame_t     *frame;       /* the call it is in; NULL: the main program */
+    uint32_t     depth;       /* how many calls deep that is */
+    uint32_t     temporaries; /* how many temporaries there were */
+}
+
+catch_t;
+
+/* An error handler (ON ERROR GOTO): its label, and the catch of the call
+ * that set it. */
+typedef struct {
+    const ast_node_t *label; /* NULL: none */
+    catch_t *catch;
+} handler_t;
+
 struct frame {
     cell_t         *cells;
     cell_t          result;    /* a FUNCTION's */
     const symbol_t *procedure; /* the SUB or FUNCTION */
     frame_t        *caller;
+    catch_t *catch;    /* where the call's handler takes an error */
+    uint32_t  objects; /* how many objects there were before the call */
+    handler_t saved;   /* the handler before the call's ON LOCAL ERROR */
+    bool      local;   /* an ON LOCAL ERROR saved it */
 };
 
 typedef struct {
@@ -114,7 +137,10 @@ typedef struct {
     uint32_t           outer_count;
     interp_request_t   request;
     char               request_name[KERNAL_NAME_MAX + 1];
-    uint32_t           err;         /* ERR: the number of the last error, 0 if none */
+    int32_t            err;         /* ERR: the number of the last error, 0 if none */
+    uint32_t           erl;         /* ERL: the line of the last error ON ERROR took */
+    handler_t          handler;     /* ON ERROR GOTO's */
+    catch_t            main_catch;  /* the main program's */
     cell_list_t        objects;     /* to destroy as their blocks end (objects.c) */
     cell_list_t        temporaries; /* to destroy as their statements end */
     cell_list_t        statics;     /* STATIC records, to destroy as the program ends */

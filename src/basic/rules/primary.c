@@ -291,7 +291,7 @@ static ast_node_t *halted_operand(parser_t *p) {
  */
 __attribute__((noreturn)) static void missing_operand(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
-    if (t.type == TOK_ERROR || token_runtime(t.type)) {
+    if (t.type == TOK_BAD || token_runtime(t.type)) {
         parser_unexpected(p);
     }
     parser_raise(p, t.type == TOK_STAR ? BASIC_ERR_EXPECTED_POINTER : BASIC_ERR_EXPECTED_EXPRESSION,
@@ -321,7 +321,7 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_PLUS:
     case TOK_NOT:
     case TOK_STAR:
-    case TOK_ERROR:
+    case TOK_BAD:
         return true;
     default:
         return token_runtime(t.type) || builtin_function(t.type) || parser_own_field(p, t);

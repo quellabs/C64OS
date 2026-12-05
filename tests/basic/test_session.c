@@ -88,6 +88,13 @@ static void test_load_and_run(void) {
     CHECK(gives("RUN", "?NO PROGRAM ERROR\n"));
     CHECK(gives("LOAD \"GAMES\"", "?FILE TYPE MISMATCH ERROR\n"));
     CHECK(gives("#INCLUDE \"UTILS.BAS\"", "?SYNTAX ERROR\n"));
+
+    /* ERROR n: the error of that number, or for a number no error has
+     * its number. */
+    CHECK(gives("ERROR 5", "?ILLEGAL RESUME ERROR\n"));
+    CHECK(gives("ERROR 12345", "?ERROR 12345\n"));
+    CHECK(gives("ERROR -7", "?ERROR -7\n"));
+    CHECK(gives("PRINT ERR", "-7\n"));
 }
 
 /**

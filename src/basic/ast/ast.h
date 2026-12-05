@@ -78,6 +78,11 @@
  *             Type.name, which defines its STATIC field; flags ARRAY (the
  *             dimensions may be empty: names()), BYREF, BYVAL
  *   RANGE     a: the lower bound (NULL: the default); b: the upper bound
+ *   ON        ON ERROR GOTO: a NULL; b: the handler's GOTO, NULL for
+ *             GOTO 0; flags LOCAL for ON LOCAL ERROR. ON n GOTO: a: n;
+ *             b: the GOTOs, one per label. Their GOTOs have op TOK_ON
+ *             and are never run themselves
+ *   ERROR     op: TOK_ERROR for ERROR n, TOK_ERR for ERR = n; a: n
  *   IF        a: the condition; body: THEN's statements; b: ELSE's
  *             statements (an ELSEIF is an IF there, flagged ELSEIF);
  *             flags SINGLE_LINE
@@ -190,6 +195,8 @@ typedef enum {
     AST_CASE,
     AST_CASE_IS,
     AST_GOTO,
+    AST_ON,
+    AST_ERROR,
     AST_EXIT,
     AST_CONTINUE,
     AST_RETURN,
@@ -239,6 +246,7 @@ enum {
     AST_SINGLE_LINE = 1 << 8,
     AST_ELSEIF      = 1 << 9,
     AST_INTO        = 1 << 9, /* a GOTO to a label in a block not around it (validate_jumps) */
+    AST_LOCAL       = 1 << 5, /* an ON LOCAL ERROR */
     AST_TEST_AT_END = 1 << 10,
     AST_CASE_ELSE   = 1 << 11,
     AST_LINE_INPUT  = 1 << 12,

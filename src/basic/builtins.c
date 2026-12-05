@@ -60,6 +60,7 @@ static const builtin_t builtins[] = {
     { TOK_TIME,       S, 0, 0, "",    0                      },
     { TOK_TIMER,      D, 0, 0, "",    0                      },
     { TOK_ERR,        D, 0, 0, "",    0                      },
+    { TOK_ERL,        D, 0, 0, "",    0                      },
 
     /* Files and drives. */
     { TOK_CURDIR,     S, 0, 0, "",    0                      },

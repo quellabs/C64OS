@@ -442,6 +442,8 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return interp_timer(in);
     case TOK_ERR:
         return in->err;
+    case TOK_ERL:
+        return in->erl;
     case TOK_FREEFILE:
     case TOK_EOF:
     case TOK_LOF:

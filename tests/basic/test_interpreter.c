@@ -2047,8 +2047,13 @@ static void test_files(void) {
                  "DO UNTIL EOF(2)\n    INPUT #2, n, s\n    PRINT n; \"=\"; s\nLOOP\nCLOSE",
                  "ANN= 12\nBOB, JR= 7\nCY= 3\n"));
     CHECK(machine_open_handles() == 0);
-    CHECK(prints("PRINT FREEFILE: OPEN \"README.TXT\" FOR INPUT AS #1: PRINT FREEFILE: CLOSE 1, 5",
+    CHECK(prints("PRINT FREEFILE: OPEN \"README.TXT\" FOR INPUT AS #1: PRINT FREEFILE: CLOSE 1",
                  " 1\n 2\n"));
+
+    /* A number that is not open is an error, as in fbc; those before it are closed. */
+    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nCLOSE 1, 5", BASIC_ERR_ILLEGAL_FUNCTION_CALL,
+                2));
+    CHECK(machine_open_handles() == 0);
 
     CHECK(stops("OPEN \"NONE.TXT\" FOR INPUT AS #1", BASIC_ERR_FILE_NOT_FOUND, 1));
     CHECK(stops("OPEN \"GAMES\" FOR INPUT AS #1", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
@@ -2164,10 +2169,15 @@ static void test_manage(void) {
     CHECK(stops("FILECOPY NONE.TXT, X.TXT", BASIC_ERR_FILE_NOT_FOUND, 1));
     CHECK(stops_read_only("KILL README.TXT", BASIC_ERR_FILE_IS_READ_ONLY));
 
-    /* The functions give the error's number and set ERR instead. */
-    CHECK(prints("PRINT ERR; KILL(\"NONE.TXT\"); ERR; MKDIR(\"D\"); ERR",
-                 " 0 2 2 0 0\n"));
-    CHECK(prints("PRINT RMDIR(\"GAMES\"); NAME(\"README.TXT\", \"SCORES.TXT\"); ERR",
+    /* The functions give the error's number and set ERR instead; PRINT, as
+     * every write does in FreeBASIC, sets ERR to 0. */
+    CHECK(prints("DIM k AS INTEGER = KILL(\"NONE.TXT\")\nDIM e AS INTEGER = ERR\n"
+                 "DIM m AS INTEGER = MKDIR(\"D\")\nPRINT k; e; m; ERR",
+                 " 2 2 0 0\n"));
+    CHECK(prints("PRINT ERR; KILL(\"NONE.TXT\"); ERR", " 0 2 0\n"));
+    CHECK(prints("DIM r AS INTEGER = RMDIR(\"GAMES\")\n"
+                 "DIM n AS INTEGER = NAME(\"README.TXT\", \"SCORES.TXT\")\nDIM e AS INTEGER = ERR\n"
+                 "PRINT r; n; e",
                  " 1016 1013 1013\n"));
     CHECK(prints("DIM t AS STRING\nIF FILECOPY(\"README.TXT\", \"R2.TXT\") = 0 THEN\n"
                  SHOW_FILE("R2.TXT") "END IF",
@@ -7581,6 +7591,615 @@ static void test_goto_into_more(void) {
 }
 
 /**
+ * ON ERROR GOTO, ERROR n, ERR and ERL, ON n GOTO, and the statements that set ERR to
+ * 0 (PRINT, LOCATE, REDIM ...), as fbc runs them. The outputs come from fbc.
+ */
+static void test_on_error(void) {
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "PRINT 1\n"
+                 "ERROR 5\n"
+                 "PRINT 2\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"err\"; ERR; ERL\n"
+                 "END",
+                 " 1\n"
+                 "err 0 3\n"));
+    CHECK(prints("SUB f\n"
+                 "    ON LOCAL ERROR GOTO h\n"
+                 "    ERROR 3\n"
+                 "    EXIT SUB\n"
+                 "    h:\n"
+                 "    PRINT \"local\"; ERR\n"
+                 "END SUB\n"
+                 "f\n"
+                 "PRINT \"back\"",
+                 "local 0\n"
+                 "back\n"));
+    CHECK(prints("SUB f\n"
+                 "    ERROR 3\n"
+                 "    PRINT \"f after\"\n"
+                 "END SUB\n"
+                 "ON ERROR GOTO h\n"
+                 "f\n"
+                 "PRINT \"main after\"\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"h\"; ERR; ERL",
+                 "h 0 2\n"));
+    CHECK(prints("SUB f\n"
+                 "    ON ERROR GOTO h\n"
+                 "    ERROR 3\n"
+                 "    EXIT SUB\n"
+                 "    h:\n"
+                 "    PRINT \"in f\"; ERR\n"
+                 "END SUB\n"
+                 "f\n"
+                 "PRINT \"z\"",
+                 "in f 0\n"
+                 "z\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 5\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"h\"; ERR\n"
+                 "ON ERROR GOTO 0\n"
+                 "PRINT \"again\"",
+                 "h 0\n"
+                 "again\n"));
+    CHECK(prints("ERR = 9\n"
+                 "PRINT ERR",
+                 " 9\n"));
+    CHECK(prints("PRINT ERL",
+                 " 0\n"));
+    CHECK(prints("DIM n AS INTEGER = 2\n"
+                 "ON n GOTO a, b, c\n"
+                 "PRINT \"none\"\n"
+                 "END\n"
+                 "a:\n"
+                 "PRINT \"a\"\n"
+                 "END\n"
+                 "b:\n"
+                 "PRINT \"b\"\n"
+                 "END\n"
+                 "c:\n"
+                 "PRINT \"c\"",
+                 "b\n"));
+    CHECK(prints("DIM n AS INTEGER = 5\n"
+                 "ON n GOTO a, b\n"
+                 "PRINT \"none\"\n"
+                 "END\n"
+                 "a:\n"
+                 "PRINT \"a\"\n"
+                 "END\n"
+                 "b:\n"
+                 "PRINT \"b\"",
+                 "none\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "ON n GOTO a, b\n"
+                 "PRINT \"none\"\n"
+                 "a:\n"
+                 "PRINT \"a\"\n"
+                 "b:\n"
+                 "PRINT \"b\"",
+                 "none\n"
+                 "a\n"
+                 "b\n"));
+    CHECK(prints("ON ERROR GOTO 0\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 5.7\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT ERR",
+                 " 6\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR -3\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT ERR",
+                 "-3\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 2\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"h\"\n"
+                 "GOTO h2\n"
+                 "h2:\n"
+                 "PRINT ERR; ERL",
+                 "h\n"
+                 " 0 2\n"));
+    CHECK(prints("PRINT ERR()",
+                 " 0\n"));
+    CHECK(prints("ON 2.6 GOTO a, b, c\n"
+                 "a:\n"
+                 "PRINT \"a\"\n"
+                 "b:\n"
+                 "PRINT \"b\"\n"
+                 "c:\n"
+                 "PRINT \"c\"",
+                 "c\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "SCOPE\n"
+                 "    DIM s AS STRING = \"x\"\n"
+                 "    ERROR 1\n"
+                 "END SCOPE\n"
+                 "h:\n"
+                 "PRINT \"h\"; ERL",
+                 "h 4\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "PRINT LEFT(\"abc\", -1)\n"
+                 "PRINT 2\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"h\"; ERR",
+                 "\n"
+                 " 2\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 0\n"
+                 "PRINT \"z\"; ERR\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"h\"; ERR",
+                 "h 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "PRINT 1; ERR",
+                 " 1 0\n"));
+}
+
+/**
+ * More of test_on_error.
+ */
+static void test_on_error_more(void) {
+    CHECK(prints("ERR = 5\n"
+                 "PRINT \"a\"; ERR",
+                 "a 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "PRINT ERR; \"a\"; ERR",
+                 " 5a 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM s AS STRING = \"x\" + \"y\"\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM n AS INTEGER = LEN(\"abc\")\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ERR = 5\n"
+                 "LOCATE 1, 1\n"
+                 "PRINT ERR",
+                 " 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "PRINT\n"
+                 "PRINT ERR",
+                 "\n"
+                 " 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM s AS STRING = STR(3)\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM s AS STRING = MID(\"abc\", 2)\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ERR = 5\n"
+                 "RANDOMIZE 1\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM a() AS INTEGER\n"
+                 "REDIM a(3)\n"
+                 "PRINT ERR",
+                 " 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "SLEEP 1\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM t AS DOUBLE = TIMER\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM k AS STRING = INKEY\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM v AS DOUBLE = VAL(\"3\")\n"
+                 "PRINT ERR",
+                 " 5\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 5\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT e; ERL; ERR",
+                 " 5 2 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM r AS INTEGER = KILL(\"nosuch.txt\")\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT r; e",
+                 " 2 2\n"));
+    CHECK(prints("ERR = 5\n"
+                 "CLOSE\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT e",
+                 " 0\n"));
+    CHECK(prints("PRINT ERL()",
+                 " 0\n"));
+    CHECK(prints("ON 1 GOTO x\n"
+                 "DIM s AS STRING\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+}
+
+/**
+ * The rest of test_on_error.
+ */
+static void test_on_error_rest(void) {
+    CHECK(prints("ON ERROR GOTO x\n"
+                 "DIM s AS STRING\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("SUB f\n"
+                 "    ON LOCAL ERROR GOTO 0\n"
+                 "END SUB\n"
+                 "f\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("SUB f\n"
+                 "    ON LOCAL 1 GOTO a\n"
+                 "    a:\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("SUB f\n"
+                 "    GOTO a\n"
+                 "    a:\n"
+                 "END SUB\n"
+                 "ON 1 GOTO a\n"
+                 "a:",
+                 ""));
+    CHECK(prints("GOTO x\n"
+                 "IF 1 THEN\n"
+                 "    x:\n"
+                 "    ON ERROR GOTO 0\n"
+                 "END IF\n"
+                 "PRINT 2",
+                 " 2\n"));
+    CHECK(prints("ON 1 GOTO a, b\n"
+                 "PRINT 0\n"
+                 "IF 1 THEN\n"
+                 "    a:\n"
+                 "    PRINT \"a\"\n"
+                 "END IF\n"
+                 "b:\n"
+                 "PRINT \"b\"",
+                 "a\n"
+                 "b\n"));
+    CHECK(prints("ERR = 3 + 4\n"
+                 "PRINT ERR",
+                 " 7\n"));
+    CHECK(prints("ERR = 2.5\n"
+                 "PRINT ERR",
+                 " 2\n"));
+    CHECK(prints("ERR = -1\n"
+                 "PRINT ERR",
+                 "-1\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 300000\n"
+                 "h:\n"
+                 "PRINT ERR",
+                 " 300000\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 4e9\n"
+                 "h:\n"
+                 "PRINT ERR",
+                 "-2147483648\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 12 \\ 5\n"
+                 "h:\n"
+                 "PRINT ERR",
+                 " 2\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 2.5\n"
+                 "h:\n"
+                 "PRINT ERR",
+                 " 2\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 3.5\n"
+                 "h:\n"
+                 "PRINT ERR",
+                 " 4\n"));
+    CHECK(prints("ON 0.5 GOTO a, b\n"
+                 "PRINT \"none\"\n"
+                 "a:\n"
+                 "PRINT \"a\"\n"
+                 "b:",
+                 "none\n"
+                 "a\n"));
+    CHECK(prints("ON 1.5 GOTO a, b\n"
+                 "PRINT \"none\"\n"
+                 "a:\n"
+                 "PRINT \"a\"\n"
+                 "b:",
+                 ""));
+    CHECK(prints("ON -1 GOTO a, b\n"
+                 "PRINT \"none\"\n"
+                 "a:\n"
+                 "PRINT \"a\"\n"
+                 "b:",
+                 "none\n"
+                 "a\n"));
+}
+
+/**
+ * Run-time errors an ON ERROR handler takes: out-of-bounds indexes, files, errors in
+ * procedures and in ON LOCAL ERROR's handlers. The outputs come from fbc -exx, whose
+ * checks find the errors this interpreter always finds.
+ */
+static void test_on_error_caught(void) {
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "DIM a(3) AS INTEGER\n"
+                 "DIM i AS INTEGER = 7\n"
+                 "a(i) = 1\n"
+                 "PRINT 2\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT \"err\"; e; ERL",
+                 "err 6 4\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "OPEN \"nosuch.txt\" FOR INPUT AS #1\n"
+                 "PRINT 2\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT \"err\"; e; ERL",
+                 "err 2 2\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "CLOSE #3\n"
+                 "PRINT \"after\"\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT \"h\"; e",
+                 "h 1\n"));
+    CHECK(prints("SUB f(BYVAL n AS INTEGER)\n"
+                 "    DIM a(2) AS INTEGER\n"
+                 "    a(n) = 1\n"
+                 "    PRINT \"f\"; n\n"
+                 "END SUB\n"
+                 "ON ERROR GOTO h\n"
+                 "f 1\n"
+                 "f 5\n"
+                 "PRINT \"z\"\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT \"h\"; e; ERL",
+                 "f 1\n"
+                 "h 6 3\n"));
+    CHECK(prints("SUB f\n"
+                 "    ON LOCAL ERROR GOTO lh\n"
+                 "    DIM a(2) AS INTEGER\n"
+                 "    DIM i AS INTEGER = 9\n"
+                 "    a(i) = 1\n"
+                 "    EXIT SUB\n"
+                 "    lh:\n"
+                 "    DIM e AS INTEGER = ERR\n"
+                 "    PRINT \"local\"; e; ERL\n"
+                 "END SUB\n"
+                 "ON ERROR GOTO h\n"
+                 "f\n"
+                 "ERROR 7\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e2 AS INTEGER = ERR\n"
+                 "PRINT \"main\"; e2",
+                 "local 6 5\n"
+                 "main 7\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "ON ERROR GOTO h\n"
+                 "FOR i AS INTEGER = 1 TO 3\n"
+                 "    ERROR 50 + i\n"
+                 "    nx:\n"
+                 "NEXT\n"
+                 "PRINT \"done\"\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT e;\n"
+                 "n += 1\n"
+                 "IF n < 3 THEN GOTO nx\n"
+                 "PRINT \"out\"",
+                 " 51 52 53out\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "DIM s AS STRING = \"abc\"\n"
+                 "ERROR 9\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT s; ERL",
+                 "abc 3\n"));
+    CHECK(prints("FUNCTION g() AS INTEGER\n"
+                 "    ERROR 33\n"
+                 "    RETURN 1\n"
+                 "END FUNCTION\n"
+                 "ON ERROR GOTO h\n"
+                 "DIM v AS INTEGER = g()\n"
+                 "PRINT v\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT \"h\"; e; ERL",
+                 "h 33 2\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "IF 1 THEN\n"
+                 "    ERROR 3\n"
+                 "END IF\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"h\"; ERL\n"
+                 "ON ERROR GOTO h2\n"
+                 "ERROR 4\n"
+                 "END\n"
+                 "h2:\n"
+                 "PRINT \"h2\"; ERL",
+                 "h 3\n"
+                 "h2 9\n"));
+    CHECK(prints("DIM k AS INTEGER = 3\n"
+                 "ON k GOTO a, b, c, d\n"
+                 "PRINT \"none\"\n"
+                 "a:\n"
+                 "PRINT \"a\"\n"
+                 "b:\n"
+                 "PRINT \"b\"\n"
+                 "c:\n"
+                 "PRINT \"c\"\n"
+                 "d:\n"
+                 "PRINT \"d\"",
+                 "c\n"
+                 "d\n"));
+    CHECK(prints("FOR k AS INTEGER = 0 TO 3\n"
+                 "    ON k GOTO a, b\n"
+                 "    PRINT \"n\";\n"
+                 "    GOTO e\n"
+                 "    a:\n"
+                 "    PRINT \"a\";\n"
+                 "    GOTO e\n"
+                 "    b:\n"
+                 "    PRINT \"b\";\n"
+                 "    e:\n"
+                 "NEXT\n"
+                 "PRINT",
+                 "nabn\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 2.5\n"
+                 "END\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT e",
+                 " 2\n"));
+    CHECK(prints("ERR = 2.5\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "ERR = 3.5\n"
+                 "DIM f AS INTEGER = ERR\n"
+                 "PRINT e; f",
+                 " 2 4\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 0\n"
+                 "PRINT \"z\"\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"h\"",
+                 "h\n"));
+    CHECK(prints("SUB f\n"
+                 "    ON LOCAL ERROR GOTO 0\n"
+                 "    PRINT \"f\"\n"
+                 "END SUB\n"
+                 "ON ERROR GOTO h\n"
+                 "f\n"
+                 "ERROR 5\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"h\"; ERL",
+                 "f\n"
+                 "h 7\n"));
+    CHECK(prints("ON 1 GOTO a\n"
+                 "DIM s AS STRING\n"
+                 "a:\n"
+                 "PRINT \"a\"",
+                 "a\n"));
+    CHECK(prints("ON ERROR GOTO x\n"
+                 "DIM s AS STRING\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "DIM a(2) AS INTEGER\n"
+                 "DIM i AS INTEGER = 1\n"
+                 "DIM n AS INTEGER = 0\n"
+                 "again:\n"
+                 "a(i) = i\n"
+                 "PRINT i;\n"
+                 "i += 1\n"
+                 "IF i < 6 THEN GOTO again\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"!\"; ERL;\n"
+                 "n += 1\n"
+                 "IF n > 1 THEN END\n"
+                 "i = 0\n"
+                 "GOTO again",
+                 " 1 2! 6 0 1 2! 6"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "SCOPE\n"
+                 "    DIM a(1) AS INTEGER\n"
+                 "    DIM i AS INTEGER = 4\n"
+                 "    a(i) = 1\n"
+                 "END SCOPE\n"
+                 "h:\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT e; ERL",
+                 " 6 5\n"));
+    CHECK(prints("DIM e AS INTEGER = ERL\n"
+                 "PRINT e; ERL()",
+                 " 0 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "LOCATE 1, 1\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT e",
+                 " 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "DIM a() AS INTEGER\n"
+                 "REDIM a(3)\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT e",
+                 " 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "PRINT\n"
+                 "DIM e AS INTEGER = ERR\n"
+                 "PRINT e",
+                 "\n"
+                 " 0\n"));
+    CHECK(prints("ERR = 5\n"
+                 "PRINT ERR; ERR",
+                 " 5 0\n"));
+}
+
+/**
+ * What fbc's programs show only on their error output: an error no handler
+ * takes ends the program with the error of its number (ERROR 5 is ILLEGAL
+ * RESUME, ERROR 1000 this interpreter's DIVISION BY ZERO, one no error
+ * has NUMBERED); STOP is never taken; a handler a returned call set is no
+ * more; and the calls an error leaves are given up, nothing left behind.
+ */
+static void test_on_error_ends(void) {
+    CHECK(stops("PRINT 1\nERROR 5\nPRINT 2", BASIC_ERR_ILLEGAL_RESUME, 2));
+    CHECK(stops("ERROR 1000", BASIC_ERR_DIVISION_BY_ZERO, 1));
+    CHECK(stops("ERROR 12345", BASIC_ERR_NUMBERED, 1) && errors.number == 12345);
+    CHECK(stops("ERROR 0", BASIC_ERR_NUMBERED, 1) && errors.number == 0);
+    CHECK(stops("ON ERROR GOTO h\nON ERROR GOTO 0\nERROR 3\nh:", BASIC_ERR_FILE_IO, 3));
+    CHECK(stops("SUB f\n    ON ERROR GOTO h\n    EXIT SUB\n    h:\nEND SUB\nf\nERROR 7",
+                BASIC_ERR_NULL_POINTER_ACCESS, 7));
+
+    /* STOP stops the program, handler or not. */
+    reset();
+    machine_add_key(KEY_STOP);
+    CHECK(!execute("ON ERROR GOTO h\nDO\nLOOP\nh:\nPRINT 1", false)
+          && errors.code == BASIC_ERR_BREAK && errors.line == 2);
+
+    /* Strings, arrays and records of the calls left are let go. */
+    CHECK(prints("TYPE R\n    s AS STRING\nEND TYPE\n"
+                 "SUB f(BYVAL d AS INTEGER)\n    DIM s AS STRING = \"x\" + STR(d)\n"
+                 "    DIM a(3) AS STRING\n    DIM r AS R\n    r.s = s\n"
+                 "    IF d = 0 THEN ERROR 9\n    f d - 1\nEND SUB\n"
+                 "ON ERROR GOTO h\nf 3\nEND\nh:\nPRINT ERL",
+                 " 9\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -7609,6 +8228,11 @@ void test_interpreter(void) {
     test_input_typed();
     test_goto_into();
     test_goto_into_more();
+    test_on_error();
+    test_on_error_more();
+    test_on_error_rest();
+    test_on_error_caught();
+    test_on_error_ends();
     test_data();
     test_machine();
     test_prompt();

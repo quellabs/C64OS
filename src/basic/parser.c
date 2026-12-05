@@ -624,6 +624,12 @@ ast_node_t *parser_statement(parser_t *p) {
         parser_raise(p,
                      at_line_start(p) ? BASIC_ERR_ONLY_VALID_IN_LANG : BASIC_ERR_INVALID_DATA_TYPES,
                      t.line);
+    case TOK_ERROR:
+    case TOK_ERR:
+        return rule_error(p);
+    case TOK_GOSUB:
+        parser_raise(p, BASIC_ERR_ONLY_VALID_IN_FBLITE, t.line);
+    case TOK_ON:
     case TOK_GOTO:
     case TOK_EXIT:
     case TOK_CONTINUE:

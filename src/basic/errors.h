@@ -88,6 +88,19 @@
     X(DIRECTORY_NOT_EMPTY, "DIRECTORY NOT EMPTY", 1016)                                            \
     X(DIRECTORY_IN_USE, "DIRECTORY IN USE", 1017)                                                  \
     X(FILE_IS_READ_ONLY, "FILE IS READ-ONLY", 1018)                                                \
+    X(FILE_IO, "FILE I/O", 3)                                                                      \
+    X(ILLEGAL_RESUME, "ILLEGAL RESUME", 5)                                                         \
+    X(NULL_POINTER_ACCESS, "NULL POINTER ACCESS", 7)                                               \
+    X(NO_PRIVILEGES, "NO PRIVILEGES", 8)                                                           \
+    X(SIGNAL_INTERRUPTED, "\"INTERRUPTED\" SIGNAL", 9)                                             \
+    X(SIGNAL_ILLEGAL_INSTRUCTION, "\"ILLEGAL INSTRUCTION\" SIGNAL", 10)                            \
+    X(SIGNAL_FLOATING_POINT, "\"FLOATING POINT ERROR\" SIGNAL", 11)                                \
+    X(SIGNAL_SEGMENTATION, "\"SEGMENTATION VIOLATION\" SIGNAL", 12)                                \
+    X(SIGNAL_TERMINATION, "\"TERMINATION REQUEST\" SIGNAL", 13)                                    \
+    X(SIGNAL_ABNORMAL, "\"ABNORMAL TERMINATION\" SIGNAL", 14)                                      \
+    X(SIGNAL_QUIT, "\"QUIT REQUEST\" SIGNAL", 15)                                                  \
+    X(RETURN_WITHOUT_GOSUB, "RETURN WITHOUT GOSUB", 16)                                            \
+    X(NUMBERED, "", 0)                                                                             \
     X(EXPECTED_END_TYPE, "EXPECTED 'END TYPE'", 0)                                                 \
     X(UNDEFINED_TYPE, "UNDEFINED TYPE", 0)                                                         \
     X(ELEMENT_NOT_DEFINED, "ELEMENT NOT DEFINED", 0)                                               \
@@ -143,6 +156,7 @@
     X(EXPECTED_POINTER, "EXPECTED POINTER", 0)                                                     \
     X(INVALID_CHARACTER, "INVALID CHARACTER", 0)                                                   \
     X(ONLY_VALID_IN_LANG, "ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB", 0)                     \
+    X(ONLY_VALID_IN_FBLITE, "ONLY VALID IN -LANG FBLITE OR QB", 0)                                 \
     X(EXPECTED_IDENTIFIER, "EXPECTED IDENTIFIER", 0)                                               \
     X(EXPECTED_CLOSING_PARENTHESIS, "EXPECTED ')'", 0)                                             \
     X(RETURN_TYPE_MISMATCH, "RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE", 0)                \
@@ -259,6 +273,14 @@ typedef struct {
     const char        *halt;
     basic_error_code_t halt_code;
     uint32_t           halt_line;
+
+    /* NUMBERED: the number of an error that has no code (ERROR 12345). */
+    int32_t number;
+
+    /* While a program has an error handler (ON ERROR GOTO), basic_raise
+     * hands it the error first: it does not come back if it takes it. */
+    void  (*trap)(void *owner, basic_error_code_t code, uint32_t line);
+    void *trap_owner;
 } basic_error_t;
 
 /* A program's line numbers say which of its files they are in: the
@@ -270,6 +292,8 @@ typedef struct {
 
 const char                    *basic_error_message(basic_error_code_t code);
 uint32_t                       basic_error_number(basic_error_code_t code);
+int32_t                        basic_error_value(const basic_error_t *error);
+basic_error_code_t             basic_error_code(int32_t number);
 basic_error_code_t             basic_kernal_error(int64_t code);
 __attribute__((noreturn)) void basic_raise(basic_error_t *error, basic_error_code_t code,
                                            uint32_t line);

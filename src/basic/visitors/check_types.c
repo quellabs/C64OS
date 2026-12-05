@@ -711,19 +711,19 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
 
 /**
  * The error for a call of a built-in with too few or too many arguments:
- * ARGUMENT COUNT MISMATCH; for a run-time procedure of FreeBASIC's
- * without parameters EXPECTED ')', and for an overloaded one NO MATCHING
+ * ARGUMENT COUNT MISMATCH; for ERR and a run-time procedure of
+ * FreeBASIC's without parameters EXPECTED ')', and for an overloaded one NO MATCHING
  * OVERLOADED FUNCTION, as fbc says.
  *
  * @param sig  the built-in's signature
  * @return     the error
  */
 static basic_error_code_t count_error(const builtin_t *sig) {
+    if (sig->max == 0 && (token_runtime(sig->keyword) || sig->keyword == TOK_ERR)) {
+        return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS; /* TIMER(1), ERR(1) */
+    }
     if (!token_runtime(sig->keyword)) {
         return BASIC_ERR_ARGUMENT_COUNT_MISMATCH;
-    }
-    if (sig->max == 0) {
-        return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS; /* TIMER(1) */
     }
     return token_overloaded(sig->keyword) ? BASIC_ERR_NO_MATCHING_OVERLOAD
                                           : BASIC_ERR_ARGUMENT_COUNT_MISMATCH;
@@ -2089,6 +2089,13 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_CLOSE:
         expect_numbers(s, node->a);
+        break;
+    case AST_ON:
+    case AST_ERROR:
+        if (node->a) {
+            convert(s, node->a, TOK_INTEGER, BASIC_ERR_TYPE_MISMATCH);
+            expect(s, node->a, TYPE_DOUBLE);
+        }
         break;
     default:
         break;

@@ -40,6 +40,35 @@ uint32_t basic_error_number(basic_error_code_t code) {
 }
 
 /**
+ * The number ERR gives for an error raised: its code's, or for NUMBERED
+ * the one it was raised with.
+ *
+ * @param error  the error
+ * @return       its number
+ */
+int32_t basic_error_value(const basic_error_t *error) {
+    if (error->code == BASIC_ERR_NUMBERED) {
+        return error->number;
+    }
+    return (int32_t)basic_error_number(error->code);
+}
+
+/**
+ * The code of the run-time error with a number (ERROR n raises it).
+ *
+ * @param number  the number
+ * @return        its code; NUMBERED for a number no error has
+ */
+basic_error_code_t basic_error_code(int32_t number) {
+    for (uint32_t code = BASIC_OK + 1; number > 0 && code < BASIC_ERROR_COUNT; code++) {
+        if (numbers[code] == number) {
+            return (basic_error_code_t)code;
+        }
+    }
+    return BASIC_ERR_NUMBERED;
+}
+
+/**
  * The BASIC error for what a KERNAL call returned.
  *
  * @param code  a KERNAL_ERR_* code
@@ -90,6 +119,9 @@ basic_error_code_t basic_kernal_error(int64_t code) {
  */
 __attribute__((noreturn)) void basic_raise(basic_error_t *error, basic_error_code_t code,
                                            uint32_t line) {
+    if (error->trap) {
+        error->trap(error->trap_owner, code, line);
+    }
     error->code = code;
     error->line = line;
     basic_longjmp(&error->jump, 1);

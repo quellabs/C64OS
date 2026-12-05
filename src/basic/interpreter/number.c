@@ -559,7 +559,7 @@ double number_parse(const char *text, uint32_t length, basic_error_t *errors, ui
     lexer_t lx;
     lexer_init(&lx, text + i, length - i, errors);
     token_t t = lexer_peek(&lx);
-    if (t.type == TOK_ERROR && t.error == BASIC_ERR_OVERFLOW) {
+    if (t.type == TOK_BAD && t.error == BASIC_ERR_OVERFLOW) {
         basic_raise(errors, BASIC_ERR_OVERFLOW, line);
     }
     if (t.type != TOK_NUMBER || t.offset != 0) {

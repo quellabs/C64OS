@@ -18,7 +18,7 @@ _Static_assert(KEYWORD_COUNT == TOK_KEYWORD_END - TOK_KEYWORD_FIRST, "a table en
 /* The names of the tokens that are not keywords, for messages and tests. */
 static const char *const symbol_names[] = {
     [TOK_NONE] = "NONE",       [TOK_SOURCE_END] = "END OF FILE",
-    [TOK_ERROR] = "ERROR",     [TOK_NEWLINE] = "NEWLINE",
+    [TOK_BAD] = "ERROR",       [TOK_NEWLINE] = "NEWLINE",
     [TOK_COLON] = ":",         [TOK_COMMA] = ",",
     [TOK_SEMICOLON] = ";",     [TOK_PAREN_OPEN] = "(",
     [TOK_PAREN_CLOSE] = ")",   [TOK_BRACE_OPEN] = "{",
@@ -306,6 +306,7 @@ bool token_runtime(token_type_t type) {
     case TOK_CURDIR:
     case TOK_DIR:
     case TOK_EOF:
+    case TOK_ERL:
     case TOK_FRE:
     case TOK_FREEFILE:
     case TOK_HEX:

@@ -63,7 +63,9 @@
     X(END, "END")                 \
     X(EOF, "EOF")                 \
     X(EQV, "EQV")                 \
+    X(ERL, "ERL")                 \
     X(ERR, "ERR")                 \
+    X(ERROR, "ERROR")             \
     X(EXIT, "EXIT")               \
     X(EXP, "EXP")                 \
     X(EXTENDS, "EXTENDS")         \
@@ -75,6 +77,7 @@
     X(FRE, "FRE")                 \
     X(FREEFILE, "FREEFILE")       \
     X(FUNCTION, "FUNCTION")       \
+    X(GOSUB, "GOSUB")             \
     X(GOTO, "GOTO")               \
     X(HELP, "HELP")               \
     X(HEX, "HEX")                 \
@@ -96,6 +99,7 @@
     X(LET, "LET")                 \
     X(LINE, "LINE")               \
     X(LOAD, "LOAD")               \
+    X(LOCAL, "LOCAL")             \
     X(LOCATE, "LOCATE")           \
     X(LOF, "LOF")                 \
     X(LOG, "LOG")                 \
@@ -111,6 +115,7 @@
     X(NEXT, "NEXT")               \
     X(NOT, "NOT")                 \
     X(OCT, "OCT")                 \
+    X(ON, "ON")                   \
     X(OPEN, "OPEN")               \
     X(OPERATOR, "OPERATOR")       \
     X(OR, "OR")                   \
@@ -194,7 +199,7 @@
 typedef enum {
     TOK_NONE = 0,
     TOK_SOURCE_END, /* the end of the source */
-    TOK_ERROR,      /* something the lexer cannot read; token.error says what */
+    TOK_BAD,        /* something the lexer cannot read; token.error says what */
     TOK_NEWLINE,    /* the end of a line: statements end here */
     TOK_COLON,
     TOK_COMMA,
@@ -235,7 +240,7 @@ typedef struct {
     uint32_t     offset; /* where its text starts in the source */
     uint32_t     length; /* how long its text is */
     double       number; /* TOK_NUMBER: the value */
-    uint32_t     error;  /* TOK_ERROR: a basic_error_code_t */
+    uint32_t     error;  /* TOK_BAD: a basic_error_code_t */
     bool         dollar; /* a name written with "$" */
     bool         quotes; /* TOK_STRING_LITERAL: it holds doubled quotes */
 } token_t;

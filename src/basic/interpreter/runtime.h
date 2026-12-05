@@ -49,6 +49,15 @@ int    interp_key(interp_t *in, bool wait, uint32_t line);
 void   interp_sleep(interp_t *in, int64_t ms, uint32_t line);
 const ast_node_t *argument(const ast_node_t *node, uint32_t i);
 const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i);
+void              frame_free(interp_t *in, cell_t *cells, uint32_t count);
+
+/* handler.c */
+__attribute__((noreturn)) void interp_throw(interp_t *in, int32_t number, uint32_t line);
+void                           interp_set_handler(interp_t *in, handler_t h);
+flow_t interp_guard(interp_t *in, catch_t *c, const ast_node_t *body, bool block);
+void   interp_leave_handler(interp_t *in, const frame_t *f);
+flow_t exec_on(interp_t *in, const ast_node_t *node);
+void   exec_error(interp_t *in, const ast_node_t *node);
 
 /* statements.c */
 flow_t exec_block(interp_t *in, const ast_node_t *list);

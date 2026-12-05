@@ -83,13 +83,15 @@ void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
         return;
     }
     /* The TYPEs' STATIC fields first. A program's variables are destroyed
-     * when it ends; those of a line typed at READY. live on. */
+     * when it ends; those of a line typed at READY. live on. Its error
+     * handler (ON ERROR) goes with it. */
+    interp_set_handler(in, (handler_t){ NULL, NULL });
     statics_define(in, program);
+    interp_guard(in, &in->main_catch, program, in->in_program);
+    interp_set_handler(in, (handler_t){ NULL, NULL });
     if (in->in_program) {
-        exec_block(in, program);
         statics_destroy(in);
     } else {
-        exec_statements(in, program);
         in->objects.count = 0;
     }
     lists_free(in);
@@ -151,6 +153,7 @@ static void mark_globals(cell_t *cells, uint32_t count) {
  * @param in  the interpreter
  */
 void interp_recover(interp_t *in) {
+    interp_set_handler(in, (handler_t){ NULL, NULL });
     in->frame      = NULL;
     in->depth      = 0;
     in->data       = NULL;
@@ -209,6 +212,7 @@ void interp_enter_program(interp_t *in) {
     in->in_program    = true;
     in->key_count     = 0;
     in->err           = 0;
+    in->erl           = 0;
     random_init(&in->random); /* as a FreeBASIC program starts */
     interp_close_files(in);
 }
@@ -305,7 +309,7 @@ static void pass_arguments(interp_t *in, const ast_node_t *params, const ast_nod
  * @param cells  the cells
  * @param count  how many
  */
-static void free_frame(interp_t *in, cell_t *cells, uint32_t count) {
+void frame_free(interp_t *in, cell_t *cells, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         if (cells[i].tag != CELL_REF) {
             cell_clear(in->heap, &cells[i]);
@@ -349,14 +353,18 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
     if (in->depth >= CALL_DEPTH_MAX) {
         interp_raise(in, BASIC_ERR_OUT_OF_MEMORY, line);
     }
-    frame_t f = { NULL, cell_number(0), proc, in->frame };
+    catch_t  c;
+    uint32_t mark = in->objects.count;
+    frame_t  f    = {
+        NULL, cell_number(0), proc, in->frame, &c, mark, { NULL, NULL },
+              false
+    };
     if (proc->frame > 0) {
         f.cells = heap_alloc_zero(in->heap, proc->frame * sizeof(cell_t), line);
     }
     if (self) {
         f.cells[0] = (cell_t){ .tag = CELL_REF, .ref = self }; /* THIS: resolve_symbols */
     }
-    uint32_t mark = in->objects.count;
     pass_arguments(in, proc->node->a, args, f.cells);
     if (proc->type == TYPE_RECORD) {
         f.result = new_result(in, proc, line);
@@ -367,12 +375,13 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
     if (proc->flags & SYM_CONSTRUCTOR) {
         record_prologue(in, self, proc, line);
     }
-    exec_block(in, proc->node->body);
+    interp_guard(in, &c, proc->node->body, true);
     objects_destroy(in, mark);
+    interp_leave_handler(in, &f);
     in->frame = f.caller;
     in->depth--;
 
-    free_frame(in, f.cells, proc->frame);
+    frame_free(in, f.cells, proc->frame);
     return f.result;
 }
 

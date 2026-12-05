@@ -906,14 +906,21 @@ WEND
   it): `?BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION
   ERROR` on the `GOTO`'s line, reported, as fbc does, when the check reaches
   the procedure's `END SUB` or `END FUNCTION`, or for the main program
-  after everything else. There is no `GOSUB`: what it did is a `SUB`. As in fbc, a label a procedure does not have is `?UNDEFINED
-  LABEL ERROR` (without a line) when the check reaches its `END SUB` or
+  after everything else. There is no `GOSUB` (`?ONLY VALID IN -LANG
+  FBLITE OR QB ERROR`, as in fbc): what it did is a `SUB`. As in fbc, a
+  label a procedure does not have is `?UNDEFINED LABEL ERROR` (without a
+  line) when the check reaches its `END SUB` or
   `END FUNCTION`, or `?BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL
   ERROR` on the `GOTO`'s line for one of the main program's above it; in
   the main program a `GOTO` to a label it does not have (a variable's or
   procedure's name is none, nor is `left:`, which calls `LEFT`) is that
   error after everything else. `RESTORE` to a missing label is `?UNDEFINED
   LABEL ERROR`, last of all.
+- `ON n GOTO first, second, third` jumps to the `n`th label (`n` rounded
+  to a whole number, half to even), or for an `n` below 1 or past the
+  last label goes on with the next statement. Its labels may be in blocks,
+  as a `GOTO`'s may, but are not checked for skipped declarations, as in
+  fbc; a missing one is `?UNDEFINED LABEL ERROR`, without a line.
 - A `FOR` loop's variable must be declared, like any other, before the
   loop or in it: `FOR i AS INTEGER = 1 TO 10`. `NEXT` may name it, and
   `NEXT j, i` ends the loop around too (`?FOR/NEXT VARIABLE NAME
@@ -1163,7 +1170,8 @@ File numbers go from 1 to 255, and up to 15 files can be open at once. A
 file open for writing can be open only once (`?FILE ALREADY OPEN ERROR`).
 What is written is kept in BASIC for a moment and goes to the drive in
 pieces; `CLOSE`, the end of the program, and an error that stops it all
-write it out. `CLOSE` closes the files named, or all of them.
+write it out. `CLOSE` closes the files named, or all of them; a number
+that is not open is `?ILLEGAL FUNCTION CALL ERROR`, as in FreeBASIC.
 
 ## Data in the program
 
@@ -1187,7 +1195,7 @@ DATA "EASY", 1, "NORMAL", 2, "HARD", 4
 | Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
-| System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none; see "Errors") |
+| System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none) and `ERL` (its line; see "Handling errors") |
 
 `RND` gives the numbers FreeBASIC's own generators give, so a program
 seeded the same way gets the same numbers. `RANDOMIZE seed` restarts the
@@ -1234,6 +1242,47 @@ others while it runs. Those have a number, which `ERR` gives: FreeBASIC's
 for its errors, from 1000 up for SIXTYFOUR OS's own (FreeBASIC's manual
 keeps high numbers free for them). The numbers never change.
 
+### Handling errors
+
+As in FreeBASIC, a program can take its errors itself:
+
+```basic
+ON ERROR GOTO trouble
+OPEN "SCORES.TXT" FOR INPUT AS #1
+PRINT "OPENED"
+END
+trouble:
+DIM e AS INTEGER = ERR
+PRINT "ERROR"; e; "IN LINE"; ERL
+```
+
+- `ON ERROR GOTO label` makes `label` the handler: an error while the
+  program runs then jumps there, from wherever it happens, also from deep
+  inside `SUB`s and `FUNCTION`s, which are given up on the way (their
+  variables freed, no destructor run, as FreeBASIC's jump does). Every
+  error the program can cause goes to the handler but STOP, as with
+  FreeBASIC's error checking on (`-e`, `-exx`), which this interpreter
+  always has. `ON ERROR GOTO 0` takes the handler away; without one an
+  error ends the program.
+- The handler stays the handler while it runs: an error in it jumps to it
+  again. There is no `RESUME` (as in FreeBASIC's own dialect: `?ONLY VALID
+  IN -LANG DEPRECATED OR FBLITE OR QB ERROR`); a handler ends the program,
+  or goes on with a `GOTO`.
+- Inside a `SUB` or `FUNCTION`, `ON LOCAL ERROR GOTO label` sets a handler
+  that lasts until it returns; the one before comes back then. `ON ERROR
+  GOTO` there sets the program's handler, with a label in the procedure:
+  once it returns the program has no handler (FreeBASIC's would jump into
+  the procedure that has ended). `ON LOCAL ERROR` in the main program is
+  `?SYNTAX ERROR`.
+- `ERR` is the error's number and `ERL` its line. As in FreeBASIC, the
+  statements that write or read (`PRINT`, `WRITE`, `INPUT`, `LINE INPUT`,
+  `OPEN`, `CLOSE`, `LOCATE`, `REDIM`) set `ERR` to 0 when they work, so
+  `PRINT "ERROR"; ERR` shows 0: keep `ERR` in a variable first, as above.
+  `ERR = n` sets it.
+- `ERROR n` raises error `n` (rounded to a whole number): `ERROR 2` is
+  `?FILE NOT FOUND ERROR`, and a number no error has `?ERROR n`. It goes
+  to the handler like any other.
+
 FreeBASIC reads a program once, from the top, and reports the first error
 it meets; so does `RUN`. A line that cannot be read is checked up to where
 it goes wrong, and something wrong before that comes first: `PRINT x(` is
@@ -1250,6 +1299,7 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of) (*before*) |
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, or `RESUME`, which only FreeBASIC's older dialects have (*before*) |
+| `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
 | `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set (*before*) |
 | `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`), or after a block's first line; arguments without parentheses to a `SUB` without parameters (*before*) |
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
@@ -1262,7 +1312,7 @@ EXPRESSION ERROR` for an array.
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE` (*before*) |
-| `UNDEFINED LABEL` | a `GOTO` in a procedure, or a `RESTORE`, to a missing label; reported without a line, as fbc does (*before*) |
+| `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
@@ -1439,7 +1489,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `DOUBLE` with rounding).
 - `FOR BINARY` and `FOR RANDOM` files (`GET #`, `PUT #`, `SEEK`), and
   `OPEN` as a function.
-- `ON ERROR` error handling.
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
