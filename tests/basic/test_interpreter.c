@@ -163,6 +163,36 @@ static bool stops(const char *src, basic_error_code_t code, uint32_t line) {
 }
 
 /**
+ * Whether a program leaves the pretend screen (80 by 25) as expected,
+ * with the cursor where expected, without an error, giving back all of
+ * the heap once its variables are cleared.
+ *
+ * @param src     the program
+ * @param wanted  the screen's rows, up to the last one not blank, each
+ *                without the blanks at its end and with a line end
+ * @param row     the cursor's row, from 1
+ * @param col     the cursor's column, from 1
+ * @return        true if it does
+ */
+static bool shows(const char *src, const char *wanted, int row, int col) {
+    reset();
+    bool ran = execute(src, false);
+    interp_clear(&interp);
+
+    /* The screen and the cursor, as the program left them. */
+    int at_col, at_row;
+    machine_io.cursor_get(&machine_io, &at_col, &at_row);
+    const char *screen = machine_screen();
+    bool        ok     = ran && strcmp(screen, wanted) == 0 && at_row + 1 == row
+              && at_col + 1 == col && heap_empty();
+    if (!ok) {
+        printf("  source: %s\n  wanted: [%s] at %d,%d\n  got:    [%s] at %d,%d\n  error %d\n", src,
+               wanted, row, col, screen, at_row + 1, at_col + 1, ran ? 0 : (int)errors.code);
+    }
+    return ok;
+}
+
+/**
  * Starts afresh, as reset does, for another test file: after it, that file
  * gives the lines and keys to type, then runs a program with
  * interpreter_runs.
@@ -2589,7 +2619,7 @@ static void test_files(void) {
     CHECK(stops("OPEN \"GAMES\" FOR INPUT AS #1", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
     CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #0", BASIC_ERR_BAD_FILE_NUMBER, 1));
     CHECK(stops("PRINT EOF(3)", BASIC_ERR_BAD_FILE_NUMBER, 1));
-    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nPRINT #1, 5", BASIC_ERR_BAD_FILE_MODE, 2));
+    CHECK(prints("OPEN \"README.TXT\" FOR INPUT AS #1\nPRINT #1, 5\nPRINT ERR", " 3\n"));
     CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nOPEN \"SCORES.TXT\" FOR INPUT AS #1",
                 BASIC_ERR_FILE_ALREADY_OPEN, 2));
     CHECK(stops("DIM t AS STRING\nOPEN \"README.TXT\" FOR INPUT AS #1\nLINE INPUT #1, t\n"
@@ -9589,6 +9619,924 @@ static void test_on_error_ends(void) {
 }
 
 /**
+ * PRINT USING: each format with values of every kind it takes, as fbc formats them.
+ */
+static void test_print_using(void) {
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"#\"; 0\n"
+                 "PRINT USING \"#\"; 1.5\nPRINT USING \"#\"; -2.5\n"
+                 "PRINT USING \"#\"; 12345\nPRINT USING \"#\"; 0.05\n"
+                 "PRINT USING \"#\"; -0.04\nPRINT USING \"#\"; 1e20\n"
+                 "PRINT USING \"#\"; -1e-20\nPRINT USING \"#\"; 99.95\n"
+                 "PRINT USING \"#\"; CSNG(3.14159)\nPRINT USING \"#\"; CULNGINT(184467440737095516"
+                 "15)\nPRINT USING \"#\"; CBYTE(-100)\nPRINT USING \"#\"; TRUE\n"
+                 "PRINT USING \"#\"; 1 / z\nPRINT USING \"#\"; -1 / z\n"
+                 "PRINT USING \"#\"; 0 / z",
+                 "0\n2\n%-3\n%1E+4\n0\n-\n%1E+%20\n-\n%100\n"
+                 "3\n%2E+%19\n%-100\n%-1\n%1\n%-1\n%-1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"###\"; 0\n"
+                 "PRINT USING \"###\"; 1.5\nPRINT USING \"###\"; -2.5\n"
+                 "PRINT USING \"###\"; 12345\nPRINT USING \"###\"; 0.05\n"
+                 "PRINT USING \"###\"; -0.04\nPRINT USING \"###\"; 1e20\n"
+                 "PRINT USING \"###\"; -1e-20\nPRINT USING \"###\"; 99.95\n"
+                 "PRINT USING \"###\"; CSNG(3.14159)\nPRINT USING \"###\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"###\"; CBYTE(-100)\n"
+                 "PRINT USING \"###\"; TRUE\nPRINT USING \"###\"; 1 / z\n"
+                 "PRINT USING \"###\"; -1 / z\nPRINT USING \"###\"; 0 / z",
+                 "  0\n  2\n -3\n%12345\n  0\n -0\n% 10E+%19\n"
+                 " -0\n100\n  3\n% 18E+%18\n%-100\n -1\n%  1\n"
+                 "% -1\n% -1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"###.##\"; 0\n"
+                 "PRINT USING \"###.##\"; 1.5\nPRINT USING \"###.##\"; -2.5\n"
+                 "PRINT USING \"###.##\"; 12345\nPRINT USING \"###.##\"; 0.05\n"
+                 "PRINT USING \"###.##\"; -0.04\nPRINT USING \"###.##\"; 1e20\n"
+                 "PRINT USING \"###.##\"; -1e-20\nPRINT USING \"###.##\"; 99.95\n"
+                 "PRINT USING \"###.##\"; CSNG(3.14159)\nPRINT USING \"###.##\"; CULNGINT(18446744"
+                 "073709551615)\nPRINT USING \"###.##\"; CBYTE(-100)\n"
+                 "PRINT USING \"###.##\"; TRUE\nPRINT USING \"###.##\"; 1 / z\n"
+                 "PRINT USING \"###.##\"; -1 / z\nPRINT USING \"###.##\"; 0 / z",
+                 "  0.00\n  1.50\n -2.50\n%12345.00\n  0.05\n"
+                 " -0.04\n% 10.00E+%19\n -0.00\n 99.95\n  3.14\n"
+                 "% 18.45E+%18\n%-100.00\n -1.00\n%  1.$0\n"
+                 "% -1.$0\n% -1.$0\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"#.#\"; 0\n"
+                 "PRINT USING \"#.#\"; 1.5\nPRINT USING \"#.#\"; -2.5\n"
+                 "PRINT USING \"#.#\"; 12345\nPRINT USING \"#.#\"; 0.05\n"
+                 "PRINT USING \"#.#\"; -0.04\nPRINT USING \"#.#\"; 1e20\n"
+                 "PRINT USING \"#.#\"; -1e-20\nPRINT USING \"#.#\"; 99.95\n"
+                 "PRINT USING \"#.#\"; CSNG(3.14159)\nPRINT USING \"#.#\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"#.#\"; CBYTE(-100)\n"
+                 "PRINT USING \"#.#\"; TRUE\nPRINT USING \"#.#\"; 1 / z\n"
+                 "PRINT USING \"#.#\"; -1 / z\nPRINT USING \"#.#\"; 0 / z",
+                 "0.0\n1.5\n%-2.5\n%0.1E+5\n0.1\n-.0\n%0.1E+%21\n"
+                 "-.0\n%100.0\n3.1\n%0.2E+%20\n%-100.0\n%-1.0\n"
+                 "%1.$\n%-1.$\n%-1.$\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \".##\"; 0\n"
+                 "PRINT USING \".##\"; 1.5\nPRINT USING \".##\"; -2.5\n"
+                 "PRINT USING \".##\"; 12345\nPRINT USING \".##\"; 0.05\n"
+                 "PRINT USING \".##\"; -0.04\nPRINT USING \".##\"; 1e20\n"
+                 "PRINT USING \".##\"; -1e-20\nPRINT USING \".##\"; 99.95\n"
+                 "PRINT USING \".##\"; CSNG(3.14159)\nPRINT USING \".##\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \".##\"; CBYTE(-100)\n"
+                 "PRINT USING \".##\"; TRUE\nPRINT USING \".##\"; 1 / z\n"
+                 "PRINT USING \".##\"; -1 / z\nPRINT USING \".##\"; 0 / z",
+                 ".00\n%1.50\n%-2.50\n%.12E+5\n.05\n%-.04\n"
+                 "%.10E+%21\n%-.00\n%99.95\n%3.14\n%.18E+%20\n"
+                 "%-.10E+3\n%-1.00\n%1.$0\n%-1.$0\n%-1.$0\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##.\"; 0\n"
+                 "PRINT USING \"##.\"; 1.5\nPRINT USING \"##.\"; -2.5\n"
+                 "PRINT USING \"##.\"; 12345\nPRINT USING \"##.\"; 0.05\n"
+                 "PRINT USING \"##.\"; -0.04\nPRINT USING \"##.\"; 1e20\n"
+                 "PRINT USING \"##.\"; -1e-20\nPRINT USING \"##.\"; 99.95\n"
+                 "PRINT USING \"##.\"; CSNG(3.14159)\nPRINT USING \"##.\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"##.\"; CBYTE(-100)\n"
+                 "PRINT USING \"##.\"; TRUE\nPRINT USING \"##.\"; 1 / z\n"
+                 "PRINT USING \"##.\"; -1 / z\nPRINT USING \"##.\"; 0 / z",
+                 " 0.\n 2.\n-3.\n%12345.\n 0.\n-0.\n% 1.E+%20\n"
+                 "-0.\n%100.\n 3.\n% 2.E+%19\n%-100.\n-1.\n"
+                 "% 1.\n%-1.\n%-1.\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"+##.#\"; 0\n"
+                 "PRINT USING \"+##.#\"; 1.5\nPRINT USING \"+##.#\"; -2.5\n"
+                 "PRINT USING \"+##.#\"; 12345\nPRINT USING \"+##.#\"; 0.05\n"
+                 "PRINT USING \"+##.#\"; -0.04\nPRINT USING \"+##.#\"; 1e20\n"
+                 "PRINT USING \"+##.#\"; -1e-20\nPRINT USING \"+##.#\"; 99.95\n"
+                 "PRINT USING \"+##.#\"; CSNG(3.14159)\nPRINT USING \"+##.#\"; CULNGINT(1844674407"
+                 "3709551615)\nPRINT USING \"+##.#\"; CBYTE(-100)\n"
+                 "PRINT USING \"+##.#\"; TRUE\nPRINT USING \"+##.#\"; 1 / z\n"
+                 "PRINT USING \"+##.#\"; -1 / z\nPRINT USING \"+##.#\"; 0 / z",
+                 " +0.0\n +1.5\n -2.5\n%+12345.0\n +0.1\n -0.0\n"
+                 "%+10.0E+%19\n -0.0\n%+100.0\n +3.1\n%+18.4E+%18\n"
+                 "%-100.0\n -1.0\n% +1.$\n% -1.$\n% -1.$\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##.#-\"; 0\n"
+                 "PRINT USING \"##.#-\"; 1.5\nPRINT USING \"##.#-\"; -2.5\n"
+                 "PRINT USING \"##.#-\"; 12345\nPRINT USING \"##.#-\"; 0.05\n"
+                 "PRINT USING \"##.#-\"; -0.04\nPRINT USING \"##.#-\"; 1e20\n"
+                 "PRINT USING \"##.#-\"; -1e-20\nPRINT USING \"##.#-\"; 99.95\n"
+                 "PRINT USING \"##.#-\"; CSNG(3.14159)\nPRINT USING \"##.#-\"; CULNGINT(1844674407"
+                 "3709551615)\nPRINT USING \"##.#-\"; CBYTE(-100)\n"
+                 "PRINT USING \"##.#-\"; TRUE\nPRINT USING \"##.#-\"; 1 / z\n"
+                 "PRINT USING \"##.#-\"; -1 / z\nPRINT USING \"##.#-\"; 0 / z",
+                 " 0.0 \n 1.5 \n 2.5-\n%12345.0 \n 0.1 \n 0.0-\n"
+                 "%10.0E+%19 \n 0.0-\n%100.0 \n 3.1 \n%18.4E+%18 \n"
+                 "%100.0-\n 1.0-\n% 1.$ \n% 1.$-\n% 1.$-\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##.#+\"; 0\n"
+                 "PRINT USING \"##.#+\"; 1.5\nPRINT USING \"##.#+\"; -2.5\n"
+                 "PRINT USING \"##.#+\"; 12345\nPRINT USING \"##.#+\"; 0.05\n"
+                 "PRINT USING \"##.#+\"; -0.04\nPRINT USING \"##.#+\"; 1e20\n"
+                 "PRINT USING \"##.#+\"; -1e-20\nPRINT USING \"##.#+\"; 99.95\n"
+                 "PRINT USING \"##.#+\"; CSNG(3.14159)\nPRINT USING \"##.#+\"; CULNGINT(1844674407"
+                 "3709551615)\nPRINT USING \"##.#+\"; CBYTE(-100)\n"
+                 "PRINT USING \"##.#+\"; TRUE\nPRINT USING \"##.#+\"; 1 / z\n"
+                 "PRINT USING \"##.#+\"; -1 / z\nPRINT USING \"##.#+\"; 0 / z",
+                 " 0.0+\n 1.5+\n 2.5-\n%12345.0+\n 0.1+\n 0.0-\n"
+                 "%10.0E+%19+\n 0.0-\n%100.0+\n 3.1+\n%18.4E+%18+\n"
+                 "%100.0-\n 1.0-\n% 1.$+\n% 1.$-\n% 1.$-\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"-##\"; 0\n"
+                 "PRINT USING \"-##\"; 1.5\nPRINT USING \"-##\"; -2.5\n"
+                 "PRINT USING \"-##\"; 12345\nPRINT USING \"-##\"; 0.05\n"
+                 "PRINT USING \"-##\"; -0.04\nPRINT USING \"-##\"; 1e20\n"
+                 "PRINT USING \"-##\"; -1e-20\nPRINT USING \"-##\"; 99.95\n"
+                 "PRINT USING \"-##\"; CSNG(3.14159)\nPRINT USING \"-##\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"-##\"; CBYTE(-100)\n"
+                 "PRINT USING \"-##\"; TRUE\nPRINT USING \"-##\"; 1 / z\n"
+                 "PRINT USING \"-##\"; -1 / z\nPRINT USING \"-##\"; 0 / z",
+                 "- 0\n- 2\n--3\n-%12345\n- 0\n--0\n-% 1E+%20\n"
+                 "--0\n-%100\n- 3\n-% 2E+%19\n-%-100\n--1\n"
+                 "-% 1\n-%-1\n-%-1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"**##\"; 0\n"
+                 "PRINT USING \"**##\"; 1.5\nPRINT USING \"**##\"; -2.5\n"
+                 "PRINT USING \"**##\"; 12345\nPRINT USING \"**##\"; 0.05\n"
+                 "PRINT USING \"**##\"; -0.04\nPRINT USING \"**##\"; 1e20\n"
+                 "PRINT USING \"**##\"; -1e-20\nPRINT USING \"**##\"; 99.95\n"
+                 "PRINT USING \"**##\"; CSNG(3.14159)\nPRINT USING \"**##\"; CULNGINT(184467440737"
+                 "09551615)\nPRINT USING \"**##\"; CBYTE(-100)\n"
+                 "PRINT USING \"**##\"; TRUE\nPRINT USING \"**##\"; 1 / z\n"
+                 "PRINT USING \"**##\"; -1 / z\nPRINT USING \"**##\"; 0 / z",
+                 "***0\n***2\n**-3\n%12345\n***0\n**-0\n%*100E+%18\n"
+                 "**-0\n*100\n***3\n%*184E+%17\n-100\n**-1\n"
+                 "%***1\n%**-1\n%**-1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"**#.##\"; 0\n"
+                 "PRINT USING \"**#.##\"; 1.5\nPRINT USING \"**#.##\"; -2.5\n"
+                 "PRINT USING \"**#.##\"; 12345\nPRINT USING \"**#.##\"; 0.05\n"
+                 "PRINT USING \"**#.##\"; -0.04\nPRINT USING \"**#.##\"; 1e20\n"
+                 "PRINT USING \"**#.##\"; -1e-20\nPRINT USING \"**#.##\"; 99.95\n"
+                 "PRINT USING \"**#.##\"; CSNG(3.14159)\nPRINT USING \"**#.##\"; CULNGINT(18446744"
+                 "073709551615)\nPRINT USING \"**#.##\"; CBYTE(-100)\n"
+                 "PRINT USING \"**#.##\"; TRUE\nPRINT USING \"**#.##\"; 1 / z\n"
+                 "PRINT USING \"**#.##\"; -1 / z\nPRINT USING \"**#.##\"; 0 / z",
+                 "**0.00\n**1.50\n*-2.50\n%12345.00\n**0.05\n"
+                 "*-0.04\n%*10.00E+%19\n*-0.00\n*99.95\n**3.14\n"
+                 "%*18.45E+%18\n%-100.00\n*-1.00\n%**1.$0\n"
+                 "%*-1.$0\n%*-1.$0\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"**$##.##\"; 0\n"
+                 "PRINT USING \"**$##.##\"; 1.5\nPRINT USING \"**$##.##\"; -2.5\n"
+                 "PRINT USING \"**$##.##\"; 12345\nPRINT USING \"**$##.##\"; 0.05\n"
+                 "PRINT USING \"**$##.##\"; -0.04\nPRINT USING \"**$##.##\"; 1e20\n"
+                 "PRINT USING \"**$##.##\"; -1e-20\nPRINT USING \"**$##.##\"; 99.95\n"
+                 "PRINT USING \"**$##.##\"; CSNG(3.14159)\n"
+                 "PRINT USING \"**$##.##\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"**$##.##\"; CBYTE(-100)\nPRINT USING \"**$##.##\"; TRUE\n"
+                 "PRINT USING \"**$##.##\"; 1 / z\nPRINT USING \"**$##.##\"; -1 / z\n"
+                 "PRINT USING \"**$##.##\"; 0 / z",
+                 "***$0.00\n***$1.50\n**-$2.50\n%$12345.00\n"
+                 "***$0.05\n**-$0.04\n%*$100.00E+%18\n**-$0.00\n"
+                 "**$99.95\n***$3.14\n%*$184.47E+%17\n-$100.00\n"
+                 "**-$1.00\n%***$1.$0\n%**-$1.$0\n%**-$1.$0\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"$$###.##\"; 0\n"
+                 "PRINT USING \"$$###.##\"; 1.5\nPRINT USING \"$$###.##\"; -2.5\n"
+                 "PRINT USING \"$$###.##\"; 12345\nPRINT USING \"$$###.##\"; 0.05\n"
+                 "PRINT USING \"$$###.##\"; -0.04\nPRINT USING \"$$###.##\"; 1e20\n"
+                 "PRINT USING \"$$###.##\"; -1e-20\nPRINT USING \"$$###.##\"; 99.95\n"
+                 "PRINT USING \"$$###.##\"; CSNG(3.14159)\n"
+                 "PRINT USING \"$$###.##\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"$$###.##\"; CBYTE(-100)\nPRINT USING \"$$###.##\"; TRUE\n"
+                 "PRINT USING \"$$###.##\"; 1 / z\nPRINT USING \"$$###.##\"; -1 / z\n"
+                 "PRINT USING \"$$###.##\"; 0 / z",
+                 "   $0.00\n   $1.50\n  -$2.50\n%$12345.00\n"
+                 "   $0.05\n  -$0.04\n% $100.00E+%18\n  -$0.00\n"
+                 "  $99.95\n   $3.14\n% $184.47E+%17\n-$100.00\n"
+                 "  -$1.00\n%   $1.$0\n%  -$1.$0\n%  -$1.$0\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"$$#\"; 0\n"
+                 "PRINT USING \"$$#\"; 1.5\nPRINT USING \"$$#\"; -2.5\n"
+                 "PRINT USING \"$$#\"; 12345\nPRINT USING \"$$#\"; 0.05\n"
+                 "PRINT USING \"$$#\"; -0.04\nPRINT USING \"$$#\"; 1e20\n"
+                 "PRINT USING \"$$#\"; -1e-20\nPRINT USING \"$$#\"; 99.95\n"
+                 "PRINT USING \"$$#\"; CSNG(3.14159)\nPRINT USING \"$$#\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"$$#\"; CBYTE(-100)\n"
+                 "PRINT USING \"$$#\"; TRUE\nPRINT USING \"$$#\"; 1 / z\n"
+                 "PRINT USING \"$$#\"; -1 / z\nPRINT USING \"$$#\"; 0 / z",
+                 " $0\n $2\n-$3\n%$12345\n $0\n-$0\n% $1E+%20\n"
+                 "-$0\n%$100\n $3\n% $2E+%19\n%-$100\n-$1\n"
+                 "% $1\n%-$1\n%-$1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"+$$##\"; 0\n"
+                 "PRINT USING \"+$$##\"; 1.5\nPRINT USING \"+$$##\"; -2.5\n"
+                 "PRINT USING \"+$$##\"; 12345\nPRINT USING \"+$$##\"; 0.05\n"
+                 "PRINT USING \"+$$##\"; -0.04\nPRINT USING \"+$$##\"; 1e20\n"
+                 "PRINT USING \"+$$##\"; -1e-20\nPRINT USING \"+$$##\"; 99.95\n"
+                 "PRINT USING \"+$$##\"; CSNG(3.14159)\nPRINT USING \"+$$##\"; CULNGINT(1844674407"
+                 "3709551615)\nPRINT USING \"+$$##\"; CBYTE(-100)\n"
+                 "PRINT USING \"+$$##\"; TRUE\nPRINT USING \"+$$##\"; 1 / z\n"
+                 "PRINT USING \"+$$##\"; -1 / z\nPRINT USING \"+$$##\"; 0 / z",
+                 "  +$0\n  +$2\n  -$3\n%+$12345\n  +$0\n  -$0\n"
+                 "%+$100E+%18\n  -$0\n+$100\n  +$3\n%+$184E+%17\n"
+                 "-$100\n  -$1\n%  +$1\n%  -$1\n%  -$1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"+**##.#\"; 0\n"
+                 "PRINT USING \"+**##.#\"; 1.5\nPRINT USING \"+**##.#\"; -2.5\n"
+                 "PRINT USING \"+**##.#\"; 12345\nPRINT USING \"+**##.#\"; 0.05\n"
+                 "PRINT USING \"+**##.#\"; -0.04\nPRINT USING \"+**##.#\"; 1e20\n"
+                 "PRINT USING \"+**##.#\"; -1e-20\nPRINT USING \"+**##.#\"; 99.95\n"
+                 "PRINT USING \"+**##.#\"; CSNG(3.14159)\n"
+                 "PRINT USING \"+**##.#\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"+**##.#\"; CBYTE(-100)\nPRINT USING \"+**##.#\"; TRUE\n"
+                 "PRINT USING \"+**##.#\"; 1 / z\nPRINT USING \"+**##.#\"; -1 / z\n"
+                 "PRINT USING \"+**##.#\"; 0 / z",
+                 "***+0.0\n***+1.5\n***-2.5\n%+12345.0\n***+0.1\n"
+                 "***-0.0\n%+1000.0E+%17\n***-0.0\n*+100.0\n"
+                 "***+3.1\n%+1844.7E+%16\n*-100.0\n***-1.0\n"
+                 "%***+1.$\n%***-1.$\n%***-1.$\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"#,###.##\"; 0\n"
+                 "PRINT USING \"#,###.##\"; 1.5\nPRINT USING \"#,###.##\"; -2.5\n"
+                 "PRINT USING \"#,###.##\"; 12345\nPRINT USING \"#,###.##\"; 0.05\n"
+                 "PRINT USING \"#,###.##\"; -0.04\nPRINT USING \"#,###.##\"; 1e20\n"
+                 "PRINT USING \"#,###.##\"; -1e-20\nPRINT USING \"#,###.##\"; 99.95\n"
+                 "PRINT USING \"#,###.##\"; CSNG(3.14159)\n"
+                 "PRINT USING \"#,###.##\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"#,###.##\"; CBYTE(-100)\nPRINT USING \"#,###.##\"; TRUE\n"
+                 "PRINT USING \"#,###.##\"; 1 / z\nPRINT USING \"#,###.##\"; -1 / z\n"
+                 "PRINT USING \"#,###.##\"; 0 / z",
+                 "    0.00\n    1.50\n   -2.50\n%12,345.00\n"
+                 "    0.05\n   -0.04\n% 1000.00E+%17\n   -0.00\n"
+                 "   99.95\n    3.14\n% 1844.67E+%16\n -100.00\n"
+                 "   -1.00\n%    1.$0\n%   -1.$0\n%   -1.$0\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##,###,###\"; 0\n"
+                 "PRINT USING \"##,###,###\"; 1.5\nPRINT USING \"##,###,###\"; -2.5\n"
+                 "PRINT USING \"##,###,###\"; 12345\nPRINT USING \"##,###,###\"; 0.05\n"
+                 "PRINT USING \"##,###,###\"; -0.04\nPRINT USING \"##,###,###\"; 1e20\n"
+                 "PRINT USING \"##,###,###\"; -1e-20\nPRINT USING \"##,###,###\"; 99.95\n"
+                 "PRINT USING \"##,###,###\"; CSNG(3.14159)\n"
+                 "PRINT USING \"##,###,###\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"##,###,###\"; CBYTE(-100)\n"
+                 "PRINT USING \"##,###,###\"; TRUE\nPRINT USING \"##,###,###\"; 1 / z\n"
+                 "PRINT USING \"##,###,###\"; -1 / z\nPRINT USING \"##,###,###\"; 0 / z",
+                 "         0\n         2\n        -3\n    12,345\n"
+                 "         0\n        -0\n% 100000000E+%12\n"
+                 "        -0\n       100\n         3\n% 184467441E+%11\n"
+                 "      -100\n        -1\n%         1\n%        -1\n"
+                 "%        -1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"#,#\"; 0\n"
+                 "PRINT USING \"#,#\"; 1.5\nPRINT USING \"#,#\"; -2.5\n"
+                 "PRINT USING \"#,#\"; 12345\nPRINT USING \"#,#\"; 0.05\n"
+                 "PRINT USING \"#,#\"; -0.04\nPRINT USING \"#,#\"; 1e20\n"
+                 "PRINT USING \"#,#\"; -1e-20\nPRINT USING \"#,#\"; 99.95\n"
+                 "PRINT USING \"#,#\"; CSNG(3.14159)\nPRINT USING \"#,#\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"#,#\"; CBYTE(-100)\n"
+                 "PRINT USING \"#,#\"; TRUE\nPRINT USING \"#,#\"; 1 / z\n"
+                 "PRINT USING \"#,#\"; -1 / z\nPRINT USING \"#,#\"; 0 / z",
+                 "  0\n  2\n -3\n%12,345\n  0\n -0\n% 10E+%19\n"
+                 " -0\n100\n  3\n% 18E+%18\n%-100\n -1\n%  1\n"
+                 "% -1\n% -1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##.##^^^^\"; 0\n"
+                 "PRINT USING \"##.##^^^^\"; 1.5\nPRINT USING \"##.##^^^^\"; -2.5\n"
+                 "PRINT USING \"##.##^^^^\"; 12345\nPRINT USING \"##.##^^^^\"; 0.05\n"
+                 "PRINT USING \"##.##^^^^\"; -0.04\nPRINT USING \"##.##^^^^\"; 1e20\n"
+                 "PRINT USING \"##.##^^^^\"; -1e-20\nPRINT USING \"##.##^^^^\"; 99.95\n"
+                 "PRINT USING \"##.##^^^^\"; CSNG(3.14159)\n"
+                 "PRINT USING \"##.##^^^^\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"##.##^^^^\"; CBYTE(-100)\n"
+                 "PRINT USING \"##.##^^^^\"; TRUE\nPRINT USING \"##.##^^^^\"; 1 / z\n"
+                 "PRINT USING \"##.##^^^^\"; -1 / z\nPRINT USING \"##.##^^^^\"; 0 / z",
+                 " 0.00E+00\n 1.50E+00\n-2.50E+00\n 1.23E+04\n"
+                 " 5.00E-02\n-4.00E-02\n 1.00E+20\n-1.00E-20\n"
+                 " 1.00E+02\n 3.14E+00\n 1.84E+19\n-1.00E+02\n"
+                 "-1.00E+00\n% 1.$0E+00\n%-1.$0E+00\n%-1.$0E+00\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"#.###^^^^^\"; 0\n"
+                 "PRINT USING \"#.###^^^^^\"; 1.5\nPRINT USING \"#.###^^^^^\"; -2.5\n"
+                 "PRINT USING \"#.###^^^^^\"; 12345\nPRINT USING \"#.###^^^^^\"; 0.05\n"
+                 "PRINT USING \"#.###^^^^^\"; -0.04\nPRINT USING \"#.###^^^^^\"; 1e20\n"
+                 "PRINT USING \"#.###^^^^^\"; -1e-20\nPRINT USING \"#.###^^^^^\"; 99.95\n"
+                 "PRINT USING \"#.###^^^^^\"; CSNG(3.14159)\n"
+                 "PRINT USING \"#.###^^^^^\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"#.###^^^^^\"; CBYTE(-100)\n"
+                 "PRINT USING \"#.###^^^^^\"; TRUE\nPRINT USING \"#.###^^^^^\"; 1 / z\n"
+                 "PRINT USING \"#.###^^^^^\"; -1 / z\nPRINT USING \"#.###^^^^^\"; 0 / z",
+                 "0.000E+000\n0.150E+001\n-.250E+001\n0.123E+005\n"
+                 "0.500E-001\n-.400E-001\n0.100E+021\n-.100E-019\n"
+                 "0.100E+003\n0.314E+001\n0.184E+020\n-.100E+003\n"
+                 "-.100E+001\n%0.1$0E+001\n%-.1$0E+001\n%-.1$0E+001\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##^^^\"; 0\n"
+                 "PRINT USING \"##^^^\"; 1.5\nPRINT USING \"##^^^\"; -2.5\n"
+                 "PRINT USING \"##^^^\"; 12345\nPRINT USING \"##^^^\"; 0.05\n"
+                 "PRINT USING \"##^^^\"; -0.04\nPRINT USING \"##^^^\"; 1e20\n"
+                 "PRINT USING \"##^^^\"; -1e-20\nPRINT USING \"##^^^\"; 99.95\n"
+                 "PRINT USING \"##^^^\"; CSNG(3.14159)\nPRINT USING \"##^^^\"; CULNGINT(1844674407"
+                 "3709551615)\nPRINT USING \"##^^^\"; CBYTE(-100)\n"
+                 "PRINT USING \"##^^^\"; TRUE\nPRINT USING \"##^^^\"; 1 / z\n"
+                 "PRINT USING \"##^^^\"; -1 / z\nPRINT USING \"##^^^\"; 0 / z",
+                 " 0E+0\n 2E+0\n-3E+0\n 1E+4\n 5E-2\n-4E-2\n"
+                 " 1E+%20\n-1E-%20\n 1E+2\n 3E+0\n 2E+%19\n"
+                 "-1E+2\n-1E+0\n% 1E+0\n%-1E+0\n%-1E+0\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"#^^\"; 0\n"
+                 "PRINT USING \"#^^\"; 1.5\nPRINT USING \"#^^\"; -2.5\n"
+                 "PRINT USING \"#^^\"; 12345\nPRINT USING \"#^^\"; 0.05\n"
+                 "PRINT USING \"#^^\"; -0.04\nPRINT USING \"#^^\"; 1e20\n"
+                 "PRINT USING \"#^^\"; -1e-20\nPRINT USING \"#^^\"; 99.95\n"
+                 "PRINT USING \"#^^\"; CSNG(3.14159)\nPRINT USING \"#^^\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"#^^\"; CBYTE(-100)\n"
+                 "PRINT USING \"#^^\"; TRUE\nPRINT USING \"#^^\"; 1 / z\n"
+                 "PRINT USING \"#^^\"; -1 / z\nPRINT USING \"#^^\"; 0 / z",
+                 "0^^\n2^^\n%-3^^\n%1E+4^^\n0^^\n-^^\n%1E+%20^^\n"
+                 "-^^\n%100^^\n3^^\n%2E+%19^^\n%-100^^\n%-1^^\n"
+                 "%1^^\n%-1^^\n%-1^^\n"));
+}
+
+/**
+ * More of PRINT USING's formats, and its string fields.
+ */
+static void test_print_using_more(void) {
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \".##^^^^\"; 0\n"
+                 "PRINT USING \".##^^^^\"; 1.5\nPRINT USING \".##^^^^\"; -2.5\n"
+                 "PRINT USING \".##^^^^\"; 12345\nPRINT USING \".##^^^^\"; 0.05\n"
+                 "PRINT USING \".##^^^^\"; -0.04\nPRINT USING \".##^^^^\"; 1e20\n"
+                 "PRINT USING \".##^^^^\"; -1e-20\nPRINT USING \".##^^^^\"; 99.95\n"
+                 "PRINT USING \".##^^^^\"; CSNG(3.14159)\n"
+                 "PRINT USING \".##^^^^\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \".##^^^^\"; CBYTE(-100)\nPRINT USING \".##^^^^\"; TRUE\n"
+                 "PRINT USING \".##^^^^\"; 1 / z\nPRINT USING \".##^^^^\"; -1 / z\n"
+                 "PRINT USING \".##^^^^\"; 0 / z",
+                 ".00E+00\n.15E+01\n%-.25E+01\n.12E+05\n.50E-01\n"
+                 "%-.40E-01\n.10E+21\n%-.10E-19\n.10E+03\n"
+                 ".31E+01\n.18E+20\n%-.10E+03\n%-.10E+01\n"
+                 "%.1$E+01\n%-.1$E+01\n%-.1$E+01\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"+#.##^^^^\"; 0\n"
+                 "PRINT USING \"+#.##^^^^\"; 1.5\nPRINT USING \"+#.##^^^^\"; -2.5\n"
+                 "PRINT USING \"+#.##^^^^\"; 12345\nPRINT USING \"+#.##^^^^\"; 0.05\n"
+                 "PRINT USING \"+#.##^^^^\"; -0.04\nPRINT USING \"+#.##^^^^\"; 1e20\n"
+                 "PRINT USING \"+#.##^^^^\"; -1e-20\nPRINT USING \"+#.##^^^^\"; 99.95\n"
+                 "PRINT USING \"+#.##^^^^\"; CSNG(3.14159)\n"
+                 "PRINT USING \"+#.##^^^^\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"+#.##^^^^\"; CBYTE(-100)\n"
+                 "PRINT USING \"+#.##^^^^\"; TRUE\nPRINT USING \"+#.##^^^^\"; 1 / z\n"
+                 "PRINT USING \"+#.##^^^^\"; -1 / z\nPRINT USING \"+#.##^^^^\"; 0 / z",
+                 "+0.00E+00\n+1.50E+00\n-2.50E+00\n+1.23E+04\n"
+                 "+5.00E-02\n-4.00E-02\n+1.00E+20\n-1.00E-20\n"
+                 "+1.00E+02\n+3.14E+00\n+1.84E+19\n-1.00E+02\n"
+                 "-1.00E+00\n%+1.$0E+00\n%-1.$0E+00\n%-1.$0E+00\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##.##^^^^-\"; 0\n"
+                 "PRINT USING \"##.##^^^^-\"; 1.5\nPRINT USING \"##.##^^^^-\"; -2.5\n"
+                 "PRINT USING \"##.##^^^^-\"; 12345\nPRINT USING \"##.##^^^^-\"; 0.05\n"
+                 "PRINT USING \"##.##^^^^-\"; -0.04\nPRINT USING \"##.##^^^^-\"; 1e20\n"
+                 "PRINT USING \"##.##^^^^-\"; -1e-20\nPRINT USING \"##.##^^^^-\"; 99.95\n"
+                 "PRINT USING \"##.##^^^^-\"; CSNG(3.14159)\n"
+                 "PRINT USING \"##.##^^^^-\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"##.##^^^^-\"; CBYTE(-100)\n"
+                 "PRINT USING \"##.##^^^^-\"; TRUE\nPRINT USING \"##.##^^^^-\"; 1 / z\n"
+                 "PRINT USING \"##.##^^^^-\"; -1 / z\nPRINT USING \"##.##^^^^-\"; 0 / z",
+                 " 0.00E+00 \n15.00E-01 \n25.00E-01-\n12.35E+03 \n"
+                 "50.00E-03 \n40.00E-03-\n10.00E+19 \n10.00E-21-\n"
+                 "99.95E+00 \n31.42E-01 \n18.45E+18 \n10.00E+01-\n"
+                 "10.00E-01-\n%1$.00E-01 \n%1$.00E-01-\n%1$.00E-01-\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"x#y\"; 0\n"
+                 "PRINT USING \"x#y\"; 1.5\nPRINT USING \"x#y\"; -2.5\n"
+                 "PRINT USING \"x#y\"; 12345\nPRINT USING \"x#y\"; 0.05\n"
+                 "PRINT USING \"x#y\"; -0.04\nPRINT USING \"x#y\"; 1e20\n"
+                 "PRINT USING \"x#y\"; -1e-20\nPRINT USING \"x#y\"; 99.95\n"
+                 "PRINT USING \"x#y\"; CSNG(3.14159)\nPRINT USING \"x#y\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"x#y\"; CBYTE(-100)\n"
+                 "PRINT USING \"x#y\"; TRUE\nPRINT USING \"x#y\"; 1 / z\n"
+                 "PRINT USING \"x#y\"; -1 / z\nPRINT USING \"x#y\"; 0 / z",
+                 "x0y\nx2y\nx%-3y\nx%1E+4y\nx0y\nx-y\nx%1E+%20y\n"
+                 "x-y\nx%100y\nx3y\nx%2E+%19y\nx%-100y\nx%-1y\n"
+                 "x%1y\nx%-1y\nx%-1y\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"a_#b#\"; 0\n"
+                 "PRINT USING \"a_#b#\"; 1.5\nPRINT USING \"a_#b#\"; -2.5\n"
+                 "PRINT USING \"a_#b#\"; 12345\nPRINT USING \"a_#b#\"; 0.05\n"
+                 "PRINT USING \"a_#b#\"; -0.04\nPRINT USING \"a_#b#\"; 1e20\n"
+                 "PRINT USING \"a_#b#\"; -1e-20\nPRINT USING \"a_#b#\"; 99.95\n"
+                 "PRINT USING \"a_#b#\"; CSNG(3.14159)\nPRINT USING \"a_#b#\"; CULNGINT(1844674407"
+                 "3709551615)\nPRINT USING \"a_#b#\"; CBYTE(-100)\n"
+                 "PRINT USING \"a_#b#\"; TRUE\nPRINT USING \"a_#b#\"; 1 / z\n"
+                 "PRINT USING \"a_#b#\"; -1 / z\nPRINT USING \"a_#b#\"; 0 / z",
+                 "a#b0\na#b2\na#b%-3\na#b%1E+4\na#b0\na#b-\n"
+                 "a#b%1E+%20\na#b-\na#b%100\na#b3\na#b%2E+%19\n"
+                 "a#b%-100\na#b%-1\na#b%1\na#b%-1\na#b%-1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##_\"; 0\n"
+                 "PRINT USING \"##_\"; 1.5\nPRINT USING \"##_\"; -2.5\n"
+                 "PRINT USING \"##_\"; 12345\nPRINT USING \"##_\"; 0.05\n"
+                 "PRINT USING \"##_\"; -0.04\nPRINT USING \"##_\"; 1e20\n"
+                 "PRINT USING \"##_\"; -1e-20\nPRINT USING \"##_\"; 99.95\n"
+                 "PRINT USING \"##_\"; CSNG(3.14159)\nPRINT USING \"##_\"; CULNGINT(18446744073709"
+                 "551615)\nPRINT USING \"##_\"; CBYTE(-100)\n"
+                 "PRINT USING \"##_\"; TRUE\nPRINT USING \"##_\"; 1 / z\n"
+                 "PRINT USING \"##_\"; -1 / z\nPRINT USING \"##_\"; 0 / z",
+                 " 0_\n 2_\n-3_\n%12345_\n 0_\n-0_\n% 1E+%20_\n"
+                 "-0_\n%100_\n 3_\n% 2E+%19_\n%-100_\n-1_\n"
+                 "% 1_\n%-1_\n%-1_\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"q\"; 0\n"
+                 "PRINT USING \"q\"; 1.5\nPRINT USING \"q\"; -2.5\n"
+                 "PRINT USING \"q\"; 12345\nPRINT USING \"q\"; 0.05\n"
+                 "PRINT USING \"q\"; -0.04\nPRINT USING \"q\"; 1e20\n"
+                 "PRINT USING \"q\"; -1e-20\nPRINT USING \"q\"; 99.95\n"
+                 "PRINT USING \"q\"; CSNG(3.14159)\nPRINT USING \"q\"; CULNGINT(184467440737095516"
+                 "15)\nPRINT USING \"q\"; CBYTE(-100)\nPRINT USING \"q\"; TRUE\n"
+                 "PRINT USING \"q\"; 1 / z\nPRINT USING \"q\"; -1 / z\n"
+                 "PRINT USING \"q\"; 0 / z",
+                 "q\nq%2\nq%-3\nq%1E+4\nq\nq%-\nq%1E+%20\n"
+                 "q%-\nq%100\nq%3\nq%2E+%19\nq%-E+3\nq%-1\n"
+                 "q%1\nq%-1\nq%-1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"\"; 0\n"
+                 "PRINT USING \"\"; 1.5\nPRINT USING \"\"; -2.5\n"
+                 "PRINT USING \"\"; 12345\nPRINT USING \"\"; 0.05\n"
+                 "PRINT USING \"\"; -0.04\nPRINT USING \"\"; 1e20\n"
+                 "PRINT USING \"\"; -1e-20\nPRINT USING \"\"; 99.95\n"
+                 "PRINT USING \"\"; CSNG(3.14159)\nPRINT USING \"\"; CULNGINT(18446744073709551615"
+                 ")\nPRINT USING \"\"; CBYTE(-100)\nPRINT USING \"\"; TRUE\n"
+                 "PRINT USING \"\"; 1 / z\nPRINT USING \"\"; -1 / z\n"
+                 "PRINT USING \"\"; 0 / z",
+                 "\n%2\n%-3\n%1E+4\n\n%-\n%1E+%20\n%-\n%100\n"
+                 "%3\n%2E+%19\n%-E+3\n%-1\n%1\n%-1\n%-1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"###.##^^^^^^\"; 0\n"
+                 "PRINT USING \"###.##^^^^^^\"; 1.5\nPRINT USING \"###.##^^^^^^\"; -2.5\n"
+                 "PRINT USING \"###.##^^^^^^\"; 12345\nPRINT USING \"###.##^^^^^^\"; 0.05\n"
+                 "PRINT USING \"###.##^^^^^^\"; -0.04\nPRINT USING \"###.##^^^^^^\"; 1e20\n"
+                 "PRINT USING \"###.##^^^^^^\"; -1e-20\nPRINT USING \"###.##^^^^^^\"; 99.95\n"
+                 "PRINT USING \"###.##^^^^^^\"; CSNG(3.14159)\n"
+                 "PRINT USING \"###.##^^^^^^\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"###.##^^^^^^\"; CBYTE(-100)\n"
+                 "PRINT USING \"###.##^^^^^^\"; TRUE\nPRINT USING \"###.##^^^^^^\"; 1 / z\n"
+                 "PRINT USING \"###.##^^^^^^\"; -1 / z\nPRINT USING \"###.##^^^^^^\"; 0 / z",
+                 "  0.00E+000^\n 15.00E-001^\n-25.00E-001^\n"
+                 " 12.35E+003^\n 50.00E-003^\n-40.00E-003^\n"
+                 " 10.00E+019^\n-10.00E-021^\n 99.95E+000^\n"
+                 " 31.42E-001^\n 18.45E+018^\n-10.00E+001^\n"
+                 "-10.00E-001^\n% 1$.00E-001^\n%-1$.00E-001^\n"
+                 "%-1$.00E-001^\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"+.##\"; 0\n"
+                 "PRINT USING \"+.##\"; 1.5\nPRINT USING \"+.##\"; -2.5\n"
+                 "PRINT USING \"+.##\"; 12345\nPRINT USING \"+.##\"; 0.05\n"
+                 "PRINT USING \"+.##\"; -0.04\nPRINT USING \"+.##\"; 1e20\n"
+                 "PRINT USING \"+.##\"; -1e-20\nPRINT USING \"+.##\"; 99.95\n"
+                 "PRINT USING \"+.##\"; CSNG(3.14159)\nPRINT USING \"+.##\"; CULNGINT(184467440737"
+                 "09551615)\nPRINT USING \"+.##\"; CBYTE(-100)\n"
+                 "PRINT USING \"+.##\"; TRUE\nPRINT USING \"+.##\"; 1 / z\n"
+                 "PRINT USING \"+.##\"; -1 / z\nPRINT USING \"+.##\"; 0 / z",
+                 "+.00\n%+1.50\n%-2.50\n%+.12E+5\n+.05\n-.04\n"
+                 "%+.10E+%21\n-.00\n%+99.95\n%+3.14\n%+.18E+%20\n"
+                 "%-100.00\n%-1.00\n%+1.$0\n%-1.$0\n%-1.$0\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"+.#^^^^\"; 0\n"
+                 "PRINT USING \"+.#^^^^\"; 1.5\nPRINT USING \"+.#^^^^\"; -2.5\n"
+                 "PRINT USING \"+.#^^^^\"; 12345\nPRINT USING \"+.#^^^^\"; 0.05\n"
+                 "PRINT USING \"+.#^^^^\"; -0.04\nPRINT USING \"+.#^^^^\"; 1e20\n"
+                 "PRINT USING \"+.#^^^^\"; -1e-20\nPRINT USING \"+.#^^^^\"; 99.95\n"
+                 "PRINT USING \"+.#^^^^\"; CSNG(3.14159)\n"
+                 "PRINT USING \"+.#^^^^\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"+.#^^^^\"; CBYTE(-100)\nPRINT USING \"+.#^^^^\"; TRUE\n"
+                 "PRINT USING \"+.#^^^^\"; 1 / z\nPRINT USING \"+.#^^^^\"; -1 / z\n"
+                 "PRINT USING \"+.#^^^^\"; 0 / z",
+                 "+.0E+00\n+.2E+01\n-.3E+01\n+.1E+05\n+.5E-01\n"
+                 "-.4E-01\n+.1E+21\n-.1E-19\n+.1E+03\n+.3E+01\n"
+                 "+.2E+20\n-.1E+03\n-.1E+01\n%+.1E+01\n%-.1E+01\n"
+                 "%-.1E+01\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"**\"; 0\n"
+                 "PRINT USING \"**\"; 1.5\nPRINT USING \"**\"; -2.5\n"
+                 "PRINT USING \"**\"; 12345\nPRINT USING \"**\"; 0.05\n"
+                 "PRINT USING \"**\"; -0.04\nPRINT USING \"**\"; 1e20\n"
+                 "PRINT USING \"**\"; -1e-20\nPRINT USING \"**\"; 99.95\n"
+                 "PRINT USING \"**\"; CSNG(3.14159)\nPRINT USING \"**\"; CULNGINT(1844674407370955"
+                 "1615)\nPRINT USING \"**\"; CBYTE(-100)\n"
+                 "PRINT USING \"**\"; TRUE\nPRINT USING \"**\"; 1 / z\n"
+                 "PRINT USING \"**\"; -1 / z\nPRINT USING \"**\"; 0 / z",
+                 "*0\n*2\n-3\n%12345\n*0\n-0\n%*1E+%20\n-0\n"
+                 "%100\n*3\n%*2E+%19\n%-100\n-1\n%*1\n%-1\n"
+                 "%-1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"$$\"; 0\n"
+                 "PRINT USING \"$$\"; 1.5\nPRINT USING \"$$\"; -2.5\n"
+                 "PRINT USING \"$$\"; 12345\nPRINT USING \"$$\"; 0.05\n"
+                 "PRINT USING \"$$\"; -0.04\nPRINT USING \"$$\"; 1e20\n"
+                 "PRINT USING \"$$\"; -1e-20\nPRINT USING \"$$\"; 99.95\n"
+                 "PRINT USING \"$$\"; CSNG(3.14159)\nPRINT USING \"$$\"; CULNGINT(1844674407370955"
+                 "1615)\nPRINT USING \"$$\"; CBYTE(-100)\n"
+                 "PRINT USING \"$$\"; TRUE\nPRINT USING \"$$\"; 1 / z\n"
+                 "PRINT USING \"$$\"; -1 / z\nPRINT USING \"$$\"; 0 / z",
+                 "$0\n$2\n%-$3\n%$1E+4\n$0\n-$\n%$1E+%20\n"
+                 "-$\n%$100\n$3\n%$2E+%19\n%-$100\n%-$1\n%$1\n"
+                 "%-$1\n%-$1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"+\"; 0\n"
+                 "PRINT USING \"+\"; 1.5\nPRINT USING \"+\"; -2.5\n"
+                 "PRINT USING \"+\"; 12345\nPRINT USING \"+\"; 0.05\n"
+                 "PRINT USING \"+\"; -0.04\nPRINT USING \"+\"; 1e20\n"
+                 "PRINT USING \"+\"; -1e-20\nPRINT USING \"+\"; 99.95\n"
+                 "PRINT USING \"+\"; CSNG(3.14159)\nPRINT USING \"+\"; CULNGINT(184467440737095516"
+                 "15)\nPRINT USING \"+\"; CBYTE(-100)\nPRINT USING \"+\"; TRUE\n"
+                 "PRINT USING \"+\"; 1 / z\nPRINT USING \"+\"; -1 / z\n"
+                 "PRINT USING \"+\"; 0 / z",
+                 "+\n+%2\n+%-3\n+%1E+4\n+\n+%-\n+%1E+%20\n"
+                 "+%-\n+%100\n+%3\n+%2E+%19\n+%-E+3\n+%-1\n"
+                 "+%1\n+%-1\n+%-1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"#.#^^^^+\"; 0\n"
+                 "PRINT USING \"#.#^^^^+\"; 1.5\nPRINT USING \"#.#^^^^+\"; -2.5\n"
+                 "PRINT USING \"#.#^^^^+\"; 12345\nPRINT USING \"#.#^^^^+\"; 0.05\n"
+                 "PRINT USING \"#.#^^^^+\"; -0.04\nPRINT USING \"#.#^^^^+\"; 1e20\n"
+                 "PRINT USING \"#.#^^^^+\"; -1e-20\nPRINT USING \"#.#^^^^+\"; 99.95\n"
+                 "PRINT USING \"#.#^^^^+\"; CSNG(3.14159)\n"
+                 "PRINT USING \"#.#^^^^+\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"#.#^^^^+\"; CBYTE(-100)\nPRINT USING \"#.#^^^^+\"; TRUE\n"
+                 "PRINT USING \"#.#^^^^+\"; 1 / z\nPRINT USING \"#.#^^^^+\"; -1 / z\n"
+                 "PRINT USING \"#.#^^^^+\"; 0 / z",
+                 "0.0E+00+\n1.5E+00+\n2.5E+00-\n1.2E+04+\n"
+                 "5.0E-02+\n4.0E-02-\n1.0E+20+\n1.0E-20-\n"
+                 "1.0E+02+\n3.1E+00+\n1.8E+19+\n1.0E+02-\n"
+                 "1.0E+00-\n%1.$E+00+\n%1.$E+00-\n%1.$E+00-\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \"##########################\"; 0\n"
+                 "PRINT USING \"##########################\"; 1.5\n"
+                 "PRINT USING \"##########################\"; -2.5\n"
+                 "PRINT USING \"##########################\"; 12345\n"
+                 "PRINT USING \"##########################\"; 0.05\n"
+                 "PRINT USING \"##########################\"; -0.04\n"
+                 "PRINT USING \"##########################\"; 1e20\n"
+                 "PRINT USING \"##########################\"; -1e-20\n"
+                 "PRINT USING \"##########################\"; 99.95\n"
+                 "PRINT USING \"##########################\"; CSNG(3.14159)\n"
+                 "PRINT USING \"##########################\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \"##########################\"; CBYTE(-100)\n"
+                 "PRINT USING \"##########################\"; TRUE\n"
+                 "PRINT USING \"##########################\"; 1 / z\n"
+                 "PRINT USING \"##########################\"; -1 / z\n"
+                 "PRINT USING \"##########################\"; 0 / z",
+                 "                         0\n                         2\n"
+                 "                        -3\n                     12345\n"
+                 "                         0\n                        -0\n"
+                 "     100000000000000000000\n                        -0\n"
+                 "                       100\n                         3\n"
+                 "      18446744073709551615\n                      -100\n"
+                 "                        -1\n%                         1\n"
+                 "%                        -1\n%                        -1\n"));
+    CHECK(prints("DIM z AS DOUBLE = 0\nPRINT USING \".####################\"; 0\n"
+                 "PRINT USING \".####################\"; 1.5\n"
+                 "PRINT USING \".####################\"; -2.5\n"
+                 "PRINT USING \".####################\"; 12345\n"
+                 "PRINT USING \".####################\"; 0.05\n"
+                 "PRINT USING \".####################\"; -0.04\n"
+                 "PRINT USING \".####################\"; 1e20\n"
+                 "PRINT USING \".####################\"; -1e-20\n"
+                 "PRINT USING \".####################\"; 99.95\n"
+                 "PRINT USING \".####################\"; CSNG(3.14159)\n"
+                 "PRINT USING \".####################\"; CULNGINT(18446744073709551615)\n"
+                 "PRINT USING \".####################\"; CBYTE(-100)\n"
+                 "PRINT USING \".####################\"; TRUE\n"
+                 "PRINT USING \".####################\"; 1 / z\n"
+                 "PRINT USING \".####################\"; -1 / z\n"
+                 "PRINT USING \".####################\"; 0 / z",
+                 ".00000000000000000000\n%1.50000000000000000000\n"
+                 "%-2.50000000000000000000\n%.12345000000000000000E+5\n"
+                 ".05000000000000000000\n%-.04000000000000000000\n"
+                 "%.10000000000000000000E+%21\n%-.00000000000000000001\n"
+                 "%99.95000000000000000000\n%3.14159011840820300000\n"
+                 "%.18446744073709551615E+%20\n%-.10000000000000000000E+3\n"
+                 "%-1.00000000000000000000\n%1.#INF0000000000000000\n"
+                 "%-1.#INF0000000000000000\n%-1.#IND0000000000000000\n"));
+    CHECK(prints("PRINT USING \"&\"; \"hello\"\nPRINT USING \"&\"; \"\"\n"
+                 "PRINT USING \"&\"; \"a\"",
+                 "hello\n\na\n"));
+    CHECK(prints("PRINT USING \"!\"; \"hello\"\nPRINT USING \"!\"; \"\"\n"
+                 "PRINT USING \"!\"; \"a\"",
+                 "h\n \na\n"));
+    CHECK(prints("PRINT USING \"\\  \\\"; \"hello\"\nPRINT USING \"\\  \\\"; \"\"\n"
+                 "PRINT USING \"\\  \\\"; \"a\"",
+                 "hell\n    \na   \n"));
+    CHECK(prints("PRINT USING \"\\\\\"; \"hello\"\nPRINT USING \"\\\\\"; \"\"\n"
+                 "PRINT USING \"\\\\\"; \"a\"",
+                 "he\n  \na \n"));
+    CHECK(prints("PRINT USING \"x&y\"; \"hello\"\nPRINT USING \"x&y\"; \"\"\n"
+                 "PRINT USING \"x&y\"; \"a\"",
+                 "xhelloy\nxy\nxay\n"));
+    CHECK(prints("PRINT USING \"_!!\"; \"hello\"\nPRINT USING \"_!!\"; \"\"\n"
+                 "PRINT USING \"_!!\"; \"a\"",
+                 "!h\n! \n!a\n"));
+}
+
+/**
+ * PRINT # to a file: TAB, SPC, commas, WIDTH #n and USING, as fbc writes them.
+ */
+static void test_print_files(void) {
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, \"a\"; TAB(5); \"b\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[a   b]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, \"abcdef\"; TAB(3); \"b\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[abcdef]\n[  b]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, \"a\"; SPC(3); \"b\"; SPC(-2); \"c\";"
+                 " SPC(0); \"d\"\nCLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\n"
+                 "DIM l AS STRING\nWHILE NOT EOF(1)\n  LINE INPUT #1, l\n"
+                 "  PRINT \"[\"; l; \"]\"\nWEND\nCLOSE #1",
+                 "[a   bcd]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, \"a\", \"b\",, \"c\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[a             b                           c]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, TAB(0); \"x\"; TAB(-4); \"y\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[]\n[x]\n[y]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nWIDTH #1, 10: PRINT #1, \"a\", \"b\", \"c\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[a]\n[b]\n[c]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nWIDTH #1, 10: PRINT #1, \"abcdefghijkl\"; TAB(5"
+                 "); \"x\"\nCLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\n"
+                 "DIM l AS STRING\nWHILE NOT EOF(1)\n  LINE INPUT #1, l\n"
+                 "  PRINT \"[\"; l; \"]\"\nWEND\nCLOSE #1",
+                 "[abcdefghijkl  x]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nWIDTH #1, 10: PRINT #1, \"abcdefghijkl\", \"x\""
+                 "\nCLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\n"
+                 "DIM l AS STRING\nWHILE NOT EOF(1)\n  LINE INPUT #1, l\n"
+                 "  PRINT \"[\"; l; \"]\"\nWEND\nCLOSE #1",
+                 "[abcdefghijkl]\n[x]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nWIDTH #1, 20: PRINT #1, \"a\"; TAB(30); \"x\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[a                            x]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nWIDTH #1, 0: PRINT #1, \"a\", \"b\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[a             b]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, STRING(100, \"x\"), \"y\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                 "xxxxxxxxxxxxxxxxxxxxx            y]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, USING \"##.#|\"; 1.25; 2.5\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[ 1.3| 2.5|]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, \"a\";: PRINT #1, TAB(4); \"b\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[a  b]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, \"a\",: PRINT #1, \"b\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[a             b]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, 5; -3; 2.5\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[ 5-3 2.5]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, ,\"x\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[              x]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, SPC(3); USING \"#\"; 4; 5\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[   45]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, USING \"#\"; 4;: PRINT #1, \"z\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[4z]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, \"ab\"; TAB(2); \"c\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[ab]\n[ c]\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nPRINT #1, \"ab\"; TAB(3); \"c\"\n"
+                 "CLOSE\nOPEN \"t.txt\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "WHILE NOT EOF(1)\n  LINE INPUT #1, l\n  PRINT \"[\"; l; \"]\"\n"
+                 "WEND\nCLOSE #1",
+                 "[abc]\n"));
+}
+
+/**
+ * WIDTH as a function and a statement, and PRINT # where no file can take it.
+ */
+static void test_width(void) {
+    CHECK(prints("PRINT WIDTH(#3)",
+                 " 1\n"));
+    CHECK(prints("PRINT WIDTH(#3, 5): PRINT ERR",
+                 " 1\n 0\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1: PRINT WIDTH(#1): WIDTH #1, 12: PRINT WIDTH(#1):"
+                 " CLOSE",
+                 " 0\n 12\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1: PRINT WIDTH(#1, 7): PRINT WIDTH(#1)",
+                 " 0\n 7\n"));
+    CHECK(prints("PRINT WIDTH(\"LPT1:\"); WIDTH(\"lpt2:\"); WIDTH(\"PRN:\"); WIDTH(\"COM1:\"); WID"
+                 "TH(\"SER:\"); WIDTH(\"XYZ\"); WIDTH(\"AB:\"); WIDTH(\"ABCD:\"); WIDTH(\"\")",
+                 " 80 80 80 0 0-1-1 0-1\n"));
+    CHECK(prints("PRINT WIDTH(\"xyz\", 7); WIDTH(\"XYZ\"); WIDTH(\"xyz\")",
+                 " 0 7 7\n"));
+    CHECK(prints("PRINT WIDTH(LPRINT 30); WIDTH(\"LPT1:\")",
+                 " 0 30\n"));
+    CHECK(prints("WIDTH LPRINT 40: PRINT WIDTH(\"lpt1:\")",
+                 " 40\n"));
+    CHECK(prints("WIDTH \"COM2:\", 9: PRINT WIDTH(\"com2:\")",
+                 " 9\n"));
+    CHECK(prints("PRINT WIDTH(80, 25); WIDTH(, 25); WIDTH(80)",
+                 " 0 0 0\n"));
+    CHECK(prints("ERR = 5: WIDTH 80: PRINT ERR",
+                 " 0\n"));
+    CHECK(prints("WIDTH 80, 25: PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("WIDTH , 25: PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("WIDTH \"XYZ\", 5: PRINT WIDTH(\"XYZ\")",
+                 " 5\n"));
+    CHECK(prints("PRINT #0, \"a\"; TAB(5); \"b\"",
+                 "ab\n"));
+    CHECK(prints("PRINT #7, \"a\": PRINT ERR",
+                 " 1\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1: CLOSE: OPEN \"t.txt\" FOR INPUT AS #1: PRINT #1"
+                 ", \"a\": PRINT ERR",
+                 " 3\n"));
+    CHECK(prints("PRINT #7, USING \"#\"; 5: PRINT ERR",
+                 " 0\n"));
+    CHECK(prints("WRITE #7, 5: PRINT ERR",
+                 " 1\n"));
+}
+
+/**
+ * PRINT USING among other values, its formats from variables and expressions; WRITE's empty values and trailing comma.
+ */
+static void test_print_using_mixed(void) {
+    CHECK(prints("PRINT USING \"#\"; 1 / 0",
+                 "%1\n"));
+    CHECK(prints("DIM s AS STRING = \"##.##\": PRINT USING s; 1.5; 2.25",
+                 " 1.50 2.25\n"));
+    CHECK(prints("PRINT USING \"a\" + \"#\"; 3",
+                 "a3\n"));
+    CHECK(prints("PRINT \"x\"; USING \"#\"; 1;: PRINT \"y\"",
+                 "x1y\n"));
+    CHECK(prints("PRINT USING \"!\"; \"abc\"; \"def\"",
+                 "ad\n"));
+    CHECK(prints("PRINT USING \"\\ \\\"; \"abc\"",
+                 "abc\n"));
+    CHECK(prints("PRINT USING \"\\  \"; \"abc\"",
+                 "\n"));
+    CHECK(prints("PRINT USING \"& and &\"; \"a\"",
+                 "a and \n"));
+    CHECK(prints("PRINT USING \"#&#\"; 1; \"z\"; 2",
+                 "1z2\n"));
+    CHECK(prints("PRINT USING \"_#_&_!\"; 1",
+                 "#&!%1\n"));
+    CHECK(prints("PRINT USING \"##\"; CINT(7); CLNG(-8); CULNG(9)",
+                 " 7-8 9\n"));
+    CHECK(prints("PRINT USING \"#####\"; 1e5",
+                 "%100000\n"));
+    CHECK(prints("PRINT USING \"##.##\"; CSNG(1.005); 1.005",
+                 " 1.00 1.01\n"));
+    CHECK(prints("PRINT USING \"#.##^^^^\"; CSNG(1e38); 1e-300",
+                 "0.10E+390.10E-%299\n"));
+    CHECK(prints("ON ERROR GOTO h\nWIDTH #3, 5\nPRINT \"after\"\n"
+                 "END\nh:\nPRINT \"err\"; ERR",
+                 "err 0\n"));
+    CHECK(prints("WRITE 1,: PRINT \"x\"",
+                 "1,x\n"));
+    CHECK(prints("WRITE ,1",
+                 "\t1\n"));
+    CHECK(prints("WRITE ,: PRINT \"x\"",
+                 "\tx\n"));
+    CHECK(prints("WRITE: PRINT \"x\"",
+                 "\nx\n"));
+    CHECK(prints("OPEN \"t.txt\" FOR OUTPUT AS #1\nWRITE #1,\n"
+                 "CLOSE\nPRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("WRITE \"a\", 2.5, -1, TRUE",
+                 "\"a\",2.5,-1,true\n"));
+    CHECK(prints("FUNCTION f() AS INTEGER\n  PRINT \"[f]\";\n"
+                 "  RETURN 2\nEND FUNCTION\nWRITE 1, f()",
+                 "1,[f]2\n"));
+
+    /* Where fbc goes wrong (docs/freebasic-bugs.md): 0 characters in & and
+     * !, and more than 2048 characters of text before a field. */
+    CHECK(prints("OPEN \"T.TXT\" FOR OUTPUT AS #1\n"
+                 "PRINT #1, USING \"&|!|\\ \\|\"; \"a\" + CHR(0) + \"b\"; CHR(0) + \"c\"; \"d\" + "
+                 "CHR(0) + \"e\"\nCLOSE\nOPEN \"T.TXT\" FOR INPUT AS #1\nDIM l AS STRING\n"
+                 "LINE INPUT #1, l\nCLOSE\nFOR i AS INTEGER = 1 TO LEN(l)\n"
+                 "  PRINT ASC(MID(l, i, 1));\nNEXT",
+                 "97098124012410032101124"));
+    CHECK(prints("OPEN \"T.TXT\" FOR OUTPUT AS #1\n"
+                 "PRINT #1, USING STRING(3000, \"y\") + \"#\"; 5\nCLOSE\n"
+                 "OPEN \"T.TXT\" FOR INPUT AS #1\nDIM l AS STRING\nLINE INPUT #1, l\n"
+                 "PRINT LEN(l); RIGHT(l, 3)",
+                 " 3001yy5\n"));
+}
+
+/**
+ * PRINT on the screen: TAB, SPC and the comma's zones move the cursor as fbc's do in a
+ * console of 80 by 25.
+ */
+static void test_print_screen(void) {
+    CHECK(shows("PRINT \"a\"; TAB(5); \"b\"",
+                "a   b\n", 2, 1));
+    CHECK(shows("PRINT \"a\"; SPC(3); \"b\"",
+                "a   b\n", 2, 1));
+    CHECK(shows("PRINT \"abcdef\"; TAB(3); \"b\"",
+                "abcdef\n  b\n", 3, 1));
+    CHECK(shows("PRINT \"a\",,,,,,\"b\"",
+                "a\nb\n", 3, 1));
+    CHECK(shows("PRINT WIDTH",
+                " 1638480\n", 2, 1));
+    CHECK(shows("PRINT SPC(1.7); \"x\"",
+                "  x\n", 2, 1));
+    CHECK(shows("PRINT \"a\"; TAB(85); \"b\"",
+                "a   b\n", 2, 1));
+    CHECK(shows("PRINT \"a\"; SPC(170); \"b\"",
+                "a\n\n           b\n", 4, 1));
+    CHECK(shows("PRINT TAB(0); \"x\"; TAB(-3); \"y\"",
+                "\nx\ny\n", 4, 1));
+    CHECK(shows("PRINT STRING(80, \"x\"); TAB(3); \"z\"",
+                "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                "\n  z\n", 3, 1));
+    CHECK(shows("PRINT STRING(80, \"x\"); SPC(3); \"z\"",
+                "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                "\n   z\n", 3, 1));
+    CHECK(shows("PRINT STRING(79, \"x\"); SPC(3); \"z\"",
+                "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                "\n  z\n", 3, 1));
+    CHECK(shows("PRINT STRING(70, \"x\"),\"z\"",
+                "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+                "z\n", 3, 1));
+    CHECK(shows("LOCATE 1,1: PRINT \"xxxxxxx\": LOCATE 1,1: PRINT \"a\"; SPC(3); \"b\"; TAB(7); "
+                "\"c\"",
+                "axxxbxc\n", 2, 1));
+    CHECK(shows("LOCATE 1,1: PRINT \"xxxxxxxxxxxxxxxxxx\": LOCATE 1,1: PRINT \"a\", \"b\"",
+                "a             bxxx\n", 2, 1));
+    CHECK(shows("PRINT \"a\";: PRINT POS: PRINT \"abc\"; SPC(2);: PRINT POS",
+                "a 2\nabc   6\n", 3, 1));
+    CHECK(shows("FOR i AS INTEGER = 1 TO 30: PRINT i: NEXT: PRINT \"a\"; TAB(3); \"b\"",
+                " 8\n 9\n 10\n 11\n 12\n 13\n 14\n 15\n 16\n"
+                " 17\n 18\n 19\n 20\n 21\n 22\n 23\n 24\n"
+                " 25\n 26\n 27\n 28\n 29\n 30\na b\n", 25, 1));
+    CHECK(shows("LOCATE 25, 75: PRINT \"ab\"; SPC(10); \"c\"",
+                "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+                "\n\n                                                                          ab"
+                "\n      c\n", 25, 1));
+    CHECK(shows("LOCATE 25, 75: PRINT \"ab\"; TAB(3); \"c\"",
+                "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+                "\n\n                                                                          ab"
+                "\n  c\n", 25, 1));
+    CHECK(shows("LOCATE 1, 10: PRINT \"a\", \"b\"",
+                "         a    b\n", 2, 1));
+    CHECK(shows("PRINT TAB(10); \"a\", \"b\"",
+                "         a    b\n", 2, 1));
+    CHECK(shows("PRINT SPC(10); \"a\", \"b\"",
+                "          a   b\n", 2, 1));
+    CHECK(shows("LOCATE 1, 75: PRINT \"a\", \"b\"",
+                "                                                                          a\n"
+                "b\n", 3, 1));
+    CHECK(shows("PRINT \"a\"; SPC(0); \"b\"; SPC(-2); \"c\"",
+                "cb\n", 2, 1));
+    CHECK(shows("PRINT \"abc\"; SPC(-10); \"d\"",
+                "abcd\n", 2, 1));
+    CHECK(shows("PRINT \"abc\"; TAB(80); \"d\"",
+                "abc                                                                            d"
+                "\n", 3, 1));
+    CHECK(shows("PRINT \"abc\"; TAB(81); \"d\"",
+                "abc\nd\n", 3, 1));
+    CHECK(shows("PRINT \"abc\"; TAB(160); \"d\"",
+                "abc\nd\n", 3, 1));
+    CHECK(shows("PRINT TAB(5); TAB(5); \"x\"",
+                "    x\n", 2, 1));
+    CHECK(shows("PRINT \"a\", TAB(20); \"b\"",
+                "a                  b\n", 2, 1));
+    CHECK(shows("PRINT USING \"##.##\"; 3.14159; : PRINT \"|\"",
+                " 3.14|\n", 2, 1));
+    CHECK(shows("PRINT \"a\"; USING \"#.#\"; 2.25; : PRINT \"|\"",
+                "a2.3|\n", 2, 1));
+    CHECK(shows("PRINT USING \"x # y # z\"; 5;: PRINT \"|\"",
+                "x 5 y |\n", 2, 1));
+    CHECK(shows("PRINT USING \"abc\";: PRINT \"|\"",
+                "abc|\n", 2, 1));
+    CHECK(shows("PRINT \"a\"; TAB(5);: PRINT POS",
+                "a    5\n", 2, 1));
+    CHECK(shows("PRINT , \"a\"",
+                "              a\n", 2, 1));
+    CHECK(shows("PRINT ,,: PRINT POS",
+                "                             29\n", 2, 1));
+    CHECK(shows("ERR = 5: PRINT TAB(3);: PRINT ERR",
+                "   0\n", 2, 1));
+    CHECK(shows("ERR = 5: PRINT SPC(0);: PRINT ERR",
+                " 5\n", 2, 1));
+    CHECK(shows("ERR = 5: PRINT SPC(-9);: PRINT ERR",
+                " 0\n", 2, 1));
+    CHECK(shows("ERR = 5: PRINT TAB(-9);: PRINT ERR",
+                "\n 0\n", 3, 1));
+    CHECK(shows("ERR = 5: PRINT \"abc\"; TAB(-9);: PRINT ERR",
+                "abc\n 0\n", 3, 1));
+    CHECK(shows("ERR = 5: PRINT \"abc\"; TAB(0);: PRINT ERR",
+                "abc\n 0\n", 3, 1));
+    CHECK(shows("ERR = 5: PRINT \"abc\"; TAB(2);: PRINT ERR",
+                "abc\n  0\n", 3, 1));
+    CHECK(shows("DIM n AS INTEGER = 4: PRINT \"a\"; TAB(n * 2); \"b\"; SPC(n); \"c\"",
+                "a      b    c\n", 2, 1));
+    CHECK(shows("PRINT USING \"\\  \\\"; \"abcdef\"; \"ab\"",
+                "abcdab\n", 2, 1));
+    CHECK(shows("PRINT SPC(5); USING \"##\"; 7",
+                "      7\n", 2, 1));
+    CHECK(shows("PRINT USING \"##\"; 7; SPC(3); 8",
+                " 7    8\n", 2, 1));
+    CHECK(shows("PRINT USING \"##\"; 7; TAB(10); 8",
+                " 7        8\n", 2, 1));
+    CHECK(shows("PRINT WIDTH(#0)",
+                " 80\n", 2, 1));
+    CHECK(shows("PRINT WIDTH(\"SCRN:\")",
+                " 80\n", 2, 1));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -9644,4 +10592,10 @@ void test_interpreter(void) {
     test_drives();
     test_show();
     test_graphics();
+    test_print_using();
+    test_print_using_more();
+    test_print_files();
+    test_width();
+    test_print_using_mixed();
+    test_print_screen();
 }

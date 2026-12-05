@@ -11,6 +11,8 @@
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
  *   print.c        PRINT and INPUT, on the screen and from files;
+ *   using.c        PRINT USING's formats;
+ *   width.c        WIDTH: the screen's, files' and devices' widths;
  *   files.c        OPEN, CLOSE and writing open files;
  *   file_read.c    reading open files;
  *   file_manage.c  KILL, NAME, MKDIR, RMDIR and FILECOPY;
@@ -134,9 +136,15 @@ void exec_command(interp_t *in, const ast_node_t *node);
 void exec_print(interp_t *in, const ast_node_t *node);
 void exec_input(interp_t *in, const ast_node_t *node);
 
+/* width.c */
+void   exec_width(interp_t *in, const ast_node_t *node);
+cell_t eval_width(interp_t *in, const ast_node_t *node);
+void   width_forget(interp_t *in);
+
 /* files.c */
 void          exec_open(interp_t *in, const ast_node_t *node);
 void          exec_close(interp_t *in, const ast_node_t *node);
+basic_file_t *file_find(interp_t *in, int64_t number);
 basic_file_t *file_for(interp_t *in, const ast_node_t *number);
 bool          file_at_end(const basic_file_t *f);
 void   file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line);

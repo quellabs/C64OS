@@ -662,6 +662,21 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     switch (node->kind) {
     case AST_SEPARATOR:
         put(w, token_name(node->op));
+        if (node->a) {
+            put(w, node->op == TOK_USING ? " " : "(");
+            put_node(w, node->a);
+            put(w, node->op == TOK_USING ? "" : ")");
+        }
+        break;
+    case AST_WIDTH:
+        put_head(w, "WIDTH");
+        put(w, node->op == TOK_LPRINT ? " LPRINT" : "");
+        if (node->a) {
+            put(w, node->op == TOK_HASH ? " #" : " ");
+            put_node(w, node->a);
+        }
+        put_part(w, node->b);
+        put(w, ")");
         break;
     case AST_ASSIGN:
         put_head(w, token_name(node->op));

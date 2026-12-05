@@ -450,6 +450,8 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
         return eval_convert(in, node);
     case AST_IIF:
         return eval_iif(in, node);
+    case AST_WIDTH:
+        return eval_width(in, node);
     case AST_BUILTIN:
         return call_builtin(in, node);
     case AST_UNARY:

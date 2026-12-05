@@ -34,6 +34,7 @@
 
 #define KEY_QUEUE   16   /* keys read while looking for STOP, kept for INKEY */
 #define FILES_MAX   15   /* files open at once (the KERNAL has 16 handles) */
+#define DEVICES_MAX 16   /* devices WIDTH "name", n can give a width */
 #define FILE_BUFFER 4096 /* bytes read from or written to a file at a time */
 
 /* What a line asks of its caller once it has stopped. */
@@ -55,8 +56,15 @@ typedef struct {
     uint32_t buffered; /* bytes in the buffer: read and not taken, or to write */
     uint32_t next;     /* reading: the next of them */
     uint32_t column;   /* writing: the column, for PRINT #'s zones */
+    int32_t  width;    /* WIDTH #n's width; 0: none */
     uint8_t  buffer[FILE_BUFFER];
 } basic_file_t;
+
+/* A device's width that WIDTH "name", n set: its name in capitals. */
+typedef struct {
+    basic_string_t *name;
+    int32_t         width;
+} device_width_t;
 
 /* The graphics statements' state. */
 typedef struct {
@@ -129,6 +137,8 @@ typedef struct {
     uint32_t           fg, bg;    /* the colours of the screen shown (text or graphics) */
     graphics_t         graphics;
     basic_file_t       files[FILES_MAX];
+    device_width_t     devices[DEVICES_MAX]; /* the widths WIDTH gave devices */
+    uint32_t           device_count;
     int64_t            dir_handle;  /* DIR()'s search; 0: none */
     int64_t            work_handle; /* the file or directory DIR reads; 0: none */
     bool               in_program;  /* a program runs, not a line at READY. */

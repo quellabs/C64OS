@@ -1,20 +1,43 @@
 /*
  * PRINT, WRITE and INPUT (docs/basic.md, "The screen", "The keyboard" and
  * "Drives and files"): on the screen, and with #n to and from a file.
+ * PRINT's commas, SPC and TAB move on as fbc's run-time library does
+ * (rtlib io_printpad.c, io_spc.c), on the screen by the cursor, in a file
+ * by its column; USING formats values (using.c).
  */
 #include "basic/interpreter/number.h"
+#include "basic/interpreter/using.h"
 #include "basic/numeric.h"
 #include "basic/interpreter/runtime.h"
 #include "basic/visitors/visitors.h"
 
-#define ZONE      14  /* PRINT's comma moves to the next multiple of this column */
+#define ZONE      14  /* PRINT's comma moves to the next multiple of this column, plus 1 */
 #define INPUT_MAX 256 /* the longest line INPUT takes */
+#define CHUNK     128 /* spaces and format text are put out this much at a time */
 
 /* One value of a line typed for INPUT. */
 typedef struct {
     const char *text;
     uint32_t    length;
 } field_t;
+
+/* Where PRINT and WRITE write: the screen, an open file, or nowhere: for
+ * a number no file is open with, or a file open to read, every write
+ * sets ERR instead, as in fbc (FB_RTERROR_ILLEGALFUNCTIONCALL, ..._FILEIO). */
+typedef struct {
+    basic_file_t *file;   /* NULL: the screen */
+    int32_t       failed; /* not 0: the ERR every write sets */
+    uint32_t      line;   /* the statement's line, for errors */
+} target_t;
+
+/* PRINT USING's format, from USING on: the format string is held until
+ * the statement ends. */
+typedef struct {
+    bool            active; /* USING has come */
+    basic_string_t *format; /* NULL also for "" */
+    using_format_t  u;
+    bool            ended; /* the last value has been formatted */
+} using_state_t;
 
 /**
  * Prints text at the cursor.
@@ -28,18 +51,41 @@ static void put(interp_t *in, const char *text, uint32_t length) {
 }
 
 /**
+ * Works out where PRINT # or WRITE # writes: #0 is the screen, as in fbc.
+ *
+ * @param in    the interpreter
+ * @param node  the PRINT; its file number is worked out once, here
+ * @return      the target
+ */
+static target_t target_for(interp_t *in, const ast_node_t *node) {
+    target_t t      = { NULL, 0, node->line };
+    int64_t  number = node->c ? eval_integer(in, node->c) : 0;
+    if (number != 0) {
+        t.file = file_find(in, number);
+        if (!t.file || !t.file->writing) {
+            basic_error_code_t code = t.file ? BASIC_ERR_FILE_IO : BASIC_ERR_ILLEGAL_FUNCTION_CALL;
+            t.failed                = (int32_t)basic_error_number(code);
+        }
+    }
+    return t;
+}
+
+/**
  * Puts out text for PRINT or WRITE: on the screen, or into a file. As
  * FreeBASIC's device writes do, a write that works sets ERR to 0.
  *
  * @param in      the interpreter
- * @param f       the file, or NULL for the screen
+ * @param t       where to
  * @param text    the text
  * @param length  its length
- * @param line    the program line, for errors
  */
-static void out(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line) {
-    if (f) {
-        file_write(in, f, text, length, line);
+static void out(interp_t *in, const target_t *t, const char *text, uint32_t length) {
+    if (t->failed) {
+        in->err = t->failed;
+        return;
+    }
+    if (t->file) {
+        file_write(in, t->file, text, length, t->line);
     } else {
         put(in, text, length);
     }
@@ -49,14 +95,30 @@ static void out(interp_t *in, basic_file_t *f, const char *text, uint32_t length
 /**
  * Puts out a string's text, and lets the string go.
  *
- * @param in    the interpreter
- * @param f     the file, or NULL for the screen
- * @param s     the string
- * @param line  the program line, for errors
+ * @param in  the interpreter
+ * @param t   where to
+ * @param s   the string
  */
-static void out_string(interp_t *in, basic_file_t *f, basic_string_t *s, uint32_t line) {
-    out(in, f, string_text(s), string_length(s), line);
+static void out_string(interp_t *in, const target_t *t, basic_string_t *s) {
+    out(in, t, string_text(s), string_length(s));
     string_release(in->heap, s);
+}
+
+/**
+ * Puts out spaces.
+ *
+ * @param in     the interpreter
+ * @param t      where to
+ * @param count  how many
+ */
+static void spaces(interp_t *in, const target_t *t, int64_t count) {
+    char blanks[CHUNK];
+    for (uint32_t i = 0; i < CHUNK; i++) {
+        blanks[i] = ' ';
+    }
+    for (; count > 0; count -= CHUNK) {
+        out(in, t, blanks, count < CHUNK ? (uint32_t)count : CHUNK);
+    }
 }
 
 /**
@@ -66,12 +128,12 @@ static void out_string(interp_t *in, basic_file_t *f, basic_string_t *s, uint32_
  * ("true", "false").
  *
  * @param in    the interpreter
- * @param f     the file, or NULL for the screen
+ * @param t     where to
  * @param item  the expression
  */
-static void print_value(interp_t *in, basic_file_t *f, const ast_node_t *item) {
+static void print_value(interp_t *in, const target_t *t, const ast_node_t *item) {
     if (item->type == TYPE_STRING) {
-        out_string(in, f, eval_string(in, item), item->line);
+        out_string(in, t, eval_string(in, item));
         return;
     }
 
@@ -80,87 +142,392 @@ static void print_value(interp_t *in, basic_file_t *f, const ast_node_t *item) {
     uint32_t length = numeric_format(&x, text + 1);
     text[0]         = ' ';
     bool bare       = text[1] == '-' || numeric_unsigned(x.kind) || x.kind == TOK_BOOLEAN;
-    out(in, f, bare ? text + 1 : text, bare ? length : length + 1, item->line);
+    out(in, t, bare ? text + 1 : text, bare ? length : length + 1);
 }
 
 /**
- * Moves on to the next print zone, for PRINT's comma.
+ * The column the next character goes in, from 1, and the width lines
+ * have: on the screen the cursor's column and the screen's; in a file its
+ * column and its WIDTH (0: none); nowhere 1 and 0.
+ *
+ * @param in     the interpreter
+ * @param t      where
+ * @param width  receives the width
+ * @return       the column
+ */
+static int64_t column(interp_t *in, const target_t *t, int *width) {
+    int col = 0, row, rows;
+    *width  = 0;
+    if (t->failed) {
+        return 1;
+    }
+    if (t->file) {
+        *width = t->file->width;
+        return (int64_t)t->file->column + 1;
+    }
+    in->io->cursor_get(in->io, &col, &row);
+    in->io->screen_size(in->io, width, &rows);
+    return col + 1;
+}
+
+/**
+ * Moves on to the next print zone, for PRINT's comma: to the next column
+ * 14n + 1 by spaces, or to the next line if that is past the line's
+ * width or not past the cursor (fb_PrintPadEx).
+ *
+ * @param in  the interpreter
+ * @param t   where
+ */
+static void next_zone(interp_t *in, const target_t *t) {
+    int     width;
+    int64_t from = column(in, t, &width);
+    int64_t to   = (from + ZONE - 1) / ZONE * ZONE + 1;
+    if (width != 0 && to > width) {
+        to = 1;
+    }
+    if (to <= from) {
+        out(in, t, "\n", 1);
+    } else {
+        spaces(in, t, to - from);
+    }
+}
+
+/**
+ * Moves the cursor to a column of its row, as fbc's LOCATE , col: 0 or a
+ * column off the screen leaves it. ERR becomes 0 either way.
  *
  * @param in    the interpreter
- * @param f     the file, or NULL for the screen
- * @param line  the program line, for errors
+ * @param want  the column, from 1
  */
-static void next_zone(interp_t *in, basic_file_t *f, uint32_t line) {
-    int col = 0, row;
-    if (f) {
-        col = (int)f->column;
+static void locate_column(interp_t *in, int64_t want) {
+    int col, row, cols, rows;
+    in->io->cursor_get(in->io, &col, &row);
+    in->io->screen_size(in->io, &cols, &rows);
+    if (want >= 1 && want <= cols) {
+        in->io->cursor_set(in->io, (int)want - 1, row);
+    }
+    in->err = 0;
+}
+
+/**
+ * Runs SPC(n): on the screen the cursor moves n columns on, past the end
+ * of a row onto the next (fb_PrintSPC); elsewhere n spaces are written.
+ * 0 does nothing.
+ *
+ * @param in  the interpreter
+ * @param t   where
+ * @param n   how far
+ */
+static void print_spc(interp_t *in, const target_t *t, int64_t n) {
+    if (n == 0) {
+        return;
+    }
+    if (t->file || t->failed) {
+        spaces(in, t, n);
+        out(in, t, "", 0);
+        return;
+    }
+
+    /* More new rows than twice the screen has leave it as blank as any
+     * more would. */
+    int     cols, rows;
+    int64_t col = column(in, t, &cols), lines = 0;
+    in->io->screen_size(in->io, &cols, &rows);
+    for (col += n; col > cols; col -= cols) {
+        if (lines++ < 2 * (int64_t)rows) {
+            put(in, "\n", 1);
+        }
+    }
+    locate_column(in, col);
+}
+
+/**
+ * Runs TAB(n): moves on to column n, onto the next line if it is behind
+ * (fb_PrintTab). On the screen the cursor moves there, n counting round
+ * the screen's width; elsewhere spaces are written.
+ *
+ * @param in  the interpreter
+ * @param t   where
+ * @param n   the column, from 1
+ */
+static void print_tab(interp_t *in, const target_t *t, int64_t n) {
+    int     width;
+    int64_t col = column(in, t, &width);
+    if (t->file || t->failed) {
+        if (n >= 0 && n >= col) {
+            spaces(in, t, n - col);
+            out(in, t, "", 0);
+            return;
+        }
+        out(in, t, "\n", 1);
+        spaces(in, t, n - 1);
+        return;
+    }
+
+    n = n > width ? n % width : n;
+    if (col > n) {
+        put(in, "\n", 1);
+        in->err = 0;
+    }
+    locate_column(in, n);
+}
+
+/**
+ * Puts out the text of a USING format up to its next field.
+ *
+ * @param in  the interpreter
+ * @param t   where to
+ * @param u   the format
+ */
+static void using_text(interp_t *in, const target_t *t, using_format_t *u) {
+    char     text[CHUNK];
+    uint32_t length;
+    do {
+        length = using_literal(u, text, CHUNK);
+        if (length > 0) {
+            out(in, t, text, length);
+        }
+    } while (length == CHUNK);
+}
+
+/**
+ * Puts out text with its 0 characters shown as spaces, as a \  \ field
+ * shows them.
+ *
+ * @param in      the interpreter
+ * @param t       where to
+ * @param text    the text
+ * @param length  its length
+ */
+static void out_blanked(interp_t *in, const target_t *t, const char *text, uint32_t length) {
+    char chunk[CHUNK];
+    for (uint32_t done = 0; done < length; done += CHUNK) {
+        uint32_t n = length - done < CHUNK ? length - done : CHUNK;
+        for (uint32_t i = 0; i < n; i++) {
+            chunk[i] = text[done + i] != 0 ? text[done + i] : ' ';
+        }
+        out(in, t, chunk, n);
+    }
+}
+
+/**
+ * Puts out a string by a USING field: ! its first character (a space for
+ * ""), & all of it, \  \ as many characters as the field is wide, padded
+ * with spaces; with no string field next, nothing.
+ *
+ * @param in  the interpreter
+ * @param t   where to
+ * @param u   the format
+ * @param s   the string; let go here
+ */
+static void using_string_out(interp_t *in, const target_t *t, using_format_t *u,
+                             basic_string_t *s) {
+    uint32_t       width = 0, length = string_length(s);
+    const char    *text  = string_text(s);
+    using_string_t field = using_string(u, &width);
+    if (field == USING_FIRST) {
+        out(in, t, length > 0 ? text : " ", 1);
+    } else if (field == USING_ALL) {
+        out(in, t, text, length);
+    } else if (field == USING_FIELD) {
+        out_blanked(in, t, text, length < width ? length : width);
+        spaces(in, t, length < width ? width - length : 0);
+    }
+    string_release(in->heap, s);
+}
+
+/**
+ * A number as USING formats it: by its type, as fbc's rtlPrintUsing calls
+ * the run-time library.
+ *
+ * @param x  the number
+ * @return   it, for using_number
+ */
+static using_value_t using_value(cell_t x) {
+    if (x.kind == TOK_BOOLEAN) {
+        return using_boolean(x.whole != 0);
+    }
+    if (numeric_whole(x.kind)) {
+        return using_whole(x.whole, numeric_unsigned(x.kind));
+    }
+    return using_double(x.number, x.kind == TOK_SINGLE);
+}
+
+/**
+ * Formats one of PRINT's values after USING: the format from its start
+ * again if it is used up, its text up to the next field, the value by
+ * that field, and its text up to the field after. After the last value
+ * of the statement the line ends.
+ *
+ * @param in    the interpreter
+ * @param t     where to
+ * @param us    the format
+ * @param item  the value
+ */
+static void print_using(interp_t *in, const target_t *t, using_state_t *us,
+                        const ast_node_t *item) {
+    bool            text_value = item->type == TYPE_STRING;
+    basic_string_t *s          = NULL; /* NULL is also "" */
+    cell_t          x          = { 0 };
+    if (text_value) {
+        s = eval_string(in, item);
     } else {
-        in->io->cursor_get(in->io, &col, &row);
+        x = eval(in, item);
     }
-    for (int spaces = ZONE - col % ZONE; spaces > 0; spaces--) {
-        out(in, f, " ", 1, line);
+    if (us->u.pos == us->u.length) {
+        us->u.pos = 0;
     }
+    using_text(in, t, &us->u);
+    if (text_value) {
+        using_string_out(in, t, &us->u, s);
+    } else {
+        char     text[USING_NUMBER_MAX];
+        uint32_t length = using_number(&us->u, using_value(x), text);
+        out(in, t, text, length);
+    }
+    using_text(in, t, &us->u);
+
+    if (!item->next) {
+        out(in, t, "\n", 1);
+        us->ended = true;
+    }
+    in->err = 0;
+}
+
+/**
+ * Starts USING: its format, read from the start.
+ *
+ * @param in    the interpreter
+ * @param us    the format's state
+ * @param item  the USING
+ */
+static void start_using(interp_t *in, using_state_t *us, const ast_node_t *item) {
+    us->active = true;
+    us->format = eval_string(in, item->a);
+    us->u      = (using_format_t){ string_text(us->format), string_length(us->format), 0 };
+    in->err    = 0;
+}
+
+/**
+ * Ends USING: the format's text up to its next field, unless the last
+ * value has been formatted; then the format is let go.
+ *
+ * @param in  the interpreter
+ * @param t   where to
+ * @param us  the format
+ */
+static void end_using(interp_t *in, const target_t *t, using_state_t *us) {
+    if (!us->ended) {
+        using_text(in, t, &us->u);
+    }
+    string_release(in->heap, us->format);
+    in->err = 0;
 }
 
 /**
  * Runs WRITE: its values separated by commas, strings between quotes and
  * numbers without a space in front, then a line end, so that INPUT can
- * read them back.
+ * read them back. As fbc's fb_WriteVoid, a value left out before a comma
+ * writes a tab; values that end with a comma, no line end.
  *
  * @param in    the interpreter
- * @param f     the file, or NULL for the screen
+ * @param t     where to
  * @param node  the PRINT, with AST_WRITE
  */
-static void write_values(interp_t *in, basic_file_t *f, const ast_node_t *node) {
+static void write_values(interp_t *in, const target_t *t, const ast_node_t *node) {
     for (const ast_node_t *item = node->a; item; item = item->next) {
-        if (item != node->a) {
-            out(in, f, ",", 1, node->line);
+        if (item->kind == AST_SEPARATOR) {
+            out(in, t, "\t", 1);
+            continue;
         }
         if (item->type == TYPE_STRING) {
             basic_string_t *text = eval_string(in, item); /* first: it may print */
-            out(in, f, "\"", 1, node->line);
-            out_string(in, f, text, node->line);
-            out(in, f, "\"", 1, node->line);
+            out(in, t, "\"", 1);
+            out_string(in, t, text);
+            out(in, t, "\"", 1);
         } else {
             cell_t   x = eval(in, item);
             char     text[NUMBER_TEXT_MAX];
             uint32_t length = numeric_format(&x, text);
-            out(in, f, text, length, node->line);
+            out(in, t, text, length);
+        }
+
+        /* The comma goes with its value, as fbc writes them. */
+        if (item->next || (node->flags & AST_STAY)) {
+            out(in, t, ",", 1);
         }
     }
-    out(in, f, "\n", 1, node->line);
+    if (!(node->flags & AST_STAY)) {
+        out(in, t, "\n", 1);
+    }
 }
 
 /**
- * Runs PRINT: its values in order, ; joining them and , moving to the next
- * zone; the line ends unless the last thing is a ; or ,. With #n it writes
- * to a file open for writing. WRITE runs here too.
+ * Runs one of PRINT's separators: a comma moves to the next zone, SPC and
+ * TAB move on, USING starts formatting.
+ *
+ * @param in    the interpreter
+ * @param t     where to
+ * @param us    USING's format
+ * @param item  the SEPARATOR
+ */
+static void print_separator(interp_t *in, const target_t *t, using_state_t *us,
+                            const ast_node_t *item) {
+    switch (item->op) {
+    case TOK_COMMA:
+        next_zone(in, t);
+        break;
+    case TOK_SPC:
+        print_spc(in, t, eval_integer(in, item->a));
+        break;
+    case TOK_TAB:
+        print_tab(in, t, eval_integer(in, item->a));
+        break;
+    case TOK_USING:
+        start_using(in, us, item);
+        break;
+    default:
+        break;
+    }
+}
+
+/**
+ * Runs PRINT: its items in order; the line ends unless the last thing is
+ * a separator, or USING formatted the values. With #n it writes to a file
+ * open for writing. WRITE runs here too.
  *
  * @param in    the interpreter
  * @param node  the PRINT
  */
 void exec_print(interp_t *in, const ast_node_t *node) {
-    basic_file_t *f = node->c ? file_for(in, node->c) : NULL;
+    target_t t = target_for(in, node);
     if (node->flags & AST_WRITE) {
-        write_values(in, f, node);
+        write_values(in, &t, node);
         return;
     }
 
     /* An item's temporaries are destroyed once it is shown; the last
      * one's after the line ends. */
+    using_state_t     us   = { 0 };
     const ast_node_t *last = NULL;
     uint32_t          mark = in->temporaries.count;
     for (const ast_node_t *item = node->a; item; item = item->next) {
-        if (item->kind != AST_SEPARATOR) {
+        if (item->kind == AST_SEPARATOR) {
+            print_separator(in, &t, &us, item);
+        } else {
             temporaries_destroy(in, mark, node->line);
-            print_value(in, f, item);
-        } else if (item->op == TOK_COMMA) {
-            next_zone(in, f, node->line);
+            if (us.active) {
+                print_using(in, &t, &us, item);
+            } else {
+                print_value(in, &t, item);
+            }
         }
         last = item;
     }
-    if (!last || last->kind != AST_SEPARATOR) {
-        out(in, f, "\n", 1, node->line);
+    if (us.active) {
+        end_using(in, &t, &us);
+    } else if (!last || last->kind != AST_SEPARATOR) {
+        out(in, &t, "\n", 1);
     }
 }
 

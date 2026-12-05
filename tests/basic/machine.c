@@ -16,6 +16,8 @@
 
 static char        output[65536];
 static uint32_t    output_length;
+static char        grid[SCREEN_ROWS][SCREEN_COLS]; /* the screen's characters */
+static char        screen[SCREEN_ROWS * (SCREEN_COLS + 1) + 1];
 static int         col, row;
 static const char *lines[LINES];
 static uint32_t    line_count, line_next;
@@ -28,7 +30,28 @@ static gfx_surface_t bitmap; /* over pixels, once a size is set */
 static uint32_t    palette[256];
 
 /**
- * Prints text on the pretend screen, keeping track of the cursor.
+ * Empties the pretend screen's characters.
+ */
+static void clear_grid(void) {
+    memset(grid, ' ', sizeof grid);
+}
+
+/**
+ * Moves the cursor to the start of the next row, scrolling the screen up
+ * at the bottom, as the KERNAL's console does.
+ */
+static void next_row(void) {
+    col = 0;
+    if (++row == SCREEN_ROWS) {
+        memmove(grid[0], grid[1], sizeof grid - sizeof grid[0]);
+        memset(grid[SCREEN_ROWS - 1], ' ', SCREEN_COLS);
+        row = SCREEN_ROWS - 1;
+    }
+}
+
+/**
+ * Prints text on the pretend screen: it is recorded, and put on the
+ * screen at the cursor, which wraps at the right edge to the next row.
  *
  * @param io      the machine
  * @param text    the text
@@ -38,8 +61,14 @@ static void io_write(basic_io_t *io, const char *text, uint32_t length) {
     (void)io;
     for (uint32_t i = 0; i < length && output_length < sizeof output - 1; i++) {
         output[output_length++] = text[i];
-        col                     = text[i] == '\n' ? 0 : col + 1;
-        row += text[i] == '\n';
+        if (text[i] == '\n') {
+            next_row();
+            continue;
+        }
+        grid[row][col] = text[i];
+        if (++col == SCREEN_COLS) {
+            next_row();
+        }
     }
     output[output_length] = 0;
 }
@@ -143,12 +172,26 @@ static int io_cursor_set(basic_io_t *io, int c, int r) {
 }
 
 /**
+ * The pretend screen's size.
+ *
+ * @param io  the machine
+ * @param c   receives the columns
+ * @param r   receives the rows
+ */
+static void io_screen_size(basic_io_t *io, int *c, int *r) {
+    (void)io;
+    *c = SCREEN_COLS;
+    *r = SCREEN_ROWS;
+}
+
+/**
  * Clears the screen, noted in the output as <CLS>.
  *
  * @param io  the machine
  */
 static void io_clear(basic_io_t *io) {
     io_write(io, "<CLS>", 5);
+    clear_grid();
     col = row = 0;
 }
 
@@ -361,6 +404,7 @@ basic_io_t machine_io = {
     .try_key     = io_try_key,
     .cursor_get  = io_cursor_get,
     .cursor_set  = io_cursor_set,
+    .screen_size = io_screen_size,
     .clear       = io_clear,
     .colors      = io_colors,
     .border      = io_border,
@@ -399,6 +443,7 @@ basic_io_t machine_io = {
  */
 void machine_reset(void) {
     machine_clear_output();
+    clear_grid();
     col = row  = 0;
     line_count = line_next = 0;
     key_count = key_next = 0;
@@ -416,6 +461,28 @@ void machine_reset(void) {
  */
 const char *machine_output(void) {
     return output;
+}
+
+/**
+ * What the screen shows: its rows up to the last that is not empty, each
+ * without the spaces at its end and with a line end after it.
+ *
+ * @return  the text
+ */
+const char *machine_screen(void) {
+    uint32_t length = 0, last = 0;
+    for (int r = 0; r < SCREEN_ROWS; r++) {
+        int end = SCREEN_COLS;
+        while (end > 0 && grid[r][end - 1] == ' ') {
+            end--;
+        }
+        memcpy(screen + length, grid[r], (size_t)end);
+        length += (uint32_t)end;
+        screen[length++] = '\n';
+        last             = end > 0 ? length : last;
+    }
+    screen[last] = 0;
+    return screen;
 }
 
 /**

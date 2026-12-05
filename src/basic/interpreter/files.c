@@ -28,6 +28,18 @@ static basic_file_t *find(interp_t *in, int64_t number) {
 }
 
 /**
+ * The open file with a number, for the statements that do not stop the
+ * program when there is none (PRINT #, WIDTH #).
+ *
+ * @param in      the interpreter
+ * @param number  its number
+ * @return        the file, or NULL if none is open with that number
+ */
+basic_file_t *file_find(interp_t *in, int64_t number) {
+    return find(in, number);
+}
+
+/**
  * The open file a file number stands for.
  *
  * @param in      the interpreter
@@ -141,7 +153,8 @@ int64_t interp_flush_files(interp_t *in) {
 
 /**
  * Writes text to a file open for writing, through its buffer, keeping
- * count of the column for PRINT #'s zones.
+ * count of the column for PRINT #'s zones and TAB: with a WIDTH, it
+ * counts round within it, as fbc's line_length does (file_put.c).
  *
  * @param in      the interpreter
  * @param f       the file
@@ -162,6 +175,7 @@ void file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length
         }
         f->buffer[f->buffered++] = (uint8_t)text[i];
         f->column                = text[i] == '\n' ? 0 : f->column + 1;
+        f->column                = f->width > 0 ? f->column % (uint32_t)f->width : f->column;
         f->size++;
     }
 }

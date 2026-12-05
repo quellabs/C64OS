@@ -54,7 +54,14 @@
  *   LABEL     text
  *   PRINT     a: the items: expressions and SEPARATORs, in order; c: the
  *             file number, for PRINT #
- *   SEPARATOR op: TOK_SEMICOLON or TOK_COMMA, between PRINT's items
+ *   SEPARATOR op: TOK_SEMICOLON or TOK_COMMA, between PRINT's items;
+ *             TOK_SPC or TOK_TAB for SPC(n) and TAB(n), a: n; TOK_USING
+ *             for USING format; (its ";" is part of it), a: the format
+ *   WIDTH     (a statement, or a function) op: TOK_HASH for WIDTH #n
+ *             (a: the file number), TOK_LPRINT for WIDTH LPRINT, else
+ *             TOK_NONE: the screen, or a device if a is a string; a: the
+ *             width, file number or device, NULL for none (WIDTH on its
+ *             own, or WIDTH , rows); b: the width or rows, NULL if none
  *   ASSIGN    op: TOK_EQUAL, or a compound one's operator (TOK_PLUS for
  *             +=, TOK_MOD for MOD=); a: the
  *             target (a NAME; or a conversion, an IIF, or one in
@@ -186,6 +193,7 @@ typedef enum {
     AST_LABEL,
     AST_PRINT,
     AST_SEPARATOR,
+    AST_WIDTH,
     AST_ASSIGN,
     AST_SWAP,
     AST_RESULT,
@@ -265,7 +273,8 @@ enum {
     AST_CASE_ELSE   = 1 << 11,
     AST_LINE_INPUT  = 1 << 12,
     AST_BOX         = 1 << 13,
-    AST_STAY        = 1 << 13, /* an INPUT written INPUT; or LINE INPUT; */
+    AST_STAY        = 1 << 13, /* an INPUT written INPUT; or LINE INPUT; a WRITE whose
+                                  values end with a comma: no line end */
     AST_FILLED      = 1 << 14,
     AST_VIRTUAL     = 1 << 12, /* a SUB, FUNCTION or DECLARE written VIRTUAL (or ABSTRACT) */
     AST_ABSTRACT    = 1 << 13, /* a SUB, FUNCTION or DECLARE written ABSTRACT */

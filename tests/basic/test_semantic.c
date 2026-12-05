@@ -7975,6 +7975,68 @@ static void test_on_errors_more(void) {
 }
 
 /**
+ * PRINT's SPC and TAB, WRITE, and the keywords they took: fbc's errors.
+ */
+static void test_print_errors(void) {
+    CHECK(fails("PRINT SPC 3", BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT TAB(); \"a\"", BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT TAB(3; \"a\"", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("PRINT TAB(3), \"a\"", BASIC_ERR_EXPECTED_SEMICOLON, 1));
+    CHECK(fails("PRINT TAB(\"a\"); \"b\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("PRINT \"x\"; SPC(3)", BASIC_ERR_EXPECTED_SEMICOLON, 1));
+    CHECK(fails("PRINT \"x\"; TAB(9)", BASIC_ERR_EXPECTED_SEMICOLON, 1));
+    CHECK(fails("DIM n AS INTEGER = TAB(5)", BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT 1 + TAB(3)", BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("WRITE TAB(3)", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("WRITE 1, TAB(3)", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("WRITE SPC(3)", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("WRITE USING \"#\"; 1", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("OPEN \"t.txt\" FOR OUTPUT AS #1\n"
+                "WRITE #1, 1, \"a\"; 2", BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("OPEN \"t.txt\" FOR OUTPUT AS #1\n"
+                "WRITE #1", BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("LPRINT \"a\"", BASIC_ERR_ONLY_VALID_IN_LANG, 1));
+    CHECK(fails("DIM tab AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM using AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM width AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v", BASIC_ERR_INVALID_DATA_TYPES, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "WRITE v", BASIC_ERR_INVALID_DATA_TYPES, 5));
+}
+
+/**
+ * PRINT USING and WIDTH: fbc's errors.
+ */
+static void test_using_errors(void) {
+    CHECK(fails("PRINT USING 5; 3", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("PRINT USING \"#\"", BASIC_ERR_EXPECTED_SEMICOLON, 1));
+    CHECK(fails("PRINT USING \"#\" 3", BASIC_ERR_EXPECTED_SEMICOLON, 1));
+    CHECK(fails("PRINT USING \"#\"; 1, 2", BASIC_ERR_EXPECTED_SEMICOLON, 1));
+    CHECK(fails("PRINT USING \"#\"; 1; USING \"#\"; 2", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("PRINT USING \"#\";; 3", BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("OPEN \"t.txt\" FOR OUTPUT AS #1\n"
+                "PRINT #1, USING \"x\"", BASIC_ERR_EXPECTED_SEMICOLON, 2));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT USING \"#\"; v", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("WIDTH", BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("WIDTH #", BASIC_ERR_EXPECTED_FILE_NUMBER, 1));
+    CHECK(fails("WIDTH 1, 2, 3", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("PRINT WIDTH(1, 2, 3)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("WIDTH \"a\", \"b\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM n AS LONG = WIDTH 5", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -8013,6 +8075,8 @@ void test_semantic(void) {
     test_goto_errors();
     test_on_errors();
     test_on_errors_more();
+    test_print_errors();
+    test_using_errors();
     test_slots();
     test_placement();
     test_labels();

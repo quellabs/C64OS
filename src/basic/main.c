@@ -99,6 +99,23 @@ static int io_cursor_set(basic_io_t *io, int col, int row) {
 }
 
 /**
+ * The text grid's size, as the console uses it: text memory's, or with a
+ * bitmap shown its 8x8 cells' (drivers/video, bitmap_cols).
+ *
+ * @param io    the machine
+ * @param cols  receives the columns
+ * @param rows  receives the rows
+ */
+static void io_screen_size(basic_io_t *io, int *cols, int *rows) {
+    (void)io;
+    kernal_gfx_info_t info;
+    k_gfx_info(&info);
+    bool bitmap = info.mode == SCREEN_MODE_BITMAP;
+    *cols       = (int)(bitmap ? info.width / 8 : info.cols);
+    *rows       = (int)(bitmap ? info.height / 8 : info.rows);
+}
+
+/**
  * Clears the screen.
  *
  * @param io  the machine
@@ -475,6 +492,7 @@ static basic_io_t machine = {
     .try_key     = io_try_key,
     .cursor_get  = io_cursor_get,
     .cursor_set  = io_cursor_set,
+    .screen_size = io_screen_size,
     .clear       = io_clear,
     .colors      = io_colors,
     .border      = io_border,

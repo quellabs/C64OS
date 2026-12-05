@@ -731,6 +731,9 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     case AST_PRINT:
         exec_print(in, node);
         break;
+    case AST_WIDTH:
+        exec_width(in, node);
+        break;
     case AST_INPUT:
         exec_input(in, node);
         in->err = 0;

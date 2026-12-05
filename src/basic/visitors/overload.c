@@ -47,6 +47,8 @@ token_type_t numeric_keyword(const ast_node_t *node) {
                                              : TOK_DOUBLE);
     case AST_IS:
         return TOK_INTEGER;
+    case AST_WIDTH:
+        return TOK_LONG;
     case AST_CONVERT:
         return node->op;
     case AST_IIF:

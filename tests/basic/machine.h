@@ -34,6 +34,7 @@ extern basic_io_t machine_io;
 
 void        machine_reset(void);
 const char *machine_output(void);
+const char *machine_screen(void);
 void        machine_clear_output(void);
 void        machine_add_line(const char *line);
 void        machine_add_key(int key);

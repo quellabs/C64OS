@@ -322,6 +322,7 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_TYPE:
     case TOK_CAST:
     case TOK_IIF:
+    case TOK_WIDTH:
     case TOK_MINUS:
     case TOK_PLUS:
     case TOK_NOT:
@@ -384,6 +385,9 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     if (t.type == TOK_IIF) {
         return rule_iif(p);
+    }
+    if (t.type == TOK_WIDTH) {
+        return rule_width(p, true);
     }
 
     /* A function of the SixtyFour namespace; a name, with or without

@@ -158,6 +158,7 @@ bool token_reserved(token_type_t type) {
     case TOK_ULONGINT:
     case TOK_UNTIL:
     case TOK_USHORT:
+    case TOK_USING:
     case TOK_VAR:
     case TOK_VIRTUAL:
     case TOK_WEND:

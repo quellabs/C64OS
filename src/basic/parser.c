@@ -554,6 +554,10 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_print(p);
     case TOK_WRITE:
         return rule_write(p);
+    case TOK_WIDTH:
+        return rule_width(p, false);
+    case TOK_LPRINT:
+        parser_raise(p, BASIC_ERR_ONLY_VALID_IN_LANG, t.line); /* as fbc in -lang fb */
     case TOK_INPUT:
         return rule_input(p);
     case TOK_LINE:

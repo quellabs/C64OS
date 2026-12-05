@@ -104,6 +104,51 @@ as bugs.
 - **BASIC:** EXPECTED SCALAR COUNTER for all of them.
 - **Issue:** none filed.
 
+### The WIDTH statement without a width
+
+- **fbc:** the statement forms that ask for a width rather than set one,
+  `WIDTH #1` for a file with a width set, `WIDTH "LPT1:"`, `WIDTH "XYZ"`
+  and `WIDTH -1, -1`, stop the program with a run-time error: fbc checks
+  the run-time function's result as an error number, but these forms
+  give back the width (80, -1, the screen's size). The program aborts
+  with "runtime error 80", or "runtime error 0" when the number is out of
+  range.
+- **Expected:** a statement that asks for a width does nothing, as
+  `WIDTH(#1)` and the others as functions show.
+- **BASIC:** does nothing; only a file not open stops the program with
+  ILLEGAL FUNCTION CALL, as fbc's real error.
+- **Issue:** none filed.
+
+### PRINT USING's last value when the format has no field for it
+
+- **fbc:** `PRINT USING "#"; 5; "x"` prints `5`, a line end, and then one
+  or more garbage characters. The same happens whenever the last value
+  finds no field of its kind (a string after `#`, a number after `&`):
+  fb_PrintUsingEnd prints the rest of the format after the format string
+  has been freed.
+- **Expected:** nothing for the value with no field, then the line end.
+- **BASIC:** prints nothing for it, then the line end.
+- **Issue:** none filed.
+
+### PRINT USING's & and ! fields stop at a 0 character
+
+- **fbc:** `&` prints a string only up to its first `CHR(0)`, and `!`
+  prints nothing for a string starting with one, because those fields
+  print the string as a C string. The `\  \` field prints the 0
+  characters as spaces.
+- **Expected:** all of the string, as `PRINT` prints it.
+- **BASIC:** `&` prints all of it, `!` its first character; `\  \` shows
+  0 characters as spaces, as fbc does.
+- **Issue:** none filed.
+
+### PRINT USING with more than 2048 characters of text between fields
+
+- **fbc:** the text between two fields is gathered in a buffer of 2048
+  characters; a longer run breaks it.
+- **Expected:** the text printed whatever its length.
+- **BASIC:** prints all of it.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

@@ -48,6 +48,7 @@ static void         check_declaration(semantic_t *s, const ast_node_t *node);
 static void         expect_variable(semantic_t *s, const ast_node_t *t);
 static basic_type_t convert_type(semantic_t *s, ast_node_t *node);
 static basic_type_t iif_type(semantic_t *s, ast_node_t *node);
+static basic_type_t width_type(semantic_t *s, ast_node_t *node);
 
 /**
  * Checks that an expression has the given type.
@@ -1350,6 +1351,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_IIF:
         type = iif_type(s, node);
         break;
+    case AST_WIDTH:
+        type = width_type(s, node);
+        break;
     case AST_BUILTIN:
         type = builtin_type(s, node);
         break;
@@ -2014,9 +2018,83 @@ static void check_filled(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
- * Checks PRINT, INPUT and READ: what PRINT shows may be any number or
- * string, or a record a STRING CAST converts (else INVALID DATA TYPES);
- * INPUT and READ fill what check_filled allows.
+ * Checks a whole number a statement takes, such as SPC's or WIDTH's: a
+ * number, or a record a CAST converts to one (else TYPE MISMATCH).
+ *
+ * @param s     the analysis
+ * @param node  the value
+ */
+static void expect_whole(semantic_t *s, ast_node_t *node) {
+    convert(s, node, TOK_INTEGER, BASIC_ERR_TYPE_MISMATCH);
+    expect(s, node, TYPE_DOUBLE);
+}
+
+/**
+ * Checks a value PRINT USING formats, as fbc's rtlPrintUsing takes it: a
+ * number or string; a record is converted by a CAST to a STRING, or else
+ * by one to a number (TYPE MISMATCH with neither).
+ *
+ * @param s     the analysis
+ * @param item  the value
+ */
+static void check_using_value(semantic_t *s, ast_node_t *item) {
+    if (check_expression(s, item) == TYPE_RECORD && !cast_to(s, item, TOK_STRING, NULL)
+        && !cast_to(s, item, TOK_DOUBLE, NULL)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, item->line);
+    }
+    value_type(s, item);
+}
+
+/**
+ * Checks PRINT's items: SPC's and TAB's whole numbers, USING's format (a
+ * string), and the values: before USING any number or string, or a
+ * record a STRING CAST converts (else INVALID DATA TYPES); after it as
+ * check_using_value says.
+ *
+ * @param s     the analysis
+ * @param node  the PRINT
+ */
+static void check_print(semantic_t *s, ast_node_t *node) {
+    bool using = false;
+    for (ast_node_t *item = node->a; item; item = item->next) {
+        if (item->kind != AST_SEPARATOR) {
+            if (using) {
+                check_using_value(s, item);
+                continue;
+            }
+            convert(s, item, TOK_STRING, BASIC_ERR_INVALID_DATA_TYPES);
+            value_type(s, item);
+        } else if (item->op == TOK_SPC || item->op == TOK_TAB) {
+            expect_whole(s, item->a);
+        } else if (item->op == TOK_USING) {
+            convert(s, item->a, TOK_STRING, BASIC_ERR_TYPE_MISMATCH);
+            expect(s, item->a, TYPE_STRING);
+            using = true;
+        }
+    }
+}
+
+/**
+ * Checks WIDTH: its operands are whole numbers, but for a device's name,
+ * a string first operand of WIDTH without "#" or LPRINT.
+ *
+ * @param s     the analysis
+ * @param node  the WIDTH
+ * @return      its type, a number (LONG)
+ */
+static basic_type_t width_type(semantic_t *s, ast_node_t *node) {
+    if (node->a && (node->op != TOK_NONE || check_expression(s, node->a) != TYPE_STRING)) {
+        expect_whole(s, node->a);
+    }
+    if (node->b) {
+        expect_whole(s, node->b);
+    }
+    return TYPE_DOUBLE;
+}
+
+/**
+ * Checks PRINT, INPUT and READ: PRINT's items as check_print says; INPUT
+ * and READ fill what check_filled allows.
  *
  * @param s     the analysis
  * @param node  the statement
@@ -2026,15 +2104,9 @@ static void check_io(semantic_t *s, ast_node_t *node) {
         expect(s, node->c, TYPE_DOUBLE); /* the file number */
     }
     if (node->kind == AST_PRINT) {
-        for (ast_node_t *item = node->a; item; item = item->next) {
-            if (item->kind != AST_SEPARATOR) {
-                convert(s, item, TOK_STRING, BASIC_ERR_INVALID_DATA_TYPES);
-                value_type(s, item);
-            }
-        }
+        check_print(s, node);
         return;
     }
-
     check_filled(s, node);
 }
 
@@ -2663,6 +2735,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_INPUT:
     case AST_READ:
         check_io(s, node);
+        break;
+    case AST_WIDTH:
+        width_type(s, node);
         break;
     case AST_DATA:
         check_data(s, node);

@@ -32,6 +32,8 @@ struct basic_io {
     void (*cursor_get)(basic_io_t *io, int *col, int *row);
     /* Moves the cursor; returns -1 if the place is off the screen. */
     int (*cursor_set)(basic_io_t *io, int col, int row);
+    /* The text grid's size: of text memory, or of the bitmap shown. */
+    void (*screen_size)(basic_io_t *io, int *cols, int *rows);
     /* Clears the screen shown to the background colour, cursor top left. */
     void (*clear)(basic_io_t *io);
     /* Text colours: 0x00RRGGBB, or palette indexes in an 8-bit bitmap. */

@@ -236,7 +236,7 @@ DIM score AS DOUBLE
 DIM AS STRING first_name, last_name     ' several of one type
 DIM lives AS DOUBLE = 3                 ' with a starting value
 VAR title = "MAZE"                      ' the type from the value: STRING
-CONST WIDTH = 320                       ' cannot change
+CONST SIZE = 320                        ' cannot change
 FOR i AS INTEGER = 1 TO 10              ' a loop variable declared by FOR,
 NEXT                                    ' for this loop only
 ```
@@ -1112,7 +1112,8 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 | `SCREEN mode [, depth]` | opens a FreeBASIC graphics mode, from the table below, at 8 bits unless `depth` (8, 16 or 32) says otherwise |
 | `SCREENRES width, height [, depth]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise |
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
-| `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT` |
+| `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT`; `SPC`, `TAB` and `USING` are below |
+| `WIDTH` | see below: the screen keeps its size |
 | `CLS` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it) |
 | `LOCATE row, col` | moves the cursor (from 1); either may be left out |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
@@ -1139,6 +1140,71 @@ FreeBASIC's mode numbers:
 | | | 21 | 1280×1024 |
 
 When a program ends, `READY.` comes back in text mode.
+
+### PRINT's SPC, TAB and USING
+
+Between `PRINT`'s values, as in FreeBASIC:
+
+- `SPC(n)` moves the cursor `n` columns on, onto the next rows where it
+  runs past the end of one; it prints nothing, so what is on the screen
+  there stays. `SPC(0)` does nothing, and a negative `n` moves back.
+- `TAB(n)` moves the cursor to column `n` (from 1) of its row, or of the
+  next row when it is past that column already. A column past the end of
+  the row counts round (`TAB(85)` on 80 columns is column 5); 0 or less
+  stays put.
+- `,` moves to the next 14-column zone; after column 71 of 80 it starts a
+  new row, as there is no zone left.
+- Only `;` may follow `SPC(n)` and `TAB(n)`, also at the end
+  (`PRINT "A"; TAB(9)` is `?EXPECTED ';' ERROR`). They are not functions:
+  `n = TAB(5)` is `?EXPECTED EXPRESSION ERROR`.
+
+`PRINT USING format; values` formats each value by the next field of the
+format string, printing the text between the fields as it is, and starts
+the format over when its fields run out. Values are separated by `;`
+only. The last value ends the line, unless a `;` follows it.
+
+| Field | Formats |
+|---|---|
+| `#` | a digit place; a number too wide for the field gets `%` in front |
+| `.` | the decimal point: `##.##` rounds to two places |
+| `,` | before the `.`: commas between groups of three digits |
+| `+` | at the start or end: the sign, `+` or `-`, there |
+| `-` | at the end: `-` there for a negative number, a space otherwise |
+| `**` | at the start: leading spaces as `*`; two more digit places |
+| `$$` | at the start: a `$` just before the digits; one more digit place |
+| `**$` | both |
+| `^^^^` | at the end: an exponent, `E+nn` (`^^^^^`: `E+nnn`) |
+| `!` | the first character of a string |
+| `&` | all of a string |
+| `\  \` | as many characters of a string as the field is wide, counting both backslashes |
+| `_` | the next character as it is (`_#` prints `#`) |
+
+`INF` and `NAN` print as FreeBASIC prints them (`1.#INF`, `-1.#IND`), cut
+to the field. `TRUE` is a number -1 in a number field and `true` in `&`.
+A record goes through its `CAST` to `STRING`, or else to `DOUBLE`. A
+string with no string field left, or a number with no number field left,
+prints only the format's text up to there.
+
+### WIDTH
+
+`WIDTH cols, rows` asks for a screen size. The screen keeps the size its
+hardware gives, as a FreeBASIC console window does when it cannot take
+the size asked for; the statement does nothing else. As a function,
+`WIDTH` (or `WIDTH()`) gives the screen's size: its columns plus its
+rows times 65536 (`WIDTH AND &HFFFF` is the columns, `WIDTH SHR 16` the
+rows).
+
+| Form | Does |
+|---|---|
+| `WIDTH #n, w` | a file's width: `PRINT #n`'s commas and `TAB` count columns round within it (0: no width); `#0` is the screen |
+| `WIDTH "name", w` | a device's width, kept by its name in capitals: `"SCRN:"` is the screen. SIXTYFOUR OS has no printer or serial port, so the widths are only kept |
+| `WIDTH LPRINT w` | the width of `"LPT1:"` |
+
+As functions they give 0 when they set a width, and the width when they
+leave it out: `WIDTH(#n)`, `WIDTH("name")` (`"LPT1:"` and `"PRN:"` start
+at 80, `"COMn:"` at 0, others at -1). `WIDTH #n` for a file not open is
+`?ILLEGAL FUNCTION CALL ERROR`; `WIDTH(#n)` gives that error's number, 1,
+instead.
 
 ## Memory
 
@@ -1273,11 +1339,21 @@ size, `FREEFILE` a free file number. Reading past the end is
 `?END OF FILE ERROR`.
 
 `PRINT #n` writes what `PRINT` would put on the screen: `;`, `,` zones and
-the space before positive numbers alike. `WRITE #n, a, b` writes values
-for `INPUT #` to read back: strings in quotes, commas between, no spaces
-(`"ALICE",120`). `WRITE` without `#n` writes the same to the screen.
-Lines end in LF. Writing to a file opened `FOR INPUT`,
-or reading one opened for writing, is `?BAD FILE MODE ERROR`.
+the space before positive numbers alike, and `USING`. There `SPC(n)`
+writes `n` spaces and `TAB(n)` spaces up to column `n`, or a line end
+and spaces when the line is past it already. `WIDTH #n, w` makes the
+columns count round within `w`. `WRITE #n, a, b` writes values for
+`INPUT #` to read back: strings in quotes, commas between, no spaces
+(`"ALICE",120`); a value left out before a comma writes a tab, and a
+comma at the end leaves the line open. `WRITE` without `#n` writes the
+same to the screen. Lines end in LF.
+
+As in FreeBASIC, `PRINT #` and `WRITE #` do not stop the program when
+they cannot write: to a number with no file open they write nothing and
+set `ERR` to 1, to a file opened `FOR INPUT` they set `ERR` to 3
+(FreeBASIC's `FILE I/O ERROR`), and when they can write `ERR` becomes 0.
+`PRINT #0` is the screen. Reading a file opened for writing is
+`?BAD FILE MODE ERROR`.
 
 File numbers go from 1 to 255, and up to 15 files can be open at once. A
 file open for writing can be open only once (`?FILE ALREADY OPEN ERROR`).
@@ -1501,10 +1577,12 @@ EXPRESSION ERROR` for an array.
 | `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
 | `EXPECTED IDENTIFIER` | no name after a `.` (`r. = 1`); no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
-| `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses (*before*) |
+| `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
+| `EXPECTED ';'` | anything but `;` after `SPC(n)`, `TAB(n)` or `USING`'s format, or between `USING`'s values (*before*) |
+| `EXPECTED FILE NUMBER EXPRESSION` | `#` without a number after it (`WIDTH #`) (*before*) |
 | `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of) (*before*) |
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
-| `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, or `RESUME`, which only FreeBASIC's older dialects have (*before*) |
+| `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
 | `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set (*before*) |
 | `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters (*before*) |
@@ -1516,7 +1594,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE` (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE` (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
@@ -1530,7 +1608,7 @@ EXPRESSION ERROR` for an array.
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND` or `LBOUND` of something that is not an array (*before*) |
-| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take (*before*) |
+| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`) (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
@@ -1623,7 +1701,7 @@ runs; the others have numbers:
 | 1009 | `TOO MANY FILES` | 15 files are open already |
 | 1010 | `BAD FILE NUMBER` | a file number outside 1-255, or not open |
 | 1011 | `FILE ALREADY OPEN` | the file number is in use, or the file is open for writing (or is to be written, deleted or renamed while open) |
-| 1012 | `BAD FILE MODE` | writing to a file opened `FOR INPUT`, reading one opened for writing |
+| 1012 | `BAD FILE MODE` | reading a file opened for writing (writing to one opened `FOR INPUT` sets `ERR` to 3, as in FreeBASIC) |
 | 1013 | `FILE ALREADY EXISTS` | `MKDIR` or `NAME` to a name that is taken |
 | 1014 | `DISK FULL` | no room left on the drive, or in the directory |
 | 1015 | `BAD FILE NAME` | a new file or directory without a short (8.3) name |
@@ -1706,7 +1784,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `OPEN` as a function.
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
-- `PRINT USING` formatting.
 - Sound.
 - Pointers are not planned, so neither are `NEW`, `DELETE` and the
   virtual destructor calls they need.

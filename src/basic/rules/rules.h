@@ -95,6 +95,7 @@ ast_node_t  *rule_type_declaration(parser_t *p);
 /* Statements, one rule each. */
 ast_node_t *rule_print(parser_t *p);
 ast_node_t *rule_write(parser_t *p);
+ast_node_t *rule_width(parser_t *p, bool function);
 ast_node_t *rule_input(parser_t *p);
 ast_node_t *rule_target(parser_t *p);
 ast_node_t *rule_targets(parser_t *p);

@@ -163,6 +163,12 @@ static void test_simple_statements(void) {
     CHECK(fails("x = SixtyFour.Border", false, BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(tree_is("e = KILL(\"A\") + NAME(a, b)", "(= e (+ KILL(\"A\") NAME(a, b)))"));
     CHECK(tree_is("WRITE #1, a, \"B\": WRITE", "(WRITE #1 a \"B\") (WRITE)"));
+    CHECK(tree_is("WRITE , 1,", "(WRITE , 1)"));
+    CHECK(tree_is("PRINT TAB(3); SPC(n); USING \"#\"; 5",
+                  "(PRINT TAB(3) ; SPC(n) ; USING \"#\" 5)"));
+    CHECK(tree_is("WIDTH 40, 25: WIDTH #1, 20: WIDTH LPRINT 9: WIDTH \"COM1:\"",
+                  "(WIDTH 40 25) (WIDTH #1 20) (WIDTH LPRINT 9) (WIDTH \"COM1:\")"));
+    CHECK(tree_is("PRINT WIDTH; WIDTH(#2)", "(PRINT (WIDTH) ; (WIDTH #2))"));
     CHECK(tree_is("INPUT a, b(1): INPUT \"NAME\"; n", "(INPUT a b(1)) (INPUT \"NAME\" ; n)"));
     CHECK(tree_is("LINE INPUT \"LINE\", s: LINE INPUT #1, s: INPUT #f, a, b",
                   "(LINE INPUT \"LINE\" , s) (LINE INPUT #1 s) (INPUT #f a b)"));
@@ -189,8 +195,7 @@ static void test_declarations(void) {
     CHECK(tree_is("REDIM names(5): REDIM PRESERVE names(20)",
                   "(REDIM (names(5))) (REDIM PRESERVE (names(20)))"));
     CHECK(tree_is("VAR title = \"MAZE\", x = 7", "(VAR (title = \"MAZE\") (x = 7))"));
-    CHECK(tree_is("CONST WIDTH = 320, H AS DOUBLE = 200",
-                  "(CONST (WIDTH = 320) (H DOUBLE = 200))"));
+    CHECK(tree_is("CONST W = 320, H AS DOUBLE = 200", "(CONST (W = 320) (H DOUBLE = 200))"));
     CHECK(tree_is("STATIC count AS DOUBLE", "(STATIC (count DOUBLE))"));
     CHECK(fails("DIM x", false, BASIC_ERR_DEFAULT_TYPES, 1));
     CHECK(fails("DIM x AS 5", false, BASIC_ERR_SYNTAX, 1));

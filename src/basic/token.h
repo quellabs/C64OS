@@ -123,6 +123,7 @@
     X(LONG, "LONG")               \
     X(LONGINT, "LONGINT")         \
     X(LOOP, "LOOP")               \
+    X(LPRINT, "LPRINT")           \
     X(LTRIM, "LTRIM")             \
     X(MID, "MID")                 \
     X(MKDIR, "MKDIR")             \
@@ -181,6 +182,7 @@
     X(SINGLE, "SINGLE")           \
     X(SLEEP, "SLEEP")             \
     X(SPACE, "SPACE")             \
+    X(SPC, "SPC")                 \
     X(SQR, "SQR")                 \
     X(STATIC, "STATIC")           \
     X(STEP, "STEP")               \
@@ -188,6 +190,7 @@
     X(STRING, "STRING")           \
     X(SUB, "SUB")                 \
     X(SWAP, "SWAP")               \
+    X(TAB, "TAB")                 \
     X(TAN, "TAN")                 \
     X(THEN, "THEN")               \
     X(THIS, "THIS")               \
@@ -204,6 +207,7 @@
     X(ULONGINT, "ULONGINT")       \
     X(UNTIL, "UNTIL")             \
     X(USHORT, "USHORT")           \
+    X(USING, "USING")             \
     X(VAL, "VAL")                 \
     X(VALINT, "VALINT")           \
     X(VALLNG, "VALLNG")           \
@@ -213,6 +217,7 @@
     X(VIRTUAL, "VIRTUAL")         \
     X(WEND, "WEND")               \
     X(WHILE, "WHILE")             \
+    X(WIDTH, "WIDTH")             \
     X(WITH, "WITH")               \
     X(WRITE, "WRITE")             \
     X(XOR, "XOR")

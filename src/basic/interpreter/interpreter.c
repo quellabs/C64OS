@@ -196,6 +196,7 @@ void interp_clear(interp_t *in) {
     heap_free(in->heap, in->globals);
     in->globals      = NULL;
     in->global_count = 0;
+    width_forget(in);
 }
 
 /**
@@ -215,6 +216,7 @@ void interp_enter_program(interp_t *in) {
     in->erl           = 0;
     random_init(&in->random); /* as a FreeBASIC program starts */
     interp_close_files(in);
+    width_forget(in);
 }
 
 /**
