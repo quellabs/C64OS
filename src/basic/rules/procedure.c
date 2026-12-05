@@ -41,6 +41,18 @@ static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
 }
 
 /**
+ * Reads OVERLOAD after a procedure's name, if it is there: other SUBs
+ * and FUNCTIONs of the name may follow, each taking other parameters
+ * (collect_procedures). A member procedure is overloaded without it.
+ *
+ * @param p  the parser
+ * @return   AST_OVERLOAD, or 0 if it is not there
+ */
+static uint32_t overload_attribute(parser_t *p) {
+    return lexer_optional_match(&p->lx, TOK_OVERLOAD, NULL) ? AST_OVERLOAD : 0;
+}
+
+/**
  * Whether a token is an operator of two operands that has a self version
  * (FreeBASIC's cOperator): + and the others, MOD, the logical ones.
  *
@@ -226,9 +238,28 @@ static ast_node_t *operator_declaration(parser_t *p, token_t t, bool member, boo
     if (is_static) {
         parser_raise(p, BASIC_ERR_OPERATOR_CANNOT_BE_STATIC, t.line);
     }
+    node->flags |= overload_attribute(p);
     node->a = rule_parameters(p);
     operator_tail(p, node);
     return node;
+}
+
+/**
+ * Reads what follows a constructor's or destructor's keyword (and TYPE's
+ * name), and marks it as one: OVERLOAD, then the parameters. A destructor
+ * takes none.
+ *
+ * @param p     the parser
+ * @param node  the DECLARE or SUB
+ * @param t     the keyword
+ */
+static void special_parameters(parser_t *p, ast_node_t *node, token_t t) {
+    node->flags |= t.type == TOK_CONSTRUCTOR ? AST_CONSTRUCTOR : AST_DESTRUCTOR;
+    node->flags |= overload_attribute(p);
+    node->a = rule_parameters(p);
+    if (node->a && t.type == TOK_DESTRUCTOR) {
+        parser_raise(p, BASIC_ERR_DESTRUCTOR_PARAMETERS, t.line);
+    }
 }
 
 /**
@@ -243,11 +274,7 @@ static ast_node_t *special_declaration(parser_t *p, token_t t) {
     ast_node_t *node = parser_node(p, AST_DECLARE, t.line);
     node->text       = p->lx.source + t.offset;
     node->length     = t.length;
-    node->flags      = t.type == TOK_CONSTRUCTOR ? AST_CONSTRUCTOR : AST_DESTRUCTOR;
-    node->a          = rule_parameters(p);
-    if (node->a && t.type == TOK_DESTRUCTOR) {
-        parser_raise(p, BASIC_ERR_DESTRUCTOR_PARAMETERS, t.line);
-    }
+    special_parameters(p, node, t);
     return node;
 }
 
@@ -381,7 +408,8 @@ static ast_node_t *named_declaration(parser_t *p, token_t t) {
     }
     rule_expect_unsuffixed(p, t.type);
     ast_node_t *node = parser_name(p, AST_DECLARE);
-    node->a          = rule_parameters(p);
+    node->flags |= overload_attribute(p);
+    node->a = rule_parameters(p);
     if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);
     } else if (t.type == TOK_FUNCTION) {
@@ -529,6 +557,7 @@ static ast_node_t *operator_head(parser_t *p, token_t t) {
         lexer_match(&p->lx, TOK_DOT);
     }
     operator_name(p, node, node->d != NULL);
+    node->flags |= overload_attribute(p);
     node->a = rule_parameters(p);
     operator_tail(p, node);
     return node;
@@ -550,10 +579,7 @@ static ast_node_t *special_head(parser_t *p, token_t t) {
     node->d          = parser_node(p, AST_NAME, t.line);
     node->d->text    = node->text;
     node->d->length  = node->length;
-    node->a          = rule_parameters(p);
-    if (node->a && t.type == TOK_DESTRUCTOR) {
-        parser_raise(p, BASIC_ERR_DESTRUCTOR_PARAMETERS, t.line);
-    }
+    special_parameters(p, node, t);
     return node;
 }
 
@@ -633,7 +659,8 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
         rule_expect_unsuffixed(p, t.type);
         node       = procedure_name(p, t.type == TOK_FUNCTION ? AST_FUNCTION : AST_SUB);
         node->line = t.line;
-        node->a    = rule_parameters(p);
+        node->flags |= overload_attribute(p);
+        node->a = rule_parameters(p);
     }
     if (t.type == TOK_FUNCTION) {
         lexer_match(&p->lx, TOK_AS);

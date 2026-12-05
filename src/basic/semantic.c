@@ -230,9 +230,30 @@ bool semantic_whole_number(token_type_t type) {
 }
 
 /**
+ * Whether two lists of parameters leave a call nothing to choose between
+ * them by, as fbc judges overloads (symb-proc.bas, hAddOvlProc): as many,
+ * each of the same type, an array where the other is one. How they are
+ * passed does not count. Two procedures of one name must differ in this.
+ *
+ * @param s  the analysis
+ * @param a  the one list (DECLs)
+ * @param b  the other
+ * @return   true if they are alike
+ */
+bool semantic_same_signature(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
+    for (; a && b; a = a->next, b = b->next) {
+        if (a->op != b->op || semantic_record(s, a) != semantic_record(s, b)
+            || (a->flags & AST_ARRAY) != (b->flags & AST_ARRAY)) {
+            return false;
+        }
+    }
+    return !a && !b;
+}
+
+/**
  * Whether two lists of parameters take the same arguments: as many, each
- * of the same type, passed the same way. Two member procedures of one
- * name must differ in this, and a definition must match its DECLARE.
+ * of the same type, passed the same way. A definition must match its
+ * DECLARE in this.
  *
  * @param s  the analysis
  * @param a  the one list (DECLs)
@@ -240,14 +261,15 @@ bool semantic_whole_number(token_type_t type) {
  * @return   true if they are alike
  */
 bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
+    if (!semantic_same_signature(s, a, b)) {
+        return false;
+    }
     for (; a && b; a = a->next, b = b->next) {
-        if (a->op != b->op || semantic_record(s, a) != semantic_record(s, b)
-            || (a->flags & AST_ARRAY) != (b->flags & AST_ARRAY)
-            || semantic_byref(a) != semantic_byref(b)) {
+        if (semantic_byref(a) != semantic_byref(b)) {
             return false;
         }
     }
-    return !a && !b;
+    return true;
 }
 
 /**

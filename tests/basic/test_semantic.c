@@ -888,6 +888,74 @@ static void test_boolean_errors(void) {
 }
 
 /**
+ * Tests OVERLOAD's errors, as fbc gives them: a second SUB or FUNCTION of
+ * a name whose first is not written OVERLOAD, or that takes the same
+ * parameters as another, however passed; a call that none fits, or two
+ * fit as well; a SUB where a value is wanted.
+ */
+static void test_overload_errors(void) {
+#define OV_HEAD "SUB p OVERLOAD (x AS INTEGER)\n" "END SUB\n" \
+    "SUB p (x AS STRING)\n" "END SUB\n"
+    CHECK(fails("SUB p (x AS INTEGER)\n" "END SUB\n" "SUB p (x AS STRING)\n" "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("SUB p (x AS INTEGER)\n" "END SUB\n" "SUB p OVERLOAD (x AS STRING)\n" "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("SUB p OVERLOAD (x AS INTEGER)\n" "END SUB\n" "SUB p OVERLOAD (y AS INTEGER)\n"
+                "END SUB", BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("SUB p OVERLOAD ()\n" "END SUB\n" "SUB p OVERLOAD\n" "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("FUNCTION f OVERLOAD (x AS INTEGER) AS INTEGER\n" "    RETURN 1\n"
+                "END FUNCTION\n" "FUNCTION f (x AS INTEGER) AS STRING\n" "    RETURN \"a\"\n"
+                "END FUNCTION", BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("SUB p OVERLOAD (BYVAL x AS INTEGER)\n" "END SUB\n" "SUB p (BYREF x AS INTEGER)\n"
+                "END SUB", BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("DECLARE SUB p OVERLOAD (x AS INTEGER)\n" "DECLARE SUB p OVERLOAD (x AS INTEGER)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DECLARE FUNCTION f OVERLOAD (x AS INTEGER) AS INTEGER\n"
+                "FUNCTION f (x AS INTEGER) AS STRING\n" "    RETURN \"a\"\n" "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(fails("DECLARE SUB p OVERLOAD (BYVAL x AS INTEGER)\n" "SUB p (BYREF x AS INTEGER)\n"
+                "END SUB", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("TYPE T\n" "    x AS INTEGER\n" "    DECLARE SUB m (BYVAL v AS INTEGER)\n"
+                "    DECLARE SUB m (BYREF v AS INTEGER)\n" "END TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("TYPE T\n" "    x AS INTEGER\n" "END TYPE\n"
+                "OPERATOR + (BYVAL a AS T, BYVAL b AS T) AS T\n" "    RETURN a\n" "END OPERATOR\n"
+                "OPERATOR + (BYREF a AS T, BYREF b AS T) AS T\n" "    RETURN b\n" "END OPERATOR",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails("DIM overload AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("OVERLOAD", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("SUB p (x AS INTEGER) OVERLOAD\nEND SUB", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("SUB p OVERLOAD OVERLOAD (x AS INTEGER)\n" "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails(OV_HEAD "p 1, 2", BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(fails(OV_HEAD "p", BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(fails(OV_HEAD "p 1.5, \"a\"", BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(fails(OV_HEAD "PRINT p(1)", BASIC_ERR_SYNTAX, 5));
+    CHECK(fails(OV_HEAD "DIM n AS INTEGER = p(1)", BASIC_ERR_SYNTAX, 5));
+    CHECK(fails(OV_HEAD "DIM p AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(fails("SUB p OVERLOAD (x AS INTEGER)\n" "END SUB\n"
+                "FUNCTION p (x AS STRING) AS INTEGER\n" "    RETURN 1\n" "END FUNCTION\n"
+                "PRINT p(1)", BASIC_ERR_SYNTAX, 6));
+    CHECK(fails("FUNCTION f OVERLOAD (x AS INTEGER) AS INTEGER\n" "    RETURN 1\n"
+                "END FUNCTION\n" "FUNCTION f (x AS STRING) AS INTEGER\n" "    RETURN 2\n"
+                "END FUNCTION\n" "PRINT f", BASIC_ERR_NO_MATCHING_OVERLOAD, 7));
+    CHECK(fails("SUB p OVERLOAD (x AS SINGLE)\n" "END SUB\n" "SUB p (x AS DOUBLE)\n" "END SUB\n"
+                "DIM s AS STRING\n" "p s", BASIC_ERR_NO_MATCHING_OVERLOAD, 6));
+    CHECK(fails("SUB p OVERLOAD (BYREF x AS INTEGER)\n" "END SUB\n" "SUB p (BYREF x AS DOUBLE)\n"
+                "END SUB\n" "DIM b AS BYTE\n" "p b", BASIC_ERR_TYPE_MISMATCH, 6));
+    CHECK(fails("SUB p OVERLOAD (x AS INTEGER, y AS DOUBLE)\n" "END SUB\n"
+                "SUB p (x AS DOUBLE, y AS INTEGER)\n" "END SUB\n" "p 1, 1",
+                BASIC_ERR_AMBIGUOUS_OVERLOAD, 5));
+    CHECK(fails("DECLARE SUB p OVERLOAD (x AS INTEGER)\n" "DECLARE SUB p (x AS STRING)\n"
+                "SUB p (x AS INTEGER)\n" "END SUB\n" "p \"a\"", BASIC_ERR_UNDEFINED_REFERENCE, 5));
+    CHECK(fails("SUB q\nEND SUB\nDIM n AS INTEGER\nn = q", BASIC_ERR_SYNTAX, 4));
+    CHECK(fails("SUB q (x AS INTEGER)\n" "END SUB\n" "DIM n AS INTEGER\n" "n = q(1) + 1",
+                BASIC_ERR_SYNTAX, 4));
+#undef OV_HEAD
+}
+
+/**
  * Built-in functions and statements against their signatures.
  */
 static void test_builtins(void) {
@@ -936,7 +1004,7 @@ static void test_procedures(void) {
                  "RETURN n * fact(n - 1)\nEND FUNCTION"));
     CHECK(fails("FUNCTION f AS STRING\nRETURN 1\nEND FUNCTION", BASIC_ERR_INVALID_ASSIGNMENT, 2));
     CHECK(fails("FUNCTION f AS STRING\nFUNCTION = 1\nEND FUNCTION", BASIC_ERR_INVALID_ASSIGNMENT, 2));
-    CHECK(fails("SUB s\nEND SUB\nPRINT s", BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(fails("SUB s\nEND SUB\nPRINT s", BASIC_ERR_SYNTAX, 3));
     CHECK(fails("prnt 5", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("DIM v AS DOUBLE\nv", BASIC_ERR_EXPECTED_EQUAL, 2));
 
@@ -7921,6 +7989,7 @@ void test_semantic(void) {
     test_no_class();
     test_builtins();
     test_boolean_errors();
+    test_overload_errors();
     test_procedures();
     test_declare();
     test_operators();

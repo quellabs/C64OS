@@ -136,7 +136,8 @@ is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `HEX`, `LEFT`, `OCT`,
 overloaded: a `SUB` or
 `FUNCTION` of the program of that name is one more overload, which a call
 takes when its arguments fit it (`hex("q")` calls `FUNCTION hex (BYVAL s AS
-STRING)`, `hex(255)` the built-in); one of another of these names is
+STRING)`, `hex(255)` the built-in), as are those that overload it in turn
+(see "SUBs and FUNCTIONs"); one of another of these names is
 `?DUPLICATED DEFINITION ERROR`. Like any `SUB`, those that are statements
 may hold their values in parentheses: `CLS()`, `LOCATE(1, 2)`.
 
@@ -432,7 +433,7 @@ map(1).spot.x += 1
   name. A member `FUNCTION` called without arguments needs no parentheses
   (`here.far`); a member `SUB` gives no value.
 - Member procedures may share a name if each takes other arguments
-  (overloading). The one called is the one the arguments fit best, as
+  (overloading), however they are passed. The one called is the one the arguments fit best, as
   FreeBASIC chooses: the same type best, then a number of the same kind
   (a whole number for `INTEGER`, `LONG` and the others; `1.5`, a `DOUBLE`
   or a division for `DOUBLE`), and of those the larger type.
@@ -1043,6 +1044,31 @@ PRINT max(3, 7)
   declared `DIM SHARED`. `STATIC count AS DOUBLE` keeps a variable's value
   between calls.
 - `SUB`s and `FUNCTION`s can call themselves (recursion).
+- **Several `SUB`s and `FUNCTION`s may share a name** if the first of them
+  is written `OVERLOAD` after its name, as in FreeBASIC; the others need
+  not say it again, and `SUB`s and `FUNCTION`s mix:
+
+  ```basic
+  SUB show OVERLOAD (n AS INTEGER)
+      PRINT "number"; n
+  END SUB
+  SUB show (s AS STRING)
+      PRINT "text "; s
+  END SUB
+  show 5: show "five"
+  ```
+
+  Each must take other parameters: another count, or another type for one
+  of them (an array for one that is not); how they are passed and what they
+  give do not count. Without `OVERLOAD` on the first, or with the same
+  parameters, a second one is `?DUPLICATED DEFINITION ERROR`. A call runs
+  the one its arguments fit best, chosen as among a `TYPE`'s member
+  procedures (see "Records"): `?NO MATCHING OVERLOADED FUNCTION ERROR` if
+  none fits, `?AMBIGUOUS CALL TO OVERLOADED FUNCTION ERROR` if two fit as
+  well. A `SUB` where a value is wanted is `?SYNTAX ERROR`, as in fbc.
+  `DECLARE SUB name OVERLOAD (...)` may announce the first, and
+  `OVERLOAD` may also be written on member procedures, constructors and
+  operators, which are overloaded without it.
 - `PRIVATE` or `PUBLIC` may come before a `SUB`, `FUNCTION` or other
   procedure, and before `TYPE`, `DIM`, `REDIM`, `STATIC`, `VAR` and
   `CONST` in the program itself: in FreeBASIC it says whether other
@@ -1472,7 +1498,7 @@ EXPRESSION ERROR` for an array.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB` |
+| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
 | `EXPECTED IDENTIFIER` | no name after a `.` (`r. = 1`); no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses (*before*) |
@@ -1490,7 +1516,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE` (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
@@ -1505,11 +1531,11 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND` or `LBOUND` of something that is not an array (*before*) |
 | `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take (*before*) |
-| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
+| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
 | `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1` (*before*) |
-| `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
+| `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's or `OVERLOAD` procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
 | `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
 | `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, or `DATA`, inside a `SUB` or `FUNCTION`, or inside a block (*before*) |

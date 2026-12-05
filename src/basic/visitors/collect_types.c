@@ -170,7 +170,7 @@ static bool clashes(semantic_t *s, const symbol_t *m, const ast_node_t *decl) {
         return m->declared == decl->op && m->record == semantic_record(s, decl);
     }
     bool getter = decl->op != TOK_NONE;
-    return semantic_same_parameters(s, m->node->a, decl->a)
+    return semantic_same_signature(s, m->node->a, decl->a)
            && (!property || (m->kind == SYM_FUNCTION) == getter);
 }
 

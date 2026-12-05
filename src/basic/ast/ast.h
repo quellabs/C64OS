@@ -256,6 +256,7 @@ enum {
     AST_STATIC      = 1 << 6, /* a STATIC DIM; a TYPE's STATIC field's DECL; a STATIC
                                  member procedure's DECLARE, SUB or FUNCTION */
     AST_PRESERVE    = 1 << 7,
+    AST_OVERLOAD    = 1 << 7, /* a SUB, FUNCTION or DECLARE written name OVERLOAD */
     AST_SINGLE_LINE = 1 << 8,
     AST_ELSEIF      = 1 << 9,
     AST_INTO        = 1 << 9, /* a GOTO to a label in a block not around it (validate_jumps) */

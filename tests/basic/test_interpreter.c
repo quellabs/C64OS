@@ -9283,6 +9283,193 @@ static void test_boolean(void) {
 }
 
 /**
+ * SUBs and FUNCTIONs of one name, the first written OVERLOAD: the one that
+ * fits the arguments best runs, by their count and types, SUBs and
+ * FUNCTIONs mixed; OVERLOAD on member procedures, constructors and
+ * operators. The outputs are fbc's.
+ */
+static void test_overload(void) {
+    CHECK(prints("SUB p OVERLOAD (x AS INTEGER)\n"
+                 "    PRINT \"i\"; x\n"
+                 "END SUB\n"
+                 "SUB p (x AS STRING)\n"
+                 "    PRINT \"s\"; x\n"
+                 "END SUB\n"
+                 "p 1: p \"a\": p 2.5",
+                 "i 1\n"
+                 "sa\n"
+                 "i 2\n"));
+    CHECK(prints("SUB p OVERLOAD (x AS INTEGER)\n"
+                 "    PRINT \"sub\"\n"
+                 "END SUB\n"
+                 "FUNCTION p (x AS STRING) AS INTEGER\n"
+                 "    PRINT \"fn\"\n"
+                 "    RETURN 3\n"
+                 "END FUNCTION\n"
+                 "p 1\n"
+                 "PRINT p(\"a\")\n"
+                 "p \"b\"",
+                 "sub\n"
+                 "fn\n"
+                 " 3\n"
+                 "fn\n"));
+    CHECK(prints("DECLARE SUB p OVERLOAD (x AS INTEGER)\n"
+                 "DECLARE SUB p (x AS DOUBLE)\n"
+                 "p 1: p 1.5\n"
+                 "SUB p (x AS INTEGER)\n"
+                 "    PRINT \"i\"\n"
+                 "END SUB\n"
+                 "SUB p (x AS DOUBLE)\n"
+                 "    PRINT \"d\"\n"
+                 "END SUB",
+                 "i\n"
+                 "d\n"));
+    CHECK(prints("SUB p OVERLOAD ()\n"
+                 "    PRINT \"none\"\n"
+                 "END SUB\n"
+                 "SUB p (x AS INTEGER)\n"
+                 "    PRINT \"one\"\n"
+                 "END SUB\n"
+                 "SUB p (x AS INTEGER, y AS INTEGER)\n"
+                 "    PRINT \"two\"\n"
+                 "END SUB\n"
+                 "p(): p 1: p(2): p 1, 2",
+                 "none\n"
+                 "one\n"
+                 "one\n"
+                 "two\n"));
+    CHECK(prints("FUNCTION f OVERLOAD (x AS INTEGER) AS STRING\n"
+                 "    RETURN \"int\"\n"
+                 "END FUNCTION\n"
+                 "FUNCTION f (x AS DOUBLE) AS STRING\n"
+                 "    RETURN \"dbl\"\n"
+                 "END FUNCTION\n"
+                 "FUNCTION f (x AS STRING) AS STRING\n"
+                 "    RETURN \"str\"\n"
+                 "END FUNCTION\n"
+                 "PRINT f(1); f(1.5); f(\"a\"); f(CBYTE(2)); f(1.5F)",
+                 "intdblstrintdbl\n"));
+    CHECK(prints("SUB p OVERLOAD (x AS SINGLE)\n"
+                 "    PRINT \"s\";\n"
+                 "END SUB\n"
+                 "SUB p (x AS DOUBLE)\n"
+                 "    PRINT \"d\";\n"
+                 "END SUB\n"
+                 "DIM i AS INTEGER, l AS LONGINT, b AS BYTE\n"
+                 "p 1: p i: p l: p b: p 1.5: p 1.5F",
+                 "dddsds"));
+    CHECK(prints("SUB p OVERLOAD (x AS BYTE)\n"
+                 "    PRINT \"b\";\n"
+                 "END SUB\n"
+                 "SUB p (x AS LONG)\n"
+                 "    PRINT \"l\";\n"
+                 "END SUB\n"
+                 "SUB p (x AS ULONGINT)\n"
+                 "    PRINT \"u\";\n"
+                 "END SUB\n"
+                 "DIM i AS INTEGER, s AS SHORT, d AS DOUBLE\n"
+                 "p 1: p i: p s: p d: p 3000000000: p CUBYTE(1)",
+                 "uuluub"));
+    CHECK(prints("FUNCTION f OVERLOAD (x AS INTEGER) AS INTEGER\n"
+                 "    f = x * 2\n"
+                 "END FUNCTION\n"
+                 "FUNCTION f (x AS STRING) AS STRING\n"
+                 "    f = \"s\" + x\n"
+                 "END FUNCTION\n"
+                 "FUNCTION f () AS INTEGER\n"
+                 "    RETURN 7\n"
+                 "END FUNCTION\n"
+                 "PRINT f(4); f(\"t\"); f; f()",
+                 " 8st 7 7\n"));
+    CHECK(prints("SUB p OVERLOAD (BYREF x AS INTEGER)\n"
+                 "    x += 1\n"
+                 "END SUB\n"
+                 "SUB p (BYREF x AS SINGLE)\n"
+                 "    x += 0.5\n"
+                 "END SUB\n"
+                 "SUB p (BYREF x AS STRING)\n"
+                 "    x = \"z\"\n"
+                 "END SUB\n"
+                 "DIM i AS INTEGER, g AS SINGLE, s AS STRING\n"
+                 "p i: p g: p s: PRINT i; g; s",
+                 " 1 0.5z\n"));
+    CHECK(prints("TYPE T\n"
+                 "    x AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p OVERLOAD (r AS T)\n"
+                 "    PRINT \"T\"; r.x\n"
+                 "END SUB\n"
+                 "SUB p (n AS INTEGER)\n"
+                 "    PRINT \"n\"\n"
+                 "END SUB\n"
+                 "SUB p (a() AS INTEGER)\n"
+                 "    PRINT \"arr\"; UBOUND(a)\n"
+                 "END SUB\n"
+                 "SUB p (b AS BOOLEAN)\n"
+                 "    PRINT \"b\"\n"
+                 "END SUB\n"
+                 "DIM r AS T, a(3) AS INTEGER\n"
+                 "r.x = 9\n"
+                 "p r: p 1: p a(): p a(1): p TRUE",
+                 "T 9\n"
+                 "n\n"
+                 "arr 3\n"
+                 "n\n"
+                 "b\n"));
+    CHECK(prints("PRIVATE SUB p OVERLOAD (x AS STRING)\n"
+                 "    PRINT \"s\"; x\n"
+                 "END SUB\n"
+                 "PUBLIC SUB p (x AS INTEGER)\n"
+                 "    PRINT \"i\";\n"
+                 "    p STR(x)\n"
+                 "END SUB\n"
+                 "p 12",
+                 "is12\n"));
+    CHECK(prints("FUNCTION left OVERLOAD (x AS INTEGER) AS INTEGER\n"
+                 "    RETURN 1\n"
+                 "END FUNCTION\n"
+                 "FUNCTION left (x AS DOUBLE, y AS DOUBLE) AS INTEGER\n"
+                 "    RETURN 2\n"
+                 "END FUNCTION\n"
+                 "PRINT left(5); left(1.5, 2.5); left(\"abc\", 1)",
+                 " 1 2a\n"));
+    CHECK(prints("TYPE T\n"
+                 "    x AS INTEGER\n"
+                 "    DECLARE CONSTRUCTOR OVERLOAD ()\n"
+                 "    DECLARE CONSTRUCTOR (n AS INTEGER)\n"
+                 "    DECLARE PROPERTY v OVERLOAD () AS INTEGER\n"
+                 "    DECLARE SUB m OVERLOAD (k AS INTEGER)\n"
+                 "    DECLARE OPERATOR LET OVERLOAD (n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T OVERLOAD ()\n"
+                 "    PRINT \"c0\"\n"
+                 "END CONSTRUCTOR\n"
+                 "CONSTRUCTOR T (n AS INTEGER)\n"
+                 "    PRINT \"c1\"\n"
+                 "END CONSTRUCTOR\n"
+                 "PROPERTY T.v () AS INTEGER\n"
+                 "    RETURN 4\n"
+                 "END PROPERTY\n"
+                 "SUB T.m OVERLOAD (k AS INTEGER)\n"
+                 "    PRINT \"m\"; k\n"
+                 "END SUB\n"
+                 "OPERATOR T.LET (n AS INTEGER)\n"
+                 "    x = n\n"
+                 "END OPERATOR\n"
+                 "OPERATOR + OVERLOAD (a AS T, b AS T) AS INTEGER\n"
+                 "    RETURN a.x + b.x\n"
+                 "END OPERATOR\n"
+                 "DIM r AS T, q AS T = 5\n"
+                 "r = 3\n"
+                 "r.m 2\n"
+                 "PRINT r.v; r.x; r + r",
+                 "c0\n"
+                 "c1\n"
+                 "m 2\n"
+                 " 4 3 6\n"));
+}
+
+/**
  * Assignments as fbc reads them: "=>" for "=" wherever a value is put or
  * given to start; a target in parentheses, (n) = 5, (r).x = 1, (r).show;
  * p(1) = 1 a call of p with "(1) = 1". The outputs are fbc's.
@@ -9442,6 +9629,7 @@ void test_interpreter(void) {
     test_end_code();
     test_assignment_forms();
     test_boolean();
+    test_overload();
     test_data();
     test_data_values();
     test_data_conversions();

@@ -3,7 +3,9 @@
  * program's scope before anything else is resolved, since a program may
  * call them before (above) where they are written (docs/basic.md, "SUBs
  * and FUNCTIONs": "there is no DECLARE"). A name used twice is a
- * DUPLICATED DEFINITION.
+ * DUPLICATED DEFINITION, unless the first SUB or FUNCTION of it is written
+ * OVERLOAD: then the others of the name overload it, each taking other
+ * parameters, and a call chooses among them (check_types).
  *
  * A member procedure's definition, SUB Type.name, is not entered: it is
  * found among the TYPE's (collect_types), by its name and parameters, and
@@ -251,17 +253,45 @@ static void expect_record_parameter(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
- * Enters an OPERATOR that is no member, or its DECLARE. A definition of
- * one declared with the same parameters becomes its body.
+ * Makes a symbol for a SUB or FUNCTION, or its DECLARE, in the main
+ * program's scope. The symbol keeps the node, for its parameters and
+ * labels.
  *
- * @param s     the analysis
- * @param node  the SUB, FUNCTION or DECLARE
+ * @param s      the analysis
+ * @param node   the SUB, FUNCTION or DECLARE
+ * @param flags  SYM_OVERLOADED for one that others of its name overload,
+ *               SYM_OPERATOR for an OPERATOR
  */
-static void add_operator(semantic_t *s, ast_node_t *node) {
-    expect_record_parameter(s, node);
+static void enter_procedure(semantic_t *s, ast_node_t *node, uint32_t flags) {
+    symbol_kind_t kind = node->op == TOK_NONE ? SYM_SUB : SYM_FUNCTION;
+    symbol_t     *sym  = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node, kind);
+    sym->node          = node;
+    sym->parameters    = ast_list_count(node->a);
+    sym->declared      = node->op;
+    sym->type          = kind == SYM_FUNCTION ? semantic_keyword_type(node->op) : TYPE_NONE;
+    sym->record        = semantic_record(s, node);
+    sym->flags         = flags;
+    node->symbol       = sym;
+}
+
+/**
+ * Enters one more SUB or FUNCTION of a name others have: an OPERATOR, or
+ * one of a name the first of which is written OVERLOAD (it need not be
+ * again; SUBs and FUNCTIONs mix). Or else the body of one of them
+ * declared. Each must take other parameters than the rest
+ * (semantic_same_signature), whatever it gives: else DUPLICATED
+ * DEFINITION, as in fbc, unless it is the definition of a DECLARE.
+ *
+ * @param s      the analysis
+ * @param node   the SUB, FUNCTION or DECLARE
+ * @param flags  SYM_OVERLOADED, or SYM_OPERATOR for an OPERATOR
+ */
+static void add_overload(semantic_t *s, ast_node_t *node, uint32_t flags) {
     for (symbol_t *sym = s->symbols->main.symbols; sym; sym = sym->next) {
-        if (!(sym->flags & SYM_OPERATOR) || !symbols_named(sym, node->text, node->length)
-            || !semantic_same_parameters(s, sym->node->a, node->a)) {
+        if ((sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION)
+            || (sym->flags & SYM_OPERATOR) != (flags & SYM_OPERATOR)
+            || !symbols_named(sym, node->text, node->length)
+            || !semantic_same_signature(s, sym->node->a, node->a)) {
             continue;
         }
         if (node->kind == AST_DECLARE || sym->node->kind != AST_DECLARE) {
@@ -272,17 +302,7 @@ static void add_operator(semantic_t *s, ast_node_t *node) {
         node->symbol = sym;
         return;
     }
-
-    bool      sub   = node->op == TOK_NONE;
-    symbol_t *sym   = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node,
-                                  sub ? SYM_SUB : SYM_FUNCTION);
-    sym->node       = node;
-    sym->parameters = ast_list_count(node->a);
-    sym->declared   = node->op;
-    sym->type       = sub ? TYPE_NONE : semantic_keyword_type(node->op);
-    sym->record     = semantic_record(s, node);
-    sym->flags      = SYM_OPERATOR;
-    node->symbol    = sym;
+    enter_procedure(s, node, flags);
 }
 
 /**
@@ -299,9 +319,15 @@ static void add_procedure(semantic_t *s, ast_node_t *node) {
     if (token_runtime(runtime) && !token_overloaded(runtime)) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
-    symbol_t *sym = symbols_find(s->symbols->main.symbols, node->text, node->length);
-    if (sym && node->kind != AST_DECLARE && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION)
-        && sym->node->kind == AST_DECLARE) {
+
+    /* One more of a name written OVERLOAD, or the body of a DECLARE. */
+    symbol_t *sym  = symbols_find(s->symbols->main.symbols, node->text, node->length);
+    bool      proc = sym && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION);
+    if (proc && (sym->flags & SYM_OVERLOADED)) {
+        add_overload(s, node, SYM_OVERLOADED);
+        return;
+    }
+    if (proc && node->kind != AST_DECLARE && sym->node->kind == AST_DECLARE) {
         match_declare(s, sym, node);
         sym->node    = node;
         node->symbol = sym;
@@ -310,17 +336,7 @@ static void add_procedure(semantic_t *s, ast_node_t *node) {
     if (sym) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
-
-    /* The symbol keeps the node, for its parameters and labels. */
-    bool sub = node->kind == AST_SUB || (node->kind == AST_DECLARE && node->op == TOK_NONE);
-    symbol_kind_t kind = sub ? SYM_SUB : SYM_FUNCTION;
-    sym                = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node, kind);
-    sym->node          = node;
-    sym->parameters    = ast_list_count(node->a);
-    sym->declared      = node->op;
-    sym->type          = kind == SYM_FUNCTION ? semantic_keyword_type(node->op) : TYPE_NONE;
-    sym->record        = semantic_record(s, node);
-    node->symbol       = sym;
+    enter_procedure(s, node, (node->flags & AST_OVERLOAD) ? SYM_OVERLOADED : 0);
 }
 
 /**
@@ -340,7 +356,8 @@ void collect_procedures(semantic_t *s, ast_node_t *program) {
         if (node->d || (node->flags & AST_PROPERTY)) {
             add_member(s, node);
         } else if (node->flags & AST_OPERATOR) {
-            add_operator(s, node);
+            expect_record_parameter(s, node);
+            add_overload(s, node, SYM_OPERATOR);
         } else {
             add_procedure(s, node);
         }

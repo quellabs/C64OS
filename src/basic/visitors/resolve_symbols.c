@@ -833,6 +833,44 @@ static bool procedure_assign(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Of a SUB that others of its name overload, a FUNCTION among them, if
+ * one is: where a value is wanted, the name is a FUNCTION's (check_types
+ * chooses among them by the arguments).
+ *
+ * @param r    the pass
+ * @param sym  what a name stands for
+ * @return     the FUNCTION, or sym
+ */
+static symbol_t *overload_function(const resolver_t *r, symbol_t *sym) {
+    if (sym->kind != SYM_SUB || !(sym->flags & SYM_OVERLOADED)) {
+        return sym;
+    }
+    for (symbol_t *m = r->s->symbols->main.symbols; m; m = m->next) {
+        if (m->kind == SYM_FUNCTION && (m->flags & SYM_OVERLOADED)
+            && symbols_named(m, sym->name, sym->length)) {
+            return m;
+        }
+    }
+    return sym;
+}
+
+/**
+ * Checks the count of a call's arguments against a SUB or FUNCTION. Of
+ * one that others of its name overload, check_types chooses the one that
+ * takes them.
+ *
+ * @param r      the pass
+ * @param sym    the SUB or FUNCTION
+ * @param count  the arguments' count
+ * @param line   the call's line
+ */
+static void expect_count(const resolver_t *r, const symbol_t *sym, uint32_t count, uint32_t line) {
+    if (!(sym->flags & SYM_OVERLOADED)) {
+        semantic_expect_count(r->s, sym->parameters, count, line);
+    }
+}
+
+/**
  * Resolves a name used in an expression or as a target: a variable, an
  * array element, a whole array, or a FUNCTION's call.
  *
@@ -847,7 +885,7 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
     if (!sym || sym->kind == SYM_TYPE) {
         semantic_raise_early(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->line);
     }
-    use_name(r, node, sym);
+    use_name(r, node, overload_function(r, sym));
 }
 
 /**
@@ -946,11 +984,13 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
         ok = true;
         break;
     case SYM_FUNCTION:
-        semantic_expect_count(r->s, sym->parameters, count, node->line);
+        expect_count(r, sym, count, node->line);
         ok = true;
         break;
+    case SYM_SUB:
+        semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line); /* it gives no value, as fbc says */
     default:
-        ok = false; /* a SUB gives no value */
+        ok = false;
         break;
     }
     if (!ok) {
@@ -1334,10 +1374,11 @@ static void resolve_call(resolver_t *r, ast_node_t *node) {
     if (sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
     }
-    if (!(node->flags & AST_PARENS) && node->a && sym->parameters == 0) {
+    if (!(node->flags & AST_PARENS) && node->a && sym->parameters == 0
+        && !(sym->flags & SYM_OVERLOADED)) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* s 1 */
     }
-    semantic_expect_count(r->s, sym->parameters, ast_list_count(node->a), node->line);
+    expect_count(r, sym, ast_list_count(node->a), node->line);
     node->symbol = sym;
 }
 

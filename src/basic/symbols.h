@@ -91,6 +91,8 @@ enum {
                                     extending it */
     SYM_LITERAL       = 1 << 19, /* TRUE or FALSE, FreeBASIC's own CONSTs: only a CONST may
                                     take the name */
+    SYM_OVERLOADED    = 1 << 20, /* a SUB or FUNCTION of the program that others of its name
+                                    may overload: the first written OVERLOAD, and those */
 };
 
 struct symbol {

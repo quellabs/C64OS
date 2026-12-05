@@ -138,6 +138,7 @@
     X(OR, "OR")                   \
     X(ORELSE, "ORELSE")           \
     X(OUTPUT, "OUTPUT")           \
+    X(OVERLOAD, "OVERLOAD")       \
     X(PALETTE, "PALETTE")         \
     X(PEEK, "PEEK")               \
     X(PEEK32, "PEEK32")           \

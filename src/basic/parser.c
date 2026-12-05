@@ -627,6 +627,8 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_PRIVATE:
     case TOK_PUBLIC:
         return rule_linkage(p);
+    case TOK_OVERLOAD:
+        parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, t.line); /* as fbc */
     case TOK_RESUME:
         parser_raise(p, BASIC_ERR_ONLY_VALID_IN_LANG, t.line);
     case TOK_NUMBER:

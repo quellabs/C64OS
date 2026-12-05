@@ -940,6 +940,44 @@ static bool user_overload_fits(semantic_t *s, const symbol_t *proc, ast_node_t *
 }
 
 /**
+ * Chooses, for a call of a SUB or FUNCTION that others of its name
+ * overload (SUB name OVERLOAD), the one that fits the arguments best, as
+ * for a member procedure (select_overload).
+ *
+ * @param s     the analysis
+ * @param node  the NAME or CALL, resolved to one of them
+ */
+static void choose_procedure(semantic_t *s, ast_node_t *node) {
+    if (node->symbol->flags & SYM_OVERLOADED) {
+        node->symbol = select_overload(s, s->symbols->main.symbols, node->symbol, node->a,
+                                       node->line, OVERLOAD_REQUIRED);
+    }
+}
+
+/**
+ * The program's SUB or FUNCTION named as an overloaded run-time procedure
+ * that takes a call's arguments (user_overload_fits): the one resolved,
+ * or one of those overloading it.
+ *
+ * @param s     the analysis
+ * @param user  the one resolved; NULL for none
+ * @param args  the arguments
+ * @return      the one that takes them, or NULL if none does
+ */
+static const symbol_t *user_overload(semantic_t *s, const symbol_t *user, ast_node_t *args) {
+    if (!user || !(user->flags & SYM_OVERLOADED)) {
+        return user && user_overload_fits(s, user, args) ? user : NULL;
+    }
+    for (const symbol_t *m = s->symbols->main.symbols; m; m = m->next) {
+        if ((m->flags & SYM_OVERLOADED) && symbols_named(m, user->name, user->length)
+            && user_overload_fits(s, m, args)) {
+            return m;
+        }
+    }
+    return NULL;
+}
+
+/**
  * The type of a name used as a value: a variable, an array element, or a
  * FUNCTION's result.
  *
@@ -948,7 +986,13 @@ static bool user_overload_fits(semantic_t *s, const symbol_t *proc, ast_node_t *
  * @return      its type
  */
 static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
+    if (node->symbol->kind == SYM_FUNCTION) {
+        choose_procedure(s, node);
+    }
     const symbol_t *sym = node->symbol;
+    if (sym->kind == SYM_SUB) {
+        semantic_raise(s, BASIC_ERR_SYNTAX, node->line); /* an overload that gives none */
+    }
     if (sym->kind == SYM_FUNCTION) {
         expect_defined(s, sym, node->line);
         check_arguments(s, sym, node->a);
@@ -1145,9 +1189,10 @@ static bool operator_on_number(semantic_t *s, ast_node_t *node) {
  * @return      its type
  */
 static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
-    const symbol_t *user = node->symbol;
-    if (user && user->kind == SYM_FUNCTION && user_overload_fits(s, user, node->a)) {
+    const symbol_t *user = user_overload(s, node->symbol, node->a);
+    if (user && user->kind == SYM_FUNCTION) {
         node->kind   = AST_NAME; /* the program's FUNCTION of the run-time one's name */
+        node->symbol = (symbol_t *)user;
         node->text   = user->name;
         node->length = user->length;
         return name_type(s, node);
@@ -2299,9 +2344,10 @@ static void check_graphics(semantic_t *s, const ast_node_t *node) {
  * @param node  the COMMAND
  */
 static void check_command(semantic_t *s, ast_node_t *node) {
-    const symbol_t *user = node->symbol;
-    if (user && user_overload_fits(s, user, node->a)) {
+    const symbol_t *user = user_overload(s, node->symbol, node->a);
+    if (user) {
         node->kind   = AST_CALL;
+        node->symbol = (symbol_t *)user;
         node->text   = user->name;
         node->length = user->length;
         node->b      = NULL;
@@ -2356,6 +2402,7 @@ static void check_call(checker_t *c, ast_node_t *node) {
             }
             check_method(c->s, node->b, node->a);
         } else {
+            choose_procedure(c->s, node);
             expect_defined(c->s, node->symbol, node->line);
             check_arguments(c->s, node->symbol, node->a);
         }
