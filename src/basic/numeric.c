@@ -243,7 +243,13 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_FRE:
         return TOK_UINTEGER;
     case TOK_LOF:
+    case TOK_VALLNG:
         return TOK_LONGINT;
+    case TOK_VALULNG:
+        return TOK_ULONGINT;
+    case TOK_VALUINT:
+        return TOK_ULONG;
+    case TOK_VALINT:
     case TOK_ASC:
     case TOK_LEN:
     case TOK_INSTR:

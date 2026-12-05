@@ -187,6 +187,10 @@
     X(UNTIL, "UNTIL")             \
     X(USHORT, "USHORT")           \
     X(VAL, "VAL")                 \
+    X(VALINT, "VALINT")           \
+    X(VALLNG, "VALLNG")           \
+    X(VALUINT, "VALUINT")         \
+    X(VALULNG, "VALULNG")         \
     X(VAR, "VAR")                 \
     X(VIRTUAL, "VIRTUAL")         \
     X(WEND, "WEND")               \

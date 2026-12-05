@@ -282,8 +282,10 @@ static cell_t eval_name(interp_t *in, const ast_node_t *node) {
         return call_procedure(in, sym, NULL, node->a, node->line);
     }
 
-    /* A TYPE's CONST is its value, of its type, wherever it is used. */
-    if (sym->kind == SYM_CONST && sym->owner) {
+    /* A TYPE's CONST is its value, of its type, wherever it is used; so
+     * is every CONST in a DATA value, which fbc knows before the program
+     * runs. */
+    if (sym->kind == SYM_CONST && (sym->owner || in->constants)) {
         cell_t value = cell_number(0);
         store(in, sym, &value, eval(in, sym->node->b));
         return value;

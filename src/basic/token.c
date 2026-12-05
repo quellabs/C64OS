@@ -370,6 +370,10 @@ bool token_runtime(token_type_t type) {
     case TOK_TIME:
     case TOK_TIMER:
     case TOK_VAL:
+    case TOK_VALINT:
+    case TOK_VALLNG:
+    case TOK_VALUINT:
+    case TOK_VALULNG:
         return true;
     default:
         return false;
@@ -384,7 +388,7 @@ bool token_runtime(token_type_t type) {
  *
  * @param type  the token type
  * @return      true for BIN, DIR, HEX, LEFT, OCT, POS, RIGHT, SCREENINFO,
- *              SLEEP and VAL
+ *              SLEEP and the VAL functions
  */
 bool token_overloaded(token_type_t type) {
     switch (type) {
@@ -398,6 +402,10 @@ bool token_overloaded(token_type_t type) {
     case TOK_SCREENINFO:
     case TOK_SLEEP:
     case TOK_VAL:
+    case TOK_VALINT:
+    case TOK_VALLNG:
+    case TOK_VALUINT:
+    case TOK_VALULNG:
         return true;
     default:
         return false;

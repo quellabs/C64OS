@@ -4,7 +4,9 @@
  * in the order they are written, wherever they are; RESTORE goes back to
  * the first, or to the first after a label.
  */
+#include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
+#include "basic/numeric.h"
 #include "basic/visitors/visitors.h"
 
 /* The pass that finds the DATA statements: counting them, then, with a
@@ -80,15 +82,13 @@ void data_init(interp_t *in, ast_node_t *program) {
 /**
  * The next DATA value.
  *
- * @param in    the interpreter
- * @param line  the program line, for the error
- * @return      the value, a NUMBER or STRING; raises OUT OF DATA after the
- *              last
+ * @param in  the interpreter
+ * @return    the value; NULL after the last
  */
-static const ast_node_t *next_value(interp_t *in, uint32_t line) {
+static const ast_node_t *next_value(interp_t *in) {
     while (!in->data_item) {
         if (in->data_index >= in->data_count) {
-            interp_raise(in, BASIC_ERR_OUT_OF_DATA, line);
+            return NULL;
         }
         data_seek(in, in->data_index + 1);
     }
@@ -98,9 +98,55 @@ static const ast_node_t *next_value(interp_t *in, uint32_t line) {
 }
 
 /**
- * Runs READ: the next DATA values into the variables. A number read into
- * a string becomes its text; a string read into a number is a TYPE
- * MISMATCH.
+ * The text of a DATA value, as fbc keeps every value (astConstFlushToStr):
+ * a string as it is, a number as STR writes it, of its type. Its CONSTs
+ * are worked out from their values, as fbc knows them before the program
+ * runs.
+ *
+ * @param in     the interpreter
+ * @param value  the value
+ * @param line   the program line, for errors
+ * @return       its text (NULL for ""), which the caller owns
+ */
+static basic_string_t *value_text(interp_t *in, const ast_node_t *value, uint32_t line) {
+    bool constants = in->constants;
+    in->constants  = true;
+    cell_t v       = eval(in, value);
+    in->constants  = constants;
+    if (v.tag == CELL_STRING) {
+        return v.string;
+    }
+    return number_text(in, v, line);
+}
+
+/**
+ * Reads a DATA value's text into a number of a type, as fbc's run-time
+ * library does (fb_DataRead*): a BYTE, SHORT or LONG as VALINT, an
+ * unsigned one as VALUINT, the 64-bit ones as VALLNG and VALULNG, SINGLE
+ * and DOUBLE as VAL.
+ *
+ * @param type    the number's type
+ * @param text    the text
+ * @param length  its length
+ * @return        the number
+ */
+static cell_t read_number(token_type_t type, const char *text, uint32_t length) {
+    if (!numeric_whole(type)) {
+        return cell_number(number_val(text, length));
+    }
+    if (numeric_bits(type) == 64) {
+        return cell_whole(type, (int64_t)number_val_longint(text, length));
+    }
+    if (numeric_unsigned(type)) {
+        return cell_whole(TOK_ULONG, number_val_ulong(text, length));
+    }
+    return cell_whole(TOK_LONG, number_val_long(text, length));
+}
+
+/**
+ * Runs READ: the next DATA values into the variables, each read from its
+ * text as its type reads it (read_number). Past the last value a number
+ * gets 0 and a string "", as in fbc.
  *
  * @param in    the interpreter
  * @param node  the READ
@@ -111,15 +157,16 @@ void exec_read(interp_t *in, const ast_node_t *node) {
             continue; /* fbc reads nothing into a record */
         }
         unfilled(in, target);
-        const ast_node_t *value = next_value(in, node->line);
-        if (target->type == TYPE_DOUBLE && value->kind != AST_NUMBER) {
-            interp_raise(in, BASIC_ERR_TYPE_MISMATCH, node->line);
-        }
+        const ast_node_t *value = next_value(in);
+        basic_string_t   *text  = value ? value_text(in, value, node->line) : NULL;
 
-        cell_t v = eval(in, value);
-        if (target->type == TYPE_STRING && value->kind == AST_NUMBER) {
-            v = cell_string(number_text(in, v, node->line));
+        /* A string takes the text itself. */
+        if (target->type == TYPE_STRING) {
+            fill(in, target, cell_string(text));
+            continue;
         }
+        cell_t v = read_number(numeric_keyword(target), string_text(text), string_length(text));
+        string_release(in->heap, text);
         fill(in, target, v);
     }
 }

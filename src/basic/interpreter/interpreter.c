@@ -72,9 +72,10 @@ static void reserve_globals(interp_t *in, uint32_t count) {
  */
 void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
     reserve_globals(in, globals);
-    in->frame   = NULL;
-    in->depth   = 0;
-    in->request = REQUEST_NONE;
+    in->frame     = NULL;
+    in->depth     = 0;
+    in->request   = REQUEST_NONE;
+    in->constants = false;
     data_init(in, program);
 
     /* END may come from inside calls, leaving their frames behind. */

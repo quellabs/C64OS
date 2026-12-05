@@ -471,12 +471,6 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         string_release(in->heap, s);
         return n;
     }
-    case TOK_VAL: {
-        basic_string_t *s = eval_string(in, node->a);
-        double          n = number_parse(string_text(s), string_length(s), in->errors, node->line);
-        string_release(in->heap, s);
-        return n;
-    }
     case TOK_RGB: {
         int64_t r = eval_integer(in, node->a), g = eval_integer(in, required(in, node, 1));
         int64_t b = eval_integer(in, required(in, node, 2));
@@ -546,6 +540,39 @@ static bool typed_maths(token_type_t op) {
 }
 
 /**
+ * VAL, VALINT, VALLNG, VALUINT or VALULNG: a number read from a text, as
+ * FreeBASIC's run-time library reads it (number_val).
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      the number, of the function's type
+ */
+static cell_t val_function(interp_t *in, const ast_node_t *node) {
+    basic_string_t *s      = eval_string(in, node->a);
+    const char     *text   = string_text(s);
+    uint32_t        length = string_length(s);
+    cell_t          result;
+    switch (node->op) {
+    case TOK_VALINT:
+        result = cell_whole(TOK_LONG, number_val_long(text, length));
+        break;
+    case TOK_VALUINT:
+        result = cell_whole(TOK_ULONG, number_val_ulong(text, length));
+        break;
+    case TOK_VALLNG:
+    case TOK_VALULNG:
+        result = cell_whole(numeric_builtin(node->op, TOK_DOUBLE),
+                            (int64_t)number_val_longint(text, length));
+        break;
+    default:
+        result = cell_number(number_val(text, length));
+        break;
+    }
+    string_release(in->heap, s);
+    return result;
+}
+
+/**
  * Calls a built-in function. Its value is of the type fbc gives it
  * (numeric_builtin).
  *
@@ -564,6 +591,10 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node) {
         }
         double r = maths(node->op, numeric_double(&x));
         return numeric_value(cell_number(r), numeric_builtin(node->op, numeric_kind(&x)));
+    }
+    if (node->op == TOK_VAL || node->op == TOK_VALINT || node->op == TOK_VALLNG
+        || node->op == TOK_VALUINT || node->op == TOK_VALULNG) {
+        return val_function(in, node);
     }
     double r = number_function(in, node);
     return numeric_value(cell_number(r), numeric_builtin(node->op, TOK_DOUBLE));

@@ -1973,8 +1973,244 @@ static void test_data(void) {
                  "DATA \"FIRST\"\nlevels:\nDATA \"EASY\", -1, 2",
                  "EASY-1\nFIRST\nEASY\n"));
     CHECK(prints("DIM s AS STRING\nREAD s\nPRINT s\nDATA 12.5", "12.5\n"));
-    CHECK(stops("DIM x AS DOUBLE\nREAD x\nREAD x\nDATA 1", BASIC_ERR_OUT_OF_DATA, 3));
-    CHECK(stops("DIM x AS DOUBLE\nREAD x\nDATA \"A\"", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(prints("DIM x AS DOUBLE, s AS STRING\nREAD x, x, s\nPRINT x; \"[\"; s; \"]\"\nDATA 1",
+                 " 0[]\n"));
+    CHECK(prints("DIM x AS DOUBLE\nREAD x\nPRINT x\nDATA \"A\"", " 0\n"));
+}
+
+/**
+ * Tests DATA values as fbc keeps them, as text: constant expressions, numbers
+ * written as STR writes them, READ past the last value (output taken from fbc).
+ */
+static void test_data_values(void) {
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA 1.7\n"
+                 "READ n\n"
+                 "PRINT n",
+                 " 1\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA 1.50, -5, +3, 1e3, &HFF, 007\n"
+                 "FOR i AS INTEGER = 1 TO 6\n"
+                 "    READ s\n"
+                 "    PRINT \"[\"; s; \"]\";\n"
+                 "NEXT",
+                 "[1.5][-5][3][1000][255][7]"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA 1e3, &HFF, 007, \"12abc\", \" 4\", \"&H10\"\n"
+                 "FOR i AS INTEGER = 1 TO 6\n"
+                 "    READ n\n"
+                 "    PRINT n;\n"
+                 "NEXT",
+                 " 1000 255 7 12 4 16"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA 1\n"
+                 "READ n, n\n"
+                 "READ s\n"
+                 "PRINT n; \"[\"; s; \"]\"",
+                 " 0[]\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "CONST k = 4\n"
+                 "DATA 2 + 3, k, k * 2, -k\n"
+                 "FOR i AS INTEGER = 1 TO 4\n"
+                 "    READ s\n"
+                 "    PRINT \"[\"; s; \"]\";\n"
+                 "NEXT",
+                 "[5][4][8][-4]"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA 300, -1, 2.5, 3.5, -2.5\n"
+                 "READ b, u, n\n"
+                 "READ l\n"
+                 "READ g\n"
+                 "PRINT b; u; n; l; g",
+                 " 44255 2 3-2.5\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA \"1.5\", \"abc\", \"\", 1.25\n"
+                 "READ d: PRINT d;: READ d: PRINT d;: READ d: PRINT d;: READ g: PRINT g",
+                 " 1.5 0 0 1.25\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA 123456789012, 0.1, 1/3\n"
+                 "READ s: PRINT s: READ s: PRINT s: READ s: PRINT s",
+                 "123456789012\n"
+                 "0.1\n"
+                 "0.3333333333333333\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA 1.5, 2.5, 3.5, 4.5\n"
+                 "READ n: PRINT n;: READ n: PRINT n;: READ b: PRINT b;: READ l: PRINT l",
+                 " 1 2 3 4\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA \"x\"\n"
+                 "READ s\n"
+                 "READ s\n"
+                 "PRINT \"[\"; s; \"]\"",
+                 "[]\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA \"a\" \"b\"\n"
+                 "READ s\n"
+                 "PRINT s",
+                 "ab\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA 9999999999\n"
+                 "READ n\n"
+                 "PRINT n",
+                 " 9999999999\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONGINT\n"
+                 "DATA -0, 1e-7, 1e20\n"
+                 "READ s: PRINT s: READ s: PRINT s: READ s: PRINT s",
+                 "0\n"
+                 "1e-007\n"
+                 "1e+020\n"));
+}
+
+/**
+ * Tests READ reading DATA's text into each type as fbc's run-time library does:
+ * as VALINT, VALUINT, VALLNG, VALULNG or VAL (output taken from fbc).
+ */
+static void test_data_conversions(void) {
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "CONST t = \"x\"\n"
+                 "DATA t, \"a\" + \"b\", CHR(65), t + \"y\"\n"
+                 "READ s: PRINT s: READ s: PRINT s: READ s: PRINT s: READ s: PRINT s",
+                 "x\n"
+                 "ab\n"
+                 "A\n"
+                 "xy\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA LEN(\"abc\"), ASC(\"A\"), 7 \\ 2, 2 ^ 3, SQR(16)\n"
+                 "FOR i AS INTEGER = 1 TO 5: READ s: PRINT \"[\"; s; \"]\";: NEXT",
+                 "[3][65][3][8][4]"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA 5U, 2.5!, 1/3!, -1U, 3000000000, &HFFFFFFFFFFFFFFFF, 1e300*1e300\n"
+                 "FOR i AS INTEGER = 1 TO 7: READ s: PRINT \"[\"; s; \"]\";: NEXT",
+                 "[5][2.5][0.3333333333333333][-1][3000000000][-1][1.#INF]"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA 1\n"
+                 "lab1:\n"
+                 "PRINT \"x\"\n"
+                 "DATA 2\n"
+                 "lab2:\n"
+                 "DATA 3\n"
+                 "RESTORE lab1\n"
+                 "READ n: PRINT n;: READ n: PRINT n;: READ n: PRINT n",
+                 "x\n"
+                 " 2 3 0\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA \"9999999999\", \"-5\", \"&HFFFFFFFFF\", \"  7\", \"+8\", \"0x10\"\n"
+                 "FOR i AS INTEGER = 1 TO 6: READ l: PRINT l;: NEXT: PRINT\n"
+                 "RESTORE\n"
+                 "FOR i AS INTEGER = 1 TO 6: READ ul: PRINT ul;: NEXT",
+                 "-1-5-1 7 8 0\n"
+                 "429496729542949672914294967295780"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA \"99999999999999999999\", \"-5\", \"&HFFFFFFFFFFFFFFFFF\", \"&7\", \"&o17x\", \"0x10\"\n"
+                 "FOR i AS INTEGER = 1 TO 6: READ n: PRINT n;: NEXT: PRINT\n"
+                 "RESTORE\n"
+                 "FOR i AS INTEGER = 1 TO 6: READ ui: PRINT ui;: NEXT",
+                 "-1-5-1 7 15 0\n"
+                 "1844674407370955161518446744073709551611184467440737095516157150"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA \"1d2\", \"-.5e1\", \"inf\", \"nan\", \"0x10\", \" -0x10\", \"1e400\", \"&HFF\", \"1.5e\", \"e5\"\n"
+                 "FOR i AS INTEGER = 1 TO 10: READ d: PRINT d;: NEXT",
+                 " 100-5 1.#INF 1.#QNAN 0-16 1.#INF 255 1.5 0"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA \"300\", \"-1\", \"70000\", \"1.9\"\n"
+                 "READ b, sh, sh, u: PRINT b; sh; u\n"
+                 "RESTORE\n"
+                 "READ u: PRINT u",
+                 " 44 44641\n"
+                 "44\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA -0.0, 0.1!, 1e-5, 123456789012345678, -2147483648\n"
+                 "FOR i AS INTEGER = 1 TO 5: READ s: PRINT \"[\"; s; \"]\";: NEXT",
+                 "[-0][0.1][1e-005][123456789012345678][-2147483648]"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA 1\n"
+                 "READ n, d, s, g, b\n"
+                 "PRINT n; d; \"[\"; s; \"]\"; g; b",
+                 " 1 0[] 0 0\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA \"	5\", \"	&H5\"\n"
+                 "READ n, l: PRINT n; l",
+                 " 5 0\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA NOT 0, -(3), 5 MOD 3, 1 < 2, &B101 OR 2\n"
+                 "FOR i AS INTEGER = 1 TO 5: READ s: PRINT \"[\"; s; \"]\";: NEXT",
+                 "[-1][-3][2][-1][7]"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "CONST k AS BYTE = 5\n"
+                 "CONST q AS SINGLE = 0.1\n"
+                 "CONST r AS UBYTE = 200\n"
+                 "DATA k, q, r, k + r\n"
+                 "FOR i AS INTEGER = 1 TO 4: READ s: PRINT \"[\"; s; \"]\";: NEXT",
+                 "[5][0.1][200][205]"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, b AS BYTE, u AS UBYTE, g AS SINGLE, l AS LONG, ul AS ULONG, ui AS UINTEGER, sh AS SHORT\n"
+                 "DATA \"a\", 2\n"
+                 "READ n: PRINT n",
+                 " 0\n"));
+}
+
+/**
+ * Tests VAL and the whole-number VAL functions, and more of READ, as fbc reads
+ * text (output taken from fbc).
+ */
+static void test_val_functions(void) {
+    CHECK(prints("DIM s AS STRING\n"
+                 "DATA \"a\", 2\n"
+                 "READ s\n"
+                 "PRINT s\n"
+                 "GOTO x\n"
+                 "CONST k = 5\n"
+                 "x:\n"
+                 "DATA k * 2\n"
+                 "READ s\n"
+                 "PRINT s",
+                 "a\n"
+                 "2\n"));
+    CHECK(prints("DIM s AS STRING\n"
+                 "READ s\n"
+                 "PRINT s\n"
+                 "CONST k = \"ab\"\n"
+                 "DATA k + \"c\"",
+                 "abc\n"));
+    CHECK(prints("DIM s AS STRING, n AS INTEGER\n"
+                 "DATA 1, \"x\"\n"
+                 "READ n, s, n, s\n"
+                 "PRINT n; \"[\"; s; \"]\"\n"
+                 "RESTORE\n"
+                 "READ s\n"
+                 "PRINT s",
+                 " 0[]\n"
+                 "1\n"));
+    CHECK(prints("DIM d AS DOUBLE, g AS SINGLE\n"
+                 "DATA 0.1, 1/3\n"
+                 "READ g, d\n"
+                 "PRINT g; d",
+                 " 0.1 0.3333333333333333\n"));
+    CHECK(prints("DIM d AS DOUBLE\n"
+                 "DATA 1D2\n"
+                 "READ d: PRINT d",
+                 " 100\n"));
+    CHECK(prints("PRINT VAL(\"-\"); VAL(\"-abc\"); VAL(\"-0\"); VAL(\".5\"); VAL(\"5.\"); VAL(\"1e\"); VAL(\"0x1p4\"); VAL(\" 0x1p4\"); VAL(\"1,5\"); VAL(\"infinity\"); VAL(\"-nan\")",
+                 " 0-0-0 0.5 5 1 0 0 1 1.#INF-1.#IND\n"));
+    CHECK(prints("PRINT VALINT(\"  12\"); VALINT(\"&HFFFFFFFF\"); VALUINT(\"&H0x10\"); VALUINT(\"-1\"); VALULNG(\"&HFFFFFFFFFFFFFFFF\"); VALLNG(\"-9223372036854775809\"); VALINT(\" &B101\"); VALINT(\"1e3\")",
+                 " 12-116429496729518446744073709551615 9223372036854775807 5 1\n"));
+    CHECK(prints("DIM u AS UINTEGER, l AS LONG\n"
+                 "DATA -1, 2.9, \"4294967296\"\n"
+                 "READ u, l, l\n"
+                 "PRINT u; l",
+                 "18446744073709551615-1\n"));
+    CHECK(prints("CONST a = 5\n"
+                 "CONST b = a + LEN(\"xy\")\n"
+                 "CONST c = b * 2\n"
+                 "PRINT c",
+                 " 14\n"));
+    CHECK(prints("DIM s AS STRING\n"
+                 "DATA CHR(65) + \"b\", STR(1.5) & \"!\", ASC(\"A\") + LEN(\"ab\")\n"
+                 "READ s: PRINT s: READ s: PRINT s: READ s: PRINT s",
+                 "Ab\n"
+                 "1.5!\n"
+                 "67\n"));
+    CHECK(prints("PRINT VAL(\"-\"); \"|\"; VAL(\"-a\"); \"|\"; VAL(\"-x\"); \"|\"; VAL(\"-.\"); \"|\"; VAL(\"-e5\"); \"|\"; VAL(\"+abc\"); \"|\"; VAL(\"- 5\"); \"|\"; VAL(\"-  \"); \"|\"; VAL(\"-!\"); \"|\"; VAL(\"-0x\"); \"|\"; VAL(\"-inf\"); \"|\"; VAL(\"-infx\"); \"|\"; VAL(\"-in\"); \"|\"; VAL(\"-na\"); \"|\"; VAL(\"-nan(1)\"); \"|\"; VAL(\"nan(abc)x\"); \"|\"; VAL(\"-1d\"); \"|\"; VAL(\"-.e1\"); \"|\"; VAL(\".\"); \"|\"; VAL(\"-0\"); \"|\"; VAL(\"0x\"); \"|\"; VAL(\"-0x1\"); \"|\"; VAL(\"-0xg\"); \"|\"; VAL(\"1e+\"); \"|\"; VAL(\"  -a\")",
+                 " 0|-0|-0|-0|-0| 0|-0|-0|-0|-0|-1.#INF|-1.#INF|-0|-0|-1.#SNAN| 1.#SNAN|-1|-0| 0|-0| 0|-1|-0| 1|-0\n"));
 }
 
 /**
@@ -8631,6 +8867,9 @@ void test_interpreter(void) {
     test_on_error_caught();
     test_on_error_ends();
     test_data();
+    test_data_values();
+    test_data_conversions();
+    test_val_functions();
     test_machine();
     test_prompt();
     test_files();

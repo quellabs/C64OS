@@ -38,6 +38,9 @@ uint32_t number_format(double x, char *out);
 uint32_t number_format_single(double x, char *out);
 int      number_scan(const char *text, uint32_t length, basic_error_t *errors, uint32_t line,
                      token_t *t);
-double   number_parse(const char *text, uint32_t length, basic_error_t *errors, uint32_t line);
+double   number_val(const char *text, uint32_t length);
+uint64_t number_val_longint(const char *text, uint32_t length);
+int32_t  number_val_long(const char *text, uint32_t length);
+uint32_t number_val_ulong(const char *text, uint32_t length);
 
 #endif

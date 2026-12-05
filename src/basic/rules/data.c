@@ -1,6 +1,6 @@
 /*
  * The data rules (docs/basic.md, "Data in the program"):
- *   DATA value, ...       numbers (with a sign if negative) and strings
+ *   DATA value, ...       constant expressions: numbers and strings
  *   READ variable, ...    takes the next values, in order
  *   RESTORE [label]       READ starts again, at the first DATA after the
  *                         label (or the program's first DATA)
@@ -8,32 +8,8 @@
 #include "basic/rules/rules.h"
 
 /**
- * Reads one DATA value: a number, perhaps with a sign, or a string.
- *
- * @param p  the parser
- * @return   its NUMBER or STRING node
- */
-static ast_node_t *value(parser_t *p) {
-    token_t sign  = { .type = TOK_NONE };
-    bool    minus = lexer_optional_match(&p->lx, TOK_MINUS, &sign);
-    if (!minus) {
-        lexer_optional_match(&p->lx, TOK_PLUS, &sign);
-    }
-
-    /* A string has no sign; a number takes it into its value. */
-    token_t t = lexer_peek(&p->lx);
-    if (t.type == TOK_STRING_LITERAL && sign.type == TOK_NONE) {
-        return rule_primary(p);
-    }
-    lexer_match(&p->lx, TOK_NUMBER);
-    ast_node_t *node = parser_node(p, AST_NUMBER, t.line);
-    node->number     = minus ? -t.number : t.number;
-    node->numeric    = TOK_DOUBLE;
-    return node;
-}
-
-/**
- * Reads DATA value, ...
+ * Reads DATA value, ...: each value an expression, which must be known
+ * before the program runs (check_types).
  *
  * @param p  the parser
  * @return   its DATA node: a the values
@@ -45,7 +21,7 @@ ast_node_t *rule_data(parser_t *p) {
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_list_add(&list, value(p));
+        ast_list_add(&list, rule_expression(p));
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     node->a = list.first;
     return node;

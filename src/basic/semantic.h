@@ -61,6 +61,7 @@ __attribute__((noreturn)) void semantic_cut(semantic_t *s, const ast_node_t *nod
                                             basic_error_code_t cut_short);
 basic_type_t                   semantic_keyword_type(token_type_t keyword);
 bool                           semantic_fold(const ast_node_t *node, double *value);
+bool                           semantic_constant(const ast_node_t *node);
 const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);
 bool                           semantic_byref(const ast_node_t *param);
 bool                           semantic_whole_number(token_type_t type);

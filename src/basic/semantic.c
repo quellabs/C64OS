@@ -426,6 +426,75 @@ bool semantic_fold(const ast_node_t *node, double *value) {
 }
 
 /**
+ * Whether a built-in function of constants is a constant, as fbc works it
+ * out before the program runs: the functions on numbers, ASC, CHR, LEN,
+ * STR and RGB; not the other string functions, nor VAL.
+ *
+ * @param op  the function's keyword
+ * @return    true for those
+ */
+static bool constant_function(token_type_t op) {
+    switch (op) {
+    case TOK_ABS:
+    case TOK_ACOS:
+    case TOK_ASIN:
+    case TOK_ATN:
+    case TOK_COS:
+    case TOK_EXP:
+    case TOK_FIX:
+    case TOK_FRAC:
+    case TOK_INT:
+    case TOK_LOG:
+    case TOK_SGN:
+    case TOK_SIN:
+    case TOK_SQR:
+    case TOK_TAN:
+    case TOK_ASC:
+    case TOK_CHR:
+    case TOK_LEN:
+    case TOK_STR:
+    case TOK_RGB:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * Whether an expression is a constant, as a CONST's value and DATA's
+ * values must be (else EXPECTED CONSTANT): numbers, strings, CONSTs, and
+ * operators and the functions fbc works out (constant_function) of them.
+ *
+ * @param node  the expression, resolved
+ * @return      true if it is one
+ */
+bool semantic_constant(const ast_node_t *node) {
+    switch (node->kind) {
+    case AST_NUMBER:
+    case AST_STRING:
+        return true;
+    case AST_NAME:
+        return node->symbol && node->symbol->kind == SYM_CONST && !node->a;
+    case AST_BINARY:
+        return semantic_constant(node->a) && semantic_constant(node->b);
+    case AST_UNARY:
+        return semantic_constant(node->a);
+    case AST_BUILTIN:
+        if (!constant_function(node->op)) {
+            return false;
+        }
+        for (const ast_node_t *arg = node->a; arg; arg = arg->next) {
+            if (!semantic_constant(arg)) {
+                return false;
+            }
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
  * Checks a program, or a line, and notes symbols and types on its tree.
  *
  * @param s        the analysis

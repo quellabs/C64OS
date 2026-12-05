@@ -531,8 +531,9 @@ static char *put_fixed(char *p, const char *digits, int n, int e) {
 
 /**
  * An infinity or NaN as text, as Windows' C library prints it for fbc:
- * 1.#INF, -1.#INF; -1.#IND for the processor's indefinite NaN, 1.#QNAN
- * or -1.#QNAN for others.
+ * 1.#INF, -1.#INF; -1.#IND for the processor's indefinite NaN, 1.#SNAN or
+ * -1.#SNAN for one with the quiet bit clear, 1.#QNAN or -1.#QNAN for
+ * others.
  *
  * @param x  the number, infinite or NaN
  * @return   its text
@@ -549,6 +550,9 @@ static const char *non_finite(double x) {
     }
     if (bits.u == 0xFFF8000000000000ULL) {
         return "-1.#IND";
+    }
+    if (!(bits.u & 0x0008000000000000ULL)) {
+        return minus ? "-1.#SNAN" : "1.#SNAN"; /* the quiet bit clear */
     }
     return minus ? "-1.#QNAN" : "1.#QNAN";
 }
@@ -621,7 +625,7 @@ uint32_t number_format_single(double x, char *out) {
 }
 
 /**
- * Reads a number from the start of a text, as VAL and INPUT do: blanks,
+ * Reads a number from the start of a text, as INPUT does: blanks,
  * a sign, then a number as BASIC writes it (12, -3.5, 1.5E3, &HFF). What
  * follows it is ignored.
  *
@@ -655,19 +659,4 @@ int number_scan(const char *text, uint32_t length, basic_error_t *errors, uint32
         return 0;
     }
     return minus ? -1 : 1;
-}
-
-/**
- * Reads a number from the start of a text, as VAL does (number_scan).
- *
- * @param text    the text
- * @param length  its length
- * @param errors  where OVERFLOW is raised to
- * @param line    the program line, for the error
- * @return        the number; 0 if the text does not start with one
- */
-double number_parse(const char *text, uint32_t length, basic_error_t *errors, uint32_t line) {
-    token_t t;
-    int     sign = number_scan(text, length, errors, line, &t);
-    return sign == 0 ? 0 : sign * t.number;
 }

@@ -140,6 +140,19 @@ static bool fails(const char *src, basic_error_code_t code, uint32_t line) {
  * MOD by 0, and an index outside a fixed array's bounds (as with -exx).
  */
 static void test_constant_errors(void) {
+    CHECK(fails("DIM n AS INTEGER\nDATA n", BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(fails("DATA 1, UCASE(\"a\")", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(fails("DATA VAL(\"5\")", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(fails("DATA 7 \\ 0", BASIC_ERR_DIVISION_BY_ZERO, 1));
+    CHECK(fails("DATA -\"a\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("IF 1 THEN\n    DATA 1\nEND IF", BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("SCOPE\n    DATA 1\nEND SCOPE", BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("SUB f()\n    DATA 1\nEND SUB", BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(fails("DIM n AS INTEGER = 3\nCONST k = n", BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(fails("CONST k = LEFT(\"abc\", 1)", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(fails("CONST k = HEX(255)", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(fails("TYPE T\n    CONST k = SPACE(2)\n    x AS INTEGER\nEND TYPE", BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(passes("CONST a = 5\nCONST b = a + LEN(\"xy\") * SQR(4)\nCONST c = CHR(65) + STR(b)\nDATA c, ASC(\"A\"), RGB(1, 2, 3)"));
     CHECK(fails("DIM x AS INTEGER = 3\nPRINT x \\ 0", BASIC_ERR_DIVISION_BY_ZERO, 2));
     CHECK(fails("DIM x AS INTEGER = 3\nPRINT x MOD 0.2", BASIC_ERR_DIVISION_BY_ZERO, 2));
     CHECK(fails("CONST z = 0\nDIM x AS INTEGER = 3\nx \\= z", BASIC_ERR_DIVISION_BY_ZERO, 3));

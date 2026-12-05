@@ -669,7 +669,12 @@ static void record_argument(semantic_t *s, token_type_t keyword, uint32_t index,
     case TOK_LEFT:
     case TOK_RIGHT:
     case TOK_VAL:
-        /* fbc's overloaded LEFT, RIGHT and VAL take a STRING's CAST only. */
+    case TOK_VALINT:
+    case TOK_VALLNG:
+    case TOK_VALUINT:
+    case TOK_VALULNG:
+        /* fbc's overloaded LEFT, RIGHT and VAL functions take a STRING's
+         * CAST only. */
         if (index > 0 || !cast_to(s, arg, TOK_STRING, NULL)) {
             semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, arg->line);
         }
@@ -2000,9 +2005,29 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         if (decl->b) {
             check_initializer(s, decl->b, decl->symbol, decl->a);
         }
+        if ((node->kind == AST_CONST || (decl->flags & AST_CONSTANT)) && decl->b
+            && !semantic_constant(decl->b)) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, decl->line);
+        }
         if (decl->symbol && decl->symbol->record) {
             semantic_access(s, decl->symbol->record->destructor, BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR,
                             decl->line);
+        }
+    }
+}
+
+/**
+ * Checks DATA's values: expressions known before the program runs
+ * (semantic_constant), else EXPECTED CONSTANT, as in fbc.
+ *
+ * @param s     the analysis
+ * @param node  the DATA
+ */
+static void check_data(semantic_t *s, const ast_node_t *node) {
+    for (ast_node_t *value = node->a; value; value = value->next) {
+        check_expression(s, value);
+        if (!semantic_constant(value)) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, node->line);
         }
     }
 }
@@ -2114,6 +2139,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_INPUT:
     case AST_READ:
         check_io(s, node);
+        break;
+    case AST_DATA:
+        check_data(s, node);
         break;
     case AST_IF:
     case AST_WHILE:

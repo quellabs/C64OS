@@ -45,6 +45,10 @@ static const builtin_t builtins[] = {
     { TOK_TRIM,       S, 1, 1, "S",   0                      },
     { TOK_UCASE,      S, 1, 1, "S",   0                      },
     { TOK_VAL,        D, 1, 1, "S",   0                      },
+    { TOK_VALINT,     D, 1, 1, "S",   0                      },
+    { TOK_VALLNG,     D, 1, 1, "S",   0                      },
+    { TOK_VALUINT,    D, 1, 1, "S",   0                      },
+    { TOK_VALULNG,    D, 1, 1, "S",   0                      },
 
     /* Arrays, the screen, memory, the keyboard, time. */
     { TOK_LBOUND,     D, 1, 2, "AD",  0                      },

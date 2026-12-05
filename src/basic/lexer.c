@@ -362,7 +362,7 @@ long double lexer_scale10(long double m, int e) {
  * @param d         the digit, 0-9
  * @param fraction  whether the digit is after the decimal point
  */
-static void add_digit(uint64_t *mant, int *digits, int *exponent, int d, bool fraction) {
+void lexer_add_digit(uint64_t *mant, int *digits, int *exponent, int d, bool fraction) {
     if (*mant == 0 && d == 0) {
         *exponent -= fraction; /* a leading zero only moves the point */
     } else if (*digits < DIGITS_MAX) {
@@ -415,7 +415,7 @@ static token_t scan_decimal(lexer_t *lx) {
     /* The whole part, also exactly, as long as it fits 64 bits. */
     for (; is_digit(char_at(lx, 0)); lx->state.pos++) {
         uint64_t d = (uint64_t)(char_at(lx, 0) - '0');
-        add_digit(&mant, &digits, &exponent, (int)d, false);
+        lexer_add_digit(&mant, &digits, &exponent, (int)d, false);
         over  = over || exact > (UINT64_MAX - d) / 10;
         exact = exact * 10 + d;
         places += places > 0 || d != 0;
@@ -423,7 +423,7 @@ static token_t scan_decimal(lexer_t *lx) {
     bool fraction = char_at(lx, 0) == '.';
     if (fraction) {
         for (lx->state.pos++; is_digit(char_at(lx, 0)); lx->state.pos++) {
-            add_digit(&mant, &digits, &exponent, char_at(lx, 0) - '0', true);
+            lexer_add_digit(&mant, &digits, &exponent, char_at(lx, 0) - '0', true);
         }
     }
 

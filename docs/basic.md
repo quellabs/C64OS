@@ -125,12 +125,14 @@ Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOCATE`, `LOF`,
 `MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
-`SCREENINFO`, `SCREENRES`, `SLEEP`, `SPACE`, `TIME`, `TIMER` and `VAL`. Their
+`SCREENINFO`, `SCREENRES`, `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
+`VALINT`, `VALLNG`, `VALUINT` and `VALULNG`. Their
 names are free for fields, member procedures, `TYPE`s and labels; inside
 a `TYPE`'s member procedures such a member hides the built-in
 (`left` is the field). A variable, `CONST` or parameter of such a name
 is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `HEX`, `LEFT`, `OCT`,
-`POS`, `RIGHT`, `SCREENINFO`, `SLEEP` and `VAL` are overloaded: a `SUB` or
+`POS`, `RIGHT`, `SCREENINFO`, `SLEEP` and the `VAL` functions are
+overloaded: a `SUB` or
 `FUNCTION` of the program of that name is one more overload, which a call
 takes when its arguments fit it (`hex("q")` calls `FUNCTION hex (BYVAL s AS
 STRING)`, `hex(255)` the built-in); one of another of these names is
@@ -1233,13 +1235,35 @@ levels:
 DATA "EASY", 1, "NORMAL", 2, "HARD", 4
 ```
 
+As in FreeBASIC:
+
+- A `DATA` value is a constant: a number, a string, a `CONST`, or
+  operators and the functions FreeBASIC works out before the program runs
+  of them (`2 + 3`, `k * 2`, `CHR(65) + "b"`, `LEN("abc")`). The functions
+  are those on numbers, `ASC`, `CHR`, `LEN`, `STR` and `RGB`; anything
+  else, such as a variable or `UCASE("a")`, is `?EXPECTED CONSTANT ERROR`
+  before the program runs. The same holds for a `CONST`'s value.
+- `DATA` stands in the main program itself, not inside a `SUB` or
+  `FUNCTION` (`?ILLEGAL INSIDE FUNCTIONS ERROR`) or a block (`?ILLEGAL
+  INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`).
+- Every value is kept as text: a string as it is, a number as `STR`
+  writes it (`1e3` is `"1000"`, `&HFF` is `"255"`, `2.5!` is `"2.5"`).
+  `READ` gives a string variable that text, and reads it into a number as
+  FreeBASIC's run-time library does: into a `BYTE`, `SHORT` or `LONG` as
+  `VALINT`, into their unsigned types as `VALUINT`, into the 64-bit ones
+  as `VALLNG` and `VALULNG`, into `SINGLE` and `DOUBLE` as `VAL`. So `1.7`
+  read into an `INTEGER` is `1`, `"12abc"` is `12` and `"abc"` is `0`.
+- `READ` past the last value gives a number `0` and a string `""`; it is
+  no error.
+- `RESTORE label` goes to the first `DATA` after the label.
+
 ## Built-in functions
 
 | Kind | Functions |
 |---|---|
 | Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1, see below) |
 | Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
-| Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
+| Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `VALINT(s)`, `VALLNG(s)`, `VALUINT(s)`, `VALULNG(s)` (see below), `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
 | System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none) and `ERL` (its line; see "Handling errors") |
 
@@ -1256,6 +1280,16 @@ again.
 
 Numbers print as FreeBASIC prints them: up to 16 significant digits, as
 `0.3333333333333333`, `1234567890123456`, `1e+020` and `1e-005`.
+
+`VAL` reads a number from the start of a text as FreeBASIC on Windows
+does, and ignores what follows: spaces first, then `&H`, `&O`, `&B` or `&`
+(octal) and digits, or a decimal number with a sign, a point and an
+exponent written `E` or `D` (`VAL("1d2")` is `100`); `INF` and `NAN` are
+an infinity and a NaN, `"0x10"` is `0`. Without a number it is `0`.
+`VALLNG` and `VALULNG` read a whole number into a `LONGINT` or
+`ULONGINT` (a point ends it: `VALLNG("1.9")` is `1`); `VALINT` and
+`VALUINT` read one into a `LONG` or `ULONG`, a decimal number past
+4294967295 counting as 4294967295 (`VALINT("9999999999")` is `-1`).
 
 ## At READY.
 
@@ -1384,7 +1418,7 @@ EXPRESSION ERROR` for an array.
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
-| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST` (*before*) |
+| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program") (*before*) |
 | `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
@@ -1398,7 +1432,7 @@ EXPRESSION ERROR` for an array.
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
 | `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
-| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
+| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, or `DATA`, inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
 | `ILLEGAL MEMBER ACCESS` | a `PRIVATE` or `PROTECTED` member used outside its `TYPE`'s member procedures (*before*) |
 | `CONSTRUCTOR HAS NO PUBLIC ACCESS`, `THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS`, `DESTRUCTOR HAS NO PUBLIC ACCESS` | a record made or destroyed outside its `TYPE`'s member procedures by a `PRIVATE` constructor or destructor (*before*) |
 | `EXPECTED ':'` | `PRIVATE`, `PUBLIC` or `PROTECTED` in a `TYPE` without `:` after it (*before*) |
@@ -1474,7 +1508,6 @@ runs; the others have numbers:
 | | `UNDEFINED TYPE` | `AS name` where no `TYPE` has that name |
 | 1000 | `DIVISION BY ZERO` | `\` or `MOD` by 0 (FreeBASIC's program stops without a message); by a constant 0 found *before* |
 | 1001 | `OVERFLOW` | a number written with more than 64 bits (`&H` and the others), or a floating-point number too big for a whole-number statement argument such as an array index |
-| 1002 | `OUT OF DATA` | `READ` after the last `DATA` |
 | 1003 | `NO PROGRAM` | `RUN` without a loaded program |
 | 1004 | `BREAK` | STOP (CTRL+ESC) was pressed |
 | 1005 | `PATH NOT FOUND` | a directory on the way does not exist |

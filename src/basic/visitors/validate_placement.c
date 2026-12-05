@@ -211,6 +211,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_DATA:
         if (pl->procedure != TOK_NONE) {
             semantic_raise(pl->s, BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, node->line);
+        } else if (pl->blocks > 0) {
+            semantic_raise(pl->s, BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, node->line);
         }
         break;
     case AST_TYPE:

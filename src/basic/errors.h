@@ -71,7 +71,6 @@
     X(END_OF_FILE, "END OF FILE", 17)                                                              \
     X(BLOCK_NOT_ALLOWED_AT_READY, "BLOCK NOT ALLOWED AT READY", 0)                                 \
     X(OVERFLOW, "OVERFLOW", 1001)                                                                  \
-    X(OUT_OF_DATA, "OUT OF DATA", 1002)                                                            \
     X(NO_PROGRAM, "NO PROGRAM", 1003)                                                              \
     X(PATH_NOT_FOUND, "PATH NOT FOUND", 1005)                                                      \
     X(DISK, "DISK", 1006)                                                                          \

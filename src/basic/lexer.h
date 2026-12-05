@@ -65,5 +65,6 @@ void          lexer_mode(lexer_t *lx, uint32_t mode);
 lexer_state_t lexer_save(const lexer_t *lx);
 void          lexer_restore(lexer_t *lx, lexer_state_t state);
 long double   lexer_scale10(long double m, int e);
+void          lexer_add_digit(uint64_t *mant, int *digits, int *exponent, int d, bool fraction);
 
 #endif
