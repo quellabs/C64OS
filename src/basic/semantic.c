@@ -121,8 +121,8 @@ bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node
 /**
  * Checks that a TYPE's member may be used where the analysis is: one
  * that is PRIVATE or PROTECTED only inside the TYPE's own member
- * procedures (or its body), as in FreeBASIC (symb.bas, symbCheckAccess).
- * Without inheritance, PROTECTED is the same as PRIVATE.
+ * procedures (or its body), one that is PROTECTED also inside those of a
+ * TYPE that extends it, as in FreeBASIC (symb.bas, symbCheckAccess).
  *
  * @param s       the analysis
  * @param member  the field, member procedure, constructor or destructor;
@@ -132,8 +132,92 @@ bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node
  */
 void semantic_access(semantic_t *s, const symbol_t *member, basic_error_code_t code,
                      uint32_t line) {
-    if (member && (member->flags & (SYM_PRIVATE | SYM_PROTECTED)) && member->owner != s->within) {
+    if (!member || !(member->flags & (SYM_PRIVATE | SYM_PROTECTED)) || member->owner == s->within) {
+        return;
+    }
+    if (!(member->flags & SYM_PROTECTED) || !symbols_base_level(s->within, member->owner)) {
         semantic_raise(s, code, line);
+    }
+}
+
+/**
+ * Whether a TYPE has a constructor, its own or of FreeBASIC's making
+ * (semantic_constructed).
+ *
+ * @param type        the TYPE
+ * @param destructor  whether a destructor gives it one
+ * @return            true if it has
+ */
+static bool constructs(const symbol_t *type, bool destructor) {
+    if (type->constructors || (destructor && type->destructor) || (type->flags & SYM_RTTI)
+        || (type->base && constructs(type->base, destructor))) {
+        return true;
+    }
+    for (const symbol_t *f = type->fields; f; f = f->next) {
+        if (f->type == TYPE_STRING || f->node->b || (f->flags & SYM_DYNAMIC)
+            || (f->record && constructs(f->record, destructor))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a TYPE has a constructor, its own or of FreeBASIC's making, as
+ * FreeBASIC gives one to a TYPE with a STRING field, a field with a
+ * starting value, an array field sized later, or a field of such a TYPE
+ * (and to one with a destructor), and to a TYPE that extends one with a
+ * constructor or extends OBJECT (whose records know their TYPE). Its
+ * records made on the spot can then only be empty or copies.
+ *
+ * @param type  the TYPE
+ * @return      true if it has
+ */
+bool semantic_constructed(const symbol_t *type) {
+    return constructs(type, true);
+}
+
+/**
+ * Whether making a record of a TYPE runs anything: a constructor, its own
+ * or of FreeBASIC's making, as semantic_constructed, but a destructor
+ * alone makes none.
+ *
+ * @param type  the TYPE
+ * @return      true if it does
+ */
+bool semantic_initialized(const symbol_t *type) {
+    return constructs(type, false);
+}
+
+/**
+ * How many ABSTRACT member procedures of a TYPE and its bases nothing
+ * overrides, as fbc counts them (abstractcount): each ABSTRACT one adds
+ * one, each that overrides an ABSTRACT one takes one away.
+ *
+ * @param type  the TYPE
+ * @return      the count
+ */
+static uint32_t abstract_count(const symbol_t *type) {
+    uint32_t count = type->base ? abstract_count(type->base) : 0;
+    for (const symbol_t *m = type->methods; m; m = m->next) {
+        count += (m->flags & SYM_ABSTRACT) ? 1 : 0;
+        count -= (m->overrides && (m->overrides->flags & SYM_ABSTRACT)) ? 1 : 0;
+    }
+    return count;
+}
+
+/**
+ * Checks that records of a TYPE may be made: not if it has ABSTRACT
+ * member procedures that nothing overrides (UDT HAS UNIMPLEMENTED
+ * ABSTRACT METHODS).
+ *
+ * @param s     the analysis
+ * @param type  the TYPE, or NULL for no record
+ * @param line  the line the record is made for
+ */
+void semantic_expect_concrete(semantic_t *s, const symbol_t *type, uint32_t line) {
+    if (type && abstract_count(type) > 0) {
+        semantic_raise(s, BASIC_ERR_ABSTRACT_UNIMPLEMENTED, line);
     }
 }
 

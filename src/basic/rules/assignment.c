@@ -3,7 +3,7 @@
  * ("x = 5", "a(i) += 1", "room.exits(2) = 7") or a call of one's own SUB
  * ("box 10, 10" or "box(10, 10)", "r.show 1" for a member procedure); and
  * FUNCTION = value, which sets a FUNCTION's result (PROPERTY = value, a
- * PROPERTY's).
+ * PROPERTY's). Statements that start with BASE are read here too.
  */
 #include "basic/rules/rules.h"
 
@@ -155,6 +155,32 @@ ast_node_t *rule_assignment(parser_t *p) {
     lexer_restore(&p->lx, after);
     call->a = rule_expression_list(p);
     return call;
+}
+
+/**
+ * Reads a statement that starts with BASE: with a "." after it, an
+ * assignment to a field of the record's base part or a call of one of the
+ * base's member procedures (BASE.x = 1, BASE.show); else a constructor's
+ * BASE(arguments), which makes its record's base part. One without
+ * parentheses is an error once it is known to stand where it may
+ * (resolve_symbols): the rest of the statement is passed over.
+ *
+ * @param p  the parser
+ * @return   its ASSIGN, CALL or BASE_INIT node
+ */
+ast_node_t *rule_base_statement(parser_t *p) {
+    if (lexer_lookahead(&p->lx) == TOK_DOT) {
+        return field_statement(p, rule_base(p));
+    }
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_BASE_INIT, t.line);
+    node->a          = rule_arguments(p, &node->flags);
+    if (!(node->flags & AST_PARENS)) {
+        while (!parser_at_statement_end(p)) {
+            lexer_next(&p->lx);
+        }
+    }
+    return node;
 }
 
 /**

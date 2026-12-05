@@ -38,6 +38,11 @@
  *             RECORD, T(5), or wraps a value that is converted or
  *             copied): symbol: the constructor; a: its arguments
  *   OMITTED   an argument left out, as in COLOR , 2
+ *   IS        a: the record; c: the TYPE's name (a NAME), as written,
+ *             or op its type's keyword (r IS Derived); symbol: the TYPE
+ *   BASE      the record a member procedure was called for, seen as of
+ *             its TYPE's base: number: how many BASEs were written
+ *             (BASE.BASE.x is 2), the record's MEMBER above it
  *
  *   Statements (a list of them is a block, chained through next)
  *   LABEL     text
@@ -52,6 +57,9 @@
  *   CALL      text: the SUB; a: the arguments; flags PARENS if they
  *             were in parentheses; b: for a member procedure, the MEMBER
  *             that names it (r.show), without the arguments
+ *   BASE_INIT a constructor's BASE(arguments), which makes the base part
+ *             of its record: a: the arguments; flags PARENS if they were
+ *             in parentheses; symbol: the base's constructor, if any
  *   INPUT     a: the prompt (a STRING), if any; op: the separator after
  *             it; b: the variables (NAMEs); c: the file number, if from a
  *             file; flags LINE_INPUT for LINE INPUT
@@ -114,19 +122,24 @@
  *             oper: its operator's token (TOK_PLUS, TOK_NOT, TOK_LET),
  *             text: its name, the operator's spelling ("+", "+=" for a
  *             self operator, which also has flags SELF, as LET, CAST,
- *             FOR, STEP and NEXT do); d for a member one
+ *             FOR, STEP and NEXT do); d for a member one. A SUB's or
+ *             FUNCTION's number: the line of its END
  *   DECLARE   a procedure declared: text: the name; a: the parameters;
  *             op and c: a FUNCTION's result type, TOK_NONE for a SUB;
  *             flags CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR (with
- *             oper) for those
+ *             oper) for those, VIRTUAL, ABSTRACT (with VIRTUAL) and
+ *             OVERRIDE as written (a SUB or FUNCTION may have the first
+ *             two too)
  *   TYPE      text: the name; a: the fields (DECLs), flags KEYWORD for
  *             one named as a keyword, with its STATIC fields (flags
  *             STATIC), REDIM fields (flags REDIM_FIELD) and CONSTs (flags
  *             CONSTANT); b: the member procedures
  *             (DECLAREs, flags STATIC for a STATIC one); a field sized
- *             later has a RANGE without bounds for each ANY. An alias
+ *             later has a RANGE without bounds for each ANY; d: the
+ *             base's name (a NAME) of TYPE name EXTENDS base; number:
+ *             the line of its END TYPE. An alias
  *             (TYPE Score AS INTEGER) has no fields, and its type as a
- *             DECL has it, in op and c
+ *             DECL has it, in op and c (op is TOK_NONE for a TYPE)
  *   SCOPE     body: a block with a scope of its own (SCOPE ... END SCOPE)
  *   WITH      a: the record; body; text of length 0: the name of the
  *             block's variable for the record, which ".field" uses (a
@@ -194,6 +207,9 @@ typedef enum {
     AST_TYPE,
     AST_WITH,
     AST_SCOPE,
+    AST_IS,
+    AST_BASE,
+    AST_BASE_INIT,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). FreeBASIC's whole-number
@@ -224,6 +240,9 @@ enum {
     AST_LINE_INPUT  = 1 << 12,
     AST_BOX         = 1 << 13,
     AST_FILLED      = 1 << 14,
+    AST_VIRTUAL     = 1 << 12, /* a SUB, FUNCTION or DECLARE written VIRTUAL (or ABSTRACT) */
+    AST_ABSTRACT    = 1 << 13, /* a SUB, FUNCTION or DECLARE written ABSTRACT */
+    AST_OVERRIDE    = 1 << 14, /* a DECLARE written ... OVERRIDE */
     AST_DONE        = 1 << 15, /* set by the interpreter: a STATIC DIM has run */
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */

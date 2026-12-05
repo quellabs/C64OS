@@ -144,6 +144,28 @@ ast_node_t *rule_named(parser_t *p) {
 }
 
 /**
+ * Reads BASE in a member procedure, the record it was called for seen as
+ * of its TYPE's base, or BASE.BASE for the base's base and so on, the
+ * field or member procedure to follow (FreeBASIC's BaseMemberAccess).
+ * Without a "." after it, it is an error once it is known to stand where
+ * it may (resolve_symbols).
+ *
+ * @param p  the parser
+ * @return   its BASE node
+ */
+ast_node_t *rule_base(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_BASE, t.line);
+    node->number     = 1;
+    while (lexer_peek(&p->lx).type == TOK_DOT && lexer_lookahead(&p->lx) == TOK_BASE) {
+        lexer_next(&p->lx);
+        lexer_next(&p->lx);
+        node->number++;
+    }
+    return node;
+}
+
+/**
  * Reads a record made on the spot: TYPE<name>(values), or TYPE(values)
  * with the TYPE taken from where the record goes. A value is an
  * initializer: TYPE<Room>("HALL", {1, 2, 3, 4}).
@@ -196,6 +218,9 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     if (t.type == TOK_TYPE) {
         return rule_members(p, temporary(p));
+    }
+    if (t.type == TOK_BASE) {
+        return rule_members(p, rule_base(p));
     }
 
     /* A name, with or without arguments, and any fields after it. */

@@ -213,8 +213,41 @@ static double fit(interp_t *in, token_type_t declared, double x, uint32_t line) 
 }
 
 /**
+ * Puts a record where a record of a TYPE goes when either is of a TYPE
+ * that extends that one, as FreeBASIC copies it: only the fields of the
+ * TYPE wanted. Into a record already there they are copied, and it keeps its
+ * TYPE (a BYREF parameter's record may extend that one too); else the
+ * record is cut down to those fields and is of that TYPE.
+ *
+ * @param in     the interpreter
+ * @param type   the TYPE wanted
+ * @param dst    the cell
+ * @param value  the record, which the cell takes over
+ */
+static void slice(interp_t *in, const symbol_t *type, cell_t *dst, cell_t value) {
+    basic_record_t *from = value.record;
+    if (dst->tag == CELL_RECORD) {
+        for (uint32_t i = 0; i < type->frame; i++) {
+            cell_move(in->heap, &dst->record->cells[i], from->cells[i]);
+            from->cells[i] = cell_number(0);
+        }
+        cell_clear(in->heap, &value);
+        return;
+    }
+
+    /* The fields of the TYPEs that extend it go, never made in the copy. */
+    for (uint32_t i = type->frame; i < from->count; i++) {
+        cell_clear(in->heap, &from->cells[i]);
+    }
+    from->count = type->frame;
+    from->type  = type;
+    cell_move(in->heap, dst, value);
+}
+
+/**
  * Puts a value into a variable's or element's cell, fitted to the type it
- * was declared with. The cell takes over the value.
+ * was declared with (a record of a TYPE that extends the one declared is
+ * cut down to it: slice). The cell takes over the value.
  *
  * @param in     the interpreter
  * @param sym    the variable's symbol, for its type
@@ -225,6 +258,13 @@ static double fit(interp_t *in, token_type_t declared, double x, uint32_t line) 
 void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line) {
     if (sym->type == TYPE_DOUBLE) {
         value.number = fit(in, sym->declared, value.number, line);
+    }
+    bool other = value.tag == CELL_RECORD
+                 && (value.record->type != sym->record
+                     || (dst->tag == CELL_RECORD && dst->record->type != sym->record));
+    if (sym->type == TYPE_RECORD && sym->record && other) {
+        slice(in, sym->record, dst, value);
+        return;
     }
     cell_move(in->heap, dst, value);
 }
@@ -459,6 +499,20 @@ double operate(interp_t *in, token_type_t op, double a, double b, uint32_t line)
 }
 
 /**
+ * Works out IS: whether a record is of a TYPE, or of one that extends it.
+ *
+ * @param in    the interpreter
+ * @param node  the IS
+ * @return      true if it is
+ */
+static bool eval_is(interp_t *in, const ast_node_t *node) {
+    const cell_t   *cell = symbols_is_place(node->a) ? target_cell(in, node->a)
+                                                     : temporary(in, eval(in, node->a), node->line);
+    const symbol_t *type = cell->tag == CELL_RECORD ? cell->record->type : node->a->symbol->record;
+    return type == node->symbol || symbols_base_level(type, node->symbol) > 0;
+}
+
+/**
  * Works out an expression.
  *
  * @param in    the interpreter
@@ -479,6 +533,8 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
         return eval_record(in, node);
     case AST_CONSTRUCT:
         return eval_construct(in, node);
+    case AST_IS:
+        return cell_number(eval_is(in, node) ? -1 : 0);
     case AST_BUILTIN:
         return call_builtin(in, node);
     case AST_UNARY: {

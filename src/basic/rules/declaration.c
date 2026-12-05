@@ -502,6 +502,19 @@ static bool fields_end(parser_t *p) {
 }
 
 /**
+ * Notes a TYPE, or an alias, as read: member procedures defined below it
+ * find their TYPE (parser_own_field), a TYPE below may extend it.
+ *
+ * @param p     the parser
+ * @param node  the TYPE
+ */
+static void note_type(parser_t *p, const ast_node_t *node) {
+    parser_type_t *seen = ast_alloc(p->arena, sizeof(parser_type_t), node->line);
+    *seen               = (parser_type_t){ node, p->types };
+    p->types            = seen;
+}
+
+/**
  * Reads TYPE AS type name, name, ...: several names for one type at once.
  *
  * @param p     the parser
@@ -520,6 +533,7 @@ static ast_node_t *aliases(parser_t *p, uint32_t line) {
         node->op         = type;
         node->c          = name;
         ast_list_add(&list, node);
+        note_type(p, node);
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
 }
@@ -571,15 +585,61 @@ static bool has_fields(const ast_node_t *list) {
 }
 
 /**
- * Reads a TYPE's fields and member procedures, up to and with END TYPE,
- * with its STATIC fields, REDIM fields and CONSTs among the fields. A
- * TYPE has at least one field; one named as a keyword proper (END) only
- * if it has no member procedures, as in FreeBASIC.
+ * Whether a TYPE's records know their TYPE when the program runs (RTTI,
+ * which VIRTUAL procedures and IS need): those of a TYPE that extends
+ * OBJECT, or one that does, and so on.
  *
  * @param p     the parser
- * @param node  the TYPE, which gets the fields in a, the procedures in b
+ * @param type  the TYPE, its base's name in d if it has one
+ * @return      true if they do
+ */
+static bool has_rtti(const parser_t *p, const ast_node_t *type) {
+    for (const ast_node_t *t = type; t && t->d; t = parser_find_type(p, t->d)) {
+        if (parser_same_name(t->d, "OBJECT", 6)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Reads the base of TYPE name EXTENDS base: OBJECT, or a TYPE written
+ * above or an alias of one (EXPECTED IDENTIFIER else, as fbc finds no
+ * such TYPE); a type's keyword is NOT EXTENDING A TYPE/UNION.
+ *
+ * @param p  the parser
+ * @return   the base's NAME
+ */
+static ast_node_t *base_type(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type != TOK_IDENTIFIER) {
+        rule_type(p, NULL);
+        parser_raise(p, BASIC_ERR_EXPECTED_CLASS_TYPE, t.line);
+    }
+    ast_node_t       *name = parser_name(p, AST_NAME);
+    const ast_node_t *base = parser_find_type(p, name);
+    if (!parser_same_name(name, "OBJECT", 6) && !base) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
+    }
+    if (base && base->op != TOK_NONE) {
+        parser_raise(p, BASIC_ERR_EXPECTED_CLASS_TYPE, t.line); /* an alias of a keyword's type */
+    }
+    return name;
+}
+
+/**
+ * Reads a TYPE's fields and member procedures, up to and with END TYPE,
+ * with its STATIC fields, REDIM fields and CONSTs among the fields. A
+ * TYPE has at least one field, or a base it extends; one named as a
+ * keyword proper (END) only if it has no member procedures, as in
+ * FreeBASIC.
+ *
+ * @param p     the parser
+ * @param node  the TYPE, which gets the fields in a, the procedures in b;
+ *              its base's name in d if it has one
  */
 static void type_body(parser_t *p, ast_node_t *node) {
+    bool       rtti = has_rtti(p, node);
     ast_list_t list, methods;
     ast_list_init(&list);
     ast_list_init(&methods);
@@ -593,7 +653,7 @@ static void type_body(parser_t *p, ast_node_t *node) {
         if (next == TOK_PRIVATE || next == TOK_PUBLIC || next == TOK_PROTECTED) {
             flags = access(p);
         } else if (next == TOK_DECLARE) {
-            ast_list_add(&methods, mark(rule_member_declaration(p), flags));
+            ast_list_add(&methods, mark(rule_member_declaration(p, rtti), flags));
         } else if (next == TOK_STATIC) {
             ast_list_add(&list, mark(static_fields(p), flags));
         } else if (next == TOK_REDIM) {
@@ -610,7 +670,8 @@ static void type_body(parser_t *p, ast_node_t *node) {
     /* END TYPE, where fbc tells what is wrong with the whole. */
     token_t end = lexer_match(&p->lx, TOK_END);
     lexer_match(&p->lx, TOK_TYPE);
-    if (!has_fields(list.first)) {
+    node->number = end.line; /* where fbc reports what the TYPE lacks */
+    if (!has_fields(list.first) && !node->d) {
         parser_raise(p, BASIC_ERR_EMPTY_TYPE, end.line);
     }
     for (const ast_node_t *field = list.first; field && methods.first; field = field->next) {
@@ -623,9 +684,10 @@ static void type_body(parser_t *p, ast_node_t *node) {
 }
 
 /**
- * Reads TYPE name, its fields, and END TYPE; or TYPE name AS type, or TYPE
- * AS type name, ..., other names for a type. Like a SUB, a TYPE stands in
- * the program itself, never inside a block, and cannot be typed at READY.
+ * Reads TYPE name [EXTENDS base], its fields, and END TYPE; or TYPE name
+ * AS type, or TYPE AS type name, ..., other names for a type. Like a SUB,
+ * a TYPE stands in the program itself, never inside a block, and cannot
+ * be typed at READY.
  *
  * @param p  the parser
  * @return   its TYPE node; for several names, one each, chained
@@ -643,14 +705,14 @@ ast_node_t *rule_type_declaration(parser_t *p) {
     node->line       = t.line;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         node->op = rule_type(p, &node->c);
+        note_type(p, node);
         return node;
+    }
+    if (lexer_optional_match(&p->lx, TOK_EXTENDS, NULL)) {
+        node->d = base_type(p);
     }
 
     type_body(p, node);
-
-    /* Noted for the member procedures defined below (parser_own_field). */
-    parser_type_t *seen = ast_alloc(p->arena, sizeof(parser_type_t), node->line);
-    *seen               = (parser_type_t){ node, p->types };
-    p->types            = seen;
+    note_type(p, node);
     return node;
 }

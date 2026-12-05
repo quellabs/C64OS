@@ -637,8 +637,9 @@ map(1).spot.x += 1
   where a `PRIVATE` destructor would destroy it `?DESTRUCTOR HAS NO
   PUBLIC ACCESS ERROR`, at the `DIM` or the field; a `BYVAL` parameter
   is not checked, as in FreeBASIC. Records are copied whatever their
-  fields. `PROTECTED` is the same as `PRIVATE` until there is
-  inheritance. The `:` must follow (`?EXPECTED ':' ERROR`).
+  fields. `PROTECTED` is like `PRIVATE`, but the member procedures of a
+  `TYPE` that extends it may use it too (see inheritance below). The `:`
+  must follow (`?EXPECTED ':' ERROR`).
 - `STATIC`, `CONST` and `REDIM` in a `TYPE` declare members of the `TYPE`
   itself rather than of each record:
 
@@ -700,7 +701,88 @@ map(1).spot.x += 1
   `REDIM a(1 TO 3) AS INTEGER` declares a field that is a dynamic array,
   sized so at first; `REDIM r.a(5)` resizes it later. The access rules hold
   for all of these.
-- Not yet: inheritance, `UNION`, and fixed-length strings.
+- A `TYPE` may extend another, its base: its records have the base's
+  fields first, then its own, and its member procedures, constructors
+  and destructor work on both. `BASE` is `this` seen as of the base's
+  `TYPE` (`BASE.x`, `BASE.show()`, `BASE.BASE.x` for the base's base):
+
+  ```basic
+  TYPE Shape EXTENDS OBJECT
+      title AS STRING
+      DECLARE CONSTRUCTOR ()
+      DECLARE CONSTRUCTOR (BYVAL t AS STRING)
+      DECLARE ABSTRACT FUNCTION area () AS DOUBLE
+      DECLARE VIRTUAL SUB report ()
+  END TYPE
+
+  CONSTRUCTOR Shape ()                  ' a base needs one without arguments
+      title = "SHAPE"
+  END CONSTRUCTOR
+
+  CONSTRUCTOR Shape (BYVAL t AS STRING)
+      title = t
+  END CONSTRUCTOR
+
+  SUB Shape.report ()
+      PRINT title; area()               ' area() of the record's TYPE
+  END SUB
+
+  TYPE Square EXTENDS Shape
+      side AS DOUBLE
+      DECLARE CONSTRUCTOR (BYVAL s AS DOUBLE)
+      DECLARE FUNCTION area () AS DOUBLE OVERRIDE
+  END TYPE
+
+  CONSTRUCTOR Square (BYVAL s AS DOUBLE)
+      BASE("SQUARE")                    ' the base's part, first
+      side = s
+  END CONSTRUCTOR
+
+  FUNCTION Square.area () AS DOUBLE
+      RETURN side * side
+  END FUNCTION
+
+  SUB describe (BYREF s AS Shape)
+      s.report()
+      PRINT s IS Square
+  END SUB
+
+  DIM sq AS Square = Square(3)
+  describe sq                           ' SQUARE 9, then -1
+  ```
+
+  A record is made a part at a time: the base's part (by its constructor
+  without arguments, or by `BASE(arguments)`, the first thing a
+  constructor does, after labels and `DIM`s that make nothing:
+  `?BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR ERROR`; for a base
+  without constructors the arguments are its fields' values), then the
+  `TYPE`'s own fields, then the constructor's body. It is destroyed the
+  other way round: the destructor, the own fields, then the base's part.
+  A record of a `TYPE` that extends another goes wherever one of the base
+  goes (a parameter, an assignment), and only the base's fields are
+  copied; one of the base cannot go where the derived `TYPE` is wanted.
+  Among overloads, the one for the nearest base fits best. `(...)` and
+  `TYPE<name>(...)` take the base's part first: `TYPE<Derived>((1, 2), 3)`,
+  or flattened, `TYPE<Derived>(1, 2, 3)`; a record field without its own
+  parentheses takes the values that follow too.
+
+  A name in the `TYPE` hides the same name in its base, overloads
+  included. `TYPE name EXTENDS OBJECT` gives records that know their
+  `TYPE` at run time; only those (and the `TYPE`s extending them) may
+  have `VIRTUAL` and `ABSTRACT` member procedures (`?METHOD DECLARED
+  VIRTUAL, BUT UDT DOES NOT EXTEND OBJECT ERROR`) and be tested with
+  `record IS Type` (-1 if the record is of that `TYPE` or one extending
+  it; it binds tighter than `=`). A call of a `VIRTUAL` procedure runs the
+  one that overrides it in the record's `TYPE`, except on `BASE`, while a
+  constructor or destructor of a base runs (the base's own then), and an
+  override that is not `VIRTUAL` itself is not overridden further.
+  An `ABSTRACT` one has no body, and no record of a `TYPE` that does not
+  override all of them can be made (`?UDT HAS UNIMPLEMENTED ABSTRACT
+  METHODS ERROR`). `OVERRIDE` after a `DECLARE` checks that it overrides
+  one (`?NOT OVERRIDING ANY VIRTUAL METHOD ERROR`); an override has the
+  same parameters and result type.
+- Not yet: `UNION`, fixed-length strings, `FIELD =` alignment, and
+  `IMPLEMENTS` (interfaces, which FreeBASIC does not have yet either).
 
 ### Operators
 
@@ -1139,6 +1221,24 @@ keeps high numbers free for them). The numbers never change.
 | `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB` (`RETURN` may leave a constructor, destructor or property's setter too, but `EXIT SUB` not a setter); `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (a getter takes `RETURN value`, not `EXIT FUNCTION`) (*before*) |
 | `ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK`, `ILLEGAL OUTSIDE A DESTRUCTOR BLOCK`, `ILLEGAL OUTSIDE A PROPERTY BLOCK` | `EXIT CONSTRUCTOR` outside a constructor; `EXIT DESTRUCTOR` outside a destructor; `EXIT PROPERTY` or `PROPERTY = value` outside a property (*before*) |
 | `EXPECTED 'PROPERTY'` | `FUNCTION = value` in a property's getter (*before*) |
+| `NOT EXTENDING A TYPE/UNION (A TYPE/UNION CAN ONLY EXTEND OTHER TYPES/UNIONS)` | `EXTENDS` followed by a keyword's type, or an alias of one (*before*) |
+| `ILLEGAL OUTSIDE A CLASS, TYPE OR UNION METHOD` | `BASE` outside a member procedure that has `this` (*before*) |
+| `CLASS, TYPE OR UNION NOT DERIVED` | `BASE` in a `TYPE` without a base, or more `BASE`s than it has (*before*) |
+| `EXPECTED PERIOD ('.')` | `BASE` not followed by `.` (*before*) |
+| `BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR` | `BASE(...)` after anything that runs, or twice (*before*) |
+| `EXPECTED A CLASS, TYPE OR UNION SYMBOL TYPE`, `SYMBOL TYPE HAS NO RUN-TIME TYPE INFO (RTTI)`, `TYPES HAVE NO HIERARCHICAL RELATION` | `IS` on something that is no record, or of a `TYPE` that does not extend `OBJECT`; `IS` with a `TYPE` that does not extend the record's (*before*) |
+| `METHOD DECLARED VIRTUAL, BUT UDT DOES NOT EXTEND OBJECT`, `METHOD DECLARED ABSTRACT, BUT UDT DOES NOT EXTEND OBJECT` | `VIRTUAL` or `ABSTRACT` in a `TYPE` whose records do not know their `TYPE` (*before*) |
+| `VIRTUAL USED ON NON-MEMBER PROCEDURE`, `ABSTRACT USED ON NON-MEMBER PROCEDURE` | `VIRTUAL SUB` or `ABSTRACT SUB` outside a `TYPE` (*before*) |
+| `VIRTUAL USED HERE, BUT NOT THE IN THE DECLARE STATEMENT`, `ABSTRACT USED HERE, BUT NOT THE IN THE DECLARE STATEMENT` | a definition that says `VIRTUAL` or `ABSTRACT` where its `DECLARE` does not (*before*) |
+| `IMPLEMENTED BODY FOR AN ABSTRACT METHOD` | a definition of an `ABSTRACT` member procedure (*before*) |
+| `CONSTRUCTOR DECLARED VIRTUAL`, `CONSTRUCTOR DECLARED ABSTRACT`, `DESTRUCTOR DECLARED ABSTRACT` | those declarations (*before*) |
+| `NOT OVERRIDING ANY VIRTUAL METHOD` | `OVERRIDE` on one that overrides no `VIRTUAL` member procedure of a base (*before*) |
+| `OVERRIDE HAS DIFFERENT RETURN TYPE THAN OVERRIDDEN METHOD` | an override of a `VIRTUAL` member procedure that gives another type, or is a `SUB` for a `FUNCTION` (*before*) |
+| `UDT HAS UNIMPLEMENTED ABSTRACT METHODS` | a record (`DIM`, a field, a `BYVAL` parameter, a result, `TYPE<name>(...)`) of a `TYPE` with `ABSTRACT` member procedures nothing overrides (*before*) |
+| `NON-VIRTUAL CALL TO ABSTRACT METHOD` | an `ABSTRACT` member procedure called on `BASE` (*before*) |
+| `ILLEGAL NON-STATIC MEMBER ACCESS` | `Type.field` for a field of the `TYPE`'s base (*before*) |
+| `ACCESSING BASE UDT'S PRIVATE DEFAULT CONSTRUCTOR`, `ACCESSING BASE UDT'S PRIVATE DESTRUCTOR` | a `TYPE` whose base's constructor without arguments or destructor is `PRIVATE`, at its `END TYPE` (the destructor's: at its own destructor's `END DESTRUCTOR`, if it has one) (*before*) |
+| `MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR REQUIRES MANUAL INITIALIZATION)`, `MISSING UDT.CONSTRUCTOR(BYREF AS CONST UDT) IMPLEMENTATION (...)` | a `TYPE` whose base has constructors but none without arguments, without constructors of its own or with them (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE` | a block closed that was not opened (*before*) |
 | `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open (*before*) |
 
@@ -1255,7 +1355,5 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- The rest of objects: inheritance (member procedures, constructors,
-  destructors, properties, operators, access rules and static members
-  exist).
-  Pointers are not planned.
+- Pointers are not planned, so neither are `NEW`, `DELETE` and the
+  virtual destructor calls they need.

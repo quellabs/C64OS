@@ -277,38 +277,81 @@ static void property_tail(parser_t *p, ast_node_t *node, uint32_t line) {
 }
 
 /**
- * Reads DECLARE SUB name [(parameters)], DECLARE FUNCTION name
- * [(parameters)] AS type, DECLARE PROPERTY name [(parameters)] [AS type]
- * or DECLARE OPERATOR op [(parameters)] [AS type]; in a TYPE, a member
- * procedure, defined later as SUB Type.name, or DECLARE CONSTRUCTOR or
- * DESTRUCTOR. A member SUB or FUNCTION may be STATIC (flag STATIC): it
- * has no THIS. A PROPERTY, constructor or destructor cannot be (MEMBER
- * CANNOT BE STATIC).
+ * Reads ABSTRACT or VIRTUAL before a member procedure's keyword, if one
+ * is there: only in a TYPE that extends OBJECT, whose records know their
+ * TYPE (METHOD DECLARED VIRTUAL, BUT UDT DOES NOT EXTEND OBJECT).
  *
- * @param p       the parser
- * @param member  true in a TYPE
- * @return        its DECLARE node
+ * @param p     the parser
+ * @param rtti  true in a TYPE that extends OBJECT
+ * @return      AST_VIRTUAL, with AST_ABSTRACT for ABSTRACT; 0 for none
  */
-static ast_node_t *declaration(parser_t *p, bool member) {
-    lexer_match(&p->lx, TOK_DECLARE);
-    bool    is_static = member && lexer_optional_match(&p->lx, TOK_STATIC, NULL);
-    token_t t         = lexer_peek(&p->lx);
-    if (t.type != TOK_SUB && t.type != TOK_FUNCTION && t.type != TOK_CONSTRUCTOR
-        && t.type != TOK_DESTRUCTOR && t.type != TOK_PROPERTY && t.type != TOK_OPERATOR) {
-        parser_unexpected(p);
-    }
-    if (is_static
-        && (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR || t.type == TOK_PROPERTY)) {
-        parser_raise(p, BASIC_ERR_MEMBER_CANNOT_BE_STATIC, t.line);
+static uint32_t virtual_attribute(parser_t *p, bool rtti) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type != TOK_VIRTUAL && t.type != TOK_ABSTRACT) {
+        return 0;
     }
     lexer_next(&p->lx);
-    if (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR) {
-        return special_declaration(p, t);
+    bool abstract = t.type == TOK_ABSTRACT;
+    if (!rtti) {
+        parser_raise(p, abstract ? BASIC_ERR_ABSTRACT_WITHOUT_RTTI : BASIC_ERR_VIRTUAL_WITHOUT_RTTI,
+                     t.line);
     }
-    if (t.type == TOK_OPERATOR) {
-        return operator_declaration(p, t, member, is_static);
-    }
+    return abstract ? AST_VIRTUAL | AST_ABSTRACT : AST_VIRTUAL;
+}
 
+/**
+ * Checks VIRTUAL or ABSTRACT against the procedure it is written on: no
+ * constructor may be either, no destructor ABSTRACT, as in FreeBASIC.
+ *
+ * @param p      the parser
+ * @param flags  AST_VIRTUAL and AST_ABSTRACT as written
+ * @param t      the procedure's keyword
+ */
+static void expect_virtual_allowed(parser_t *p, uint32_t flags, token_t t) {
+    bool abstract = flags & AST_ABSTRACT;
+    if ((flags & AST_VIRTUAL) && t.type == TOK_CONSTRUCTOR) {
+        parser_raise(p, abstract ? BASIC_ERR_ABSTRACT_CONSTRUCTOR : BASIC_ERR_VIRTUAL_CONSTRUCTOR,
+                     t.line);
+    }
+    if (abstract && t.type == TOK_DESTRUCTOR) {
+        parser_raise(p, BASIC_ERR_ABSTRACT_DESTRUCTOR, t.line);
+    }
+}
+
+/**
+ * Reads OVERRIDE after a member procedure's DECLARE, if it is there: a
+ * word FreeBASIC does not reserve, which says the procedure overrides a
+ * VIRTUAL one of a base (checked by collect_types).
+ *
+ * @param p  the parser
+ * @return   AST_OVERRIDE, or 0 if it is not there
+ */
+static uint32_t override_attribute(parser_t *p) {
+    static const char word[] = "OVERRIDE";
+    token_t           t      = lexer_peek(&p->lx);
+    if (t.type != TOK_IDENTIFIER || t.length != sizeof word - 1) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < t.length; i++) {
+        char c = p->lx.source[t.offset + i];
+        if ((c >= 'a' && c <= 'z' ? (char)(c - 32) : c) != word[i]) {
+            return 0;
+        }
+    }
+    lexer_next(&p->lx);
+    return AST_OVERRIDE;
+}
+
+/**
+ * Reads the rest of DECLARE SUB name [(parameters)], DECLARE FUNCTION name
+ * [(parameters)] AS type or DECLARE PROPERTY name [(parameters)] [AS
+ * type], after the keyword.
+ *
+ * @param p  the parser
+ * @param t  the keyword, already taken
+ * @return   its DECLARE node
+ */
+static ast_node_t *named_declaration(parser_t *p, token_t t) {
     /* A keyword proper is no name for it (FreeBASIC: DUPLICATED DEFINITION). */
     token_t name = lexer_peek(&p->lx);
     if (token_reserved(name.type)) {
@@ -322,18 +365,62 @@ static ast_node_t *declaration(parser_t *p, bool member) {
         lexer_match(&p->lx, TOK_AS);
         node->op = rule_type(p, &node->c);
     }
-    node->flags |= is_static ? AST_STATIC : 0;
+    return node;
+}
+
+/**
+ * Reads DECLARE SUB name [(parameters)], DECLARE FUNCTION name
+ * [(parameters)] AS type, DECLARE PROPERTY name [(parameters)] [AS type]
+ * or DECLARE OPERATOR op [(parameters)] [AS type]; in a TYPE, a member
+ * procedure, defined later as SUB Type.name, or DECLARE CONSTRUCTOR or
+ * DESTRUCTOR. A member SUB or FUNCTION may be STATIC (flag STATIC): it
+ * has no THIS. A PROPERTY, constructor or destructor cannot be (MEMBER
+ * CANNOT BE STATIC). One that is not STATIC may be VIRTUAL or ABSTRACT,
+ * and be followed by OVERRIDE.
+ *
+ * @param p       the parser
+ * @param member  true in a TYPE
+ * @param rtti    true in a TYPE that extends OBJECT
+ * @return        its DECLARE node
+ */
+static ast_node_t *declaration(parser_t *p, bool member, bool rtti) {
+    lexer_match(&p->lx, TOK_DECLARE);
+    bool     is_static = member && lexer_optional_match(&p->lx, TOK_STATIC, NULL);
+    uint32_t flags     = member && !is_static ? virtual_attribute(p, rtti) : 0;
+    token_t  t         = lexer_peek(&p->lx);
+    if (t.type != TOK_SUB && t.type != TOK_FUNCTION && t.type != TOK_CONSTRUCTOR
+        && t.type != TOK_DESTRUCTOR && t.type != TOK_PROPERTY && t.type != TOK_OPERATOR) {
+        parser_unexpected(p);
+    }
+    if (is_static
+        && (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR || t.type == TOK_PROPERTY)) {
+        parser_raise(p, BASIC_ERR_MEMBER_CANNOT_BE_STATIC, t.line);
+    }
+    expect_virtual_allowed(p, flags, t);
+    lexer_next(&p->lx);
+
+    /* The head, as its keyword has it, then what follows it. */
+    ast_node_t *node;
+    if (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR) {
+        node = special_declaration(p, t);
+    } else if (t.type == TOK_OPERATOR) {
+        node = operator_declaration(p, t, member, is_static);
+    } else {
+        node = named_declaration(p, t);
+    }
+    node->flags |= flags | (is_static ? AST_STATIC : 0) | (member ? override_attribute(p) : 0);
     return node;
 }
 
 /**
  * Reads a member procedure's DECLARE in a TYPE.
  *
- * @param p  the parser
- * @return   its DECLARE node
+ * @param p     the parser
+ * @param rtti  true in a TYPE that extends OBJECT
+ * @return      its DECLARE node
  */
-ast_node_t *rule_member_declaration(parser_t *p) {
-    return declaration(p, true);
+ast_node_t *rule_member_declaration(parser_t *p, bool rtti) {
+    return declaration(p, true, rtti);
 }
 
 /**
@@ -354,7 +441,7 @@ ast_node_t *rule_declare(parser_t *p) {
         lexer_next(&p->lx);
         parser_unexpected(p);
     }
-    return declaration(p, false);
+    return declaration(p, false, false);
 }
 
 /**
@@ -479,31 +566,37 @@ static block_end_t procedure_end(token_type_t type, basic_error_code_t *error) {
 }
 
 /**
- * Finds a TYPE read so far by its name.
+ * Checks that a procedure written STATIC, VIRTUAL or ABSTRACT is a member
+ * procedure (STATIC USED ON NON-MEMBER PROCEDURE and the like), and
+ * which one VIRTUAL or ABSTRACT may be written on.
  *
- * @param p     the parser
- * @param name  the name (a NAME)
- * @return      the TYPE, or NULL if none of the name is above
+ * @param p       the parser
+ * @param node    the SUB or FUNCTION, its head read
+ * @param prefix  AST_STATIC, AST_VIRTUAL and AST_ABSTRACT as written
+ * @param t       its keyword
  */
-static const ast_node_t *owner_type(const parser_t *p, const ast_node_t *name) {
-    for (const parser_type_t *t = p->types; t; t = t->next) {
-        if (parser_same_name(t->type, name->text, name->length)) {
-            return t->type;
-        }
+static void expect_member(parser_t *p, const ast_node_t *node, uint32_t prefix, token_t t) {
+    if (prefix && !node->d) {
+        parser_raise(p,
+                     (prefix & AST_STATIC)     ? BASIC_ERR_STATIC_NON_MEMBER
+                     : (prefix & AST_ABSTRACT) ? BASIC_ERR_ABSTRACT_NON_MEMBER
+                                               : BASIC_ERR_VIRTUAL_NON_MEMBER,
+                     t.line);
     }
-    return NULL;
+    expect_virtual_allowed(p, prefix, t);
 }
 
 /**
  * Reads a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR, up
- * to its END SUB or the like. One written STATIC must be a member
- * procedure (STATIC USED ON NON-MEMBER PROCEDURE), and gets flag STATIC.
+ * to its END SUB or the like. One written STATIC, VIRTUAL or ABSTRACT
+ * must be a member procedure, and gets the flag.
  *
- * @param p          the parser
- * @param is_static  true after STATIC
- * @return           its SUB or FUNCTION node
+ * @param p       the parser
+ * @param prefix  AST_STATIC after STATIC, AST_VIRTUAL after VIRTUAL, with
+ *                AST_ABSTRACT after ABSTRACT; else 0
+ * @return        its SUB or FUNCTION node
  */
-static ast_node_t *procedure(parser_t *p, bool is_static) {
+static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
     token_t t = lexer_next(&p->lx);
     parser_top_level(p, t.line);
 
@@ -524,20 +617,22 @@ static ast_node_t *procedure(parser_t *p, bool is_static) {
     } else if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);
     }
-    if (is_static && !node->d) {
-        parser_raise(p, BASIC_ERR_STATIC_NON_MEMBER, t.line);
+    expect_member(p, node, prefix, t);
+    node->flags |= prefix;
+    if (override_attribute(p)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, t.line); /* only after a DECLARE */
     }
-    node->flags |= is_static ? AST_STATIC : 0;
 
     /* The statements, up to the matching END; a member procedure's see
      * its TYPE's fields (parser_own_field). */
     basic_error_code_t unclosed;
     block_end_t        end = procedure_end(t.type, &unclosed);
-    p->owner               = node->d ? owner_type(p, node->d) : NULL;
+    p->owner               = node->d ? parser_find_type(p, node->d) : NULL;
     p->procedure           = true;
     node->body             = parser_body(p, BLOCK_ENDS(end));
     p->procedure           = false;
     p->owner               = NULL;
+    node->number           = lexer_peek(&p->lx).line; /* where fbc reports what it lacks */
     parser_end_block(p, end, unclosed, node->line);
     return node;
 }
@@ -550,7 +645,7 @@ static ast_node_t *procedure(parser_t *p, bool is_static) {
  * @return   its SUB or FUNCTION node
  */
 ast_node_t *rule_procedure(parser_t *p) {
-    return procedure(p, false);
+    return procedure(p, 0);
 }
 
 /**
@@ -562,5 +657,21 @@ ast_node_t *rule_procedure(parser_t *p) {
  */
 ast_node_t *rule_static_procedure(parser_t *p) {
     lexer_match(&p->lx, TOK_STATIC);
-    return procedure(p, true);
+    return procedure(p, AST_STATIC);
+}
+
+/**
+ * Reads VIRTUAL SUB Type.name ... END SUB, or another member procedure
+ * after VIRTUAL or ABSTRACT: one its TYPE declares so (checked by
+ * collect_procedures).
+ *
+ * @param p  the parser
+ * @return   its SUB or FUNCTION node
+ */
+ast_node_t *rule_virtual_procedure(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    if (!rule_is_procedure(lexer_peek(&p->lx).type)) {
+        parser_unexpected(p);
+    }
+    return procedure(p, t.type == TOK_ABSTRACT ? AST_VIRTUAL | AST_ABSTRACT : AST_VIRTUAL);
 }

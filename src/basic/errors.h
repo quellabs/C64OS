@@ -178,7 +178,43 @@
     X(EXPECTED_VAR_LEN_ARRAY, "EXPECTED VAR-LEN ARRAY", 0)                                         \
     X(EXTERN_INITIALIZED, "EXTERN OR COMMON VARIABLES CANNOT BE INITIALIZED", 0)                   \
     X(VAR_LEN_STRING_INITIALIZED, "VAR-LEN STRINGS CANNOT BE INITIALIZED", 0)                      \
-    X(RESULT_OUTSIDE_FUNCTION, "FUNCTION RESULT ASSIGNMENT OUTSIDE OF THE FUNCTION", 0)
+    X(RESULT_OUTSIDE_FUNCTION, "FUNCTION RESULT ASSIGNMENT OUTSIDE OF THE FUNCTION", 0)            \
+    X(EXPECTED_CLASS_TYPE,                                                                         \
+      "NOT EXTENDING A TYPE/UNION (A TYPE/UNION CAN ONLY EXTEND OTHER TYPES/UNIONS)", 0)           \
+    X(ILLEGAL_OUTSIDE_METHOD, "ILLEGAL OUTSIDE A CLASS, TYPE OR UNION METHOD", 0)                  \
+    X(CLASS_NOT_DERIVED, "CLASS, TYPE OR UNION NOT DERIVED", 0)                                    \
+    X(NO_RTTI, "SYMBOL TYPE HAS NO RUN-TIME TYPE INFO (RTTI)", 0)                                  \
+    X(TYPES_NOT_RELATED, "TYPES HAVE NO HIERARCHICAL RELATION", 0)                                 \
+    X(EXPECTED_UDT_TYPE, "EXPECTED A CLASS, TYPE OR UNION SYMBOL TYPE", 0)                         \
+    X(ABSTRACT_UNIMPLEMENTED, "UDT HAS UNIMPLEMENTED ABSTRACT METHODS", 0)                         \
+    X(CALL_TO_ABSTRACT, "NON-VIRTUAL CALL TO ABSTRACT METHOD", 0)                                  \
+    X(BASE_INIT_NOT_FIRST, "BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR", 0)                      \
+    X(NEED_DEFAULT_CONSTRUCTOR,                                                                    \
+      "MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR "          \
+      "REQUIRES MANUAL INITIALIZATION)",                                                           \
+      0)                                                                                           \
+    X(NEED_COPY_CONSTRUCTOR,                                                                       \
+      "MISSING UDT.CONSTRUCTOR(BYREF AS CONST UDT) IMPLEMENTATION (BASE UDT WITHOUT DEFAULT "      \
+      "CONSTRUCTOR REQUIRES MANUAL INITIALIZATION)",                                               \
+      0)                                                                                           \
+    X(NO_ACCESS_TO_BASE_DEFAULT_CONSTRUCTOR, "ACCESSING BASE UDT'S PRIVATE DEFAULT CONSTRUCTOR",   \
+      0)                                                                                           \
+    X(NO_ACCESS_TO_BASE_DESTRUCTOR, "ACCESSING BASE UDT'S PRIVATE DESTRUCTOR", 0)                  \
+    X(ILLEGAL_NON_STATIC_ACCESS, "ILLEGAL NON-STATIC MEMBER ACCESS", 0)                            \
+    X(ABSTRACT_CONSTRUCTOR, "CONSTRUCTOR DECLARED ABSTRACT", 0)                                    \
+    X(VIRTUAL_CONSTRUCTOR, "CONSTRUCTOR DECLARED VIRTUAL", 0)                                      \
+    X(ABSTRACT_DESTRUCTOR, "DESTRUCTOR DECLARED ABSTRACT", 0)                                      \
+    X(VIRTUAL_NOT_IN_DECLARE, "VIRTUAL USED HERE, BUT NOT THE IN THE DECLARE STATEMENT", 0)        \
+    X(ABSTRACT_NOT_IN_DECLARE, "ABSTRACT USED HERE, BUT NOT THE IN THE DECLARE STATEMENT", 0)      \
+    X(VIRTUAL_WITHOUT_RTTI, "METHOD DECLARED VIRTUAL, BUT UDT DOES NOT EXTEND OBJECT", 0)          \
+    X(ABSTRACT_WITHOUT_RTTI, "METHOD DECLARED ABSTRACT, BUT UDT DOES NOT EXTEND OBJECT", 0)        \
+    X(OVERRIDING_NOTHING, "NOT OVERRIDING ANY VIRTUAL METHOD", 0)                                  \
+    X(ABSTRACT_BODY, "IMPLEMENTED BODY FOR AN ABSTRACT METHOD", 0)                                 \
+    X(OVERRIDE_RESULT_DIFFERS, "OVERRIDE HAS DIFFERENT RETURN TYPE THAN OVERRIDDEN METHOD", 0)     \
+    X(OVERRIDE_PARAMETERS_DIFFER, "OVERRIDE HAS DIFFERENT PARAMETERS THAN OVERRIDDEN METHOD", 0)   \
+    X(ABSTRACT_NON_MEMBER, "ABSTRACT USED ON NON-MEMBER PROCEDURE", 0)                             \
+    X(VIRTUAL_NON_MEMBER, "VIRTUAL USED ON NON-MEMBER PROCEDURE", 0)                               \
+    X(EXPECTED_PERIOD, "EXPECTED PERIOD ('.')", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

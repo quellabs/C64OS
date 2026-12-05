@@ -35,6 +35,11 @@
  * definition, is a DUPLICATED DEFINITION. One declared and never defined
  * cannot be called (check_types).
  *
+ * A definition must say VIRTUAL or ABSTRACT only of one declared so, and
+ * none may define one declared ABSTRACT. No procedure takes (BYVAL) or
+ * gives a record of a TYPE with ABSTRACT member procedures nothing
+ * overrides (UDT HAS UNIMPLEMENTED ABSTRACT METHODS).
+ *
  * SUBs, FUNCTIONs and DECLAREs stand only in the program itself (the
  * parser and validate_placement see to that), so this pass needs no walk:
  * the top-level list is all there is.
@@ -116,6 +121,65 @@ static bool defines(semantic_t *s, const symbol_t *m, const ast_node_t *node, bo
 }
 
 /**
+ * Checks a member procedure's definition against its DECLARE as to
+ * VIRTUAL and ABSTRACT: one written so must be declared so (VIRTUAL USED
+ * HERE, BUT NOT THE IN THE DECLARE STATEMENT and the like; one declared
+ * so need not say so), and one declared ABSTRACT has no body at all
+ * (IMPLEMENTED BODY FOR AN ABSTRACT METHOD).
+ *
+ * @param s     the analysis
+ * @param m     the member procedure, as declared
+ * @param node  its definition
+ */
+static void expect_virtual_as_declared(semantic_t *s, const symbol_t *m, const ast_node_t *node) {
+    if ((node->flags & AST_ABSTRACT) && !(m->flags & SYM_ABSTRACT)) {
+        semantic_raise(s, BASIC_ERR_ABSTRACT_NOT_IN_DECLARE, node->line);
+    }
+    if ((node->flags & AST_VIRTUAL) && !(m->flags & SYM_VIRTUAL)) {
+        semantic_raise(s, BASIC_ERR_VIRTUAL_NOT_IN_DECLARE, node->line);
+    }
+    if (m->flags & SYM_ABSTRACT) {
+        semantic_raise(s, BASIC_ERR_ABSTRACT_BODY, node->line);
+    }
+}
+
+/**
+ * Checks that a procedure takes and gives no record of a TYPE with
+ * ABSTRACT member procedures nothing overrides, as no such record can be
+ * made: a parameter passed BYVAL, or the result.
+ *
+ * @param s     the analysis
+ * @param node  the SUB, FUNCTION or DECLARE
+ */
+static void expect_concrete_records(semantic_t *s, const ast_node_t *node) {
+    for (const ast_node_t *param = node->a; param; param = param->next) {
+        if (!semantic_byref(param) && !(param->flags & AST_ARRAY)) {
+            semantic_expect_concrete(s, semantic_record(s, param), node->line);
+        }
+    }
+    semantic_expect_concrete(s, semantic_record(s, node), node->line);
+}
+
+/**
+ * Checks that a destructor of a TYPE with a base may use the base's
+ * destructor, which it runs at its END DESTRUCTOR, where fbc reports
+ * ACCESSING BASE UDT'S PRIVATE DESTRUCTOR.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE
+ * @param node  the definition
+ */
+static void expect_base_destructor(semantic_t *s, const symbol_t *type, const ast_node_t *node) {
+    if (!(node->flags & AST_DESTRUCTOR) || !type->base) {
+        return;
+    }
+    s->within = type;
+    semantic_access(s, type->base->destructor, BASIC_ERR_NO_ACCESS_TO_BASE_DESTRUCTOR,
+                    (uint32_t)node->number);
+    s->within = NULL;
+}
+
+/**
  * Finds the member procedure a definition (SUB Type.name) is the body of.
  * One written STATIC must be declared STATIC (STATIC USED HERE, BUT NOT
  * ... IN THE DECLARE STATEMENT); one declared STATIC need not say so.
@@ -139,8 +203,10 @@ static void add_member(semantic_t *s, ast_node_t *node) {
         if ((node->flags & AST_STATIC) && !(m->flags & SYM_STATIC_MEMBER)) {
             semantic_raise(s, BASIC_ERR_STATIC_NOT_IN_DECLARE, node->line);
         }
+        expect_virtual_as_declared(s, m, node);
         m->node      = node;
         node->symbol = m;
+        expect_base_destructor(s, type, node);
         return;
     }
     semantic_raise(s, BASIC_ERR_DECLARATION_OUTSIDE_CLASS, node->line);
@@ -261,6 +327,9 @@ void collect_procedures(semantic_t *s, ast_node_t *program) {
     for (ast_node_t *node = program; node; node = node->next) {
         if (node->kind != AST_SUB && node->kind != AST_FUNCTION && node->kind != AST_DECLARE) {
             continue;
+        }
+        if (!(node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR))) {
+            expect_concrete_records(s, node);
         }
         if (node->d || (node->flags & AST_PROPERTY)) {
             add_member(s, node);

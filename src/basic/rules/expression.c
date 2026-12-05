@@ -9,7 +9,8 @@
  * sign or NOT: "-" and "+" apply to a power ("-2 ^ 2" is -(2 ^ 2), "2 ^ -1
  * ^ 2" is 2 ^ -(1 ^ 2)), NOT to a comparison ("NOT a = b" is NOT (a = b),
  * and "1 + NOT 0" is 1 + (NOT 0)). An operator followed by "=" is no
- * operator here: it starts a compound assignment (x AND= 1).
+ * operator here: it starts a compound assignment (x AND= 1). IS binds
+ * between comparisons and "&": "r IS T = 0" is (r IS T) = 0.
  */
 #include "basic/rules/rules.h"
 
@@ -115,6 +116,38 @@ static ast_node_t *power(parser_t *p) {
 }
 
 /**
+ * Reads an operand of a comparison: a concatenation, maybe followed by IS
+ * and a type, which tests what TYPE its record is of, r IS Derived
+ * (FreeBASIC's IsExpression, which does not repeat).
+ *
+ * @param p  the parser
+ * @return   its node: the concatenation's, or an IS
+ */
+static ast_node_t *is_operand(parser_t *p) {
+    ast_node_t *left = level(p, LEVEL_COMPARISON + 1);
+    if (lexer_peek(&p->lx).type != TOK_IS) {
+        return left;
+    }
+    token_t     op   = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_IS, op.line);
+    node->a          = left;
+    node->op         = rule_type(p, &node->c);
+    return node;
+}
+
+/**
+ * Reads the operand of a precedence level's operators: one of the next
+ * level, or for comparisons one that IS may test.
+ *
+ * @param p  the parser
+ * @param n  the level
+ * @return   the operand's node
+ */
+static ast_node_t *operand(parser_t *p, int n) {
+    return n == LEVEL_COMPARISON ? is_operand(p) : level(p, n + 1);
+}
+
+/**
  * Reads an expression from the given precedence level up: operands of
  * the next level joined by its operators, from left to right.
  *
@@ -126,10 +159,10 @@ static ast_node_t *level(parser_t *p, int n) {
     if (n == LEVEL_COUNT) {
         return power(p);
     }
-    ast_node_t *left = level(p, n + 1);
+    ast_node_t *left = operand(p, n);
     while (at_operator(p, n)) {
         token_t op = lexer_next(&p->lx);
-        left       = op_node(p, AST_BINARY, op, left, level(p, n + 1));
+        left       = op_node(p, AST_BINARY, op, left, operand(p, n));
     }
     return left;
 }

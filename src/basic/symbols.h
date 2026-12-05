@@ -32,6 +32,16 @@
  * "+=", "CAST"): a member one among its TYPE's member procedures, any
  * other a FUNCTION of the main program's scope, where several of one
  * name may stand if each takes other parameters.
+ *
+ * A TYPE that extends another (TYPE Dog EXTENDS Animal) points to that
+ * base, whose fields come first in its records: the base's fields keep
+ * their places, the TYPE's own follow. Its lists hold only its own
+ * members; a name not among them is looked for in the base, and so on.
+ * OBJECT is a TYPE of the main program from the start, without fields:
+ * the records of a TYPE that extends it, directly or not, know their TYPE
+ * when the program runs (SYM_RTTI), which VIRTUAL member procedures and
+ * IS need. A member procedure with the name and parameters of a VIRTUAL
+ * one of a base overrides it (overrides).
  */
 #ifndef SIXTYFOUR_BASIC_SYMBOLS_H
 #define SIXTYFOUR_BASIC_SYMBOLS_H
@@ -70,6 +80,10 @@ enum {
     SYM_PROTECTED     = 1 << 13, /* a TYPE's member after PROTECTED: */
     SYM_STATIC_MEMBER = 1 << 14, /* a TYPE's STATIC field or member procedure, or its CONST */
     SYM_DEFINED       = 1 << 15, /* a STATIC field that DIM Type.name defines */
+    SYM_VIRTUAL       = 1 << 16, /* a member procedure declared VIRTUAL or ABSTRACT */
+    SYM_ABSTRACT      = 1 << 17, /* a member procedure declared ABSTRACT: no body */
+    SYM_RTTI          = 1 << 18, /* a TYPE whose records know their TYPE: OBJECT, or one
+                                    extending it */
 };
 
 struct symbol {
@@ -89,6 +103,8 @@ struct symbol {
     symbol_t         *constructors; /* a TYPE's constructors */
     symbol_t         *destructor;   /* a TYPE's destructor, or NULL */
     const symbol_t   *owner;        /* a member procedure's or a field's TYPE */
+    const symbol_t   *base;         /* the TYPE a TYPE extends, or NULL */
+    const symbol_t   *overrides;    /* the VIRTUAL member procedure of a base one overrides */
     const symbol_t   *record;       /* the TYPE of a record value (TYPE_RECORD) */
     uint32_t          parameters;   /* a SUB's or FUNCTION's parameter count */
     uint32_t          frame;        /* a SUB's or FUNCTION's local slots; a TYPE's fields */
@@ -132,5 +148,6 @@ bool            symbols_is_place(const ast_node_t *node);
 bool            symbols_named(const symbol_t *sym, const char *name, uint32_t length);
 bool            symbols_is_method(const symbol_t *sym);
 const symbol_t *symbols_default_constructor(const symbol_t *type);
+uint32_t        symbols_base_level(const symbol_t *type, const symbol_t *base);
 
 #endif

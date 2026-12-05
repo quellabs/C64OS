@@ -6,6 +6,12 @@
  * of an array, and for a FUNCTION's result. Every field gets its starting
  * value: the one its TYPE gives, else 0, "" or a new record; an array
  * field gets its elements.
+ *
+ * A record of a TYPE that extends another is made a part at a time, as
+ * FreeBASIC does: the base's part first (its constructor, which makes its
+ * own base's part first), then the TYPE's own fields, then the body of
+ * the TYPE's constructor. While a part is made the record is of that
+ * part's TYPE, so a VIRTUAL procedure called runs the part's own.
  */
 #include "basic/interpreter/runtime.h"
 
@@ -96,9 +102,62 @@ static void make_fields(interp_t *in, basic_record_t *record, const symbol_t *f,
 }
 
 /**
- * Makes a record of a TYPE, every field at its starting value, before
- * any constructor of the TYPE's own runs. The record is new, so no
- * FUNCTION that a starting value calls can reach it.
+ * The field of a TYPE that has a given place in its records: its own, or
+ * one of its base's, whose fields come first.
+ *
+ * @param type  the TYPE
+ * @param slot  the place
+ * @return      the field
+ */
+static const symbol_t *record_field(const symbol_t *type, uint32_t slot) {
+    while (type->base && slot < type->base->frame) {
+        type = type->base;
+    }
+    const symbol_t *field = type->fields;
+    while (field->slot != slot) {
+        field = field->next;
+    }
+    return field;
+}
+
+/**
+ * Puts a value given for a field into a record: an array field's values
+ * into its elements.
+ *
+ * @param in      the interpreter
+ * @param record  the record
+ * @param field   the field
+ * @param value   the value's expression, a LIST for an array field
+ */
+static void put_field(interp_t *in, basic_record_t *record, const symbol_t *field,
+                      const ast_node_t *value) {
+    cell_t *cell = &record->cells[field->slot];
+    if (field->kind == SYM_ARRAY) {
+        fill_array(in, cell->array, value, field);
+    } else {
+        store(in, field, cell, eval(in, value), value->line);
+    }
+}
+
+/**
+ * Makes room for a record of a TYPE, its fields and its bases' not made
+ * yet.
+ *
+ * @param in    the interpreter
+ * @param type  the TYPE
+ * @param line  the program line, for errors
+ * @return      the record, which the caller owns
+ */
+static cell_t record_alloc(interp_t *in, const symbol_t *type, uint32_t line) {
+    cell_t value       = { .tag = CELL_RECORD, .record = record_new(in->heap, type->frame, line) };
+    value.record->type = type;
+    return value;
+}
+
+/**
+ * Makes a record of a TYPE, every field at its starting value, its bases'
+ * first, but no constructor run: RETURN puts the record. The record is
+ * new, so no FUNCTION that a starting value calls can reach it.
  *
  * @param in    the interpreter
  * @param type  the TYPE
@@ -106,15 +165,104 @@ static void make_fields(interp_t *in, basic_record_t *record, const symbol_t *f,
  * @return      the record, which the caller owns
  */
 cell_t record_fields(interp_t *in, const symbol_t *type, uint32_t line) {
-    cell_t value       = { .tag = CELL_RECORD, .record = record_new(in->heap, type->frame, line) };
-    value.record->type = type;
-    make_fields(in, value.record, type->fields, line);
+    cell_t value = record_alloc(in, type, line);
+    for (const symbol_t *t = type; t; t = t->base) {
+        make_fields(in, value.record, t->fields, line);
+    }
     return value;
 }
 
 /**
- * Makes a record of a TYPE: every field at its starting value, then the
- * TYPE's constructor without arguments, if it has one.
+ * Makes the part of a record that a TYPE's own fields are, once its
+ * base's part is made: the record is of that TYPE from then on, so its
+ * VIRTUAL procedures are the TYPE's (a base's constructor calls its own).
+ *
+ * @param in    the interpreter
+ * @param self  the cell that holds the record
+ * @param type  the TYPE
+ * @param line  the program line, for errors
+ */
+static void make_own(interp_t *in, cell_t *self, const symbol_t *type, uint32_t line) {
+    self->record->type = type;
+    make_fields(in, self->record, type->fields, line);
+}
+
+/**
+ * Makes the part of a record that a TYPE and its bases are, as that
+ * TYPE's constructor without arguments does; without one, the base's part
+ * first, then the TYPE's own fields.
+ *
+ * @param in    the interpreter
+ * @param self  the cell that holds the record, room made for it
+ * @param type  the TYPE
+ * @param line  the program line, for errors
+ */
+static void record_build(interp_t *in, cell_t *self, const symbol_t *type, uint32_t line) {
+    const symbol_t *ctor = symbols_default_constructor(type);
+    if (ctor) {
+        cell_t result = call_procedure(in, ctor, self, NULL, line);
+        cell_clear(in->heap, &result);
+        return;
+    }
+    if (type->base) {
+        record_build(in, self, type->base, line);
+    }
+    make_own(in, self, type, line);
+}
+
+/**
+ * Makes the base's part of a record by a constructor's BASE(arguments):
+ * the base's constructor they fit, or for a base without constructors
+ * its part made, then the values put into its fields in order.
+ *
+ * @param in    the interpreter
+ * @param self  the cell that holds the record
+ * @param base  the base TYPE
+ * @param node  the BASE_INIT
+ */
+static void base_init(interp_t *in, cell_t *self, const symbol_t *base, const ast_node_t *node) {
+    if (node->symbol) {
+        cell_t result = call_procedure(in, node->symbol, self, node->a, node->line);
+        cell_clear(in->heap, &result);
+        return;
+    }
+    record_build(in, self, base, node->line);
+    uint32_t slot = 0;
+    for (const ast_node_t *arg = node->a; arg; arg = arg->next, slot++) {
+        put_field(in, self->record, record_field(base, slot), arg);
+    }
+}
+
+/**
+ * Starts a constructor's run, its arguments passed: the base's part of
+ * the record first, by BASE(arguments) if the body starts with it (after
+ * labels and DIMs, check_types made sure) or as the base's constructor
+ * without arguments makes it; then the TYPE's own fields.
+ *
+ * @param in    the interpreter
+ * @param self  the cell that holds the record, THIS
+ * @param ctor  the constructor
+ * @param line  the program line, for errors
+ */
+void record_prologue(interp_t *in, cell_t *self, const symbol_t *ctor, uint32_t line) {
+    const symbol_t   *type  = ctor->owner;
+    const ast_node_t *first = ctor->node->body;
+    while (first
+           && (first->kind == AST_LABEL || first->kind == AST_DATA || first->kind == AST_DIM)) {
+        first = first->next;
+    }
+    if (first && first->kind == AST_BASE_INIT) {
+        base_init(in, self, type->base, first);
+    } else if (type->base) {
+        record_build(in, self, type->base, line);
+    }
+    make_own(in, self, type, line);
+}
+
+/**
+ * Makes a record of a TYPE: its base's part, then its fields at their
+ * starting values, by the TYPE's constructor without arguments if it has
+ * one.
  *
  * @param in    the interpreter
  * @param type  the TYPE
@@ -122,18 +270,14 @@ cell_t record_fields(interp_t *in, const symbol_t *type, uint32_t line) {
  * @return      the record, which the caller owns
  */
 cell_t record_make(interp_t *in, const symbol_t *type, uint32_t line) {
-    cell_t          value = record_fields(in, type, line);
-    const symbol_t *ctor  = symbols_default_constructor(type);
-    if (ctor) {
-        cell_t result = call_procedure(in, ctor, &value, NULL, line);
-        cell_clear(in->heap, &result);
-    }
+    cell_t value = record_alloc(in, type, line);
+    record_build(in, &value, type, line);
     return value;
 }
 
 /**
- * Makes a record by one of its TYPE's constructors: every field at its
- * starting value, then the constructor with THIS the record.
+ * Makes a record by one of its TYPE's constructors, with THIS the record:
+ * it makes the base's part and the fields first (record_prologue).
  *
  * @param in    the interpreter
  * @param node  the CONSTRUCT
@@ -141,7 +285,7 @@ cell_t record_make(interp_t *in, const symbol_t *type, uint32_t line) {
  */
 cell_t eval_construct(interp_t *in, const ast_node_t *node) {
     const symbol_t *ctor   = node->symbol;
-    cell_t          value  = record_fields(in, ctor->record, node->line);
+    cell_t          value  = record_alloc(in, ctor->record, node->line);
     cell_t          result = call_procedure(in, ctor, &value, node->a, node->line);
     cell_clear(in->heap, &result);
     return value;
@@ -252,7 +396,8 @@ cell_t eval_member(interp_t *in, const ast_node_t *node) {
  * record when it is a place, so the procedure can change it; any other
  * record (a FUNCTION's result, one made on the spot) is a temporary. A
  * STATIC one has no THIS: the record is not even worked out, as in
- * FreeBASIC (Type.name has none).
+ * FreeBASIC (Type.name has none). A VIRTUAL one is the one the record's
+ * TYPE has (virtual_target), unless called on BASE.
  *
  * @param in      the interpreter
  * @param member  the MEMBER that names the procedure
@@ -271,13 +416,63 @@ cell_t call_member(interp_t *in, const ast_node_t *member, const ast_node_t *arg
         self = temporary(in, eval(in, base), member->line);
     }
     open_record(in, self, base->symbol->record, member->line);
-    return call_procedure(in, member->symbol, self, args, member->line);
+    const symbol_t *proc = member->symbol;
+    if (base->kind != AST_BASE) {
+        proc = virtual_target(proc, self->record->type);
+    }
+    return call_procedure(in, proc, self, args, member->line);
+}
+
+/**
+ * The member procedure a call of a VIRTUAL one runs for a record: the
+ * one that overrides it in the record's TYPE, or else in the nearest of
+ * its bases that has one, up to the TYPE the one called is of.
+ *
+ * @param proc  the member procedure called
+ * @param type  the record's TYPE (as made so far, while it is made)
+ * @return      the one to run
+ */
+const symbol_t *virtual_target(const symbol_t *proc, const symbol_t *type) {
+    if (!(proc->flags & SYM_VIRTUAL)) {
+        return proc;
+    }
+    for (const symbol_t *t = type; t && t != proc->owner; t = t->base) {
+        for (const symbol_t *m = t->methods; m; m = m->next) {
+            for (const symbol_t *o = m->overrides; o; o = o->overrides) {
+                if (o == proc) {
+                    return m;
+                }
+            }
+        }
+    }
+    return proc;
+}
+
+/**
+ * Puts the value given for a record's base part into it: a record of the
+ * base's TYPE (or one extending it), whose fields of the base's are
+ * moved in.
+ *
+ * @param in      the interpreter
+ * @param record  the record
+ * @param base    the base TYPE
+ * @param value   the value's expression
+ */
+static void put_base_part(interp_t *in, basic_record_t *record, const symbol_t *base,
+                          const ast_node_t *value) {
+    cell_t part = eval(in, value);
+    for (uint32_t i = 0; i < base->frame; i++) {
+        cell_move(in->heap, &record->cells[i], part.record->cells[i]);
+        part.record->cells[i] = cell_number(0);
+    }
+    cell_clear(in->heap, &part);
 }
 
 /**
  * Makes a record on the spot, TYPE<name>(values) or (values): every field
- * at its starting value, then the values given, one per field in order.
- * One value of the TYPE itself is copied instead.
+ * at its starting value, then the values given: the base's part first,
+ * if the TYPE has one, then one per field in order (check_types gathered
+ * them so). One value of the TYPE itself is copied instead.
  *
  * @param in    the interpreter
  * @param node  the RECORD
@@ -289,20 +484,17 @@ cell_t eval_record(interp_t *in, const ast_node_t *node) {
     }
 
     /* The values go into a record no one else can reach yet. */
-    const symbol_t *type  = node->symbol;
-    cell_t          value = record_make(in, type, node->line);
-    uint32_t        slot  = 0;
-    for (const ast_node_t *arg = node->a; arg; arg = arg->next, slot++) {
-        const symbol_t *field = type->fields;
-        while (field->slot != slot) {
-            field = field->next;
-        }
-        cell_t *cell = &value.record->cells[slot];
-        if (field->kind == SYM_ARRAY) {
-            fill_array(in, cell->array, arg, field);
-        } else {
-            store(in, field, cell, eval(in, arg), arg->line);
-        }
+    const symbol_t   *type  = node->symbol;
+    cell_t            value = record_make(in, type, node->line);
+    const ast_node_t *arg   = node->a;
+    uint32_t          slot  = 0;
+    if (arg && type->base && type->base->frame > 0) {
+        put_base_part(in, value.record, type->base, arg);
+        arg  = arg->next;
+        slot = type->base->frame;
+    }
+    for (; arg; arg = arg->next, slot++) {
+        put_field(in, value.record, record_field(type, slot), arg);
     }
     return value;
 }

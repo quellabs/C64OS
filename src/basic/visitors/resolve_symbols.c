@@ -22,6 +22,8 @@
  * Inside a member procedure, THIS is its first parameter, the record it
  * was called for, and a name that no local variable or parameter hides
  * may be one of that record's fields or member procedures: x is THIS.x.
+ * BASE is THIS seen as of the TYPE's base (BASE.x, BASE.show), and a
+ * constructor may start with BASE(arguments), which makes the base part.
  *
  * "name = value" inside FUNCTION name, or Type.name in a member FUNCTION,
  * sets the result, as FUNCTION = value does (it becomes a RESULT); in a
@@ -540,9 +542,35 @@ static symbol_t *find_method(symbol_t *methods, const ast_node_t *node) {
 }
 
 /**
+ * Finds a member of a TYPE by its name: a field, STATIC field, CONST or
+ * member procedure of its own, else of its base, and so on; the nearest
+ * TYPE that has one of the name has it (a field of a TYPE hides a member
+ * procedure of its base, and the other way round).
+ *
+ * @param type  the TYPE
+ * @param node  the node with the name
+ * @return      the member, or NULL if none has the name
+ */
+static symbol_t *find_member(const symbol_t *type, const ast_node_t *node) {
+    for (const symbol_t *t = type; t; t = t->base) {
+        symbol_t *sym = symbols_find(t->fields, node->text, node->length);
+        if (!sym) {
+            sym = symbols_find(t->statics, node->text, node->length);
+        }
+        if (!sym) {
+            sym = find_method(t->methods, node);
+        }
+        if (sym) {
+            return sym;
+        }
+    }
+    return NULL;
+}
+
+/**
  * The field, STATIC field, CONST or member procedure a name stands for
  * inside a member procedure, when no local name hides it (x for THIS.x),
- * or in its TYPE's body.
+ * or in its TYPE's body: its TYPE's own, or one it inherits.
  *
  * @param r     the pass
  * @param node  the NAME or CALL
@@ -553,11 +581,7 @@ static symbol_t *own_member(const resolver_t *r, const ast_node_t *node) {
     if (!owner || (r->procedure && is_local(r, node))) {
         return NULL;
     }
-    symbol_t *sym = symbols_find(owner->fields, node->text, node->length);
-    if (!sym) {
-        sym = symbols_find(owner->statics, node->text, node->length);
-    }
-    return sym ? sym : find_method(owner->methods, node);
+    return find_member(owner, node);
 }
 
 /**
@@ -670,7 +694,9 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
  * before the ".": a variable, an array element, a field, a FUNCTION's
  * result or TYPE<name>(...), holding a record; or the TYPE's own STATIC
  * field, CONST or member procedure, after the record or the TYPE's name
- * (Type.name: VARIABLE NOT DECLARED for anything else). A PRIVATE field
+ * (Type.name: VARIABLE NOT DECLARED for anything else of its own, ILLEGAL
+ * NON-STATIC MEMBER ACCESS for a field of a base). A member of a base is
+ * found as one of the TYPE's (find_member). A PRIVATE field
  * is ILLEGAL MEMBER ACCESS outside its TYPE's member procedures; a member
  * procedure's access is checked once chosen among its overloads.
  *
@@ -683,18 +709,18 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
     if (!base || (!qualified && !base->record)) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
-    const symbol_t *type  = qualified ? base : base->record;
-    symbol_t       *field = symbols_find(type->fields, node->text, node->length);
+    const symbol_t *type   = qualified ? base : base->record;
+    symbol_t       *field  = find_member(type, node);
+    bool            method = field && symbols_is_method(field);
     if (!field) {
-        field = symbols_find(type->statics, node->text, node->length);
-    }
-    if (!field) {
-        field = find_method(type->methods, node);
-    }
-    bool method = field && symbols_is_method(field);
-    if (!field || (qualified && !method && !(field->flags & SYM_STATIC_MEMBER))) {
         semantic_raise(r->s,
                        qualified ? BASIC_ERR_VARIABLE_NOT_DECLARED : BASIC_ERR_ELEMENT_NOT_DEFINED,
+                       node->line);
+    }
+    if (qualified && !method && !(field->flags & SYM_STATIC_MEMBER)) {
+        semantic_raise(r->s,
+                       field->owner == type ? BASIC_ERR_VARIABLE_NOT_DECLARED
+                                            : BASIC_ERR_ILLEGAL_NON_STATIC_ACCESS,
                        node->line);
     }
     if (!method) {
@@ -831,6 +857,116 @@ static bool own_name(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Resolves BASE: the record a member procedure was called for, THIS, seen
+ * as of its TYPE's base (BASE.BASE: the base's base, and so on). Only in
+ * a member procedure that has THIS (ILLEGAL OUTSIDE A CLASS, TYPE OR
+ * UNION METHOD) of a TYPE with as many bases (CLASS, TYPE OR UNION NOT
+ * DERIVED), as fbc checks.
+ *
+ * @param r     the pass
+ * @param node  the BASE
+ */
+static void resolve_base(resolver_t *r, ast_node_t *node) {
+    if (!has_this(r)) {
+        semantic_raise(r->s, BASIC_ERR_ILLEGAL_OUTSIDE_METHOD, node->line);
+    }
+    const symbol_t *type = r->procedure->owner;
+    for (uint32_t i = 0; i < (uint32_t)node->number; i++) {
+        type = type->base;
+        if (!type) {
+            semantic_raise(r->s, BASIC_ERR_CLASS_NOT_DERIVED, node->line);
+        }
+    }
+
+    /* THIS, but of the base's TYPE. */
+    const symbol_t *self = symbols_lookup(r->scope, "THIS", 4);
+    symbol_t       *sym  = ast_alloc(r->s->arena, sizeof(symbol_t), node->line);
+    *sym                 = *self;
+    sym->record          = type;
+    sym->next            = NULL;
+    node->symbol         = sym;
+}
+
+/**
+ * Whether a DIM does something when it runs, as fbc counts it: a starting
+ * value, an array, or a record that something makes (a constructor, its
+ * own or of FreeBASIC's making).
+ *
+ * @param node  the DIM, its names resolved
+ * @return      true if it does
+ */
+static bool dim_runs(const ast_node_t *node) {
+    for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+        const symbol_t *sym = decl->symbol;
+        if (decl->b || (sym && sym->kind == SYM_ARRAY)
+            || (sym && sym->record && semantic_initialized(sym->record))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * The first statement of a block that does something when it runs, as
+ * fbc counts them (astFindFirstCode): labels, DATA and DIMs that make
+ * nothing (dim_runs) do nothing.
+ *
+ * @param list  the block's statements
+ * @return      that statement, or NULL if there is none
+ */
+static const ast_node_t *first_code(const ast_node_t *list) {
+    for (const ast_node_t *node = list; node; node = node->next) {
+        if (node->kind != AST_LABEL && node->kind != AST_DATA
+            && (node->kind != AST_DIM || dim_runs(node))) {
+            return node;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Resolves a constructor's BASE(arguments): only in a constructor
+ * (ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK) of a TYPE with a base (CLASS, TYPE
+ * OR UNION NOT DERIVED), before anything else it does (BASE() INITIALIZER
+ * NOT AT TOP OF CONSTRUCTOR), as fbc checks; then its arguments, which
+ * check_types gives to a constructor of the base.
+ *
+ * @param r     the pass
+ * @param node  the BASE_INIT
+ */
+static void base_init(resolver_t *r, const ast_node_t *node) {
+    const symbol_t *proc = r->procedure;
+    if (!proc || !(proc->flags & SYM_CONSTRUCTOR)) {
+        semantic_raise(r->s, BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR, node->line);
+    }
+    if (!proc->owner->base) {
+        semantic_raise(r->s, BASIC_ERR_CLASS_NOT_DERIVED, node->line);
+    }
+    if (first_code(proc->node->body) != node) {
+        semantic_raise(r->s, BASIC_ERR_BASE_INIT_NOT_FIRST, node->line);
+    }
+    if (!(node->flags & AST_PARENS)) {
+        semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
+    }
+}
+
+/**
+ * Resolves IS: its record, and the TYPE it names, if it names one
+ * (check_types tells what is wrong in fbc's order).
+ *
+ * @param r     the pass
+ * @param node  the IS
+ */
+static void resolve_is(resolver_t *r, ast_node_t *node) {
+    ast_walk(&r->base, node->a);
+    const ast_node_t *name = node->c;
+    if (name) {
+        symbol_t *sym = symbols_find(r->s->symbols->main.symbols, name->text, name->length);
+        node->symbol  = sym && sym->kind == SYM_TYPE ? sym : NULL;
+    }
+}
+
+/**
  * Resolves a statement that calls a SUB (or a FUNCTION, whose value is
  * then not used).
  *
@@ -931,7 +1067,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         resolve_name(r, node);
         return true;
     case AST_MEMBER:
-        if (!type_name(r, node->b)) {
+        if (node->b->kind == AST_BASE) {
+            resolve_base(r, node->b);
+        } else if (!type_name(r, node->b)) {
             ast_walk(v, node->b);
         }
         ast_walk(v, node->a);
@@ -961,6 +1099,15 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         }
         resolve_call(r, node);
         return true;
+    case AST_BASE:
+        resolve_base(r, node);
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_PERIOD, node->line); /* no "." after it */
+    case AST_BASE_INIT:
+        base_init(r, node);
+        return true;
+    case AST_IS:
+        resolve_is(r, node);
+        return false;
     case AST_GOTO:
     case AST_RESTORE:
         if (node->length > 0) {

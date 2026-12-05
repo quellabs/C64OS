@@ -39,6 +39,7 @@ typedef struct {
 
 static basic_type_t check_target(semantic_t *s, ast_node_t *node);
 static void         check_assign(semantic_t *s, ast_node_t *node);
+static basic_type_t is_type(semantic_t *s, ast_node_t *node);
 static void         check_initializer(semantic_t *s, ast_node_t *value, const symbol_t *sym,
                                       const ast_node_t *bounds);
 static void         check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args);
@@ -86,7 +87,20 @@ static token_type_t symbol_keyword(const symbol_t *sym) {
 }
 
 /**
- * Checks that a value has the given type and, for a record, the given TYPE.
+ * Whether a record of one TYPE goes where one of another is wanted: of
+ * the same TYPE, or of one that extends it (only its base part is used).
+ *
+ * @param have  the record's TYPE
+ * @param want  the TYPE wanted
+ * @return      true if it does
+ */
+static bool related(const symbol_t *have, const symbol_t *want) {
+    return have == want || symbols_base_level(have, want) > 0;
+}
+
+/**
+ * Checks that a value has the given type and, for a record, the given
+ * TYPE or one that extends it.
  *
  * @param s       the analysis
  * @param node    the expression
@@ -110,47 +124,28 @@ static void expect_like(semantic_t *s, ast_node_t *node, basic_type_t type,
         node->symbol = (symbol_t *)record;
     }
     expect(s, node, type);
-    if (type == TYPE_RECORD && node->symbol->record != record) {
+    if (type == TYPE_RECORD && !related(node->symbol->record, record)) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
 }
 
 /**
- * The field of a TYPE that has a given place in its records.
+ * The field of a TYPE that has a given place in its records: its own, or
+ * one of its base's, which come first.
  *
  * @param type  the TYPE
  * @param slot  the place
  * @return      the field
  */
 static const symbol_t *field_at(const symbol_t *type, uint32_t slot) {
+    while (type->base && slot < type->base->frame) {
+        type = type->base;
+    }
     const symbol_t *f = type->fields;
     while (f->slot != slot) {
         f = f->next;
     }
     return f;
-}
-
-/**
- * Whether a TYPE has a constructor, its own or of FreeBASIC's making, as
- * FreeBASIC gives one to a TYPE with a STRING field, a field with a
- * starting value, an array field sized later, or a field of such a TYPE
- * (and to one with a destructor). Its records made on
- * the spot can then only be empty or copies.
- *
- * @param type  the TYPE
- * @return      true if it has
- */
-static bool constructed(const symbol_t *type) {
-    if (type->constructors || type->destructor) {
-        return true;
-    }
-    for (const symbol_t *f = type->fields; f; f = f->next) {
-        if (f->type == TYPE_STRING || f->node->b || (f->flags & SYM_DYNAMIC)
-            || (f->record && constructed(f->record))) {
-            return true;
-        }
-    }
-    return false;
 }
 
 /**
@@ -229,7 +224,7 @@ static void construct_from(semantic_t *s, ast_node_t *node, const symbol_t *reco
         || node->kind == AST_CONSTRUCT) {
         return;
     }
-    bool same = check_expression(s, node) == TYPE_RECORD && node->symbol->record == record;
+    bool same = check_expression(s, node) == TYPE_RECORD && related(node->symbol->record, record);
     if (same && byref) {
         return;
     }
@@ -273,6 +268,113 @@ static basic_type_t constructor_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Whether a TYPE's records start with a part of its base's, with fields.
+ *
+ * @param type  the TYPE
+ * @return      true if they do
+ */
+static bool has_base_part(const symbol_t *type) {
+    return type->base && type->base->frame > 0;
+}
+
+/**
+ * Whether a value given for a part of a record (its base's part, or a
+ * record field) is that part's whole value: (values) or a record; else
+ * it is the part's first field's, and the values after it its others'.
+ *
+ * @param s    the analysis
+ * @param arg  the value
+ * @return     true if it is
+ */
+static bool whole_part(semantic_t *s, ast_node_t *arg) {
+    if (arg->kind == AST_RECORD || arg->kind == AST_CONSTRUCT) {
+        return true;
+    }
+    return arg->kind != AST_LIST && check_expression(s, arg) == TYPE_RECORD;
+}
+
+static ast_node_t *take_values(semantic_t *s, const symbol_t *type, ast_node_t **cursor);
+
+/**
+ * Takes the value of a part of a record from a list of values: one whole
+ * value, or as many as the part has fields, gathered into a record of
+ * the part's TYPE.
+ *
+ * @param s       the analysis
+ * @param type    the part's TYPE
+ * @param out     gets the value
+ * @param cursor  the values left, moved past those taken
+ */
+static void take_part(semantic_t *s, const symbol_t *type, ast_list_t *out, ast_node_t **cursor) {
+    ast_node_t *arg = *cursor;
+    if (whole_part(s, arg)) {
+        *cursor   = arg->next;
+        arg->next = NULL;
+        ast_list_add(out, arg);
+        return;
+    }
+    ast_node_t *part = ast_new(s->arena, AST_RECORD, arg->line);
+    part->symbol     = (symbol_t *)type;
+    part->flags      = AST_PARENS;
+    part->a          = take_values(s, type, cursor);
+    ast_list_add(out, part);
+}
+
+/**
+ * Takes the values of a record of a TYPE from a list of values, as fbc
+ * reads them (parser-decl-symb-init.bas, hUDTInit): its base's part first,
+ * then a value per field; a part (the base's, a record field) without
+ * parentheses of its own takes the values that follow for its fields:
+ * TYPE<Derived>(1, 2, 3) is TYPE<Derived>((1, 2), 3).
+ *
+ * @param s       the analysis
+ * @param type    the TYPE
+ * @param cursor  the values left, moved past those taken
+ * @return        the values taken: the base's part (if the TYPE has one)
+ *                and the fields', at most one each
+ */
+static ast_node_t *take_values(semantic_t *s, const symbol_t *type, ast_node_t **cursor) {
+    ast_list_t out;
+    ast_list_init(&out);
+    uint32_t slot = 0;
+    if (has_base_part(type)) {
+        if (*cursor) {
+            take_part(s, type->base, &out, cursor);
+        }
+        slot = type->base->frame;
+    }
+    for (; slot < type->frame && *cursor; slot++) {
+        const symbol_t *field = field_at(type, slot);
+        if (field->record && field->kind != SYM_ARRAY) {
+            take_part(s, field->record, &out, cursor);
+            continue;
+        }
+        ast_node_t *arg = *cursor;
+        *cursor         = arg->next;
+        arg->next       = NULL;
+        ast_list_add(&out, arg);
+    }
+    return out.first;
+}
+
+/**
+ * Checks the value of a record's base part: a record of the base's TYPE,
+ * or of one that extends it (INVALID DATA TYPES else).
+ *
+ * @param s     the analysis
+ * @param arg   the value
+ * @param base  the base TYPE
+ */
+static void check_part(semantic_t *s, ast_node_t *arg, const symbol_t *base) {
+    if (arg->kind == AST_RECORD && !arg->symbol) {
+        arg->symbol = (symbol_t *)base;
+    }
+    if (check_expression(s, arg) != TYPE_RECORD || !related(arg->symbol->record, base)) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, arg->line);
+    }
+}
+
+/**
  * Checks a record made on the spot: its values go to the TYPE's fields in
  * order, the fields left over keep their starting values. A PRIVATE field
  * given one is ILLEGAL MEMBER ACCESS outside the TYPE's member procedures. One value that
@@ -288,20 +390,18 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
     if (!type) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
+    semantic_expect_concrete(s, type, node->line);
     if (type->constructors) {
         return constructor_type(s, node);
     }
     uint32_t count = ast_list_count(node->a);
-    if (count > type->frame) {
-        semantic_raise(s, BASIC_ERR_TOO_MANY_EXPRESSIONS, node->line);
-    }
     if (is_copy(s, node)) {
         node->flags |= AST_COPY;
         return TYPE_RECORD;
     }
 
     /* A TYPE with a constructor takes no values (FreeBASIC's errors). */
-    if (count > 0 && constructed(type)) {
+    if (count > 0 && semantic_constructed(type)) {
         semantic_raise(s,
                        !(node->flags & AST_INITIALIZER) ? BASIC_ERR_NO_MATCHING_OVERLOAD
                        : count == 1                     ? BASIC_ERR_INVALID_DATA_TYPES
@@ -309,8 +409,21 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
                        node->line);
     }
 
-    uint32_t slot = 0;
-    for (ast_node_t *arg = node->a; arg; arg = arg->next, slot++) {
+    /* The values, a part's gathered (take_values); then the base's part
+     * and the fields'. */
+    ast_node_t *rest = node->a;
+    node->a          = take_values(s, type, &rest);
+    if (rest) {
+        semantic_raise(s, BASIC_ERR_TOO_MANY_EXPRESSIONS, node->line);
+    }
+    ast_node_t *arg  = node->a;
+    uint32_t    slot = 0;
+    if (arg && has_base_part(type)) {
+        check_part(s, arg, type->base);
+        arg  = arg->next;
+        slot = type->base->frame;
+    }
+    for (; arg; arg = arg->next, slot++) {
         const symbol_t *field = field_at(type, slot);
         semantic_access(s, field, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
         check_initializer(s, arg, field, field->node->a);
@@ -330,7 +443,9 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
  */
 static void expect_start(semantic_t *s, ast_node_t *value, const symbol_t *sym) {
     bool record = value->kind == AST_RECORD || check_expression(s, value) == TYPE_RECORD;
-    if (sym->type == TYPE_RECORD && !record) {
+    bool other  = record && value->kind != AST_RECORD && value->kind != AST_CONSTRUCT
+                  && !related(value->symbol->record, sym->record);
+    if (sym->type == TYPE_RECORD && (!record || other)) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, value->line);
     }
     if (sym->type != TYPE_RECORD && value->kind != AST_RECORD) {
@@ -640,9 +755,10 @@ static bool type_qualified(const ast_node_t *member) {
  * Checks a call of a member procedure: chooses among those of its name by
  * the arguments (select_overload), then checks them. A PRIVATE one is
  * ILLEGAL MEMBER ACCESS outside its TYPE's member procedures, one that is
- * not STATIC MEMBER ISN'T STATIC after the TYPE's name (Type.name), and
- * one that is declared but never defined cannot be called (UNDEFINED
- * REFERENCE).
+ * not STATIC MEMBER ISN'T STATIC after the TYPE's name (Type.name), one
+ * that is ABSTRACT cannot be called on BASE (NON-VIRTUAL CALL TO ABSTRACT
+ * METHOD), and one that is declared but never defined cannot be called
+ * (UNDEFINED REFERENCE), unless ABSTRACT: the record's TYPE overrides it.
  *
  * @param s       the analysis
  * @param member  the MEMBER that names it, resolved
@@ -654,11 +770,14 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
     }
     member->symbol = select_overload(s, member->symbol->owner->methods, member->symbol, args,
                                      member->line, OVERLOAD_REQUIRED);
+    if (member->b && member->b->kind == AST_BASE && (member->symbol->flags & SYM_ABSTRACT)) {
+        semantic_raise(s, BASIC_ERR_CALL_TO_ABSTRACT, member->line);
+    }
     semantic_access(s, member->symbol, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, member->line);
     if (type_qualified(member) && !(member->symbol->flags & SYM_STATIC_MEMBER)) {
         semantic_raise(s, BASIC_ERR_MEMBER_NOT_STATIC, member->line);
     }
-    if (member->symbol->node->kind == AST_DECLARE) {
+    if (member->symbol->node->kind == AST_DECLARE && !(member->symbol->flags & SYM_ABSTRACT)) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, member->line);
     }
     check_arguments(s, member->symbol, args);
@@ -872,6 +991,12 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_CONSTRUCT:
         type = TYPE_RECORD; /* its arguments were checked when it was made */
         break;
+    case AST_BASE:
+        type = TYPE_RECORD;
+        break;
+    case AST_IS:
+        type = is_type(s, node);
+        break;
     case AST_BUILTIN:
         type = builtin_type(s, node);
         break;
@@ -886,6 +1011,43 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     }
     node->type = type;
     return type;
+}
+
+/**
+ * Checks IS, in fbc's order (parser-expr-binary.bas, cIsExpression): its
+ * operand must be a record (EXPECTED A CLASS, TYPE OR UNION SYMBOL TYPE)
+ * whose records know their TYPE (SYMBOL TYPE HAS NO RUN-TIME TYPE INFO),
+ * the type a TYPE (EXPECTED END-OF-LINE where the name is none, as fbc
+ * stops reading there) that does too and extends the operand's (TYPES
+ * HAVE NO HIERARCHICAL RELATION).
+ *
+ * @param s     the analysis
+ * @param node  the IS, resolved
+ * @return      its type: a number, -1 if the record is of that TYPE (or
+ *              one extending it), else 0
+ */
+static basic_type_t is_type(semantic_t *s, ast_node_t *node) {
+    if (check_expression(s, node->a) != TYPE_RECORD) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_UDT_TYPE, node->line);
+    }
+    const symbol_t *have = node->a->symbol->record;
+    if (!(have->flags & SYM_RTTI)) {
+        semantic_raise(s, BASIC_ERR_NO_RTTI, node->line);
+    }
+    if (node->op != TOK_IDENTIFIER) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_UDT_TYPE, node->line);
+    }
+    if (!node->symbol) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+    }
+    node->symbol = (symbol_t *)semantic_record(s, node);
+    if (!(node->symbol->flags & SYM_RTTI)) {
+        semantic_raise(s, BASIC_ERR_NO_RTTI, node->line);
+    }
+    if (!symbols_base_level(node->symbol, have)) {
+        semantic_raise(s, BASIC_ERR_TYPES_NOT_RELATED, node->line);
+    }
+    return TYPE_DOUBLE;
 }
 
 /**
@@ -1071,10 +1233,13 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         if (assign_operator(s, node)) {
             return;
         }
-        if (node->b->kind != AST_RECORD && check_expression(s, node->b) != TYPE_RECORD) {
+        const symbol_t *record = node->a->symbol->record;
+        if (node->b->kind != AST_RECORD
+            && (check_expression(s, node->b) != TYPE_RECORD
+                || !related(node->b->symbol->record, record))) {
             semantic_raise(s, BASIC_ERR_INVALID_ASSIGNMENT, node->line); /* r = 5 */
         }
-        expect_like(s, node->b, TYPE_RECORD, node->a->symbol->record);
+        expect_like(s, node->b, TYPE_RECORD, record);
         return;
     }
 
@@ -1100,8 +1265,9 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks that the records DIM or REDIM makes without a starting value (a
- * variable's, or every element's) can be made: a TYPE with constructors
+ * Checks that the records DIM or REDIM makes can be made: not of a TYPE
+ * with ABSTRACT member procedures nothing overrides; without a starting
+ * value (a variable's, or every element's), a TYPE with constructors
  * must have one without arguments, which may be used here (THE DEFAULT
  * CONSTRUCTOR HAS NO PUBLIC ACCESS for a PRIVATE one).
  *
@@ -1111,6 +1277,9 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
  */
 static void expect_constructible(semantic_t *s, const ast_node_t *node, const ast_node_t *decl) {
     const symbol_t *record = decl->symbol ? decl->symbol->record : NULL;
+    if (node->kind == AST_DIM || node->kind == AST_REDIM) {
+        semantic_expect_concrete(s, record, decl->line);
+    }
     bool makes = node->kind == AST_REDIM || (node->kind == AST_DIM && (!decl->b || decl->a));
     if (makes && record && record->constructors && !symbols_default_constructor(record)) {
         semantic_raise(s, BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, decl->line);
@@ -1463,6 +1632,43 @@ static void check_call(checker_t *c, ast_node_t *node) {
 }
 
 /**
+ * Checks a constructor's BASE(arguments): a constructor of the base that
+ * the arguments fit, which may be used here (CONSTRUCTOR HAS NO PUBLIC
+ * ACCESS for a PRIVATE one); for a base without constructors, the values
+ * of its fields in order, as a record made on the spot takes them (none
+ * for one with a constructor of FreeBASIC's making: NO MATCHING
+ * OVERLOADED FUNCTION).
+ *
+ * @param c     the pass
+ * @param node  the BASE_INIT
+ */
+static void check_base_init(const checker_t *c, ast_node_t *node) {
+    semantic_t     *s    = c->s;
+    const symbol_t *base = c->procedure->owner->base;
+    if (base->constructors) {
+        symbol_t *ctor = select_overload(s, base->constructors, base->constructors, node->a,
+                                         node->line, OVERLOAD_REQUIRED);
+        semantic_access(s, ctor, BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, node->line);
+        expect_defined(s, ctor, node->line);
+        check_arguments(s, ctor, node->a);
+        node->symbol = ctor;
+        return;
+    }
+    if (node->a && semantic_constructed(base)) {
+        semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, node->line);
+    }
+    if (ast_list_count(node->a) > base->frame) {
+        semantic_raise(s, BASIC_ERR_TOO_MANY_EXPRESSIONS, node->line);
+    }
+    uint32_t slot = 0;
+    for (ast_node_t *arg = node->a; arg; arg = arg->next, slot++) {
+        const symbol_t *field = field_at(base, slot);
+        semantic_access(s, field, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
+        check_initializer(s, arg, field, field->node->a);
+    }
+}
+
+/**
  * Checks the starting value of DIM Type.name, a TYPE's STATIC field, which
  * it has before the program runs: known by then (EXPECTED CONSTANT); a
  * STRING has none (VAR-LEN STRINGS CANNOT BE INITIALIZED).
@@ -1563,6 +1769,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_RETURN:
     case AST_RESULT:
         check_call(c, node);
+        break;
+    case AST_BASE_INIT:
+        check_base_init(c, node);
         break;
     case AST_DIM:
     case AST_REDIM:

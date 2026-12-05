@@ -100,8 +100,10 @@ token_type_t token_keyword(const char *text, uint32_t length, bool *dollar_allow
 bool token_reserved(token_type_t type) {
     switch (type) {
     case TOK_ABS:
+    case TOK_ABSTRACT:
     case TOK_ANY:
     case TOK_AS:
+    case TOK_BASE:
     case TOK_BYREF:
     case TOK_BYTE:
     case TOK_BYVAL:
@@ -118,12 +120,14 @@ bool token_reserved(token_type_t type) {
     case TOK_ELSEIF:
     case TOK_END:
     case TOK_EXIT:
+    case TOK_EXTENDS:
     case TOK_FIX:
     case TOK_FOR:
     case TOK_FRAC:
     case TOK_FUNCTION:
     case TOK_GOTO:
     case TOK_IF:
+    case TOK_IMPLEMENTS:
     case TOK_INT:
     case TOK_INTEGER:
     case TOK_IS:
@@ -158,6 +162,7 @@ bool token_reserved(token_type_t type) {
     case TOK_UNTIL:
     case TOK_USHORT:
     case TOK_VAR:
+    case TOK_VIRTUAL:
     case TOK_WEND:
     case TOK_WHILE:
     case TOK_WITH:

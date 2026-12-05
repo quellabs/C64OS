@@ -52,5 +52,8 @@ bool                           semantic_byref(const ast_node_t *param);
 bool                           semantic_whole_number(token_type_t type);
 bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
 void semantic_access(semantic_t *s, const symbol_t *member, basic_error_code_t code, uint32_t line);
+bool semantic_constructed(const symbol_t *type);
+bool semantic_initialized(const symbol_t *type);
+void semantic_expect_concrete(semantic_t *s, const symbol_t *type, uint32_t line);
 
 #endif

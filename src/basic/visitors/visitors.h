@@ -55,6 +55,7 @@ typedef enum {
 #define CONVERT_TYPE   1040
 #define CONVERT_FULL   1300
 #define CONVERT_STRUCT 200
+#define CONVERT_LEVEL  10 /* one step from a TYPE to its base (fbc: OvlMatchScore(1, 0)) */
 
 void     ast_walk(ast_visitor_t *v, ast_node_t *list);
 uint32_t print_tree(const ast_node_t *list, char *out, uint32_t size);

@@ -564,13 +564,13 @@ static void test_records(void) {
     CHECK(passes(VEC "FUNCTION f() AS Vec\nEND FUNCTION\nWITH f()\n    .x = 1\nEND WITH"));
 
     /* Whole records: only put or passed, and only as the same TYPE. */
-    CHECK(fails(ROOM "DIM r AS Room, v AS Vec\nr = v", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room, v AS Vec\nr = v", BASIC_ERR_INVALID_ASSIGNMENT, 11));
     CHECK(fails(ROOM "DIM r AS Room\nPRINT r", BASIC_ERR_INVALID_DATA_TYPES, 11));
     CHECK(fails(ROOM "DIM r AS Room\nIF r = r THEN PRINT 1", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM r AS Room\nr += r", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM r AS Room\nINPUT r", BASIC_ERR_INVALID_DATA_TYPES, 11));
     CHECK(fails(ROOM "DIM r AS Room\nPRINT LEN(r)", BASIC_ERR_TYPE_MISMATCH, 11));
-    CHECK(fails(ROOM "DIM r AS Room\nDIM v AS Vec = r", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nDIM v AS Vec = r", BASIC_ERR_INVALID_DATA_TYPES, 11));
     CHECK(fails(ROOM "DIM r AS Room\nCONST c = r", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "SUB s(v AS Vec)\nEND SUB\nDIM r AS Room\ns r", BASIC_ERR_TYPE_MISMATCH,
                 13));
@@ -2951,6 +2951,1116 @@ static void test_statics(void) {
 }
 
 /**
+ * Inheritance (EXTENDS, BASE, VIRTUAL, ABSTRACT, OVERRIDE, IS), with the errors fbc gives.
+ */
+static void test_inheritance(void) {
+    CHECK(fails("TYPE TB EXTENDS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_CLASS_TYPE, 1));
+    CHECK(fails("TYPE TB EXTENDS Q\n"
+                "  y AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE TB EXTENDS TB\n"
+                "  y AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB\n"
+                "DIM va AS TA\n"
+                "vb = va",
+                BASIC_ERR_INVALID_ASSIGNMENT, 9));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE VIRTUAL SUB s()\n"
+                "END TYPE",
+                BASIC_ERR_VIRTUAL_WITHOUT_RTTI, 3));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s() OVERRIDE\n"
+                "END TYPE",
+                BASIC_ERR_OVERRIDING_NOTHING, 5));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "DIM va AS TA",
+                BASIC_ERR_ABSTRACT_UNIMPLEMENTED, 4));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "END SUB",
+                BASIC_ERR_ABSTRACT_BODY, 4));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "SUB t(BYREF va AS TA)\n"
+                "  PRINT va IS TB; va IS TA\n"
+                "END SUB\n"
+                "DIM va AS TA\n"
+                "DIM vb AS TB\n"
+                "t(va)\n"
+                "t(vb)",
+                BASIC_ERR_TYPES_NOT_RELATED, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA\n"
+                "PRINT va IS TB",
+                BASIC_ERR_NO_RTTI, 8));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TC EXTENDS OBJECT\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA\n"
+                "PRINT va IS TC",
+                BASIC_ERR_TYPES_NOT_RELATED, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  x = v\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TB()\n"
+                "  base(7)\n"
+                "  y = 2\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB\n"
+                "PRINT vb.x; vb.y",
+                BASIC_ERR_NEED_COPY_CONSTRUCTOR, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  x = v\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TB()\n"
+                "  y = 2\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_NEED_COPY_CONSTRUCTOR, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  x = v\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TB()\n"
+                "  y = 2\n"
+                "  base(7)\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_NEED_COPY_CONSTRUCTOR, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  x = v\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB",
+                BASIC_ERR_NEED_DEFAULT_CONSTRUCTOR, 7));
+    CHECK(fails("TYPE TA\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  x = 3\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 9));
+    CHECK(fails("TYPE TA\n"
+                "PROTECTED:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB\n"
+                "vb.x = 1",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 9));
+    CHECK(fails("PRINT base.x",
+                BASIC_ERR_ILLEGAL_OUTSIDE_METHOD, 1));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "  PRINT base.x\n"
+                "END SUB",
+                BASIC_ERR_CLASS_NOT_DERIVED, 6));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "  PRINT \"A\"\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "TYPE TC EXTENDS TB\n"
+                "  DECLARE SUB s() OVERRIDE\n"
+                "END TYPE",
+                BASIC_ERR_OVERRIDING_NOTHING, 11));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL FUNCTION f() AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE FUNCTION f() AS STRING\n"
+                "END TYPE",
+                BASIC_ERR_OVERRIDE_RESULT_DIFFERS, 5));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "  PRINT \"A\"\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s(BYVAL k AS INTEGER)\n"
+                "END TYPE\n"
+                "SUB TB.s(BYVAL k AS INTEGER)\n"
+                "  PRINT \"B\"; k\n"
+                "END SUB\n"
+                "DIM vb AS TB\n"
+                "vb.s(3)\n"
+                "vb.s()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 15));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "  PRINT \"A\"\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s(BYVAL k AS INTEGER) OVERRIDE\n"
+                "END TYPE",
+                BASIC_ERR_OVERRIDING_NOTHING, 8));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "VIRTUAL SUB TA.s()\n"
+                "END SUB",
+                BASIC_ERR_VIRTUAL_NOT_IN_DECLARE, 4));
+    CHECK(fails("DECLARE VIRTUAL SUB s()",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL CONSTRUCTOR()\n"
+                "END TYPE",
+                BASIC_ERR_VIRTUAL_CONSTRUCTOR, 2));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT DESTRUCTOR()\n"
+                "END TYPE",
+                BASIC_ERR_ABSTRACT_DESTRUCTOR, 2));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  base.s()\n"
+                "END SUB",
+                BASIC_ERR_CALL_TO_ABSTRACT, 8));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB",
+                BASIC_ERR_ABSTRACT_UNIMPLEMENTED, 7));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "SUB t(BYVAL va AS TA)\n"
+                "END SUB",
+                BASIC_ERR_ABSTRACT_UNIMPLEMENTED, 4));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "FUNCTION f() AS TA\n"
+                "END FUNCTION",
+                BASIC_ERR_ABSTRACT_UNIMPLEMENTED, 4));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "TYPE TQ\n"
+                "  a AS TA\n"
+                "END TYPE",
+                BASIC_ERR_ABSTRACT_UNIMPLEMENTED, 5));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB\n"
+                "DIM va AS TA\n"
+                "PRINT va IS TB = 0\n"
+                "PRINT NOT va IS TB\n"
+                "PRINT 1 + 2 IS TB",
+                BASIC_ERR_EXPECTED_UDT_TYPE, 11));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM k AS INTEGER\n"
+                "PRINT k IS TA",
+                BASIC_ERR_EXPECTED_UDT_TYPE, 5));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA\n"
+                "PRINT va IS INTEGER",
+                BASIC_ERR_EXPECTED_UDT_TYPE, 8));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA\n"
+                "PRINT va IS Q",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 5));
+    CHECK(fails("DIM o AS OBJECT\n"
+                "PRINT o IS OBJECT",
+                BASIC_ERR_TYPES_NOT_RELATED, 2));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE STATIC SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  PRINT base.x\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_OUTSIDE_METHOD, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  base()\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "  base()\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_CLASS_NOT_DERIVED, 6));
+    CHECK(fails("TYPE TA\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "  PRINT \"A\"\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s(BYVAL k AS INTEGER)\n"
+                "END TYPE\n"
+                "SUB TB.s(BYVAL k AS INTEGER)\n"
+                "  PRINT \"B\"\n"
+                "END SUB\n"
+                "DIM vb AS TB\n"
+                "vb.s()",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(fails("TYPE TA\n"
+                "PRIVATE:\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB t()\n"
+                "END TYPE\n"
+                "SUB TB.t()\n"
+                "  s()\n"
+                "END SUB",
+                BASIC_ERR_EMPTY_TYPE, 4));
+    CHECK(fails("TYPE TA\n"
+                "  k AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "  PRINT \"A\"\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s(BYVAL k AS INTEGER)\n"
+                "END TYPE\n"
+                "SUB TB.s(BYVAL k AS INTEGER)\n"
+                "  PRINT \"B\"\n"
+                "END SUB\n"
+                "DIM vb AS TB\n"
+                "vb.s()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 15));
+    CHECK(fails("TYPE TA\n"
+                "  k AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB t()\n"
+                "END TYPE\n"
+                "SUB TB.t()\n"
+                "  s()\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 12));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "SUB s(a() AS TA)\n"
+                "END SUB\n"
+                "DIM arr(2) AS TB\n"
+                "s(arr())",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE TA\n"
+                "  k AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "  PRINT \"cA\"\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB",
+                BASIC_ERR_NO_ACCESS_TO_BASE_DEFAULT_CONSTRUCTOR, 11));
+    CHECK(fails("TYPE TA\n"
+                "  k AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR TA()\n"
+                "  PRINT \"dA\"\n"
+                "END DESTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB",
+                BASIC_ERR_NO_ACCESS_TO_BASE_DESTRUCTOR, 11));
+    CHECK(fails("VIRTUAL SUB s()\n"
+                "END SUB",
+                BASIC_ERR_VIRTUAL_NON_MEMBER, 1));
+    CHECK(fails("DECLARE ABSTRACT SUB s()",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE STATIC VIRTUAL SUB s()\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "  DECLARE VIRTUAL OPERATOR + (BYREF o AS TA) AS TA\n"
+                "END TYPE",
+                BASIC_ERR_OPERATOR_CANNOT_BE_MEMBER, 3));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL SUB s()\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "END SUB\n"
+                "SUB TB.s() OVERRIDE\n"
+                "  PRINT \"B\"\n"
+                "END SUB\n"
+                "DIM vb AS TB\n"
+                "vb.s()",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 9));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL SUB s()\n"
+                "END TYPE\n"
+                "ABSTRACT SUB TA.s()\n"
+                "END SUB",
+                BASIC_ERR_ABSTRACT_NOT_IN_DECLARE, 4));
+    CHECK(fails("DIM object AS INTEGER\n"
+                "object = 3\n"
+                "PRINT object",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("TYPE Object\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM o AS Object\n"
+                "PRINT o.x",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB = TYPE<TB>(1, 2, 3)",
+                BASIC_ERR_TOO_MANY_EXPRESSIONS, 7));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA = TYPE<TA>(3)\n"
+                "PRINT va.x",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 4));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "FUNCTION f() AS TA\n"
+                "  RETURN TYPE<TA>(1)\n"
+                "END FUNCTION\n"
+                "PRINT f() IS TB",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  base(1)\n"
+                "  base(2)\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_BASE_INIT_NOT_FIRST, 16));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  IF 1 THEN\n"
+                "    base(1)\n"
+                "  END IF\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_BASE_INIT_NOT_FIRST, 16));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  DIM k AS INTEGER = 4\n"
+                "  base(1)\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_BASE_INIT_NOT_FIRST, 16));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  base(\"x\")\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 15));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  PRINT base\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_PERIOD, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  PRINT base.y\n"
+                "END SUB",
+                BASIC_ERR_ELEMENT_NOT_DEFINED, 9));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  WITH base\n"
+                "    .x = 4\n"
+                "  END WITH\n"
+                "  PRINT base.x; x\n"
+                "END SUB\n"
+                "DIM vb AS TB\n"
+                "vb.s()",
+                BASIC_ERR_EXPECTED_PERIOD, 9));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "SUB p(BYREF va AS TA)\n"
+                "  va.x = 6\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  p(base)\n"
+                "  PRINT base.x; x\n"
+                "END SUB\n"
+                "DIM vb AS TB\n"
+                "vb.s()",
+                BASIC_ERR_EXPECTED_PERIOD, 12));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  DIM va AS TA\n"
+                "  va.x = 8\n"
+                "  base = va\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "DIM vb AS TB\n"
+                "vb.s()",
+                BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR, 11));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT TB.x",
+                BASIC_ERR_ILLEGAL_NON_STATIC_ACCESS, 7));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM TB.k AS INTEGER = 1",
+                BASIC_ERR_DEFAULT_TYPES, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TC\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA\n"
+                "DIM vc AS TC\n"
+                "va = vc",
+                BASIC_ERR_INVALID_ASSIGNMENT, 9));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TC\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "SUB s(BYREF va AS TA)\n"
+                "END SUB\n"
+                "DIM vc AS TC\n"
+                "s(vc)",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "SUB s(BYREF vb AS TB)\n"
+                "END SUB\n"
+                "DIM va AS TA\n"
+                "s(va)",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "SUB s(BYVAL vb AS TB)\n"
+                "END SUB\n"
+                "DIM va AS TA\n"
+                "s(va)",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL FUNCTION f() AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE FUNCTION f() AS LONG\n"
+                "END TYPE",
+                BASIC_ERR_OVERRIDE_RESULT_DIFFERS, 5));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL FUNCTION f() AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE FUNCTION f() AS DOUBLE\n"
+                "END TYPE",
+                BASIC_ERR_OVERRIDE_RESULT_DIFFERS, 5));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  PRINT \"A\"; v\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  DIM t AS TA\n"
+                "  base(1)\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB",
+                BASIC_ERR_BASE_INIT_NOT_FIRST, 17));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TC EXTENDS TA\n"
+                "  z AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TC()\n"
+                "  base(1)\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 12));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  base(1)\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, 16));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  PRINT \"x\"\n"
+                "  PRINT \"y\"\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_NO_ACCESS_TO_BASE_DEFAULT_CONSTRUCTOR, 11));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR TA()\n"
+                "END DESTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR TB()\n"
+                "  PRINT \"x\"\n"
+                "  PRINT \"y\"\n"
+                "END DESTRUCTOR",
+                BASIC_ERR_NO_ACCESS_TO_BASE_DESTRUCTOR, 15));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "SUB t(BYREF va AS TA)\n"
+                "END SUB\n"
+                "t(TYPE<TA>())",
+                BASIC_ERR_ABSTRACT_UNIMPLEMENTED, 6));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "DIM arr(3) AS TA",
+                BASIC_ERR_ABSTRACT_UNIMPLEMENTED, 4));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR TA()\n"
+                "END DESTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE DESTRUCTOR() OVERRIDE\n"
+                "END TYPE",
+                BASIC_ERR_OVERRIDING_NOTHING, 7));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS TA\n"
+                "DIM vb AS TB = va",
+                BASIC_ERR_INVALID_DATA_TYPES, 8));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TA.s()\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE SUB t()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "END SUB",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 11));
+    CHECK(fails("TYPE TA\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  PRINT base.x\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 10));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  PRINT \"A\"; v\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  base(1)\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB",
+                BASIC_ERR_NO_ACCESS_TO_BASE_DEFAULT_CONSTRUCTOR, 15));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  PRINT \"A\"; v\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL k AS INTEGER)\n"
+                "END TYPE",
+                BASIC_ERR_NO_ACCESS_TO_BASE_DEFAULT_CONSTRUCTOR, 15));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  PRINT \"A\"; v\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "TYPE TI\n"
+                "  k AS INTEGER = 4\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  DIM t AS TI\n"
+                "  base(1)\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB",
+                BASIC_ERR_BASE_INIT_NOT_FIRST, 20));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  PRINT \"A\"; v\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "TYPE TI\n"
+                "  k AS STRING\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  DIM t AS TI\n"
+                "  base(1)\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB",
+                BASIC_ERR_BASE_INIT_NOT_FIRST, 20));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  PRINT \"A\"; v\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  DIM t(3) AS INTEGER\n"
+                "  base(1)\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB",
+                BASIC_ERR_BASE_INIT_NOT_FIRST, 17));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR TA()\n"
+                "END DESTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "END SUB\n"
+                "DESTRUCTOR TB()\n"
+                "END DESTRUCTOR",
+                BASIC_ERR_NO_ACCESS_TO_BASE_DESTRUCTOR, 16));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  PRINT \"A\"; v\n"
+                "END CONSTRUCTOR\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL k AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB(BYVAL k AS INTEGER)\n"
+                "  base(k)\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB = TB(2)",
+                BASIC_ERR_NO_ACCESS_TO_BASE_DEFAULT_CONSTRUCTOR, 15));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TC EXTENDS TB\n"
+                "  z AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TK\n"
+                "  k AS INTEGER\n"
+                "  DECLARE SUB s(BYREF va AS TA, BYREF vb AS TB)\n"
+                "  DECLARE SUB s(BYREF vb AS TB, BYREF va AS TA)\n"
+                "END TYPE\n"
+                "SUB TK.s(BYREF va AS TA, BYREF vb AS TB)\n"
+                "  PRINT \"AB\"\n"
+                "END SUB\n"
+                "SUB TK.s(BYREF vb AS TB, BYREF va AS TA)\n"
+                "  PRINT \"BA\"\n"
+                "END SUB\n"
+                "DIM vc AS TC\n"
+                "DIM kk AS TK\n"
+                "kk.s(vc, vc)",
+                BASIC_ERR_AMBIGUOUS_OVERLOAD, 23));
+    CHECK(fails("TYPE TA\n"
+                "PROTECTED:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM vb AS TB\n"
+                "PRINT vb.x",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 9));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC SUB s()\n"
+                "END TYPE\n"
+                "STATIC SUB TA.s()\n"
+                "  PRINT \"s\"\n"
+                "END SUB\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "TB.s()\n"
+                "PRINT TB.x",
+                BASIC_ERR_ILLEGAL_NON_STATIC_ACCESS, 12));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE TC EXTENDS TB\n"
+                "  z AS INTEGER\n"
+                "END TYPE\n"
+                "SUB t(arr() AS TA)\n"
+                "END SUB\n"
+                "DIM b(3) AS TB\n"
+                "t(b())",
+                BASIC_ERR_TYPE_MISMATCH, 13));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(BYVAL v AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TA(BYVAL v AS INTEGER)\n"
+                "  PRINT \"cA\"; v\n"
+                "  x = v\n"
+                "END CONSTRUCTOR\n"
+                "FUNCTION f() AS INTEGER\n"
+                "  PRINT \"init\"\n"
+                "  RETURN 5\n"
+                "END FUNCTION\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER = f()\n"
+                "  DECLARE CONSTRUCTOR(BYVAL k AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB(BYVAL k AS INTEGER)\n"
+                "  base(k * 2)\n"
+                "  PRINT \"cB\"; x; y\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB = TB(3)",
+                BASIC_ERR_NEED_COPY_CONSTRUCTOR, 16));
+    CHECK(fails("TYPE TA\n"
+                "  x AS INTEGER\n"
+                "  w AS STRING\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  y AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR TB()\n"
+                "  base(5, \"hi\")\n"
+                "  PRINT x; w; y\n"
+                "END CONSTRUCTOR\n"
+                "DIM vb AS TB",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    CHECK(fails("TYPE TA EXTENDS OBJECT\n"
+                "  DECLARE ABSTRACT SUB s()\n"
+                "END TYPE\n"
+                "TYPE TB EXTENDS TA\n"
+                "  DECLARE SUB s() OVERRIDE\n"
+                "END TYPE\n"
+                "SUB TB.s()\n"
+                "  base.s()\n"
+                "END SUB",
+                BASIC_ERR_CALL_TO_ABSTRACT, 8));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -2970,6 +4080,7 @@ void test_semantic(void) {
     test_for_operators();
     test_access();
     test_statics();
+    test_inheritance();
     test_slots();
     test_placement();
     test_labels();

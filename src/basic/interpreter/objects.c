@@ -86,22 +86,25 @@ static bool has_destructor(const cell_t *cell) {
 
 /**
  * Destroys a record: its TYPE's destructor runs, then its fields are
- * destroyed, the last declared first.
+ * destroyed, the last declared first; then its base's part the same way,
+ * the record of the base's TYPE by then (VIRTUAL procedures are its).
  *
  * @param in    the interpreter
  * @param cell  the cell that holds the record
  * @param line  the program line, for errors
  */
 static void destroy_record(interp_t *in, cell_t *cell, uint32_t line) {
-    const symbol_t *type = cell->record->type;
-    if (type->destructor) {
-        cell_t result = call_procedure(in, type->destructor, cell, NULL, line);
-        cell_clear(in->heap, &result);
-    }
+    for (const symbol_t *type = cell->record->type; type; type = type->base) {
+        cell->record->type = type;
+        if (type->destructor) {
+            cell_t result = call_procedure(in, type->destructor, cell, NULL, line);
+            cell_clear(in->heap, &result);
+        }
 
-    /* A TYPE's fields are listed the last declared first (symbols_add). */
-    for (const symbol_t *f = type->fields; f; f = f->next) {
-        destroy_cell(in, &cell->record->cells[f->slot], line);
+        /* A TYPE's fields are listed the last declared first (symbols_add). */
+        for (const symbol_t *f = type->fields; f; f = f->next) {
+            destroy_cell(in, &cell->record->cells[f->slot], line);
+        }
     }
 }
 

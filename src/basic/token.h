@@ -17,6 +17,7 @@
  * name, its spelling, and whether it may be written with "$". */
 #define BASIC_KEYWORDS(X)            \
     X(ABS, "ABS", 0)                 \
+    X(ABSTRACT, "ABSTRACT", 0)       \
     X(ACOS, "ACOS", 0)               \
     X(AND, "AND", 0)                 \
     X(ANDALSO, "ANDALSO", 0)         \
@@ -26,6 +27,7 @@
     X(ASC, "ASC", 0)                 \
     X(ASIN, "ASIN", 0)               \
     X(ATN, "ATN", 0)                 \
+    X(BASE, "BASE", 0)               \
     X(BIN, "BIN", 1)                 \
     X(BORDER, "BORDER", 0)           \
     X(BYREF, "BYREF", 0)             \
@@ -62,6 +64,7 @@
     X(ERR, "ERR", 0)                 \
     X(EXIT, "EXIT", 0)               \
     X(EXP, "EXP", 0)                 \
+    X(EXTENDS, "EXTENDS", 0)         \
     X(FILECOPY, "FILECOPY", 0)       \
     X(FILEEXISTS, "FILEEXISTS", 0)   \
     X(FIX, "FIX", 0)                 \
@@ -75,6 +78,7 @@
     X(HEX, "HEX", 1)                 \
     X(IF, "IF", 0)                   \
     X(IMP, "IMP", 0)                 \
+    X(IMPLEMENTS, "IMPLEMENTS", 0)   \
     X(INCLUDE, "INCLUDE", 0)         \
     X(INKEY, "INKEY", 1)             \
     X(INPUT, "INPUT", 0)             \
@@ -174,6 +178,7 @@
     X(USHORT, "USHORT", 0)           \
     X(VAL, "VAL", 0)                 \
     X(VAR, "VAR", 0)                 \
+    X(VIRTUAL, "VIRTUAL", 0)         \
     X(WEND, "WEND", 0)               \
     X(WHILE, "WHILE", 0)             \
     X(WITH, "WITH", 0)               \

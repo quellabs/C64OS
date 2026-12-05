@@ -4,7 +4,9 @@
  * does, the one that fits the arguments best is called: each argument
  * must be of its parameter's type, and fits best when of the same type as
  * written, then of the type closest to it as fbc ranks them (convert.c),
- * or else be a record that a CAST of its TYPE converts. Scores and their
+ * or else be a record that a CAST of its TYPE converts; a record of a
+ * TYPE that extends the parameter's fits less the further it is from it.
+ * Scores and their
  * oddities are fbc's (symb-proc.bas). An expression's numeric
  * type follows FreeBASIC's: 1 is an INTEGER and 1.5 a DOUBLE, a variable
  * has its declared type, "/" and "^" give a DOUBLE, "\" and MOD a whole
@@ -80,6 +82,8 @@ token_type_t numeric_keyword(const ast_node_t *node) {
         return node->symbol->declared != TOK_NONE ? node->symbol->declared : TOK_DOUBLE;
     case AST_UNARY:
         return node->op == TOK_NOT ? TOK_INTEGER : numeric_keyword(node->a);
+    case AST_IS:
+        return TOK_INTEGER;
     case AST_BINARY:
         return binary_keyword(node);
     default:
@@ -136,8 +140,10 @@ static int cast_score(const ast_node_t *arg, token_type_t param) {
  * @param arg    the argument
  * @param param  the parameter's DECL
  * @return       FULL for the same type, less for another number
- *               (convert_score), 1 for a TYPE(...) record, a record's
- *               CAST's (cast_score); -1 if it does not fit
+ *               (convert_score) and for a record of a TYPE that extends
+ *               the one wanted (the more, the further), 1 for a
+ *               TYPE(...) record, a record's CAST's (cast_score); -1 if
+ *               it does not fit
  */
 static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     basic_type_t    want   = semantic_keyword_type(param->op);
@@ -158,8 +164,12 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     if (type == TYPE_RECORD && want != TYPE_RECORD) {
         return cast_score(arg, param->op);
     }
-    if (type != want || (record && arg->symbol->record != record)) {
+    if (type != want) {
         return -1;
+    }
+    if (record && arg->symbol->record != record) {
+        uint32_t level = symbols_base_level(arg->symbol->record, record);
+        return level ? CONVERT_FULL - CONVERT_LEVEL * (int)level : -1;
     }
     return type == TYPE_DOUBLE ? convert_score(param->op, NULL, numeric_keyword(arg), NULL)
                                : CONVERT_FULL;

@@ -31,6 +31,23 @@
  * first parameter of FOR, STEP and NEXT is a record of the TYPE (INVALID
  * PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS).
  *
+ * A TYPE that extends another (EXTENDS) gets its base, written above it
+ * (the parser sees to that): the base's fields come first in its
+ * records, and it inherits the base's knowing its TYPE (SYM_RTTI). A
+ * member procedure with the name and parameters of a VIRTUAL one of the
+ * nearest base that has one of the name overrides it, as in fbc
+ * (symb-proc.bas, symbAddProcInternal): OVERRIDE HAS DIFFERENT RETURN
+ * TYPE THAN OVERRIDDEN METHOD if its result differs, NOT OVERRIDING ANY
+ * VIRTUAL METHOD for one written OVERRIDE that overrides none. At END
+ * TYPE, fbc's checks of the constructor and destructor it would make
+ * (symb-comp.bas): a base with constructors but none without arguments
+ * cannot be made by them (MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION ...
+ * for a TYPE without constructors, MISSING UDT.CONSTRUCTOR(BYREF AS
+ * CONST UDT) ... for one with), and the TYPE must be able to use the
+ * base's default constructor and destructor (ACCESSING BASE UDT'S PRIVATE
+ * ...). A field of a TYPE with ABSTRACT procedures nothing overrides is
+ * UDT HAS UNIMPLEMENTED ABSTRACT METHODS.
+ *
  * TYPEs stand only in the program itself (the parser sees to that). The
  * bounds of array fields are resolved later, where the TYPE stands
  * (resolve_symbols), as they may name CONSTs.
@@ -57,6 +74,31 @@ static void add_type(semantic_t *s, ast_node_t *node) {
     sym->node     = node;
     sym->record   = sym; /* what a record made on the spot is a record of */
     node->symbol  = sym;
+}
+
+/**
+ * Gives a TYPE that extends another its base: its records start with the
+ * base's fields, and know their TYPE if the base's do.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE's symbol
+ */
+static void link_base(semantic_t *s, symbol_t *type) {
+    const ast_node_t *name = type->node->d;
+    if (!name) {
+        return;
+    }
+    const symbol_t *base = symbols_find(s->symbols->main.symbols, name->text, name->length);
+    while (base && base->kind == SYM_TYPE && base->node->op == TOK_IDENTIFIER) {
+        name = base->node->c; /* an alias of a TYPE, followed */
+        base = symbols_find(s->symbols->main.symbols, name->text, name->length);
+    }
+    if (!base || base->kind != SYM_TYPE || base->node->op != TOK_NONE) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_CLASS_TYPE, type->line);
+    }
+    type->base  = base;
+    type->frame = base->frame;
+    type->flags |= base->flags & SYM_RTTI;
 }
 
 /**
@@ -166,6 +208,65 @@ static void check_member_operator(semantic_t *s, const symbol_t *type, const ast
 }
 
 /**
+ * The member procedure of a base that one of a TYPE's would override:
+ * the destructor of the nearest base with one; of the base, the OPERATOR
+ * of the same operator and parameters; else of the nearest base with a
+ * member procedure of the name, the one with the same parameters (for a
+ * PROPERTY, of its kind), as fbc looks it up.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE
+ * @param m     its member procedure or destructor
+ * @return      the one of a base, or NULL if there is none
+ */
+static const symbol_t *overridden(semantic_t *s, const symbol_t *type, const symbol_t *m) {
+    if (m == type->destructor) {
+        const symbol_t *t = type->base;
+        while (t && !t->destructor) {
+            t = t->base;
+        }
+        return t ? t->destructor : NULL;
+    }
+    const symbol_t *level = type->base;
+    if (!(m->flags & SYM_OPERATOR)) {
+        while (level && !symbols_find((symbol_t *)level->methods, m->name, m->length)) {
+            level = level->base;
+        }
+    }
+    for (const symbol_t *b = level ? level->methods : NULL; b; b = b->next) {
+        bool kind = !(m->flags & SYM_PROPERTY) || b->kind == m->kind; /* getter or setter */
+        if (symbols_named(b, m->name, m->length) && kind
+            && semantic_same_parameters(s, b->node->a, m->node->a)) {
+            return b;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Links a TYPE's member procedure to the VIRTUAL one of a base it
+ * overrides, if any, checking that it gives the same result.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE
+ * @param m     its member procedure or destructor
+ * @param decl  its DECLARE
+ */
+static void link_override(semantic_t *s, const symbol_t *type, symbol_t *m,
+                          const ast_node_t *decl) {
+    const symbol_t *over = overridden(s, type, m);
+    if (over && (over->flags & SYM_VIRTUAL)) {
+        if (over->declared != m->declared || over->record != m->record) {
+            semantic_raise(s, BASIC_ERR_OVERRIDE_RESULT_DIFFERS, decl->line);
+        }
+        m->overrides = over;
+    }
+    if ((decl->flags & AST_OVERRIDE) && !m->overrides) {
+        semantic_raise(s, BASIC_ERR_OVERRIDING_NOTHING, decl->line);
+    }
+}
+
+/**
  * Enters one member procedure, constructor or destructor in a list of its
  * TYPE's. Several in one list may have one name if each takes other
  * arguments (overloading); a TYPE has one destructor.
@@ -193,6 +294,8 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     m->owner           = type;
     m->flags           = access_flags(decl);
     m->flags |= (decl->flags & AST_STATIC) ? SYM_STATIC_MEMBER : 0;
+    m->flags |= (decl->flags & (AST_VIRTUAL | AST_ABSTRACT)) ? SYM_VIRTUAL : 0; /* both dispatch */
+    m->flags |= (decl->flags & AST_ABSTRACT) ? SYM_ABSTRACT : 0;
     decl->symbol = m;
     if (decl->flags & AST_CONSTRUCTOR) {
         m->flags |= SYM_CONSTRUCTOR;
@@ -204,6 +307,9 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     if (decl->flags & AST_OPERATOR) {
         m->flags |= SYM_OPERATOR;
         check_member_operator(s, type, decl);
+    }
+    if (!(decl->flags & AST_CONSTRUCTOR)) {
+        link_override(s, type, m, decl);
     }
 }
 
@@ -232,14 +338,14 @@ static void add_methods(semantic_t *s, symbol_t *type) {
 }
 
 /**
- * Whether a TYPE's records have a destructor to run: its own, or one of a
- * field's, which a TYPE's own implicit destructor then runs.
+ * Whether a TYPE's records have a destructor to run: its own, one of a
+ * field's or its base's, which a TYPE's own implicit destructor then runs.
  *
  * @param type  the TYPE
  * @return      true if they do
  */
 static bool destructs(const symbol_t *type) {
-    if (type->destructor) {
+    if (type->destructor || (type->base && destructs(type->base))) {
         return true;
     }
     for (const symbol_t *f = type->fields; f; f = f->next) {
@@ -265,6 +371,7 @@ static void expect_field_records(semantic_t *s, const symbol_t *type) {
         if (!f->record) {
             continue;
         }
+        semantic_expect_concrete(s, f->record, f->line);
         const symbol_t *ctor = symbols_default_constructor(f->record);
         if (f->record->constructors && !ctor) {
             semantic_raise(s, BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, f->line);
@@ -276,7 +383,39 @@ static void expect_field_records(semantic_t *s, const symbol_t *type) {
 }
 
 /**
- * Whether a TYPE holds another, in its fields or in theirs.
+ * Checks, at a TYPE's END TYPE, that the constructors and the destructor
+ * of its base can make and destroy the base part of its records, as fbc
+ * does for those it makes (symb-comp.bas): a base with constructors but
+ * none without arguments needs a constructor of the TYPE's own that
+ * calls one, and a copy constructor with a CONST parameter, which BASIC
+ * cannot write. The TYPE must be able to use the base's default
+ * constructor, whatever constructors it has; where it has no destructor,
+ * the base's destructor (else its destructor's definition is checked:
+ * collect_procedures).
+ *
+ * @param s     the analysis
+ * @param type  the TYPE, with a base
+ */
+static void expect_base_records(semantic_t *s, const symbol_t *type) {
+    const symbol_t *base = type->base;
+    uint32_t        end  = (uint32_t)type->node->number;
+    const symbol_t *ctor = symbols_default_constructor(base);
+    if (base->constructors && !ctor) {
+        semantic_raise(s,
+                       type->constructors ? BASIC_ERR_NEED_COPY_CONSTRUCTOR
+                                          : BASIC_ERR_NEED_DEFAULT_CONSTRUCTOR,
+                       end);
+    }
+    s->within = type;
+    semantic_access(s, ctor, BASIC_ERR_NO_ACCESS_TO_BASE_DEFAULT_CONSTRUCTOR, end);
+    if (!type->destructor) {
+        semantic_access(s, base->destructor, BASIC_ERR_NO_ACCESS_TO_BASE_DESTRUCTOR, end);
+    }
+    s->within = NULL;
+}
+
+/**
+ * Whether a TYPE holds another, in its fields, its base, or theirs.
  *
  * @param type   the TYPE
  * @param inner  the other TYPE
@@ -288,6 +427,9 @@ static void expect_field_records(semantic_t *s, const symbol_t *type) {
 static bool holds(const symbol_t *type, const symbol_t *inner, uint32_t depth) {
     if (depth == 0) {
         return false;
+    }
+    if (type->base && (type->base == inner || holds(type->base, inner, depth - 1))) {
+        return true;
     }
     for (const symbol_t *f = type->fields; f; f = f->next) {
         if (f->record == inner || (f->record && holds(f->record, inner, depth - 1))) {
@@ -309,8 +451,8 @@ static const ast_node_t *unalias(const aliases_t *a, const ast_node_t *typed) {
     for (uint32_t depth = 0; typed->op == TOK_IDENTIFIER; depth++) {
         const ast_node_t *name = typed->c;
         const symbol_t   *sym = symbols_find(a->s->symbols->main.symbols, name->text, name->length);
-        if (!sym || sym->kind != SYM_TYPE || sym->node->a) {
-            break; /* a TYPE with fields, or none (UNDEFINED TYPE, later) */
+        if (!sym || sym->kind != SYM_TYPE || sym->node->op == TOK_NONE) {
+            break; /* a TYPE of its own, or none (UNDEFINED TYPE, later) */
         }
         if (depth > a->count) {
             semantic_raise(a->s, BASIC_ERR_RECURSIVE_TYPE, sym->node->line);
@@ -329,7 +471,7 @@ static const ast_node_t *unalias(const aliases_t *a, const ast_node_t *typed) {
  */
 static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
     if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD
-        || node->kind == AST_DECLARE) {
+        || node->kind == AST_DECLARE || node->kind == AST_IS) {
         const ast_node_t *typed = unalias((aliases_t *)v, node);
         node->op                = typed->op;
         node->c                 = typed->c;
@@ -351,7 +493,7 @@ static void replace_aliases(semantic_t *s, ast_node_t *program, uint32_t count) 
         s, count
     };
     for (const ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE && !node->a) {
+        if (node->kind == AST_TYPE && node->op != TOK_NONE) {
             semantic_record(s, unalias(&a, node));
         }
     }
@@ -360,8 +502,9 @@ static void replace_aliases(semantic_t *s, ast_node_t *program, uint32_t count) 
 
 /**
  * Runs the pass: first every TYPE's name, so fields may name TYPEs written
- * below them, then the aliases, then the fields, then the check that no
- * TYPE holds itself.
+ * below them, then the aliases, then each TYPE's base, fields and member
+ * procedures, in order (a base is written above), then the check that no
+ * TYPE holds itself, then what its records need.
  *
  * @param s        the analysis
  * @param program  the program's statements
@@ -377,7 +520,8 @@ void collect_types(semantic_t *s, ast_node_t *program) {
     replace_aliases(s, program, count);
 
     for (const ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE) {
+        if (node->kind == AST_TYPE && node->op == TOK_NONE) {
+            link_base(s, node->symbol);
             add_fields(s, node->symbol);
             add_methods(s, node->symbol);
         }
@@ -388,8 +532,11 @@ void collect_types(semantic_t *s, ast_node_t *program) {
         }
     }
     for (const ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE && node->a) {
+        if (node->kind == AST_TYPE && node->op == TOK_NONE) {
             expect_field_records(s, node->symbol);
+            if (node->symbol->base) {
+                expect_base_records(s, node->symbol);
+            }
             node->symbol->flags |= destructs(node->symbol) ? SYM_DESTRUCTS : 0;
         }
     }

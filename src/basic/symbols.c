@@ -13,6 +13,17 @@ void symbols_init(symbols_t *table, ast_arena_t *arena) {
     table->arena   = arena;
     table->main    = (scope_t){ NULL, NULL, false };
     table->globals = 0;
+
+    /* OBJECT, the TYPE others extend for their records to know their TYPE:
+     * a TYPE without fields, as written TYPE OBJECT ... END TYPE. */
+    ast_node_t *node = ast_new(arena, AST_TYPE, 0);
+    node->text       = "OBJECT";
+    node->length     = 6;
+    symbol_t *object = symbols_add(arena, &table->main.symbols, node, SYM_TYPE);
+    object->node     = node;
+    object->record   = object;
+    object->flags    = SYM_RTTI;
+    node->symbol     = object;
 }
 
 /**
@@ -112,6 +123,25 @@ const symbol_t *symbols_default_constructor(const symbol_t *type) {
 }
 
 /**
+ * How many steps a TYPE is from a base it extends: 1 if it extends the
+ * base itself, 2 if it extends a TYPE that does, and so on (FreeBASIC's
+ * symbGetUDTBaseLevel).
+ *
+ * @param type  the TYPE
+ * @param base  the other TYPE
+ * @return      the steps; 0 if the TYPE does not extend the base (or is it)
+ */
+uint32_t symbols_base_level(const symbol_t *type, const symbol_t *base) {
+    uint32_t level = 1;
+    for (const symbol_t *t = type ? type->base : NULL; t; t = t->base, level++) {
+        if (t == base) {
+            return level;
+        }
+    }
+    return 0;
+}
+
+/**
  * Adds a symbol to a list, named after a node. The name is copied, so the
  * symbol outlives the source text (a line typed at READY.).
  *
@@ -151,8 +181,9 @@ static bool seen_inside(const symbol_t *s) {
 
 /**
  * Whether a NAME or MEMBER, resolved, names a place a value can be put in:
- * a variable, an array element, or a field of one of them. A field of a
- * FUNCTION's result or of a record made on the spot is no place.
+ * a variable, an array element, or a field of one of them (BASE is THIS).
+ * A field of a FUNCTION's result or of a record made on the spot is no
+ * place.
  *
  * @param node  the NAME or MEMBER
  * @return      true if it is a place
@@ -164,7 +195,7 @@ bool symbols_is_place(const ast_node_t *node) {
         }
         node = node->b;
     }
-    return node->kind == AST_NAME
+    return (node->kind == AST_NAME || node->kind == AST_BASE)
            && (node->symbol->kind == SYM_VARIABLE || node->symbol->kind == SYM_ARRAY);
 }
 

@@ -101,21 +101,46 @@ ast_node_t *parser_field_name(parser_t *p, ast_kind_t kind) {
 }
 
 /**
+ * Finds a TYPE read so far by its name, following aliases of TYPEs.
+ *
+ * @param p     the parser
+ * @param name  the name (a NAME)
+ * @return      the TYPE, an alias of a keyword's type, or NULL if none of
+ *              the name is above
+ */
+const ast_node_t *parser_find_type(const parser_t *p, const ast_node_t *name) {
+    const ast_node_t *found = NULL;
+    for (uint32_t steps = 0; name && steps < 64; steps++) { /* aliases may go round */
+        const parser_type_t *t = p->types;
+        while (t && !parser_same_name(t->type, name->text, name->length)) {
+            t = t->next;
+        }
+        found = t ? t->type : NULL;
+        name  = found && found->op == TOK_IDENTIFIER ? found->c : NULL; /* an alias of a TYPE */
+    }
+    return found;
+}
+
+/**
  * Whether a keyword is, inside a member procedure, the name of one of its
- * TYPE's fields, which hides the keyword there as in FreeBASIC (a field
- * named print makes "print = 1" an assignment to it).
+ * TYPE's fields or of a field its TYPE inherits, which hides the keyword
+ * there as in FreeBASIC (a field named print makes "print = 1" an
+ * assignment to it).
  *
  * @param p  the parser
  * @param t  the token
  * @return   true if it names such a field
  */
 bool parser_own_field(const parser_t *p, token_t t) {
-    if (!p->owner || t.type < TOK_KEYWORD_FIRST || t.dollar) {
+    if (t.type < TOK_KEYWORD_FIRST || t.dollar) {
         return false;
     }
-    for (const ast_node_t *field = p->owner->a; field; field = field->next) {
-        if (parser_same_name(field, p->lx.source + t.offset, t.length)) {
-            return true;
+    for (const ast_node_t *type = p->owner; type;
+         type                   = type->d ? parser_find_type(p, type->d) : NULL) {
+        for (const ast_node_t *field = type->a; field; field = field->next) {
+            if (parser_same_name(field, p->lx.source + t.offset, t.length)) {
+                return true;
+            }
         }
     }
     return false;
@@ -436,6 +461,8 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_IDENTIFIER:
     case TOK_THIS:
         return rule_assignment(p);
+    case TOK_BASE:
+        return rule_base_statement(p);
     case TOK_PRINT:
         return rule_print(p);
     case TOK_WRITE:
@@ -498,6 +525,9 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_CONSTRUCTOR:
     case TOK_DESTRUCTOR:
         return rule_procedure(p);
+    case TOK_VIRTUAL:
+    case TOK_ABSTRACT:
+        return rule_virtual_procedure(p);
     case TOK_OPERATOR:
         /* Inside a procedure, OPERATOR = value sets an OPERATOR's result. */
         return p->depth > 0 ? rule_result(p) : rule_procedure(p);

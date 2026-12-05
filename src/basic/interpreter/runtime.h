@@ -75,17 +75,19 @@ void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t val
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 
 /* record.c */
-cell_t         record_fields(interp_t *in, const symbol_t *type, uint32_t line);
-cell_t         record_make(interp_t *in, const symbol_t *type, uint32_t line);
-cell_t         eval_construct(interp_t *in, const ast_node_t *node);
-basic_array_t *array_make(interp_t *in, const basic_array_t *shape, const symbol_t *record,
-                          uint32_t line);
-void           make_elements(interp_t *in, basic_array_t *a, uint64_t from, const symbol_t *record,
-                             uint32_t line);
-cell_t        *target_cell(interp_t *in, const ast_node_t *node);
-cell_t         eval_member(interp_t *in, const ast_node_t *node);
-cell_t        *array_cell(interp_t *in, const ast_node_t *node);
-cell_t         eval_record(interp_t *in, const ast_node_t *node);
+cell_t          record_fields(interp_t *in, const symbol_t *type, uint32_t line);
+cell_t          record_make(interp_t *in, const symbol_t *type, uint32_t line);
+cell_t          eval_construct(interp_t *in, const ast_node_t *node);
+void            record_prologue(interp_t *in, cell_t *self, const symbol_t *ctor, uint32_t line);
+const symbol_t *virtual_target(const symbol_t *proc, const symbol_t *type);
+basic_array_t  *array_make(interp_t *in, const basic_array_t *shape, const symbol_t *record,
+                           uint32_t line);
+void            make_elements(interp_t *in, basic_array_t *a, uint64_t from, const symbol_t *record,
+                              uint32_t line);
+cell_t         *target_cell(interp_t *in, const ast_node_t *node);
+cell_t          eval_member(interp_t *in, const ast_node_t *node);
+cell_t         *array_cell(interp_t *in, const ast_node_t *node);
+cell_t          eval_record(interp_t *in, const ast_node_t *node);
 void   fill_array(interp_t *in, basic_array_t *a, const ast_node_t *list, const symbol_t *sym);
 flow_t exec_with(interp_t *in, const ast_node_t *node);
 

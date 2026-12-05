@@ -363,6 +363,9 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
 
     in->frame = &f;
     in->depth++;
+    if (proc->flags & SYM_CONSTRUCTOR) {
+        record_prologue(in, self, proc, line);
+    }
     exec_block(in, proc->node->body);
     objects_destroy(in, mark);
     in->frame = f.caller;
