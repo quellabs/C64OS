@@ -18,13 +18,14 @@
 void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,
                  basic_error_t *errors) {
     lexer_init(&p->lx, source, length, errors);
-    p->arena  = arena;
-    p->errors = errors;
-    p->prompt = prompt;
-    p->depth  = 0;
-    p->types  = NULL;
-    p->owner  = NULL;
-    p->next   = NULL;
+    p->arena     = arena;
+    p->errors    = errors;
+    p->prompt    = prompt;
+    p->depth     = 0;
+    p->procedure = false;
+    p->types     = NULL;
+    p->owner     = NULL;
+    p->next      = NULL;
 }
 
 /**
@@ -179,7 +180,9 @@ void parser_skip_separators(parser_t *p) {
 
 /**
  * Checks that a SUB, FUNCTION or TYPE stands where it may: in the program
- * itself, outside any block, and not in a line typed at READY.
+ * itself, outside any block (ILLEGAL INSIDE FUNCTIONS, ... INSIDE A
+ * COMPOUND STATEMENT OR SCOPED BLOCK, as fbc says), and not in a line
+ * typed at READY.
  *
  * @param p     the parser, just past its keyword
  * @param line  the line it starts on
@@ -189,7 +192,10 @@ void parser_top_level(parser_t *p, uint32_t line) {
         parser_raise(p, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, line);
     }
     if (p->depth > 0) {
-        parser_raise(p, BASIC_ERR_SYNTAX, line);
+        parser_raise(p,
+                     p->procedure ? BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS
+                                  : BASIC_ERR_ILLEGAL_INSIDE_COMPOUND,
+                     line);
     }
 }
 
@@ -493,6 +499,9 @@ ast_node_t *parser_statement(parser_t *p) {
         return p->depth > 0 ? rule_result(p) : rule_procedure(p);
     case TOK_DECLARE:
         return rule_declare(p);
+    case TOK_PRIVATE:
+    case TOK_PUBLIC:
+        return rule_linkage(p);
     case TOK_GOTO:
     case TOK_EXIT:
     case TOK_CONTINUE:

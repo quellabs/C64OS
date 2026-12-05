@@ -339,6 +339,7 @@ static ast_node_t *this_node(resolver_t *r, ast_kind_t kind, uint32_t line) {
  */
 static void procedure(resolver_t *r, ast_node_t *node) {
     r->procedure = node->symbol;
+    r->s->within = node->symbol->owner;
     push(r, true, node->line);
     if (r->procedure->owner) {
         declare(r, this_node(r, AST_DECL, node->line), SYM_VARIABLE, TYPE_RECORD,
@@ -507,7 +508,9 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
 /**
  * Resolves a record's field: to the field of the TYPE of what comes
  * before the ".": a variable, an array element, a field, a FUNCTION's
- * result or TYPE<name>(...), holding a record.
+ * result or TYPE<name>(...), holding a record. A PRIVATE field is
+ * ILLEGAL MEMBER ACCESS outside its TYPE's member procedures; a member
+ * procedure's access is checked once chosen among its overloads.
  *
  * @param r     the pass
  * @param node  the MEMBER, its record and indexes resolved
@@ -523,6 +526,9 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
     }
     if (!field) {
         semantic_raise(r->s, BASIC_ERR_ELEMENT_NOT_DEFINED, node->line);
+    }
+    if (!symbols_is_method(field)) {
+        semantic_access(r->s, field, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
     }
 
     /* Indexes only for an array field, as many as it has dimensions. */
@@ -571,9 +577,11 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
     }
 
     push(r, true, node->line);
+    r->s->within = node->symbol;
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         ast_walk(&r->base, decl->b);
     }
+    r->s->within = NULL;
     pop(r);
 }
 
@@ -730,6 +738,7 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
     if (node->kind == AST_SUB || node->kind == AST_FUNCTION) {
         pop(r);
         r->procedure = NULL;
+        r->s->within = NULL;
     } else if (node->kind == AST_FOR || node->kind == AST_WITH) {
         pop(r);
     }

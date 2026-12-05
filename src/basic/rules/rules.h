@@ -56,6 +56,7 @@ bool         parser_own_field(const parser_t *p, token_t t);
 ast_node_t  *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *before);
 ast_node_t  *rule_member_declaration(parser_t *p);
 ast_node_t  *rule_declare(parser_t *p);
+ast_node_t  *rule_linkage(parser_t *p);
 
 /* Expressions (expression.c, primary.c). */
 ast_node_t *rule_expression(parser_t *p);

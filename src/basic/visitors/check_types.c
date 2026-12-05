@@ -194,6 +194,7 @@ static void expect_defined(semantic_t *s, const symbol_t *sym, uint32_t line) {
  * @param ctor  the constructor
  */
 static void wrap_construct(semantic_t *s, ast_node_t *node, symbol_t *ctor) {
+    semantic_access(s, ctor, BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, node->line);
     expect_defined(s, ctor, node->line);
     ast_node_t *inner = ast_new(s->arena, AST_NAME, node->line);
     *inner            = *node;
@@ -262,6 +263,7 @@ static basic_type_t constructor_type(semantic_t *s, ast_node_t *node) {
         node->flags |= AST_COPY;
         return TYPE_RECORD;
     }
+    semantic_access(s, ctor, BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, node->line);
     expect_defined(s, ctor, node->line);
     expect_defined(s, type->destructor, node->line);
     node->kind   = AST_CONSTRUCT;
@@ -272,7 +274,8 @@ static basic_type_t constructor_type(semantic_t *s, ast_node_t *node) {
 
 /**
  * Checks a record made on the spot: its values go to the TYPE's fields in
- * order, the fields left over keep their starting values. One value that
+ * order, the fields left over keep their starting values. A PRIVATE field
+ * given one is ILLEGAL MEMBER ACCESS outside the TYPE's member procedures. One value that
  * is a record of the TYPE itself is copied. Without a TYPE of its own or
  * from where it goes (expect_like), it is a TYPE MISMATCH.
  *
@@ -309,6 +312,7 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
     uint32_t slot = 0;
     for (ast_node_t *arg = node->a; arg; arg = arg->next, slot++) {
         const symbol_t *field = field_at(type, slot);
+        semantic_access(s, field, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
         check_initializer(s, arg, field, field->node->a);
     }
     return TYPE_RECORD;
@@ -622,8 +626,9 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
 
 /**
  * Checks a call of a member procedure: chooses among those of its name by
- * the arguments (select_overload), then checks them. One that is declared
- * but never defined cannot be called (UNDEFINED REFERENCE).
+ * the arguments (select_overload), then checks them. A PRIVATE one is
+ * ILLEGAL MEMBER ACCESS outside its TYPE's member procedures; one that is
+ * declared but never defined cannot be called (UNDEFINED REFERENCE).
  *
  * @param s       the analysis
  * @param member  the MEMBER that names it, resolved
@@ -635,6 +640,7 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
     }
     member->symbol = select_overload(s, member->symbol->owner->methods, member->symbol, args,
                                      member->line, OVERLOAD_REQUIRED);
+    semantic_access(s, member->symbol, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, member->line);
     if (member->symbol->node->kind == AST_DECLARE) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, member->line);
     }
@@ -1073,7 +1079,8 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
 /**
  * Checks that the records DIM or REDIM makes without a starting value (a
  * variable's, or every element's) can be made: a TYPE with constructors
- * must have one without arguments.
+ * must have one without arguments, which may be used here (THE DEFAULT
+ * CONSTRUCTOR HAS NO PUBLIC ACCESS for a PRIVATE one).
  *
  * @param s     the analysis
  * @param node  the DIM, REDIM or other declaration
@@ -1086,6 +1093,8 @@ static void expect_constructible(semantic_t *s, const ast_node_t *node, const as
         semantic_raise(s, BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, decl->line);
     }
     if (makes && record) {
+        semantic_access(s, symbols_default_constructor(record),
+                        BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, decl->line);
         expect_defined(s, symbols_default_constructor(record), decl->line);
     }
     if (record) {
@@ -1244,6 +1253,7 @@ static void for_operator(semantic_t *s, ast_node_t *member, ast_node_t *args, to
     if (!chosen) {
         semantic_raise(s, (basic_error_code_t)(missing + (step ? 1 : 2)), line);
     }
+    semantic_access(s, chosen, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, line);
     member->symbol = chosen;
     member->text   = chosen->name;
     member->length = chosen->length;
@@ -1429,7 +1439,8 @@ static void check_call(checker_t *c, ast_node_t *node) {
 
 /**
  * Checks a declaration: array bounds are numbers, a starting value has
- * the declared type.
+ * the declared type; the destructor that destroys a record declared may
+ * be used here (DESTRUCTOR HAS NO PUBLIC ACCESS for a PRIVATE one).
  *
  * @param s     the analysis
  * @param node  the DIM, REDIM, VAR, CONST or TYPE
@@ -1453,6 +1464,10 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         }
         if (decl->b) {
             check_initializer(s, decl->b, decl->symbol, decl->a);
+        }
+        if (decl->symbol && decl->symbol->record) {
+            semantic_access(s, decl->symbol->record->destructor, BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR,
+                            decl->line);
         }
     }
 }
@@ -1487,6 +1502,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_SUB:
     case AST_FUNCTION:
         c->procedure = node->symbol;
+        s->within    = node->symbol->owner;
         break;
     case AST_ASSIGN:
         check_assign(s, node);
@@ -1501,8 +1517,12 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_REDIM:
     case AST_VAR:
     case AST_CONST:
-    case AST_TYPE:
         check_declaration(s, node);
+        break;
+    case AST_TYPE:
+        s->within = node->symbol; /* its fields' starting values */
+        check_declaration(s, node);
+        s->within = NULL;
         break;
     case AST_PRINT:
     case AST_INPUT:
@@ -1551,6 +1571,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
 static void leave(ast_visitor_t *v, const ast_node_t *node) {
     if (node->kind == AST_SUB || node->kind == AST_FUNCTION) {
         ((checker_t *)v)->procedure = NULL;
+        ((checker_t *)v)->s->within = NULL;
     }
     if (node->kind == AST_FOR && (node->flags & AST_RECORD_FOR)) {
         check_for_operators(((checker_t *)v)->s, node);

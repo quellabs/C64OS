@@ -314,6 +314,12 @@ static void test_constructors(void) {
     CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE FUNCTION CONSTRUCTOR () AS INTEGER\n"
                 "END TYPE",
                 false, BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("DIM SUB AS INTEGER", false, BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM x AS INTEGER, PRINT AS INTEGER", false, BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM AS INTEGER AND", false, BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("REDIM SUB(3) AS INTEGER", false, BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("VAR NOT = 1", false, BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM PRIVATE AS INTEGER", false, BASIC_ERR_DUPLICATED_DEFINITION, 1));
 }
 
 /**
@@ -488,7 +494,9 @@ static void test_procedures(void) {
     CHECK(tree_is("  top: PRINT 1", "(LABEL top) (PRINT 1)"));
     CHECK(fails("SUB s\n", false, BASIC_ERR_EXPECTED_END_SUB, 1));
     CHECK(fails("FUNCTION f AS DOUBLE\nEND SUB", false, BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("FOR i = 1 TO 2\nSUB s\nEND SUB\nNEXT", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("FOR i = 1 TO 2\nSUB s\nEND SUB\nNEXT", false, BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("SUB t\nSUB s\nEND SUB\nEND SUB", false, BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(fails("IF 1 THEN SUB s()", false, BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 1));
     CHECK(fails("FUNCTION f\nEND FUNCTION", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("END SUB", false, BASIC_ERR_SYNTAX, 1));
 }

@@ -22,7 +22,9 @@ static ast_node_t *line_part(parser_t *p) {
         if (lexer_optional_match(&p->lx, TOK_COLON, NULL)) {
             continue;
         }
+        p->depth++; /* inside the IF, as a block's statements are */
         ast_list_add(&list, parser_statement(p));
+        p->depth--;
         if (!parser_at_statement_end(p)) {
             parser_unexpected(p);
         }

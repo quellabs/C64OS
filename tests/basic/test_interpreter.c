@@ -3358,6 +3358,361 @@ static void test_properties(void) {
 }
 
 /**
+ * PRIVATE members used inside their TYPE, PUBLIC ones anywhere; outputs from fbc.
+ */
+static void test_access(void) {
+    CHECK(prints("TYPE Account\n"
+                 "    DECLARE SUB deposit (amount AS DOUBLE)\n"
+                 "    DECLARE FUNCTION balance () AS DOUBLE\n"
+                 "PRIVATE:\n"
+                 "    total AS DOUBLE\n"
+                 "    DECLARE SUB note (text AS STRING)\n"
+                 "END TYPE\n"
+                 "\n"
+                 "SUB Account.deposit (amount AS DOUBLE)\n"
+                 "    total += amount\n"
+                 "    note \"IN \" & amount\n"
+                 "END SUB\n"
+                 "\n"
+                 "FUNCTION Account.balance () AS DOUBLE\n"
+                 "    RETURN total\n"
+                 "END FUNCTION\n"
+                 "\n"
+                 "SUB Account.note (text AS STRING)\n"
+                 "    PRINT text\n"
+                 "END SUB\n"
+                 "\n"
+                 "DIM a AS Account\n"
+                 "a.deposit 25\n"
+                 "PRINT a.balance()",
+                 "IN 25\n"
+                 " 25\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER\n"
+                 "PUBLIC:\n"
+                 "  DECLARE SUB s()\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  x = 5: PRINT x; this.x\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.s()\n"
+                 "v.y = 3: PRINT v.y",
+                 " 5 5\n"
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER\n"
+                 "PUBLIC:\n"
+                 "  DECLARE SUB s(v AS INTEGER)\n"
+                 "  DECLARE SUB p()\n"
+                 "END TYPE\n"
+                 "SUB T.s(v AS INTEGER)\n"
+                 "  x = v\n"
+                 "END SUB\n"
+                 "SUB T.p()\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "DIM v AS T, u AS T\n"
+                 "v.s(4): u = v: u.p()",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER\n"
+                 "PUBLIC:\n"
+                 "  DECLARE SUB s(o AS T)\n"
+                 "END TYPE\n"
+                 "SUB T.s(o AS T)\n"
+                 "  o.x = 7: PRINT o.x\n"
+                 "END SUB\n"
+                 "DIM v AS T, u AS T\n"
+                 "v.s(u)",
+                 " 7\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER = 3\n"
+                 "PUBLIC:\n"
+                 "  DECLARE FUNCTION g() AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION T.g() AS INTEGER\n"
+                 "  RETURN x\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T\n"
+                 "PRINT v.g()",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "PRIVATE:\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR T()\n"
+                 "END DESTRUCTOR\n"
+                 "SUB s(BYVAL a AS T)\n"
+                 "END SUB\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER = 3\n"
+                 "PUBLIC:\n"
+                 "  y AS INTEGER = 4\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "PRINT v.y",
+                 " 4\n"));
+    CHECK(prints("PRIVATE SUB s()\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "PUBLIC FUNCTION f() AS INTEGER\n"
+                 "  RETURN 2\n"
+                 "END FUNCTION\n"
+                 "s()\n"
+                 "PRINT f()",
+                 " 1\n"
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE FUNCTION make() AS T\n"
+                 "PRIVATE:\n"
+                 "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "END CONSTRUCTOR\n"
+                 "CONSTRUCTOR T(a AS INTEGER)\n"
+                 "  x = a\n"
+                 "END CONSTRUCTOR\n"
+                 "FUNCTION T.make() AS T\n"
+                 "  RETURN T(9)\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T\n"
+                 "PRINT v.make().x",
+                 " 9\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB a()\n"
+                 "PRIVATE:\n"
+                 "  DECLARE SUB b()\n"
+                 "END TYPE\n"
+                 "SUB T.a()\n"
+                 "  b()\n"
+                 "END SUB\n"
+                 "SUB T.b()\n"
+                 "  PRINT \"b\"\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.a()",
+                 "b\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE: ' hidden\n"
+                 "  x AS INTEGER\n"
+                 "PUBLIC:\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "v.y = 1: PRINT v.y",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM SHARED v AS T\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("PRIVATE DIM x AS INTEGER\n"
+                 "x = 1: PRINT x",
+                 " 1\n"));
+    CHECK(prints("PUBLIC CONST c = 3\n"
+                 "PRINT c",
+                 " 3\n"));
+    CHECK(prints("PRIVATE TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "v.x = 2: PRINT v.x",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "PRIVATE SUB T.s()\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.s()",
+                 "s\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "PUBLIC OPERATOR + (a AS T, b AS T) AS INTEGER\n"
+                 "  RETURN 5\n"
+                 "END OPERATOR\n"
+                 "DIM v AS T\n"
+                 "PRINT v + v",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  PRIVATE:\n"
+                 "  PRIVATE:\n"
+                 "  PUBLIC: y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "v.y = 1 : PRINT v.y",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "PRIVATE:\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("PRIVATE FUNCTION f AS INTEGER\n"
+                 "  RETURN 1\n"
+                 "END FUNCTION\n"
+                 "PRINT f",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "PRIVATE:\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T = (1)\n"
+                 "PRINT v.x",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                 "PRIVATE:\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T(a AS INTEGER)\n"
+                 "  x = a\n"
+                 "END CONSTRUCTOR\n"
+                 "DESTRUCTOR T()\n"
+                 "END DESTRUCTOR\n"
+                 "PRINT T(4).x",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "PRIVATE:\n"
+                 "  DECLARE OPERATOR LET (o AS T)\n"
+                 "END TYPE\n"
+                 "OPERATOR T.LET (o AS T)\n"
+                 "END OPERATOR\n"
+                 "DIM v AS T\n"
+                 "DIM u AS T = v\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "PRIVATE:\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "v = TYPE<T>(1)\n"
+                 "PRINT v.x",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER\n"
+                 "PUBLIC:\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  DIM o AS T = (5)\n"
+                 "  PRINT o.x\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.s()",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "PRIVATE:\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR T()\n"
+                 "END DESTRUCTOR\n"
+                 "SUB s(BYVAL a AS T)\n"
+                 "  PRINT a.x\n"
+                 "END SUB\n"
+                 "SUB m(BYREF a AS T)\n"
+                 "  s(a)\n"
+                 "END SUB\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER\n"
+                 "PUBLIC:\n"
+                 "  DECLARE PROPERTY p AS INTEGER\n"
+                 "  DECLARE PROPERTY p (a AS INTEGER)\n"
+                 "END TYPE\n"
+                 "PROPERTY T.p AS INTEGER\n"
+                 "  RETURN x\n"
+                 "END PROPERTY\n"
+                 "PROPERTY T.p (a AS INTEGER)\n"
+                 "  x = a * 2\n"
+                 "END PROPERTY\n"
+                 "DIM v AS T\n"
+                 "v.p = 4\n"
+                 "PRINT v.p",
+                 " 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE FUNCTION get() AS INTEGER\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB bump()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "  bump(): bump()\n"
+                 "END CONSTRUCTOR\n"
+                 "SUB T.bump()\n"
+                 "  x += 1\n"
+                 "END SUB\n"
+                 "FUNCTION T.get() AS INTEGER\n"
+                 "  RETURN x\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T\n"
+                 "PRINT v.get()",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "PRIVATE:\n"
+                 "  DECLARE OPERATOR CAST () AS INTEGER\n"
+                 "PUBLIC:\n"
+                 "  DECLARE FUNCTION twice() AS INTEGER\n"
+                 "END TYPE\n"
+                 "OPERATOR T.CAST () AS INTEGER\n"
+                 "  RETURN x\n"
+                 "END OPERATOR\n"
+                 "FUNCTION T.twice() AS INTEGER\n"
+                 "  RETURN this + this\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T\n"
+                 "v.x = 4\n"
+                 "PRINT v.twice()",
+                 " 8\n"));
+    CHECK(prints("PRIVATE SUB s()\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB\n"
+                 "PUBLIC SUB t()\n"
+                 "  PRINT \"t\"\n"
+                 "END SUB\n"
+                 "PRIVATE CONST c = 3\n"
+                 "PUBLIC DIM x AS INTEGER = 4\n"
+                 "PRIVATE TYPE R\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRIVATE STATIC z AS INTEGER\n"
+                 "s(): t(): PRINT c; x",
+                 "s\n"
+                 "t\n"
+                 " 3 4\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -3374,6 +3729,7 @@ void test_interpreter(void) {
     test_operators();
     test_casts();
     test_for_operators();
+    test_access();
     test_data();
     test_machine();
     test_prompt();

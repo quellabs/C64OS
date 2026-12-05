@@ -101,6 +101,21 @@ static bool indexes_follow(parser_t *p) {
 }
 
 /**
+ * Reads the name a DIM, REDIM or VAR declares. A keyword there is
+ * DUPLICATED DEFINITION, as fbc says.
+ *
+ * @param p  the parser
+ * @return   its DECL node
+ */
+static ast_node_t *declared_name(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type >= TOK_KEYWORD_FIRST && !t.dollar) {
+        parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
+    }
+    return parser_name(p, AST_DECL);
+}
+
+/**
  * Whether a record's indexes or a "." come next, so a field follows.
  *
  * @param p  the parser
@@ -126,7 +141,7 @@ static ast_node_t *redim_target(parser_t *p) {
         field = rule_with_record(p);
         decl  = parser_node(p, AST_DECL, field->line);
     } else {
-        decl = parser_name(p, AST_DECL);
+        decl = declared_name(p);
         if (!field_follows(p)) {
             return decl;
         }
@@ -161,7 +176,7 @@ static ast_node_t *redim_target(parser_t *p) {
  * @return       its DECL node
  */
 static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bool field) {
-    ast_node_t *decl = field ? parser_field_name(p, AST_DECL) : parser_name(p, AST_DECL);
+    ast_node_t *decl = field ? parser_field_name(p, AST_DECL) : declared_name(p);
     dimensions(p, decl);
 
     /* "DIM AS type a, b" gives the type once; else each name has its own. */
@@ -267,7 +282,7 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_node_t *decl = parser_name(p, AST_DECL);
+        ast_node_t *decl = kind == AST_VAR ? declared_name(p) : parser_name(p, AST_DECL);
         if (kind == AST_CONST && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
             decl->op = rule_type(p, &decl->c);
         }
@@ -416,6 +431,36 @@ static ast_node_t *aliases(parser_t *p, uint32_t line) {
 }
 
 /**
+ * Reads PRIVATE:, PUBLIC: or PROTECTED: in a TYPE, which sets who may use
+ * the fields and member procedures below it. The ":" must follow (EXPECTED
+ * ':' else), as in FreeBASIC.
+ *
+ * @param p  the parser
+ * @return   AST_PRIVATE, AST_PROTECTED, or 0 for PUBLIC
+ */
+static uint32_t access(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    if (lexer_peek(&p->lx).type != TOK_COLON) {
+        parser_raise(p, BASIC_ERR_EXPECTED_COLON, t.line);
+    }
+    return t.type == TOK_PRIVATE ? AST_PRIVATE : t.type == TOK_PROTECTED ? AST_PROTECTED : 0;
+}
+
+/**
+ * Marks the nodes of a list with who may use them.
+ *
+ * @param list   the field DECLs or a DECLARE
+ * @param flags  AST_PRIVATE, AST_PROTECTED or 0
+ * @return       the list
+ */
+static ast_node_t *mark(ast_node_t *list, uint32_t flags) {
+    for (ast_node_t *node = list; node; node = node->next) {
+        node->flags |= flags;
+    }
+    return list;
+}
+
+/**
  * Reads a TYPE's fields and member procedures, up to and with END TYPE. A
  * TYPE has at least one field; one named as a keyword proper (END) only
  * if it has no member procedures, as in FreeBASIC.
@@ -427,18 +472,21 @@ static void type_body(parser_t *p, ast_node_t *node) {
     ast_list_t list, methods;
     ast_list_init(&list);
     ast_list_init(&methods);
+    uint32_t flags = 0; /* PUBLIC until said otherwise */
     for (;;) {
         parser_skip_separators(p);
         token_type_t next = lexer_peek(&p->lx).type;
         if (next == TOK_SOURCE_END) {
             parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, node->line);
         }
-        if (next == TOK_DECLARE) {
-            ast_list_add(&methods, rule_member_declaration(p));
+        if (next == TOK_PRIVATE || next == TOK_PUBLIC || next == TOK_PROTECTED) {
+            flags = access(p);
+        } else if (next == TOK_DECLARE) {
+            ast_list_add(&methods, mark(rule_member_declaration(p), flags));
         } else if (fields_end(p)) {
             break;
         } else {
-            ast_list_add(&list, fields(p));
+            ast_list_add(&list, mark(fields(p), flags));
         }
     }
 
@@ -467,6 +515,9 @@ static void type_body(parser_t *p, ast_node_t *node) {
  */
 ast_node_t *rule_type_declaration(parser_t *p) {
     token_t t = lexer_next(&p->lx);
+    if (p->depth > 0 && !p->prompt) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line); /* TYPEs inside blocks come later */
+    }
     parser_top_level(p, t.line);
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         return aliases(p, t.line);

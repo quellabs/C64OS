@@ -92,7 +92,7 @@ bool symbols_named(const symbol_t *sym, const char *name, uint32_t length) {
  * @return     true for a member SUB or FUNCTION
  */
 bool symbols_is_method(const symbol_t *sym) {
-    return sym->owner != NULL;
+    return sym->owner != NULL && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION);
 }
 
 /**

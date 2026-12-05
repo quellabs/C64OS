@@ -231,6 +231,8 @@ enum {
     AST_OPERATOR    = 1 << 23, /* a SUB, FUNCTION or DECLARE that is an OPERATOR */
     AST_SELF        = 1 << 24, /* an OPERATOR that changes its record: +=, LET, CAST, FOR */
     AST_RECORD_FOR  = 1 << 25, /* a FOR loop whose variable is a record (check_types) */
+    AST_PRIVATE     = 1 << 26, /* a field's DECL or a member's DECLARE after PRIVATE: */
+    AST_PROTECTED   = 1 << 27, /* a field's DECL or a member's DECLARE after PROTECTED: */
 };
 
 typedef struct ast_node ast_node_t;

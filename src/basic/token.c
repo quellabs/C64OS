@@ -133,7 +133,10 @@ bool token_reserved(token_type_t type) {
     case TOK_NEXT:
     case TOK_PEEK:
     case TOK_POKE:
+    case TOK_PRIVATE:
     case TOK_PROPERTY:
+    case TOK_PROTECTED:
+    case TOK_PUBLIC:
     case TOK_REM:
     case TOK_RETURN:
     case TOK_SCOPE:

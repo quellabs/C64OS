@@ -160,7 +160,12 @@
     X(MISSING_NEXT, "MISSING OVERLOADED OPERATOR: NEXT", 0)                                        \
     X(MISSING_NEXT_STEP, "MISSING OVERLOADED OPERATOR: NEXT (WITH STEP)", 0)                       \
     X(MISSING_NEXT_NO_STEP, "MISSING OVERLOADED OPERATOR: NEXT (WITHOUT STEP)", 0)                 \
-    X(FOR_NEXT_MISMATCH, "FOR/NEXT VARIABLE NAME MISMATCH", 0)
+    X(FOR_NEXT_MISMATCH, "FOR/NEXT VARIABLE NAME MISMATCH", 0)                                     \
+    X(EXPECTED_COLON, "EXPECTED ':'", 0)                                                           \
+    X(ILLEGAL_MEMBER_ACCESS, "ILLEGAL MEMBER ACCESS", 0)                                           \
+    X(NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, "THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS", 0)         \
+    X(NO_ACCESS_TO_CONSTRUCTOR, "CONSTRUCTOR HAS NO PUBLIC ACCESS", 0)                             \
+    X(NO_ACCESS_TO_DESTRUCTOR, "DESTRUCTOR HAS NO PUBLIC ACCESS", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

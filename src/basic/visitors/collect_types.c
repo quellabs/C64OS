@@ -60,6 +60,17 @@ static void add_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * The symbol flags for who may use a TYPE's member.
+ *
+ * @param decl  the field's DECL or the member procedure's DECLARE
+ * @return      SYM_PRIVATE, SYM_PROTECTED or 0
+ */
+static uint32_t access_flags(const ast_node_t *decl) {
+    return (decl->flags & AST_PRIVATE ? SYM_PRIVATE : 0)
+           | (decl->flags & AST_PROTECTED ? SYM_PROTECTED : 0);
+}
+
+/**
  * Enters a TYPE's fields in its list, each with its place in a record.
  *
  * @param s     the analysis
@@ -79,9 +90,11 @@ static void add_fields(semantic_t *s, symbol_t *type) {
         field->record     = semantic_record(s, decl);
         field->dimensions = ast_list_count(decl->a);
         field->flags      = (array && !decl->a->b) ? SYM_DYNAMIC : 0;
-        field->slot       = type->frame++;
-        field->node       = decl;
-        decl->symbol      = field;
+        field->flags |= access_flags(decl);
+        field->owner = type;
+        field->slot  = type->frame++;
+        field->node  = decl;
+        decl->symbol = field;
     }
 }
 
@@ -168,6 +181,7 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     m->type            = kind == SYM_FUNCTION ? semantic_keyword_type(decl->op) : TYPE_NONE;
     m->record          = semantic_record(s, decl);
     m->owner           = type;
+    m->flags           = access_flags(decl);
     decl->symbol       = m;
     if (decl->flags & AST_CONSTRUCTOR) {
         m->flags |= SYM_CONSTRUCTOR;
@@ -225,17 +239,27 @@ static bool destructs(const symbol_t *type) {
 
 /**
  * Checks that every field of a TYPE with constructors can be made without
- * arguments, as its records are.
+ * arguments, as its records are, and that the TYPE may use the
+ * constructor and destructor its record fields are made and destroyed by
+ * (... HAS NO PUBLIC ACCESS for a PRIVATE one).
  *
  * @param s     the analysis
  * @param type  the TYPE
  */
-static void expect_default_constructors(semantic_t *s, const symbol_t *type) {
+static void expect_field_records(semantic_t *s, const symbol_t *type) {
+    s->within = type;
     for (const symbol_t *f = type->fields; f; f = f->next) {
-        if (f->record && f->record->constructors && !symbols_default_constructor(f->record)) {
+        if (!f->record) {
+            continue;
+        }
+        const symbol_t *ctor = symbols_default_constructor(f->record);
+        if (f->record->constructors && !ctor) {
             semantic_raise(s, BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, f->line);
         }
+        semantic_access(s, ctor, BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, f->line);
+        semantic_access(s, f->record->destructor, BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, f->line);
     }
+    s->within = NULL;
 }
 
 /**
@@ -352,7 +376,7 @@ void collect_types(semantic_t *s, ast_node_t *program) {
     }
     for (const ast_node_t *node = program; node; node = node->next) {
         if (node->kind == AST_TYPE && node->a) {
-            expect_default_constructors(s, node->symbol);
+            expect_field_records(s, node->symbol);
             node->symbol->flags |= destructs(node->symbol) ? SYM_DESTRUCTS : 0;
         }
     }

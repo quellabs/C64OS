@@ -116,7 +116,8 @@ END SUB
 A name starts with a letter and goes on with letters, digits and `_`, up to
 40 characters, all of which count. Names carry no type marks (no `$` or
 `%`): the type comes from the declaration. Keywords cannot be names,
-except of a record's fields (see "Records").
+except of a record's fields (see "Records"); `DIM print AS INTEGER` is
+`?DUPLICATED DEFINITION ERROR`, as in FreeBASIC.
 
 Built-in names that give a string may be written with or without `$`, as
 FreeBASIC allows: `LEFT$` is `LEFT`, `CHR$` is `CHR`, `INKEY$` is `INKEY`.
@@ -590,8 +591,56 @@ map(1).spot.x += 1
   `EXIT FOR` and `CONTINUE FOR` work as usual (`CONTINUE` calls `STEP`);
   the end and step are destroyed when the loop ends, then a variable it
   declares.
-- Not yet: access rules (`PRIVATE`), static members, inheritance,
-  `UNION`, and fixed-length strings.
+- `PRIVATE:`, `PUBLIC:` and `PROTECTED:` in a `TYPE` say who may use the
+  fields and member procedures below them, up to the next one; at first
+  everything is `PUBLIC`:
+
+  ```basic
+  TYPE Account
+      DECLARE SUB deposit (amount AS DOUBLE)
+      DECLARE FUNCTION balance () AS DOUBLE
+  PRIVATE:
+      total AS DOUBLE                    ' only Account's own procedures see it
+      DECLARE SUB note (text AS STRING)
+  END TYPE
+
+  SUB Account.deposit (amount AS DOUBLE)
+      total += amount
+      note "IN " & amount
+  END SUB
+
+  FUNCTION Account.balance () AS DOUBLE
+      RETURN total
+  END FUNCTION
+
+  SUB Account.note (text AS STRING)
+      PRINT text
+  END SUB
+
+  DIM a AS Account
+  a.deposit 25                           ' IN 25
+  PRINT a.balance()                      ' 25
+  ```
+
+  A `PRIVATE` member is used only inside the `TYPE`'s own member
+  procedures, constructors, properties and operators (on any record of
+  the `TYPE`, not only `this`); anywhere else, a global `OPERATOR`
+  included, it is `?ILLEGAL MEMBER ACCESS ERROR`: `a.total = 1000` above.
+  The overload that fits is chosen first, then checked, as in FreeBASIC:
+  a call that fits a `PRIVATE` one best is an error even when a `PUBLIC`
+  one also fits. The same holds for a `PRIVATE` `LET`, `CAST`, compound
+  assignment, `FOR`, `STEP` or `NEXT` where it is called, and for a
+  `PRIVATE` field given a value in `(...)` or `TYPE(...)`. A record made
+  by a `PRIVATE` constructor is `?CONSTRUCTOR HAS NO PUBLIC ACCESS
+  ERROR` (`?THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS ERROR` for the
+  one without arguments, as `DIM r AS T` calls it), and one declared
+  where a `PRIVATE` destructor would destroy it `?DESTRUCTOR HAS NO
+  PUBLIC ACCESS ERROR`, at the `DIM` or the field; a `BYVAL` parameter
+  is not checked, as in FreeBASIC. Records are copied whatever their
+  fields. `PROTECTED` is the same as `PRIVATE` until there is
+  inheritance. The `:` must follow (`?EXPECTED ':' ERROR`).
+- Not yet: static members, inheritance, `UNION`, and fixed-length
+  strings.
 
 ### Operators
 
@@ -721,6 +770,12 @@ PRINT max(3, 7)
   declared `DIM SHARED`. `STATIC count AS DOUBLE` keeps a variable's value
   between calls.
 - `SUB`s and `FUNCTION`s can call themselves (recursion).
+- `PRIVATE` or `PUBLIC` may come before a `SUB`, `FUNCTION` or other
+  procedure, and before `TYPE`, `DIM`, `REDIM`, `STATIC`, `VAR` and
+  `CONST` in the program itself: in FreeBASIC it says whether other
+  modules see the name, which a single program never shows. Inside a
+  procedure or a block it is `?ILLEGAL INSIDE FUNCTIONS ERROR` or
+  `?ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`.
 
 ## The screen
 
@@ -991,7 +1046,10 @@ keeps high numbers free for them). The numbers never change.
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
 | `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
-| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE` inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
+| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
+| `ILLEGAL MEMBER ACCESS` | a `PRIVATE` or `PROTECTED` member used outside its `TYPE`'s member procedures (*before*) |
+| `CONSTRUCTOR HAS NO PUBLIC ACCESS`, `THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS`, `DESTRUCTOR HAS NO PUBLIC ACCESS` | a record made or destroyed outside its `TYPE`'s member procedures by a `PRIVATE` constructor or destructor (*before*) |
+| `EXPECTED ':'` | `PRIVATE`, `PUBLIC` or `PROTECTED` in a `TYPE` without `:` after it (*before*) |
 | `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor; a member `FUNCTION` that is set, `r.f = 1` (*before*) |
 | `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
@@ -1137,7 +1195,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- The rest of objects: access rules,
-  static members and inheritance (member procedures, constructors,
-  destructors, properties and operators exist).
+- The rest of objects: static members and inheritance (member
+  procedures, constructors, destructors, properties, operators and access
+  rules exist).
   Pointers are not planned.

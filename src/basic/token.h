@@ -119,8 +119,11 @@
     X(POS, "POS", 0)                 \
     X(PRESERVE, "PRESERVE", 0)       \
     X(PRINT, "PRINT", 0)             \
+    X(PRIVATE, "PRIVATE", 0)         \
     X(PROPERTY, "PROPERTY", 0)       \
+    X(PROTECTED, "PROTECTED", 0)     \
     X(PSET, "PSET", 0)               \
+    X(PUBLIC, "PUBLIC", 0)           \
     X(RANDOMIZE, "RANDOMIZE", 0)     \
     X(READ, "READ", 0)               \
     X(REDIM, "REDIM", 0)             \

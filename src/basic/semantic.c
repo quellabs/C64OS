@@ -21,6 +21,7 @@ void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool p
     s->errors  = errors;
     s->prompt  = prompt;
     s->labels  = NULL;
+    s->within  = NULL;
 }
 
 /**
@@ -115,6 +116,25 @@ bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node
         }
     }
     return !a && !b;
+}
+
+/**
+ * Checks that a TYPE's member may be used where the analysis is: one
+ * that is PRIVATE or PROTECTED only inside the TYPE's own member
+ * procedures (or its body), as in FreeBASIC (symb.bas, symbCheckAccess).
+ * Without inheritance, PROTECTED is the same as PRIVATE.
+ *
+ * @param s       the analysis
+ * @param member  the field, member procedure, constructor or destructor;
+ *                NULL for none
+ * @param code    the error if it may not be used
+ * @param line    the line it is used on
+ */
+void semantic_access(semantic_t *s, const symbol_t *member, basic_error_code_t code,
+                     uint32_t line) {
+    if (member && (member->flags & (SYM_PRIVATE | SYM_PROTECTED)) && member->owner != s->within) {
+        semantic_raise(s, code, line);
+    }
 }
 
 /**

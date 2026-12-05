@@ -1923,6 +1923,599 @@ static void test_example(void) {
 }
 
 /**
+ * Access to a TYPE's members: PRIVATE, PUBLIC and PROTECTED, as fbc checks it; PRIVATE and PUBLIC before procedures and declarations.
+ */
+static void test_access(void) {
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v.x",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 6));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_COLON, 2));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  DECLARE SUB s()\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "END SUB\n"
+                "DIM v AS T\n"
+                "v.s()",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 9));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, 8));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = T(1)\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, 8));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM v AS T\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 8));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "v.x = 1",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 6));
+    CHECK(fails("TYPE T\n"
+                "PROTECTED:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v.x",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 6));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR + (a AS T, b AS T) AS INTEGER\n"
+                "  RETURN a.x + b.x\n"
+                "END OPERATOR\n"
+                "DIM v AS T\n"
+                "PRINT v + v",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE OPERATOR LET (a AS INTEGER)\n"
+                "END TYPE\n"
+                "OPERATOR T.LET (a AS INTEGER)\n"
+                "  x = a\n"
+                "END OPERATOR\n"
+                "DIM v AS T\n"
+                "v = 5",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 10));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR T.CAST () AS INTEGER\n"
+                "  RETURN x\n"
+                "END OPERATOR\n"
+                "DIM v AS T\n"
+                "PRINT v + 1",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 10));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "END TYPE\n"
+                "PROPERTY T.p AS INTEGER\n"
+                "  RETURN x\n"
+                "END PROPERTY\n"
+                "DIM v AS T\n"
+                "PRINT v.p",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 10));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = (1)\n"
+                "PRINT 1",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 5));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "v = TYPE(1)\n"
+                "PRINT 1",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 6));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "WITH v\n"
+                "  PRINT .x\n"
+                "END WITH",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 7));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s(a AS INTEGER)\n"
+                "PRIVATE:\n"
+                "  DECLARE SUB s(a AS STRING)\n"
+                "END TYPE\n"
+                "SUB T.s(a AS INTEGER)\n"
+                "  PRINT \"i\"\n"
+                "END SUB\n"
+                "SUB T.s(a AS STRING)\n"
+                "  PRINT \"s\"\n"
+                "END SUB\n"
+                "DIM v AS T\n"
+                "v.s(1)\n"
+                "v.s(\"a\")",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 15));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE: x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v.x",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 5));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  a(3) AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v.a(1)",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 6));
+    CHECK(fails("TYPE A\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE B\n"
+                "  a AS A\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB B.s()\n"
+                "  PRINT a.x\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 10));
+    CHECK(fails("TYPE A\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DESTRUCTOR A()\n"
+                "END DESTRUCTOR\n"
+                "TYPE B\n"
+                "  a AS A\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 9));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR (n AS INTEGER)\n"
+                "  DECLARE OPERATOR STEP ()\n"
+                "  DECLARE OPERATOR NEXT (last AS T) AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE OPERATOR FOR ()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T (n AS INTEGER)\n"
+                "  this.n = n\n"
+                "END CONSTRUCTOR\n"
+                "OPERATOR T.FOR ()\n"
+                "END OPERATOR\n"
+                "OPERATOR T.STEP ()\n"
+                "  n += 1\n"
+                "END OPERATOR\n"
+                "OPERATOR T.NEXT (last AS T) AS INTEGER\n"
+                "  RETURN n <= last.n\n"
+                "END OPERATOR\n"
+                "FOR d AS T = 1 TO 3\n"
+                "  PRINT d.n;\n"
+                "NEXT",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 20));
+    CHECK(fails("TYPE A\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR A()\n"
+                "END CONSTRUCTOR\n"
+                "TYPE B\n"
+                "  a AS A\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, 9));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE OPERATOR LET (o AS T)\n"
+                "END TYPE\n"
+                "OPERATOR T.LET (o AS T)\n"
+                "END OPERATOR\n"
+                "DIM v AS T, u AS T\n"
+                "u = v",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 9));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR(o AS T)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR T(o AS T)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T\n"
+                "DIM u AS T = v\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, 12));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "DIM a(3) AS T\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, 8));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "FUNCTION f() AS T\n"
+                "  DIM r AS T\n"
+                "  RETURN r\n"
+                "END FUNCTION\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 9));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR (n AS INTEGER)\n"
+                "  DECLARE OPERATOR FOR ()\n"
+                "  DECLARE OPERATOR NEXT (last AS T) AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE OPERATOR STEP ()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T (n AS INTEGER)\n"
+                "  this.n = n\n"
+                "END CONSTRUCTOR\n"
+                "OPERATOR T.FOR ()\n"
+                "END OPERATOR\n"
+                "OPERATOR T.STEP ()\n"
+                "  n += 1\n"
+                "END OPERATOR\n"
+                "OPERATOR T.NEXT (last AS T) AS INTEGER\n"
+                "  RETURN n <= last.n\n"
+                "END OPERATOR\n"
+                "FOR d AS T = 1 TO 3\n"
+                "  PRINT d.n;\n"
+                "NEXT",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 22));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR T.CAST () AS STRING\n"
+                "  RETURN \"a\"\n"
+                "END OPERATOR\n"
+                "DIM v AS T\n"
+                "PRINT v",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 10));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE PROPERTY p (a AS INTEGER)\n"
+                "END TYPE\n"
+                "PROPERTY T.p AS INTEGER\n"
+                "  RETURN x\n"
+                "END PROPERTY\n"
+                "PROPERTY T.p (a AS INTEGER)\n"
+                "  x = a\n"
+                "END PROPERTY\n"
+                "DIM v AS T\n"
+                "PRINT v.p\n"
+                "v.p = 3",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 15));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE OPERATOR += (a AS INTEGER)\n"
+                "END TYPE\n"
+                "OPERATOR T.+= (a AS INTEGER)\n"
+                "  x += a\n"
+                "END OPERATOR\n"
+                "DIM v AS T\n"
+                "v += 1",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 10));
+    CHECK(fails("SUB s()\n"
+                "PRIVATE:\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(fails("PRIVATE:\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = 5\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, 11));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "SUB s()\n"
+                "  DIM v AS T\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 9));
+    CHECK(fails("TYPE T\n"
+                "PUBLIC\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_COLON, 2));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR (n AS INTEGER)\n"
+                "  DECLARE OPERATOR FOR ()\n"
+                "  DECLARE OPERATOR STEP ()\n"
+                "PRIVATE:\n"
+                "  DECLARE OPERATOR NEXT (last AS T) AS INTEGER\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T (n AS INTEGER)\n"
+                "  this.n = n\n"
+                "END CONSTRUCTOR\n"
+                "OPERATOR T.FOR ()\n"
+                "END OPERATOR\n"
+                "OPERATOR T.STEP ()\n"
+                "  n += 1\n"
+                "END OPERATOR\n"
+                "OPERATOR T.NEXT (last AS T) AS INTEGER\n"
+                "  RETURN n <= last.n\n"
+                "END OPERATOR\n"
+                "FOR d AS T = 1 TO 3\n"
+                "  PRINT d.n;\n"
+                "NEXT",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 22));
+    CHECK(fails("PRIVATE PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("SUB s()\n"
+                "  PRIVATE DIM x AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(fails("SCOPE\n"
+                "  PRIVATE DIM x AS INTEGER\n"
+                "END SCOPE",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("PRIVATE DECLARE SUB s()",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRIVATE x AS INTEGER",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM PRIVATE AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("TYPE T\n"
+                "  PRIVATE AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_COLON, 2));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(fails("IF 1 THEN PRIVATE SUB s()",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 1));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T = (1, 2)\n"
+                "PRINT v.x",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM a(3) AS T\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 8));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "VAR v = T(1)\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 11));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR T(a AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "PRINT T(1).x",
+                BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, 11));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "REDIM a(3) AS T\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, 8));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM v AS T\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, 11));
+    CHECK(fails("TYPE T\n"
+                "PRIVATE:\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "FUNCTION f() AS T\n"
+                "  DIM r AS T\n"
+                "  RETURN r\n"
+                "END FUNCTION\n"
+                "PRINT f().x",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 9));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE FUNCTION g() AS INTEGER\n"
+                "END TYPE\n"
+                "FUNCTION T.g() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "DIM v AS T\n"
+                "PRINT v.g() + 1",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 10));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "SUB s()\n"
+                "  STATIC v AS T\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 9));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM SHARED v AS T\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 8));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "REDIM a(3) AS T\n"
+                "PRINT 1",
+                BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR, 8));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE OPERATOR FOR ()\n"
+                "  DECLARE OPERATOR STEP ()\n"
+                "  DECLARE OPERATOR NEXT (last AS T) AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR (n AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T (n AS INTEGER)\n"
+                "  this.n = n\n"
+                "END CONSTRUCTOR\n"
+                "OPERATOR T.FOR ()\n"
+                "END OPERATOR\n"
+                "OPERATOR T.STEP ()\n"
+                "  n += 1\n"
+                "END OPERATOR\n"
+                "OPERATOR T.NEXT (last AS T) AS INTEGER\n"
+                "  RETURN n <= last.n\n"
+                "END OPERATOR\n"
+                "FOR d AS T = 1 TO 3\n"
+                "  PRINT d.n;\n"
+                "NEXT",
+                BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, 20));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR(o AS T)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "CONSTRUCTOR T(o AS T)\n"
+                "END CONSTRUCTOR\n"
+                "SUB s(BYVAL a AS T)\n"
+                "END SUB\n"
+                "DIM v AS T\n"
+                "s(v)",
+                BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, 14));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PROTECTED:\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "END SUB\n"
+                "DIM v AS T\n"
+                "v.s()",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 9));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -1940,6 +2533,7 @@ void test_semantic(void) {
     test_operators();
     test_casts();
     test_for_operators();
+    test_access();
     test_slots();
     test_placement();
     test_labels();

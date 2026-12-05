@@ -31,12 +31,13 @@
 #include "basic/symbols.h"
 
 typedef struct {
-    symbols_t     *symbols; /* the main program's symbols; at READY., kept between lines */
-    ast_arena_t   *arena;   /* where everything else is taken from: scopes, labels, the
+    symbols_t      *symbols; /* the main program's symbols; at READY., kept between lines */
+    ast_arena_t    *arena;   /* where everything else is taken from: scopes, labels, the
                                symbols of procedures and blocks */
-    basic_error_t *errors;
-    bool           prompt; /* a line typed at READY. */
-    symbol_t      *labels; /* the main program's labels */
+    basic_error_t  *errors;
+    bool            prompt; /* a line typed at READY. */
+    symbol_t       *labels; /* the main program's labels */
+    const symbol_t *within; /* the TYPE whose member procedure or body is analyzed, or NULL */
 } semantic_t;
 
 void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool prompt,
@@ -50,5 +51,6 @@ const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *
 bool                           semantic_byref(const ast_node_t *param);
 bool                           semantic_whole_number(token_type_t type);
 bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
+void semantic_access(semantic_t *s, const symbol_t *member, basic_error_code_t code, uint32_t line);
 
 #endif

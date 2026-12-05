@@ -345,6 +345,43 @@ ast_node_t *rule_declare(parser_t *p) {
 }
 
 /**
+ * Reads PRIVATE or PUBLIC before a SUB, FUNCTION or other procedure, a
+ * TYPE, DIM, REDIM, STATIC, VAR or CONST: in FreeBASIC it says whether
+ * other modules see the name, which one program alone never shows. As
+ * there, it stands only in the main program, outside any block.
+ *
+ * @param p  the parser
+ * @return   the statement's node
+ */
+ast_node_t *rule_linkage(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    if (p->depth > 0) {
+        parser_raise(p,
+                     p->procedure ? BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS
+                                  : BASIC_ERR_ILLEGAL_INSIDE_COMPOUND,
+                     t.line);
+    }
+    switch (lexer_peek(&p->lx).type) {
+    case TOK_SUB:
+    case TOK_FUNCTION:
+    case TOK_PROPERTY:
+    case TOK_OPERATOR:
+    case TOK_CONSTRUCTOR:
+    case TOK_DESTRUCTOR:
+        return rule_procedure(p);
+    case TOK_TYPE:
+    case TOK_DIM:
+    case TOK_REDIM:
+    case TOK_STATIC:
+    case TOK_VAR:
+    case TOK_CONST:
+        return parser_statement(p);
+    default:
+        parser_unexpected(p);
+    }
+}
+
+/**
  * Reads the head of OPERATOR [Type.]op [(parameters)] [AS type], after
  * the keyword: a SUB, or a FUNCTION with a result type, whose TYPE's name
  * for a member goes to d.
@@ -469,7 +506,9 @@ ast_node_t *rule_procedure(parser_t *p) {
     basic_error_code_t unclosed;
     block_end_t        end = procedure_end(t.type, &unclosed);
     p->owner               = node->d ? owner_type(p, node->d) : NULL;
+    p->procedure           = true;
     node->body             = parser_body(p, BLOCK_ENDS(end));
+    p->procedure           = false;
     p->owner               = NULL;
     parser_end_block(p, end, unclosed, node->line);
     return node;

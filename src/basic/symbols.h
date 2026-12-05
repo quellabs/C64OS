@@ -64,6 +64,8 @@ enum {
     SYM_RESULT_SET  = 1 << 9,  /* a FUNCTION whose result is set by FUNCTION = value */
     SYM_PROPERTY    = 1 << 10, /* a member procedure that is a PROPERTY's getter or setter */
     SYM_OPERATOR    = 1 << 11, /* an OPERATOR */
+    SYM_PRIVATE     = 1 << 12, /* a TYPE's member after PRIVATE: */
+    SYM_PROTECTED   = 1 << 13, /* a TYPE's member after PROTECTED: */
 };
 
 struct symbol {
@@ -81,7 +83,7 @@ struct symbol {
     symbol_t         *methods;    /* a TYPE's member procedures */
     symbol_t         *constructors; /* a TYPE's constructors */
     symbol_t         *destructor;   /* a TYPE's destructor, or NULL */
-    const symbol_t   *owner;        /* a member procedure's TYPE */
+    const symbol_t   *owner;        /* a member procedure's or a field's TYPE */
     const symbol_t   *record;       /* the TYPE of a record value (TYPE_RECORD) */
     uint32_t          parameters;   /* a SUB's or FUNCTION's parameter count */
     uint32_t          frame;        /* a SUB's or FUNCTION's local slots; a TYPE's fields */

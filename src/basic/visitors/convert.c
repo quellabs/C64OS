@@ -259,8 +259,9 @@ symbol_t *cast_find(const symbol_t *type, token_type_t want, const symbol_t *rec
 }
 
 /**
- * A MEMBER that calls a record's CAST, on the record. One declared and
- * never defined cannot be called (UNDEFINED REFERENCE).
+ * A MEMBER that calls a record's CAST, on the record. A PRIVATE one is
+ * ILLEGAL MEMBER ACCESS outside its TYPE's member procedures; one declared
+ * and never defined cannot be called (UNDEFINED REFERENCE).
  *
  * @param s     the analysis
  * @param node  the record, checked; left as it is
@@ -268,6 +269,7 @@ symbol_t *cast_find(const symbol_t *type, token_type_t want, const symbol_t *rec
  * @return      the MEMBER, its type noted
  */
 ast_node_t *cast_wrap(semantic_t *s, ast_node_t *node, symbol_t *cast) {
+    semantic_access(s, cast, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
     if (cast->node->kind == AST_DECLARE) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, node->line);
     }
