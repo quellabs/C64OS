@@ -103,6 +103,34 @@ static bool loop_goes_on(flow_t flow, flow_t exit, flow_t next, flow_t *pass) {
 }
 
 /**
+ * Runs a FOR loop whose variable is a record, by its TYPE's operators as
+ * FreeBASIC does: the statements that start it and its end and step, and
+ * call FOR; then, while NEXT gives anything but 0, the body and STEP. The
+ * records the loop made are destroyed when it ends, the last made first.
+ *
+ * @param in    the interpreter
+ * @param node  the FOR, with RECORD_FOR
+ * @return      how it ended
+ */
+static flow_t exec_record_for(interp_t *in, const ast_node_t *node) {
+    uint32_t mark = in->objects.count;
+    flow_t   pass = exec_statements(in, node->b);
+    while (pass == FLOW_NEXT) {
+        interp_poll(in, node->line);
+        if (!truth(in, node->c)) {
+            break;
+        }
+        flow_t flow = exec_block(in, node->body);
+        if (!loop_goes_on(flow, FLOW_EXIT_FOR, FLOW_CONTINUE_FOR, &pass)) {
+            break;
+        }
+        exec_statement(in, node->d);
+    }
+    objects_destroy(in, mark);
+    return pass;
+}
+
+/**
  * Runs a FOR loop. The end and step are worked out once; the variable is
  * read back every round, so the body may change it.
  *
@@ -111,6 +139,9 @@ static bool loop_goes_on(flow_t flow, flow_t exit, flow_t next, flow_t *pass) {
  * @return      how it ended
  */
 static flow_t exec_for(interp_t *in, const ast_node_t *node) {
+    if (node->flags & AST_RECORD_FOR) {
+        return exec_record_for(in, node);
+    }
     const ast_node_t *var  = node->a;
     const symbol_t   *sym  = var->symbol;
     uint32_t          mark = in->temporaries.count;

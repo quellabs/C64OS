@@ -42,6 +42,7 @@ static void         check_assign(semantic_t *s, ast_node_t *node);
 static void         check_initializer(semantic_t *s, ast_node_t *value, const symbol_t *sym,
                                       const ast_node_t *bounds);
 static void         check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args);
+static void         check_declaration(semantic_t *s, const ast_node_t *node);
 
 /**
  * Checks that an expression has the given type.
@@ -1127,7 +1128,194 @@ static void check_io(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks a FOR loop's head: a numeric variable, and numbers for its range.
+ * A NAME that refers to a symbol, made for a statement check_types builds.
+ *
+ * @param s     the analysis
+ * @param sym   the variable
+ * @param line  the line
+ * @return      the NAME
+ */
+static ast_node_t *name_of(semantic_t *s, symbol_t *sym, uint32_t line) {
+    ast_node_t *name = ast_new(s->arena, AST_NAME, line);
+    name->text       = sym->name;
+    name->length     = sym->length;
+    name->symbol     = sym;
+    return name;
+}
+
+/**
+ * Adds to a record FOR loop's starting statements those that give one of
+ * its records (the variable, the end or the step) its value, as FreeBASIC
+ * does: one the loop declares of a TYPE with constructors is made by one
+ * that takes the value; any other is put in, by a LET or as a copy. A
+ * value that cannot be is INVALID DATA TYPES.
+ *
+ * @param s      the analysis
+ * @param setup  the loop's starting statements
+ * @param decl   the record's DECL; NULL for a variable declared before
+ * @param sym    the record's symbol
+ * @param value  its value, resolved
+ */
+static void for_start(semantic_t *s, ast_list_t *setup, ast_node_t *decl, symbol_t *sym,
+                      ast_node_t *value) {
+    const symbol_t *type      = sym->record;
+    uint32_t        line      = value->line;
+    bool            construct = decl && type->constructors;
+    if (construct) {
+        construct_from(s, value, type, false);
+    }
+    bool same = check_expression(s, value) == TYPE_RECORD && value->symbol->record == type;
+    if (!same && (construct || !operator_member(s, type, TOK_EQUAL, value, line))) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, line);
+    }
+
+    /* The DIM that makes it, the value its starting value if made so;
+     * else the assignment of the value. */
+    if (decl) {
+        ast_node_t *dim = ast_new(s->arena, AST_DIM, line);
+        dim->a          = decl;
+        decl->b         = construct ? value : NULL;
+        check_declaration(s, dim);
+        ast_list_add(setup, dim);
+    }
+    if (!construct) {
+        ast_node_t *assign = ast_new(s->arena, AST_ASSIGN, line);
+        assign->op         = TOK_EQUAL;
+        assign->a          = name_of(s, sym, line);
+        assign->b          = value;
+        check_assign(s, assign);
+        ast_list_add(setup, assign);
+    }
+}
+
+/**
+ * A call of a record FOR loop's TYPE's FOR, STEP or NEXT operator on the
+ * loop's variable, to be chosen when the arguments are known.
+ *
+ * @param s     the analysis
+ * @param kind  AST_CALL for a statement, AST_MEMBER for NEXT's value
+ * @param var   the loop's variable
+ * @param args  the arguments
+ * @param line  the line
+ * @return      the CALL or MEMBER
+ */
+static ast_node_t *for_call(semantic_t *s, ast_kind_t kind, symbol_t *var, ast_node_t *args,
+                            uint32_t line) {
+    ast_node_t *member = ast_new(s->arena, AST_MEMBER, line);
+    member->flags      = AST_PARENS;
+    member->b          = name_of(s, var, line);
+    if (kind == AST_MEMBER) {
+        member->a = args;
+        return member;
+    }
+    ast_node_t *call = ast_new(s->arena, AST_CALL, line);
+    call->a          = args;
+    call->b          = member;
+    return call;
+}
+
+/**
+ * Chooses the operator of a record FOR loop's TYPE that one of its calls
+ * calls, as fbc does (parser-compound-for.bas, hUdtCallOpOvl): of the
+ * TYPE's FOR, STEP or NEXT, the one that fits the arguments, the step's
+ * when one is written. Errors: MISSING OVERLOADED OPERATOR, for the
+ * operator or for its version with or without the step.
+ *
+ * @param s        the analysis
+ * @param member   the call's MEMBER, which gets it
+ * @param args     the call's arguments
+ * @param op       TOK_FOR, TOK_STEP or TOK_NEXT
+ * @param step     whether a step is written
+ * @param missing  the error without the operator; the next two codes
+ *                 are those with and without the step
+ * @param line     the line, for errors
+ */
+static void for_operator(semantic_t *s, ast_node_t *member, ast_node_t *args, token_type_t op,
+                         bool step, basic_error_code_t missing, uint32_t line) {
+    const symbol_t *type  = member->b->symbol->record;
+    const symbol_t *first = type->methods;
+    while (first && !((first->flags & SYM_OPERATOR) && first->node->oper == op)) {
+        first = first->next;
+    }
+    if (!first) {
+        semantic_raise(s, missing, line);
+    }
+    symbol_t *chosen = select_overload(s, type->methods, first, args, line, OVERLOAD_OPTIONAL);
+    if (!chosen) {
+        semantic_raise(s, (basic_error_code_t)(missing + (step ? 1 : 2)), line);
+    }
+    member->symbol = chosen;
+    member->text   = chosen->name;
+    member->length = chosen->length;
+}
+
+/**
+ * Checks a FOR loop whose variable is a record, as FreeBASIC runs one:
+ * its variable, end and step get their values (for_start; without a
+ * constructor, the step is 1 even when not written), then its TYPE's FOR
+ * operator is called, with the step if one is written. The STEP and NEXT
+ * operators' calls are made here and chosen when the walk leaves the loop
+ * (check_for_operators), as fbc reports them at NEXT.
+ *
+ * @param s     the analysis
+ * @param node  the FOR, its c and d the DECLs resolve_symbols made
+ */
+static void check_record_for(semantic_t *s, ast_node_t *node) {
+    symbol_t   *var  = node->a->symbol;
+    ast_node_t *end  = node->c;
+    ast_node_t *step = node->d;
+    bool        has  = step->b != NULL;
+    if (!has && !var->record->constructors) {
+        step->b         = ast_new(s->arena, AST_NUMBER, node->line);
+        step->b->number = 1;
+    }
+
+    ast_list_t setup;
+    ast_list_init(&setup);
+    for_start(s, &setup, node->a->kind == AST_DECL ? node->a : NULL, var, node->b);
+    for_start(s, &setup, end, end->symbol, end->b);
+    if (step->b) {
+        for_start(s, &setup, step, step->symbol, step->b);
+    }
+
+    /* The FOR operator's call ends the starting statements. */
+    ast_node_t *call =
+        for_call(s, AST_CALL, var, has ? name_of(s, step->symbol, node->line) : NULL, node->line);
+    for_operator(s, call->b, call->a, TOK_FOR, has, BASIC_ERR_MISSING_FOR, node->line);
+    check_method(s, call->b, call->a);
+    ast_list_add(&setup, call);
+
+    /* NEXT takes the end, and the step if written. */
+    ast_node_t *args = name_of(s, end->symbol, node->line);
+    if (has) {
+        args->next = name_of(s, step->symbol, node->line);
+    }
+    node->b = setup.first;
+    node->c = for_call(s, AST_MEMBER, var, args, node->line);
+    node->d =
+        for_call(s, AST_CALL, var, has ? name_of(s, step->symbol, node->line) : NULL, node->line);
+    node->flags |= AST_RECORD_FOR;
+}
+
+/**
+ * Chooses the STEP and NEXT operators of a record FOR loop, once its body
+ * is checked: FreeBASIC reports a missing one at NEXT.
+ *
+ * @param s     the analysis
+ * @param node  the FOR, with RECORD_FOR
+ */
+static void check_for_operators(semantic_t *s, const ast_node_t *node) {
+    uint32_t line = (uint32_t)node->number;
+    bool     has  = node->d->a != NULL;
+    for_operator(s, node->d->b, node->d->a, TOK_STEP, has, BASIC_ERR_MISSING_STEP, line);
+    check_method(s, node->d->b, node->d->a);
+    for_operator(s, node->c, node->c->a, TOK_NEXT, has, BASIC_ERR_MISSING_NEXT, line);
+    check_expression(s, node->c);
+}
+
+/**
+ * Checks a FOR loop's head: a numeric variable, and numbers for its range;
+ * or a record, whose TYPE's operators run the loop (check_record_for).
  *
  * @param s     the analysis
  * @param node  the FOR
@@ -1136,6 +1324,10 @@ static void check_for(semantic_t *s, ast_node_t *node) {
     const symbol_t *var = node->a->symbol;
     if (node->a->kind == AST_NAME) {
         check_target(s, node->a);
+    }
+    if (var->kind == SYM_VARIABLE && var->type == TYPE_RECORD) {
+        check_record_for(s, node);
+        return;
     }
     if (var->kind != SYM_VARIABLE || var->type != TYPE_DOUBLE) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->a->line);
@@ -1359,6 +1551,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
 static void leave(ast_visitor_t *v, const ast_node_t *node) {
     if (node->kind == AST_SUB || node->kind == AST_FUNCTION) {
         ((checker_t *)v)->procedure = NULL;
+    }
+    if (node->kind == AST_FOR && (node->flags & AST_RECORD_FOR)) {
+        check_for_operators(((checker_t *)v)->s, node);
     }
 }
 

@@ -24,6 +24,7 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     p->depth  = 0;
     p->types  = NULL;
     p->owner  = NULL;
+    p->next   = NULL;
 }
 
 /**
@@ -213,6 +214,9 @@ static bool at_line_start(const parser_t *p) {
  * @return   the block end, or BLOCK_END_NONE for any other statement
  */
 block_end_t parser_block_end(const parser_t *p) {
+    if (p->next) {
+        return BLOCK_END_NEXT; /* the rest of NEXT a, b, c */
+    }
     switch (lexer_peek(&p->lx).type) {
     case TOK_NEXT:
         return BLOCK_END_NEXT;
@@ -319,6 +323,15 @@ static ast_node_t *block(parser_t *p, uint32_t ends) {
     ast_list_init(&list);
 
     for (;;) {
+        /* NEXT a, b ends the loop around too, where it stands: before the
+         * line's end, which ends that loop's statement. */
+        if (p->next && !(ends & BLOCK_ENDS(BLOCK_END_NEXT))) {
+            parser_raise(p, BASIC_ERR_NEXT_WITHOUT_FOR, p->next->line);
+        }
+        if (p->next) {
+            return list.first;
+        }
+
         /* Stop at the end of the source, or at a block end. */
         parser_skip_separators(p);
         token_t     t   = lexer_peek(&p->lx);
@@ -372,6 +385,9 @@ void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed,
     }
     if (parser_block_end(p) != end) {
         parser_unexpected(p);
+    }
+    if (p->next) {
+        return; /* NEXT was read by the loop inside */
     }
 
     /* END IF and the others are two tokens; NEXT, LOOP and WEND one. */

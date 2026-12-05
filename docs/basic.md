@@ -545,9 +545,53 @@ map(1).spot.x += 1
   oddities included: a `CAST` to exactly a numeric parameter's type does
   not count as fitting it there. The error where no `CAST` does is
   FreeBASIC's for the place (see Errors).
-- Not yet: the `FOR`, `STEP` and `NEXT` operators, access rules
-  (`PRIVATE`), static members, inheritance, `UNION`, and fixed-length
-  strings.
+- A `FOR` loop whose variable is a record runs by the member operators
+  `FOR`, `STEP` and `NEXT` of its `TYPE`, as in FreeBASIC:
+
+  ```basic
+  TYPE Day
+      n AS INTEGER
+      DECLARE CONSTRUCTOR (n AS INTEGER)
+      DECLARE OPERATOR FOR ()
+      DECLARE OPERATOR STEP ()
+      DECLARE OPERATOR NEXT (last AS Day) AS INTEGER
+  END TYPE
+
+  CONSTRUCTOR Day (n AS INTEGER)
+      this.n = n
+  END CONSTRUCTOR
+
+  OPERATOR Day.FOR ()
+  END OPERATOR
+
+  OPERATOR Day.STEP ()
+      n += 7                             ' a week at a time
+  END OPERATOR
+
+  OPERATOR Day.NEXT (last AS Day) AS INTEGER
+      RETURN n <= last.n                 ' go on while not past the end
+  END OPERATOR
+
+  FOR d AS Day = 1 TO 30
+      PRINT d.n;                         ' 1  8  15  22  29
+  NEXT
+  ```
+
+  The variable, the end and the step are records of the `TYPE`: one the
+  loop declares, and the end and step it keeps, are made by a constructor
+  that takes the value written (`1`, `30`); otherwise the value is put in
+  by a `LET` or copied. Without constructors the step is `1` even when
+  not written, so the `TYPE` needs a `LET` that takes it. Then `FOR` is
+  called once, and while `NEXT` gives anything but 0 the body runs and
+  `STEP` is called. With `STEP` written, `FOR` and `STEP` take the step
+  and `NEXT` takes it after the end; without, none of them does. A
+  missing one is `?MISSING OVERLOADED OPERATOR: FOR ERROR` (`STEP`,
+  `NEXT`), or `... FOR (WITH STEP)` when only the other version exists.
+  `EXIT FOR` and `CONTINUE FOR` work as usual (`CONTINUE` calls `STEP`);
+  the end and step are destroyed when the loop ends, then a variable it
+  declares.
+- Not yet: access rules (`PRIVATE`), static members, inheritance,
+  `UNION`, and fixed-length strings.
 
 ### Operators
 
@@ -631,7 +675,10 @@ WEND
   skip the `FOR` or `DO` that starts it). There is no `GOSUB`: what it did
   is a `SUB`.
 - A `FOR` loop's variable must be declared, like any other, before the
-  loop or in it: `FOR i AS INTEGER = 1 TO 10`.
+  loop or in it: `FOR i AS INTEGER = 1 TO 10`. `NEXT` may name it, and
+  `NEXT j, i` ends the loop around too (`?FOR/NEXT VARIABLE NAME
+  MISMATCH ERROR` for another name). A record as the variable runs the
+  loop by its `TYPE`'s operators (see Objects).
 - `END` ends the program.
 
 ## SUBs and FUNCTIONs
@@ -936,7 +983,7 @@ keeps high numbers free for them). The numbers never change.
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array (*before*) |
-| `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE` (*before*) |
+| `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a start, end or step a record `FOR` loop's `TYPE` cannot take (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
@@ -953,6 +1000,8 @@ keeps high numbers free for them). The numbers never change.
 | `INVALID ASSIGNMENT/CONVERSION` | a number or string put into a record, `r = 5`, unless a `LET` of its `TYPE` takes it; `RETURN 5` in a `FUNCTION` that gives a record; a record no `CAST` converts put into a number or string, or returned by a `FUNCTION` that gives one (*before*) |
 | `INVALID ARRAY INDEX` | a record no numeric `CAST` converts as an index (*before*) |
 | `MISSING OVERLOADED OPERATOR: LET` | a record no numeric `CAST` converts as a `FOR` loop's start, end or step (*before*) |
+| `MISSING OVERLOADED OPERATOR: FOR`, `... STEP`, `... NEXT`, and each `(WITH STEP)` or `(WITHOUT STEP)` | a record `FOR` loop whose `TYPE` lacks the operator, or its version with or without the step (*before*) |
+| `FOR/NEXT VARIABLE NAME MISMATCH` | `NEXT` naming another variable than its loop's (*before*) |
 | `EXPECTED 'END OPERATOR'` | an `OPERATOR` without its `END OPERATOR` (*before*) |
 | `EXPECTED OPERATOR` | `OPERATOR` followed by something that cannot be overloaded, such as `ANDALSO`; `FUNCTION = value` in an `OPERATOR` (*before*) |
 | `EXPECTED EXPLICIT RESULT TYPE` | an `OPERATOR` that must give a result written without `AS type` (*before*) |
@@ -1088,7 +1137,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- The rest of objects: the `FOR` operators, access rules,
+- The rest of objects: access rules,
   static members and inheritance (member procedures, constructors,
   destructors, properties and operators exist).
   Pointers are not planned.

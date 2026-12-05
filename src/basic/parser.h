@@ -39,6 +39,7 @@ typedef struct {
     uint32_t          depth;  /* blocks open around the statement being read */
     parser_type_t    *types;  /* the TYPEs read so far */
     const ast_node_t *owner;  /* the TYPE of the member procedure being read, or NULL */
+    ast_node_t       *next;   /* NEXT a, b, c: the names left for the loops around */
 } parser_t;
 
 void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,

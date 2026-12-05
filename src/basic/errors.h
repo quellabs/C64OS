@@ -150,7 +150,17 @@
     X(CLONING_BYVAL,                                                                               \
       "CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE", 0) \
     X(INVALID_ARRAY_INDEX, "INVALID ARRAY INDEX", 0)                                               \
-    X(MISSING_LET, "MISSING OVERLOADED OPERATOR: LET", 0)
+    X(MISSING_LET, "MISSING OVERLOADED OPERATOR: LET", 0)                                          \
+    X(MISSING_FOR, "MISSING OVERLOADED OPERATOR: FOR", 0)                                          \
+    X(MISSING_FOR_STEP, "MISSING OVERLOADED OPERATOR: FOR (WITH STEP)", 0)                         \
+    X(MISSING_FOR_NO_STEP, "MISSING OVERLOADED OPERATOR: FOR (WITHOUT STEP)", 0)                   \
+    X(MISSING_STEP, "MISSING OVERLOADED OPERATOR: STEP", 0)                                        \
+    X(MISSING_STEP_STEP, "MISSING OVERLOADED OPERATOR: STEP (WITH STEP)", 0)                       \
+    X(MISSING_STEP_NO_STEP, "MISSING OVERLOADED OPERATOR: STEP (WITHOUT STEP)", 0)                 \
+    X(MISSING_NEXT, "MISSING OVERLOADED OPERATOR: NEXT", 0)                                        \
+    X(MISSING_NEXT_STEP, "MISSING OVERLOADED OPERATOR: NEXT (WITH STEP)", 0)                       \
+    X(MISSING_NEXT_NO_STEP, "MISSING OVERLOADED OPERATOR: NEXT (WITHOUT STEP)", 0)                 \
+    X(FOR_NEXT_MISMATCH, "FOR/NEXT VARIABLE NAME MISMATCH", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

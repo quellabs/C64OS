@@ -430,7 +430,11 @@ static void test_loops(void) {
                   "(FOR i 1 2 {(FOR j 1 2 {})})"));
     CHECK(fails("FOR i = 1 TO 3\nPRINT i", false, BASIC_ERR_EXPECTED_NEXT, 1));
     CHECK(fails("PRINT 1\nNEXT", false, BASIC_ERR_NEXT_WITHOUT_FOR, 2));
-    CHECK(fails("FOR i = 1 TO 3\nNEXT j", false, BASIC_ERR_NEXT_WITHOUT_FOR, 2));
+    CHECK(fails("FOR i = 1 TO 3\nNEXT j", false, BASIC_ERR_FOR_NEXT_MISMATCH, 2));
+    CHECK(fails("FOR i = 1 TO 2\nNEXT i, j", false, BASIC_ERR_NEXT_WITHOUT_FOR, 2));
+    CHECK(fails("FOR i = 1 TO 2\n    FOR j = 1 TO 2\n    NEXT i, j", false,
+                BASIC_ERR_FOR_NEXT_MISMATCH, 3));
+    CHECK(parse("FOR i = 1 TO 2\n    FOR j = 1 TO 2\n    NEXT j,\nPRINT 1", false));
     CHECK(fails("DO\nWEND", false, BASIC_ERR_WEND_WITHOUT_WHILE, 2));
     CHECK(fails("DO\n", false, BASIC_ERR_EXPECTED_LOOP, 1));
     CHECK(fails("LOOP", false, BASIC_ERR_LOOP_WITHOUT_DO, 1));

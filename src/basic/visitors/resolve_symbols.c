@@ -246,6 +246,30 @@ static void redim_field(resolver_t *r, ast_node_t *decl) {
 }
 
 /**
+ * Declares one of the records a record's FOR loop keeps, under a name no
+ * program can write.
+ *
+ * @param r       the pass
+ * @param value   its value, resolved; NULL for a step not written
+ * @param name    its name
+ * @param record  its TYPE
+ * @param line    the loop's line
+ * @return        its DECL, the value its starting value
+ */
+static ast_node_t *for_record(resolver_t *r, ast_node_t *value, const char *name,
+                              const symbol_t *record, uint32_t line) {
+    ast_node_t *decl = ast_new(r->s->arena, AST_DECL, line);
+    decl->text       = name;
+    while (name[decl->length]) {
+        decl->length++;
+    }
+    decl->op = TOK_IDENTIFIER;
+    decl->b  = value;
+    declare(r, decl, SYM_VARIABLE, TYPE_RECORD, record, 0);
+    return decl;
+}
+
+/**
  * Resolves a FOR loop's head: its range, then its variable, which a FOR
  * that declares it keeps in a scope of the loop's own.
  *
@@ -261,6 +285,14 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
         declare_typed(r, node->a, SYM_VARIABLE, 0);
     } else {
         ast_walk(&r->base, node->a);
+    }
+
+    /* A record's loop keeps its end and step in records of its own, as
+     * FreeBASIC does: DECLs that hold the values (check_types). */
+    const symbol_t *var = node->a->symbol;
+    if (var && var->type == TYPE_RECORD) {
+        node->c = for_record(r, node->c, " END", var->record, node->line);
+        node->d = for_record(r, node->d, " STEP", var->record, node->line);
     }
 }
 

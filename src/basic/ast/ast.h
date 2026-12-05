@@ -71,7 +71,11 @@
  *             statements (an ELSEIF is an IF there, flagged ELSEIF);
  *             flags SINGLE_LINE
  *   FOR       a: the variable (a DECL if declared by FOR, else a NAME);
- *             b: from; c: to; d: the step (NULL: 1); body
+ *             b: from; c: to; d: the step (NULL: 1); body; number: the
+ *             line of its NEXT. For a record (flags RECORD_FOR, from
+ *             check_types): b: the statements that start it, up to its
+ *             FOR operator's call; c: its NEXT operator's call, a MEMBER;
+ *             d: its STEP operator's call, a CALL
  *   DO        op: TOK_WHILE, TOK_UNTIL or TOK_NONE; a: the condition;
  *             flags TEST_AT_END (LOOP WHILE); body
  *   WHILE     a: the condition; body
@@ -226,6 +230,7 @@ enum {
     AST_PROPERTY    = 1 << 22, /* a SUB, FUNCTION or DECLARE that is a PROPERTY */
     AST_OPERATOR    = 1 << 23, /* a SUB, FUNCTION or DECLARE that is an OPERATOR */
     AST_SELF        = 1 << 24, /* an OPERATOR that changes its record: +=, LET, CAST, FOR */
+    AST_RECORD_FOR  = 1 << 25, /* a FOR loop whose variable is a record (check_types) */
 };
 
 typedef struct ast_node ast_node_t;

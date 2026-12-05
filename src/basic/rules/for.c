@@ -21,19 +21,49 @@ static ast_node_t *variable(parser_t *p) {
 }
 
 /**
+ * Reads the names after NEXT, each optional: one per loop it ends, the
+ * innermost first. The loops around get theirs from the parser.
+ *
+ * @param p  the parser
+ * @return   the innermost loop's name, a NAME (length 0 if not written)
+ */
+static ast_node_t *next_names(parser_t *p) {
+    ast_list_t names;
+    ast_list_init(&names);
+    do {
+        token_t     t    = lexer_peek(&p->lx);
+        ast_node_t *name = parser_node(p, AST_NAME, t.line);
+        if (lexer_optional_match(&p->lx, TOK_IDENTIFIER, &t)) {
+            name->text   = p->lx.source + t.offset;
+            name->length = t.length;
+        }
+        ast_list_add(&names, name);
+    } while (names.first->length && lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+    p->next = names.first->next;
+    return names.first;
+}
+
+/**
  * Takes NEXT and the loop's name after it, if written, which must be the
- * loop's own.
+ * loop's own (else FOR/NEXT VARIABLE NAME MISMATCH), noting NEXT's line on the loop. NEXT a, b ends the loop
+ * around too, as FreeBASIC allows: the comma leaves b to it.
  *
  * @param p     the parser
  * @param node  the FOR it closes
  */
-static void next(parser_t *p, const ast_node_t *node) {
+static void next(parser_t *p, ast_node_t *node) {
+    node->number = lexer_peek(&p->lx).line;
     parser_end_block(p, BLOCK_END_NEXT, BASIC_ERR_EXPECTED_NEXT, node->line);
 
-    token_t name;
-    if (lexer_optional_match(&p->lx, TOK_IDENTIFIER, &name)
-        && !parser_same_name(node->a, p->lx.source + name.offset, name.length)) {
-        parser_raise(p, BASIC_ERR_NEXT_WITHOUT_FOR, name.line);
+    /* The name, read here, or by the loop inside for NEXT a, b. */
+    ast_node_t *name = p->next;
+    if (name) {
+        p->next = name->next;
+    } else {
+        name = next_names(p);
+    }
+    if (name->length && !parser_same_name(node->a, name->text, name->length)) {
+        parser_raise(p, BASIC_ERR_FOR_NEXT_MISMATCH, name->line);
     }
 }
 
