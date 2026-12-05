@@ -11,9 +11,10 @@ Each entry says what fbc does, what it should do, what BASIC does, and
 the fbc issue, if there is one. The open issues are at
 <https://github.com/freebasic/fbc/issues>.
 
-## Copied so far, to be undone
+## Not copied
 
-These were copied from fbc before they were known as bugs.
+BASIC copied the first four at first, and undid them once they were known
+as bugs.
 
 ### CHR of a constant code above 255
 
@@ -22,7 +23,8 @@ These were copied from fbc before they were known as bugs.
   `CHR(n)` gives `CHR(44)`: the run-time library keeps the low byte. So
   `ASC(CHR(300))` is 255, and `ASC(CHR(n))` with n = 300 is 44.
 - **Expected:** one answer, whether or not the code is constant.
-- **BASIC:** copies both answers (8bea2fd).
+- **BASIC:** cuts each code to its low byte, constant or not: `CHR(300)`
+  is `CHR(44)`.
 - **Issue:** none filed.
 
 ### CSIGN of a string in quotes
@@ -32,7 +34,7 @@ These were copied from fbc before they were known as bugs.
   characters as unsigned bytes. `CSIGN(s)` of a `STRING` variable stays
   the string. So `CSIGN("12") + 1` is 13, but `CSIGN(s) + "a"` is `"12a"`.
 - **Expected:** a string in quotes converts as a string variable does.
-- **BASIC:** copies it (00ac1a2).
+- **BASIC:** leaves the string as it is: `CSIGN("12") + "a"` is `"12a"`.
 - **Issue:** none filed. It is related to #111: fbc mixes up a
   `ZSTRING`'s text with its first character's code.
 
@@ -42,7 +44,7 @@ These were copied from fbc before they were known as bugs.
   `CONST`, are TYPE MISMATCH, again because such a string is a `ZSTRING`.
   `CAST(STRING, s)` of a variable works.
 - **Expected:** a `ZSTRING` casts to `STRING`, as it is assigned to one.
-- **BASIC:** copies it (00ac1a2).
+- **BASIC:** `CAST(STRING, "a")` is `"a"`.
 - **Issue:** none filed.
 
 ### A conversion of a call as a statement
@@ -55,10 +57,10 @@ These were copied from fbc before they were known as bugs.
   EXPECTED END-OF-LINE.
 - **Expected:** a conversion as a statement is an error, whatever it
   converts.
-- **BASIC:** copies it (4c441a0).
+- **BASIC:** a conversion alone as a statement is INVALID DATA TYPES, as is
+  `CINT(f()) = 5`. An `IIF` with a constant condition that picks a call,
+  `IIF(1, f(), 2)`, still calls it, as the wiki documents (see the end).
 - **Issue:** none filed.
-
-## Not copied
 
 ### ON ERROR GOTO a module-level handler from inside a SUB
 

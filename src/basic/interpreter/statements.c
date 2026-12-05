@@ -668,8 +668,8 @@ static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t 
 
 /**
  * Runs an assignment, plain or compound. One without a value is a call's
- * value standing alone (CINT(f()), check_types' converted_assign): it is
- * worked out and let go.
+ * value standing alone (IIF(1, f(), 2), check_types' converted_assign):
+ * it is worked out and let go.
  *
  * @param in    the interpreter
  * @param node  the ASSIGN

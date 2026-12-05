@@ -1061,11 +1061,6 @@ static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
     }
     const builtin_t *sig = builtin_function(node->op);
     check_builtin(s, sig, node->a, node->line);
-
-    /* fbc works out CHR of constant codes before the program runs. */
-    if (node->op == TOK_CHR && semantic_constant(node)) {
-        node->flags |= AST_FOLDED;
-    }
     return sig->result;
 }
 
@@ -1263,8 +1258,8 @@ static void convert_record(semantic_t *s, ast_node_t *node) {
 /**
  * The type CSIGN or CUNSG converts a value to: the signed or unsigned
  * type of its size; a floating-point number or a string stays as it is.
- * A constant string is a ZSTRING in fbc, whose characters count as
- * unsigned: CUNSG leaves it, CSIGN reads it into a BYTE.
+ * fbc reads a string in quotes, a ZSTRING, into a BYTE for CSIGN, a bug
+ * not copied (docs/freebasic-bugs.md).
  *
  * @param s     the analysis
  * @param node  the CONVERT, its value checked
@@ -1275,7 +1270,7 @@ static token_type_t signedness_type(semantic_t *s, const ast_node_t *node) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
     if (node->a->type == TYPE_STRING) {
-        return node->op == TOK_CSIGN && semantic_constant(node->a) ? TOK_BYTE : TOK_STRING;
+        return TOK_STRING;
     }
     return numeric_signedness(numeric_keyword(node->a), node->op == TOK_CUNSG);
 }
@@ -1302,9 +1297,10 @@ static bool converts_nothing(const ast_node_t *node) {
 
 /**
  * Checks a conversion and gives it its type (CSIGN and CUNSG as
- * signedness_type). A string converts to a string, but a constant one,
- * which fbc keeps as a ZSTRING, does not (TYPE MISMATCH); or it is read
- * into a number as READ reads it. A number cannot become a string (TYPE
+ * signedness_type). A string converts to a string, one in quotes too
+ * (where fbc, which keeps it as a ZSTRING, says TYPE MISMATCH: a bug not
+ * copied, docs/freebasic-bugs.md); or it is read into a number as READ
+ * reads it. A number cannot become a string (TYPE
  * MISMATCH). A record converts to its own TYPE or by its CAST
  * (convert_record). A conversion that converts nothing becomes its value
  * (converts_nothing).
@@ -1317,9 +1313,8 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
     if (node->b) {
         sized_type(s, node);
     }
-    basic_type_t from   = check_expression(s, node->a);
-    bool         signer = node->op == TOK_CSIGN || node->op == TOK_CUNSG;
-    if (signer) {
+    basic_type_t from = check_expression(s, node->a);
+    if (node->op == TOK_CSIGN || node->op == TOK_CUNSG) {
         node->op = signedness_type(s, node);
     }
 
@@ -1332,8 +1327,7 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
         convert_record(s, node);
         from = node->a->type;
     }
-    if (node->op == TOK_STRING
-        && (from != TYPE_STRING || (!signer && semantic_constant(node->a)))) {
+    if (node->op == TOK_STRING && from != TYPE_STRING) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
 
@@ -1442,7 +1436,7 @@ static void expect_no_setter(semantic_t *s, const ast_node_t *base) {
 /* What a conversion or IIF stands for where a variable belongs. */
 typedef enum {
     HELD_VARIABLE, /* a variable, an array's element or a field */
-    HELD_CALL,     /* a FUNCTION's call, or a string read into a number */
+    HELD_CALL,     /* a FUNCTION's call */
     HELD_VALUE,    /* any other value */
 } held_t;
 
@@ -1472,8 +1466,7 @@ static bool converts_bits_alone(const ast_node_t *node) {
  *
  * @param s     the analysis
  * @param node  the CONVERT or IIF, which becomes its value
- * @return      what that stands for; fbc skips the conversions before a
- *              call (cMaybeIgnoreCallResult)
+ * @return      what that stands for
  */
 static held_t reduce_target(semantic_t *s, ast_node_t *node) {
     check_expression(s, node);
@@ -1483,21 +1476,13 @@ static held_t reduce_target(semantic_t *s, ast_node_t *node) {
         node->next       = next;
     }
 
-    /* A variable, element or field; else what is under the conversions. */
     const symbol_t *sym = node->symbol;
     if ((node->kind == AST_NAME && sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY))
         || (node->kind == AST_MEMBER && !symbols_is_method(sym))) {
         return HELD_VARIABLE;
     }
-    const ast_node_t *inner = node;
-    for (; inner->kind == AST_CONVERT; inner = inner->a) {
-        if (inner->a->type == TYPE_STRING) {
-            return HELD_CALL; /* VALINT and its kin */
-        }
-    }
-    sym = inner->symbol;
-    if ((inner->kind == AST_NAME && sym && sym->kind == SYM_FUNCTION)
-        || (inner->kind == AST_MEMBER && symbols_is_method(sym))) {
+    if ((node->kind == AST_NAME && sym && sym->kind == SYM_FUNCTION)
+        || (node->kind == AST_MEMBER && symbols_is_method(sym))) {
         return HELD_CALL;
     }
     return HELD_VALUE;
@@ -1521,18 +1506,20 @@ static void expect_converted_variable(semantic_t *s, ast_node_t *node) {
 /**
  * Checks a statement that starts with a conversion or IIF
  * (rule_converted_assignment), as fbc does: one standing for a variable
- * is assigned to (without "=": EXPECTED '='); a call's value alone is let
- * go (with more after it: EXPECTED END-OF-LINE); anything else is INVALID
- * DATA TYPES.
+ * is assigned to (without "=": EXPECTED '='); an IIF that picks a call
+ * calls it (with more after it: EXPECTED END-OF-LINE); anything else is
+ * INVALID DATA TYPES. fbc takes a conversion of a call as the call too, a
+ * bug not copied (docs/freebasic-bugs.md).
  *
  * @param s     the analysis
  * @param node  the ASSIGN; its target becomes the variable
  * @return      true if the assignment goes on to it, false for a call
  */
 static bool converted_assign(semantic_t *s, ast_node_t *node) {
-    held_t held  = reduce_target(s, node->a);
-    bool   alone = !node->b && !(node->flags & AST_HALTED);
-    if (held == HELD_VALUE) {
+    bool   converted = node->a->kind == AST_CONVERT;
+    held_t held      = reduce_target(s, node->a);
+    bool   alone     = !node->b && !(node->flags & AST_HALTED);
+    if (held == HELD_VALUE || (held == HELD_CALL && converted)) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
     }
     if (held == HELD_CALL) {

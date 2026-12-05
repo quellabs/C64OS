@@ -1299,12 +1299,10 @@ an infinity and a NaN, `"0x10"` is `0`. Without a number it is `0`.
 `VALUINT` read one into a `LONG` or `ULONG`, a decimal number past
 4294967295 counting as 4294967295 (`VALINT("9999999999")` is `-1`).
 
-`CHR(code, ...)` gives a character for each of up to 32 codes. As in
-FreeBASIC, codes that are all constants and none 0 are worked out before
-the program runs: one past 255 counts as 255 and one that comes out as
-0 (`CHR(65, 0.2)`) ends the text there. Otherwise each code is cut to
-its lowest byte (`CHR(n)` with `n` 300 is `CHR(44)`), as is the code of
-`STRING(n, code)`. `ASC` gives a `ULONG`, which prints without a space in
+`CHR(code, ...)` gives a character for each of up to 32 codes, each cut
+to its lowest byte (`CHR(300)` is `CHR(44)`), as is the code of
+`STRING(n, code)`. (fbc counts a constant code past 255 as 255, a bug;
+see [freebasic-bugs.md](freebasic-bugs.md).) `ASC` gives a `ULONG`, which prints without a space in
 front.
 
 `CINT(x)` and its kin convert a value to a type: `CBYTE` to `BYTE`,
@@ -1317,18 +1315,17 @@ FreeBASIC, a number converts as a variable of the type takes it: rounded,
 halves to even, and kept to the bits the type holds (`CBYTE(200)` is -56,
 `CINT(2.5)` is 2); a string is read as `READ` reads one (`CINT("12abc")`
 is 12). A number does not become a string (`CAST(STRING, 5)` is `?TYPE
-MISMATCH ERROR`), nor does a string in quotes or a `CONST` (FreeBASIC
-keeps those as `ZSTRING`s). A record converts only by a `CAST` of its
+MISMATCH ERROR`). A record converts only by a `CAST` of its
 `TYPE` to exactly that type, or to its own `TYPE`. `CSIGN` and `CUNSG`
 give the signed or unsigned type of a value's size (`CUNSG(-1)` is
 18446744073709551615); a floating-point number or a string stays as it
-is, but `CSIGN` reads a string in quotes into a `BYTE`. A conversion to
+is. A conversion to
 the type a value has already changes nothing: `CINT(n)` of an `INTEGER`
 `n` given to a `BYREF` parameter passes `n` itself. Such a conversion,
 or one that changes only the sign of a whole number of its size, may be
 assigned to, swapped or read into as its variable: `CINT(n) = 5` and
-`CUNSG(n) = -1` set `n`; any other conversion there is `?INVALID DATA
-TYPES ERROR`. Of constants, the conversions are constants.
+`CUNSG(n) = -1` set `n`; any other conversion there, or alone as a
+statement, is `?INVALID DATA TYPES ERROR`. Of constants, the conversions are constants.
 
 `IIF(condition, yes, no)` gives `yes` if the condition is not 0, else
 `no`, working out only the one it gives. Both must be numbers, strings,

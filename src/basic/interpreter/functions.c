@@ -221,38 +221,21 @@ static char char_code(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * CHR: a character for each code. Codes that are constants, none 0, fbc
- * works out before the program runs (cStrCHR): each as a ULONG, past 255
- * counting as 255, and a 0 ends the text, kept as a literal. Otherwise
- * each is an INTEGER cut to its low byte, as the run-time library does
- * (fb_CHR).
+ * CHR: a character for each code, an INTEGER cut to its low byte, as the
+ * run-time library does (fb_CHR). Constant codes give the same: fbc,
+ * which works them out before the program runs (cStrCHR), counts one
+ * past 255 as 255 and ends the text at a 0, a bug not copied
+ * (docs/freebasic-bugs.md).
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
  * @return      the string, a new one
  */
 static basic_string_t *chr(interp_t *in, const ast_node_t *node) {
-    cell_t   codes[32];
-    uint32_t count  = 0;
-    bool     folded = node->flags & AST_FOLDED;
+    char     text[32] = { 0 };
+    uint32_t count    = 0;
     for (const ast_node_t *arg = node->a; arg && count < 32; arg = arg->next) {
-        codes[count] = eval(in, arg);
-        folded       = folded && numeric_double(&codes[count]) != 0;
-        count++;
-    }
-
-    char text[32] = { 0 };
-    for (uint32_t i = 0; i < count; i++) {
-        if (folded) {
-            uint64_t code = (uint32_t)numeric_value(codes[i], TOK_ULONG).whole;
-            text[i]       = (char)(code > 255 ? 255 : code);
-        } else {
-            text[i] = (char)numeric_value(codes[i], TOK_INTEGER).whole;
-        }
-        if (folded && text[i] == 0) {
-            count = i;
-            break;
-        }
+        text[count++] = char_code(in, arg);
     }
     return string_new(in->heap, text, count, node->line);
 }

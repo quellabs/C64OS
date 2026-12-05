@@ -2152,15 +2152,16 @@ static void test_data_conversions(void) {
  * text (output taken from fbc).
  */
 /**
- * CHR as fbc: up to 32 codes; constant ones worked out before the program
- * runs (past 255 is 255, a 0 ends the text), others cut to a byte. ASC is
- * a ULONG, STRING's code is cut to a byte, a CONST skipped by GOTO keeps
- * its value, names may start with "_". The outputs are fbc's.
+ * CHR as fbc: up to 32 codes, each cut to a byte, constant ones too (fbc
+ * clamps those to 255, a bug not copied: the outputs here are fbc's for
+ * the codes in variables). ASC is a ULONG, STRING's code is cut to a
+ * byte, a CONST skipped by GOTO keeps its value, names may start with
+ * "_". The outputs are fbc's.
  */
 static void test_chr_codes(void) {
     CHECK(prints("DIM s AS STRING = CHR(256, 321, -1, 1E10)\n"
                  "PRINT LEN(s); ASC(s, 1); ASC(s, 4)",
-                 " 4255255\n"));
+                 " 400\n"));
     CHECK(prints("DIM n AS INTEGER = 300\n"
                  "DIM s AS STRING = CHR(n, -191, 65)\n"
                  "PRINT LEN(s); ASC(s, 1); ASC(s, 2); ASC(s, 3)",
@@ -2171,16 +2172,16 @@ static void test_chr_codes(void) {
                  "06666\n"));
     CHECK(prints("DIM s AS STRING = CHR(65.5, 66.5, 300.5)\n"
                  "PRINT LEFT(s, 2); ASC(s, 3)",
-                 "BB255\n"));
+                 "BB44\n"));
     CHECK(prints("DIM s AS STRING = CHR(65, -0.4, 66)\n"
-                 "PRINT LEN(s); s",
-                 " 1A\n"));
+                 "PRINT LEN(s); ASC(s, 2); ASC(s, 3)",
+                 " 3066\n"));
     CHECK(prints("DIM s AS STRING = CHR(65, 0, 66)\n"
                  "PRINT LEN(s); ASC(s, 2); ASC(s, 3)",
                  " 3066\n"));
     CHECK(prints("DIM s AS STRING = CHR(4294967361, -4294967231, 1D19)\n"
-                 "PRINT LEN(s); s",
-                 " 2AA\n"));
+                 "PRINT LEN(s); ASC(s, 1); ASC(s, 2); ASC(s, 3)",
+                 " 365650\n"));
     CHECK(prints("DIM n AS DOUBLE = 1E10\n"
                  "DIM s AS STRING = CHR(n, -n)\n"
                  "PRINT LEN(s); ASC(s, 1); ASC(s, 2)",
@@ -2190,7 +2191,7 @@ static void test_chr_codes(void) {
                  "DIM s AS STRING\n"
                  "READ s\n"
                  "PRINT ASC(k, 2); ASC(s, 2)",
-                 "255255\n"));
+                 "44232\n"));
     CHECK(prints("DIM s AS STRING = CHR(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, "
                  "17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32)\n"
                  "PRINT LEN(s); ASC(s, 32)",
@@ -2222,7 +2223,9 @@ static void test_chr_codes(void) {
  * CINT and the other conversions, CAST and IIF, as fbc: rounding and
  * wrapping to the type, strings read as READ reads them, a record by its
  * CAST, a conversion to the same type the value itself, IIF working out
- * one value. The outputs are fbc's.
+ * one value. The outputs are fbc's, but for its bugs not copied: CSIGN
+ * and CAST(STRING, ...) of a string in quotes, a conversion of a call as
+ * a statement (docs/freebasic-bugs.md).
  */
 static void test_conversions(void) {
     CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
@@ -2262,7 +2265,10 @@ static void test_conversions(void) {
                  " 12255 12 255 10018446744073709551615\n"));
     CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
                  "PRINT CSIGN(\"300\"); CSIGN(\"-5\"); CUNSG(\"12\") + \"a\"; CSIGN(s) + \"b\"",
-                 " 44-512a12b\n"));
+                 "300-512a12b\n"));
+    CHECK(prints("CONST k = \"a\"\n"
+                 "PRINT CAST(STRING, \"a\"); CAST(STRING, k); CSIGN(k) + \"c\"",
+                 "aaac\n"));
     CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
                  "PRINT CINT(-0.5); CINT(0.5); CINT(1.5); CUBYTE(255.5); CBYTE(-128.5)",
                  " 0 0 20-128\n"));
@@ -2418,7 +2424,7 @@ static void test_conversions(void) {
                  "    PRINT \"f\";\n"
                  "    RETURN 1\n"
                  "END FUNCTION\n"
-                 "CINT(f()): CAST(DOUBLE, f())\n"
+                 "IIF(1, f(), 2): IIF(0, 2, f())\n"
                  "PRINT",
                  "ff\n"));
 }
