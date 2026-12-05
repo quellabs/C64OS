@@ -199,6 +199,20 @@ as bugs.
 - **BASIC:** copies the field's value: `x.s` stays `"hello"`.
 - **Issue:** none filed.
 
+### A string in quotes among overloads with a floating-point parameter
+
+- **fbc:** a string in quotes is a `ZSTRING` to fbc, which it counts as
+  a whole number when it chooses among overloads (symb-proc.bas,
+  hCalcTypesDiff). A whole-number parameter turns it away, but a
+  `SINGLE` or `DOUBLE` one takes it. So with `SUB p OVERLOAD (v AS
+  DOUBLE)` and `SUB p (v AS LONG)`, `p "x"` chooses the first, and then
+  fails: `?TYPE MISMATCH ERROR` at its parameter. With `v AS INTEGER` in
+  place of `DOUBLE` it is `?NO MATCHING OVERLOADED FUNCTION ERROR`.
+- **Expected:** a string fits no numeric parameter, whatever its type:
+  NO MATCHING OVERLOADED FUNCTION.
+- **BASIC:** NO MATCHING OVERLOADED FUNCTION in both cases.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

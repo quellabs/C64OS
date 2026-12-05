@@ -6,6 +6,8 @@
  * written, then of the type closest to it as fbc ranks them (convert.c),
  * or else be a record that a CAST of its TYPE converts; a record of a
  * TYPE that extends the parameter's fits less the further it is from it.
+ * A record parameter also takes what a constructor of its TYPE takes, or
+ * a record whose TYPE has a CAST to it (record_score).
  * Scores and their oddities are fbc's (symb-proc.bas). An expression's
  * numeric type follows FreeBASIC's (numeric.h).
  *
@@ -100,6 +102,56 @@ static int cast_score(const ast_node_t *arg, token_type_t param) {
     return CONVERT_CONV - CONVERT_STRUCT;
 }
 
+/* Choosing a constructor that converts a value: its own parameters are
+ * not converted by constructors again (fbc's FB_SYMBFINDOPT_NO_CTOR). */
+static bool constructing;
+
+/**
+ * The constructor of a TYPE that makes a record of a value alone, as fbc
+ * finds it (symbFindCtorOvlProc): its parameters after the first must
+ * have values, and the value is not converted by another constructor to
+ * fit the first.
+ *
+ * @param s       the analysis
+ * @param record  the TYPE
+ * @param value   the value
+ * @return        the constructor, or NULL if none takes the value
+ */
+symbol_t *select_constructor(semantic_t *s, const symbol_t *record, const ast_node_t *value) {
+    if (!record->constructors || constructing) {
+        return NULL;
+    }
+    ast_node_t alone = *value;
+    alone.next       = NULL;
+    constructing     = true;
+    symbol_t *ctor   = select_overload(s, record->constructors, record->constructors, &alone,
+                                       value->line, OVERLOAD_OPTIONAL);
+    constructing     = false;
+    return ctor;
+}
+
+/**
+ * How well a value of another type fits a record parameter, as fbc scores
+ * it (symb-proc.bas, hCheckCtorOvl and hCheckCastOvlEx): one a
+ * constructor of the parameter's TYPE takes alone fits half, less the
+ * STRUCT's place; failing that, a record whose TYPE has a CAST to the
+ * parameter's fits as a CAST does.
+ *
+ * @param s       the analysis
+ * @param arg     the argument, checked
+ * @param record  the parameter's TYPE
+ * @return        the score; -1 if it does not fit
+ */
+static int record_score(semantic_t *s, const ast_node_t *arg, const symbol_t *record) {
+    if (select_constructor(s, record, arg)) {
+        return CONVERT_HALF - CONVERT_STRUCT;
+    }
+    if (arg->type == TYPE_RECORD && cast_find(arg->symbol->record, TOK_IDENTIFIER, record)) {
+        return CONVERT_FULL - CONVERT_TYPE + CONVERT_CAST;
+    }
+    return -1;
+}
+
 /**
  * How well an argument fits a parameter.
  *
@@ -109,8 +161,9 @@ static int cast_score(const ast_node_t *arg, token_type_t param) {
  * @return       FULL for the same type, less for another number
  *               (convert_score) and for a record of a TYPE that extends
  *               the one wanted (the more, the further), 1 for a
- *               TYPE(...) record, a record's CAST's (cast_score); -1 if
- *               it does not fit
+ *               TYPE(...) record, a record's CAST's (cast_score), a
+ *               value converted to a record parameter's TYPE
+ *               (record_score); -1 if it does not fit
  */
 static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     basic_type_t    want   = semantic_keyword_type(param->op);
@@ -131,12 +184,17 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     if (type == TYPE_RECORD && want != TYPE_RECORD) {
         return cast_score(arg, param->op);
     }
+    uint32_t level = type == TYPE_RECORD && record && arg->symbol->record != record
+                         ? symbols_base_level(arg->symbol->record, record)
+                         : 0;
+    if (record && (type != want || (arg->symbol->record != record && !level))) {
+        return record_score(s, arg, record);
+    }
     if (type != want) {
         return -1;
     }
-    if (record && arg->symbol->record != record) {
-        uint32_t level = symbols_base_level(arg->symbol->record, record);
-        return level ? CONVERT_FULL - CONVERT_LEVEL * (int)level : -1;
+    if (level) {
+        return CONVERT_FULL - CONVERT_LEVEL * (int)level;
     }
     return type == TYPE_DOUBLE ? convert_score(param->op, NULL, numeric_keyword(arg), NULL)
                                : CONVERT_FULL;

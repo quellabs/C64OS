@@ -298,8 +298,8 @@ static void wrap_construct(semantic_t *s, ast_node_t *node, symbol_t *ctor) {
  * does: a value of another type by a constructor that takes it
  * (DIM r AS T = 5), a record of the TYPE that is copied, a variable's or
  * a FUNCTION's result, by a copy constructor if the TYPE has one. A
- * record made on the spot is the record itself, as is any record for a
- * BYREF parameter.
+ * record of the TYPE made on the spot is the record itself, as is any
+ * record of the TYPE for a BYREF parameter.
  *
  * @param s       the analysis
  * @param node    the value
@@ -307,7 +307,8 @@ static void wrap_construct(semantic_t *s, ast_node_t *node, symbol_t *ctor) {
  * @param byref   true for a BYREF parameter
  */
 static void construct_from(semantic_t *s, ast_node_t *node, const symbol_t *record, bool byref) {
-    if (!record || !record->constructors || node->kind == AST_RECORD || node->kind == AST_LIST
+    bool made = node->kind == AST_RECORD && (!node->symbol || related(node->symbol, record));
+    if (!record || !record->constructors || made || node->kind == AST_LIST
         || node->kind == AST_CONSTRUCT) {
         return;
     }
@@ -317,10 +318,7 @@ static void construct_from(semantic_t *s, ast_node_t *node, const symbol_t *reco
     }
 
     /* A constructor that takes the value alone, if there is one. */
-    ast_node_t alone = *node;
-    alone.next       = NULL;
-    symbol_t *ctor   = select_overload(s, record->constructors, record->constructors, &alone,
-                                       node->line, OVERLOAD_OPTIONAL);
+    symbol_t *ctor = select_constructor(s, record, node);
     if (ctor) {
         wrap_construct(s, node, ctor);
     }
@@ -752,6 +750,23 @@ static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_
 }
 
 /**
+ * Converts a record given to a record parameter of another, unrelated
+ * TYPE by a CAST of its own TYPE to the parameter's, as fbc does when no
+ * constructor takes it (hCheckCastOvlEx).
+ *
+ * @param s       the analysis
+ * @param arg     the argument
+ * @param record  the parameter's TYPE
+ */
+static void cast_to_record(semantic_t *s, ast_node_t *arg, const symbol_t *record) {
+    if (arg->kind == AST_RECORD || arg->kind == AST_CONSTRUCT
+        || check_expression(s, arg) != TYPE_RECORD || related(arg->symbol->record, record)) {
+        return;
+    }
+    cast_to(s, arg, TOK_IDENTIFIER, record);
+}
+
+/**
  * Checks the arguments of a call of a SUB or FUNCTION against its
  * parameters (their number was checked when it was resolved); one left
  * out passes its parameter's value.
@@ -773,6 +788,9 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
             construct_from(s, arg, record, semantic_byref(param));
             if (type != TYPE_RECORD && arg->kind != AST_RECORD) {
                 convert(s, arg, param->op, BASIC_ERR_TYPE_MISMATCH);
+            }
+            if (record) {
+                cast_to_record(s, arg, record);
             }
             expect_like(s, arg, type, record);
             if (type == TYPE_DOUBLE) {

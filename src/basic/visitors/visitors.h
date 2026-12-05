@@ -81,6 +81,7 @@ int convert_score(token_type_t want, const symbol_t *record, token_type_t type, 
 symbol_t   *cast_find(const symbol_t *type, token_type_t want, const symbol_t *record);
 ast_node_t *cast_wrap(semantic_t *s, ast_node_t *node, symbol_t *cast);
 bool        cast_to(semantic_t *s, ast_node_t *node, token_type_t want, const symbol_t *record);
+symbol_t   *select_constructor(semantic_t *s, const symbol_t *record, const ast_node_t *value);
 void        property_get(semantic_t *s, ast_node_t *member, bool indexed);
 void        property_set(semantic_t *s, ast_node_t *member);
 void        property_call(semantic_t *s, const ast_node_t *call);

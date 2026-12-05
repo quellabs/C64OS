@@ -1244,7 +1244,13 @@ PRINT max(3, 7)
   the one its arguments fit best, chosen as among a `TYPE`'s member
   procedures (see "Records"): `?NO MATCHING OVERLOADED FUNCTION ERROR` if
   none fits, `?AMBIGUOUS CALL TO OVERLOADED FUNCTION ERROR` if two fit as
-  well. A `SUB` where a value is wanted is `?SYNTAX ERROR`, as in fbc.
+  well. A record parameter also takes a value one of its `TYPE`'s
+  constructors takes alone (made into a record by it), or a record whose
+  `TYPE` has a `CAST` to the parameter's (converted by it), though less well
+  than a value of its own type, as fbc ranks them; this holds for a
+  procedure without overloads too. The value is not converted by a second
+  constructor to fit the first's parameter (`?TYPE MISMATCH ERROR`). A
+  `SUB` where a value is wanted is `?SYNTAX ERROR`, as in fbc.
   `DECLARE SUB name OVERLOAD (...)` may announce the first, and
   `OVERLOAD` may also be written on member procedures, constructors and
   operators, which are overloaded without it.
