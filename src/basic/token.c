@@ -95,6 +95,7 @@ bool token_reserved(token_type_t type) {
     switch (type) {
     case TOK_ABS:
     case TOK_ABSTRACT:
+    case TOK_ALIAS:
     case TOK_ANY:
     case TOK_AS:
     case TOK_BASE:
@@ -103,6 +104,7 @@ bool token_reserved(token_type_t type) {
     case TOK_BYTE:
     case TOK_BYVAL:
     case TOK_CASE:
+    case TOK_CDECL:
     case TOK_CONST:
     case TOK_CONSTRUCTOR:
     case TOK_CONTINUE:
@@ -115,6 +117,7 @@ bool token_reserved(token_type_t type) {
     case TOK_ELSEIF:
     case TOK_END:
     case TOK_EXIT:
+    case TOK_EXPORT:
     case TOK_EXTENDS:
     case TOK_FIX:
     case TOK_FOR:
@@ -131,6 +134,7 @@ bool token_reserved(token_type_t type) {
     case TOK_LOOP:
     case TOK_NEXT:
     case TOK_OVERLOAD:
+    case TOK_PASCAL:
     case TOK_PEEK:
     case TOK_POKE:
     case TOK_PRIVATE:

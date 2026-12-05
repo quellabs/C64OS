@@ -2826,6 +2826,446 @@ static void test_clock_and_file_bi(void) {
 }
 
 /**
+ * Tests what may follow a procedure's name and parameters, as in fbc:
+ * STATIC (its variables keep their values from call to call), ALIAS and
+ * the calling conventions, which must match the DECLARE's; and the
+ * starting values of STATIC variables, which must be constants. The
+ * outputs come from fbc.
+ */
+static void test_procedure_attributes(void) {
+    CHECK(prints("SUB p() STATIC\n"
+                 "  DIM n AS INTEGER\n"
+                 "  n += 1\n"
+                 "  PRINT n;\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p\n"
+                 "p",
+                 " 1 2 3"));
+    CHECK(prints("FUNCTION f() AS INTEGER STATIC\n"
+                 "  DIM n AS INTEGER\n"
+                 "  n += 2\n"
+                 "  RETURN n\n"
+                 "END FUNCTION\n"
+                 "PRINT f(); f()",
+                 " 2 4\n"));
+    CHECK(prints("SUB p(a AS INTEGER) STATIC\n"
+                 "  DIM s AS STRING\n"
+                 "  s &= STR(a)\n"
+                 "  PRINT s\n"
+                 "END SUB\n"
+                 "p 1\n"
+                 "p 2",
+                 "1\n"
+                 "12\n"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  DIM a(3) AS INTEGER\n"
+                 "  a(1) += 1\n"
+                 "  PRINT a(1);\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1 2"));
+    CHECK(prints("SUB p STATIC\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("SUB p ALIAS \"q\" ()\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("DECLARE SUB p ALIAS \"q\" ()\n"
+                 "SUB p ALIAS \"q\" ()\n"
+                 "  PRINT 2\n"
+                 "END SUB\n"
+                 "p",
+                 " 2\n"));
+    CHECK(prints("FUNCTION f ALIAS \"g\" () AS INTEGER\n"
+                 "  RETURN 3\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 " 3\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB m()\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                 "  DECLARE PROPERTY p AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB t.m() STATIC\n"
+                 "  DIM n AS INTEGER\n"
+                 "  n += 1\n"
+                 "  PRINT n;\n"
+                 "END SUB\n"
+                 "CONSTRUCTOR t()\n"
+                 "END CONSTRUCTOR\n"
+                 "OPERATOR t.CAST() AS INTEGER\n"
+                 "  RETURN 1\n"
+                 "END OPERATOR\n"
+                 "PROPERTY t.p AS INTEGER\n"
+                 "  RETURN 1\n"
+                 "END PROPERTY\n"
+                 "DIM a AS t\n"
+                 "a.m\n"
+                 "a.m",
+                 " 1 2"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB m()\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                 "  DECLARE PROPERTY p AS INTEGER\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR t() STATIC\n"
+                 "END CONSTRUCTOR\n"
+                 "SUB t.m()\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB m()\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                 "  DECLARE PROPERTY p AS INTEGER\n"
+                 "END TYPE\n"
+                 "OPERATOR t.CAST() AS INTEGER STATIC\n"
+                 "  RETURN 1\n"
+                 "END OPERATOR",
+                 ""));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB m()\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                 "  DECLARE PROPERTY p AS INTEGER\n"
+                 "END TYPE\n"
+                 "PROPERTY t.p AS INTEGER STATIC\n"
+                 "  RETURN 1\n"
+                 "END PROPERTY",
+                 ""));
+    CHECK(prints("SUB p OVERLOAD () STATIC\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  DIM a AS INTEGER = 5\n"
+                 "  a += 1\n"
+                 "  PRINT a;\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 6 7"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  STATIC a AS INTEGER\n"
+                 "  a += 1\n"
+                 "  PRINT a;\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1 2"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  REDIM a(3) AS INTEGER\n"
+                 "  a(1) += 1\n"
+                 "  PRINT a(1);\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1 2"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  VAR a = 1\n"
+                 "  a += 1\n"
+                 "  PRINT a;\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 2 3"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  FOR i AS INTEGER = 1 TO 2\n"
+                 "    DIM k AS INTEGER\n"
+                 "    k += 1\n"
+                 "    PRINT k;\n"
+                 "  NEXT\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1 2 3 4"));
+    CHECK(prints("SUB p CDECL ()\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("SUB p STDCALL ALIAS \"q\" ()\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("SUB p OVERLOAD ALIAS \"q\" ()\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("DECLARE SUB p ALIAS \"q\" ()\n"
+                 "SUB p ()\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("DECLARE SUB p ()\n"
+                 "SUB p ALIAS \"q\" ()\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("FUNCTION f ALIAS \"g\" (a AS INTEGER) AS INTEGER STATIC\n"
+                 "  RETURN a\n"
+                 "END FUNCTION\n"
+                 "PRINT f(2)",
+                 " 2\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB m()\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                 "  DECLARE PROPERTY p AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB t.m ALIAS \"zz\" ()\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("SUB p() STATIC EXPORT\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("DECLARE SUB p  ()\n"
+                 "SUB p STDCALL ()\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("DECLARE SUB p CDECL ()\n"
+                 "SUB p  ()\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("DIM thiscall AS INTEGER",
+                 ""));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR CDECL ()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR t CDECL ()\n"
+                 "  PRINT 1\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM a AS t",
+                 " 1\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE OPERATOR CAST CDECL () AS INTEGER\n"
+                 "END TYPE\n"
+                 "OPERATOR t.CAST CDECL () AS INTEGER\n"
+                 "  RETURN 3\n"
+                 "END OPERATOR\n"
+                 "DIM a AS t\n"
+                 "PRINT CINT(a)",
+                 " 3\n"));
+    CHECK(prints("SUB p ALIAS \"q\"\n"
+                 "  PRINT 1\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("SUB p STATIC\n"
+                 "  DIM n AS INTEGER\n"
+                 "  n+=1\n"
+                 "  PRINT n;\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1 2"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  DIM a() AS INTEGER\n"
+                 "  REDIM a(3)\n"
+                 "  a(1) += 1\n"
+                 "  PRINT a(1);\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1 1"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  REDIM a(3) AS INTEGER\n"
+                 "  a(1) += 1\n"
+                 "  REDIM a(3)\n"
+                 "  a(1) += 1\n"
+                 "  PRINT a(1);\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1 1"));
+    CHECK(prints("SUB p(n AS INTEGER) STATIC\n"
+                 "  REDIM a(n) AS INTEGER\n"
+                 "  PRINT UBOUND(a);\n"
+                 "END SUB\n"
+                 "p 2\n"
+                 "p 5",
+                 " 2 2"));
+    CHECK(prints("SUB p(n AS INTEGER) STATIC\n"
+                 "  DIM a(n) AS INTEGER\n"
+                 "  a(1) += 1\n"
+                 "  PRINT UBOUND(a); a(1);\n"
+                 "END SUB\n"
+                 "p 2\n"
+                 "p 5",
+                 " 2 1 2 2"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  DIM AS INTEGER x = 1, y = 2\n"
+                 "  x += 1\n"
+                 "  y += 1\n"
+                 "  PRINT x; y;\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 2 3 3 4"));
+    CHECK(prints("SUB r(n AS INTEGER) STATIC\n"
+                 "  DIM d AS INTEGER\n"
+                 "  d += 1\n"
+                 "  IF n > 0 THEN r(n - 1)\n"
+                 "  PRINT d;\n"
+                 "END SUB\n"
+                 "r 2",
+                 " 3 3 3"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR t()\n"
+                 "  PRINT \"d\";\n"
+                 "END DESTRUCTOR\n"
+                 "SUB p() STATIC\n"
+                 "  DIM a AS t\n"
+                 "  PRINT \"p\";\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p\n"
+                 "PRINT \"e\";",
+                 "pped"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p() STATIC\n"
+                 "  DIM a AS t = (4)\n"
+                 "  a.x += 1\n"
+                 "  PRINT a.x;\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 5 6"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  DIM a(1) AS INTEGER = {1, 2}\n"
+                 "  a(0) += 1\n"
+                 "  PRINT a(0);\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 2 3"));
+
+    /* The errors fbc gives. */
+    CHECK(stops("DECLARE SUB p() STATIC\n"
+                "SUB p() STATIC\n"
+                "  PRINT 1\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("SUB p ALIAS q ()\n"
+                "END SUB",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DECLARE SUB p ALIAS \"q\" ()\n"
+                "SUB p ALIAS \"r\" ()\n"
+                "END SUB",
+                BASIC_ERR_ALIAS_MISMATCH, 2));
+    CHECK(stops("SUB p ALIAS \"\" ()\n"
+                "END SUB",
+                BASIC_ERR_EMPTY_ALIAS, 1));
+    CHECK(stops("DECLARE SUB p CDECL ()\n"
+                "SUB p STDCALL ()\n"
+                "END SUB",
+                BASIC_ERR_CALLING_CONVENTION_MISMATCH, 2));
+    CHECK(stops("DECLARE SUB p  ()\n"
+                "SUB p CDECL ()\n"
+                "END SUB",
+                BASIC_ERR_CALLING_CONVENTION_MISMATCH, 2));
+    CHECK(stops("DIM cdecl AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DIM stdcall AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DIM pascal AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DIM alias AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DIM export AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DECLARE SUB p ALIAS \"q\" ()\n"
+                "SUB p ALIAS \"Q\" ()\n"
+                "END SUB",
+                BASIC_ERR_ALIAS_MISMATCH, 2));
+    CHECK(stops("DECLARE SUB p CDECL ALIAS \"q\" ()\n"
+                "SUB p STDCALL ALIAS \"r\" ()\n"
+                "END SUB",
+                BASIC_ERR_ALIAS_MISMATCH, 2));
+    CHECK(stops("DECLARE FUNCTION f CDECL () AS INTEGER\n"
+                "FUNCTION f STDCALL () AS LONG\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB m CDECL ()\n"
+                "END TYPE\n"
+                "SUB t.m STDCALL ()\n"
+                "END SUB",
+                BASIC_ERR_CALLING_CONVENTION_MISMATCH, 5));
+    CHECK(stops("SUB p CDECL CDECL ()\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("SUB p ALIAS \"a\" ALIAS \"b\" ()\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("SUB p() STATIC\n"
+                "  VAR s = \"a\"\n"
+                "  s &= \"b\"\n"
+                "  PRINT s;\n"
+                "END SUB\n"
+                "p\n"
+                "p",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 2));
+    CHECK(stops("SUB p(k AS INTEGER) STATIC\n"
+                "  VAR s = k\n"
+                "  s += 1\n"
+                "  PRINT s;\n"
+                "END SUB\n"
+                "p 5\n"
+                "p 9",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("SUB p()\n"
+                "  STATIC s AS STRING = \"a\"\n"
+                "END SUB",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 2));
+    CHECK(stops("SUB p(k AS INTEGER)\n"
+                "  STATIC a AS INTEGER = k\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("STATIC s AS STRING = \"a\"\n"
+                "PRINT s",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 1));
+    CHECK(stops("DIM k AS INTEGER = 2\n"
+                "STATIC a AS INTEGER = k\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("SUB p(k AS INTEGER) STATIC\n"
+                "  DIM a AS INTEGER = k\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("SUB p() STATIC\n"
+                "  DIM s AS STRING = \"x\"\n"
+                "END SUB",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 2));
+}
+
+/**
  * The text of one of DIR's rows.
  *
  * @param name  the name as shown
@@ -13079,6 +13519,7 @@ void test_interpreter(void) {
     test_writing();
     test_manage();
     test_clock_and_file_bi();
+    test_procedure_attributes();
     test_drives();
     test_show();
     test_graphics();

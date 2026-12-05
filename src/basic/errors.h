@@ -160,6 +160,9 @@
     X(EXPECTED_IDENTIFIER, "EXPECTED IDENTIFIER", 0)                                               \
     X(EXPECTED_CLOSING_PARENTHESIS, "EXPECTED ')'", 0)                                             \
     X(RETURN_TYPE_MISMATCH, "RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE", 0)                \
+    X(CALLING_CONVENTION_MISMATCH, "CALLING CONVENTION DOES NOT MATCH DECLARE PROTOTYPE", 0)       \
+    X(ALIAS_MISMATCH, "ALIAS NAME HERE DOES NOT MATCH ALIAS GIVEN IN DECLARE PROTOTYPE", 0)        \
+    X(EMPTY_ALIAS, "ALIAS NAME STRING IS EMPTY", 0)                                                \
     X(DEFAULT_TYPES,                                                                               \
       "DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB", 0)           \
     X(UNDEFINED_SYMBOL, "UNDEFINED SYMBOL", 0)                                                     \

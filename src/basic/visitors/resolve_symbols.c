@@ -364,8 +364,9 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
         ast_walk(&r->base, decl->b);
         basic_type_t    type   = valued_type(r, decl, node->kind == AST_CONST);
         const symbol_t *record = type == TYPE_RECORD ? decl->b->symbol->record : NULL;
-        symbol_t       *sym =
-            declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type, record, 0);
+        uint32_t        flags  = (node->flags & AST_STATIC) && r->procedure ? SYM_STATIC : 0;
+        symbol_t *sym = declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type,
+                                record, flags);
 
         /* A number without a type written is of its value's type, as in
          * fbc: VAR n = 5 is an INTEGER. */
@@ -399,13 +400,15 @@ static bool same_type(resolver_t *r, const ast_node_t *decl, const symbol_t *sym
 
 /**
  * Resolves one name of a REDIM: an existing array sized later (names()),
- * or a new one if REDIM gives its type, as FreeBASIC allows.
+ * or a new one if REDIM gives its type, as FreeBASIC allows: SHARED
+ * after REDIM SHARED, which procedures see; STATIC in a procedure written
+ * ... STATIC.
  *
- * @param r       the pass
- * @param decl    the DECL
- * @param shared  true for REDIM SHARED, whose new array procedures see
+ * @param r      the pass
+ * @param decl   the DECL
+ * @param flags  the REDIM's: AST_SHARED, AST_STATIC
  */
-static void redim_name(resolver_t *r, ast_node_t *decl, bool shared) {
+static void redim_name(resolver_t *r, ast_node_t *decl, uint32_t flags) {
     uint32_t  count = ast_list_count(decl->a);
     symbol_t *sym   = symbols_lookup(r->scope, decl->text, decl->length);
     if (count == 0) {
@@ -418,7 +421,10 @@ static void redim_name(resolver_t *r, ast_node_t *decl, bool shared) {
         if (decl->op == TOK_NONE) {
             semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, decl->line);
         }
-        sym = declare_typed(r, decl, SYM_ARRAY, SYM_DYNAMIC | (shared ? SYM_SHARED : 0));
+        bool kept = (flags & AST_STATIC) && r->procedure;
+        sym       = declare_typed(r, decl, SYM_ARRAY,
+                                  SYM_DYNAMIC | ((flags & AST_SHARED) ? SYM_SHARED : 0)
+                                      | (kept ? SYM_STATIC : 0));
     } else if (sym->kind != SYM_ARRAY || !(sym->flags & SYM_DYNAMIC)) {
         semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
     } else if (decl->op != TOK_NONE && !same_type(r, decl, sym)) {
@@ -1698,7 +1704,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             if (decl->d) {
                 redim_field(r, decl);
             } else {
-                redim_name(r, decl, node->flags & AST_SHARED);
+                redim_name(r, decl, node->flags);
             }
         }
         return false;

@@ -13,7 +13,9 @@
  * CLASS if the TYPE declares none like it, DUPLICATED DEFINITION if it is
  * defined twice or a PROPERTY defines another kind of member procedure
  * (or the other way round), RETURN TYPE HERE DOES NOT MATCH DECLARE
- * PROTOTYPE for one whose result type differs. A TYPE that declares no
+ * PROTOTYPE for one whose result type differs; a definition's ALIAS and
+ * calling convention, if it is written with them, must be its DECLARE's
+ * (linkage_matches). A TYPE that declares no
  * member procedure, constructor or destructor is no class to fbc, and
  * neither is a name that is no TYPE: SUB name.other is EXPECTED
  * END-OF-LINE (the name stops at the "."), FUNCTION name.other DEFAULT
@@ -80,6 +82,50 @@ static symbol_t *find_class(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
+ * Checks a definition's ALIAS against its DECLARE's, where both have one,
+ * as fbc does first (hCheckPrototype): ALIAS NAME HERE DOES NOT MATCH
+ * ALIAS GIVEN IN DECLARE PROTOTYPE, the names compared as written.
+ *
+ * @param s         the analysis
+ * @param declared  the DECLARE
+ * @param node      the SUB or FUNCTION
+ */
+static void expect_same_alias(semantic_t *s, const ast_node_t *declared, const ast_node_t *node) {
+    const ast_node_t *a = declared->b, *b = node->b;
+    if (!a || !b || a->length == 0 || b->length == 0) {
+        return;
+    }
+    bool same = a->length == b->length;
+    for (uint32_t i = 0; same && i < a->length; i++) {
+        same = a->text[i] == b->text[i];
+    }
+    if (!same) {
+        semantic_raise(s, BASIC_ERR_ALIAS_MISMATCH, node->line);
+    }
+}
+
+/**
+ * Checks a definition's calling convention against its DECLARE's, as fbc
+ * does after the result type: one written must be the DECLARE's, whose
+ * own is STDCALL if it names none (fbc's default on 64-bit Windows); one
+ * not written is the DECLARE's.
+ *
+ * @param s         the analysis
+ * @param declared  the DECLARE
+ * @param node      the SUB or FUNCTION
+ */
+static void expect_same_convention(semantic_t *s, const ast_node_t *declared,
+                                   const ast_node_t *node) {
+    if (!declared->b || !node->b || node->b->op == TOK_NONE) {
+        return;
+    }
+    token_type_t wanted = declared->b->op == TOK_NONE ? TOK_STDCALL : declared->b->op;
+    if (node->b->op != wanted) {
+        semantic_raise(s, BASIC_ERR_CALLING_CONVENTION_MISMATCH, node->line);
+    }
+}
+
+/**
  * Whether a TYPE's member procedure is the one a definition is the body
  * of: of its name and parameters, and for a PROPERTY of its kind, getter
  * or setter (a constructor or destructor: of its parameters). A PROPERTY
@@ -114,10 +160,12 @@ static bool defines(semantic_t *s, const symbol_t *m, const ast_node_t *node, bo
     if (m->node->kind != AST_DECLARE) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
+    expect_same_alias(s, m->node, node);
     if (m->kind != kind || m->declared != node->op
         || (!special && m->record != semantic_record(s, node))) {
         semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
     }
+    expect_same_convention(s, m->node, node);
     return true;
 }
 
@@ -245,8 +293,8 @@ static void add_member(semantic_t *s, ast_node_t *node) {
 
 /**
  * Checks a definition against the DECLARE of its SUB or FUNCTION, in
- * fbc's order: the kind and result type, the parameters' count, each
- * parameter.
+ * fbc's order: the ALIAS, the kind and result type, the calling
+ * convention, the parameters' count, each parameter.
  *
  * @param s     the analysis
  * @param sym   the SUB or FUNCTION, as declared
@@ -254,9 +302,11 @@ static void add_member(semantic_t *s, ast_node_t *node) {
  */
 static void match_declare(semantic_t *s, const symbol_t *sym, const ast_node_t *node) {
     symbol_kind_t kind = node->kind == AST_SUB ? SYM_SUB : SYM_FUNCTION;
+    expect_same_alias(s, sym->node, node);
     if (sym->kind != kind || sym->declared != node->op || sym->record != semantic_record(s, node)) {
         semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
     }
+    expect_same_convention(s, sym->node, node);
     if (sym->parameters != ast_list_count(node->a)) {
         semantic_raise(s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, node->line);
     }

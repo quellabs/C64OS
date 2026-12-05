@@ -496,6 +496,19 @@ static void cut_elements(interp_t *in, basic_array_t *a, const basic_array_t *sh
 }
 
 /**
+ * The cell of an array a REDIM sizes: a variable's, or a record's field's
+ * (REDIM r.list(5)).
+ *
+ * @param in    the interpreter
+ * @param decl  the REDIM's DECL
+ * @return      the cell
+ */
+static cell_t *redim_cell(interp_t *in, const ast_node_t *decl) {
+    bool field = decl->d && !(decl->symbol->flags & SYM_STATIC_MEMBER);
+    return field ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
+}
+
+/**
  * Sizes an array (DIM with bounds, REDIM): a new one, or with PRESERVE
  * the old one reshaped.
  *
@@ -521,8 +534,7 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
 
     /* PRESERVE keeps the elements, and makes records for the new ones;
      * those cut off are destroyed. */
-    bool    field = decl->d && !(decl->symbol->flags & SYM_STATIC_MEMBER); /* REDIM r.list() */
-    cell_t *cell  = field ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
+    cell_t *cell = redim_cell(in, decl);
     if (preserve && cell->array) {
         cut_elements(in, cell->array, &shape, decl->line);
         uint64_t kept = cell->array->count;
@@ -536,6 +548,41 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
 }
 
 /**
+ * Whether a VAR's or REDIM's name in a procedure written ... STATIC has
+ * been declared before: such a variable starts only the first time, as a
+ * STATIC one does. The first time marks it.
+ *
+ * @param sym   the variable
+ * @param decl  its DECL here
+ * @return      true if it ran before
+ */
+static bool first_time_only(const symbol_t *sym, ast_node_t *decl) {
+    if (!(sym->flags & SYM_STATIC) || sym->node != decl) {
+        return false;
+    }
+    bool before = decl->flags & AST_DONE;
+    decl->flags |= AST_DONE;
+    return before;
+}
+
+/**
+ * Notes a variable a VAR or REDIM declared for destroying: a STATIC one's
+ * when the program ends (where it is declared), another's when its block
+ * ends.
+ *
+ * @param in    the interpreter
+ * @param decl  its DECL
+ */
+static void keep_declared(interp_t *in, const ast_node_t *decl) {
+    cell_t *cell = variable_cell(in, decl->symbol);
+    if ((decl->symbol->flags & SYM_STATIC) && decl->symbol->node == decl) {
+        statics_add(in, cell, decl->symbol, decl->line);
+    } else {
+        objects_add(in, cell, decl->symbol, decl->line);
+    }
+}
+
+/**
  * Runs REDIM: the old records of an array are destroyed before the new
  * ones are made, unless PRESERVE keeps them. An array REDIM declares is
  * destroyed when its block ends.
@@ -545,15 +592,16 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
  */
 static void exec_redim(interp_t *in, const ast_node_t *node) {
     bool preserve = node->flags & AST_PRESERVE;
-    for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
-        bool    field = decl->d && !(decl->symbol->flags & SYM_STATIC_MEMBER);
-        cell_t *cell  = field ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        if (first_time_only(decl->symbol, decl)) {
+            continue;
+        }
         if (!preserve) {
-            destroy_cell(in, cell, decl->line);
+            destroy_cell(in, redim_cell(in, decl), decl->line);
         }
         size_array(in, decl, preserve);
         if (!decl->d) {
-            objects_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+            keep_declared(in, decl);
         }
     }
 }
@@ -663,10 +711,13 @@ void statics_define(interp_t *in, const ast_node_t *program) {
  * @param node  the VAR or CONST
  */
 static void exec_valued(interp_t *in, const ast_node_t *node) {
-    for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        if (first_time_only(decl->symbol, decl)) {
+            continue;
+        }
         cell_t value = settle_start(in, decl->b, eval(in, decl->b));
         store(in, decl->symbol, variable_cell(in, decl->symbol), value, decl->line);
-        objects_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+        keep_declared(in, decl);
     }
 }
 

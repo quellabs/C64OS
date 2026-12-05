@@ -21,14 +21,15 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     if (!prompt) {
         lexer_mode(&p->lx, 0);
     }
-    p->arena     = arena;
-    p->errors    = errors;
-    p->prompt    = prompt;
-    p->depth     = 0;
-    p->procedure = false;
-    p->types     = NULL;
-    p->owner     = NULL;
-    p->next      = NULL;
+    p->arena      = arena;
+    p->errors     = errors;
+    p->prompt     = prompt;
+    p->depth      = 0;
+    p->procedure  = false;
+    p->all_static = false;
+    p->types      = NULL;
+    p->owner      = NULL;
+    p->next       = NULL;
 }
 
 /**

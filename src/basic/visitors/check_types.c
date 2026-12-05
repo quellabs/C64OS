@@ -2637,9 +2637,11 @@ static void check_base_init(const checker_t *c, ast_node_t *node) {
 }
 
 /**
- * Checks the starting value of DIM Type.name, a TYPE's STATIC field, which
- * it has before the program runs: known by then (EXPECTED CONSTANT); a
- * STRING has none (VAR-LEN STRINGS CANNOT BE INITIALIZED).
+ * Checks the starting value of DIM Type.name, a TYPE's STATIC field, or
+ * of a STATIC variable (STATIC, or DIM and VAR in a procedure written
+ * ... STATIC), which it has before the program runs: known by then
+ * (EXPECTED CONSTANT); a STRING has none (VAR-LEN STRINGS CANNOT BE
+ * INITIALIZED), but a STRING * n has.
  *
  * @param s      the analysis
  * @param decl   the DECL
@@ -2647,7 +2649,7 @@ static void check_base_init(const checker_t *c, ast_node_t *node) {
  */
 static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast_node_t *value) {
     double number;
-    if (decl->symbol->type == TYPE_STRING) {
+    if (decl->symbol->type == TYPE_STRING && !decl->c) {
         semantic_raise(s, BASIC_ERR_VAR_LEN_STRING_INITIALIZED, decl->line);
     }
     if (value->kind == AST_LIST) {
@@ -2698,7 +2700,10 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         if (decl->d && decl->d->kind == AST_MEMBER) {
             check_expression(s, decl->d->b); /* REDIM r.list(...)'s record */
         }
-        if (node->kind == AST_DIM && decl->d && decl->b) {
+        bool kept =
+            (node->kind == AST_DIM && decl->d)
+            || ((node->kind == AST_DIM || node->kind == AST_VAR) && (node->flags & AST_STATIC));
+        if (kept && decl->b) {
             expect_static_start(s, decl, decl->b);
         }
         if (node->kind == AST_DIM && decl->a && decl->symbol && decl->symbol->kind == SYM_ARRAY

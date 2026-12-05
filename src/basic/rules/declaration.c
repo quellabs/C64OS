@@ -411,9 +411,10 @@ static ast_node_t *dim_names(parser_t *p, bool field) {
 ast_node_t *rule_dim(parser_t *p) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_DIM, t.line);
-    if (t.type == TOK_STATIC) {
+    if (t.type == TOK_STATIC || p->all_static) {
         node->flags |= AST_STATIC;
-    } else if (lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
+    }
+    if (t.type != TOK_STATIC && lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
         node->flags |= AST_SHARED;
     }
     node->a = dim_names(p, false);
@@ -478,6 +479,7 @@ ast_node_t *rule_redim(parser_t *p) {
     if (lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
         node->flags |= AST_SHARED;
     }
+    node->flags |= p->all_static ? AST_STATIC : 0; /* the array it may declare is */
 
     node->a = names(p, redim_name, node->flags & AST_SHARED);
     return node;
@@ -493,6 +495,7 @@ ast_node_t *rule_redim(parser_t *p) {
 static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, kind, t.line);
+    node->flags |= kind == AST_VAR && p->all_static ? AST_STATIC : 0;
 
     ast_list_t list;
     ast_list_init(&list);

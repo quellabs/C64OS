@@ -46,15 +46,52 @@ static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
 }
 
 /**
- * Reads OVERLOAD after a procedure's name, if it is there: other SUBs
- * and FUNCTIONs of the name may follow, each taking other parameters
- * (collect_procedures). A member procedure is overloaded without it.
+ * Reads ALIAS "name" after a procedure's name, if it is there: the name
+ * the linker would know it by, which here only has to match its DECLARE's
+ * (collect_procedures). It may not be empty (ALIAS NAME STRING IS EMPTY).
  *
- * @param p  the parser
- * @return   AST_OVERLOAD, or 0 if it is not there
+ * @param p     the parser
+ * @param node  the SUB, FUNCTION or DECLARE, whose b it fills in
  */
-static uint32_t overload_attribute(parser_t *p) {
-    return lexer_optional_match(&p->lx, TOK_OVERLOAD, NULL) ? AST_OVERLOAD : 0;
+static void alias_attribute(parser_t *p, ast_node_t *node) {
+    if (!lexer_optional_match(&p->lx, TOK_ALIAS, NULL)) {
+        return;
+    }
+    token_t name = lexer_peek(&p->lx);
+    if (name.type != TOK_STRING_LITERAL) {
+        parser_raise(p, BASIC_ERR_SYNTAX, name.line);
+    }
+    lexer_next(&p->lx);
+    if (name.length == 0) {
+        parser_raise(p, BASIC_ERR_EMPTY_ALIAS, name.line);
+    }
+    node->b->text   = p->lx.source + name.offset;
+    node->b->length = name.length;
+}
+
+/**
+ * Reads what may follow a procedure's name, in fbc's order: a calling
+ * convention (CDECL, STDCALL or PASCAL), OVERLOAD and ALIAS "name". The
+ * first and the last go to b, a STRING: op the convention (TOK_NONE if
+ * none is written), text the ALIAS. OVERLOAD lets other SUBs and
+ * FUNCTIONs of the name follow, each taking other parameters
+ * (collect_procedures); a member procedure is overloaded without it.
+ *
+ * @param p     the parser
+ * @param node  the SUB, FUNCTION or DECLARE
+ */
+static void procedure_attributes(parser_t *p, ast_node_t *node) {
+    node->b     = parser_node(p, AST_STRING, node->line);
+    node->b->op = TOK_NONE;
+    token_t t   = lexer_peek(&p->lx);
+    if (t.type == TOK_CDECL || t.type == TOK_STDCALL || t.type == TOK_PASCAL) {
+        node->b->op = t.type;
+        lexer_next(&p->lx);
+    }
+    if (lexer_optional_match(&p->lx, TOK_OVERLOAD, NULL)) {
+        node->flags |= AST_OVERLOAD;
+    }
+    alias_attribute(p, node);
 }
 
 /**
@@ -268,7 +305,7 @@ static ast_node_t *operator_declaration(parser_t *p, token_t t, bool member, boo
     if (is_static) {
         parser_raise(p, BASIC_ERR_OPERATOR_CANNOT_BE_STATIC, t.line);
     }
-    node->flags |= overload_attribute(p);
+    procedure_attributes(p, node);
     node->a = rule_parameters(p);
     operator_tail(p, node);
     return node;
@@ -285,7 +322,7 @@ static ast_node_t *operator_declaration(parser_t *p, token_t t, bool member, boo
  */
 static void special_parameters(parser_t *p, ast_node_t *node, token_t t) {
     node->flags |= t.type == TOK_CONSTRUCTOR ? AST_CONSTRUCTOR : AST_DESTRUCTOR;
-    node->flags |= overload_attribute(p);
+    procedure_attributes(p, node);
     node->a = rule_parameters(p);
     if (node->a && t.type == TOK_DESTRUCTOR) {
         parser_raise(p, BASIC_ERR_DESTRUCTOR_PARAMETERS, t.line);
@@ -439,7 +476,7 @@ static ast_node_t *named_declaration(parser_t *p, token_t t) {
     }
     rule_expect_unsuffixed(p, t.type);
     ast_node_t *node = parser_name(p, AST_DECLARE);
-    node->flags |= overload_attribute(p);
+    procedure_attributes(p, node);
     node->a = rule_parameters(p);
     if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);
@@ -588,7 +625,7 @@ static ast_node_t *operator_head(parser_t *p, token_t t) {
         lexer_match(&p->lx, TOK_DOT);
     }
     operator_name(p, node, node->d != NULL);
-    node->flags |= overload_attribute(p);
+    procedure_attributes(p, node);
     node->a = rule_parameters(p);
     operator_tail(p, node);
     return node;
@@ -690,7 +727,7 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
         rule_expect_unsuffixed(p, t.type);
         node       = procedure_name(p, t.type == TOK_FUNCTION ? AST_FUNCTION : AST_SUB);
         node->line = t.line;
-        node->flags |= overload_attribute(p);
+        procedure_attributes(p, node);
         node->a = rule_parameters(p);
     }
     if (t.type == TOK_FUNCTION) {
@@ -705,6 +742,11 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
         parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, t.line); /* only after a DECLARE */
     }
 
+    /* After STATIC its variables keep their values from call to call.
+     * EXPORT, for a DLL's, changes nothing here. */
+    p->all_static = lexer_optional_match(&p->lx, TOK_STATIC, NULL);
+    lexer_optional_match(&p->lx, TOK_EXPORT, NULL);
+
     /* The statements, up to the matching END; a member procedure's see
      * its TYPE's fields (parser_own_field). */
     basic_error_code_t unclosed;
@@ -713,6 +755,7 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
     p->procedure           = true;
     node->body             = parser_body(p, BLOCK_ENDS(end));
     p->procedure           = false;
+    p->all_static          = false;
     p->owner               = NULL;
     node->number           = lexer_peek(&p->lx).line; /* where fbc reports what it lacks */
     parser_end_block(p, end, unclosed, node->line);

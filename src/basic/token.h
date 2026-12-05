@@ -21,6 +21,7 @@
     X(ABS, "ABS")                   \
     X(ABSTRACT, "ABSTRACT")         \
     X(ACOS, "ACOS")                 \
+    X(ALIAS, "ALIAS")               \
     X(AND, "AND")                   \
     X(ANDALSO, "ANDALSO")           \
     X(ANY, "ANY")                   \
@@ -42,6 +43,7 @@
     X(CBYTE, "CBYTE")               \
     X(CD, "CD")                     \
     X(CDBL, "CDBL")                 \
+    X(CDECL, "CDECL")               \
     X(CHDIR, "CHDIR")               \
     X(CHR, "CHR")                   \
     X(CINT, "CINT")                 \
@@ -86,6 +88,7 @@
     X(ERROR, "ERROR")               \
     X(EXIT, "EXIT")                 \
     X(EXP, "EXP")                   \
+    X(EXPORT, "EXPORT")             \
     X(EXTENDS, "EXTENDS")           \
     X(FILEATTR, "FILEATTR")         \
     X(FILECOPY, "FILECOPY")         \
@@ -149,6 +152,7 @@
     X(OUTPUT, "OUTPUT")             \
     X(OVERLOAD, "OVERLOAD")         \
     X(PALETTE, "PALETTE")           \
+    X(PASCAL, "PASCAL")             \
     X(PEEK, "PEEK")                 \
     X(PEEK32, "PEEK32")             \
     X(POINT, "POINT")               \
@@ -195,6 +199,7 @@
     X(SPC, "SPC")                   \
     X(SQR, "SQR")                   \
     X(STATIC, "STATIC")             \
+    X(STDCALL, "STDCALL")           \
     X(STEP, "STEP")                 \
     X(STR, "STR")                   \
     X(STRING, "STRING")             \

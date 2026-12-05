@@ -1164,7 +1164,21 @@ PRINT max(3, 7)
 - **Variables declared inside a `SUB` or `FUNCTION` are its own**, new on
   every call. It sees the main program's variables only if they were
   declared `DIM SHARED`. `STATIC count AS DOUBLE` keeps a variable's value
-  between calls.
+  between calls. In one written `STATIC` after its parameters (and
+  result type), `SUB tally () STATIC`, every variable does: its `DIM`s,
+  `VAR`s and the arrays its `REDIM`s declare start the first time only, as
+  in FreeBASIC. A `STATIC` variable starts before the program runs, so its
+  starting value must be a constant (`?EXPECTED CONSTANT ERROR`), and a
+  `STRING` has none (`?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`; a
+  `STRING * n` may).
+- Between a procedure's name and its parameters may come, in this order,
+  a calling convention (`CDECL`, `STDCALL` or `PASCAL`), `OVERLOAD` and
+  `ALIAS "name"`; after them, `EXPORT`. They change nothing here, but are
+  checked as fbc checks them: a definition's `ALIAS` and convention, when
+  it gives them, must be its `DECLARE`'s (`?ALIAS NAME HERE DOES NOT MATCH
+  ALIAS GIVEN IN DECLARE PROTOTYPE ERROR`, `?CALLING CONVENTION DOES NOT
+  MATCH DECLARE PROTOTYPE ERROR`; a `DECLARE` without one is `STDCALL`, as
+  fbc's 64-bit Windows default).
 - `SUB`s and `FUNCTION`s can call themselves (recursion).
 - **A parameter may have a value** that a call passes when it leaves the
   argument out, as in FreeBASIC:

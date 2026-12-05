@@ -144,13 +144,16 @@
  *   SHOW      text: what to show (DRIVES, PCI or USB)
  *   INCLUDE   text: the file's name
  *   SUB       text: the name; a: the parameters (DECLs); body; d: for a
- *             member procedure (SUB Vec.show), the TYPE's name (a NAME).
+ *             member procedure (SUB Vec.show), the TYPE's name (a NAME);
+ *             b: a STRING, its calling convention in op (TOK_CDECL,
+ *             TOK_STDCALL, TOK_PASCAL; TOK_NONE if none is written) and
+ *             its ALIAS in text (length 0 without one).
  *             A CONSTRUCTOR or DESTRUCTOR is a SUB with flags CONSTRUCTOR
  *             or DESTRUCTOR, named after its TYPE (text and d). A
  *             PROPERTY is a SUB (setter) or, with a result type, a
  *             FUNCTION (getter), with flags PROPERTY
  *   FUNCTION  text: the name; a: the parameters; op: the result's type,
- *             and c its name as in DECL; body; d as for SUB
+ *             and c its name as in DECL; body; b and d as for SUB
  *             An OPERATOR is a SUB or FUNCTION with flags OPERATOR:
  *             oper: its operator's token (TOK_PLUS, TOK_NOT, TOK_LET),
  *             text: its name, the operator's spelling ("+", "+=" for a
@@ -158,7 +161,8 @@
  *             FOR, STEP and NEXT do); d for a member one. A SUB's or
  *             FUNCTION's number: the line of its END
  *   DECLARE   a procedure declared: text: the name; a: the parameters;
- *             op and c: a FUNCTION's result type, TOK_NONE for a SUB;
+ *             op and c: a FUNCTION's result type, TOK_NONE for a SUB; b
+ *             as for SUB;
  *             flags CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR (with
  *             oper) for those, VIRTUAL, ABSTRACT (with VIRTUAL) and
  *             OVERRIDE as written (a SUB or FUNCTION may have the first
