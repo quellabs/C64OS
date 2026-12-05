@@ -239,9 +239,7 @@ symbol_t *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, 
         count += symbols_named(m, first->name, first->length);
     }
     if (count == 1 && required) {
-        if (ast_list_count(args) != first->parameters) {
-            semantic_raise(s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, line);
-        }
+        semantic_expect_count(s, first->parameters, ast_list_count(args), line);
         return (symbol_t *)first;
     }
 

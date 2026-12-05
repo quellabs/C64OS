@@ -9,7 +9,11 @@
 #include "basic/rules/rules.h"
 
 /**
- * Reads arguments in parentheses: "(a, b)", or "()" for none.
+ * Reads arguments in parentheses: "(a, b)", or "()" for none. When the
+ * program is parsed again for an error (REPARSE), the "(" at the cut is
+ * not taken: fbc ends the operand before it, and whatever is read next
+ * says what was expected there. A list the cut leaves short of arguments
+ * has the error the analysis gave for it (cut_short).
  *
  * @param p      the parser
  * @param flags  gets AST_PARENS added if there are parentheses
@@ -19,6 +23,10 @@
 ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
     ast_list_t list;
     ast_list_init(&list);
+    token_t t = lexer_peek(&p->lx);
+    if (t.type == TOK_PAREN_OPEN && p->lx.source + t.offset == p->errors->cut) {
+        return NULL;
+    }
     if (!lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
         return NULL;
     }
@@ -28,6 +36,10 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
         do {
             ast_list_add(&list, rule_expression(p));
         } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+        t = lexer_peek(&p->lx);
+        if (t.type != TOK_PAREN_CLOSE && p->errors->cut_short) {
+            parser_raise(p, p->errors->cut_short, t.line);
+        }
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
     }
     return list.first;

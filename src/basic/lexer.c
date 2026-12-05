@@ -615,17 +615,42 @@ token_t lexer_next(lexer_t *lx) {
 }
 
 /**
+ * The error for a token missing where one of a type must be: fbc's
+ * "Expected ..." for the tokens it names (parser-*.bas, hMatchExpr and
+ * the like), SYNTAX for the others.
+ *
+ * @param type  the type wanted
+ * @return      the error
+ */
+static basic_error_code_t expected_error(token_type_t type) {
+    switch (type) {
+    case TOK_PAREN_CLOSE:
+        return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS;
+    case TOK_EQUAL:
+        return BASIC_ERR_EXPECTED_EQUAL;
+    case TOK_THEN:
+        return BASIC_ERR_EXPECTED_THEN;
+    case TOK_TO:
+        return BASIC_ERR_EXPECTED_TO;
+    case TOK_COMMA:
+        return BASIC_ERR_EXPECTED_COMMA;
+    default:
+        return BASIC_ERR_SYNTAX;
+    }
+}
+
+/**
  * Takes the next token, which must be of a given type.
  *
  * @param lx    the lexer
  * @param type  the type it must have
- * @return      the token; any other raises a SYNTAX error (or its own error
- *              if the lexer could not read it)
+ * @return      the token; any other raises fbc's error for the one missing
+ *              (or its own error if the lexer could not read it)
  */
 token_t lexer_match(lexer_t *lx, token_type_t type) {
     token_t t = lx->state.next;
     if (t.type != type && t.type != TOK_ERROR) {
-        basic_raise(lx->errors, BASIC_ERR_SYNTAX, t.line);
+        basic_raise(lx->errors, expected_error(type), t.line);
     }
     return lexer_next(lx);
 }

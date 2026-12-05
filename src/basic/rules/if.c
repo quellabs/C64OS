@@ -26,7 +26,7 @@ static ast_node_t *line_part(parser_t *p) {
         ast_list_add(&list, parser_statement(p));
         p->depth--;
         if (!parser_at_statement_end(p)) {
-            parser_unexpected(p);
+            parser_junk(p);
         }
     }
     return list.first;
@@ -58,7 +58,7 @@ static ast_node_t *block_if(parser_t *p, ast_node_t *node) {
     /* ELSE, then END IF; or END IF straight away. */
     if (parser_block_end(p) == BLOCK_END_ELSE) {
         lexer_next(&p->lx);
-        node->b = parser_body(p, BLOCK_ENDS(BLOCK_END_IF));
+        node->b = parser_statements(p, BLOCK_ENDS(BLOCK_END_IF));
     }
     parser_end_block(p, BLOCK_END_IF, BASIC_ERR_EXPECTED_END_IF, node->line);
     return node;

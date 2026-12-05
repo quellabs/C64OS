@@ -8,8 +8,10 @@
  *     FUNCTION here;
  *   - RETURN with a value and FUNCTION = value inside a FUNCTION or a
  *     PROPERTY's getter, RETURN without one inside a SUB, constructor,
- *     destructor or PROPERTY's setter (the same errors outside them;
- *     SYNTAX for a value where none goes, EXPECTED EXPRESSION for none
+ *     destructor or PROPERTY's setter (outside any procedure RETURN is
+ *     ILLEGAL OUTSIDE A CONSTRUCTOR, DESTRUCTOR, FUNCTION, OPERATOR,
+ *     PROPERTY OR SUB BLOCK, FUNCTION = value ILLEGAL OUTSIDE A FUNCTION
+ *     BLOCK; SYNTAX for a value where none goes, EXPECTED EXPRESSION for none
  *     where one does); PROPERTY = value only in a getter (ILLEGAL OUTSIDE
  *     A PROPERTY BLOCK), where FUNCTION = value is EXPECTED 'PROPERTY';
  *     OPERATOR = value and EXIT OPERATOR only in an OPERATOR (ILLEGAL
@@ -17,7 +19,8 @@
  *     OPERATOR;
  *   - DIM SHARED only in the main program, outside any block (SYNTAX);
  *   - DECLARE only there too (ILLEGAL INSIDE FUNCTIONS, ILLEGAL INSIDE A
- *     COMPOUND STATEMENT OR SCOPED BLOCK).
+ *     COMPOUND STATEMENT OR SCOPED BLOCK);
+ *   - DATA outside procedures (ILLEGAL INSIDE FUNCTIONS).
  */
 #include "basic/visitors/visitors.h"
 
@@ -152,8 +155,11 @@ static void check_return(placement_t *pl, const ast_node_t *node) {
 
     /* A value goes where there is a result, a bare RETURN elsewhere. */
     bool value = node->kind == AST_RESULT || node->a;
+    if (in == TOK_NONE && node->kind == AST_RETURN) {
+        semantic_raise(pl->s, BASIC_ERR_ILLEGAL_OUTSIDE_PROCEDURE, node->line);
+    }
     if (in == TOK_NONE) {
-        semantic_raise(pl->s, outside(value ? TOK_FUNCTION : TOK_SUB), node->line);
+        semantic_raise(pl->s, outside(TOK_FUNCTION), node->line);
     }
     if (value != pl->valued) {
         semantic_raise(pl->s, value ? BASIC_ERR_SYNTAX : BASIC_ERR_EXPECTED_EXPRESSION, node->line);
@@ -200,6 +206,11 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
                            pl->procedure != TOK_NONE ? BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS
                                                      : BASIC_ERR_ILLEGAL_INSIDE_COMPOUND,
                            node->line);
+        }
+        break;
+    case AST_DATA:
+        if (pl->procedure != TOK_NONE) {
+            semantic_raise(pl->s, BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, node->line);
         }
         break;
     case AST_TYPE:

@@ -16,16 +16,18 @@
  */
 void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool prompt,
                    basic_error_t *errors) {
-    s->symbols = symbols;
-    s->arena   = arena;
-    s->errors  = errors;
-    s->prompt  = prompt;
-    s->labels  = NULL;
-    s->within  = NULL;
+    s->symbols  = symbols;
+    s->arena    = arena;
+    s->errors   = errors;
+    s->prompt   = prompt;
+    s->labels   = NULL;
+    s->within   = NULL;
+    s->deferred = 0;
 }
 
 /**
- * Raises an error found by the analysis.
+ * Raises an error found by the analysis; or the deferred one instead, if
+ * fbc would report that first, at a line before this one.
  *
  * @param s     the analysis
  * @param code  what went wrong
@@ -33,7 +35,74 @@ void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool p
  */
 __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t code,
                                               uint32_t line) {
+    if (s->deferred && line >= s->deferred_at) {
+        basic_raise(s->errors, s->deferred, s->deferred_line);
+    }
     basic_raise(s->errors, code, line);
+}
+
+/**
+ * Raises the error fbc gives for "(" after a name that takes none (a
+ * CONST, a field, a scalar without indexes): fbc's parser ends the operand
+ * before the "(", so the error is whatever the statement expected there.
+ * The parser finds it: REPARSE has the program parsed again, stopping at
+ * that "(" (rule_arguments).
+ *
+ * @param s          the analysis
+ * @param node       the NAME or MEMBER the "(" follows
+ * @param cut_short  the error if that leaves a list of arguments short,
+ *                   0 for EXPECTED ')'
+ */
+__attribute__((noreturn)) void semantic_cut(semantic_t *s, const ast_node_t *node,
+                                            basic_error_code_t cut_short) {
+    if (s->deferred && node->line >= s->deferred_at) {
+        basic_raise(s->errors, s->deferred, s->deferred_line);
+    }
+    const char *at = node->text + node->length;
+    while (*at == ' ' || *at == '\t') {
+        at++;
+    }
+    s->errors->cut       = at;
+    s->errors->cut_short = cut_short;
+    basic_raise(s->errors, BASIC_ERR_REPARSE, node->line);
+}
+
+/**
+ * Checks a call's count of arguments against its procedure's parameters:
+ * ARGUMENT COUNT MISMATCH, or for any to a procedure without parameters
+ * EXPECTED ')', as fbc reads none before the ")".
+ *
+ * @param s           the analysis
+ * @param parameters  how many the procedure has
+ * @param count       how many the call gives
+ * @param line        the call's line
+ */
+void semantic_expect_count(semantic_t *s, uint32_t parameters, uint32_t count, uint32_t line) {
+    if (count != parameters) {
+        semantic_raise(s,
+                       parameters == 0 ? BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS
+                                       : BASIC_ERR_ARGUMENT_COUNT_MISMATCH,
+                       line);
+    }
+}
+
+/**
+ * Notes an error that fbc reports later than where the analysis finds
+ * it: errors on the line at or after it give way to it, and it is raised
+ * when the analysis ends without one. The one reported first is kept.
+ *
+ * @param s     the analysis
+ * @param code  what went wrong
+ * @param line  the line it is reported on, 0 for none
+ * @param at    where fbc reports it: the line of the statement it comes before
+ */
+void semantic_defer(semantic_t *s, basic_error_code_t code, uint32_t line, uint32_t at) {
+    if (s->deferred && s->deferred_at <= at) {
+        return;
+    }
+    s->deferred      = code;
+    s->deferred_line = line;
+    s->deferred_at   = at;
 }
 
 /**
@@ -304,7 +373,11 @@ void semantic_analyze(semantic_t *s, ast_node_t *program) {
     collect_types(s, program);
     collect_procedures(s, program);
     collect_labels(s, program);
+    resolve_labels(s, program);
     resolve_symbols(s, program);
     validate_jumps(s, program);
     check_types(s, program);
+    if (s->deferred) {
+        basic_raise(s->errors, s->deferred, s->deferred_line);
+    }
 }

@@ -105,7 +105,7 @@ cell_t  settle_start(interp_t *in, const ast_node_t *from, cell_t value);
 
 /* functions.c */
 cell_t call_builtin(interp_t *in, const ast_node_t *node);
-void   random_seed(interp_t *in, double seed);
+double interp_timer(interp_t *in);
 
 /* commands.c */
 void exec_command(interp_t *in, const ast_node_t *node);

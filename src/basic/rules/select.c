@@ -71,6 +71,9 @@ ast_node_t *rule_select(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_SELECT, t.line);
     lexer_match(&p->lx, TOK_CASE);
     node->a = rule_expression(p);
+    if (!parser_at_statement_end(p)) {
+        parser_junk(p);
+    }
 
     /* Only CASEs may follow, up to END SELECT. */
     ast_list_t cases;

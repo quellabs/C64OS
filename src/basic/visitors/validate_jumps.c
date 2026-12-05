@@ -50,8 +50,8 @@ static bool holds(const ast_node_t *list, const ast_node_t *node) {
  */
 static bool enter(ast_visitor_t *v, ast_node_t *node) {
     const jumps_t *j = (const jumps_t *)v;
-    if (node->kind != AST_GOTO) {
-        return true;
+    if (node->kind != AST_GOTO || !node->symbol) {
+        return true; /* a GOTO to no label has its error deferred (resolve_labels) */
     }
 
     for (const open_block_t *b = j->open; b; b = b->outer) {

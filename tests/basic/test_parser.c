@@ -95,7 +95,7 @@ static void test_expressions(void) {
     CHECK(tree_is("x = 1.5E3 + .25", "(= x (+ 1500 0.25))"));
     CHECK(tree_is("s = \"SAY \"\"HI\"\"\"", "(= s \"SAY \"\"HI\"\"\")"));
     CHECK(fails("x = 1 +", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("x = (1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("x = (1", false, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
     CHECK(fails("x = PRINT", false, BASIC_ERR_SYNTAX, 1));
 }
 
@@ -130,10 +130,10 @@ static void test_simple_statements(void) {
     CHECK(tree_is("INPUT a, b(1): INPUT \"NAME\"; n", "(INPUT a b(1)) (INPUT \"NAME\" ; n)"));
     CHECK(tree_is("LINE INPUT \"LINE\", s: LINE INPUT #1, s: INPUT #f, a, b",
                   "(LINE INPUT \"LINE\" , s) (LINE INPUT #1 s) (INPUT #f a b)"));
-    CHECK(fails("LINE INPUT a, b", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("LINE INPUT \"p\"; a, b", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("INPUT \"X\" a", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("PRINT a b", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("x = 1 y = 2", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT a b", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("x = 1 y = 2", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("PRINT 1\n)", false, BASIC_ERR_SYNTAX, 2));
 }
 
@@ -160,7 +160,7 @@ static void test_declarations(void) {
     CHECK(fails("DIM x AS 5", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("FOR i AS Score = 1 TO 2: NEXT: CONST c AS Score = 1",
                   "(FOR (i Score) 1 2 {}) (CONST (c Score = 1))"));
-    CHECK(fails("VAR x", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("VAR x", false, BASIC_ERR_EXPECTED_EQUAL, 1));
     CHECK(fails("REDIM x AS DOUBLE", false, BASIC_ERR_SYNTAX, 1));
 }
 
@@ -193,7 +193,7 @@ static void test_records(void) {
                   "(DIM (a(1, 2) Vec = {{(1, 2), TYPE(3)}, {(5)}}) (x DOUBLE = (* (+ 1 2) 3)))"));
     CHECK(tree_is("TYPE T\n    a(1) AS STRING = {\"A\", \"B\"}\nEND TYPE\nr = TYPE<T>(1, {2, 3})",
                   "(TYPE T {(a(1) STRING = {\"A\", \"B\"})}) (= r TYPE<T>(1, {2, 3}))"));
-    CHECK(fails("r = (1, 2)", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("r = (1, 2)", false, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
     CHECK(fails("PRINT {1}", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DIM a(1) AS DOUBLE = {1, 2", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("PRINT f(1).x; TYPE<Vec>().y; r.spot.x", "(PRINT f(1).x ; TYPE<Vec>().y ; r.spot.x)"));
@@ -227,7 +227,7 @@ static void test_records(void) {
     CHECK(fails("TYPE P\n    x AS DOUBLE", false, BASIC_ERR_EXPECTED_END_TYPE, 1));
     CHECK(tree_is("TYPE Score AS INTEGER: TYPE Place AS Room",
                   "(TYPE Score AS INTEGER) (TYPE Place AS Room)"));
-    CHECK(fails("TYPE Score AS INTEGER = 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE Score AS INTEGER = 1", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("TYPE Score AS INTEGER", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
     CHECK(fails("TYPE P\nEND TYPE", false, BASIC_ERR_EMPTY_TYPE, 2));
 
@@ -414,8 +414,8 @@ static void test_if(void) {
     CHECK(fails("IF a THEN\nx = 1\n", false, BASIC_ERR_EXPECTED_END_IF, 1));
     CHECK(fails("x = 1\nEND IF", false, BASIC_ERR_END_IF_WITHOUT_IF, 2));
     CHECK(fails("ELSE", false, BASIC_ERR_ELSE_WITHOUT_IF, 1));
-    CHECK(fails("x = 1 ELSE", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("IF a PRINT 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("x = 1 ELSE", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("IF a PRINT 1", false, BASIC_ERR_EXPECTED_THEN, 1));
 }
 
 /**

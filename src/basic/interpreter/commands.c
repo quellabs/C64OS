@@ -104,6 +104,20 @@ __attribute__((noreturn)) static void stop_for(interp_t *in, const ast_node_t *n
 }
 
 /**
+ * Runs RANDOMIZE [seed] [, algorithm], as FreeBASIC does: without a seed
+ * (or with -1) one from the timer; the algorithm 0 (the Mersenne Twister)
+ * unless given.
+ *
+ * @param in    the interpreter
+ * @param node  the COMMAND
+ */
+static void randomize(interp_t *in, const ast_node_t *node) {
+    double  seed      = argument(node, 0) ? eval_number(in, argument(node, 0)) : -1.0;
+    int64_t algorithm = argument(node, 1) ? eval_integer(in, argument(node, 1)) : RANDOM_AUTO;
+    random_randomize(&in->random, seed, (int32_t)algorithm, interp_timer(in));
+}
+
+/**
  * Runs a command statement.
  *
  * @param in    the interpreter
@@ -129,8 +143,7 @@ void exec_command(interp_t *in, const ast_node_t *node) {
         in->io->border(in->io, rgb_value(in, required(in, node, 0)));
         break;
     case TOK_RANDOMIZE:
-        random_seed(in, argument(node, 0) ? eval_number(in, argument(node, 0))
-                                          : (double)in->io->ticks(in->io));
+        randomize(in, node);
         break;
     case TOK_SLEEP:
         interp_sleep(in, argument(node, 0) ? eval_integer(in, argument(node, 0)) : -1, node->line);

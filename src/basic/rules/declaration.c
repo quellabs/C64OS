@@ -103,14 +103,17 @@ static bool indexes_follow(parser_t *p) {
 
 /**
  * Reads the name a DIM, REDIM or VAR declares. A keyword there is
- * DUPLICATED DEFINITION, as fbc says.
+ * DUPLICATED DEFINITION, as fbc says, with "$" too; but a run-time
+ * procedure's name with "$" and "=" after it (DIM left$ = 1) is DEFAULT
+ * TYPES OR SUFFIXES ... (parser_name_token).
  *
  * @param p  the parser
  * @return   its DECL node
  */
 static ast_node_t *declared_name(parser_t *p) {
-    token_t t = lexer_peek(&p->lx);
-    if (t.type >= TOK_KEYWORD_FIRST && !t.dollar) {
+    token_t t        = lexer_peek(&p->lx);
+    bool    suffixed = token_runtime(t.type) && t.dollar && lexer_lookahead(&p->lx) == TOK_EQUAL;
+    if (t.type >= TOK_KEYWORD_FIRST && !suffixed) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
     }
     return parser_name(p, AST_DECL);

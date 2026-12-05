@@ -38,6 +38,12 @@ typedef struct {
     bool            prompt; /* a line typed at READY. */
     symbol_t       *labels; /* the main program's labels */
     const symbol_t *within; /* the TYPE whose member procedure or body is analyzed, or NULL */
+
+    /* An error that fbc reports later than where it is found (a label's,
+     * at END SUB or the end of the source): code 0 for none. */
+    basic_error_code_t deferred;
+    uint32_t           deferred_line; /* the line it is reported on, 0 for none */
+    uint32_t           deferred_at;   /* errors on this line or after give way to it */
 } semantic_t;
 
 void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool prompt,
@@ -45,6 +51,10 @@ void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool p
 void semantic_analyze(semantic_t *s, ast_node_t *program);
 __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t code,
                                               uint32_t line);
+void semantic_defer(semantic_t *s, basic_error_code_t code, uint32_t line, uint32_t at);
+void semantic_expect_count(semantic_t *s, uint32_t parameters, uint32_t count, uint32_t line);
+__attribute__((noreturn)) void semantic_cut(semantic_t *s, const ast_node_t *node,
+                                            basic_error_code_t cut_short);
 basic_type_t                   semantic_keyword_type(token_type_t keyword);
 bool                           semantic_fold(const ast_node_t *node, double *value);
 const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);

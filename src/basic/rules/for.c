@@ -19,7 +19,11 @@ static ast_node_t *variable(parser_t *p) {
         parser_raise(p, BASIC_ERR_VARIABLE_NOT_DECLARED, t.line); /* FOR left = ..., as fbc */
     }
     parser_expect_free_name(p);
-    ast_node_t *node = parser_name(p, AST_NAME);
+    ast_node_t  *node   = parser_name(p, AST_NAME);
+    token_type_t follow = lexer_peek(&p->lx).type;
+    if (follow == TOK_PAREN_OPEN || follow == TOK_DOT) {
+        parser_raise(p, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->line); /* FOR a(1), FOR r.n */
+    }
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         node->kind = AST_DECL;
         node->op   = rule_type(p, &node->c);

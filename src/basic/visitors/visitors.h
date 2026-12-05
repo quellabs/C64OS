@@ -65,6 +65,7 @@ void         validate_placement(semantic_t *s, ast_node_t *program);
 void         collect_types(semantic_t *s, ast_node_t *program);
 void         collect_procedures(semantic_t *s, ast_node_t *program);
 void         collect_labels(semantic_t *s, ast_node_t *program);
+void         resolve_labels(semantic_t *s, ast_node_t *program);
 void         resolve_symbols(semantic_t *s, ast_node_t *program);
 void         validate_jumps(semantic_t *s, ast_node_t *program);
 void         check_types(semantic_t *s, ast_node_t *program);

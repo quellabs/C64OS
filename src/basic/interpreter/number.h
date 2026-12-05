@@ -6,8 +6,9 @@
  * own instructions (fsin, fyl2x, f2xm1 and so on), worked out in its 80-bit
  * long double and rounded to double at the end.
  *
- * Numbers are shown with up to 15 significant digits, in C's %g style:
- * 0.5, 1234567, 1e+20, 1e-05 (docs/basic.md, "Known differences").
+ * Numbers are shown as fbc's PRINT shows them, its C library's %.16g:
+ * up to 16 significant digits, 0.5, 1234567, 1e+020, 1e-005
+ * (docs/basic.md, "Built-in functions").
  */
 #ifndef SIXTYFOUR_BASIC_NUMBER_H
 #define SIXTYFOUR_BASIC_NUMBER_H
@@ -16,7 +17,7 @@
 #include <stdint.h>
 #include "basic/errors.h"
 
-#define NUMBER_TEXT_MAX 24 /* the longest text number_format makes, "-1.23456789012345e-308" */
+#define NUMBER_TEXT_MAX 24 /* the longest text number_format makes, "-1.234567890123456e-308" */
 
 bool     number_is_finite(double x);
 double   number_round(double x);

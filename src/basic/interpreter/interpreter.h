@@ -28,6 +28,7 @@
 #include "basic/errors.h"
 #include "basic/interpreter/heap.h"
 #include "basic/interpreter/io.h"
+#include "basic/interpreter/random.h"
 #include "basic/interpreter/value.h"
 #include "basic/symbols.h"
 
@@ -96,8 +97,7 @@ typedef struct {
     uint32_t           data_index; /* the DATA statement READ is at */
     const ast_node_t  *data_item;  /* and its next value */
     basic_jump_t       end;        /* where END jumps to */
-    uint64_t           random;     /* RND's state */
-    double             last_random;
+    random_t           random;     /* RND's generators */
     int                keys[KEY_QUEUE];
     uint32_t           key_count;
     uint32_t           countdown; /* statements until the next look for STOP */

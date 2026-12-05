@@ -2,7 +2,8 @@
  * The resolve_symbols pass: declarations, scopes, and what every name
  * stands for (symbols.h). It goes through the program in order, so a name
  * must be declared above where it is used (docs/basic.md, "Declaring
- * variables"); SUBs, FUNCTIONs and labels were collected beforehand.
+ * variables"); SUBs, FUNCTIONs and labels were collected beforehand, and
+ * resolve_labels resolved GOTO and RESTORE.
  *
  * Errors: VARIABLE NOT DECLARED for an unknown name; DUPLICATED DEFINITION
  * for a name declared twice in one scope (at READY., only with another
@@ -31,6 +32,7 @@
  * else it is the setter's call. The bounds of a
  * TYPE's array fields may only name CONSTs (EXPECTED CONSTANT).
  */
+#include "basic/builtins.h"
 #include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
 
@@ -39,6 +41,13 @@ typedef struct {
     semantic_t   *s;
     scope_t      *scope;     /* the innermost scope */
     symbol_t     *procedure; /* the SUB or FUNCTION being resolved, or NULL */
+
+    /* For fbc's error for "(" after a name that takes none (semantic_cut):
+     * the statement's targets, and the error for the list of arguments
+     * being resolved if one ended there, short of the ones it needs. */
+    const ast_node_t  *assigned; /* an assignment's target */
+    const ast_node_t  *inputs;   /* INPUT's or READ's targets, a list */
+    basic_error_code_t cut_short;
 } resolver_t;
 
 /**
@@ -690,6 +699,75 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Whether a node is one of the targets INPUT or READ fills.
+ *
+ * @param r     the pass
+ * @param node  the node
+ * @return      true if it is
+ */
+static bool is_input(const resolver_t *r, const ast_node_t *node) {
+    for (const ast_node_t *t = r->inputs; t; t = t->next) {
+        if (t == node) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Raises fbc's error for "(" after a variable or CONST that is no array:
+ * ARRAY NOT DIMENSIONED for a variable with indexes; for a record without
+ * any, or a CONST that INPUT fills, INVALID DATA TYPES; CANNOT MODIFY A
+ * CONSTANT for a CONST assigned to. Otherwise fbc ends the operand at the
+ * "(" (semantic_cut).
+ *
+ * @param r      the pass
+ * @param node   the NAME
+ * @param sym    the variable or CONST
+ * @param count  how many indexes are in the parentheses
+ */
+static void parens_error(resolver_t *r, const ast_node_t *node, const symbol_t *sym,
+                         uint32_t count) {
+    if (sym->kind == SYM_VARIABLE && count > 0) {
+        semantic_raise(r->s, BASIC_ERR_ARRAY_NOT_DIMENSIONED, node->line);
+    }
+    if (sym->kind == SYM_VARIABLE && sym->record) {
+        semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    if (sym->kind == SYM_CONST && node == r->assigned) {
+        semantic_raise(r->s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+    }
+    if (sym->kind == SYM_CONST && is_input(r, node)) {
+        semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    semantic_cut(r->s, node, r->cut_short);
+}
+
+/**
+ * Resolves the arguments of a list, noting for each the error fbc gives
+ * if the list ended after it (semantic_cut) while more are needed.
+ *
+ * @param r         the pass
+ * @param args      the arguments
+ * @param needed    how many the list needs
+ * @param shortage  the error for one ended short: 0 for EXPECTED ')'
+ */
+static void resolve_arguments(resolver_t *r, ast_node_t *args, uint32_t needed,
+                              basic_error_code_t shortage) {
+    basic_error_code_t outer = r->cut_short;
+    uint32_t           i     = 0;
+    for (ast_node_t *arg = args; arg; i++) {
+        ast_node_t *next = arg->next;
+        r->cut_short     = i + 1 < needed ? shortage : 0;
+        arg->next        = NULL;
+        ast_walk(&r->base, arg);
+        arg->next = next;
+        arg       = next;
+    }
+    r->cut_short = outer;
+}
+
+/**
  * Notes what a name used in an expression or as a target stands for,
  * checking its indexes or arguments against it.
  *
@@ -704,7 +782,10 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
     switch (sym->kind) {
     case SYM_VARIABLE:
     case SYM_CONST:
-        ok = !(node->flags & AST_PARENS);
+        if (node->flags & AST_PARENS) {
+            parens_error(r, node, sym, count);
+        }
+        ok = true;
         break;
     case SYM_ARRAY:
         if (count > 0 && sym->dimensions > 0 && count != sym->dimensions) {
@@ -713,9 +794,7 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
         ok = true;
         break;
     case SYM_FUNCTION:
-        if (count != sym->parameters) {
-            semantic_raise(r->s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, node->line);
-        }
+        semantic_expect_count(r->s, sym->parameters, count, node->line);
         ok = true;
         break;
     default:
@@ -769,7 +848,10 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
     /* Indexes only for an array field, as many as it has dimensions. */
     uint32_t count = ast_list_count(node->a);
     if ((field->kind == SYM_VARIABLE || field->kind == SYM_CONST) && (node->flags & AST_PARENS)) {
-        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        if (field->record && node != r->assigned) {
+            semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+        }
+        semantic_cut(r->s, node, r->cut_short); /* fbc ends the field at its "(" */
     }
     if (field->kind == SYM_ARRAY && count > 0 && count != field->dimensions) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, node->line);
@@ -1023,29 +1105,50 @@ static void resolve_call(resolver_t *r, ast_node_t *node) {
     if (!sym || (sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION)) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
     }
-    if (ast_list_count(node->a) != sym->parameters) {
-        semantic_raise(r->s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, node->line);
+    if (!(node->flags & AST_PARENS) && node->a && sym->parameters == 0) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* s 1 */
     }
+    semantic_expect_count(r->s, sym->parameters, ast_list_count(node->a), node->line);
     node->symbol = sym;
 }
 
 /**
- * Resolves the label of a GOTO or RESTORE: in the SUB, FUNCTION or main
- * program it is in; RESTORE may also name one of the main program's.
+ * Resolves a NAME's indexes or arguments: a FUNCTION's are all needed
+ * (ARGUMENT COUNT MISMATCH if a list ends short), an array's not.
  *
  * @param r     the pass
- * @param node  the GOTO or RESTORE
+ * @param node  the NAME, resolved
  */
-static void resolve_label(resolver_t *r, ast_node_t *node) {
-    symbol_t *own = r->procedure ? r->procedure->labels : r->s->labels;
-    symbol_t *sym = symbols_find(own, node->text, node->length);
-    if (!sym && node->kind == AST_RESTORE) {
-        sym = symbols_find(r->s->labels, node->text, node->length);
+static void name_arguments(resolver_t *r, ast_node_t *node) {
+    const symbol_t *sym = node->symbol;
+    if (sym && (sym->kind == SYM_FUNCTION || sym->kind == SYM_SUB)) {
+        resolve_arguments(r, node->a, sym->parameters, BASIC_ERR_ARGUMENT_COUNT_MISMATCH);
+    } else {
+        resolve_arguments(r, node->a, 0, 0);
     }
-    if (!sym) {
-        semantic_raise(r->s, BASIC_ERR_UNDEFINED_LABEL, node->line);
+    ast_walk(&r->base, node->b);
+    ast_walk(&r->base, node->c);
+    ast_walk(&r->base, node->d);
+}
+
+/**
+ * Resolves a built-in function's arguments: fbc reads those it needs one
+ * after the other, so a list that ends short is EXPECTED ','; one the
+ * program overloads is the program's FUNCTION (runtime_overload).
+ *
+ * @param r     the pass
+ * @param node  the BUILTIN
+ */
+static void builtin_arguments(resolver_t *r, ast_node_t *node) {
+    const builtin_t *sig = builtin_function(node->op);
+    if (node->symbol) {
+        resolve_arguments(r, node->a, node->symbol->parameters, BASIC_ERR_ARGUMENT_COUNT_MISMATCH);
+    } else {
+        resolve_arguments(r, node->a, sig ? sig->min : 0, BASIC_ERR_EXPECTED_COMMA);
     }
-    node->symbol = sym;
+    ast_walk(&r->base, node->b);
+    ast_walk(&r->base, node->c);
+    ast_walk(&r->base, node->d);
 }
 
 /**
@@ -1091,7 +1194,14 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         return false;
     case AST_DECLARE:
         return false; /* its parameters are its definition's to resolve */
+    case AST_INPUT:
+        r->inputs = node->b;
+        return true;
+    case AST_READ:
+        r->inputs = node->a;
+        return true;
     case AST_ASSIGN:
+        r->assigned = node->a;
         if (node->op == TOK_EQUAL && names_result(r, node->a)) {
             node->kind = AST_RESULT;
             node->a    = node->b;
@@ -1110,15 +1220,16 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             return enter(v, node);
         }
         resolve_name(r, node);
-        return true;
+        name_arguments(r, node);
+        return false;
     case AST_MEMBER:
         if (node->b->kind == AST_BASE) {
             resolve_base(r, node->b);
         } else if (!type_name(r, node->b)) {
             ast_walk(v, node->b);
         }
-        ast_walk(v, node->a);
         resolve_member(r, node);
+        resolve_arguments(r, node->a, 0, 0);
         return false;
     case AST_RECORD:
         if (node->op != TOK_NONE && node->op != TOK_IDENTIFIER) {
@@ -1143,6 +1254,11 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             return false;
         }
         resolve_call(r, node);
+        if (node->kind == AST_CALL) {
+            resolve_arguments(r, node->a, node->symbol->parameters,
+                              BASIC_ERR_ARGUMENT_COUNT_MISMATCH);
+            return false;
+        }
         return true;
     case AST_BASE:
         resolve_base(r, node);
@@ -1151,18 +1267,15 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         base_init(r, node);
         return true;
     case AST_BUILTIN:
+        runtime_overload(r, node);
+        builtin_arguments(r, node);
+        return false;
     case AST_COMMAND:
         runtime_overload(r, node);
         return true;
     case AST_IS:
         resolve_is(r, node);
         return false;
-    case AST_GOTO:
-    case AST_RESTORE:
-        if (node->length > 0) {
-            resolve_label(r, node);
-        }
-        return true;
     default:
         return true;
     }
@@ -1223,7 +1336,7 @@ static void leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *l
 void resolve_symbols(semantic_t *s, ast_node_t *program) {
     resolver_t r = {
         { enter, leave, enter_block, leave_block },
-        s, &s->symbols->main, NULL
+        s, &s->symbols->main, NULL, NULL, NULL, 0
     };
     ast_walk(&r.base, program);
 }

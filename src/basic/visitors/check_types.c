@@ -1694,6 +1694,21 @@ static void check_command(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Whether a member procedure, with all its overloads, takes no arguments.
+ *
+ * @param member  the first of its name among its TYPE's members
+ * @return        true if none of them has parameters
+ */
+static bool takes_none(const symbol_t *member) {
+    for (const symbol_t *m = member; m; m = m->next) {
+        if (symbols_named(m, member->name, member->length) && m->parameters > 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Checks the statements that call something, or return a value from it.
  *
  * @param c     the pass
@@ -1708,6 +1723,9 @@ static void check_call(checker_t *c, ast_node_t *node) {
         if (node->b) {
             if (node->b->symbol->flags & SYM_PROPERTY) {
                 property_call(c->s, node);
+            }
+            if (!(node->flags & AST_PARENS) && node->a && takes_none(node->b->symbol)) {
+                semantic_raise(c->s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* r.m 1 */
             }
             check_method(c->s, node->b, node->a);
         } else {

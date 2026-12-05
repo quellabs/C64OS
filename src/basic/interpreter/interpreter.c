@@ -17,13 +17,13 @@
  * @param errors  where errors are raised to
  */
 void interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors) {
-    *in           = (interp_t){ 0 };
-    in->heap      = heap;
-    in->io        = io;
-    in->errors    = errors;
-    in->fg        = io->fg;
-    in->bg        = io->bg;
-    in->random    = 0x2545F4914F6CDD1DULL;
+    *in        = (interp_t){ 0 };
+    in->heap   = heap;
+    in->io     = io;
+    in->errors = errors;
+    in->fg     = io->fg;
+    in->bg     = io->bg;
+    random_init(&in->random);
     in->countdown = POLL_EVERY;
 
     /* The palette as the kernel set it up, for PALETTE on its own. */
@@ -209,6 +209,7 @@ void interp_enter_program(interp_t *in) {
     in->in_program    = true;
     in->key_count     = 0;
     in->err           = 0;
+    random_init(&in->random); /* as a FreeBASIC program starts */
     interp_close_files(in);
 }
 

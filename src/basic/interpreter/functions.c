@@ -67,49 +67,27 @@ static double maths(interp_t *in, token_type_t op, double x, uint32_t line) {
 }
 
 /**
- * Restarts RND's sequence from a seed (RANDOMIZE, RND of a negative
- * number): the same seed gives the same numbers.
+ * TIMER's value: seconds since the computer started.
  *
- * @param in    the interpreter
- * @param seed  the seed
+ * @param in  the interpreter
+ * @return    the seconds
  */
-void random_seed(interp_t *in, double seed) {
-    union {
-        double   d;
-        uint64_t u;
-    } bits = { .d = seed };
-
-    /* splitmix64 spreads the seed's bits; xorshift needs a state not 0. */
-    uint64_t z = bits.u + 0x9E3779B97F4A7C15ULL;
-    z          = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z          = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    z ^= z >> 31;
-    in->random = z ? z : 1;
+double interp_timer(interp_t *in) {
+    return (double)in->io->ticks(in->io) / 60;
 }
 
 /**
- * RND: the next random number from 0 up to 1 (xorshift64*). RND(0) gives
- * the last one again; RND of a negative number restarts from it.
+ * RND: the next random number from 0 up to 1, as FreeBASIC's generators
+ * give it (random.c). Its argument is single precision there: RND(0)
+ * gives the last number again, and so does a number too small for one.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
  * @return      the number
  */
 static double rnd(interp_t *in, const ast_node_t *node) {
-    double n = node->a ? eval_number(in, node->a) : 1;
-    if (n == 0) {
-        return in->last_random;
-    }
-    if (n < 0) {
-        random_seed(in, n);
-    }
-
-    in->random ^= in->random >> 12;
-    in->random ^= in->random << 25;
-    in->random ^= in->random >> 27;
-    uint64_t r      = in->random * 0x2545F4914F6CDD1DULL;
-    in->last_random = (double)(r >> 11) / 9007199254740992.0; /* 53 bits, / 2^53 */
-    return in->last_random;
+    float n = node->a ? (float)eval_number(in, node->a) : 1.0F;
+    return random_rnd(&in->random, n, interp_timer(in));
 }
 
 /**
@@ -461,7 +439,7 @@ static double number_function(interp_t *in, const ast_node_t *node) {
     case TOK_FRE:
         return (double)heap_available(in->heap);
     case TOK_TIMER:
-        return (double)in->io->ticks(in->io) / 60;
+        return interp_timer(in);
     case TOK_ERR:
         return in->err;
     case TOK_FREEFILE:

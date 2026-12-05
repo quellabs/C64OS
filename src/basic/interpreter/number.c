@@ -5,7 +5,7 @@
 #include "basic/lexer.h"
 
 #define TWO_TO_52 4503599627370496.0 /* from here on every double is whole */
-#define DIGITS    15                 /* significant digits shown */
+#define DIGITS    16                 /* significant digits shown, as fbc's %.16g */
 
 /**
  * Whether a number is finite: neither infinite nor NaN.
@@ -272,44 +272,167 @@ double number_power(double x, double y) {
     return (double)exp2_long(y * log2_long(x));
 }
 
+/* A whole number of up to 9 * BIG_LIMBS decimal digits, enough for any
+ * double's exact value: 9 digits per limb, the lowest first. */
+#define BIG_LIMBS 90
+#define BIG_BASE  1000000000U
+
+typedef struct {
+    uint32_t limb[BIG_LIMBS];
+    uint32_t count;
+} big_t;
+
 /**
- * Works out a positive number's first 15 significant digits, rounded.
+ * Multiplies a big number by a small one.
+ *
+ * @param b       the big number
+ * @param factor  the factor, below 2^32
+ */
+static void big_multiply(big_t *b, uint32_t factor) {
+    uint64_t carry = 0;
+    for (uint32_t i = 0; i < b->count; i++) {
+        uint64_t v = (uint64_t)b->limb[i] * factor + carry;
+        b->limb[i] = (uint32_t)(v % BIG_BASE);
+        carry      = v / BIG_BASE;
+    }
+    while (carry && b->count < BIG_LIMBS) {
+        b->limb[b->count++] = (uint32_t)(carry % BIG_BASE);
+        carry /= BIG_BASE;
+    }
+}
+
+/**
+ * Multiplies a big number by a power of a small base, in steps that fit.
+ *
+ * @param b      the big number
+ * @param base   2 or 5
+ * @param power  the power
+ */
+static void big_power(big_t *b, uint32_t base, uint32_t power) {
+    uint32_t step  = base == 2 ? 29 : 13; /* 2^29 and 5^13 are below 2^31 */
+    uint32_t chunk = 1;
+    for (uint32_t i = 0; i < step; i++) {
+        chunk *= base;
+    }
+    for (; power >= step; power -= step) {
+        big_multiply(b, chunk);
+    }
+    for (; power > 0; power--) {
+        big_multiply(b, base);
+    }
+}
+
+/**
+ * Writes a big number's decimal digits, the first first, without zeros in
+ * front.
+ *
+ * @param b    the big number, not 0
+ * @param out  receives the digits (9 * BIG_LIMBS)
+ * @return     how many
+ */
+static uint32_t big_digits(const big_t *b, char *out) {
+    uint32_t n   = 0;
+    uint32_t top = b->limb[b->count - 1];
+    char     first[10];
+    uint32_t k = 0;
+    for (; top; top /= 10) {
+        first[k++] = (char)('0' + top % 10);
+    }
+    while (k > 0) {
+        out[n++] = first[--k];
+    }
+    for (uint32_t i = b->count - 1; i-- > 0;) {
+        for (uint32_t d = 0, v = b->limb[i], div = 100000000; d < 9; d++, div /= 10) {
+            out[n++] = (char)('0' + v / div % 10);
+        }
+    }
+    return n;
+}
+
+/**
+ * Works out a positive number's exact decimal digits: its value is a
+ * whole number m times 2^q, so m * 2^q, or m * 5^-q shifted -q places.
  *
  * @param x       the number, above 0 and finite
- * @param digits  receives the 15 digits
+ * @param digits  receives the digits (9 * BIG_LIMBS)
+ * @param count   receives how many
  * @return        the power of ten of the first digit (1234.5: 3)
  */
-static int decimal_digits(double x, char *digits) {
+static int exact_digits(double x, char *digits, uint32_t *count) {
     union {
         double   d;
         uint64_t u;
     } bits = { .d = x };
 
-    /* A first guess at the power of ten, from the power of two: log10(2)
-     * is about 0.30103. Then scale to 15 digits, and correct the guess. */
-    int      e2 = (int)((bits.u >> 52) & 0x7FF) - 1023;
-    int      e  = (e2 * 30103 - (e2 < 0 ? 99999 : 0)) / 100000;
-    uint64_t m  = 0;
-    for (int tries = 0; tries < 4; tries++) {
-        m = (uint64_t)(lexer_scale10(x, DIGITS - 1 - e) + 0.5L);
-        if (m >= 1000000000000000ULL) {
-            e++;
-        } else if (m < 100000000000000ULL) {
-            e--;
-        } else {
-            break;
-        }
+    int      e2 = (int)((bits.u >> 52) & 0x7FF);
+    uint64_t m  = bits.u & 0xFFFFFFFFFFFFFULL;
+    int      q  = e2 ? e2 - 1075 : -1074; /* a subnormal number has no hidden bit */
+    m |= e2 ? 1ULL << 52 : 0;
+
+    big_t b = {
+        { (uint32_t)(m % BIG_BASE), (uint32_t)(m / BIG_BASE % BIG_BASE),
+         (uint32_t)(m / BIG_BASE / BIG_BASE) },
+        3
+    };
+    while (b.count > 1 && b.limb[b.count - 1] == 0) {
+        b.count--;
+    }
+    big_power(&b, q >= 0 ? 2 : 5, (uint32_t)(q >= 0 ? q : -q));
+    *count = big_digits(&b, digits);
+    return (int)*count - 1 - (q < 0 ? -q : 0);
+}
+
+/**
+ * Rounds digits half up to fewer, carrying; 999... becomes 100...
+ *
+ * @param digits  the digits, changed in place
+ * @param count   how many there are
+ * @param keep    how many to keep
+ * @return        1 if the carry made a new first digit, else 0
+ */
+static int round_digits(char *digits, uint32_t count, uint32_t keep) {
+    if (count <= keep || digits[keep] < '5') {
+        return 0;
+    }
+    int i = (int)keep - 1;
+    for (; i >= 0 && digits[i] == '9'; i--) {
+        digits[i] = '0';
+    }
+    if (i >= 0) {
+        digits[i]++;
+        return 0;
+    }
+    digits[0] = '1';
+    return 1;
+}
+
+/**
+ * Works out a positive number's first 16 significant digits as fbc's
+ * %.16g gives them: Windows' C library rounds the exact value to 17
+ * digits first, then those to 16 (so 1/7 ends in 429, not 428).
+ *
+ * @param x       the number, above 0 and finite
+ * @param digits  receives the DIGITS digits
+ * @return        the power of ten of the first digit (1234.5: 3)
+ */
+static int decimal_digits(double x, char *digits) {
+    char     all[9 * BIG_LIMBS];
+    uint32_t count;
+    int      e = exact_digits(x, all, &count);
+    while (count < DIGITS + 1) {
+        all[count++] = '0';
     }
 
-    for (int i = DIGITS - 1; i >= 0; i--) {
-        digits[i] = (char)('0' + m % 10);
-        m /= 10;
+    e += round_digits(all, count, DIGITS + 1);
+    e += round_digits(all, DIGITS + 1, DIGITS);
+    for (uint32_t i = 0; i < DIGITS; i++) {
+        digits[i] = all[i];
     }
     return e;
 }
 
 /**
- * Writes digits with a power of ten, as in 1.5e+20.
+ * Writes digits with a power of ten, as in 1.5e+020.
  *
  * @param p       where to write
  * @param digits  the significant digits
@@ -326,13 +449,12 @@ static char *put_exponent(char *p, const char *digits, int n, int e) {
         }
     }
 
-    /* The power, with a sign and at least two digits. */
+    /* The power, with a sign and three digits, as Windows' C library writes
+     * it for fbc (1e+020). */
     *p++ = 'e';
     *p++ = e < 0 ? '-' : '+';
     e    = e < 0 ? -e : e;
-    if (e >= 100) {
-        *p++ = (char)('0' + e / 100);
-    }
+    *p++ = (char)('0' + e / 100);
     *p++ = (char)('0' + e / 10 % 10);
     *p++ = (char)('0' + e % 10);
     return p;
@@ -375,8 +497,8 @@ static char *put_fixed(char *p, const char *digits, int n, int e) {
 }
 
 /**
- * Turns a number into text, as PRINT and STR show it: up to 15
- * significant digits, in C's %g style.
+ * Turns a number into text, as PRINT and STR show it: up to 16
+ * significant digits, as fbc's %.16g.
  *
  * @param x    the number
  * @param out  receives the text (NUMBER_TEXT_MAX bytes), not NUL-terminated

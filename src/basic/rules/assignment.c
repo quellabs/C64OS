@@ -72,6 +72,20 @@ static ast_node_t *assignment(parser_t *p, ast_node_t *target) {
 }
 
 /**
+ * Raises EXPECTED '=' if the statement's name stops at the cut: the
+ * analysis found it to be a variable, CONST or field, which fbc assigns
+ * to, and its "(" no part of it (semantic_cut).
+ *
+ * @param p  the parser
+ */
+static void expect_uncut(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type == TOK_PAREN_OPEN && p->lx.source + t.offset == p->errors->cut) {
+        parser_raise(p, BASIC_ERR_EXPECTED_EQUAL, t.line);
+    }
+}
+
+/**
  * Reads the rest of a member procedure's call as a statement: "r.box(1,
  * 2)" if the parentheses hold all the arguments, else "r.box (1 + 2) * 3,
  * 4", read again from before them as plain arguments.
@@ -109,6 +123,7 @@ static ast_node_t *member_call(parser_t *p, ast_node_t *member, lexer_state_t be
 static ast_node_t *field_statement(parser_t *p, ast_node_t *record) {
     lexer_state_t before = lexer_save(&p->lx);
     ast_node_t   *target = rule_members_at(p, record, &before);
+    expect_uncut(p);
     if (at_assignment(p)) {
         return assignment(p, target);
     }
@@ -135,6 +150,7 @@ ast_node_t *rule_assignment(parser_t *p) {
     /* With fields it is an assignment to one or a member procedure's call;
      * with "(...)" it is an array element if "=" follows ... */
     name->a = rule_arguments(p, &name->flags);
+    expect_uncut(p);
     if (lexer_peek(&p->lx).type == TOK_DOT) {
         return field_statement(p, name);
     }

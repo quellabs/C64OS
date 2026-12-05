@@ -136,6 +136,14 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
     mark    = symbols_mark(&s->symbols);
     running = false;
     if (basic_setjmp(&s->errors.jump) != 0) {
+        /* An error the parser finds once told where to stop (semantic_cut). */
+        if (s->errors.code == BASIC_ERR_REPARSE) {
+            ast_arena_init(&arena, s->line_area, s->sizes.line, &s->errors);
+            parser_init(&p, line, length, true, &arena, &s->errors);
+            parser_parse(&p);
+            basic_raise(&s->errors, BASIC_ERR_SYNTAX, s->errors.line);
+        }
+        s->errors.cut = NULL;
         if (!running) {
             symbols_rollback(&s->symbols, mark);
         } else {
@@ -204,6 +212,13 @@ static void run_program(session_t *s) {
 
     running = false;
     if (basic_setjmp(&s->errors.jump) != 0) {
+        /* An error the parser finds once told where to stop (semantic_cut). */
+        if (s->errors.code == BASIC_ERR_REPARSE) {
+            ast_arena_init(&arena, s->program_area, s->sizes.program, &s->errors);
+            program_parse(&s->program, &arena);
+            basic_raise(&s->errors, BASIC_ERR_SYNTAX, s->errors.line);
+        }
+        s->errors.cut = NULL;
         if (running) {
             interp_recover(&s->interp);
             interp_leave_program(&s->interp);

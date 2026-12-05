@@ -51,6 +51,18 @@ __attribute__((noreturn)) void parser_unexpected(parser_t *p) {
 }
 
 /**
+ * Raises the error for what follows a whole statement on its line: its
+ * own error if the lexer could not read it, else EXPECTED END-OF-LINE, as
+ * fbc says.
+ *
+ * @param p  the parser
+ */
+__attribute__((noreturn)) void parser_junk(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, t.line);
+}
+
+/**
  * Makes a node.
  *
  * @param p     the parser
@@ -83,13 +95,14 @@ token_t parser_name_token(parser_t *p) {
 
 /**
  * Raises DUPLICATED DEFINITION, as fbc does, if the name a variable, CONST
- * or parameter is about to be given is a run-time procedure's.
+ * or parameter is about to be given is a run-time procedure's, or any
+ * keyword with "$" (left$, mid$).
  *
  * @param p  the parser, before the name
  */
 void parser_expect_free_name(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
-    if (token_runtime(t.type) && !t.dollar) {
+    if ((token_runtime(t.type) && !t.dollar) || (t.type >= TOK_KEYWORD_FIRST && t.dollar)) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
     }
 }
@@ -419,7 +432,7 @@ static ast_node_t *block(parser_t *p, uint32_t ends) {
         if (!node) {
             node = parser_statement(p);
             if (lexer_peek(&p->lx).type == TOK_ELSE || !parser_at_statement_end(p)) {
-                parser_unexpected(p);
+                parser_junk(p);
             }
         }
         ast_list_add(&list, node);
@@ -428,13 +441,31 @@ static ast_node_t *block(parser_t *p, uint32_t ends) {
 
 /**
  * Reads the body of a block: statements until one of the given ends, or
- * the end of the source, which the block's rule then checks for.
+ * the end of the source, which the block's rule then checks for. The
+ * block's first line must end where its rule stopped reading (WHILE x
+ * (1): EXPECTED END-OF-LINE, as fbc says).
  *
  * @param p     the parser
  * @param ends  the block ends that stop it (BLOCK_ENDS bits)
  * @return      the statements, as a list
  */
 ast_node_t *parser_body(parser_t *p, uint32_t ends) {
+    if (!parser_at_statement_end(p)) {
+        parser_junk(p);
+    }
+    return parser_statements(p, ends);
+}
+
+/**
+ * Reads the statements of a block, as parser_body does, without looking
+ * at what is left of the line before them (ELSE's may follow it on its
+ * line).
+ *
+ * @param p     the parser
+ * @param ends  the block ends that stop it (BLOCK_ENDS bits)
+ * @return      the statements, as a list
+ */
+ast_node_t *parser_statements(parser_t *p, uint32_t ends) {
     p->depth++;
     ast_node_t *body = block(p, ends);
     p->depth--;

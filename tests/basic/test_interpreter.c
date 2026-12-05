@@ -58,6 +58,14 @@ static bool execute(const char *src, bool prompt) {
     static bool running;
     running = false;
     if (basic_setjmp(&errors.jump) != 0) {
+        /* An error the parser finds once told where to stop (semantic_cut). */
+        if (errors.code == BASIC_ERR_REPARSE) {
+            ast_arena_init(&arena, tree_memory, sizeof tree_memory, &errors);
+            parser_init(&p, src, (uint32_t)strlen(src), prompt, &arena, &errors);
+            parser_parse(&p);
+            basic_raise(&errors, BASIC_ERR_SYNTAX, errors.line);
+        }
+        errors.cut = NULL;
         if (!running) {
             symbols_rollback(&symbols, mark);
         }
@@ -176,10 +184,10 @@ static const char *prompt_line(const char *src) {
 static void test_print_and_operators(void) {
     CHECK(prints("PRINT 1 + 2", " 3\n"));
     CHECK(prints("PRINT \"A\"; 5; \"B\"", "A 5B\n"));
-    CHECK(prints("PRINT -5; 1 / 3", "-5 0.333333333333333\n"));
-    CHECK(prints("PRINT 0.5, 1E20, 1E-5", " 0.5           1e+20         1e-05\n"));
-    CHECK(prints("PRINT 123456789012345; 1234567890123456", " 123456789012345 1.23456789012346e+15\n"));
-    CHECK(prints("PRINT 0.001; 100000; 2 ^ 0.5", " 0.001 100000 1.4142135623731\n"));
+    CHECK(prints("PRINT -5; 1 / 3", "-5 0.3333333333333333\n"));
+    CHECK(prints("PRINT 0.5, 1E20, 1E-5", " 0.5           1e+020        1e-005\n"));
+    CHECK(prints("PRINT 123456789012345; 1234567890123456", " 123456789012345 1234567890123456\n"));
+    CHECK(prints("PRINT 0.001; 100000; 2 ^ 0.5", " 0.001 100000 1.414213562373095\n"));
     CHECK(prints("PRINT 2 ^ 10; 10 \\ 3; 10 MOD 3; -7 \\ 2; -7 MOD 2", " 1024 3 1-3-1\n"));
     CHECK(prints("PRINT 1 < 2; 2 < 1; \"A\" < \"B\"; NOT 0; 6 AND 3; 6 OR 3; 6 XOR 3",
                  "-1 0-1-1 2 7 5\n"));
@@ -221,7 +229,7 @@ static void test_print_and_operators(void) {
  */
 static void test_functions(void) {
     CHECK(prints("PRINT FRAC(2.75); FRAC(-2.75); ASIN(1); ACOS(0); ASIN(-0.5); ACOS(-1)",
-                 " 0.75-0.75 1.5707963267949 1.5707963267949-0.523598775598299 3.14159265358979\n"));
+                 " 0.75-0.75 1.570796326794897 1.570796326794897-0.5235987755982989 3.141592653589793\n"));
     CHECK(stops("PRINT ASIN(2)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(prints("PRINT LEFT(\"HELLO\", 2); RIGHT(\"HELLO\", 3); MID(\"HELLO\", 2, 3); "
                  "LEN(\"ABC\"); INSTR(\"HELLO\", \"L\"); UCASE(\"abc\"); \"|\"; TRIM(\"  x  \"); \"|\"",
@@ -235,8 +243,8 @@ static void test_functions(void) {
     CHECK(prints("PRINT VAL(\"&HFF\"); VAL(\" -2E3\"); VAL(\"X\")", " 255-2000 0\n"));
     CHECK(prints("PRINT INT(-2.5); FIX(-2.5); ABS(-3); SGN(-2); SQR(16); EXP(0); LOG(1); "
                  "SIN(0); COS(0); ATN(1) * 4",
-                 "-3-2 3-1 4 1 0 0 1 3.14159265358979\n"));
-    CHECK(prints("PRINT EXP(1); LOG(10); TAN(0)", " 2.71828182845905 2.30258509299405 0\n"));
+                 "-3-2 3-1 4 1 0 0 1 3.141592653589793\n"));
+    CHECK(prints("PRINT EXP(1); LOG(10); TAN(0)", " 2.718281828459045 2.302585092994046 0\n"));
     CHECK(prints("RANDOMIZE 1\nDIM r AS DOUBLE = RND\nRANDOMIZE 1\nPRINT RND = r; RND(0) = r; "
                  "RND < 1",
                  "-1-1-1\n"));
@@ -5934,6 +5942,204 @@ static void test_runtime_names(void) {
 }
 
 /**
+ * Output as fbc gives it: RND's numbers from RANDOMIZE's seeds and algorithms (fbc's
+ * generators), numbers printed to 16 digits as fbc's %.16g, and statements around labels.
+ * The outputs come from fbc.
+ */
+static void test_fbc_output(void) {
+    CHECK(prints("PRINT 1\n"
+                 "timer:\n"
+                 "PRINT 2",
+                 " 1\n"
+                 " 2\n"));
+    CHECK(prints("rnd:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("locate:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("inkey:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("freefile:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("csrlin:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("randomize:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("time:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("fre:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("pos:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("screeninfo:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("curdir:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("d:\n"
+                 "DATA 1\n"
+                 "SUB f\n"
+                 "    RESTORE d\n"
+                 "    DIM x AS INTEGER\n"
+                 "    READ x\n"
+                 "    PRINT x\n"
+                 "END SUB\n"
+                 "f",
+                 " 1\n"));
+    CHECK(prints("SUB f\n"
+                 "    RESTORE d\n"
+                 "END SUB\n"
+                 "d:\n"
+                 "DATA 1",
+                 ""));
+    CHECK(prints("IF 1 THEN\n"
+                 "PRINT 1\n"
+                 "ELSE PRINT 2\n"
+                 "END IF",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "DIM i AS INTEGER\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("SCOPE\n"
+                 "    GOTO x\n"
+                 "END SCOPE\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("x:\n"
+                 "DIM s AS STRING = \"a\"\n"
+                 "PRINT s\n"
+                 "IF LEN(s) < 3 THEN s = s + \"b\": GOTO y\n"
+                 "y:\n"
+                 "PRINT s",
+                 "a\n"
+                 "ab\n"));
+    CHECK(prints("FOR i AS INTEGER = 1 TO 2\n"
+                 "    GOTO x\n"
+                 "NEXT\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "TYPE T\n"
+                 "    n AS INTEGER\n"
+                 "END TYPE\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "DIM t AS INTEGER\n"
+                 "CONST c = 1\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "DIM SHARED g AS INTEGER\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "STATIC v AS INTEGER\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "VAR v = 1\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("DIM a AS DOUBLE = 1125899906842624.5\n"
+                 "PRINT a\n"
+                 "DIM b AS DOUBLE = 1125899906842625.5\n"
+                 "PRINT b\n"
+                 "DIM c AS DOUBLE = 2251799813685248.5\n"
+                 "PRINT c",
+                 " 1125899906842625\n"
+                 " 1125899906842626\n"
+                 " 2251799813685249\n"));
+    CHECK(prints("PRINT STR(1 / 3); \"|\"; STR(2 / 3)\n"
+                 "WRITE 1 / 3, 0.1 + 0.2",
+                 "0.3333333333333333|0.6666666666666666\n"
+                 "0.3333333333333333,0.3\n"));
+    CHECK(prints("PRINT 1 / 3; 2 / 3; 0.1 + 0.2; 1 / 7; 100 / 3",
+                 " 0.3333333333333333 0.6666666666666666 0.3 0.1428571428571429 33.33333333333334\n"));
+    CHECK(prints("PRINT RND; RND; RND\n"
+                 "PRINT RND(0); RND(-1); RND(0)",
+                 " 0.3300995409954339 0.3290384791325778 0.5324827746953815\n"
+                 " 0.5324827746953815 0.7599449595436454 0.7599449595436454\n"));
+    CHECK(prints("RANDOMIZE 1\n"
+                 "PRINT RND; RND\n"
+                 "RANDOMIZE 12345.7\n"
+                 "PRINT RND\n"
+                 "RANDOMIZE -5\n"
+                 "PRINT RND\n"
+                 "RANDOMIZE 5000000000\n"
+                 "PRINT RND",
+                 " 0.4741081390529871 0.5322495927102864\n"
+                 " 0.04993215156719089\n"
+                 " 0.696625453652814\n"
+                 " 0.6926333045121282\n"));
+    CHECK(prints("RANDOMIZE 1, 1\n"
+                 "PRINT RND; RND\n"
+                 "RANDOMIZE 1, 2\n"
+                 "PRINT RND; RND; RND(0)\n"
+                 "RANDOMIZE 1, 3\n"
+                 "PRINT RND\n"
+                 "RANDOMIZE 1, 4\n"
+                 "PRINT RND; RND; RND(0); RND(-3); RND\n"
+                 "RANDOMIZE 7, 0\n"
+                 "PRINT RND",
+                 " 0.563568115234375 0.19329833984375\n"
+                 " 0.2364555252715945 0.3692706737201661 0.3692706737201661\n"
+                 " 0.4741081390529871\n"
+                 " 0.4256621599197388 0.8280971646308899 0.8280971646308899 0.9633256793022156 0.9124332666397095\n"
+                 " 0.5273729779291898\n"));
+    CHECK(prints("PRINT 4.9e-324; 1.7976931348623157e308; 2.2250738585072014e-308",
+                 " 4.940656458412465e-324 1.797693134862316e+308 2.225073858507201e-308\n"));
+    CHECK(prints("RANDOMIZE 9, 2\n"
+                 "PRINT RND\n"
+                 "RANDOMIZE 3.25, 4\n"
+                 "PRINT RND; RND",
+                 " 0.2395559446886182\n"
+                 " 0.4054912924766541 0.508055567741394\n"));
+    CHECK(prints("RANDOMIZE 2\n"
+                 "PRINT RND(0.00000000001); RND(1e-50)",
+                 " 0.8672791388817132 0.8672791388817132\n"));
+    CHECK(prints("PRINT RND\n"
+                 "RANDOMIZE 0\n"
+                 "PRINT RND",
+                 " 0.3300995409954339\n"
+                 " 0.3300995409954339\n"));
+    CHECK(prints("PRINT -5; 1 / 3",
+                 "-5 0.3333333333333333\n"));
+    CHECK(prints("PRINT 123456789012345; 1234567890123456",
+                 " 123456789012345 1234567890123456\n"));
+    CHECK(prints("PRINT 0.001; 100000; 2 ^ 0.5",
+                 " 0.001 100000 1.414213562373095\n"));
+    CHECK(prints("PRINT FRAC(2.75); FRAC(-2.75); ASIN(1); ACOS(0); ASIN(-0.5); ACOS(-1)",
+                 " 0.75-0.75 1.570796326794897 1.570796326794897-0.5235987755982989 3.141592653589793\n"));
+    CHECK(prints("PRINT INT(-2.5); FIX(-2.5); ABS(-3); SGN(-2); SQR(16); EXP(0); LOG(1); SIN(0); COS(0); ATN(1) * 4",
+                 "-3-2 3-1 4 1 0 0 1 3.141592653589793\n"));
+    CHECK(prints("PRINT EXP(1); LOG(10); TAN(0)",
+                 " 2.718281828459045 2.302585092994046 0\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -5954,6 +6160,7 @@ void test_interpreter(void) {
     test_statics();
     test_inheritance();
     test_runtime_names();
+    test_fbc_output();
     test_data();
     test_machine();
     test_prompt();

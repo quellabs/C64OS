@@ -38,6 +38,7 @@
     X(DUPLICATED_DEFINITION, "DUPLICATED DEFINITION", 0)                                           \
     X(ARGUMENT_COUNT_MISMATCH, "ARGUMENT COUNT MISMATCH", 0)                                       \
     X(UNDEFINED_LABEL, "UNDEFINED LABEL", 0)                                                       \
+    X(BRANCH_OUTSIDE_PROCEDURE, "BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL", 0)              \
     X(CANNOT_MODIFY_CONSTANT, "CANNOT MODIFY A CONSTANT", 0)                                       \
     X(ARRAY_INDEX_EXPECTED, "ARRAY ACCESS, INDEX EXPECTED", 0)                                     \
     X(WRONG_NUMBER_OF_DIMENSIONS, "WRONG NUMBER OF DIMENSIONS", 1019)                              \
@@ -46,6 +47,8 @@
     X(ILLEGAL_OUTSIDE_WHILE, "ILLEGAL OUTSIDE A WHILE COMPOUND STATEMENT", 0)                      \
     X(ILLEGAL_OUTSIDE_SUB, "ILLEGAL OUTSIDE A SUB BLOCK", 0)                                       \
     X(ILLEGAL_OUTSIDE_FUNCTION, "ILLEGAL OUTSIDE A FUNCTION BLOCK", 0)                             \
+    X(ILLEGAL_OUTSIDE_PROCEDURE,                                                                   \
+      "ILLEGAL OUTSIDE A CONSTRUCTOR, DESTRUCTOR, FUNCTION, OPERATOR, PROPERTY OR SUB BLOCK", 0)   \
     X(NEXT_WITHOUT_FOR, "NEXT WITHOUT FOR", 0)                                                     \
     X(EXPECTED_NEXT, "EXPECTED 'NEXT'", 0)                                                         \
     X(LOOP_WITHOUT_DO, "LOOP WITHOUT DO", 0)                                                       \
@@ -104,6 +107,12 @@
     X(UNDEFINED_REFERENCE, "UNDEFINED REFERENCE", 0)                                               \
     X(EXPECTED_END_OF_LINE, "EXPECTED END-OF-LINE", 0)                                             \
     X(EXPECTED_EQUAL, "EXPECTED '='", 0)                                                           \
+    X(EXPECTED_THEN, "EXPECTED 'THEN'", 0)                                                         \
+    X(EXPECTED_TO, "EXPECTED 'TO'", 0)                                                             \
+    X(EXPECTED_COMMA, "EXPECTED ','", 0)                                                           \
+    X(ARRAY_NOT_DIMENSIONED, "ARRAY NOT DIMENSIONED", 0)                                           \
+    X(EXPECTED_SCALAR_COUNTER, "EXPECTED SCALAR COUNTER", 0)                                       \
+    X(REPARSE, "REPARSE", 0)                                                                       \
     X(END_SCOPE_WITHOUT_SCOPE, "END SCOPE WITHOUT SCOPE", 0)                                       \
     X(EXPECTED_END_SCOPE, "EXPECTED 'END SCOPE'", 0)                                               \
     X(EXPECTED_END_CONSTRUCTOR, "EXPECTED 'END CONSTRUCTOR'", 0)                                   \
@@ -190,8 +199,8 @@
     X(CALL_TO_ABSTRACT, "NON-VIRTUAL CALL TO ABSTRACT METHOD", 0)                                  \
     X(BASE_INIT_NOT_FIRST, "BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR", 0)                      \
     X(NEED_DEFAULT_CONSTRUCTOR,                                                                    \
-      "MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR "          \
-      "REQUIRES MANUAL INITIALIZATION)",                                                           \
+      "MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR REQUIRES " \
+      "MANUAL INITIALIZATION)",                                                                    \
       0)                                                                                           \
     X(NEED_COPY_CONSTRUCTOR,                                                                       \
       "MISSING UDT.CONSTRUCTOR(BYREF AS CONST UDT) IMPLEMENTATION (BASE UDT WITHOUT DEFAULT "      \
@@ -228,6 +237,12 @@ typedef struct {
     basic_jump_t       jump;
     basic_error_code_t code;
     uint32_t           line; /* 0: no line (an error at the prompt) */
+
+    /* With REPARSE: where the parser is to stop a name's operand, at its
+     * "(" (fbc ends the expression there), and the error for the list of
+     * arguments it then leaves short (0: EXPECTED ')'). */
+    const char        *cut;
+    basic_error_code_t cut_short;
 } basic_error_t;
 
 /* A program's line numbers say which of its files they are in: the

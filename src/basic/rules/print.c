@@ -76,7 +76,7 @@ ast_node_t *rule_print(parser_t *p) {
             ast_list_add(&items, separator(p, lexer_next(&p->lx)));
             after_value = false;
         } else if (after_value) {
-            parser_raise(p, BASIC_ERR_SYNTAX, next.line);
+            parser_junk(p); /* EXPECTED END-OF-LINE, as fbc says */
         } else {
             ast_list_add(&items, rule_expression(p));
             after_value = true;

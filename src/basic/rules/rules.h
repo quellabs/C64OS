@@ -38,6 +38,7 @@ typedef enum {
 /* The parser's own parts (parser.c). */
 __attribute__((noreturn)) void parser_raise(parser_t *p, basic_error_code_t code, uint32_t line);
 __attribute__((noreturn)) void parser_unexpected(parser_t *p);
+__attribute__((noreturn)) void parser_junk(parser_t *p);
 ast_node_t                    *parser_node(parser_t *p, ast_kind_t kind, uint32_t line);
 ast_node_t                    *parser_name(parser_t *p, ast_kind_t kind);
 token_t                        parser_name_token(parser_t *p);
@@ -45,6 +46,7 @@ void                           parser_expect_free_name(parser_t *p);
 bool        parser_same_name(const ast_node_t *node, const char *text, uint32_t length);
 ast_node_t *parser_statement(parser_t *p);
 ast_node_t *parser_body(parser_t *p, uint32_t ends);
+ast_node_t *parser_statements(parser_t *p, uint32_t ends);
 block_end_t parser_block_end(const parser_t *p);
 void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed, uint32_t line);
 bool parser_at_statement_end(const parser_t *p);

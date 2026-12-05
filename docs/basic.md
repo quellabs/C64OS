@@ -880,7 +880,14 @@ WEND
   `FUNCTION` or main program, and in the same block as the `GOTO` or one
   around it: a `GOTO` can leave a loop, but cannot jump into one (that would
   skip the `FOR` or `DO` that starts it). There is no `GOSUB`: what it did
-  is a `SUB`.
+  is a `SUB`. As in fbc, a label a procedure does not have is `?UNDEFINED
+  LABEL ERROR` (without a line) when the check reaches its `END SUB` or
+  `END FUNCTION`, or `?BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL
+  ERROR` on the `GOTO`'s line for one of the main program's above it; in
+  the main program a `GOTO` to a label it does not have (a variable's or
+  procedure's name is none, nor is `left:`, which calls `LEFT`) is that
+  error after everything else. `RESTORE` to a missing label is `?UNDEFINED
+  LABEL ERROR`, last of all.
 - A `FOR` loop's variable must be declared, like any other, before the
   loop or in it: `FOR i AS INTEGER = 1 TO 10`. `NEXT` may name it, and
   `NEXT j, i` ends the loop around too (`?FOR/NEXT VARIABLE NAME
@@ -973,7 +980,7 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT` |
 | `CLS` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it) |
-| `LOCATE row, col` | moves the cursor (from 1) |
+| `LOCATE row, col` | moves the cursor (from 1); either may be left out |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
 | `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. Coordinates may be off the screen, up to ±65535 |
@@ -1139,11 +1146,25 @@ DATA "EASY", 1, "NORMAL", 2, "HARD", 4
 
 | Kind | Functions |
 |---|---|
-| Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1; `RANDOMIZE seed` restarts it) |
+| Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1, see below) |
 | Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
 | System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none; see "Errors") |
+
+`RND` gives the numbers FreeBASIC's own generators give, so a program
+seeded the same way gets the same numbers. `RANDOMIZE seed` restarts the
+Mersenne Twister from `seed`, and `RANDOMIZE` alone (or `RANDOMIZE -1`)
+from the timer; before any `RANDOMIZE`, `RND` starts as `RANDOMIZE 0`
+does. `RANDOMIZE seed, algorithm` picks another of FreeBASIC's generators:
+1 the C library's (as on Windows), 2 a fast one, 3 the Mersenne Twister,
+4 QBASIC's (where `RND` of a negative number restarts it from that number);
+5, which in FreeBASIC asks the operating system for random numbers, is the
+Mersenne Twister started from the timer. `RND(0)` gives the last number
+again.
+
+Numbers print as FreeBASIC prints them: up to 16 significant digits, as
+`0.3333333333333333`, `1234567890123456`, `1e+020` and `1e-005`.
 
 ## At READY.
 
@@ -1181,12 +1202,17 @@ keeps high numbers free for them). The numbers never change.
 | `SYNTAX` | the line cannot be read as BASIC; also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
 | `EXPECTED EXPRESSION` | a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
 | `EXPECTED IDENTIFIER` | `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
-| `EXPECTED ')'` | more than one index for a property that is set (*before*) |
+| `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set (*before*) |
+| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`), or after a block's first line; arguments without parentheses to a `SUB` without parameters (*before*) |
+| `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
+| `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
+| `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...` (*before*) |
+| `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, or `.field` outside a `WITH` (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a variable used as an array, a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE` (*before*) |
-| `UNDEFINED LABEL` | a `GOTO` or `RESTORE` to a missing label (*before*) |
+| `UNDEFINED LABEL` | a `GOTO` in a procedure, or a `RESTORE`, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
@@ -1228,13 +1254,14 @@ keeps high numbers free for them). The numbers never change.
 | `INVALID RESULT TYPE FOR THIS OPERATOR` | `NEXT` that gives anything but an `INTEGER` (*before*) |
 | `INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS` | `FOR`, `STEP` or `NEXT` whose parameter is no record of its `TYPE` (*before*) |
 | `CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE` | `LET (BYVAL b AS Type)` in that `TYPE` (*before*) |
-| `EXPECTED '='` | a field alone as a statement, `r.x` (*before*) |
+| `EXPECTED '='` | a field alone as a statement, `r.x`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`) (*before*) |
 | `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
 | `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
 | `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB` (`RETURN` may leave a constructor, destructor or property's setter too, but `EXIT SUB` not a setter); `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (a getter takes `RETURN value`, not `EXIT FUNCTION`) (*before*) |
+| `ILLEGAL OUTSIDE A CONSTRUCTOR, DESTRUCTOR, FUNCTION, OPERATOR, PROPERTY OR SUB BLOCK` | `RETURN` in the main program (*before*) |
 | `ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK`, `ILLEGAL OUTSIDE A DESTRUCTOR BLOCK`, `ILLEGAL OUTSIDE A PROPERTY BLOCK` | `EXIT CONSTRUCTOR` outside a constructor; `EXIT DESTRUCTOR` outside a destructor; `EXIT PROPERTY` or `PROPERTY = value` outside a property (*before*) |
 | `EXPECTED 'PROPERTY'` | `FUNCTION = value` in a property's getter (*before*) |
 | `NOT EXTENDING A TYPE/UNION (A TYPE/UNION CAN ONLY EXTEND OTHER TYPES/UNIONS)` | `EXTENDS` followed by a keyword's type, or an alias of one (*before*) |
@@ -1354,9 +1381,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   mode only has 16 colours).
 - A `GOTO` cannot jump into a block (see "Control flow").
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
-- Numbers are shown with up to 15 significant digits, as `0.5`, `1e+20`
-  and `1e-05` (C's `%g` style). FreeBASIC's documentation does not say how
-  it shows them, so this may differ in detail.
 - Only what this document lists exists; anything else from FreeBASIC is a
   `?SYNTAX ERROR` at `RUN`.
 
