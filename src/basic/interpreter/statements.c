@@ -9,7 +9,10 @@
  * A statement tells its block how it ended (flow_t): most go on with the
  * next statement; EXIT, CONTINUE and RETURN pass up until the loop or call
  * they belong to; a GOTO passes up until the block that holds its label,
- * which the semantic analysis made sure is one around it.
+ * or, for one in a block the GOTO is not in (AST_INTO), the statement
+ * that holds that block. The statement is then entered at the label, as
+ * fbc does (interp_t.entering): each block on the way skips what starts
+ * it (a FOR's start, a loop's first test, an IF's condition).
  */
 #include "basic/interpreter/runtime.h"
 
@@ -32,23 +35,97 @@ static bool holds(const ast_node_t *list, const ast_node_t *node) {
 }
 
 /**
- * Runs a block's statements in order. A GOTO to a label in it goes on
- * from there; anything else that leaves the block passes up. The
- * variables made in it are not destroyed (exec_block does that).
+ * Whether a statement's blocks hold a label, at any depth.
+ *
+ * @param node    the statement
+ * @param target  the LABEL
+ * @return        true if they do
+ */
+static bool encloses(const ast_node_t *node, const ast_node_t *target);
+
+/**
+ * Whether a list of statements holds a label, directly or in their blocks.
+ *
+ * @param list    the statements
+ * @param target  the LABEL
+ * @return        true if it does
+ */
+static bool within(const ast_node_t *list, const ast_node_t *target) {
+    for (; list; list = list->next) {
+        if (list == target || encloses(list, target)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a statement's blocks hold a label, at any depth.
+ *
+ * @param node    the statement
+ * @param target  the LABEL
+ * @return        true if they do
+ */
+static bool encloses(const ast_node_t *node, const ast_node_t *target) {
+    switch (node->kind) {
+    case AST_IF:
+        return within(node->body, target) || within(node->b, target);
+    case AST_FOR:
+    case AST_DO:
+    case AST_WHILE:
+    case AST_WITH:
+    case AST_SCOPE:
+    case AST_SELECT:
+    case AST_CASE:
+        return within(node->body, target);
+    default:
+        return false;
+    }
+}
+
+/**
+ * Where a GOTO goes on in a list of statements: at its label, or for a
+ * label in a block the GOTO is not in, at the statement that holds the
+ * block, which is then entered (interp_t.entering).
+ *
+ * @param in    the interpreter
+ * @param list  the statements
+ * @return      the statement; NULL if the label is not in the list
+ */
+static const ast_node_t *toward(interp_t *in, const ast_node_t *list) {
+    if (holds(list, in->target)) {
+        in->entering = false;
+        return in->target;
+    }
+    for (const ast_node_t *n = list; in->into && n; n = n->next) {
+        if (encloses(n, in->target)) {
+            in->entering = true;
+            return n;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Runs a block's statements in order, or, entered on the way to a label,
+ * from it (toward). A GOTO to a label in it goes on from there; anything
+ * else that leaves the block passes up. The variables made in it are not
+ * destroyed (exec_block does that).
  *
  * @param in    the interpreter
  * @param list  the statements
  * @return      how the block ended
  */
 flow_t exec_statements(interp_t *in, const ast_node_t *list) {
-    const ast_node_t *node = list;
+    const ast_node_t *node = in->entering ? toward(in, list) : list;
     while (node) {
         flow_t flow = exec_statement(in, node);
         if (flow == FLOW_NEXT) {
             node = node->next;
-        } else if (flow == FLOW_GOTO && holds(list, in->target)) {
-            node = in->target;
-        } else {
+            continue;
+        }
+        node = flow == FLOW_GOTO ? toward(in, list) : NULL;
+        if (!node) {
             return flow;
         }
     }
@@ -103,6 +180,22 @@ static bool loop_goes_on(flow_t flow, flow_t exit, flow_t next, flow_t *pass) {
 }
 
 /**
+ * Runs an IF: THEN's statements if the condition holds, else the ELSE
+ * part (an ELSEIF is an IF there); entered at a label, the part that
+ * holds it.
+ *
+ * @param in    the interpreter
+ * @param node  the IF
+ * @return      how the part run ended
+ */
+static flow_t exec_if(interp_t *in, const ast_node_t *node) {
+    if (in->entering) {
+        return exec_block(in, within(node->body, in->target) ? node->body : node->b);
+    }
+    return exec_block(in, truth(in, node->a) ? node->body : node->b);
+}
+
+/**
  * Runs a FOR loop whose variable is a record, by its TYPE's operators as
  * FreeBASIC does: the statements that start it and its end and step, and
  * call FOR; then, while NEXT gives anything but 0, the body and STEP. The
@@ -113,13 +206,17 @@ static bool loop_goes_on(flow_t flow, flow_t exit, flow_t next, flow_t *pass) {
  * @return      how it ended
  */
 static flow_t exec_record_for(interp_t *in, const ast_node_t *node) {
-    uint32_t mark = in->objects.count;
-    flow_t   pass = exec_statements(in, node->b);
+    uint32_t mark  = in->objects.count;
+    bool     enter = in->entering; /* at a label in it: no test before the first round */
+    in->entering   = false;
+    flow_t pass    = exec_statements(in, node->b);
+    in->entering   = enter;
     while (pass == FLOW_NEXT) {
         interp_poll(in, node->line);
-        if (!truth(in, node->c)) {
+        if (!enter && !truth(in, node->c)) {
             break;
         }
+        enter       = false;
         flow_t flow = exec_block(in, node->body);
         if (!loop_goes_on(flow, FLOW_EXIT_FOR, FLOW_CONTINUE_FOR, &pass)) {
             break;
@@ -131,8 +228,32 @@ static flow_t exec_record_for(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Starts a FOR loop: works out its end and step, once, and puts its start
+ * into the variable. A loop entered at a label in it (interp_t.entering)
+ * keeps the variable as it is, as fbc's does.
+ *
+ * @param in     the interpreter
+ * @param node   the FOR
+ * @param enter  true if the loop is entered at a label
+ * @param to     receives the end
+ * @param step   receives the step
+ */
+static void for_start(interp_t *in, const ast_node_t *node, bool enter, double *to, double *step) {
+    uint32_t mark = in->temporaries.count;
+    double   from = enter ? 0 : eval_number(in, node->b);
+    *to           = eval_number(in, node->c);
+    *step         = node->d ? eval_number(in, node->d) : 1;
+    temporaries_destroy(in, mark, node->line);
+    if (!enter) {
+        const symbol_t *sym = node->a->symbol;
+        store(in, sym, variable_cell(in, sym), cell_number(from), node->line);
+    }
+}
+
+/**
  * Runs a FOR loop. The end and step are worked out once; the variable is
- * read back every round, so the body may change it.
+ * read back every round, so the body may change it. Entered at a label,
+ * the first round runs from it, without the test.
  *
  * @param in    the interpreter
  * @param node  the FOR
@@ -142,28 +263,26 @@ static flow_t exec_for(interp_t *in, const ast_node_t *node) {
     if (node->flags & AST_RECORD_FOR) {
         return exec_record_for(in, node);
     }
-    const ast_node_t *var  = node->a;
-    const symbol_t   *sym  = var->symbol;
-    uint32_t          mark = in->temporaries.count;
-    double            from = eval_number(in, node->b);
-    double            to   = eval_number(in, node->c);
-    double            step = node->d ? eval_number(in, node->d) : 1;
-    temporaries_destroy(in, mark, node->line);
-    cell_t *cell = variable_cell(in, sym);
-    store(in, sym, cell, cell_number(from), node->line);
+    const symbol_t *sym   = node->a->symbol;
+    bool            enter = in->entering;
+    double          to, step;
+    in->entering = false;
+    for_start(in, node, enter, &to, &step);
+    in->entering = enter;
 
     flow_t pass = FLOW_NEXT;
     for (;;) {
         interp_poll(in, node->line);
         double value = variable_cell(in, sym)->number;
-        if (step >= 0 ? value > to : value < to) {
+        if (!enter && (step >= 0 ? value > to : value < to)) {
             return FLOW_NEXT;
         }
+        enter       = false;
         flow_t flow = exec_block(in, node->body);
         if (!loop_goes_on(flow, FLOW_EXIT_FOR, FLOW_CONTINUE_FOR, &pass)) {
             return pass;
         }
-        cell = variable_cell(in, sym);
+        cell_t *cell = variable_cell(in, sym);
         store(in, sym, cell, cell_number(checked(in, cell->number + step, node->line)), node->line);
     }
 }
@@ -185,7 +304,8 @@ static bool do_test(interp_t *in, const ast_node_t *node) {
 
 /**
  * Runs a DO loop, testing before every round or, with LOOP WHILE or LOOP
- * UNTIL, after it.
+ * UNTIL, after it. Entered at a label, the first round runs from it,
+ * without a test before it.
  *
  * @param in    the interpreter
  * @param node  the DO
@@ -193,12 +313,14 @@ static bool do_test(interp_t *in, const ast_node_t *node) {
  */
 static flow_t exec_do(interp_t *in, const ast_node_t *node) {
     bool   at_end = node->flags & AST_TEST_AT_END;
+    bool   enter  = in->entering;
     flow_t pass   = FLOW_NEXT;
     for (;;) {
         interp_poll(in, node->line);
-        if (!at_end && !do_test(in, node)) {
+        if (!enter && !at_end && !do_test(in, node)) {
             return FLOW_NEXT;
         }
+        enter       = false;
         flow_t flow = exec_block(in, node->body);
         if (!loop_goes_on(flow, FLOW_EXIT_DO, FLOW_CONTINUE_DO, &pass)) {
             return pass;
@@ -210,15 +332,18 @@ static flow_t exec_do(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Runs a WHILE loop.
+ * Runs a WHILE loop. Entered at a label, the first round runs from it,
+ * without the test.
  *
  * @param in    the interpreter
  * @param node  the WHILE
  * @return      how it ended
  */
 static flow_t exec_while(interp_t *in, const ast_node_t *node) {
-    flow_t pass = FLOW_NEXT;
-    while (truth(in, node->a)) {
+    flow_t pass  = FLOW_NEXT;
+    bool   enter = in->entering;
+    while (enter || truth(in, node->a)) {
+        enter = false;
         interp_poll(in, node->line);
         flow_t flow = exec_block(in, node->body);
         if (!loop_goes_on(flow, FLOW_EXIT_WHILE, FLOW_CONTINUE_WHILE, &pass)) {
@@ -283,13 +408,19 @@ static bool case_matches(interp_t *in, const cell_t *value, const ast_node_t *te
 }
 
 /**
- * Runs a SELECT CASE: the first CASE that matches, or CASE ELSE.
+ * Runs a SELECT CASE: the first CASE that matches, or CASE ELSE; entered
+ * at a label, the CASE that holds it.
  *
  * @param in    the interpreter
  * @param node  the SELECT
  * @return      how the chosen CASE ended
  */
 static flow_t exec_select(interp_t *in, const ast_node_t *node) {
+    for (const ast_node_t *c = node->body; in->entering && c; c = c->next) {
+        if (within(c->body, in->target)) {
+            return exec_block(in, c->body);
+        }
+    }
     cell_t value = eval(in, node->a);
 
     /* Find the CASE; its body runs after the value is given back. */
@@ -656,6 +787,7 @@ static flow_t exec_jump(interp_t *in, const ast_node_t *node) {
         return FLOW_RETURN;
     case AST_GOTO:
         in->target = node->symbol->node;
+        in->into   = (node->flags & AST_INTO) != 0;
         return FLOW_GOTO;
     default: /* END */
         basic_longjmp(&in->end, 1);
@@ -673,7 +805,7 @@ static flow_t run_statement(interp_t *in, const ast_node_t *node) {
     interp_poll(in, node->line);
     switch (node->kind) {
     case AST_IF:
-        return exec_block(in, truth(in, node->a) ? node->body : node->b);
+        return exec_if(in, node);
     case AST_FOR:
         return exec_for(in, node);
     case AST_DO:

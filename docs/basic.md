@@ -893,10 +893,20 @@ WEND
 - `CONTINUE FOR`, `CONTINUE DO`, `CONTINUE WHILE` go on with the next
   round.
 - `GOTO label` jumps to `label:` on a line of its own, in the same `SUB`,
-  `FUNCTION` or main program, and in the same block as the `GOTO` or one
-  around it: a `GOTO` can leave a loop, but cannot jump into one (that would
-  skip the `FOR` or `DO` that starts it). There is no `GOSUB`: what it did
-  is a `SUB`. As in fbc, a label a procedure does not have is `?UNDEFINED
+  `FUNCTION` or main program. As in FreeBASIC it may leave blocks and
+  also jump into one (`IF`, `ELSEIF`, `ELSE`, `CASE`, `FOR`, `DO`, `WHILE`,
+  `WITH`, `SCOPE`), which then runs from the label as if it had got there
+  itself: what starts the block is skipped (a `FOR` keeps its variable as
+  it is and works out only its end and step, a loop does its first round
+  without the test, an `IF` or `SELECT` its part with the label), and
+  then the block goes on as usual (the next round, or past `END IF`).
+  A `GOTO` may not skip the declaration of a local `STRING`, array or
+  record with a constructor whose scope the label is in (a `DIM` before the
+  label in a block it jumps into, or between the `GOTO` and a label after
+  it): `?BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION
+  ERROR` on the `GOTO`'s line, reported, as fbc does, when the check reaches
+  the procedure's `END SUB` or `END FUNCTION`, or for the main program
+  after everything else. There is no `GOSUB`: what it did is a `SUB`. As in fbc, a label a procedure does not have is `?UNDEFINED
   LABEL ERROR` (without a line) when the check reaches its `END SUB` or
   `END FUNCTION`, or `?BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL
   ERROR` on the `GOTO`'s line for one of the main program's above it; in
@@ -1233,7 +1243,7 @@ EXPRESSION ERROR` for an array.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
+| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB` |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
 | `EXPECTED IDENTIFIER` | no name after a `.` (`r. = 1`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses (*before*) |
@@ -1247,7 +1257,8 @@ EXPRESSION ERROR` for an array.
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
 | `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...` (*before*) |
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
-| `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, or `.field` outside a `WITH` (*before*) |
+| `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH` (*before*) |
+| `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE` (*before*) |
@@ -1418,7 +1429,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   (it needs pointers).
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
   mode only has 16 colours).
-- A `GOTO` cannot jump into a block (see "Control flow").
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
 - Only what this document lists exists; anything else from FreeBASIC is a
   `?SYNTAX ERROR` at `RUN`.

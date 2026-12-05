@@ -515,13 +515,16 @@ cell_t *array_cell(interp_t *in, const ast_node_t *node) {
  * Runs a WITH block. When its record is a place, the block's variable
  * refers to it, so ".field = value" changes it; any other record (a
  * FUNCTION's result, one made on the spot) the variable holds for the
- * block.
+ * block. Entered at a label in it (interp_t.entering), the record is
+ * worked out all the same, so the block has one.
  *
  * @param in    the interpreter
  * @param node  the WITH
  * @return      how the block ended
  */
 flow_t exec_with(interp_t *in, const ast_node_t *node) {
+    bool enter   = in->entering;
+    in->entering = false;
     cell_t value;
     if (symbols_is_place(node->a)) {
         value = (cell_t){ .tag = CELL_REF, .ref = target_cell(in, node->a) };
@@ -530,6 +533,7 @@ flow_t exec_with(interp_t *in, const ast_node_t *node) {
     }
     cell_t *slot = slot_cell(in, node->symbol);
     cell_move(in->heap, slot, value);
+    in->entering = enter;
 
     /* The record held is destroyed and given back; a reference is just
      * forgotten. */

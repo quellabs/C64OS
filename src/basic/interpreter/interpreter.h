@@ -89,10 +89,12 @@ typedef struct {
     basic_io_t        *io;
     cell_t            *globals;
     uint32_t           global_count;
-    frame_t           *frame;  /* the call being run; NULL in the main program */
-    uint32_t           depth;  /* how many calls deep */
-    const ast_node_t  *target; /* the label a GOTO goes to */
-    const ast_node_t **data;   /* the program's DATA statements, in order */
+    frame_t           *frame;    /* the call being run; NULL in the main program */
+    uint32_t           depth;    /* how many calls deep */
+    const ast_node_t  *target;   /* the label a GOTO goes to */
+    bool               into;     /* and it is in a block not around the GOTO (AST_INTO) */
+    bool               entering; /* blocks are being entered on the way to it */
+    const ast_node_t **data;     /* the program's DATA statements, in order */
     uint32_t           data_count;
     uint32_t           data_index; /* the DATA statement READ is at */
     const ast_node_t  *data_item;  /* and its next value */

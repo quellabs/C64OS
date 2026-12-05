@@ -590,7 +590,7 @@ static void test_records(void) {
     CHECK(fails(VEC "DIM v AS Vec\nWITH v\n    .z = 1\nEND WITH", BASIC_ERR_ELEMENT_NOT_DEFINED, 7));
     CHECK(fails(VEC "DIM v AS Vec\nWITH v\n    DIM k AS DOUBLE\nEND WITH\nPRINT k",
                 BASIC_ERR_VARIABLE_NOT_DECLARED, 9));
-    CHECK(fails(VEC "DIM v AS Vec\nGOTO in\nWITH v\nin:\nEND WITH", BASIC_ERR_SYNTAX, 6));
+    CHECK(passes(VEC "DIM v AS Vec\nGOTO in\nWITH v\nin:\nEND WITH"));
     CHECK(passes(VEC "FUNCTION f() AS Vec\nEND FUNCTION\nWITH f()\n    .x = 1\nEND WITH"));
 
     /* Whole records: only put or passed, and only as the same TYPE. */
@@ -655,7 +655,7 @@ static void test_procedures(void) {
     CHECK(fails("FUNCTION f AS STRING\nRETURN 1\nEND FUNCTION", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails("FUNCTION f AS STRING\nFUNCTION = 1\nEND FUNCTION", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails("SUB s\nEND SUB\nPRINT s", BASIC_ERR_TYPE_MISMATCH, 3));
-    CHECK(fails("prnt 5", BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("prnt 5", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("DIM v AS DOUBLE\nv", BASIC_ERR_EXPECTED_EQUAL, 2));
 
     /* Names: their own, and the main program's only if shared. */
@@ -1872,13 +1872,13 @@ static void test_labels(void) {
     CHECK(passes("SUB s\ntop:\nGOTO top\nEND SUB\ntop:"));
     CHECK(passes("levels:\nDATA 1\nSUB s\nRESTORE levels\nEND SUB"));
 
-    /* GOTO out of blocks, or within one, but never into one. */
+    /* GOTO out of blocks, within one, and into one, as in fbc. */
     CHECK(passes("again:\nFOR i AS INTEGER = 1 TO 3\nIF i = 2 THEN GOTO again\nNEXT"));
     CHECK(passes("FOR i AS INTEGER = 1 TO 3\nGOTO skip\nPRINT i\nskip:\nNEXT"));
     CHECK(passes("DO\nIF INKEY <> \"\" THEN GOTO done\nLOOP\ndone:"));
-    CHECK(fails("GOTO inside\nFOR i AS INTEGER = 1 TO 3\ninside:\nNEXT", BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("IF 1 THEN\na:\nELSE\nGOTO a\nEND IF", BASIC_ERR_SYNTAX, 4));
-    CHECK(fails("WHILE 1\nx:\nWEND\nWHILE 1\nGOTO x\nWEND", BASIC_ERR_SYNTAX, 5));
+    CHECK(passes("GOTO inside\nFOR i AS INTEGER = 1 TO 3\ninside:\nNEXT"));
+    CHECK(passes("IF 1 THEN\na:\nELSE\nGOTO a\nEND IF"));
+    CHECK(passes("WHILE 1\nx:\nWEND\nWHILE 1\nGOTO x\nWEND"));
 }
 
 /**
@@ -7331,6 +7331,178 @@ static void test_input_errors_rest(void) {
 }
 
 /**
+ * The errors fbc gives for GOTO: into blocks past a local STRING, array or record
+ * with a constructor (105, at the procedure's END or after everything else), and a
+ * bare name as a statement. The cases and errors come from fbc.
+ */
+static void test_goto_errors(void) {
+    CHECK(fails("TYPE P\n"
+                "    n AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE Q\n"
+                "    s AS STRING\n"
+                "END TYPE\n"
+                "TYPE C\n"
+                "    n AS INTEGER\n"
+                "    DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR C()\n"
+                "    n = 7\n"
+                "END CONSTRUCTOR\n"
+                "GOTO x\n"
+                "DIM vq AS Q\n"
+                "x:\n"
+                "PRINT 1",
+                BASIC_ERR_BRANCH_CROSSING, 14));
+    CHECK(fails("TYPE P\n"
+                "    n AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE Q\n"
+                "    s AS STRING\n"
+                "END TYPE\n"
+                "TYPE C\n"
+                "    n AS INTEGER\n"
+                "    DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR C()\n"
+                "    n = 7\n"
+                "END CONSTRUCTOR\n"
+                "GOTO x\n"
+                "DIM vc AS C\n"
+                "x:\n"
+                "PRINT vc.n",
+                BASIC_ERR_BRANCH_CROSSING, 14));
+    CHECK(fails("GOTO x\n"
+                "VAR s = \"a\"\n"
+                "x:\n"
+                "PRINT 1",
+                BASIC_ERR_BRANCH_CROSSING, 1));
+    CHECK(fails("GOTO x\n"
+                "DIM s AS STRING\n"
+                "x:\n"
+                "PRINT 1\n"
+                "PRINT zz",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+    CHECK(fails("GOTO x\n"
+                "DIM s AS STRING\n"
+                "x:\n"
+                "PRINT 1\n"
+                "SUB f\n"
+                "    PRINT zz\n"
+                "END SUB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 6));
+    CHECK(fails("SUB f\n"
+                "    GOTO x\n"
+                "    DIM s AS STRING\n"
+                "    x:\n"
+                "END SUB\n"
+                "PRINT zz",
+                BASIC_ERR_BRANCH_CROSSING, 2));
+    CHECK(fails("SUB f\n"
+                "    GOTO x\n"
+                "    DIM s AS STRING\n"
+                "    x:\n"
+                "    PRINT zz\n"
+                "END SUB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+    CHECK(fails("SCOPE\n"
+                "    GOTO x\n"
+                "END SCOPE\n"
+                "DIM s AS STRING\n"
+                "x:\n"
+                "PRINT 1",
+                BASIC_ERR_BRANCH_CROSSING, 2));
+    CHECK(fails("GOTO x\n"
+                "IF 1 THEN\n"
+                "    PRINT 1\n"
+                "ELSE\n"
+                "    DIM s AS STRING\n"
+                "    x:\n"
+                "    PRINT 2\n"
+                "END IF",
+                BASIC_ERR_BRANCH_CROSSING, 1));
+    CHECK(fails("GOTO x\n"
+                "DIM s AS STRING\n"
+                "SCOPE\n"
+                "    x:\n"
+                "    PRINT 2\n"
+                "END SCOPE",
+                BASIC_ERR_BRANCH_CROSSING, 1));
+    CHECK(fails("SCOPE\n"
+                "    DIM s AS STRING\n"
+                "    x:\n"
+                "    PRINT 2\n"
+                "    END\n"
+                "END SCOPE\n"
+                "GOTO x",
+                BASIC_ERR_BRANCH_CROSSING, 7));
+    CHECK(fails("SUB f\n"
+                "    GOTO x\n"
+                "    DIM s AS STRING\n"
+                "    x:\n"
+                "END SUB\n"
+                "PRINT y",
+                BASIC_ERR_BRANCH_CROSSING, 2));
+    CHECK(fails("SUB f\n"
+                "    GOTO x\n"
+                "    DIM s AS STRING\n"
+                "    x:\n"
+                "    PRINT y\n"
+                "END SUB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+    CHECK(fails("GOTO x\n"
+                "DIM s AS STRING\n"
+                "x:\n"
+                "PRINT y",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(fails("GOTO x\n"
+                "DIM a(3) AS INTEGER\n"
+                "x:\n"
+                "PRINT 1",
+                BASIC_ERR_BRANCH_CROSSING, 1));
+    CHECK(fails("GOTO x\n"
+                "VAR s = \"a\"\n"
+                "x:\n"
+                "PRINT 1",
+                BASIC_ERR_BRANCH_CROSSING, 1));
+    CHECK(fails("GOTO x\n"
+                "SCOPE\n"
+                "    DIM s AS STRING\n"
+                "    x:\n"
+                "    PRINT 1\n"
+                "END SCOPE",
+                BASIC_ERR_BRANCH_CROSSING, 1));
+    CHECK(fails("SUB f\n"
+                "    GOTO x\n"
+                "    DIM s AS STRING\n"
+                "    x:\n"
+                "END SUB\n"
+                "SUB g\n"
+                "    GOTO y\n"
+                "    DIM t AS STRING\n"
+                "    y:\n"
+                "END SUB",
+                BASIC_ERR_BRANCH_CROSSING, 2));
+    CHECK(fails("GOTO x\n"
+                "DIM s AS STRING\n"
+                "x:\n"
+                "SUB f\n"
+                "    GOTO y\n"
+                "    DIM t AS STRING\n"
+                "    y:\n"
+                "END SUB",
+                BASIC_ERR_BRANCH_CROSSING, 5));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT 1: x",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("x = ",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -7363,6 +7535,7 @@ void test_semantic(void) {
     test_input_errors();
     test_input_errors_more();
     test_input_errors_rest();
+    test_goto_errors();
     test_slots();
     test_placement();
     test_labels();

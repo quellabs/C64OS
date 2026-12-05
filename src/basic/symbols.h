@@ -95,7 +95,8 @@ struct symbol {
     uint32_t          slot;       /* a variable's or array's value: global, or in the frame;
                                      a field's place in its record */
     uint32_t          line;       /* where it is declared */
-    const ast_node_t *node;       /* a SUB's or FUNCTION's node, a LABEL, a field's DECL */
+    const ast_node_t *node;       /* a SUB's or FUNCTION's node, a LABEL, a field's DECL,
+                                     the DECL that declared a variable */
     symbol_t         *labels;     /* a SUB's or FUNCTION's labels */
     symbol_t         *fields;     /* a TYPE's fields */
     symbol_t         *statics;    /* a TYPE's STATIC fields and CONSTs */

@@ -112,6 +112,7 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
             semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
         }
         existing->declared = decl->op;
+        existing->node     = decl;
         decl->symbol       = existing;
         return existing;
     }
@@ -124,6 +125,7 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     sym->record        = record;
     sym->declared      = decl->op;
     sym->flags         = flags;
+    sym->node          = decl;
     give_slot(r, sym);
     decl->symbol = sym;
     return sym;
@@ -1132,7 +1134,10 @@ static void resolve_call(resolver_t *r, ast_node_t *node) {
     if (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY || sym->kind == SYM_CONST)) {
         variable_statement(r, node, sym);
     }
-    if (!sym || (sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION)) {
+    if (!sym) {
+        semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->line); /* as fbc: x, x 1 */
+    }
+    if (sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
     }
     if (!(node->flags & AST_PARENS) && node->a && sym->parameters == 0) {
@@ -1312,7 +1317,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
 }
 
 /**
- * Closes the scopes of procedures and FOR loops.
+ * Closes the scopes of procedures and FOR loops; a procedure's GOTOs are
+ * checked then, as fbc does at its END.
  *
  * @param v     the pass
  * @param node  the node
@@ -1320,6 +1326,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
 static void leave(ast_visitor_t *v, const ast_node_t *node) {
     resolver_t *r = (resolver_t *)v;
     if (node->kind == AST_SUB || node->kind == AST_FUNCTION) {
+        validate_procedure_jumps(r->s, (ast_node_t *)node);
         pop(r);
         r->procedure = NULL;
         r->s->within = NULL;

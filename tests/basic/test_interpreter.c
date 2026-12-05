@@ -7296,6 +7296,291 @@ static void test_input_typed(void) {
 }
 
 /**
+ * GOTO into blocks, as fbc runs it: the block runs from the label, skipping what starts
+ * it, then goes on as usual. The outputs come from fbc.
+ */
+static void test_goto_into(void) {
+    CHECK(prints("TYPE P\n"
+                 "    n AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE Q\n"
+                 "    s AS STRING\n"
+                 "END TYPE\n"
+                 "TYPE C\n"
+                 "    n AS INTEGER\n"
+                 "    DECLARE CONSTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR C()\n"
+                 "    n = 7\n"
+                 "END CONSTRUCTOR\n"
+                 "GOTO x\n"
+                 "DIM vp AS P\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "STATIC s AS STRING\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "DIM SHARED s AS STRING\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "CONST s = \"a\"\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("SUB f\n"
+                 "    GOTO x\n"
+                 "    STATIC s AS STRING\n"
+                 "    x:\n"
+                 "    PRINT 1\n"
+                 "END SUB\n"
+                 "f",
+                 " 1\n"));
+    CHECK(prints("DIM n AS INTEGER\n"
+                 "DIM s AS STRING\n"
+                 "x:\n"
+                 "n += 1\n"
+                 "IF n < 3 THEN GOTO x\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(prints("IF 1 THEN\n"
+                 "    DIM s AS STRING\n"
+                 "    GOTO x\n"
+                 "END IF\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "IF 1 THEN\n"
+                 "    DIM s AS STRING\n"
+                 "ELSE\n"
+                 "    x:\n"
+                 "    PRINT 2\n"
+                 "END IF",
+                 " 2\n"));
+    CHECK(prints("DIM n AS INTEGER\n"
+                 "SCOPE\n"
+                 "    x:\n"
+                 "    n += 1\n"
+                 "END SCOPE\n"
+                 "DIM s AS STRING\n"
+                 "IF n < 3 THEN GOTO x\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(prints("IF 0 THEN\n"
+                 "    x:\n"
+                 "    PRINT 2\n"
+                 "    END\n"
+                 "END IF\n"
+                 "SCOPE\n"
+                 "    DIM s AS STRING\n"
+                 "    GOTO x\n"
+                 "END SCOPE",
+                 " 2\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "GOTO x\n"
+                 "DO\n"
+                 "    x:\n"
+                 "    n += 1\n"
+                 "    PRINT n;\n"
+                 "LOOP WHILE n < 3",
+                 " 1 2 3"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "GOTO x\n"
+                 "DO WHILE n < 3\n"
+                 "    x:\n"
+                 "    n += 1\n"
+                 "    PRINT n;\n"
+                 "LOOP",
+                 " 1 2 3"));
+    CHECK(prints("DIM n AS INTEGER = 5\n"
+                 "GOTO x\n"
+                 "WHILE n < 3\n"
+                 "    x:\n"
+                 "    n += 1\n"
+                 "    PRINT n;\n"
+                 "WEND",
+                 " 6"));
+    CHECK(prints("DIM n AS INTEGER = 2\n"
+                 "GOTO x\n"
+                 "SELECT CASE n\n"
+                 "CASE 1\n"
+                 "    PRINT 1\n"
+                 "CASE 2\n"
+                 "    x:\n"
+                 "    PRINT 2\n"
+                 "CASE ELSE\n"
+                 "    PRINT 3\n"
+                 "END SELECT\n"
+                 "PRINT 4",
+                 " 2\n"
+                 " 4\n"));
+    CHECK(prints("DIM n AS INTEGER = 1\n"
+                 "GOTO x\n"
+                 "IF n = 1 THEN\n"
+                 "    PRINT 1\n"
+                 "ELSEIF n = 2 THEN\n"
+                 "    x:\n"
+                 "    PRINT 2\n"
+                 "ELSE\n"
+                 "    PRINT 3\n"
+                 "END IF\n"
+                 "PRINT 4",
+                 " 2\n"
+                 " 4\n"));
+    CHECK(prints("DIM j AS INTEGER = 1\n"
+                 "GOTO x\n"
+                 "FOR j = 1 TO 3\n"
+                 "    x:\n"
+                 "    PRINT j;\n"
+                 "NEXT",
+                 " 1 2 3"));
+}
+
+/**
+ * More of test_goto_into.
+ */
+static void test_goto_into_more(void) {
+    CHECK(prints("DIM j AS INTEGER = 1\n"
+                 "GOTO x\n"
+                 "FOR j = 5 TO 1 STEP -1\n"
+                 "    x:\n"
+                 "    PRINT j;\n"
+                 "NEXT\n"
+                 "PRINT \"|\"; j",
+                 " 1| 0\n"));
+    CHECK(prints("TYPE P\n"
+                 "    n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM vp AS P\n"
+                 "vp.n = 4\n"
+                 "GOTO x\n"
+                 "WITH vp\n"
+                 "    x:\n"
+                 "    PRINT 9\n"
+                 "END WITH",
+                 " 9\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "DO\n"
+                 "    n += 1\n"
+                 "    IF n = 2 THEN GOTO x\n"
+                 "LOOP\n"
+                 "IF 0 THEN\n"
+                 "    x:\n"
+                 "    PRINT n\n"
+                 "END IF",
+                 " 2\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "GOTO x\n"
+                 "DO\n"
+                 "    x:\n"
+                 "    n += 1\n"
+                 "    IF n = 3 THEN EXIT DO\n"
+                 "    CONTINUE DO\n"
+                 "    PRINT \"no\"\n"
+                 "LOOP\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(prints("GOTO x\n"
+                 "STATIC s AS STRING\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "DIM SHARED s AS STRING\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("DIM s AS STRING\n"
+                 "x:\n"
+                 "PRINT 1\n"
+                 "IF LEN(s) THEN GOTO x",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "SCOPE\n"
+                 "    x:\n"
+                 "    PRINT 1\n"
+                 "    DIM s AS STRING\n"
+                 "END SCOPE",
+                 " 1\n"));
+    CHECK(prints("SCOPE\n"
+                 "    DIM s AS STRING\n"
+                 "    GOTO x\n"
+                 "END SCOPE\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("SUB f\n"
+                 "    DIM n AS INTEGER = 0\n"
+                 "    GOTO x\n"
+                 "    DO WHILE n < 3\n"
+                 "        x:\n"
+                 "        n += 1\n"
+                 "        PRINT n;\n"
+                 "    LOOP\n"
+                 "END SUB\n"
+                 "f",
+                 " 1 2 3"));
+    CHECK(prints("DIM k AS INTEGER = 2\n"
+                 "GOTO x\n"
+                 "SELECT CASE k\n"
+                 "CASE 1\n"
+                 "    PRINT 1\n"
+                 "CASE 9\n"
+                 "    x:\n"
+                 "    PRINT 9\n"
+                 "CASE ELSE\n"
+                 "    PRINT 0\n"
+                 "END SELECT\n"
+                 "PRINT \"e\"",
+                 " 9\n"
+                 "e\n"));
+    CHECK(prints("GOTO x\n"
+                 "IF 0 THEN\n"
+                 "    PRINT 1\n"
+                 "ELSE\n"
+                 "    x:\n"
+                 "    PRINT 2\n"
+                 "END IF\n"
+                 "PRINT 3",
+                 " 2\n"
+                 " 3\n"));
+    CHECK(prints("GOTO x\n"
+                 "IF 1 THEN\n"
+                 "    PRINT 1\n"
+                 "    x:\n"
+                 "    PRINT 2\n"
+                 "ELSE\n"
+                 "    PRINT 3\n"
+                 "END IF",
+                 " 2\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "GOTO x\n"
+                 "WHILE n < 3\n"
+                 "    PRINT \"a\";\n"
+                 "    x:\n"
+                 "    n += 1\n"
+                 "WEND\n"
+                 "PRINT n",
+                 "aa 3\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "GOTO x\n"
+                 "DO\n"
+                 "    n += 1\n"
+                 "    IF n > 2 THEN\n"
+                 "        x:\n"
+                 "        PRINT n;\n"
+                 "    END IF\n"
+                 "LOOP UNTIL n >= 4",
+                 " 0 3 4"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -7322,6 +7607,8 @@ void test_interpreter(void) {
     test_input_forms();
     test_input_forms_more();
     test_input_typed();
+    test_goto_into();
+    test_goto_into_more();
     test_data();
     test_machine();
     test_prompt();

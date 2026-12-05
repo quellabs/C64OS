@@ -39,6 +39,7 @@
     X(ARGUMENT_COUNT_MISMATCH, "ARGUMENT COUNT MISMATCH", 0)                                       \
     X(UNDEFINED_LABEL, "UNDEFINED LABEL", 0)                                                       \
     X(BRANCH_OUTSIDE_PROCEDURE, "BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL", 0)              \
+    X(BRANCH_CROSSING, "BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION", 0)      \
     X(CANNOT_MODIFY_CONSTANT, "CANNOT MODIFY A CONSTANT", 0)                                       \
     X(ARRAY_INDEX_EXPECTED, "ARRAY ACCESS, INDEX EXPECTED", 0)                                     \
     X(WRONG_NUMBER_OF_DIMENSIONS, "WRONG NUMBER OF DIMENSIONS", 1019)                              \

@@ -238,6 +238,7 @@ enum {
     AST_PRESERVE    = 1 << 7,
     AST_SINGLE_LINE = 1 << 8,
     AST_ELSEIF      = 1 << 9,
+    AST_INTO        = 1 << 9, /* a GOTO to a label in a block not around it (validate_jumps) */
     AST_TEST_AT_END = 1 << 10,
     AST_CASE_ELSE   = 1 << 11,
     AST_LINE_INPUT  = 1 << 12,
