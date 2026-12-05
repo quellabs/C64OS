@@ -319,15 +319,20 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bo
     return decl;
 }
 
+/* Reads one name of a list of them (dim_name, redim_name). */
+typedef ast_node_t *(*name_rule_t)(parser_t *p, token_type_t type, ast_node_t *name, bool flag);
+
 /**
- * Reads the names of a DIM, or of a TYPE's field statement, in either
+ * Reads the names of a DIM, REDIM or TYPE's field statement, in either
  * form: "a AS DOUBLE, b AS STRING" or "AS DOUBLE a, b".
  *
- * @param p      the parser
- * @param field  true for a TYPE's fields, which may be named as keywords
- * @return       their DECLs, as a list
+ * @param p     the parser
+ * @param rule  the rule that reads one name
+ * @param flag  what the rule is told: for a DIM's, true for a TYPE's
+ *              fields; for a REDIM's, true for REDIM SHARED
+ * @return      their DECLs, as a list
  */
-static ast_node_t *dim_names(parser_t *p, bool field) {
+static ast_node_t *names(parser_t *p, name_rule_t rule, bool flag) {
     token_type_t type = TOK_NONE;
     ast_node_t  *name = NULL;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
@@ -337,9 +342,20 @@ static ast_node_t *dim_names(parser_t *p, bool field) {
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_list_add(&list, dim_name(p, type, name, field));
+        ast_list_add(&list, rule(p, type, name, flag));
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
+}
+
+/**
+ * Reads the names of a DIM, or of a TYPE's field statement.
+ *
+ * @param p      the parser
+ * @param field  true for a TYPE's fields, which may be named as keywords
+ * @return       their DECLs, as a list
+ */
+static ast_node_t *dim_names(parser_t *p, bool field) {
+    return names(p, dim_name, field);
 }
 
 /**
@@ -362,8 +378,50 @@ ast_node_t *rule_dim(parser_t *p) {
 }
 
 /**
- * Reads REDIM [PRESERVE] names(dimensions) [AS type], ..., where a name
- * may be a record's array field.
+ * Reads one name of a REDIM with its dimensions, and its type: the one
+ * "REDIM AS type" gave (type not TOK_NONE), else its own "AS type", which
+ * REDIM SHARED needs (fbc: DEFAULT TYPES).
+ *
+ * @param p       the parser
+ * @param type    the type given by "REDIM AS type", or TOK_NONE
+ * @param name    that type's NAME, for a TYPE's name
+ * @param shared  true for REDIM SHARED
+ * @return        its DECL node
+ */
+static ast_node_t *redim_name(parser_t *p, token_type_t type, ast_node_t *name, bool shared) {
+    if (parser_at_statement_end(p)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, lexer_line(&p->lx)); /* REDIM alone */
+    }
+    ast_node_t *decl = redim_target(p);
+
+    /* Only an array is sized, as fbc says: a name needs its dimensions,
+     * and REDIM SHARED makes a variable, not a field. */
+    if (decl->d && shared) {
+        parser_raise(p, BASIC_ERR_EXPECTED_ARRAY, decl->line);
+    }
+    if (lexer_peek(&p->lx).type != TOK_PAREN_OPEN) {
+        parser_raise(p, decl->d ? BASIC_ERR_EXPECTED_VAR_LEN_ARRAY : BASIC_ERR_EXPECTED_ARRAY,
+                     decl->line);
+    }
+    dimensions(p, decl);
+    if (decl->a && !decl->a->b) {
+        parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
+    }
+
+    if (type != TOK_NONE) {
+        rule_set_type(decl, type, name);
+    } else if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+        rule_typed(p, decl);
+    } else if (shared) {
+        parser_raise(p, BASIC_ERR_DEFAULT_TYPES, decl->line);
+    }
+    return decl;
+}
+
+/**
+ * Reads REDIM [PRESERVE] [SHARED] names(dimensions) [AS type], ..., or
+ * with the type first, "REDIM AS type names(dimensions), ...", where a
+ * name may be a record's array field.
  *
  * @param p  the parser
  * @return   its REDIM node
@@ -374,24 +432,11 @@ ast_node_t *rule_redim(parser_t *p) {
     if (lexer_optional_match(&p->lx, TOK_PRESERVE, NULL)) {
         node->flags |= AST_PRESERVE;
     }
+    if (lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
+        node->flags |= AST_SHARED;
+    }
 
-    ast_list_t list;
-    ast_list_init(&list);
-    do {
-        ast_node_t *decl = redim_target(p);
-        if (lexer_peek(&p->lx).type != TOK_PAREN_OPEN) {
-            parser_unexpected(p);
-        }
-        dimensions(p, decl);
-        if (decl->a && !decl->a->b) {
-            parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
-        }
-        if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-            rule_typed(p, decl);
-        }
-        ast_list_add(&list, decl);
-    } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
-    node->a = list.first;
+    node->a = names(p, redim_name, node->flags & AST_SHARED);
     return node;
 }
 

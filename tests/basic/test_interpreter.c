@@ -11021,6 +11021,187 @@ static void test_fixed_strings_more(void) {
 }
 
 /**
+ * The MID statement, REDIM SHARED and REDIM AS type, with fbc's results.
+ */
+static void test_mid_and_redim(void) {
+    CHECK(prints("DIM s AS STRING = \"hello world\"\n"
+                 "MID(s, 1) = \"J\"\n"
+                 "PRINT s\n"
+                 "MID(s, 7, 2) = \"WORLD\"\n"
+                 "PRINT s\n"
+                 "MID(s, 10) = \"xyz\"\n"
+                 "PRINT s\n"
+                 "MID(s, 0) = \"q\"\n"
+                 "PRINT s\n"
+                 "MID(s, 12) = \"q\"\n"
+                 "PRINT s\n"
+                 "MID(s, 11, 0) = \"q\"\n"
+                 "PRINT s\n"
+                 "MID(s, 11, -5) = \"QQ\"\n"
+                 "PRINT s; LEN(s)",
+                 "Jello world\n"
+                 "Jello WOrld\n"
+                 "Jello WOrxy\n"
+                 "Jello WOrxy\n"
+                 "Jello WOrxy\n"
+                 "Jello WOrxy\n"
+                 "Jello WOrxQ 11\n"));
+    CHECK(prints("DIM s AS STRING\n"
+                 "MID(s, 1) = \"abc\"\n"
+                 "PRINT \"[\" & s & \"]\"\n"
+                 "s = \"abc\"\n"
+                 "MID(s, 2) = \"\"\n"
+                 "PRINT s\n"
+                 "MID$(s, 2, 1) = \"X\"\n"
+                 "PRINT s",
+                 "[]\n"
+                 "abc\n"
+                 "aXc\n"));
+    CHECK(prints("DIM s AS STRING * 6 = \"ab\"\n"
+                 "MID(s, 4) = \"xyz\"\n"
+                 "PRINT LEN(s & \"\"); ASC(s, 3); ASC(s, 4); ASC(s, 6)\n"
+                 "MID(s, 3) = \"Q\"\n"
+                 "PRINT s & \"|\"",
+                 " 20120122\n"
+                 "abQxyz|\n"));
+    CHECK(prints("DIM z AS ZSTRING * 9 = \"abcdef\"\n"
+                 "MID(z, 2) = \"XYZWVUTSR\"\n"
+                 "PRINT z; LEN(z)",
+                 "aXYZWV 6\n"));
+    CHECK(prints("TYPE Rec\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM r AS Rec\n"
+                 "r.s = \"abcd\"\n"
+                 "MID(r.s, 2) = \"zz\"\n"
+                 "PRINT r.s\n"
+                 "DIM a(2) AS STRING\n"
+                 "a(1) = \"1234\"\n"
+                 "MID(a(1), 3, 1) = \"x\"\n"
+                 "PRINT a(1)\n"
+                 "DIM n AS DOUBLE = 2.6\n"
+                 "MID(a(1), n) = \"Y\"\n"
+                 "PRINT a(1)",
+                 "azzd\n"
+                 "12x4\n"
+                 "12Y4\n"));
+    CHECK(prints("SUB p (BYREF t AS STRING)\n"
+                 "  MID(t, 1) = \"Z\"\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"abc\"\n"
+                 "p s\n"
+                 "PRINT s\n"
+                 "DIM v AS STRING = \"abc\"\n"
+                 "MID(v & \"d\", 1) = \"Q\"\n"
+                 "PRINT v",
+                 "Zbc\n"
+                 "abc\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "MID(s, 1) => \"xy\"\n"
+                 "PRINT s",
+                 "xyc\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "IF 1 THEN MID(s, 1) = \"x\": PRINT s",
+                 "xbc\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "PRINT MID(s, 2)\n"
+                 "DIM t AS STRING = MID(s, 1, 1)\n"
+                 "PRINT t",
+                 "bc\n"
+                 "a\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "MID(s, 1) = \"x\" & \"y\"\n"
+                 "PRINT s",
+                 "xyc\n"));
+    CHECK(prints("DIM f AS STRING * 4 = \"ab\"\n"
+                 "DIM s AS STRING = \"123456\"\n"
+                 "MID(s, 2) = f\n"
+                 "PRINT LEN(s); ASC(s, 2); ASC(s, 4); ASC(s, 6)",
+                 " 697054\n"));
+    CHECK(prints("DIM z AS ZSTRING * 6 = \"ab\"\n"
+                 "DIM s AS STRING = \"123456\"\n"
+                 "MID(s, 2) = z\n"
+                 "PRINT s",
+                 "1ab456\n"));
+    CHECK(prints("TYPE I AS INTEGER\n"
+                 "DIM a() AS I\n"
+                 "REDIM a(2) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 2\n"));
+    CHECK(prints("DIM s AS STRING = \"abcdef\"\n"
+                 "DIM i AS INTEGER = 2\n"
+                 "MID(s, i * 2, i) = \"XYZ\"\n"
+                 "PRINT s",
+                 "abcXYf\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "MID(s, 1) = CHR(0)\n"
+                 "PRINT LEN(s); ASC(s)",
+                 " 30\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "DIM t AS STRING = s\n"
+                 "MID(s, 1) = \"X\"\n"
+                 "PRINT s; t",
+                 "Xbcabc\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "MID(s, 9223372036854775807) = \"X\"\n"
+                 "PRINT s",
+                 "abc\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "MID(s, 2, 9223372036854775807) = \"XYZ\"\n"
+                 "PRINT s",
+                 "aXY\n"));
+    CHECK(prints("DIM b AS BOOLEAN = TRUE\n"
+                 "DIM s AS STRING = \"abc\"\n"
+                 "MID(s, b) = \"X\"\n"
+                 "PRINT s",
+                 "abc\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "DIM t AS STRING\n"
+                 "MID(s, 1) = t\n"
+                 "PRINT s",
+                 "abc\n"));
+    CHECK(prints("REDIM AS INTEGER a(3), b(2)\n"
+                 "a(3) = 1\n"
+                 "PRINT UBOUND(a); UBOUND(b); a(3)",
+                 " 3 2 1\n"));
+    CHECK(prints("REDIM SHARED a(3) AS INTEGER\n"
+                 "SUB p\n"
+                 "  a(1) = 5\n"
+                 "END SUB\n"
+                 "p\n"
+                 "PRINT a(1); UBOUND(a)",
+                 " 5 3\n"));
+    CHECK(prints("REDIM PRESERVE AS INTEGER a(3)\n"
+                 "PRINT UBOUND(a)",
+                 " 3\n"));
+    CHECK(prints("DIM a() AS INTEGER\n"
+                 "REDIM PRESERVE AS INTEGER a(3)\n"
+                 "PRINT UBOUND(a)",
+                 " 3\n"));
+    CHECK(prints("REDIM PRESERVE SHARED a(3) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 3\n"));
+    CHECK(prints("REDIM SHARED AS STRING a(2)\n"
+                 "a(2) = \"x\"\n"
+                 "PRINT a(2)",
+                 "x\n"));
+    CHECK(prints("REDIM AS STRING * 3 a(2)\n"
+                 "a(2) = \"xyzw\"\n"
+                 "PRINT a(2)",
+                 "xyz\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a(ANY) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "REDIM AS INTEGER r.a(3)\n"
+                 "PRINT UBOUND(r.a)",
+                 " 3\n"));
+    CHECK(prints("DIM a() AS INTEGER\n"
+                 "REDIM SHARED a(3) AS INTEGER",
+                 ""));
+}
+
+/**
  * ERASE: fixed arrays cleared, others freed, as fbc does.
  */
 static void test_erase(void) {
@@ -11505,4 +11686,5 @@ void test_interpreter(void) {
     test_erase();
     test_fixed_strings();
     test_fixed_strings_more();
+    test_mid_and_redim();
 }

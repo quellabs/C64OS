@@ -199,6 +199,12 @@ static void test_declarations(void) {
     CHECK(tree_is("DIM names() AS STRING", "(DIM (names() STRING))"));
     CHECK(tree_is("REDIM names(5): REDIM PRESERVE names(20)",
                   "(REDIM (names(5))) (REDIM PRESERVE (names(20)))"));
+    CHECK(tree_is("REDIM PRESERVE SHARED AS INTEGER a(3), b(1 TO 2)",
+                  "(REDIM SHARED PRESERVE (a(3) INTEGER) (b(1 TO 2) INTEGER))"));
+    CHECK(tree_is("MID(s, 2, n) = \"ab\": MID$(s, 1) => t", "(MID s 2 n \"ab\") (MID s 1 t)"));
+    CHECK(fails("REDIM s AS STRING", false, BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("REDIM SHARED a(3)", false, BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("MID s, 1 = \"x\"", false, BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
     CHECK(tree_is("VAR title = \"MAZE\", x = 7", "(VAR (title = \"MAZE\") (x = 7))"));
     CHECK(tree_is("CONST W = 320, H AS DOUBLE = 200", "(CONST (W = 320) (H DOUBLE = 200))"));
     CHECK(tree_is("STATIC count AS DOUBLE", "(STATIC (count DOUBLE))"));
@@ -207,7 +213,7 @@ static void test_declarations(void) {
     CHECK(tree_is("FOR i AS Score = 1 TO 2: NEXT: CONST c AS Score = 1",
                   "(FOR (i Score) 1 2 {}) (CONST (c Score = 1))"));
     CHECK(fails("VAR x", false, BASIC_ERR_EXPECTED_EQUAL, 1));
-    CHECK(fails("REDIM x AS DOUBLE", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("REDIM x AS DOUBLE", false, BASIC_ERR_EXPECTED_ARRAY, 1));
 }
 
 /**
@@ -264,7 +270,7 @@ static void test_records(void) {
                   "(WITH r {(REDIM PRESERVE (.list(4)))})"));
     CHECK(fails("DIM a(ANY, 2) AS DOUBLE", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("REDIM a(ANY)", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("REDIM r.list", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("REDIM r.list", false, BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 1));
     CHECK(fails("END WITH", false, BASIC_ERR_END_WITH_WITHOUT_WITH, 1));
     CHECK(tree_is("WITH r\n.x\nEND WITH", "(WITH r {(CALL .x)})"));
     CHECK(fails("r = TYPE<Vec(1)", false, BASIC_ERR_SYNTAX, 1));

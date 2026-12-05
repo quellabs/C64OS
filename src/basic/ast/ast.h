@@ -84,8 +84,11 @@
  *             INPUT, STAY for INPUT; (the cursor stays on the line)
  *   COMMAND   op: the statement's keyword (TOK_CLS); a: the arguments
  *   DIM       a: the DECLs; flags SHARED, or STATIC for STATIC
- *   REDIM     a: the DECLs; flags PRESERVE
+ *   REDIM     a: the DECLs; flags PRESERVE, SHARED
  *   ERASE     a: the arrays (NAMEs or MEMBERs, without indexes)
+ *   MID       the MID statement, MID(a, b[, c]) = d: a: the string
+ *             changed; b: where from; c: how many characters, if given;
+ *             d: the characters put in
  *   VAR       a: the DECLs, each with a value and no type
  *   CONST     a: the DECLs, each with a value
  *   DECL      text: the name; op: the type's keyword (TOK_DOUBLE),
@@ -201,6 +204,7 @@ typedef enum {
     AST_WIDTH,
     AST_ASSIGN,
     AST_SWAP,
+    AST_MID,
     AST_ERASE,
     AST_RESULT,
     AST_CALL,

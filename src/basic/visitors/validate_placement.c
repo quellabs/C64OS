@@ -17,7 +17,8 @@
  *     OPERATOR = value and EXIT OPERATOR only in an OPERATOR (ILLEGAL
  *     OUTSIDE AN OPERATOR BLOCK), where FUNCTION = value is EXPECTED
  *     OPERATOR;
- *   - DIM SHARED only in the main program, outside any block (SYNTAX);
+ *   - DIM SHARED and REDIM SHARED only in the main program, outside any
+ *     block (ILLEGAL INSIDE FUNCTIONS, ILLEGAL INSIDE A COMPOUND ...);
  *   - DECLARE only there too (ILLEGAL INSIDE FUNCTIONS, ILLEGAL INSIDE A
  *     COMPOUND STATEMENT OR SCOPED BLOCK);
  *   - DATA outside procedures (ILLEGAL INSIDE FUNCTIONS).
@@ -196,8 +197,12 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         check_return(pl, node);
         break;
     case AST_DIM:
+    case AST_REDIM:
         if ((node->flags & AST_SHARED) && pl->blocks > 0) {
-            semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
+            semantic_raise(pl->s,
+                           pl->procedure != TOK_NONE ? BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS
+                                                     : BASIC_ERR_ILLEGAL_INSIDE_COMPOUND,
+                           node->line);
         }
         break;
     case AST_DECLARE:

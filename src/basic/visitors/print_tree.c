@@ -701,6 +701,14 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         put_part(w, node->b);
         put(w, ")");
         break;
+    case AST_MID:
+        put_head(w, "MID");
+        put_part(w, node->a);
+        put_part(w, node->b);
+        put_part(w, node->c);
+        put_part(w, node->d);
+        put(w, ")");
+        break;
     case AST_RANGE:
         if (!node->b) {
             put(w, "ANY");

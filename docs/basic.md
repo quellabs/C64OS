@@ -317,6 +317,18 @@ Anything else is an error, as in FreeBASIC: `?TYPE MISMATCH ERROR` for a
 string and a number, `?INVALID DATA TYPES ERROR` for a `CONST`, a number
 or a `FUNCTION`'s value.
 
+`MID(s, start[, length]) = text` puts `text`'s characters over `s`'s,
+from character `start` on, as FreeBASIC's `MID` statement does: at most
+`length` of them (all of `text` when it is left out or below 0), and never
+past `s`'s end, so `s` keeps its length. A `start` outside `s`, or a
+`length` of 0, changes nothing. `s = "hello": MID(s, 2) = "EY"` makes it
+`"hEYlo"`. On a `STRING * n` it works on all n characters, padding
+included, and a `STRING * n` as `text` gives all of its n; a `ZSTRING *
+n` only up to its 0 character. A string that is no variable (`MID(s &
+"x", 1) = "y"`) is changed and let go. A `CONST` or a string in quotes is
+`?CANNOT MODIFY A CONSTANT ERROR`; a number for `s` or `text`, or a
+string for `start` or `length`, `?TYPE MISMATCH ERROR`.
+
 ### Arrays
 
 ```basic
@@ -337,7 +349,15 @@ known before the program runs (numbers and `CONST`s); an array sized later
 cannot have any (`?VAR-LEN ARRAYS CANNOT BE INITIALIZED ERROR`).
 
 `DIM a()` leaves the number of dimensions to the first `REDIM`;
-`DIM a(ANY, ANY)` fixes it. An index outside the bounds is
+`DIM a(ANY, ANY)` fixes it. `REDIM` may also declare the array, with its
+type: `REDIM a(5) AS INTEGER`, or with the type first for several,
+`REDIM AS INTEGER a(5), b(2)`; `REDIM SHARED` declares one that
+procedures see too, and must give the type (`?DEFAULT TYPES ...`). It
+stands only where `DIM SHARED` does: in the main program, outside any
+block. `REDIM` of an existing array may repeat its type, but not give
+another (`?DUPLICATED DEFINITION ERROR`, also for `INTEGER` and
+`LONGINT`). A name without dimensions is `?EXPECTED ARRAY ERROR` (a
+field's `?EXPECTED VAR-LEN ARRAY ERROR`), as in fbc. An index outside the bounds is
 `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
 `UBOUND(a)` and `LBOUND(a)` give the bounds (`UBOUND(a, 2)` for the second
 dimension). As in FreeBASIC, a whole array is written `a()` where it is
@@ -1669,7 +1689,7 @@ EXPRESSION ERROR` for an array.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
+| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
 | `EXPECTED IDENTIFIER` | no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
@@ -1698,7 +1718,7 @@ EXPRESSION ERROR` for an array.
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
-| `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
+| `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`; the `MID` statement on a `CONST` or a string in quotes (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
 | `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program") (*before*) |
@@ -1707,7 +1727,9 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
-| `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array (*before*) |
+| `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array; a name without dimensions in a `REDIM`, or a field in a `REDIM SHARED` (*before*) |
+| `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`) (*before*) |
+| `SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE` | a `.` after a variable or array element that holds no record (`s.x` for a `STRING s`); after a field or a `FUNCTION`'s value it is `EXPECTED END-OF-LINE`, as in fbc (*before*) |
 | `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE` (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
@@ -1716,7 +1738,7 @@ EXPRESSION ERROR` for an array.
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's or `OVERLOAD` procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
 | `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
-| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, or `DATA`, inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
+| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, `DATA`, `DIM SHARED` or `REDIM SHARED`, inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
 | `ILLEGAL MEMBER ACCESS` | a `PRIVATE` or `PROTECTED` member used outside its `TYPE`'s member procedures (*before*) |
 | `CONSTRUCTOR HAS NO PUBLIC ACCESS`, `THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS`, `DESTRUCTOR HAS NO PUBLIC ACCESS` | a record made or destroyed outside its `TYPE`'s member procedures by a `PRIVATE` constructor or destructor (*before*) |
 | `EXPECTED ':'` | `PRIVATE`, `PUBLIC` or `PROTECTED` in a `TYPE` without `:` after it (*before*) |

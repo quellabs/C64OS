@@ -2757,6 +2757,30 @@ static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks the MID statement as fbc does: a constant string cannot be
+ * changed (CANNOT MODIFY A CONSTANT); then, part by part, the string and
+ * the text are strings and where from and how many numbers (TYPE
+ * MISMATCH). A STRING * n is changed, and read as text, in all its n
+ * characters, as fbc hands it to fb_StrAssignMid.
+ *
+ * @param s     the analysis
+ * @param node  the MID
+ */
+static void check_mid(semantic_t *s, ast_node_t *node) {
+    if (semantic_constant(node->a)) {
+        semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+    }
+    expect(s, node->a, TYPE_STRING);
+    expect(s, node->b, TYPE_DOUBLE);
+    if (node->c) {
+        expect(s, node->c, TYPE_DOUBLE);
+    }
+    expect(s, node->d, TYPE_STRING);
+    fixed_read_whole(node->a);
+    fixed_read_whole(node->d);
+}
+
+/**
  * Checks ERASE's arrays, with fbc's errors: an array with indexes is a
  * TYPE MISMATCH (fbc passes the element where the array is wanted), a
  * CONST or any other value INVALID DATA TYPES, a variable, field or
@@ -2827,6 +2851,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_SWAP:
         check_swap(s, node);
+        break;
+    case AST_MID:
+        check_mid(s, node);
         break;
     case AST_ERASE:
         check_erase(s, node);

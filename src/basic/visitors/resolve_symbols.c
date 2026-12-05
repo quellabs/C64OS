@@ -378,27 +378,33 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
 }
 
 /**
- * Whether a REDIM's type is of the same kind of string as its array's,
- * as fbc requires (DUPLICATED DEFINITION else): a STRING, a STRING * n or
- * a ZSTRING * n, whatever n (the array keeps its own).
+ * Whether a REDIM's type is its array's, as fbc requires (DUPLICATED
+ * DEFINITION else): the same keyword (INTEGER and LONGINT differ) or
+ * TYPE, and for a string the same kind, a STRING, a STRING * n or a
+ * ZSTRING * n, whatever n (the array keeps its own).
  *
+ * @param r     the pass
  * @param decl  the REDIM's DECL, with a type
- * @param was   the DECL that declared the array
- * @return      true if they are, or are no strings
+ * @param sym   the array
+ * @return      true if it is
  */
-static bool same_string_kind(const ast_node_t *decl, const ast_node_t *was) {
-    bool fixed = decl->op == TOK_STRING && decl->c, was_fixed = was->op == TOK_STRING && was->c;
-    return fixed == was_fixed && (decl->flags & AST_ZSTRING) == (was->flags & AST_ZSTRING);
+static bool same_type(resolver_t *r, const ast_node_t *decl, const symbol_t *sym) {
+    const ast_node_t *was       = sym->node;
+    bool              fixed     = decl->op == TOK_STRING && decl->c;
+    bool              was_fixed = was->op == TOK_STRING && was->c;
+    return decl->op == was->op && semantic_record(r->s, decl) == sym->record && fixed == was_fixed
+           && (decl->flags & AST_ZSTRING) == (was->flags & AST_ZSTRING);
 }
 
 /**
  * Resolves one name of a REDIM: an existing array sized later (names()),
  * or a new one if REDIM gives its type, as FreeBASIC allows.
  *
- * @param r     the pass
- * @param decl  the DECL
+ * @param r       the pass
+ * @param decl    the DECL
+ * @param shared  true for REDIM SHARED, whose new array procedures see
  */
-static void redim_name(resolver_t *r, ast_node_t *decl) {
+static void redim_name(resolver_t *r, ast_node_t *decl, bool shared) {
     uint32_t  count = ast_list_count(decl->a);
     symbol_t *sym   = symbols_lookup(r->scope, decl->text, decl->length);
     if (count == 0) {
@@ -411,14 +417,10 @@ static void redim_name(resolver_t *r, ast_node_t *decl) {
         if (decl->op == TOK_NONE) {
             semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, decl->line);
         }
-        sym = declare_typed(r, decl, SYM_ARRAY, SYM_DYNAMIC);
+        sym = declare_typed(r, decl, SYM_ARRAY, SYM_DYNAMIC | (shared ? SYM_SHARED : 0));
     } else if (sym->kind != SYM_ARRAY || !(sym->flags & SYM_DYNAMIC)) {
         semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
-    } else if (decl->op != TOK_NONE
-               && (semantic_keyword_type(decl->op) != sym->type
-                   || semantic_record(r->s, decl) != sym->record)) {
-        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
-    } else if (decl->op != TOK_NONE && !same_string_kind(decl, sym->node)) {
+    } else if (decl->op != TOK_NONE && !same_type(r, decl, sym)) {
         semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
     } else if (sym->dimensions != 0 && sym->dimensions != count) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
@@ -1100,6 +1102,25 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
 }
 
 /**
+ * Raises fbc's error for a "." after something that holds no record: a
+ * variable or an array's element is SYMBOL NOT A CLASS, ENUM, TYPE OR
+ * UNION TYPE; after a field or a function's value fbc's parser stops at
+ * the ".", EXPECTED END-OF-LINE.
+ *
+ * @param r     the pass
+ * @param node  the MEMBER
+ */
+__attribute__((noreturn)) static void not_a_record(resolver_t *r, const ast_node_t *node) {
+    const symbol_t *base = node->b->symbol;
+    if (node->b->kind == AST_NAME && base
+        && (base->kind == SYM_VARIABLE || base->kind == SYM_ARRAY)) {
+        semantic_raise(r->s, BASIC_ERR_NOT_A_TYPE, node->line);
+    }
+    semantic_raise(r->s, base ? BASIC_ERR_EXPECTED_END_OF_LINE : BASIC_ERR_TYPE_MISMATCH,
+                   node->line);
+}
+
+/**
  * Resolves a record's field: to the field of the TYPE of what comes
  * before the ".": a variable, an array element, a field, a FUNCTION's
  * result or TYPE<name>(...), holding a record; or the TYPE's own STATIC
@@ -1120,7 +1141,7 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* c.x, as fbc */
     }
     if (!base || (!qualified && !base->record)) {
-        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        not_a_record(r, node);
     }
     const symbol_t *type   = qualified ? base : base->record;
     symbol_t       *field  = find_member(type, node);
@@ -1599,7 +1620,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             if (decl->d) {
                 redim_field(r, decl);
             } else {
-                redim_name(r, decl);
+                redim_name(r, decl, node->flags & AST_SHARED);
             }
         }
         return false;

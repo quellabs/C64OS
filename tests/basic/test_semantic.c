@@ -368,7 +368,7 @@ static void test_arrays(void) {
     CHECK(fails("REDIM c(5)", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5)\nREDIM n(2, 2)", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS,
                 3));
-    CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5) AS STRING", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5) AS STRING", BASIC_ERR_DUPLICATED_DEFINITION, 2));
 }
 
 /**
@@ -685,7 +685,7 @@ static void test_records(void) {
     /* Fields. */
     CHECK(fails(ROOM "DIM r AS Room\nr.z = 1", BASIC_ERR_ELEMENT_NOT_DEFINED, 11));
     CHECK(fails(ROOM "DIM r AS Room\nr.title = 1", BASIC_ERR_INVALID_ASSIGNMENT, 11));
-    CHECK(fails(ROOM "DIM x AS DOUBLE\nx.y = 1", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM x AS DOUBLE\nx.y = 1", BASIC_ERR_NOT_A_TYPE, 11));
     CHECK(fails(ROOM "DIM m(2) AS Room\nm.title = \"\"", BASIC_ERR_ARRAY_INDEX_EXPECTED, 11));
     CHECK(fails(ROOM "DIM r AS Room\nr.exits = 1", BASIC_ERR_ARRAY_INDEX_EXPECTED, 11));
     CHECK(fails(ROOM "DIM r AS Room\nr.exits(1, 2) = 1", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS,
@@ -695,7 +695,7 @@ static void test_records(void) {
     CHECK(passes(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nf().x = 1"));
     CHECK(passes(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nINPUT f().x"));
     CHECK(fails(ROOM "FUNCTION f() AS DOUBLE\nEND FUNCTION\nPRINT f().x",
-                BASIC_ERR_TYPE_MISMATCH, 12));
+                BASIC_ERR_EXPECTED_END_OF_LINE, 12));
 
     /* Records made on the spot. */
     CHECK(passes(ROOM "SUB s(BYVAL v AS Vec)\nEND SUB\nFUNCTION f() AS Vec\n    RETURN TYPE(1, 2)\n"
@@ -800,7 +800,7 @@ static void test_records(void) {
                 BASIC_ERR_TYPE_MISMATCH, 13));
     CHECK(fails(ROOM "FUNCTION f() AS Vec\n    DIM r AS Room\n    RETURN r\nEND FUNCTION",
                 BASIC_ERR_TYPE_MISMATCH, 12));
-    CHECK(fails(ROOM "DIM m() AS Room\nREDIM m(5) AS Vec", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM m() AS Room\nREDIM m(5) AS Vec", BASIC_ERR_DUPLICATED_DEFINITION, 11));
 }
 
 /**
@@ -2206,8 +2206,8 @@ static void test_placement(void) {
     CHECK(fails("SUB s\nEXIT FUNCTION\nEND SUB", BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION, 2));
     CHECK(fails("EXIT SUB", BASIC_ERR_ILLEGAL_OUTSIDE_SUB, 1));
     CHECK(passes("SUB s\nEXIT SUB\nRETURN\nEND SUB"));
-    CHECK(fails("IF 1 THEN\nDIM SHARED x AS DOUBLE\nEND IF", BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("SUB s\nDIM SHARED x AS DOUBLE\nEND SUB", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("IF 1 THEN\nDIM SHARED x AS DOUBLE\nEND IF", BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("SUB s\nDIM SHARED x AS DOUBLE\nEND SUB", BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
     CHECK(passes("OPEN \"X\" FOR OUTPUT AS 1: OPEN \"Y\" FOR APPEND AS 2"));
 }
 
@@ -8397,6 +8397,226 @@ static void test_fixed_string_errors(void) {
 }
 
 /**
+ * Errors of the MID statement, of REDIM and of "." after what holds no
+ * record, as fbc gives them.
+ */
+static void test_mid_and_redim_errors(void) {
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "MID(s, 1) = 5",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("MID(\"abc\", 1) = \"x\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 1));
+    CHECK(fails("CONST c = \"abc\"\n"
+                "MID(c, 1) = \"x\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "MID(n, 1) = \"x\"",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "MID(s, \"a\") = \"x\"",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "MID(s, 1)",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "MID(s) = \"x\"",
+                BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "MID(s, 1, 2, 3) = \"x\"",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "MID s, 1 = \"x\"",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 2));
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "MID(s, 1) += \"x\"",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("DIM mid AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM s AS STRING = \"abcdef\"\n"
+                "MID(s, 2) = \"x\" ELSE PRINT 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("DIM a() AS INTEGER\n"
+                "REDIM a(2) AS LONGINT",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DIM s AS STRING\n"
+                "REDIM s AS STRING",
+                BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("REDIM s AS STRING",
+                BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "REDIM n",
+                BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("DIM a() AS INTEGER\n"
+                "REDIM a",
+                BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("DIM a() AS INTEGER\n"
+                "REDIM a AS INTEGER",
+                BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("REDIM PRESERVE s AS STRING",
+                BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "REDIM PRESERVE n",
+                BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("REDIM AS STRING s",
+                BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("DIM a() AS INTEGER\n"
+                "REDIM AS INTEGER a",
+                BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("REDIM s AS STRING, b(2) AS INTEGER",
+                BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("REDIM b(2) AS INTEGER, s AS STRING",
+                BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS T\n"
+                "REDIM r.n",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 5));
+    CHECK(fails("REDIM SHARED s AS STRING",
+                BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("REDIM",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM s AS STRING = \"abc\"\n"
+                "PRINT s.x",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "PRINT n.x",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("DIM s AS STRING\n"
+                "s.x = 1",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("DIM a(2) AS STRING\n"
+                "PRINT a(1).x",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("FUNCTION f () AS STRING\n"
+                "  RETURN \"a\"\n"
+                "END FUNCTION\n"
+                "PRINT f().x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 4));
+    CHECK(fails("DIM d AS DOUBLE\n"
+                "d.x = 1",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("DIM s AS STRING * 3\n"
+                "PRINT s.x",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("TYPE T\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM r AS T\n"
+                "PRINT r.s.x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 5));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "PRINT n.x.y",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "n.x()",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "PRINT n.x(1)",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("CONST c = 5\n"
+                "PRINT c.x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("PRINT \"abc\".x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("DIM b AS BOOLEAN\n"
+                "PRINT b.x",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "WITH n\n"
+                "END WITH",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("DIM n AS INTEGER\n"
+                "SWAP n.x, n",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(fails("REDIM SHARED PRESERVE a(3) AS INTEGER\n"
+                "PRINT UBOUND(a)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("SUB p\n"
+                "  REDIM SHARED a(3) AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(fails("DIM a() AS INTEGER\n"
+                "REDIM AS DOUBLE a(2)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("REDIM AS INTEGER a(2) AS INTEGER",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("REDIM AS INTEGER",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("REDIM AS INTEGER s",
+                BASIC_ERR_EXPECTED_ARRAY, 1));
+    CHECK(fails("REDIM SHARED",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("SUB p\n"
+                "  DIM SHARED a AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(fails("IF 1 THEN\n"
+                "  REDIM SHARED a(3) AS INTEGER\n"
+                "END IF",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("IF 1 THEN\n"
+                "  DIM SHARED a AS INTEGER\n"
+                "END IF",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("SUB p\n"
+                "  IF 1 THEN\n"
+                "    REDIM SHARED a(3) AS INTEGER\n"
+                "  END IF\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 3));
+    CHECK(fails("DIM a() AS INTEGER\n"
+                "REDIM SHARED a(3)",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(fails("DIM SHARED a() AS INTEGER\n"
+                "REDIM SHARED a(3)\n"
+                "PRINT UBOUND(a)",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(fails("REDIM SHARED a(3) AS INTEGER\n"
+                "REDIM SHARED a(5)\n"
+                "PRINT UBOUND(a)",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(fails("REDIM SHARED a(3)",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("TYPE T\n"
+                "  a(ANY) AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS T\n"
+                "REDIM SHARED r.a(3)",
+                BASIC_ERR_EXPECTED_ARRAY, 5));
+    CHECK(fails("SCOPE\n"
+                "  REDIM SHARED a(3) AS INTEGER\n"
+                "END SCOPE",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("SCOPE\n"
+                "  DIM SHARED a AS INTEGER\n"
+                "END SCOPE",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("FOR i AS INTEGER = 1 TO 2\n"
+                "DIM SHARED a AS INTEGER\n"
+                "NEXT",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("DIM a AS INTEGER\n"
+                "SUB p\n"
+                "  REDIM SHARED b(3) AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 3));
+    CHECK(fails("DIM a() AS INTEGER\n"
+                "REDIM a(2) AS DOUBLE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DIM a() AS INTEGER\n"
+                "REDIM AS INTEGER a(2)\n"
+                "REDIM AS STRING a(2)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM a() AS T\n"
+                "REDIM AS INTEGER a(2)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+}
+
+/**
  * ERASE's errors, as fbc gives them.
  */
 static void test_erase_errors(void) {
@@ -8549,6 +8769,7 @@ void test_semantic(void) {
     test_omitted_errors();
     test_erase_errors();
     test_fixed_string_errors();
+    test_mid_and_redim_errors();
     test_slots();
     test_placement();
     test_labels();

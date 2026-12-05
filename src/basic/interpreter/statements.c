@@ -754,6 +754,52 @@ static void exec_swap(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * The MID statement: puts text's characters over the string's from start
+ * on, as fbc's fb_StrAssignMid does: at most length of them (all of them
+ * for a length below 0), never past the string's end, which stays where
+ * it is; nothing if start is outside the string or length is 0. A
+ * STRING * n is changed in all its n characters, padding included; a
+ * string that is no place (s & "x") is changed and let go. The parts are
+ * worked out from the last to the first, as fbc passes them.
+ *
+ * @param in    the interpreter
+ * @param node  the MID
+ */
+static void exec_mid(interp_t *in, const ast_node_t *node) {
+    cell_t  text   = eval(in, node->d);
+    int64_t length = node->c ? eval_integer(in, node->c) : -1;
+    int64_t start  = eval_integer(in, node->b);
+    cell_t *dst    = symbols_is_place(node->a) ? target_cell(in, node->a) : NULL;
+    cell_t  was    = eval(in, node->a);
+
+    /* How many characters go in, as fb_StrAssignMid counts them. */
+    int64_t size = string_length(was.string);
+    int64_t have = string_length(text.string);
+    if (length < 0 || length > have) {
+        length = have;
+    }
+    if (start >= 1 && start <= size && start - 1 + length > size) {
+        length = size - start + 1;
+    }
+
+    /* Put them over a copy of the string, and the copy in its place. */
+    if (start >= 1 && start <= size && length > 0) {
+        basic_string_t *out = string_new(in->heap, string_text(was.string), size, node->line);
+        for (int64_t i = 0; i < length; i++) {
+            out->text[start - 1 + i] = string_text(text.string)[i];
+        }
+        cell_clear(in->heap, &was);
+        was = cell_string(out);
+    }
+    if (dst) {
+        store(in, node->a->symbol, dst, was, node->line);
+    } else {
+        cell_clear(in->heap, &was);
+    }
+    cell_clear(in->heap, &text);
+}
+
+/**
  * Runs a statement that always goes on with the next one.
  *
  * @param in    the interpreter
@@ -766,6 +812,9 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     case AST_SWAP:
         exec_swap(in, node);
+        break;
+    case AST_MID:
+        exec_mid(in, node);
         break;
     case AST_ERASE:
         exec_erase(in, node);

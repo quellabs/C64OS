@@ -293,6 +293,34 @@ ast_node_t *rule_swap(parser_t *p) {
 }
 
 /**
+ * Reads the MID statement, MID(s, start[, length]) = text, as fbc's
+ * cMidStmt does: each part an expression, "=" (or "=>") before the text.
+ *
+ * @param p  the parser
+ * @return   its MID node
+ */
+ast_node_t *rule_mid(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_MID, t.line);
+    if (!lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, t.line);
+    }
+
+    /* The string, where from, and how many characters if given. */
+    node->a = rule_expression(p);
+    lexer_match(&p->lx, TOK_COMMA);
+    node->b = rule_expression(p);
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        node->c = rule_expression(p);
+    }
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+
+    lexer_match(&p->lx, TOK_EQUAL);
+    node->d = rule_expression(p);
+    return node;
+}
+
+/**
  * Reads ERASE array, ...: each a name or array field, as fbc reads a
  * variable there; what is no array is an error once its kind is known
  * (check_types). Empty parentheses end the name, as in fbc (EXPECTED
