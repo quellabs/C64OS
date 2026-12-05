@@ -623,6 +623,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_TYPE:
         type_statement(r, node);
         return false;
+    case AST_DECLARE:
+        return false; /* its parameters are its definition's to resolve */
     case AST_ASSIGN:
         if (node->op == TOK_EQUAL && names_result(r, node->a)) {
             node->kind = AST_RESULT;

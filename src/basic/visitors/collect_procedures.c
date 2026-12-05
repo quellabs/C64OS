@@ -19,8 +19,17 @@
  * and a PROPERTY of one EXPECTED CLASS OR UDT IDENTIFIER, as is a
  * constructor or destructor of a TYPE that declares none.
  *
- * SUBs and FUNCTIONs stand only in the program itself (the parser sees to
- * that), so this pass needs no walk: the top-level list is all there is.
+ * A SUB or FUNCTION may be declared first, DECLARE SUB name (...), and
+ * defined later; the definition must match: RETURN TYPE HERE DOES NOT
+ * MATCH DECLARE PROTOTYPE for another kind or result type, ARGUMENT COUNT
+ * MISMATCH for other parameters' count, TYPE MISMATCH for a parameter of
+ * another type or passed another way. A second DECLARE, or one after the
+ * definition, is a DUPLICATED DEFINITION. One declared and never defined
+ * cannot be called (check_types).
+ *
+ * SUBs, FUNCTIONs and DECLAREs stand only in the program itself (the
+ * parser and validate_placement see to that), so this pass needs no walk:
+ * the top-level list is all there is.
  */
 #include "basic/visitors/visitors.h"
 
@@ -121,6 +130,60 @@ static void add_member(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks a definition against the DECLARE of its SUB or FUNCTION, in
+ * fbc's order: the kind and result type, the parameters' count, each
+ * parameter.
+ *
+ * @param s     the analysis
+ * @param sym   the SUB or FUNCTION, as declared
+ * @param node  the definition
+ */
+static void match_declare(semantic_t *s, const symbol_t *sym, const ast_node_t *node) {
+    symbol_kind_t kind = node->kind == AST_SUB ? SYM_SUB : SYM_FUNCTION;
+    if (sym->kind != kind || sym->declared != node->op || sym->record != semantic_record(s, node)) {
+        semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
+    }
+    if (sym->parameters != ast_list_count(node->a)) {
+        semantic_raise(s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, node->line);
+    }
+    if (!semantic_same_parameters(s, sym->node->a, node->a)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+}
+
+/**
+ * Enters a SUB or FUNCTION, or its DECLARE; a definition of one declared
+ * becomes its body.
+ *
+ * @param s     the analysis
+ * @param node  the SUB, FUNCTION or DECLARE
+ */
+static void add_procedure(semantic_t *s, ast_node_t *node) {
+    symbol_t *sym = symbols_find(s->symbols->main.symbols, node->text, node->length);
+    if (sym && node->kind != AST_DECLARE && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION)
+        && sym->node->kind == AST_DECLARE) {
+        match_declare(s, sym, node);
+        sym->node    = node;
+        node->symbol = sym;
+        return;
+    }
+    if (sym) {
+        semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
+    }
+
+    /* The symbol keeps the node, for its parameters and labels. */
+    bool sub = node->kind == AST_SUB || (node->kind == AST_DECLARE && node->op == TOK_NONE);
+    symbol_kind_t kind = sub ? SYM_SUB : SYM_FUNCTION;
+    sym                = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node, kind);
+    sym->node          = node;
+    sym->parameters    = ast_list_count(node->a);
+    sym->declared      = node->op;
+    sym->type          = kind == SYM_FUNCTION ? semantic_keyword_type(node->op) : TYPE_NONE;
+    sym->record        = semantic_record(s, node);
+    node->symbol       = sym;
+}
+
+/**
  * Runs the pass.
  *
  * @param s        the analysis
@@ -128,25 +191,13 @@ static void add_member(semantic_t *s, ast_node_t *node) {
  */
 void collect_procedures(semantic_t *s, ast_node_t *program) {
     for (ast_node_t *node = program; node; node = node->next) {
-        if (node->kind != AST_SUB && node->kind != AST_FUNCTION) {
+        if (node->kind != AST_SUB && node->kind != AST_FUNCTION && node->kind != AST_DECLARE) {
             continue;
         }
         if (node->d || (node->flags & AST_PROPERTY)) {
             add_member(s, node);
-            continue;
+        } else {
+            add_procedure(s, node);
         }
-        if (symbols_find(s->symbols->main.symbols, node->text, node->length)) {
-            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
-        }
-
-        /* The symbol keeps the node, for its parameters and labels. */
-        symbol_kind_t kind = node->kind == AST_SUB ? SYM_SUB : SYM_FUNCTION;
-        symbol_t     *sym  = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node, kind);
-        sym->node          = node;
-        sym->parameters    = ast_list_count(node->a);
-        sym->declared      = node->op;
-        sym->type          = kind == SYM_FUNCTION ? semantic_keyword_type(node->op) : TYPE_NONE;
-        sym->record        = semantic_record(s, node);
-        node->symbol       = sym;
     }
 }

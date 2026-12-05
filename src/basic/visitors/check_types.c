@@ -133,11 +133,12 @@ static bool is_copy(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks that a constructor or destructor that runs has a definition, not
- * only its DECLARE (UNDEFINED REFERENCE, as the linker says for fbc).
+ * Checks that a procedure that runs, a SUB or FUNCTION called or a
+ * constructor or destructor, has a definition, not only its DECLARE
+ * (UNDEFINED REFERENCE, as the linker says for fbc).
  *
  * @param s     the analysis
- * @param sym   the constructor or destructor, or NULL for none
+ * @param sym   the procedure, or NULL for none
  * @param line  the line it runs for
  */
 static void expect_defined(semantic_t *s, const symbol_t *sym, uint32_t line) {
@@ -508,6 +509,7 @@ static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args,
 static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
     const symbol_t *sym = node->symbol;
     if (sym->kind == SYM_FUNCTION) {
+        expect_defined(s, sym, node->line);
         check_arguments(s, sym, node->a);
     } else if (sym->kind == SYM_ARRAY) {
         if (!node->a) {
@@ -932,6 +934,7 @@ static void check_call(checker_t *c, ast_node_t *node) {
             }
             check_method(c->s, node->b, node->a);
         } else {
+            expect_defined(c->s, node->symbol, node->line);
             check_arguments(c->s, node->symbol, node->a);
         }
         break;

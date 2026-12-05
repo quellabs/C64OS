@@ -12,7 +12,9 @@
  *     SYNTAX for a value where none goes, EXPECTED EXPRESSION for none
  *     where one does); PROPERTY = value only in a getter (ILLEGAL OUTSIDE
  *     A PROPERTY BLOCK), where FUNCTION = value is EXPECTED 'PROPERTY';
- *   - DIM SHARED only in the main program, outside any block (SYNTAX).
+ *   - DIM SHARED only in the main program, outside any block (SYNTAX);
+ *   - DECLARE only there too (ILLEGAL INSIDE FUNCTIONS, ILLEGAL INSIDE A
+ *     COMPOUND STATEMENT OR SCOPED BLOCK).
  */
 #include "basic/visitors/visitors.h"
 
@@ -181,6 +183,16 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
         }
         break;
+    case AST_DECLARE:
+        if (pl->blocks > 0) {
+            semantic_raise(pl->s,
+                           pl->procedure != TOK_NONE ? BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS
+                                                     : BASIC_ERR_ILLEGAL_INSIDE_COMPOUND,
+                           node->line);
+        }
+        break;
+    case AST_TYPE:
+        return false; /* its DECLAREs are the TYPE's own */
     default:
         break;
     }

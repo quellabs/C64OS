@@ -470,6 +470,8 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_CONSTRUCTOR:
     case TOK_DESTRUCTOR:
         return rule_procedure(p);
+    case TOK_DECLARE:
+        return rule_declare(p);
     case TOK_GOTO:
     case TOK_EXIT:
     case TOK_CONTINUE:

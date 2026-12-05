@@ -115,6 +115,26 @@ ast_node_t *rule_member_declaration(parser_t *p) {
 }
 
 /**
+ * Reads DECLARE SUB name [(parameters)] or DECLARE FUNCTION name
+ * [(parameters)] AS type in the program itself: a SUB or FUNCTION defined
+ * later, maybe after it is called.
+ *
+ * @param p  the parser
+ * @return   its DECLARE node
+ */
+ast_node_t *rule_declare(parser_t *p) {
+    if (p->prompt) {
+        parser_raise(p, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, lexer_peek(&p->lx).line);
+    }
+    token_type_t t = lexer_lookahead(&p->lx);
+    if (t != TOK_SUB && t != TOK_FUNCTION) {
+        lexer_next(&p->lx);
+        parser_unexpected(p);
+    }
+    return rule_member_declaration(p);
+}
+
+/**
  * Reads the head of CONSTRUCTOR Type [(parameters)] or DESTRUCTOR Type
  * [()], after the keyword: a SUB named after the TYPE, whose name is also
  * its owner (d).

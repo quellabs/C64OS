@@ -306,6 +306,8 @@ static void test_procedures(void) {
     CHECK(prints("FUNCTION fact (n AS DOUBLE) AS DOUBLE\n    IF n <= 1 THEN RETURN 1\n"
                  "    RETURN n * fact(n - 1)\nEND FUNCTION\nPRINT fact(10)",
                  " 3628800\n"));
+    CHECK(prints("DECLARE SUB f (n AS INTEGER)\nf 1\nSUB f (k AS INTEGER)\n    PRINT k\nEND SUB",
+                 " 1\n"));
     CHECK(prints("PRINT twice(\"AB\"); empty(); \"|\"\nFUNCTION twice (s AS STRING) AS STRING\n"
                  "    FUNCTION = s & s\nEND FUNCTION\nFUNCTION empty () AS STRING\nEND FUNCTION",
                  "ABAB|\n"));

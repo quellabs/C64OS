@@ -561,9 +561,12 @@ PRINT max(3, 7)
   by its arguments, with or without parentheses; a `FUNCTION` is used in an
   expression. The arguments are worked out the last first, as FreeBASIC
   does: `box f(1), f(2)` calls `f(2)` before `f(1)`.
-- They can be written anywhere in the file, before or after their use;
-  there is no `DECLARE` (but for a `TYPE`'s member procedures, see
-  "Records").
+- They can be written anywhere in the file, before or after their use.
+  A `DECLARE SUB name(parameters)` or `DECLARE FUNCTION name(parameters)
+  AS type` in the program itself (outside every block) may announce one;
+  its definition must then match it, as in FreeBASIC. One declared but
+  never written cannot be called (`?UNDEFINED REFERENCE ERROR`). A
+  `TYPE`'s member procedures are declared in it (see "Records").
 - A `FUNCTION` gives its result with `RETURN value`, which also leaves it.
   `FUNCTION = value`, or its name, `max = value`, sets the result without
   leaving.
@@ -827,9 +830,9 @@ keeps high numbers free for them). The numbers never change.
 | `EXPECTED IDENTIFIER` | `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
 | `EXPECTED ')'` | more than one index for a property that is set (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, or `.field` outside a `WITH` (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a variable used as an array, a `SUB` used as a value (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a variable used as an array, a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
-| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (*before*) |
+| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments; a definition with another number of parameters than its `DECLARE` (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` or `RESTORE` to a missing label (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
@@ -847,7 +850,8 @@ keeps high numbers free for them). The numbers never change.
 | `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1` (*before*) |
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
-| `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` (*before*) |
+| `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
+| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE` inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
 | `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor; a member `FUNCTION` that is set, `r.f = 1` (*before*) |
 | `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
@@ -855,7 +859,7 @@ keeps high numbers free for them). The numbers never change.
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |
 | `INVALID ASSIGNMENT/CONVERSION` | a number or string put into a record, `r = 5` (*before*) |
 | `EXPECTED '='` | a field alone as a statement, `r.x` (*before*) |
-| `UNDEFINED REFERENCE` | a call of a member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
+| `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
 | `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |

@@ -133,7 +133,9 @@
     X(RETURN_TYPE_MISMATCH, "RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE", 0)                \
     X(DEFAULT_TYPES,                                                                               \
       "DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB", 0)           \
-    X(UNDEFINED_SYMBOL, "UNDEFINED SYMBOL", 0)
+    X(UNDEFINED_SYMBOL, "UNDEFINED SYMBOL", 0)                                                     \
+    X(ILLEGAL_INSIDE_FUNCTIONS, "ILLEGAL INSIDE FUNCTIONS", 0)                                     \
+    X(ILLEGAL_INSIDE_COMPOUND, "ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

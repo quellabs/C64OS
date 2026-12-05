@@ -647,6 +647,44 @@ static void test_procedures(void) {
 }
 
 /**
+ * DECLARE in the program itself: a SUB or FUNCTION defined later, which
+ * the definition must match, as fbc checks it.
+ */
+static void test_declare(void) {
+    CHECK(passes("DECLARE SUB f (n AS INTEGER)\nf 1\nSUB f (k AS INTEGER)\nEND SUB"));
+    CHECK(passes("DECLARE FUNCTION f AS INTEGER\nPRINT f\nFUNCTION f AS INTEGER\nRETURN 3\n"
+                 "END FUNCTION"));
+    CHECK(passes("DECLARE SUB f ()\nPRINT 1"));
+    CHECK(fails("DECLARE SUB f (n AS INTEGER)\nSUB f (k AS DOUBLE)\nEND SUB",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DECLARE SUB f (BYREF n AS INTEGER)\nSUB f (n AS INTEGER)\nEND SUB",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DECLARE SUB f (n AS INTEGER)\nSUB f (k AS INTEGER, j AS INTEGER)\nEND SUB",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(fails("DECLARE FUNCTION f () AS INTEGER\nFUNCTION f () AS DOUBLE\nRETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(fails("DECLARE SUB f ()\nFUNCTION f () AS INTEGER\nRETURN 1\nEND FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(fails("DECLARE FUNCTION f () AS INTEGER\nSUB f ()\nEND SUB",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(fails("DECLARE SUB f ()\nDECLARE SUB f ()\nSUB f ()\nEND SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DECLARE SUB f ()\nDECLARE FUNCTION f () AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("SUB f ()\nEND SUB\nDECLARE SUB f ()", BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("DECLARE SUB f (n AS INTEGER)\nSUB f (n AS INTEGER)\nEND SUB\n"
+                "SUB f (n AS INTEGER)\nEND SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("DECLARE SUB f ()\nDIM f AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DECLARE SUB f ()\nf", BASIC_ERR_UNDEFINED_REFERENCE, 2));
+    CHECK(fails("DECLARE FUNCTION f () AS INTEGER\nPRINT f()", BASIC_ERR_UNDEFINED_REFERENCE, 2));
+    CHECK(fails("SUB g ()\nDECLARE SUB f ()\nEND SUB", BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(fails("IF 1 THEN\nDECLARE SUB f ()\nEND IF", BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(fails("DECLARE CONSTRUCTOR f ()", BASIC_ERR_SYNTAX, 1));
+}
+
+/**
  * The slots values live in: parameters and own variables in the frame,
  * STATIC and the main program's in global slots.
  */
@@ -792,6 +830,7 @@ void test_semantic(void) {
     test_no_class();
     test_builtins();
     test_procedures();
+    test_declare();
     test_slots();
     test_placement();
     test_labels();
