@@ -82,7 +82,16 @@ void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
         interp_recover(in);
         return;
     }
-    exec_block(in, program);
+    /* A program's variables are destroyed when it ends; those of a line
+     * typed at READY. live on. */
+    if (in->in_program) {
+        exec_block(in, program);
+        statics_destroy(in);
+    } else {
+        exec_statements(in, program);
+        in->objects.count = 0;
+    }
+    lists_free(in);
     heap_free(in->heap, in->data);
     in->data       = NULL;
     in->data_count = 0;
@@ -145,6 +154,11 @@ void interp_recover(interp_t *in) {
     in->depth      = 0;
     in->data       = NULL;
     in->data_count = 0;
+
+    /* Nothing more is destroyed: the lists go with the rest. */
+    in->objects     = (cell_list_t){ 0 };
+    in->temporaries = (cell_list_t){ 0 };
+    in->statics     = (cell_list_t){ 0 };
 
     /* A WITH the error left leaves a reference in its global slot. */
     for (uint32_t i = 0; in->globals && i < in->global_count; i++) {
@@ -244,7 +258,8 @@ static cell_t *reference(interp_t *in, const ast_node_t *arg) {
 
 /**
  * Fills in the parameters of a new frame from the arguments, worked out
- * while the caller's cells are still the ones seen.
+ * while the caller's cells are still the ones seen, the last first, as
+ * FreeBASIC does. A BYVAL record is destroyed when the call ends.
  *
  * @param in      the interpreter
  * @param params  the parameters (DECLs)
@@ -253,24 +268,65 @@ static cell_t *reference(interp_t *in, const ast_node_t *arg) {
  */
 static void pass_arguments(interp_t *in, const ast_node_t *params, const ast_node_t *args,
                            cell_t *cells) {
-    for (; params; params = params->next, args = args->next) {
-        const symbol_t *sym  = params->symbol;
-        cell_t         *cell = &cells[sym->slot];
-
-        /* Arrays, and variables passed BYREF, are referred to. */
-        cell_t *target = NULL;
-        if (sym->kind == SYM_ARRAY) {
-            target = array_cell(in, args);
-        } else if (sym->flags & SYM_BYREF) {
-            target = reference(in, args);
-        }
-        if (target) {
-            cell->tag = CELL_REF;
-            cell->ref = target;
-            continue;
-        }
-        store(in, sym, cell, eval(in, args), args->line);
+    if (!params) {
+        return;
     }
+    pass_arguments(in, params->next, args->next, cells);
+    const symbol_t *sym  = params->symbol;
+    cell_t         *cell = &cells[sym->slot];
+
+    /* Arrays, and variables passed BYREF, are referred to; a record
+     * passed BYREF that is no variable's is a temporary. */
+    cell_t *target = NULL;
+    if (sym->kind == SYM_ARRAY) {
+        target = array_cell(in, args);
+    } else if (sym->flags & SYM_BYREF) {
+        target = reference(in, args);
+        if (!target && sym->record) {
+            target = temporary(in, eval(in, args), args->line);
+        }
+    }
+    if (target) {
+        cell->tag = CELL_REF;
+        cell->ref = target;
+        return;
+    }
+    store(in, sym, cell, settle_start(in, args, eval(in, args)), args->line);
+    objects_add(in, cell, sym, args->line);
+}
+
+/**
+ * Gives back a frame's cells once its call is over; the references in it
+ * (BYREF parameters, THIS) are not its own.
+ *
+ * @param in     the interpreter
+ * @param cells  the cells
+ * @param count  how many
+ */
+static void free_frame(interp_t *in, cell_t *cells, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (cells[i].tag != CELL_REF) {
+            cell_clear(in->heap, &cells[i]);
+        }
+    }
+    heap_free(in->heap, cells);
+}
+
+/**
+ * Makes a FUNCTION's record result before its body runs. One that
+ * FUNCTION = value sets is made whole, constructor and all; one that only
+ * RETURN sets gets its fields, as RETURN makes the record itself.
+ *
+ * @param in    the interpreter
+ * @param proc  the FUNCTION
+ * @param line  the line of the call, for errors
+ * @return      the result
+ */
+static cell_t new_result(interp_t *in, const symbol_t *proc, uint32_t line) {
+    if (proc->flags & SYM_RESULT_SET) {
+        return record_make(in, proc->record, line);
+    }
+    return record_fields(in, proc->record, line);
 }
 
 /**
@@ -298,24 +354,20 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
     if (self) {
         f.cells[0] = (cell_t){ .tag = CELL_REF, .ref = self }; /* THIS: resolve_symbols */
     }
+    uint32_t mark = in->objects.count;
     pass_arguments(in, proc->node->a, args, f.cells);
     if (proc->type == TYPE_RECORD) {
-        f.result = record_make(in, proc->record, line);
+        f.result = new_result(in, proc, line);
     }
 
     in->frame = &f;
     in->depth++;
     exec_block(in, proc->node->body);
+    objects_destroy(in, mark);
     in->frame = f.caller;
     in->depth--;
 
-    /* Give back the frame's cells; the references are not its own. */
-    for (uint32_t i = 0; i < proc->frame; i++) {
-        if (f.cells[i].tag != CELL_REF) {
-            cell_clear(in->heap, &f.cells[i]);
-        }
-    }
-    heap_free(in->heap, f.cells);
+    free_frame(in, f.cells, proc->frame);
     return f.result;
 }
 

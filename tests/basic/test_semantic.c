@@ -228,6 +228,67 @@ static void test_member_procedures(void) {
     CHECK(fails("SCOPE\n    DIM y AS INTEGER\nEND SCOPE\nPRINT y", BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
 }
 
+/* A TYPE with one constructor, which takes a number: the line after it is
+ * line 8. */
+#define CTOR                                                                                       \
+    "TYPE T\n    x AS INTEGER\n    DECLARE CONSTRUCTOR (v AS INTEGER)\nEND TYPE\n"                \
+    "CONSTRUCTOR T (v AS INTEGER)\n    x = v\nEND CONSTRUCTOR\n"
+
+/**
+ * Constructors and destructors: definitions that match, records that can
+ * be made, the errors FreeBASIC gives.
+ */
+static void test_constructors(void) {
+    CHECK(passes(CTOR "DIM r AS T = 1: DIM q AS T = T(2): r = T(3): PRINT T(4).x"));
+    CHECK(passes(CTOR "SUB s (BYVAL a AS T)\nEND SUB\ns 5: s T(6)"));
+    CHECK(passes("TYPE T\n    x AS INTEGER\n    DECLARE CONSTRUCTOR ()\nEND TYPE\n"
+                 "CONSTRUCTOR T ()\n    RETURN\nEND CONSTRUCTOR\nDIM r AS T"));
+
+    /* Records made without arguments need a constructor that takes none. */
+    CHECK(fails(CTOR "DIM r AS T", BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, 8));
+    CHECK(fails(CTOR "DIM a(1 TO 2) AS T", BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, 8));
+    CHECK(fails(CTOR "REDIM a(1 TO 2) AS T", BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, 8));
+    CHECK(fails(CTOR "TYPE U\n    a AS INTEGER\n    w AS T\nEND TYPE",
+                BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, 10));
+    CHECK(fails(CTOR "PRINT T().x", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 8));
+    CHECK(fails(CTOR "DIM r AS T = T(1, 2)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 8));
+
+    /* Values that are no record of the TYPE, nor one a constructor takes. */
+    CHECK(fails(CTOR "DIM r AS T = 1\nr = 5", BASIC_ERR_INVALID_ASSIGNMENT, 9));
+    CHECK(fails(CTOR "DIM r AS T = \"x\"", BASIC_ERR_INVALID_DATA_TYPES, 8));
+    CHECK(fails("TYPE P\n    x AS INTEGER\nEND TYPE\nPRINT P(1).x", BASIC_ERR_VARIABLE_NOT_DECLARED,
+                4));
+
+    /* Declarations and definitions. */
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE CONSTRUCTOR (v AS INTEGER)\n"
+                "    DECLARE CONSTRUCTOR (w AS INTEGER)\nEND TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE DESTRUCTOR ()\n    DECLARE DESTRUCTOR ()\n"
+                "END TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("TYPE T\n    x AS INTEGER\nEND TYPE\nCONSTRUCTOR T ()\nEND CONSTRUCTOR",
+                BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, 4));
+    CHECK(fails("TYPE T\n    x AS INTEGER\nEND TYPE\nDESTRUCTOR T ()\nEND DESTRUCTOR",
+                BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, 4));
+    CHECK(fails("CONSTRUCTOR Q ()\nEND CONSTRUCTOR", BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, 1));
+    CHECK(fails(CTOR "CONSTRUCTOR T ()\nEND CONSTRUCTOR", BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 8));
+    CHECK(fails(CTOR "CONSTRUCTOR T (k AS INTEGER)\nEND CONSTRUCTOR",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE CONSTRUCTOR ()\nEND TYPE\nDIM r AS T",
+                BASIC_ERR_UNDEFINED_REFERENCE, 5));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE DESTRUCTOR ()\nEND TYPE\nSCOPE\n"
+                "    DIM r AS T\nEND SCOPE",
+                BASIC_ERR_UNDEFINED_REFERENCE, 6));
+
+    /* EXIT CONSTRUCTOR and EXIT DESTRUCTOR only in their blocks, where
+     * EXIT SUB is no use. */
+    CHECK(fails("SUB s ()\n    EXIT CONSTRUCTOR\nEND SUB", BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR, 2));
+    CHECK(fails("SUB s ()\n    EXIT DESTRUCTOR\nEND SUB", BASIC_ERR_ILLEGAL_OUTSIDE_DESTRUCTOR, 2));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE CONSTRUCTOR ()\nEND TYPE\n"
+                "CONSTRUCTOR T ()\n    EXIT SUB\nEND CONSTRUCTOR",
+                BASIC_ERR_ILLEGAL_OUTSIDE_SUB, 6));
+}
+
 /**
  * TYPEs, their records and fields: what may be done with them.
  */
@@ -254,7 +315,7 @@ static void test_records(void) {
                 BASIC_ERR_DUPLICATED_DEFINITION, 3));
     CHECK(fails(VEC "DIM Vec AS DOUBLE", BASIC_ERR_DUPLICATED_DEFINITION, 5));
     CHECK(fails(VEC "SUB Vec\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 5));
-    CHECK(fails(VEC "PRINT Vec", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(VEC "PRINT Vec", BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
     CHECK(fails("TYPE A\n    a AS A\nEND TYPE", BASIC_ERR_RECURSIVE_TYPE, 1));
     CHECK(fails("TYPE A\n    b AS B\nEND TYPE\nTYPE B\n    a(2) AS A\nEND TYPE",
                 BASIC_ERR_RECURSIVE_TYPE, 1));
@@ -597,6 +658,7 @@ void test_semantic(void) {
     test_types();
     test_records();
     test_member_procedures();
+    test_constructors();
     test_builtins();
     test_procedures();
     test_slots();

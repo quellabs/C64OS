@@ -10,6 +10,8 @@
  * has its declared type, "/" and "^" give a DOUBLE, "\" and MOD a whole
  * number, and "+" "-" "*" give a whole number for two whole numbers.
  *
+ * Constructors are chosen alike, among a TYPE's.
+ *
  * Errors: ARGUMENT COUNT MISMATCH when there is only one, NO MATCHING
  * OVERLOADED FUNCTION when none fits, AMBIGUOUS CALL TO OVERLOADED
  * FUNCTION when two fit as well.
@@ -192,31 +194,35 @@ static int candidate_score(semantic_t *s, const symbol_t *proc, ast_node_t *args
 }
 
 /**
- * Chooses the member procedure a call is of, among those of its name.
+ * Chooses the member procedure or constructor a call is of, among those
+ * of its name in a list.
  *
- * @param s      the analysis
- * @param first  one of them, as resolved
- * @param args   the call's arguments, resolved
- * @param line   the call's line, for errors
- * @return       the one that fits the arguments best
+ * @param s         the analysis
+ * @param list      the TYPE's member procedures or constructors
+ * @param first     one of them, as resolved
+ * @param args      the call's arguments, resolved
+ * @param line      the call's line, for errors
+ * @param required  false to give NULL when none fits, rather than an error
+ * @return          the one that fits the arguments best
  */
-symbol_t *select_overload(semantic_t *s, symbol_t *first, ast_node_t *args, uint32_t line) {
+symbol_t *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, ast_node_t *args,
+                          uint32_t line, bool required) {
     uint32_t count = 0;
-    for (const symbol_t *m = first->owner->methods; m; m = m->next) {
+    for (const symbol_t *m = list; m; m = m->next) {
         count += symbols_named(m, first->name, first->length);
     }
-    if (count == 1) {
+    if (count == 1 && required) {
         if (ast_list_count(args) != first->parameters) {
             semantic_raise(s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, line);
         }
-        return first;
+        return (symbol_t *)first;
     }
 
     /* The best fit, which must be the only one that fits that well. */
     symbol_t *best  = NULL;
     int       score = -1;
     bool      tie   = false;
-    for (symbol_t *m = first->owner->methods; m; m = m->next) {
+    for (symbol_t *m = list; m; m = m->next) {
         int fit = symbols_named(m, first->name, first->length) ? candidate_score(s, m, args) : -1;
         if (fit > score) {
             best  = m;
@@ -225,6 +231,9 @@ symbol_t *select_overload(semantic_t *s, symbol_t *first, ast_node_t *args, uint
         } else if (fit >= 0 && fit == score) {
             tie = true;
         }
+    }
+    if (!best && !required) {
+        return NULL;
     }
     if (!best) {
         semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, line);

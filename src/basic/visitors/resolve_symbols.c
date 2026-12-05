@@ -379,6 +379,32 @@ static bool names_result(const resolver_t *r, const ast_node_t *target) {
 }
 
 /**
+ * Whether a name is a constructor's call, Type(arguments), which then
+ * becomes the record made on the spot it is, TYPE<Type>(arguments).
+ *
+ * @param r     the pass
+ * @param node  the NAME
+ * @return      true if it was made a RECORD
+ */
+static bool constructor_call(resolver_t *r, ast_node_t *node) {
+    /* A procedure sees the program's TYPEs, not its other names. */
+    const symbol_t *sym = symbols_lookup(r->scope, node->text, node->length);
+    if (!sym) {
+        sym = symbols_find(r->s->symbols->main.symbols, node->text, node->length);
+    }
+    if (!sym || sym->kind != SYM_TYPE || !sym->constructors || !(node->flags & AST_PARENS)) {
+        return false;
+    }
+    ast_node_t *name = ast_new(r->s->arena, AST_NAME, node->line);
+    name->text       = node->text;
+    name->length     = node->length;
+    node->kind       = AST_RECORD;
+    node->op         = TOK_IDENTIFIER;
+    node->c          = name;
+    return true;
+}
+
+/**
  * Resolves a name used in an expression or as a target: a variable, an
  * array element, a whole array, or a FUNCTION's call.
  *
@@ -387,7 +413,7 @@ static bool names_result(const resolver_t *r, const ast_node_t *target) {
  */
 static void resolve_name(resolver_t *r, ast_node_t *node) {
     symbol_t *sym = symbols_lookup(r->scope, node->text, node->length);
-    if (!sym) {
+    if (!sym || sym->kind == SYM_TYPE) {
         semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->line);
     }
 
@@ -577,12 +603,19 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             node->kind = AST_RESULT;
             node->a    = node->b;
             node->b    = NULL;
+            r->procedure->flags |= SYM_RESULT_SET;
         }
+        return true;
+    case AST_RESULT:
+        r->procedure->flags |= SYM_RESULT_SET;
         return true;
     case AST_NAME:
         if (own_member(r, node)) {
             node->kind = AST_MEMBER;
             node->b    = this_node(r, AST_NAME, node->line);
+            return enter(v, node);
+        }
+        if (constructor_call(r, node)) {
             return enter(v, node);
         }
         resolve_name(r, node);

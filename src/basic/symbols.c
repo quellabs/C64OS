@@ -96,6 +96,22 @@ bool symbols_is_method(const symbol_t *sym) {
 }
 
 /**
+ * A TYPE's constructor that takes no arguments, the one that makes its
+ * records when nothing else is said (DIM r AS T).
+ *
+ * @param type  the TYPE
+ * @return      the constructor, or NULL if it has none such
+ */
+const symbol_t *symbols_default_constructor(const symbol_t *type) {
+    for (const symbol_t *c = type->constructors; c; c = c->next) {
+        if (c->parameters == 0) {
+            return c;
+        }
+    }
+    return NULL;
+}
+
+/**
  * Adds a symbol to a list, named after a node. The name is copied, so the
  * symbol outlives the source text (a line typed at READY.).
  *

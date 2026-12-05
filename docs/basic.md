@@ -348,9 +348,66 @@ map(1).spot.x += 1
   FreeBASIC's keywords proper (`END`, `DIM`, `INTEGER`, `IF` and the like);
   a field named as another word (`PRINT`, `LEN`) means the field inside the
   member procedures, as in FreeBASIC, so `PRINT` cannot be used there.
-- Not yet: constructors, destructors, properties and operators of a
-  `TYPE`, access rules (`PRIVATE`), static members, inheritance, `UNION`,
-  and fixed-length strings.
+- A `TYPE` can have **constructors**, which make its records, and a
+  **destructor**, which runs when a record is done with. They are declared
+  in it with `DECLARE CONSTRUCTOR (parameters)` and `DECLARE DESTRUCTOR ()`
+  and written as `CONSTRUCTOR Type (parameters) ... END CONSTRUCTOR` and
+  `DESTRUCTOR Type ... END DESTRUCTOR`; inside, as in a member procedure,
+  `THIS` is the record. `EXIT CONSTRUCTOR` and `EXIT DESTRUCTOR` leave
+  them early.
+
+  ```basic
+  TYPE Account
+      owner AS STRING
+      money AS DOUBLE
+      DECLARE CONSTRUCTOR ()
+      DECLARE CONSTRUCTOR (who AS STRING, start AS DOUBLE)
+      DECLARE DESTRUCTOR ()
+  END TYPE
+
+  CONSTRUCTOR Account ()
+      owner = "NOBODY"
+  END CONSTRUCTOR
+
+  CONSTRUCTOR Account (who AS STRING, start AS DOUBLE)
+      owner = who
+      money = start
+  END CONSTRUCTOR
+
+  DESTRUCTOR Account ()
+      PRINT "CLOSING "; owner
+  END DESTRUCTOR
+
+  DIM nobody AS Account                 ' the constructor without arguments
+  DIM ann AS Account = Account("ANN", 10)
+  PRINT Account("BOB", 5).money         ' a record made on the spot
+  ```
+
+  The constructor that runs is the one the arguments fit, as for
+  overloaded member procedures. `DIM r AS Type` uses the one without
+  arguments, and so do arrays, `REDIM` and fields of the `TYPE`; a `TYPE`
+  with constructors but none without arguments cannot be made that way
+  (`?TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR ERROR`). `DIM r AS Type =
+  value` runs the constructor that takes the value. A record copied to
+  start a new one (`DIM b AS Account = ann`, a `BYVAL` argument, `RETURN
+  r`, or a `FUNCTION`'s result used to start one) goes through a
+  constructor that takes a record of the `TYPE`, a copy constructor, if
+  there is one; otherwise it is copied field by field. Fields get their
+  starting values, and records of their own, before the constructor runs.
+- A record is destroyed when the block it was made in ends, however it
+  ends: a `SUB` or `FUNCTION`, a loop's round (`EXIT` included), `END
+  SCOPE`, or the program itself, the last made first; `STATIC` records go
+  when the program ends. A `BYVAL` parameter goes when its procedure
+  returns. A record that is no variable's (`Account("BOB", 5)`, a
+  `FUNCTION`'s result) goes when its statement ends, or for `PRINT` once
+  its item is shown. Destroying a record runs the destructor, then
+  destroys its fields, the last first; an array's records go the last
+  first. `END` and errors destroy nothing, as in FreeBASIC.
+- `a = b` copies a record field by field, without constructors or the
+  destructor; a record that is no variable's on the right is destroyed
+  afterwards. `r = 5` is `?INVALID ASSIGNMENT/CONVERSION ERROR`.
+- Not yet: properties and operators of a `TYPE`, access rules (`PRIVATE`),
+  static members, inheritance, `UNION`, and fixed-length strings.
 
 ### Operators
 
@@ -446,7 +503,8 @@ PRINT max(3, 7)
 
 - Parameters and results have types. A `SUB` is called by its name followed
   by its arguments, with or without parentheses; a `FUNCTION` is used in an
-  expression.
+  expression. The arguments are worked out the last first, as FreeBASIC
+  does: `box f(1), f(2)` calls `f(2)` before `f(1)`.
 - They can be written anywhere in the file, before or after their use;
   there is no `DECLARE` (but for a `TYPE`'s member procedures, see
   "Records").
@@ -724,19 +782,24 @@ keeps high numbers free for them). The numbers never change.
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array (*before*) |
 | `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor (*before*) |
-| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor; a call that none of a member procedure's overloads fits (*before*) |
+| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits (*before*) |
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well (*before*) |
-| `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name` that the `TYPE` does not declare, with those parameters and result type (*before*) |
+| `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters and result type (*before*) |
 | `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE` (*before*) |
+| `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none (*before*) |
+| `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
+| `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |
+| `INVALID ASSIGNMENT/CONVERSION` | a number or string put into a record, `r = 5` (*before*) |
 | `EXPECTED '='` | a field alone as a statement, `r.x` (*before*) |
-| `UNDEFINED REFERENCE` | a call of a member procedure that is declared but never written (*before*) |
+| `UNDEFINED REFERENCE` | a call of a member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
 | `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
-| `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB`; `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |
+| `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB` (`RETURN` may leave a constructor or destructor too); `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |
+| `ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK`, `ILLEGAL OUTSIDE A DESTRUCTOR BLOCK` | `EXIT CONSTRUCTOR` outside a constructor; `EXIT DESTRUCTOR` outside a destructor (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE` | a block closed that was not opened (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open (*before*) |
 
 Errors while the program runs, with FreeBASIC's numbers:
 
@@ -851,6 +914,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- The rest of objects: constructors, destructors, properties, operators,
-  access rules, static members and inheritance (member procedures exist).
+- The rest of objects: properties, operators, access rules, static
+  members and inheritance (member procedures, constructors and destructors
+  exist).
   Pointers are not planned.

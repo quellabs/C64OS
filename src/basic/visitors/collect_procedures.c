@@ -18,6 +18,25 @@
 #include "basic/visitors/visitors.h"
 
 /**
+ * Checks that a constructor or destructor is defined for a TYPE that
+ * declares one (EXPECTED CLASS OR UDT IDENTIFIER, as FreeBASIC says, for
+ * no TYPE or one that declares none).
+ *
+ * @param s     the analysis
+ * @param node  the definition
+ * @param type  the TYPE, or NULL if there is no such TYPE
+ */
+static void expect_special(semantic_t *s, const ast_node_t *node, const symbol_t *type) {
+    if (!(node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR))) {
+        return;
+    }
+    if (!type || ((node->flags & AST_CONSTRUCTOR) && !type->constructors)
+        || ((node->flags & AST_DESTRUCTOR) && !type->destructor)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, node->line);
+    }
+}
+
+/**
  * Finds the member procedure a definition (SUB Type.name) is the body of.
  *
  * @param s     the analysis
@@ -26,16 +45,25 @@
 static void add_member(semantic_t *s, ast_node_t *node) {
     const ast_node_t *name = node->d;
     const symbol_t   *type = symbols_find(s->symbols->main.symbols, name->text, name->length);
-    if (!type || type->kind != SYM_TYPE || !type->node->a) {
+    if (type && type->kind != SYM_TYPE) {
+        type = NULL;
+    }
+    expect_special(s, node, type);
+    if (!type || !type->node->a) {
         semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
     }
 
-    /* The one of that name, kind, parameters and result type. */
-    symbol_kind_t kind = node->kind == AST_SUB ? SYM_SUB : SYM_FUNCTION;
-    for (symbol_t *m = type->methods; m; m = m->next) {
-        if (m->kind != kind || !symbols_named(m, node->text, node->length)
+    /* The one of that name, kind, parameters and result type; for a
+     * constructor or destructor, the one with those parameters. */
+    symbol_kind_t kind    = node->kind == AST_SUB ? SYM_SUB : SYM_FUNCTION;
+    bool          special = node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR);
+    symbol_t     *list    = (node->flags & AST_CONSTRUCTOR)  ? type->constructors
+                            : (node->flags & AST_DESTRUCTOR) ? type->destructor
+                                                             : type->methods;
+    for (symbol_t *m = list; m; m = m->next) {
+        if (m->kind != kind || (!special && !symbols_named(m, node->text, node->length))
             || !semantic_same_parameters(s, m->node->a, node->a) || m->declared != node->op
-            || m->record != semantic_record(s, node)) {
+            || (!special && m->record != semantic_record(s, node))) {
             continue;
         }
         if (m->node->kind != AST_DECLARE) {

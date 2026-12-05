@@ -287,6 +287,28 @@ static void test_member_procedures(void) {
 }
 
 /**
+ * Constructors and destructors: declared in a TYPE, defined as
+ * CONSTRUCTOR Type and DESTRUCTOR Type.
+ */
+static void test_constructors(void) {
+    CHECK(tree_is("TYPE T\n    x AS INTEGER\n    DECLARE CONSTRUCTOR ()\n"
+                  "    DECLARE CONSTRUCTOR (v AS INTEGER)\n    DECLARE DESTRUCTOR ()\nEND TYPE",
+                  "(TYPE T {(x INTEGER)} {(DECLARE CONSTRUCTOR ()) "
+                  "(DECLARE CONSTRUCTOR ((v INTEGER))) (DECLARE DESTRUCTOR ())})"));
+    CHECK(tree_is("CONSTRUCTOR T (v AS INTEGER)\n    x = v\n    EXIT CONSTRUCTOR\nEND CONSTRUCTOR",
+                  "(CONSTRUCTOR T ((v INTEGER)) {(= x v) (EXIT CONSTRUCTOR)})"));
+    CHECK(tree_is("DESTRUCTOR T\n    PRINT x\nEND DESTRUCTOR",
+                  "(DESTRUCTOR T () {(PRINT x)})"));
+    CHECK(fails("CONSTRUCTOR T ()\n    PRINT 1", false, BASIC_ERR_EXPECTED_END_CONSTRUCTOR, 1));
+    CHECK(fails("DESTRUCTOR T ()\n    PRINT 1", false, BASIC_ERR_EXPECTED_END_DESTRUCTOR, 1));
+    CHECK(fails("TYPE D\n    x AS INTEGER\n    DECLARE DESTRUCTOR (a AS INTEGER)\nEND TYPE", false,
+                BASIC_ERR_DESTRUCTOR_PARAMETERS, 3));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE FUNCTION CONSTRUCTOR () AS INTEGER\n"
+                "END TYPE",
+                false, BASIC_ERR_DUPLICATED_DEFINITION, 3));
+}
+
+/**
  * IF in both forms, with ELSEIF and ELSE.
  */
 static void test_if(void) {
@@ -516,6 +538,7 @@ void test_parser(void) {
     test_select();
     test_procedures();
     test_member_procedures();
+    test_constructors();
     test_graphics();
     test_files_and_data();
     test_prompt();

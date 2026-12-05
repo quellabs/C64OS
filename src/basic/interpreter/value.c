@@ -308,7 +308,8 @@ static void record_free(heap_t *heap, basic_record_t *record) {
 cell_t cell_clone(heap_t *heap, const cell_t *cell, uint32_t line) {
     cell_t copy = *cell;
     if (cell->tag == CELL_RECORD) {
-        copy.record = record_new(heap, cell->record->count, line);
+        copy.record       = record_new(heap, cell->record->count, line);
+        copy.record->type = cell->record->type;
         for (uint32_t i = 0; i < cell->record->count; i++) {
             copy.record->cells[i] = cell_clone(heap, &cell->record->cells[i], line);
         }

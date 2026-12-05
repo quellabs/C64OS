@@ -9,8 +9,12 @@
  * the passes after this one never see it.
  *
  * A TYPE's member procedures (DECLARE SUB name) are entered with it, in a
- * list of their own; their definitions (SUB Type.name) are found later
- * (collect_procedures).
+ * list of their own, and so are its constructors and its destructor;
+ * their definitions (SUB Type.name, CONSTRUCTOR Type) are found later
+ * (collect_procedures). A TYPE whose records have a destructor to run, its
+ * own or a field's, is marked SYM_DESTRUCTS. A field of a TYPE that has
+ * constructors but none without arguments is TYPE OR CLASS HAS NO DEFAULT
+ * CONSTRUCTOR.
  *
  * Errors: DUPLICATED DEFINITION for a name used twice, a field twice in
  * one TYPE, a member procedure named as a field, or two of one name that
@@ -74,34 +78,91 @@ static void add_fields(semantic_t *s, symbol_t *type) {
 }
 
 /**
- * Enters a TYPE's member procedures in its list. Several may have one
- * name if each takes other arguments (overloading).
+ * Enters one member procedure, constructor or destructor in a list of its
+ * TYPE's. Several in one list may have one name if each takes other
+ * arguments (overloading); a TYPE has one destructor.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE's symbol
+ * @param list  the list
+ * @param decl  its DECLARE
+ */
+static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast_node_t *decl) {
+    for (const symbol_t *m = *list; m; m = m->next) {
+        if (symbols_named(m, decl->text, decl->length)
+            && semantic_same_parameters(s, m->node->a, decl->a)) {
+            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+        }
+    }
+
+    /* The symbol keeps the DECLARE until the definition is found. */
+    symbol_kind_t kind = decl->op == TOK_NONE ? SYM_SUB : SYM_FUNCTION;
+    symbol_t     *m    = symbols_add(s->symbols->arena, list, decl, kind);
+    m->node            = decl;
+    m->parameters      = ast_list_count(decl->a);
+    m->declared        = decl->op;
+    m->type            = kind == SYM_FUNCTION ? semantic_keyword_type(decl->op) : TYPE_NONE;
+    m->record          = semantic_record(s, decl);
+    m->owner           = type;
+    decl->symbol       = m;
+    if (decl->flags & AST_CONSTRUCTOR) {
+        m->flags |= SYM_CONSTRUCTOR;
+        m->record = type; /* what it makes */
+    }
+}
+
+/**
+ * Enters a TYPE's member procedures, constructors and destructor.
  *
  * @param s     the analysis
  * @param type  the TYPE's symbol
  */
 static void add_methods(semantic_t *s, symbol_t *type) {
     for (ast_node_t *decl = type->node->b; decl; decl = decl->next) {
-        if (symbols_find(type->fields, decl->text, decl->length)) {
-            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
-        }
-        for (const symbol_t *m = type->methods; m; m = m->next) {
-            if (symbols_named(m, decl->text, decl->length)
-                && semantic_same_parameters(s, m->node->a, decl->a)) {
+        if (decl->flags & AST_CONSTRUCTOR) {
+            add_method(s, type, &type->constructors, decl);
+        } else if (decl->flags & AST_DESTRUCTOR) {
+            add_method(s, type, &type->destructor, decl);
+        } else {
+            if (symbols_find(type->fields, decl->text, decl->length)) {
                 semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
             }
+            add_method(s, type, &type->methods, decl);
         }
+    }
+}
 
-        /* The symbol keeps the DECLARE until the definition is found. */
-        symbol_kind_t kind = decl->op == TOK_NONE ? SYM_SUB : SYM_FUNCTION;
-        symbol_t     *m    = symbols_add(s->symbols->arena, &type->methods, decl, kind);
-        m->node            = decl;
-        m->parameters      = ast_list_count(decl->a);
-        m->declared        = decl->op;
-        m->type            = kind == SYM_FUNCTION ? semantic_keyword_type(decl->op) : TYPE_NONE;
-        m->record          = semantic_record(s, decl);
-        m->owner           = type;
-        decl->symbol       = m;
+/**
+ * Whether a TYPE's records have a destructor to run: its own, or one of a
+ * field's, which a TYPE's own implicit destructor then runs.
+ *
+ * @param type  the TYPE
+ * @return      true if they do
+ */
+static bool destructs(const symbol_t *type) {
+    if (type->destructor) {
+        return true;
+    }
+    for (const symbol_t *f = type->fields; f; f = f->next) {
+        if (f->record && destructs(f->record)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Checks that every field of a TYPE with constructors can be made without
+ * arguments, as its records are.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE
+ */
+static void expect_default_constructors(semantic_t *s, const symbol_t *type) {
+    for (const symbol_t *f = type->fields; f; f = f->next) {
+        if (f->record && f->record->constructors && !symbols_default_constructor(f->record)) {
+            semantic_raise(s, BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, f->line);
+        }
     }
 }
 
@@ -215,6 +276,12 @@ void collect_types(semantic_t *s, ast_node_t *program) {
     for (const ast_node_t *node = program; node; node = node->next) {
         if (node->kind == AST_TYPE && holds(node->symbol, node->symbol, count)) {
             semantic_raise(s, BASIC_ERR_RECURSIVE_TYPE, node->line);
+        }
+    }
+    for (const ast_node_t *node = program; node; node = node->next) {
+        if (node->kind == AST_TYPE && node->a) {
+            expect_default_constructors(s, node->symbol);
+            node->symbol->flags |= destructs(node->symbol) ? SYM_DESTRUCTS : 0;
         }
     }
 }

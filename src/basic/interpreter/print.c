@@ -138,9 +138,13 @@ void exec_print(interp_t *in, const ast_node_t *node) {
         return;
     }
 
+    /* An item's temporaries are destroyed once it is shown; the last
+     * one's after the line ends. */
     const ast_node_t *last = NULL;
+    uint32_t          mark = in->temporaries.count;
     for (const ast_node_t *item = node->a; item; item = item->next) {
         if (item->kind != AST_SEPARATOR) {
+            temporaries_destroy(in, mark, node->line);
             print_value(in, f, item);
         } else if (item->op == TOK_COMMA) {
             next_zone(in, f, node->line);

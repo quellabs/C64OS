@@ -67,8 +67,9 @@ struct basic_array {
 };
 
 struct basic_record {
-    uint32_t count; /* the number of fields */
-    cell_t   cells[];
+    uint32_t             count; /* the number of fields */
+    const struct symbol *type;  /* its TYPE */
+    cell_t               cells[];
 };
 
 cell_t          cell_number(double number);

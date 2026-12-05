@@ -437,6 +437,8 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
         return eval_member(in, node);
     case AST_RECORD:
         return eval_record(in, node);
+    case AST_CONSTRUCT:
+        return eval_construct(in, node);
     case AST_BUILTIN:
         return call_builtin(in, node);
     case AST_UNARY: {

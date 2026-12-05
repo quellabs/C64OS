@@ -71,8 +71,49 @@ static cell_t field_array(interp_t *in, const symbol_t *field, uint32_t line) {
 }
 
 /**
- * Makes a record of a TYPE, every field at its starting value. The record
- * is new, so no FUNCTION that a starting value calls can reach it.
+ * Gives a new record's fields their starting values, in the order they
+ * are declared: the TYPE lists them the last first (symbols_add).
+ *
+ * @param in      the interpreter
+ * @param record  the record
+ * @param f       the last field still to make, and those before it
+ * @param line    the program line, for errors
+ */
+static void make_fields(interp_t *in, basic_record_t *record, const symbol_t *f, uint32_t line) {
+    if (!f) {
+        return;
+    }
+    make_fields(in, record, f->next, line);
+    cell_t *cell = &record->cells[f->slot];
+    if (f->kind == SYM_ARRAY) {
+        *cell = field_array(in, f, line);
+    } else if (f->node->b) {
+        store(in, f, cell, eval(in, f->node->b), line);
+    } else if (f->record) {
+        *cell = record_make(in, f->record, line);
+    }
+}
+
+/**
+ * Makes a record of a TYPE, every field at its starting value, before
+ * any constructor of the TYPE's own runs. The record is new, so no
+ * FUNCTION that a starting value calls can reach it.
+ *
+ * @param in    the interpreter
+ * @param type  the TYPE
+ * @param line  the program line, for errors
+ * @return      the record, which the caller owns
+ */
+cell_t record_fields(interp_t *in, const symbol_t *type, uint32_t line) {
+    cell_t value       = { .tag = CELL_RECORD, .record = record_new(in->heap, type->frame, line) };
+    value.record->type = type;
+    make_fields(in, value.record, type->fields, line);
+    return value;
+}
+
+/**
+ * Makes a record of a TYPE: every field at its starting value, then the
+ * TYPE's constructor without arguments, if it has one.
  *
  * @param in    the interpreter
  * @param type  the TYPE
@@ -80,17 +121,28 @@ static cell_t field_array(interp_t *in, const symbol_t *field, uint32_t line) {
  * @return      the record, which the caller owns
  */
 cell_t record_make(interp_t *in, const symbol_t *type, uint32_t line) {
-    cell_t value = { .tag = CELL_RECORD, .record = record_new(in->heap, type->frame, line) };
-    for (const symbol_t *f = type->fields; f; f = f->next) {
-        cell_t *cell = &value.record->cells[f->slot];
-        if (f->kind == SYM_ARRAY) {
-            *cell = field_array(in, f, line);
-        } else if (f->node->b) {
-            store(in, f, cell, eval(in, f->node->b), line);
-        } else if (f->record) {
-            *cell = record_make(in, f->record, line);
-        }
+    cell_t          value = record_fields(in, type, line);
+    const symbol_t *ctor  = symbols_default_constructor(type);
+    if (ctor) {
+        cell_t result = call_procedure(in, ctor, &value, NULL, line);
+        cell_clear(in->heap, &result);
     }
+    return value;
+}
+
+/**
+ * Makes a record by one of its TYPE's constructors: every field at its
+ * starting value, then the constructor with THIS the record.
+ *
+ * @param in    the interpreter
+ * @param node  the CONSTRUCT
+ * @return      the record, which the caller owns
+ */
+cell_t eval_construct(interp_t *in, const ast_node_t *node) {
+    const symbol_t *ctor   = node->symbol;
+    cell_t          value  = record_fields(in, ctor->record, node->line);
+    cell_t          result = call_procedure(in, ctor, &value, node->a, node->line);
+    cell_clear(in->heap, &result);
     return value;
 }
 
@@ -148,15 +200,13 @@ static basic_record_t *open_record(interp_t *in, cell_t *cell, const symbol_t *t
  * The cell of a record's field, of an element of an array field, or of
  * the whole array field when the MEMBER has no indexes. A
  * record that is no variable's, a FUNCTION's result or one made on the
- * spot, is worked out into temp, which the caller then clears.
+ * spot, is a temporary, kept until the statement ends.
  *
  * @param in    the interpreter
  * @param node  the MEMBER
- * @param temp  where such a record goes; never used if the MEMBER is a
- *              place (symbols_is_place)
  * @return      the cell
  */
-static cell_t *member_cell(interp_t *in, const ast_node_t *node, cell_t *temp) {
+static cell_t *member_cell(interp_t *in, const ast_node_t *node) {
     /* The field's indexes first, as for an array element (element_cell). */
     int64_t  index[ARRAY_DIMENSIONS_MAX];
     uint32_t count = eval_indexes(in, node->a, index, node->line);
@@ -165,12 +215,11 @@ static cell_t *member_cell(interp_t *in, const ast_node_t *node, cell_t *temp) {
     const ast_node_t *base = node->b;
     cell_t           *holder;
     if (base->kind == AST_MEMBER && !symbols_is_method(base->symbol)) {
-        holder = member_cell(in, base, temp);
+        holder = member_cell(in, base);
     } else if (symbols_is_place(base)) {
         holder = target_cell(in, base);
     } else {
-        *temp  = eval(in, base);
-        holder = temp;
+        holder = temporary(in, eval(in, base), node->line);
     }
 
     /* The record, made if it is empty, and the field in it. */
@@ -194,16 +243,13 @@ cell_t eval_member(interp_t *in, const ast_node_t *node) {
     if (symbols_is_method(node->symbol)) {
         return call_member(in, node, node->a);
     }
-    cell_t temp  = cell_number(0);
-    cell_t value = cell_clone(in->heap, member_cell(in, node, &temp), node->line);
-    cell_clear(in->heap, &temp);
-    return value;
+    return cell_clone(in->heap, member_cell(in, node), node->line);
 }
 
 /**
  * Calls a member procedure for a record: r.show(1). THIS refers to the
  * record when it is a place, so the procedure can change it; any other
- * record (a FUNCTION's result, one made on the spot) is held for the call.
+ * record (a FUNCTION's result, one made on the spot) is a temporary.
  *
  * @param in      the interpreter
  * @param member  the MEMBER that names the procedure
@@ -212,18 +258,14 @@ cell_t eval_member(interp_t *in, const ast_node_t *node) {
  */
 cell_t call_member(interp_t *in, const ast_node_t *member, const ast_node_t *args) {
     const ast_node_t *base = member->b;
-    cell_t            temp = cell_number(0);
-    cell_t           *self = &temp;
+    cell_t           *self;
     if (symbols_is_place(base)) {
         self = target_cell(in, base);
     } else {
-        temp = eval(in, base);
+        self = temporary(in, eval(in, base), member->line);
     }
     open_record(in, self, base->symbol->record, member->line);
-
-    cell_t result = call_procedure(in, member->symbol, self, args, member->line);
-    cell_clear(in->heap, &temp);
-    return result;
+    return call_procedure(in, member->symbol, self, args, member->line);
 }
 
 /**
@@ -291,8 +333,11 @@ flow_t exec_with(interp_t *in, const ast_node_t *node) {
     cell_t *slot = slot_cell(in, node->symbol);
     cell_move(in->heap, slot, value);
 
-    /* The record held is given back; a reference is just forgotten. */
+    /* The record held is destroyed and given back; a reference is just
+     * forgotten. */
     flow_t flow = exec_block(in, node->body);
+    slot        = slot_cell(in, node->symbol);
+    destroy_cell(in, slot, node->line);
     cell_clear(in->heap, slot);
     return flow;
 }
@@ -307,8 +352,7 @@ flow_t exec_with(interp_t *in, const ast_node_t *node) {
  */
 cell_t *target_cell(interp_t *in, const ast_node_t *node) {
     if (node->kind == AST_MEMBER) {
-        cell_t unused = cell_number(0); /* a target is a place: no record to work out */
-        return member_cell(in, node, &unused);
+        return member_cell(in, node);
     }
     return node->symbol->kind == SYM_ARRAY ? element_cell(in, node)
                                            : variable_cell(in, node->symbol);

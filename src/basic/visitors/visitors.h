@@ -50,6 +50,7 @@ void         resolve_symbols(semantic_t *s, ast_node_t *program);
 void         validate_jumps(semantic_t *s, ast_node_t *program);
 void         check_types(semantic_t *s, ast_node_t *program);
 basic_type_t check_expression(semantic_t *s, ast_node_t *node);
-symbol_t    *select_overload(semantic_t *s, symbol_t *first, ast_node_t *args, uint32_t line);
+symbol_t    *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, ast_node_t *args,
+                             uint32_t line, bool required);
 
 #endif

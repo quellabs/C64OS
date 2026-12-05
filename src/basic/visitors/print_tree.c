@@ -400,6 +400,32 @@ static void put_select(writer_t *w, const ast_node_t *node) {
 }
 
 /**
+ * Writes the head of a SUB, FUNCTION, CONSTRUCTOR or DESTRUCTOR, or of its
+ * DECLARE in a TYPE: (SUB Type.name, (DECLARE CONSTRUCTOR, (DESTRUCTOR Type.
+ *
+ * @param w     the writer
+ * @param node  the node
+ * @param sub   true for a SUB
+ */
+static void put_procedure_head(writer_t *w, const ast_node_t *node, bool sub) {
+    bool special = node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR);
+    put_head(w, node->kind == AST_DECLARE ? "DECLARE " : "");
+    put(w, (node->flags & AST_CONSTRUCTOR)  ? "CONSTRUCTOR"
+           : (node->flags & AST_DESTRUCTOR) ? "DESTRUCTOR"
+           : sub                            ? "SUB "
+                                            : "FUNCTION ");
+    if (special) {
+        put(w, node->kind == AST_DECLARE ? "" : " ");
+    } else if (node->d) {
+        put_name(w, node->d);
+        put(w, ".");
+    }
+    if (!special || node->kind != AST_DECLARE) {
+        put_name(w, node);
+    }
+}
+
+/**
  * Writes a SUB or FUNCTION: (SUB name (parameters) TYPE {body}).
  *
  * @param w     the writer
@@ -407,13 +433,7 @@ static void put_select(writer_t *w, const ast_node_t *node) {
  */
 static void put_procedure(writer_t *w, const ast_node_t *node) {
     bool sub = node->kind == AST_SUB || (node->kind == AST_DECLARE && node->op == TOK_NONE);
-    put_head(w, node->kind == AST_DECLARE ? "DECLARE " : "");
-    put(w, sub ? "SUB " : "FUNCTION ");
-    if (node->d) {
-        put_name(w, node->d);
-        put(w, ".");
-    }
-    put_name(w, node);
+    put_procedure_head(w, node, sub);
     put(w, " (");
     put_list(w, node->a, " ");
     put(w, ")");

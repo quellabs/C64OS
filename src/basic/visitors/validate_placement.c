@@ -57,9 +57,29 @@ static basic_error_code_t outside(token_type_t kind) {
         return BASIC_ERR_ILLEGAL_OUTSIDE_WHILE;
     case TOK_SUB:
         return BASIC_ERR_ILLEGAL_OUTSIDE_SUB;
+    case TOK_CONSTRUCTOR:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR;
+    case TOK_DESTRUCTOR:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_DESTRUCTOR;
     default:
         return BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION;
     }
+}
+
+/**
+ * The keyword of the kind of procedure a SUB or FUNCTION node is.
+ *
+ * @param node  the SUB or FUNCTION
+ * @return      TOK_SUB, TOK_FUNCTION, TOK_CONSTRUCTOR or TOK_DESTRUCTOR
+ */
+static token_type_t procedure_keyword(const ast_node_t *node) {
+    if (node->flags & AST_CONSTRUCTOR) {
+        return TOK_CONSTRUCTOR;
+    }
+    if (node->flags & AST_DESTRUCTOR) {
+        return TOK_DESTRUCTOR;
+    }
+    return node->kind == AST_SUB ? TOK_SUB : TOK_FUNCTION;
 }
 
 /**
@@ -70,7 +90,8 @@ static basic_error_code_t outside(token_type_t kind) {
  */
 static void check_jump(placement_t *pl, const ast_node_t *node) {
     bool ok;
-    if (node->op == TOK_SUB || node->op == TOK_FUNCTION) {
+    if (node->op == TOK_SUB || node->op == TOK_FUNCTION || node->op == TOK_CONSTRUCTOR
+        || node->op == TOK_DESTRUCTOR) {
         ok = pl->procedure == node->op;
     } else {
         ok = *loops(pl, node->op) > 0;
@@ -87,12 +108,17 @@ static void check_jump(placement_t *pl, const ast_node_t *node) {
  * @param node  the RETURN or RESULT
  */
 static void check_return(placement_t *pl, const ast_node_t *node) {
-    /* What it needs: a FUNCTION for a value, a SUB for a bare RETURN. */
+    /* What it needs: a FUNCTION for a value, a SUB (or a CONSTRUCTOR or
+     * DESTRUCTOR) for a bare RETURN. */
     token_type_t needs = node->kind == AST_RESULT || node->a ? TOK_FUNCTION : TOK_SUB;
-    if (pl->procedure == TOK_NONE) {
+    token_type_t in    = pl->procedure;
+    if (in == TOK_NONE) {
         semantic_raise(pl->s, outside(needs), node->line);
     }
-    if (pl->procedure != needs) {
+    if (needs == TOK_SUB && (in == TOK_CONSTRUCTOR || in == TOK_DESTRUCTOR)) {
+        return;
+    }
+    if (in != needs) {
         semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
     }
 }
@@ -110,7 +136,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     switch (node->kind) {
     case AST_SUB:
     case AST_FUNCTION:
-        pl->procedure = node->kind == AST_SUB ? TOK_SUB : TOK_FUNCTION;
+        pl->procedure = procedure_keyword(node);
         break;
     case AST_FOR:
     case AST_DO:

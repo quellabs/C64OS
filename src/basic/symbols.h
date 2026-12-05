@@ -21,7 +21,9 @@
  * value is a record (TYPE_RECORD) points to its TYPE. Its member
  * procedures are in another list, several of one name if overloaded;
  * each has its TYPE as owner, and its first parameter, THIS, refers to
- * the record it was called for.
+ * the record it was called for. Its constructors are in a list of their
+ * own (SUBs with SYM_CONSTRUCTOR, whose record is the TYPE), its
+ * destructor apart.
  */
 #ifndef SIXTYFOUR_BASIC_SYMBOLS_H
 #define SIXTYFOUR_BASIC_SYMBOLS_H
@@ -43,13 +45,17 @@ typedef enum {
 
 /* Symbol flags. */
 enum {
-    SYM_SHARED    = 1 << 0, /* DIM SHARED: seen inside SUBs and FUNCTIONs */
-    SYM_STATIC    = 1 << 1, /* STATIC: a procedure's, in a global slot */
-    SYM_LOCAL     = 1 << 2, /* its slot is in the procedure's frame */
-    SYM_PARAMETER = 1 << 3,
-    SYM_BYREF     = 1 << 4, /* a parameter that changes the caller's variable */
-    SYM_DYNAMIC   = 1 << 5, /* an array sized by REDIM: names() */
-    SYM_FOLDED    = 1 << 6, /* a CONST whose number is known before running: value */
+    SYM_SHARED      = 1 << 0, /* DIM SHARED: seen inside SUBs and FUNCTIONs */
+    SYM_STATIC      = 1 << 1, /* STATIC: a procedure's, in a global slot */
+    SYM_LOCAL       = 1 << 2, /* its slot is in the procedure's frame */
+    SYM_PARAMETER   = 1 << 3,
+    SYM_BYREF       = 1 << 4, /* a parameter that changes the caller's variable */
+    SYM_DYNAMIC     = 1 << 5, /* an array sized by REDIM: names() */
+    SYM_FOLDED      = 1 << 6, /* a CONST whose number is known before running: value */
+    SYM_CONSTRUCTOR = 1 << 7, /* a TYPE's constructor */
+    SYM_DESTRUCTS   = 1 << 8, /* a TYPE whose records have a destructor to run: its own,
+                                 or a field's */
+    SYM_RESULT_SET  = 1 << 9, /* a FUNCTION whose result is set by FUNCTION = value */
 };
 
 struct symbol {
@@ -65,11 +71,13 @@ struct symbol {
     symbol_t         *labels;     /* a SUB's or FUNCTION's labels */
     symbol_t         *fields;     /* a TYPE's fields */
     symbol_t         *methods;    /* a TYPE's member procedures */
-    const symbol_t   *owner;      /* a member procedure's TYPE */
-    const symbol_t   *record;     /* the TYPE of a record value (TYPE_RECORD) */
-    uint32_t          parameters; /* a SUB's or FUNCTION's parameter count */
-    uint32_t          frame;      /* a SUB's or FUNCTION's local slots; a TYPE's fields */
-    double            value;      /* a CONST's number, with SYM_FOLDED */
+    symbol_t         *constructors; /* a TYPE's constructors */
+    symbol_t         *destructor;   /* a TYPE's destructor, or NULL */
+    const symbol_t   *owner;        /* a member procedure's TYPE */
+    const symbol_t   *record;       /* the TYPE of a record value (TYPE_RECORD) */
+    uint32_t          parameters;   /* a SUB's or FUNCTION's parameter count */
+    uint32_t          frame;        /* a SUB's or FUNCTION's local slots; a TYPE's fields */
+    double            value;        /* a CONST's number, with SYM_FOLDED */
     uint32_t          length;
     char              name[BASIC_NAME_MAX + 1];
     symbol_t         *next; /* the next symbol of its scope */
@@ -98,15 +106,16 @@ typedef struct {
     uint32_t  globals;
 } symbols_mark_t;
 
-void           symbols_init(symbols_t *table, ast_arena_t *arena);
-symbols_mark_t symbols_mark(const symbols_t *table);
-void           symbols_rollback(symbols_t *table, symbols_mark_t mark);
-symbol_t      *symbols_find(symbol_t *list, const char *name, uint32_t length);
-symbol_t      *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
-                           symbol_kind_t kind);
-symbol_t      *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
-bool           symbols_is_place(const ast_node_t *node);
-bool           symbols_named(const symbol_t *sym, const char *name, uint32_t length);
-bool           symbols_is_method(const symbol_t *sym);
+void            symbols_init(symbols_t *table, ast_arena_t *arena);
+symbols_mark_t  symbols_mark(const symbols_t *table);
+void            symbols_rollback(symbols_t *table, symbols_mark_t mark);
+symbol_t       *symbols_find(symbol_t *list, const char *name, uint32_t length);
+symbol_t       *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
+                            symbol_kind_t kind);
+symbol_t       *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
+bool            symbols_is_place(const ast_node_t *node);
+bool            symbols_named(const symbol_t *sym, const char *name, uint32_t length);
+bool            symbols_is_method(const symbol_t *sym);
+const symbol_t *symbols_default_constructor(const symbol_t *type);
 
 #endif

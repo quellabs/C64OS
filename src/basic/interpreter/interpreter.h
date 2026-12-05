@@ -66,6 +66,12 @@ typedef struct {
     uint32_t      palette[256];     /* the default palette, for PALETTE on its own */
 } graphics_t;
 
+/* A list of cells, grown on the heap as needed (objects.c). */
+typedef struct {
+    cell_t **cells;
+    uint32_t count, room;
+} cell_list_t;
+
 /* The cells of one call of a SUB or FUNCTION. */
 typedef struct frame frame_t;
 
@@ -106,7 +112,10 @@ typedef struct {
     uint32_t           outer_count;
     interp_request_t   request;
     char               request_name[KERNAL_NAME_MAX + 1];
-    uint32_t           err; /* ERR: the number of the last error, 0 if none */
+    uint32_t           err;         /* ERR: the number of the last error, 0 if none */
+    cell_list_t        objects;     /* to destroy as their blocks end (objects.c) */
+    cell_list_t        temporaries; /* to destroy as their statements end */
+    cell_list_t        statics;     /* STATIC records, to destroy as the program ends */
 } interp_t;
 
 void    interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors);

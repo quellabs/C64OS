@@ -7,6 +7,7 @@
  *   expression.c   expressions and operators, variables and array
  *                  elements, putting values into them;
  *   record.c       records: making them, their fields' cells, WITH;
+ *   objects.c      destroying records: variables, parameters, temporaries;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
  *   print.c        PRINT and INPUT, on the screen and from files;
@@ -51,6 +52,7 @@ const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i);
 
 /* statements.c */
 flow_t exec_block(interp_t *in, const ast_node_t *list);
+flow_t exec_statements(interp_t *in, const ast_node_t *list);
 void   array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, uint32_t line);
 
 /* expression.c */
@@ -72,7 +74,9 @@ void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t val
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 
 /* record.c */
+cell_t         record_fields(interp_t *in, const symbol_t *type, uint32_t line);
 cell_t         record_make(interp_t *in, const symbol_t *type, uint32_t line);
+cell_t         eval_construct(interp_t *in, const ast_node_t *node);
 basic_array_t *array_make(interp_t *in, const basic_array_t *shape, const symbol_t *record,
                           uint32_t line);
 void           make_elements(interp_t *in, basic_array_t *a, uint64_t from, const symbol_t *record,
@@ -83,6 +87,18 @@ cell_t        *array_cell(interp_t *in, const ast_node_t *node);
 cell_t         eval_record(interp_t *in, const ast_node_t *node);
 void   fill_array(interp_t *in, basic_array_t *a, const ast_node_t *list, const symbol_t *sym);
 flow_t exec_with(interp_t *in, const ast_node_t *node);
+
+/* objects.c */
+void    destroy_cell(interp_t *in, cell_t *cell, uint32_t line);
+void    objects_add(interp_t *in, cell_t *cell, const symbol_t *sym, uint32_t line);
+void    objects_destroy(interp_t *in, uint32_t mark);
+void    statics_add(interp_t *in, cell_t *cell, const symbol_t *sym, uint32_t line);
+void    statics_destroy(interp_t *in);
+void    lists_free(interp_t *in);
+cell_t *temporary(interp_t *in, cell_t value, uint32_t line);
+void    temporaries_destroy(interp_t *in, uint32_t mark, uint32_t line);
+cell_t  settle(interp_t *in, const ast_node_t *from, cell_t value);
+cell_t  settle_start(interp_t *in, const ast_node_t *from, cell_t value);
 
 /* functions.c */
 cell_t call_builtin(interp_t *in, const ast_node_t *node);

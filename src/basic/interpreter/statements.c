@@ -33,13 +33,14 @@ static bool holds(const ast_node_t *list, const ast_node_t *node) {
 
 /**
  * Runs a block's statements in order. A GOTO to a label in it goes on
- * from there; anything else that leaves the block passes up.
+ * from there; anything else that leaves the block passes up. The
+ * variables made in it are not destroyed (exec_block does that).
  *
  * @param in    the interpreter
  * @param list  the statements
  * @return      how the block ended
  */
-flow_t exec_block(interp_t *in, const ast_node_t *list) {
+flow_t exec_statements(interp_t *in, const ast_node_t *list) {
     const ast_node_t *node = list;
     while (node) {
         flow_t flow = exec_statement(in, node);
@@ -55,14 +56,32 @@ flow_t exec_block(interp_t *in, const ast_node_t *list) {
 }
 
 /**
- * Whether a condition holds: anything but 0 counts as true.
+ * Runs a block, then destroys the variables made in it, however it ended.
+ *
+ * @param in    the interpreter
+ * @param list  the statements
+ * @return      how the block ended
+ */
+flow_t exec_block(interp_t *in, const ast_node_t *list) {
+    uint32_t mark = in->objects.count;
+    flow_t   flow = exec_statements(in, list);
+    objects_destroy(in, mark);
+    return flow;
+}
+
+/**
+ * Whether a condition holds: anything but 0 counts as true. Its
+ * temporaries are destroyed before what it decides runs.
  *
  * @param in    the interpreter
  * @param cond  the condition
  * @return      true if it holds
  */
 static bool truth(interp_t *in, const ast_node_t *cond) {
-    return eval_number(in, cond) != 0;
+    uint32_t mark   = in->temporaries.count;
+    bool     result = eval_number(in, cond) != 0;
+    temporaries_destroy(in, mark, cond->line);
+    return result;
 }
 
 /**
@@ -94,10 +113,12 @@ static bool loop_goes_on(flow_t flow, flow_t exit, flow_t next, flow_t *pass) {
 static flow_t exec_for(interp_t *in, const ast_node_t *node) {
     const ast_node_t *var  = node->a;
     const symbol_t   *sym  = var->symbol;
+    uint32_t          mark = in->temporaries.count;
     double            from = eval_number(in, node->b);
     double            to   = eval_number(in, node->c);
     double            step = node->d ? eval_number(in, node->d) : 1;
-    cell_t           *cell = variable_cell(in, sym);
+    temporaries_destroy(in, mark, node->line);
+    cell_t *cell = variable_cell(in, sym);
     store(in, sym, cell, cell_number(from), node->line);
 
     flow_t pass = FLOW_NEXT;
@@ -275,6 +296,25 @@ void array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, ui
 }
 
 /**
+ * Destroys the elements REDIM PRESERVE cuts off an array, the last first.
+ *
+ * @param in     the interpreter
+ * @param a      the array
+ * @param shape  its new dimensions and bounds
+ * @param line   the program line, for errors
+ */
+static void cut_elements(interp_t *in, basic_array_t *a, const basic_array_t *shape,
+                         uint32_t line) {
+    uint64_t count = 1;
+    for (uint32_t d = 0; d < shape->dimensions; d++) {
+        count *= shape->upper[d] >= shape->lower[d] ? shape->upper[d] - shape->lower[d] + 1 : 0;
+    }
+    for (uint64_t i = a->count; i-- > count;) {
+        destroy_cell(in, &a->cells[i], line);
+    }
+}
+
+/**
  * Sizes an array (DIM with bounds, REDIM): a new one, or with PRESERVE
  * the old one reshaped.
  *
@@ -297,9 +337,11 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
         }
     }
 
-    /* PRESERVE keeps the elements, and makes records for the new ones. */
+    /* PRESERVE keeps the elements, and makes records for the new ones;
+     * those cut off are destroyed. */
     cell_t *cell = decl->d ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
     if (preserve && cell->array) {
+        cut_elements(in, cell->array, &shape, decl->line);
         uint64_t kept = cell->array->count;
         value.array   = array_resize(in->heap, cell->array, &shape, decl->line);
         cell->array   = NULL;
@@ -311,9 +353,31 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
 }
 
 /**
+ * Runs REDIM: the old records of an array are destroyed before the new
+ * ones are made, unless PRESERVE keeps them. An array REDIM declares is
+ * destroyed when its block ends.
+ *
+ * @param in    the interpreter
+ * @param node  the REDIM
+ */
+static void exec_redim(interp_t *in, const ast_node_t *node) {
+    bool preserve = node->flags & AST_PRESERVE;
+    for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+        cell_t *cell = decl->d ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
+        if (!preserve) {
+            destroy_cell(in, cell, decl->line);
+        }
+        size_array(in, decl, preserve);
+        if (!decl->d) {
+            objects_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+        }
+    }
+}
+
+/**
  * Runs DIM or STATIC: every name starts again at its starting value, 0,
  * "", a new record, or as a new array. A STATIC variable starts only the
- * first time.
+ * first time. A DIM's records are destroyed when its block ends.
  *
  * @param in    the interpreter
  * @param node  the DIM
@@ -333,10 +397,15 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
         } else if (sym->kind == SYM_ARRAY) {
             cell_clear(in->heap, variable_cell(in, sym));
         } else {
-            cell_t value = decl->b       ? eval(in, decl->b)
+            cell_t value = decl->b       ? settle_start(in, decl->b, eval(in, decl->b))
                            : sym->record ? record_make(in, sym->record, decl->line)
                                          : cell_number(0);
             store(in, sym, variable_cell(in, sym), value, decl->line);
+        }
+        if (node->flags & AST_STATIC) {
+            statics_add(in, variable_cell(in, sym), sym, decl->line);
+        } else {
+            objects_add(in, variable_cell(in, sym), sym, decl->line);
         }
     }
 }
@@ -349,8 +418,9 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
  */
 static void exec_valued(interp_t *in, const ast_node_t *node) {
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
-        cell_t value = eval(in, decl->b);
+        cell_t value = settle_start(in, decl->b, eval(in, decl->b));
         store(in, decl->symbol, variable_cell(in, decl->symbol), value, decl->line);
+        objects_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
     }
 }
 
@@ -405,7 +475,7 @@ static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t 
  * @param node  the ASSIGN
  */
 static void exec_assign(interp_t *in, const ast_node_t *node) {
-    cell_t value = eval(in, node->b);
+    cell_t value = settle(in, node->b, eval(in, node->b));
     if (node->op != TOK_EQUAL) {
         cell_t old = cell_copy(target_cell(in, node->a));
         value      = compound(in, node, old, value);
@@ -447,18 +517,20 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         exec_restore(in, node);
         break;
     case AST_REDIM:
-        for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
-            size_array(in, decl, node->flags & AST_PRESERVE);
-        }
+        exec_redim(in, node);
         break;
     case AST_CALL: {
         cell_t result = node->b ? call_member(in, node->b, node->a)
                                 : call_procedure(in, node->symbol, NULL, node->a, node->line);
-        cell_clear(in->heap, &result);
+        if (result.tag == CELL_RECORD) {
+            temporary(in, result, node->line); /* destroyed when the statement ends */
+        } else {
+            cell_clear(in->heap, &result);
+        }
         break;
     }
     case AST_RESULT: {
-        cell_t value = eval(in, node->a);
+        cell_t value = settle(in, node->a, eval(in, node->a));
         store(in, in->frame->procedure, &in->frame->result, value, node->line);
         break;
     }
@@ -506,7 +578,7 @@ static flow_t exec_jump(interp_t *in, const ast_node_t *node) {
                                     : FLOW_CONTINUE_WHILE;
     case AST_RETURN:
         if (node->a) {
-            cell_t value = eval(in, node->a);
+            cell_t value = settle_start(in, node->a, eval(in, node->a));
             store(in, in->frame->procedure, &in->frame->result, value, node->line);
         }
         return FLOW_RETURN;
@@ -519,13 +591,13 @@ static flow_t exec_jump(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Runs one statement.
+ * Runs one statement, its temporaries not yet destroyed.
  *
  * @param in    the interpreter
  * @param node  the statement
  * @return      how it ended
  */
-static flow_t exec_statement(interp_t *in, const ast_node_t *node) {
+static flow_t run_statement(interp_t *in, const ast_node_t *node) {
     interp_poll(in, node->line);
     switch (node->kind) {
     case AST_IF:
@@ -552,4 +624,18 @@ static flow_t exec_statement(interp_t *in, const ast_node_t *node) {
         exec_simple(in, (ast_node_t *)node);
         return FLOW_NEXT;
     }
+}
+
+/**
+ * Runs one statement, then destroys the temporaries made in it.
+ *
+ * @param in    the interpreter
+ * @param node  the statement
+ * @return      how it ended
+ */
+static flow_t exec_statement(interp_t *in, const ast_node_t *node) {
+    uint32_t mark = in->temporaries.count;
+    flow_t   flow = run_statement(in, node);
+    temporaries_destroy(in, mark, node->line);
+    return flow;
 }

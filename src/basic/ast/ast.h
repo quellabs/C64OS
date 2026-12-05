@@ -34,6 +34,9 @@
  *             TYPE, flags COPY for TYPE<Vec>(v)
  *   LIST      an array's starting values, {1, 2}: a: the values, LISTs
  *             again for the inner dimensions
+ *   CONSTRUCT a record made by a constructor (check_types makes it of a
+ *             RECORD, T(5), or wraps a value that is converted or
+ *             copied): symbol: the constructor; a: its arguments
  *   OMITTED   an argument left out, as in COLOR , 2
  *
  *   Statements (a list of them is a block, chained through next)
@@ -93,12 +96,14 @@
  *   SHOW      text: what to show (DRIVES, PCI or USB)
  *   INCLUDE   text: the file's name
  *   SUB       text: the name; a: the parameters (DECLs); body; d: for a
- *             member procedure (SUB Vec.show), the TYPE's name (a NAME)
+ *             member procedure (SUB Vec.show), the TYPE's name (a NAME).
+ *             A CONSTRUCTOR or DESTRUCTOR is a SUB with flags CONSTRUCTOR
+ *             or DESTRUCTOR, named after its TYPE (text and d)
  *   FUNCTION  text: the name; a: the parameters; op: the result's type,
  *             and c its name as in DECL; body; d as for SUB
  *   DECLARE   a member procedure declared in a TYPE: text: the name; a:
  *             the parameters; op and c: a FUNCTION's result type, TOK_NONE
- *             for a SUB
+ *             for a SUB; flags CONSTRUCTOR or DESTRUCTOR for those
  *   TYPE      text: the name; a: the fields (DECLs), flags KEYWORD for
  *             one named as a keyword; b: the member procedures
  *             (DECLAREs); a field sized
@@ -128,6 +133,7 @@ typedef enum {
     AST_MEMBER,
     AST_RECORD,
     AST_LIST,
+    AST_CONSTRUCT,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,
@@ -205,6 +211,8 @@ enum {
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
     AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value */
     AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */
+    AST_CONSTRUCTOR = 1 << 20, /* a SUB or DECLARE that is a CONSTRUCTOR */
+    AST_DESTRUCTOR  = 1 << 21, /* a SUB or DECLARE that is a DESTRUCTOR */
 };
 
 typedef struct ast_node ast_node_t;

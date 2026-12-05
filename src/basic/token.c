@@ -127,8 +127,10 @@ bool token_reserved(token_type_t type) {
     case TOK_BYVAL:
     case TOK_CASE:
     case TOK_CONST:
+    case TOK_CONSTRUCTOR:
     case TOK_CONTINUE:
     case TOK_DECLARE:
+    case TOK_DESTRUCTOR:
     case TOK_DIM:
     case TOK_DO:
     case TOK_DOUBLE:

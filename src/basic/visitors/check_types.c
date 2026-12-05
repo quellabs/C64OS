@@ -32,6 +32,7 @@ typedef struct {
 static basic_type_t check_target(semantic_t *s, ast_node_t *node);
 static void         check_initializer(semantic_t *s, ast_node_t *value, const symbol_t *sym,
                                       const ast_node_t *bounds);
+static void         check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args);
 
 /**
  * Checks that an expression has the given type.
@@ -92,15 +93,19 @@ static const symbol_t *field_at(const symbol_t *type, uint32_t slot) {
 }
 
 /**
- * Whether a TYPE has a constructor of its own making, as FreeBASIC gives
- * one to a TYPE with a STRING field, a field with a starting value, an
- * array field sized later, or a field of such a TYPE. Its records made on
+ * Whether a TYPE has a constructor, its own or of FreeBASIC's making, as
+ * FreeBASIC gives one to a TYPE with a STRING field, a field with a
+ * starting value, an array field sized later, or a field of such a TYPE
+ * (and to one with a destructor). Its records made on
  * the spot can then only be empty or copies.
  *
  * @param type  the TYPE
  * @return      true if it has
  */
 static bool constructed(const symbol_t *type) {
+    if (type->constructors || type->destructor) {
+        return true;
+    }
     for (const symbol_t *f = type->fields; f; f = f->next) {
         if (f->type == TYPE_STRING || f->node->b || (f->flags & SYM_DYNAMIC)
             || (f->record && constructed(f->record))) {
@@ -128,6 +133,105 @@ static bool is_copy(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks that a constructor or destructor that runs has a definition, not
+ * only its DECLARE (UNDEFINED REFERENCE, as the linker says for fbc).
+ *
+ * @param s     the analysis
+ * @param sym   the constructor or destructor, or NULL for none
+ * @param line  the line it runs for
+ */
+static void expect_defined(semantic_t *s, const symbol_t *sym, uint32_t line) {
+    if (sym && sym->node->kind == AST_DECLARE) {
+        semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, line);
+    }
+}
+
+/**
+ * Makes a value into the argument of a constructor that makes the record
+ * instead: the node becomes the CONSTRUCT, its old self the argument.
+ *
+ * @param s     the analysis
+ * @param node  the value
+ * @param ctor  the constructor
+ */
+static void wrap_construct(semantic_t *s, ast_node_t *node, symbol_t *ctor) {
+    expect_defined(s, ctor, node->line);
+    ast_node_t *inner = ast_new(s->arena, AST_NAME, node->line);
+    *inner            = *node;
+    inner->next       = NULL;
+
+    ast_node_t *next = node->next;
+    *node            = (ast_node_t){ 0 };
+    node->kind       = AST_CONSTRUCT;
+    node->line       = inner->line;
+    node->symbol     = ctor;
+    node->a          = inner;
+    node->next       = next;
+    check_arguments(s, ctor, node->a);
+}
+
+/**
+ * Has a value that goes where a record of a TYPE with constructors is
+ * made (a starting value, an argument, RETURN) made by one, as FreeBASIC
+ * does: a value of another type by a constructor that takes it
+ * (DIM r AS T = 5), a record of the TYPE that is copied, a variable's or
+ * a FUNCTION's result, by a copy constructor if the TYPE has one. A
+ * record made on the spot is the record itself, as is any record for a
+ * BYREF parameter.
+ *
+ * @param s       the analysis
+ * @param node    the value
+ * @param record  the TYPE wanted, or NULL for a number or string
+ * @param byref   true for a BYREF parameter
+ */
+static void construct_from(semantic_t *s, ast_node_t *node, const symbol_t *record, bool byref) {
+    if (!record || !record->constructors || node->kind == AST_RECORD || node->kind == AST_LIST
+        || node->kind == AST_CONSTRUCT) {
+        return;
+    }
+    bool same = check_expression(s, node) == TYPE_RECORD && node->symbol->record == record;
+    if (same && byref) {
+        return;
+    }
+
+    /* A constructor that takes the value alone, if there is one. */
+    ast_node_t alone = *node;
+    alone.next       = NULL;
+    symbol_t *ctor =
+        select_overload(s, record->constructors, record->constructors, &alone, node->line, false);
+    if (ctor) {
+        wrap_construct(s, node, ctor);
+    }
+}
+
+/**
+ * Checks a record made by one of its TYPE's constructors, TYPE<T>(5) or
+ * T(5): the one the arguments fit (it becomes a CONSTRUCT), which runs and
+ * so must be defined, as must the destructor. One record of the TYPE that
+ * no constructor takes is copied.
+ *
+ * @param s     the analysis
+ * @param node  the RECORD
+ * @return      its type, TYPE_RECORD
+ */
+static basic_type_t constructor_type(semantic_t *s, ast_node_t *node) {
+    const symbol_t *type = node->symbol;
+    bool            copy = node->a && is_copy(s, node);
+    symbol_t       *ctor =
+        select_overload(s, type->constructors, type->constructors, node->a, node->line, !copy);
+    if (!ctor) {
+        node->flags |= AST_COPY;
+        return TYPE_RECORD;
+    }
+    expect_defined(s, ctor, node->line);
+    expect_defined(s, type->destructor, node->line);
+    node->kind   = AST_CONSTRUCT;
+    node->symbol = ctor;
+    check_arguments(s, ctor, node->a);
+    return TYPE_RECORD;
+}
+
+/**
  * Checks a record made on the spot: its values go to the TYPE's fields in
  * order, the fields left over keep their starting values. One value that
  * is a record of the TYPE itself is copied. Without a TYPE of its own or
@@ -141,6 +245,9 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
     const symbol_t *type = node->symbol;
     if (!type) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    if (type->constructors) {
+        return constructor_type(s, node);
     }
     uint32_t count = ast_list_count(node->a);
     if (count > type->frame) {
@@ -317,6 +424,7 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
         basic_type_t    type   = semantic_keyword_type(param->op);
         const symbol_t *record = param->symbol->record;
         if (!(param->flags & AST_ARRAY)) {
+            construct_from(s, arg, record, semantic_byref(param));
             expect_like(s, arg, type, record);
             continue;
         }
@@ -423,7 +531,8 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
     if (!symbols_is_method(member->symbol)) {
         semantic_raise(s, BASIC_ERR_EXPECTED_EQUAL, member->line); /* r.field as a statement */
     }
-    member->symbol = select_overload(s, member->symbol, args, member->line);
+    member->symbol = select_overload(s, member->symbol->owner->methods, member->symbol, args,
+                                     member->line, true);
     if (member->symbol->node->kind == AST_DECLARE) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, member->line);
     }
@@ -522,6 +631,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_RECORD:
         type = record_type(s, node);
         break;
+    case AST_CONSTRUCT:
+        type = TYPE_RECORD; /* its arguments were checked when it was made */
+        break;
     case AST_BUILTIN: {
         const builtin_t *sig = builtin_function(node->op);
         check_builtin(s, sig, node->a, node->line);
@@ -590,6 +702,9 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         if (node->op != TOK_EQUAL) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
         }
+        if (node->b->kind != AST_RECORD && check_expression(s, node->b) != TYPE_RECORD) {
+            semantic_raise(s, BASIC_ERR_INVALID_ASSIGNMENT, node->line); /* r = 5 */
+        }
         expect_like(s, node->b, TYPE_RECORD, node->a->symbol->record);
         return;
     }
@@ -615,26 +730,25 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks a declaration: array bounds are numbers, a starting value has
- * the declared type.
+ * Checks that the records DIM or REDIM makes without a starting value (a
+ * variable's, or every element's) can be made: a TYPE with constructors
+ * must have one without arguments.
  *
  * @param s     the analysis
- * @param node  the DIM, REDIM, VAR, CONST or TYPE
+ * @param node  the DIM, REDIM or other declaration
+ * @param decl  one of its DECLs
  */
-static void check_declaration(semantic_t *s, const ast_node_t *node) {
-    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
-        for (ast_node_t *range = decl->a; range && range->b; range = range->next) {
-            if (range->a) {
-                expect(s, range->a, TYPE_DOUBLE);
-            }
-            expect(s, range->b, TYPE_DOUBLE);
-        }
-        if (decl->d) {
-            check_expression(s, decl->d->b);
-        }
-        if (decl->b) {
-            check_initializer(s, decl->b, decl->symbol, decl->a);
-        }
+static void expect_constructible(semantic_t *s, const ast_node_t *node, const ast_node_t *decl) {
+    const symbol_t *record = decl->symbol ? decl->symbol->record : NULL;
+    bool makes = node->kind == AST_REDIM || (node->kind == AST_DIM && (!decl->b || decl->a));
+    if (makes && record && record->constructors && !symbols_default_constructor(record)) {
+        semantic_raise(s, BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, decl->line);
+    }
+    if (makes && record) {
+        expect_defined(s, symbols_default_constructor(record), decl->line);
+    }
+    if (record) {
+        expect_defined(s, record->destructor, decl->line);
     }
 }
 
@@ -748,10 +862,41 @@ static void check_call(checker_t *c, ast_node_t *node) {
         check_builtin(c->s, builtin_command(node->op), node->a, node->line);
         break;
     default: /* RETURN and RESULT: the FUNCTION's type */
+        if (node->a && node->kind == AST_RETURN) {
+            construct_from(c->s, node->a, c->procedure->record, false);
+        }
         if (node->a) {
             expect_like(c->s, node->a, c->procedure->type, c->procedure->record);
         }
         break;
+    }
+}
+
+/**
+ * Checks a declaration: array bounds are numbers, a starting value has
+ * the declared type.
+ *
+ * @param s     the analysis
+ * @param node  the DIM, REDIM, VAR, CONST or TYPE
+ */
+static void check_declaration(semantic_t *s, const ast_node_t *node) {
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        for (ast_node_t *range = decl->a; range && range->b; range = range->next) {
+            if (range->a) {
+                expect(s, range->a, TYPE_DOUBLE);
+            }
+            expect(s, range->b, TYPE_DOUBLE);
+        }
+        if (decl->d) {
+            check_expression(s, decl->d->b);
+        }
+        expect_constructible(s, node, decl);
+        if (decl->b && decl->symbol->kind != SYM_ARRAY) {
+            construct_from(s, decl->b, decl->symbol->record, false);
+        }
+        if (decl->b) {
+            check_initializer(s, decl->b, decl->symbol, decl->a);
+        }
     }
 }
 

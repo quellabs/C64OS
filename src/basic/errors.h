@@ -106,6 +106,14 @@
     X(EXPECTED_EQUAL, "EXPECTED '='", 0)                                                           \
     X(END_SCOPE_WITHOUT_SCOPE, "END SCOPE WITHOUT SCOPE", 0)                                       \
     X(EXPECTED_END_SCOPE, "EXPECTED 'END SCOPE'", 0)                                               \
+    X(EXPECTED_END_CONSTRUCTOR, "EXPECTED 'END CONSTRUCTOR'", 0)                                   \
+    X(EXPECTED_END_DESTRUCTOR, "EXPECTED 'END DESTRUCTOR'", 0)                                     \
+    X(DESTRUCTOR_PARAMETERS, "A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS", 0)                     \
+    X(NO_DEFAULT_CONSTRUCTOR, "TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR", 0)                       \
+    X(ILLEGAL_OUTSIDE_CONSTRUCTOR, "ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK", 0)                       \
+    X(ILLEGAL_OUTSIDE_DESTRUCTOR, "ILLEGAL OUTSIDE A DESTRUCTOR BLOCK", 0)                         \
+    X(INVALID_ASSIGNMENT, "INVALID ASSIGNMENT/CONVERSION", 0)                                      \
+    X(EXPECTED_CLASS_IDENTIFIER, "EXPECTED CLASS OR UDT IDENTIFIER", 0)                            \
     X(KEYWORD_FIELDS_IN_CLASS,                                                                     \
       "FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES", \
       0)
