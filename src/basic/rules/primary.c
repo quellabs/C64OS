@@ -436,8 +436,8 @@ ast_node_t *rule_primary(parser_t *p) {
         missing_operand(p);
     }
     lexer_next(&p->lx);
-    if (sig->min > 0 && !token_runtime(t.type)) {
-        intrinsic_open(p);
+    if (sig->min > 0 && !token_runtime(t.type) && !token_file_bi(t.type)) {
+        intrinsic_open(p); /* file.bi's are declared functions: FILELEN() is a count */
     }
     ast_node_t *node = parser_node(p, AST_BUILTIN, t.line);
     node->op         = t.type;

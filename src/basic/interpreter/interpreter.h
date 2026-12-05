@@ -51,6 +51,7 @@ typedef struct {
     uint32_t number; /* its #number; 0: not in use */
     int64_t  handle;
     bool     writing;  /* FOR OUTPUT or FOR APPEND */
+    bool     append;   /* FOR APPEND */
     uint64_t size;     /* reading: the file's size; writing: the size so far */
     uint64_t position; /* reading: of the next byte to take */
     uint32_t buffered; /* bytes in the buffer: read and not taken, or to write */

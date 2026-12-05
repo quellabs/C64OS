@@ -1587,11 +1587,34 @@ static void name_arguments(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Whether every argument a call leaves out has a value to stand in for
+ * it: a built-in whose optional parameters (from min on) may be left
+ * out anywhere (BUILTIN_OMIT), as LOCATE(, 7) and FILEATTR(1, ).
+ *
+ * @param sig   the built-in's signature, or NULL
+ * @param args  the arguments
+ * @return      true if they all may be left out
+ */
+static bool omitted_optional(const builtin_t *sig, const ast_node_t *args) {
+    if (!sig || !(sig->flags & BUILTIN_OMIT)) {
+        return false;
+    }
+    uint32_t i = 0;
+    for (; args; args = args->next, i++) {
+        if (args->kind == AST_OMITTED && i < sig->min) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Checks the arguments a built-in function's call leaves out, f(, 1), as
  * fbc does: one it parses itself reads none there (EXPECTED EXPRESSION).
- * A run-time procedure takes none (ARGUMENT COUNT MISMATCH, or EXPECTED
- * ')' for one without parameters); an overloaded one passes over one left
- * out at the end, VAL("1", ), and fits no overload with another.
+ * A run-time procedure, or one of file.bi's, takes none (ARGUMENT COUNT MISMATCH, or EXPECTED
+ * ')' for one without parameters), but for its optional parameters
+ * (omitted_optional); an overloaded one passes over one left out at the
+ * end, VAL("1", ), and fits no overload with another.
  *
  * @param r     the pass
  * @param node  the BUILTIN
@@ -1603,7 +1626,7 @@ static void builtin_omitted(const resolver_t *r, ast_node_t *node) {
         last    = arg;
         omitted = arg->kind == AST_OMITTED && !omitted ? arg : omitted;
     }
-    if (!omitted) {
+    if (!omitted || omitted_optional(builtin_function(node->op), node->a)) {
         return;
     }
 
@@ -1611,7 +1634,7 @@ static void builtin_omitted(const resolver_t *r, ast_node_t *node) {
     if ((keyword == TOK_UBOUND || keyword == TOK_LBOUND) && node->a == omitted) {
         semantic_raise_early(r->s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line); /* the array's */
     }
-    if (!token_runtime(keyword)) {
+    if (!token_runtime(keyword) && !token_file_bi(keyword)) {
         semantic_raise_early(r->s, BASIC_ERR_EXPECTED_EXPRESSION, node->line);
     }
     if (!token_overloaded(keyword)) {

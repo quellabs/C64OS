@@ -41,30 +41,59 @@ static void color(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * LOCATE row, col: moves the cursor, counting from 1; one left out, or 0,
- * stays as it is. A third value (FreeBASIC's cursor on or off) is
- * ignored. As fbc's fb_Locate, a row or column off the screen moves
- * nothing and is no error; ERR is 0 either way (it locates again with
- * nothing to change, which clears the error).
+ * The value of one of LOCATE's numbers, or a default if it is left out.
+ *
+ * @param in        the interpreter
+ * @param node      the COMMAND or BUILTIN
+ * @param index     the number's place, from 0
+ * @param fallback  the default
+ * @return          the value
+ */
+static int64_t locate_value(interp_t *in, const ast_node_t *node, uint32_t index,
+                            int64_t fallback) {
+    const ast_node_t *arg = argument(node, index);
+    return arg ? eval_integer(in, arg) : fallback;
+}
+
+/**
+ * LOCATE row, col, cursor, start, stop, as a statement and as a function:
+ * moves the cursor, counting from 1 (one left out, or 0, stays as it is),
+ * and turns the cursor on (1) or off (0) in text mode. As fbc's
+ * fb_Locate, a row or column off the screen moves nothing and is no
+ * error; ERR is 0 either way (it locates again with nothing to change,
+ * which clears the error). start and stop, the cursor's shape on a PC's
+ * text screen, change nothing, as on fbc's own console.
  *
  * @param in    the interpreter
- * @param node  the COMMAND
+ * @param node  the COMMAND or BUILTIN
+ * @return      where the cursor is: column + row * 256, in text mode
+ *              + &H10000 if the cursor showed before
  */
-static void locate(interp_t *in, const ast_node_t *node) {
+double interp_locate(interp_t *in, const ast_node_t *node) {
     int col, row, cols, rows;
     in->io->cursor_get(in->io, &col, &row);
     in->io->screen_size(in->io, &cols, &rows);
-    int64_t r = argument(node, 0) ? eval_integer(in, argument(node, 0)) : 0;
-    int64_t c = argument(node, 1) ? eval_integer(in, argument(node, 1)) : 0;
-    if (argument(node, 2)) {
-        eval_number(in, argument(node, 2));
+    int64_t r      = locate_value(in, node, 0, 0);
+    int64_t c      = locate_value(in, node, 1, 0);
+    int64_t cursor = locate_value(in, node, 2, -1);
+    locate_value(in, node, 3, 0);
+    locate_value(in, node, 4, 0);
+
+    /* Off the screen, the cursor stays where it is. */
+    in->err = 0;
+    if ((r == 0 || (r >= 1 && r <= rows)) && (c == 0 || (c >= 1 && c <= cols))) {
+        col = c ? (int)c - 1 : col;
+        row = r ? (int)r - 1 : row;
+        in->io->cursor_set(in->io, col, row);
     }
 
-    in->err = 0;
-    if ((r != 0 && (r < 1 || r > rows)) || (c != 0 && (c < 1 || c > cols))) {
-        return;
+    /* fbc's graphics screens have no cursor to turn on or off. */
+    double place = (col + 1) + (row + 1) * 256.0;
+    if (in->graphics.shown) {
+        return place;
     }
-    in->io->cursor_set(in->io, c ? (int)c - 1 : col, r ? (int)r - 1 : row);
+    bool showed = in->io->cursor_show(in->io, cursor >= 0 ? cursor != 0 : -1);
+    return place + (showed ? 0x10000 : 0);
 }
 
 /**
@@ -145,7 +174,7 @@ void exec_command(interp_t *in, const ast_node_t *node) {
         color(in, node);
         break;
     case TOK_LOCATE:
-        locate(in, node);
+        interp_locate(in, node);
         break;
     case TOK_BORDER:
         in->io->border(in->io, rgb_value(in, required(in, node, 0)));

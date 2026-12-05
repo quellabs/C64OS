@@ -445,6 +445,8 @@ static void describe(int i, kernal_file_info_t *info) {
     const char *slash = strrchr(entries[i].path, '/');
     info->size        = entries[i].size;
     info->attributes  = entries[i].attributes;
+    info->modified    = (kernal_clock_t){ .year = 2026, .month = 12, .day = 5, .hour = 13,
+                                          .minute = 45, .second = 30 };
     snprintf(info->name, sizeof info->name, "%s", slash ? slash + 1 : entries[i].path);
 }
 

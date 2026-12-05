@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include "shared/kernal.h"
 
+void    files_init(void);
 int64_t files_open(const char *path);
 
 int64_t files_open_mode(const char *path, int64_t mode);

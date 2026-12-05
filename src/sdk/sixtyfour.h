@@ -106,6 +106,17 @@ static inline int k_cursor_set(int col, int row) {
 }
 
 /**
+ * Shows or hides the text cursor; hidden, it does not show even while a
+ * line is typed.
+ *
+ * @param show  1 to show it, 0 to hide it, -1 to leave it as it is
+ * @return      1 if it showed before, else 0
+ */
+static inline int k_cursor_show(int show) {
+    return KERNAL_FUNCTION(int (*)(int), KERNAL_CURSOR_SHOW)(show);
+}
+
+/**
  * Sets the colours for text printed from now on.
  *
  * @param fg  text colour, 0x00RRGGBB (such as K_WHITE)
@@ -368,6 +379,16 @@ static inline int64_t k_mkdir(const char *path) {
  */
 static inline int64_t k_rmdir(const char *path) {
     return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_RMDIR)(path);
+}
+
+/**
+ * Reads the real-time clock: the date and the time of day.
+ *
+ * @param now  filled in
+ * @return     0, or a KERNAL_ERR_* code
+ */
+static inline int64_t k_clock(kernal_clock_t *now) {
+    return KERNAL_FUNCTION(int64_t (*)(kernal_clock_t *), KERNAL_CLOCK)(now);
 }
 
 /* ---- Memory and programs --------------------------------------------------

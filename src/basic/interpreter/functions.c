@@ -382,24 +382,45 @@ static basic_string_t *inkey(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * TIME: the hours, minutes and seconds since start-up, as "HH:MM:SS".
+ * Writes a number as two digits or more, padded with zeros, for TIME and
+ * DATE.
+ *
+ * @param out     where the digits go
+ * @param value   the number
+ * @param digits  how many digits
+ */
+static void put_digits(char *out, uint32_t value, uint32_t digits) {
+    for (uint32_t i = digits; i > 0; i--) {
+        out[i - 1] = (char)('0' + value % 10);
+        value /= 10;
+    }
+}
+
+/**
+ * TIME and DATE: the real-time clock's time as "hh:mm:ss", and its date
+ * as "mm-dd-yyyy", as FreeBASIC gives them (rtlib time_time.c,
+ * time_date.c).
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
- * @return      the time, a new string
+ * @return      the text, a new string
  */
-static basic_string_t *time_text(interp_t *in, const ast_node_t *node) {
-    uint64_t       seconds  = in->io->ticks(in->io) / 60;
-    const uint64_t parts[3] = { seconds / 3600 % 24, seconds / 60 % 60, seconds % 60 };
-    char           text[8];
-    for (uint32_t i = 0; i < 3; i++) {
-        text[i * 3]     = (char)('0' + parts[i] / 10);
-        text[i * 3 + 1] = (char)('0' + parts[i] % 10);
-        if (i < 2) {
-            text[i * 3 + 2] = ':';
-        }
+static basic_string_t *clock_text(interp_t *in, const ast_node_t *node) {
+    kernal_clock_t now;
+    in->io->clock(in->io, &now);
+    char text[10];
+    if (node->op == TOK_TIME) {
+        put_digits(text, now.hour, 2);
+        put_digits(text + 3, now.minute, 2);
+        put_digits(text + 6, now.second, 2);
+        text[2] = text[5] = ':';
+        return string_new(in->heap, text, 8, node->line);
     }
-    return string_new(in->heap, text, 8, node->line);
+    put_digits(text, now.month, 2);
+    put_digits(text + 3, now.day, 2);
+    put_digits(text + 6, now.year, 4);
+    text[2] = text[5] = '-';
+    return string_new(in->heap, text, 10, node->line);
 }
 
 /**
@@ -432,7 +453,8 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
     case TOK_INKEY:
         return inkey(in, node);
     case TOK_TIME:
-        return time_text(in, node);
+    case TOK_DATE:
+        return clock_text(in, node);
     case TOK_CURDIR:
     case TOK_CD:
     case TOK_DRIVE:
@@ -481,6 +503,14 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return graphics_point(in, node);
     case TOK_FILEEXISTS:
         return file_exists(in, node);
+    case TOK_FILELEN:
+    case TOK_FILEDATETIME:
+    case TOK_FILEATTR:
+    case TOK_FILEFLUSH:
+    case TOK_FILESETEOF:
+        return file_bi_function(in, node);
+    case TOK_LOCATE:
+        return interp_locate(in, node);
     case TOK_KILL:
     case TOK_NAME:
     case TOK_MKDIR:

@@ -18,13 +18,18 @@
 
 /**
  * Reads the name of a SUB or FUNCTION: its own, or Type.name for a member
- * procedure, whose TYPE's name then goes to d.
+ * procedure, whose TYPE's name then goes to d. One of file.bi's functions,
+ * once it is included, has a DECLARE there it does not match, as fbc says.
  *
  * @param p     the parser
  * @param kind  AST_SUB or AST_FUNCTION
  * @return      the node
  */
 static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
+    token_t t = lexer_peek(&p->lx);
+    if (token_file_bi(t.type)) {
+        parser_raise(p, BASIC_ERR_RETURN_TYPE_MISMATCH, t.line); /* SUB filelen */
+    }
     ast_node_t *node = parser_name(p, kind);
     if (!lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
         return node;
@@ -33,9 +38,9 @@ static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
     owner->text       = node->text;
     owner->length     = node->length;
 
-    token_t t    = parser_name_token(p);
-    node->text   = p->lx.source + t.offset;
-    node->length = t.length;
+    token_t name = parser_name_token(p);
+    node->text   = p->lx.source + name.offset;
+    node->length = name.length;
     node->d      = owner;
     return node;
 }

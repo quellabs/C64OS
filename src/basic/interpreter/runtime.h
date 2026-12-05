@@ -131,7 +131,8 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node);
 double interp_timer(interp_t *in);
 
 /* commands.c */
-void exec_command(interp_t *in, const ast_node_t *node);
+void   exec_command(interp_t *in, const ast_node_t *node);
+double interp_locate(interp_t *in, const ast_node_t *node);
 
 /* print.c */
 void exec_print(interp_t *in, const ast_node_t *node);
@@ -143,13 +144,18 @@ cell_t eval_width(interp_t *in, const ast_node_t *node);
 void   width_forget(interp_t *in);
 
 /* files.c */
+#define FILE_NUMBER_MAX 255 /* the highest #number, as in FreeBASIC */
 void          exec_open(interp_t *in, const ast_node_t *node);
 void          exec_close(interp_t *in, const ast_node_t *node);
 basic_file_t *file_find(interp_t *in, int64_t number);
 basic_file_t *file_for(interp_t *in, const ast_node_t *number);
 bool          file_at_end(const basic_file_t *f);
-void   file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line);
-double file_function(interp_t *in, const ast_node_t *node);
+void    file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line);
+double  file_function(interp_t *in, const ast_node_t *node);
+int64_t file_flush(interp_t *in, basic_file_t *f);
+
+/* file_bi.c */
+double file_bi_function(interp_t *in, const ast_node_t *node);
 
 /* file_manage.c */
 void   exec_manage_command(interp_t *in, const ast_node_t *node);

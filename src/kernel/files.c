@@ -1,5 +1,7 @@
 #include "kernel/files.h"
 #include "kernel/files_internal.h"
+#include "drivers/rtc.h"
+#include "fs/fat32.h"
 #include "fs/volumes.h"
 #include "lib/lib.h"
 #include <stdbool.h>
@@ -147,14 +149,44 @@ bool files_directory_open(const volume_t *volume, uint32_t directory) {
 }
 
 /**
- * Describes a directory entry the way programs see it.
+ * The clock's date and time as FAT packs them (fat32_clock_t), for the
+ * entries files make and change. FAT's dates run from 1980 to 2107.
+ *
+ * @return  the date in the top 16 bits, the time in the low 16
+ */
+static uint32_t fat_now(void) {
+    kernal_clock_t c;
+    rtc_read(&c);
+    uint32_t year = c.year < 1980 ? 0 : c.year > 2107 ? 127 : c.year - 1980u;
+    uint32_t date = year << 9 | (uint32_t)c.month << 5 | c.day;
+    uint32_t time = (uint32_t)c.hour << 11 | (uint32_t)c.minute << 5 | c.second / 2u;
+    return date << 16 | time;
+}
+
+/**
+ * Has the files the KERNAL writes dated by the real-time clock.
+ */
+void files_init(void) {
+    fat32_set_clock(fat_now);
+}
+
+/**
+ * Describes a directory entry the way programs see it: its last change
+ * unpacked from FAT's date and time.
  *
  * @param entry  the entry
  * @param info   filled in
  */
 static void describe(const fat32_entry_t *entry, kernal_file_info_t *info) {
-    info->size       = entry->size;
-    info->attributes = entry->attributes & ATTRIBUTE_MASK;
+    info->size              = entry->size;
+    info->attributes        = entry->attributes & ATTRIBUTE_MASK;
+    info->modified.year     = (uint16_t)(1980 + (entry->write_date >> 9));
+    info->modified.month    = (uint8_t)(entry->write_date >> 5 & 0x0F);
+    info->modified.day      = (uint8_t)(entry->write_date & 0x1F);
+    info->modified.hour     = (uint8_t)(entry->write_time >> 11);
+    info->modified.minute   = (uint8_t)(entry->write_time >> 5 & 0x3F);
+    info->modified.second   = (uint8_t)((entry->write_time & 0x1F) * 2);
+    info->modified.reserved = 0;
     memcpy(info->name, entry->name, strlen(entry->name) + 1);
 }
 

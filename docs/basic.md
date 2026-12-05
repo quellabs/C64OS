@@ -124,7 +124,7 @@ except of a record's fields (see "Records"); `DIM print AS INTEGER` is
 
 Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
-`EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOCATE`, `LOF`,
+`DATE`, `EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOCATE`, `LOF`,
 `MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
 `SCREENINFO`, `SCREENRES`, `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
 `VALINT`, `VALLNG`, `VALUINT` and `VALULNG`. Their
@@ -1286,7 +1286,7 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT`; `SPC`, `TAB` and `USING` are below |
 | `WIDTH` | see below: the screen keeps its size |
 | `CLS` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it) |
-| `LOCATE row, col` | moves the cursor (from 1); either may be left out (or 0: stays). As in FreeBASIC, a place off the screen does nothing, and is no error |
+| `LOCATE row, col, cursor` | moves the cursor (from 1); either may be left out (or 0: stays). As in FreeBASIC, a place off the screen does nothing, and is no error. `cursor` 0 hides the cursor in text mode, 1 shows it again (a program's end shows it too); FreeBASIC's fourth and fifth numbers, the cursor's shape, change nothing. As a function, `LOCATE(...)` gives where the cursor is then: column + row * 256, plus `&H10000` if the cursor showed before; in a graphics mode column + row * 256 + `&H101` |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
 | `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. Coordinates may be off the screen, up to ±65535 |
@@ -1476,11 +1476,20 @@ renamed and deleted.
 | `SixtyFour.Drive()` | the selected drive's letter, such as `A` |
 | `FILEEXISTS("NAME.TXT")` | true if the file exists (in a program after `#include "file.bi"`, as in FreeBASIC) |
 
-`#include "file.bi"` is built in, as FreeBASIC's header: it makes
-`FILECOPY` and `FILEEXISTS` known to the program from there on, with its
-constants (`fbFileModeBinary` and the others); without it they are
-ordinary names. Its other functions (`FILELEN`, `FILEATTR`, `FILEFLUSH`,
-`FILEDATETIME`, `FILESETEOF`) are not there yet.
+`#include "file.bi"` is built in, as FreeBASIC's header: it makes its
+functions known to the program from there on, with its constants
+(`fbFileModeBinary` and the others); without it they are ordinary names.
+Besides `FILECOPY` and `FILEEXISTS` these are:
+
+| Function | Gives |
+|---|---|
+| `FILELEN("NAME.TXT")` | the file's size in bytes; 0 for a file that is not there, `ERR` then 1 |
+| `FILEDATETIME("NAME.TXT")` | when the file last changed, as FreeBASIC's date serial number (days since 30 December 1899, the time of day as the fraction); 0 for a file that is not there |
+| `FILEATTR(n, what)` | for the file open as `#n`: `what` 1 (`fbFileAttrMode`, left out too) its mode (1 input, 2 output, 8 append; 32, binary, for a number not open), 2 (`fbFileAttrHandle`) the KERNAL's handle, 3 (`fbFileAttrEncoding`) its encoding, always 0 (ASCII). Another question, or a number above 255, is 0 with `ERR` 1 |
+| `FILEFLUSH(n)` | writes out what the file open for writing as `#n` has waiting; without `n` (or -1), every such file. 0, or 1 (`ERR` too) for a number not open for writing |
+| `FILESETEOF(n)` | ends the file open for writing as `#n` where it is written, which it always does: so as `FILEFLUSH(n)` |
+
+Each may be called as a statement, its value let go: `FILEFLUSH 1`.
 
 Reading and writing files:
 
@@ -1578,7 +1587,7 @@ As in FreeBASIC:
 | Strings | `LEN` (of a number, its size in bytes, as fbc's `SIZEOF`: `LEN(TRUE)` is 1, `LEN(5)` 8), `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `VALINT(s)`, `VALLNG(s)`, `VALUINT(s)`, `VALULNG(s)` (see below), `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)`; to a type: `CBYTE`, `CUBYTE`, `CSHORT`, `CUSHORT`, `CINT`, `CUINT`, `CLNG`, `CULNG`, `CLNGINT`, `CULNGINT`, `CSNG`, `CDBL`, `CSIGN`, `CUNSG`, `CAST(type, x)` (see below) |
 | Choosing | `IIF(condition, yes, no)` (see below) |
-| Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
+| Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (the clock's time, `"hh:mm:ss"`), `DATE` (its date, `"mm-dd-yyyy"`, as in FreeBASIC) |
 | System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none) and `ERL` (its line; see "Handling errors") |
 
 `RND` gives the numbers FreeBASIC's own generators give, so a program
@@ -1935,7 +1944,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `DRIVE`, `SHOW`, `HELP`, `CLR`, `LOAD`, `RUN`, `NEW`), which a program
   does not see, and the `SixtyFour` namespace, which is what a program
   uses of them.
-- `TIMER` and `TIME` count from start-up until there is a real clock.
+- `TIMER` counts from start-up, not from midnight.
 
 ## Known differences from FreeBASIC
 

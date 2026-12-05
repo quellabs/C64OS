@@ -111,6 +111,8 @@ bool fixed_reads_whole(token_type_t op) {
     case TOK_DRIVE:
     case TOK_FILECOPY:
     case TOK_FILEEXISTS:
+    case TOK_FILEDATETIME:
+    case TOK_FILELEN:
     case TOK_KILL:
     case TOK_LOAD:
     case TOK_MKDIR:

@@ -99,6 +99,18 @@ static int io_cursor_set(basic_io_t *io, int col, int row) {
 }
 
 /**
+ * Shows or hides the cursor.
+ *
+ * @param io    unused
+ * @param show  1 to show it, 0 to hide it, -1 to leave it
+ * @return      1 if it showed before, else 0
+ */
+static int io_cursor_show(basic_io_t *io, int show) {
+    (void)io;
+    return k_cursor_show(show);
+}
+
+/**
  * The text grid's size, as the console uses it: text memory's, or with a
  * bitmap shown its 8x8 cells' (drivers/video, bitmap_cols).
  *
@@ -157,6 +169,17 @@ static void io_border(basic_io_t *io, uint32_t colour) {
 static uint64_t io_ticks(basic_io_t *io) {
     (void)io;
     return k_ticks();
+}
+
+/**
+ * Reads the real-time clock.
+ *
+ * @param io   unused
+ * @param now  filled in
+ */
+static void io_clock(basic_io_t *io, kernal_clock_t *now) {
+    (void)io;
+    k_clock(now);
 }
 
 /**
@@ -492,11 +515,13 @@ static basic_io_t machine = {
     .try_key     = io_try_key,
     .cursor_get  = io_cursor_get,
     .cursor_set  = io_cursor_set,
+    .cursor_show = io_cursor_show,
     .screen_size = io_screen_size,
     .clear       = io_clear,
     .colors      = io_colors,
     .border      = io_border,
     .ticks       = io_ticks,
+    .clock       = io_clock,
     .memory      = io_memory,
     .open        = io_open,
     .read        = io_read,

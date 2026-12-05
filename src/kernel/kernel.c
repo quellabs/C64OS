@@ -1,6 +1,7 @@
 #include "kernel/kernel.h"
 #include "kernel/banner.h"
 #include "kernel/console.h"
+#include "kernel/files.h"
 #include "kernel/panic.h"
 #include "kernel/pages.h"
 #include "kernel/programs.h"
@@ -94,6 +95,7 @@ static void init_memory_and_drives(const boot_info_t *info) {
     ahci_init(page_alloc);
     usb_init(page_alloc);
     volumes_init();
+    files_init();
 }
 
 /**

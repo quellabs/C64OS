@@ -12,7 +12,8 @@
  * step), in an order that leaves the filesystem usable if it is cut off:
  * at worst some clusters are lost, never in use twice. fat32_sync brings the
  * free-space count on disk up to date and empties the drive's write cache.
- * There is no clock yet, so new entries are dated 1 January 1980.
+ * Entries are dated by the clock fat32_set_clock gives (FAT's packed date
+ * and time); without one, 1 January 1980.
  *
  * The module works with static buffers, so it is not reentrant: callbacks
  * must not call fat32 functions themselves.
@@ -66,7 +67,9 @@ typedef struct {
     char     name[FAT32_NAME_MAX + 1];
     uint8_t  attributes; /* FAT32_ATTR_* */
     uint32_t first_cluster;
-    uint32_t size; /* bytes; 0 for a directory */
+    uint32_t size;       /* bytes; 0 for a directory */
+    uint16_t write_date; /* the last change: FAT's packed date, years from 1980 */
+    uint16_t write_time; /* and time of day, to 2 seconds */
 
     /* Where the entry is: its short entry (cluster 0 for the top directory,
      * which has none), and its first slot, which is its first long-name
@@ -92,6 +95,11 @@ typedef struct {
     uint32_t entry_offset;
 } fat32_file_t;
 
+/* The date and time now, as FAT packs them: the date in the top 16 bits
+ * (year - 1980 << 9 | month << 5 | day), the time below (hour << 11 |
+ * minute << 5 | second / 2). */
+typedef uint32_t (*fat32_clock_t)(void);
+
 /* Return false to stop the listing early. */
 typedef bool (*fat32_visit_t)(const fat32_entry_t *entry, void *context);
 
@@ -99,6 +107,7 @@ typedef bool (*fat32_visit_t)(const fat32_entry_t *entry, void *context);
 typedef bool (*fat32_data_t)(const uint8_t *data, uint32_t length, void *context);
 
 bool fat32_mount(fat32_t *fs, const drive_t *drive, uint64_t start, uint64_t sectors);
+void fat32_set_clock(fat32_clock_t clock);
 
 fat32_result_t fat32_list(const fat32_t *fs, uint32_t directory, fat32_visit_t visit,
                           void *context);

@@ -293,6 +293,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
         return TOK_UINTEGER;
     case TOK_LOF:
     case TOK_VALLNG:
+    case TOK_FILELEN:
         return TOK_LONGINT;
     case TOK_VALULNG:
         return TOK_ULONGINT;
@@ -300,6 +301,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_ASC:
         return TOK_ULONG;
     case TOK_VALINT:
+    case TOK_FILEATTR:
     case TOK_LEN:
     case TOK_INSTR:
     case TOK_LBOUND:
@@ -317,6 +319,9 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_MKDIR:
     case TOK_RMDIR:
     case TOK_FILECOPY:
+    case TOK_FILEFLUSH:
+    case TOK_FILESETEOF:
+    case TOK_LOCATE:
         return TOK_LONG;
     default:
         return TOK_DOUBLE; /* RND, TIMER, VAL, SIN and the others */

@@ -9,8 +9,6 @@
  */
 #include "basic/interpreter/runtime.h"
 
-#define FILE_NUMBER_MAX 255
-
 /**
  * The open file with a number.
  *
@@ -73,7 +71,7 @@ bool file_at_end(const basic_file_t *f) {
  * @return    0, or a KERNAL_ERR_* code (KERNAL_ERR_DISK_FULL if not all
  *            of them fitted)
  */
-static int64_t flush(interp_t *in, basic_file_t *f) {
+int64_t file_flush(interp_t *in, basic_file_t *f) {
     uint32_t waiting = f->buffered;
     if (!f->writing || waiting == 0) {
         return 0;
@@ -96,7 +94,7 @@ static int64_t flush(interp_t *in, basic_file_t *f) {
  * @return    0, or a KERNAL_ERR_* code if the writing failed
  */
 static int64_t close_file(interp_t *in, basic_file_t *f) {
-    int64_t written = flush(in, f);
+    int64_t written = file_flush(in, f);
     int64_t closed  = in->io->close(in->io, f->handle);
     f->number       = 0;
     return written < 0 ? written : closed;
@@ -145,7 +143,7 @@ void interp_close_files(interp_t *in) {
 int64_t interp_flush_files(interp_t *in) {
     int64_t error = 0;
     for (uint32_t i = 0; i < FILES_MAX; i++) {
-        int64_t r = in->files[i].number != 0 ? flush(in, &in->files[i]) : 0;
+        int64_t r = in->files[i].number != 0 ? file_flush(in, &in->files[i]) : 0;
         error     = error < 0 ? error : r;
     }
     return error;
@@ -168,7 +166,7 @@ void file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length
     }
     for (uint32_t i = 0; i < length; i++) {
         if (f->buffered == FILE_BUFFER) {
-            int64_t r = flush(in, f);
+            int64_t r = file_flush(in, f);
             if (r < 0) {
                 kernal_error(in, r, line);
             }
@@ -264,9 +262,11 @@ void exec_open(interp_t *in, const ast_node_t *node) {
     if (handle < 0) {
         kernal_error(in, handle, node->line);
     }
-    *f = (basic_file_t){
-        .number = (uint32_t)number, .handle = handle, .writing = writing, .size = size
-    };
+    *f = (basic_file_t){ .number  = (uint32_t)number,
+                         .handle  = handle,
+                         .writing = writing,
+                         .append  = node->op == TOK_APPEND,
+                         .size    = size };
 }
 
 /**

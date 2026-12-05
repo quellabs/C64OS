@@ -16,6 +16,7 @@ static bool     reversed; /* fg and bg are swapped (console_reverse) */
 
 static bool     cursor_on;   /* currently drawn in reverse video */
 static bool     editing;     /* the screen editor is reading a line */
+static bool     hidden;      /* the program turned the cursor off (console_show_cursor) */
 static uint64_t blink_start; /* tick at which the current "on" phase began */
 
 /* The console's state for one kind of screen. Text memory and the bitmap
@@ -101,12 +102,13 @@ bool console_at_home(void) {
 
 /**
  * Whether the cursor may show. In text mode it always may, as on the C64;
- * over graphics only while a line is being edited, as in FreeBASIC.
+ * over graphics only while a line is being edited, as in FreeBASIC; never
+ * while a program has turned it off.
  *
  * @return  true if the cursor may show
  */
 static bool cursor_allowed(void) {
-    return surface == SCREEN_MODE_TEXT || editing;
+    return !hidden && (surface == SCREEN_MODE_TEXT || editing);
 }
 
 /**
@@ -129,6 +131,23 @@ static void blink(void) {
         cursor_on = on;
         video_set_cursor(col, row, on);
     }
+}
+
+/**
+ * Turns the text cursor on or off for good, as FreeBASIC's LOCATE does
+ * with its third value: off, it does not show even while a line is typed.
+ *
+ * @param show  1 to show it, 0 to hide it, anything else to leave it
+ * @return      whether it was on before
+ */
+bool console_show_cursor(int show) {
+    bool before = !hidden;
+    if (show == 0 || show == 1) {
+        sync_surface();
+        hidden = show == 0;
+        update_cursor();
+    }
+    return before;
 }
 
 /**

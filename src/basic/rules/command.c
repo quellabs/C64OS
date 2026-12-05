@@ -185,8 +185,9 @@ ast_node_t *rule_command(parser_t *p) {
     if (!p->prompt && t.type == TOK_RUN) { /* no program starts another */
         parser_raise(p, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, t.line);
     }
-    if (!p->prompt && (t.type == TOK_DIR || t.type == TOK_FILECOPY)) {
-        node->flags |= AST_DISCARD;
+    if ((!p->prompt && (t.type == TOK_DIR || t.type == TOK_FILECOPY))
+        || (token_file_bi(t.type) && t.type != TOK_FILECOPY)) {
+        node->flags |= AST_DISCARD; /* FILESETEOF 1, FILELEN "x" */
     }
     rule_command_values(p, node);
     return node;

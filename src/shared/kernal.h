@@ -58,6 +58,9 @@ enum kernal_call {
     KERNAL_RENAME,    /* int64 rename(const char *from, const char *to): 0, or an error */
     KERNAL_MKDIR,     /* int64 mkdir(const char *path): 0, or an error */
     KERNAL_RMDIR,     /* int64 rmdir(const char *path): 0, or an error */
+    KERNAL_CLOCK,     /* int64 clock(kernal_clock_t *now): 0, or an error */
+    KERNAL_CURSOR_SHOW, /* int cursor_show(int show): shows (1) or hides (0) the text
+                           cursor, -1 leaves it; whether it showed before, 1 or 0 */
     KERNAL_CALL_COUNT
 };
 
@@ -110,11 +113,24 @@ enum kernal_error {
 #define KERNAL_ATTR_SYSTEM    0x04
 #define KERNAL_ATTR_DIRECTORY 0x10
 
+/* A date and time of day, as KERNAL_CLOCK gives the clock's and a file's
+ * last change is recorded. */
+typedef struct {
+    uint16_t year;   /* such as 2026 */
+    uint8_t  month;  /* 1-12 */
+    uint8_t  day;    /* 1-31 */
+    uint8_t  hour;   /* 0-23 */
+    uint8_t  minute; /* 0-59 */
+    uint8_t  second; /* 0-59 */
+    uint8_t  reserved;
+} kernal_clock_t;
+
 /* A file or directory, as KERNAL_STAT and KERNAL_READDIR describe it. */
 typedef struct {
-    uint64_t size;                      /* bytes; 0 for a directory */
-    uint32_t attributes;                /* KERNAL_ATTR_* */
-    char     name[KERNAL_NAME_MAX + 1]; /* as stored on the disk */
+    uint64_t       size;                      /* bytes; 0 for a directory */
+    uint32_t       attributes;                /* KERNAL_ATTR_* */
+    kernal_clock_t modified;                  /* its last change, to 2 seconds */
+    char           name[KERNAL_NAME_MAX + 1]; /* as stored on the disk */
 } kernal_file_info_t;
 
 /* One piece of hardware, as KERNAL_DEVICE describes it: data, which BASIC's

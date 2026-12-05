@@ -24,6 +24,7 @@ static uint32_t    line_count, line_next;
 static int         keys[KEYS];
 static uint32_t    key_count, key_next;
 static uint64_t    tick;
+static bool        hidden; /* the cursor is turned off (io_cursor_show) */
 static uint8_t     memory[256];
 static uint8_t     pixels[PIXELS * 4];
 static gfx_surface_t bitmap; /* over pixels, once a size is set */
@@ -156,6 +157,22 @@ static void io_cursor_get(basic_io_t *io, int *c, int *r) {
 }
 
 /**
+ * Shows or hides the cursor: the machine only keeps whether it shows.
+ *
+ * @param io    the machine
+ * @param show  1 to show it, 0 to hide it, -1 to leave it
+ * @return      1 if it showed before, else 0
+ */
+static int io_cursor_show(basic_io_t *io, int show) {
+    (void)io;
+    int before = !hidden;
+    if (show == 0 || show == 1) {
+        hidden = show == 0;
+    }
+    return before;
+}
+
+/**
  * Moves the cursor.
  *
  * @param io  the machine
@@ -234,6 +251,24 @@ static void io_border(basic_io_t *io, uint32_t colour) {
 static uint64_t io_ticks(basic_io_t *io) {
     (void)io;
     return tick++;
+}
+
+/**
+ * The machine's clock: 5 December 2026, its time of day the ticks so far
+ * (so a program's TIME starts at 00:00:00, as before there was a clock).
+ *
+ * @param io   the machine
+ * @param now  filled in
+ */
+static void io_clock(basic_io_t *io, kernal_clock_t *now) {
+    (void)io;
+    uint64_t seconds = tick++ / 60;
+    *now             = (kernal_clock_t){ .year   = 2026,
+                                         .month  = 12,
+                                         .day    = 5,
+                                         .hour   = (uint8_t)(seconds / 3600 % 24),
+                                         .minute = (uint8_t)(seconds / 60 % 60),
+                                         .second = (uint8_t)(seconds % 60) };
 }
 
 /**
@@ -412,11 +447,13 @@ basic_io_t machine_io = {
     .try_key     = io_try_key,
     .cursor_get  = io_cursor_get,
     .cursor_set  = io_cursor_set,
+    .cursor_show = io_cursor_show,
     .screen_size = io_screen_size,
     .clear       = io_clear,
     .colors      = io_colors,
     .border      = io_border,
     .ticks       = io_ticks,
+    .clock       = io_clock,
     .memory      = io_memory,
     .open        = drive_open,
     .read        = drive_read,
@@ -458,6 +495,7 @@ void machine_reset(void) {
     drive_reset();
     bitmap = (gfx_surface_t){ 0 };
     shown  = false;
+    hidden = false;
     for (uint32_t i = 0; i < 256; i++) {
         palette[i] = i * 0x010101;
     }

@@ -321,14 +321,26 @@ bool token_command_only(token_type_t type) {
 
 /**
  * Whether a keyword is one of the functions FreeBASIC's file.bi declares:
- * a keyword at READY. (FILECOPY, FILEEXISTS) and in a program after
- * #INCLUDE "file.bi", else an ordinary name.
+ * a keyword at READY. (FILECOPY, FILEEXISTS, FILELEN ...) and in a program
+ * after #INCLUDE "file.bi", else an ordinary name.
  *
  * @param type  the token type
- * @return      true for FILECOPY and FILEEXISTS
+ * @return      true for FILEATTR, FILECOPY, FILEDATETIME, FILEEXISTS,
+ *              FILEFLUSH, FILELEN and FILESETEOF
  */
 bool token_file_bi(token_type_t type) {
-    return type == TOK_FILECOPY || type == TOK_FILEEXISTS;
+    switch (type) {
+    case TOK_FILEATTR:
+    case TOK_FILECOPY:
+    case TOK_FILEDATETIME:
+    case TOK_FILEEXISTS:
+    case TOK_FILEFLUSH:
+    case TOK_FILELEN:
+    case TOK_FILESETEOF:
+        return true;
+    default:
+        return false;
+    }
 }
 
 /**
@@ -348,6 +360,7 @@ bool token_runtime(token_type_t type) {
     case TOK_CLS:
     case TOK_CSRLIN:
     case TOK_CURDIR:
+    case TOK_DATE:
     case TOK_DIR:
     case TOK_EOF:
     case TOK_ERL:

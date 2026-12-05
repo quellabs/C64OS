@@ -2760,6 +2760,72 @@ static void test_manage(void) {
 }
 
 /**
+ * Tests DATE and TIME from the clock, LOCATE as a function, and file.bi's
+ * FILELEN, FILEDATETIME, FILEATTR, FILEFLUSH and FILESETEOF. The outputs
+ * come from fbc, apart from the clock and the drive's own dates (the test
+ * machine's clock says 5 December 2026; the drive's files changed at
+ * 13:45:30 that day).
+ */
+static void test_clock_and_file_bi(void) {
+    /* DATE is "mm-dd-yyyy", TIME "hh:mm:ss". */
+    CHECK(prints("PRINT DATE; LEN(DATE)", "12-05-2026 10\n"));
+    CHECK(prints("DIM d AS STRING = DATE$\nPRINT MID(d, 3, 1); MID(d, 6, 1)", "--\n"));
+    CHECK(stops("DIM date AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("PRINT DATE(1)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+
+    /* LOCATE gives where the cursor went: column + row * 256, + &H10000 if
+     * the cursor showed before; in graphics modes + &H101, no cursor. */
+    CHECK(prints("DIM a AS LONG = LOCATE(3, 4)\nPRINT a", " 66308\n"));
+    CHECK(prints("DIM a AS LONG = LOCATE(, 7)\nPRINT a", " 65799\n"));
+    CHECK(prints("DIM a AS LONG = LOCATE(1, 1, 0)\nDIM b AS LONG = LOCATE(2, 2, 1)\n"
+                 "DIM c AS LONG = LOCATE()\nPRINT a; b; c",
+                 " 65793 514 66050\n"));
+    CHECK(prints("LOCATE 5, 6\nDIM a AS LONG = LOCATE(99, 99, 0)\nDIM b AS LONG = LOCATE()\n"
+                 "LOCATE 1, 1\nPRINT a; b",
+                 " 66822 1286\n"));
+    CHECK(prints("SCREENRES 64, 64\nDIM a AS LONG = LOCATE(3, 4)\nDIM b AS LONG = LOCATE(,, 0)\n"
+                 "SCREEN 0\nPRINT a; b",
+                 "<GFX 64x64x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000> 772 772\n"));
+    CHECK(stops("PRINT LOCATE(1, 2, 3, 4, 5, 6)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+
+    /* FILELEN and FILEDATETIME; a file that is not there is 0. */
+    CHECK(prints("#include \"file.bi\"\nPRINT FILELEN(\"README.TXT\"); FILELEN(\"NONE.TXT\")",
+                 " 12 0\n"));
+    CHECK(prints("#include \"file.bi\"\nFILELEN \"NONE.TXT\"\nPRINT ERR", " 1\n"));
+    CHECK(prints("#include \"file.bi\"\nDIM d AS DOUBLE = FILEDATETIME(\"README.TXT\")\n"
+                 "PRINT INT(d); INT((d - INT(d)) * 86400 + 0.5); FILEDATETIME(\"NONE.TXT\")",
+                 " 46361 49530 0\n"));
+
+    /* FILEATTR: the mode, the handle, the encoding; ERR for a question
+     * or a number it has no answer for. */
+    CHECK(prints("#include \"file.bi\"\nOPEN \"T.TXT\" FOR OUTPUT AS #1\n"
+                 "OPEN \"README.TXT\" FOR INPUT AS #2\nOPEN \"U.TXT\" FOR APPEND AS #3\n"
+                 "PRINT FILEATTR(1); FILEATTR(2, 1); FILEATTR(3, ); FILEATTR(4); FILEATTR(4, 2); "
+                 "FILEATTR(1, 3)",
+                 " 2 1 8 32 0 0\n"));
+    CHECK(prints("#include \"file.bi\"\nFILEATTR 1, 9\nDIM e AS INTEGER = ERR\nFILEATTR 300\n"
+                 "DIM f AS INTEGER = ERR\nPRINT e; f",
+                 " 1 1\n"));
+
+    /* FILEFLUSH writes out what waits; a file open for reading is ERR 1. */
+    CHECK(prints("#include \"file.bi\"\nOPEN \"T.TXT\" FOR OUTPUT AS #1\nPRINT #1, \"abc\"\n"
+                 "PRINT FILEFLUSH(1); FILELEN(\"T.TXT\"); FILESETEOF(1); FILEFLUSH(); "
+                 "FILEFLUSH(, 0)",
+                 " 0 4 0 0 0\n"));
+    CHECK(prints("#include \"file.bi\"\nOPEN \"README.TXT\" FOR INPUT AS #1\n"
+                 "DIM a AS LONG = FILESETEOF(1)\nDIM e AS INTEGER = ERR\nPRINT a; e; FILEFLUSH(2)",
+                 " 1 1 1\n"));
+
+    /* They are names like any other without file.bi, and as fbc declares
+     * them with it. */
+    CHECK(prints("DIM filelen AS INTEGER = 4\nPRINT filelen", " 4\n"));
+    CHECK(stops("#include \"file.bi\"\nDIM fileattr AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#include \"file.bi\"\nSUB filelen\nEND SUB", BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(stops("#include \"file.bi\"\nPRINT FILEATTR()", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(stops("#include \"file.bi\"\nPRINT FILEATTR(, 1)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+}
+
+/**
  * The text of one of DIR's rows.
  *
  * @param name  the name as shown
@@ -13012,6 +13078,7 @@ void test_interpreter(void) {
     test_files();
     test_writing();
     test_manage();
+    test_clock_and_file_bi();
     test_drives();
     test_show();
     test_graphics();

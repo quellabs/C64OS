@@ -1,4 +1,5 @@
 #include "kernel/programs.h"
+#include "kernel/console.h"
 #include "kernel/files.h"
 #include "kernel/graphics.h"
 #include "kernel/heap.h"
@@ -35,6 +36,7 @@ typedef struct {
 /* The running program. */
 typedef struct {
     bool     running;
+    bool     cursor;     /* whether the caller's cursor showed (console_show_cursor) */
     uint64_t heap_start; /* just after the image, page-aligned */
     uint64_t heap_end;   /* pages are mapped up to this, rounded up */
 } program_t;
@@ -319,7 +321,7 @@ static void basic_set_user(bool user) {
 /**
  * Sets up the state of a program about to start: an empty heap after its
  * image and a fresh set of file handles (the caller's are put aside, with
- * its display mode). BASIC is shut off from ring 3 while the program runs,
+ * its display mode and whether its cursor shows; the program's does). BASIC is shut off from ring 3 while the program runs,
  * so that the program cannot change it: BASIC waits in k_run meanwhile and
  * needs none of it.
  *
@@ -327,6 +329,7 @@ static void basic_set_user(bool user) {
  */
 static void start_program(const pe_image_t *image) {
     program.running    = true;
+    program.cursor     = console_show_cursor(1);
     program.heap_start = page_up(MEMMAP_PROGRAM_BASE + image->image_size);
     program.heap_end   = program.heap_start;
 
@@ -349,6 +352,7 @@ static void end_program(const pe_image_t *image) {
     files_close_all();
     files_resume();
     graphics_resume();
+    console_show_cursor(program.cursor ? 1 : 0);
 
     unmap_range(MEMMAP_PROGRAM_BASE, image->image_size);
     unmap_range(program.heap_start, page_up(program.heap_end) - program.heap_start);

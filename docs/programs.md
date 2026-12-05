@@ -107,6 +107,8 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 33 | `k_rename(from, to)` | rename a file or directory, or move it to another directory |
 | 34 | `k_mkdir(path)` | make a directory |
 | 35 | `k_rmdir(path)` | remove an empty directory |
+| 36 | `k_clock(&now)` | the real-time clock's date and time, a `kernal_clock_t` |
+| 37 | `k_cursor_show(show)` | show (1) or hide (0) the text cursor, or leave it (-1): whether it showed before. A program's end puts it back as its caller had it |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,
@@ -140,7 +142,9 @@ last read ended, any amount at a time; `k_seek` moves that position.
 `k_readdir` gives a directory's entries in the order they are on the disk,
 not sorted, and without `.` and `..`. Both fill in a `kernal_file_info_t`:
 size, attributes (`KERNAL_ATTR_DIRECTORY`, `_HIDDEN`, `_SYSTEM`,
-`_READ_ONLY`) and the name as stored on the disk.
+`_READ_ONLY`), when it last changed (`modified`, a `kernal_clock_t`; year 0
+for the top directory, which has no date) and the name as stored on the
+disk. Files written are dated from the real-time clock.
 
 `k_open_mode` opens a file in one of four modes:
 

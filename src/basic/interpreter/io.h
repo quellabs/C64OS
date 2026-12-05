@@ -32,6 +32,8 @@ struct basic_io {
     void (*cursor_get)(basic_io_t *io, int *col, int *row);
     /* Moves the cursor; returns -1 if the place is off the screen. */
     int (*cursor_set)(basic_io_t *io, int col, int row);
+    /* Shows (1) or hides (0) the cursor, -1 leaves it; whether it showed. */
+    int (*cursor_show)(basic_io_t *io, int show);
     /* The text grid's size: of text memory, or of the bitmap shown. */
     void (*screen_size)(basic_io_t *io, int *cols, int *rows);
     /* Clears the screen shown to the background colour, cursor top left. */
@@ -39,8 +41,9 @@ struct basic_io {
     /* Text colours: 0x00RRGGBB, or palette indexes in an 8-bit bitmap. */
     void (*colors)(basic_io_t *io, uint32_t fg, uint32_t bg);
     void (*border)(basic_io_t *io, uint32_t colour);
-    /* The 60 Hz tick counter. */
+    /* The 60 Hz tick counter, and the real-time clock's date and time. */
     uint64_t (*ticks)(basic_io_t *io);
+    void     (*clock)(basic_io_t *io, kernal_clock_t *now);
     /* Memory PEEK and POKE may reach: a pointer to size bytes at the
      * address, or NULL if they are outside what BASIC may reach. */
     uint8_t *(*memory)(basic_io_t *io, uint64_t address, uint64_t size);

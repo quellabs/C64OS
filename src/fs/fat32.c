@@ -365,6 +365,8 @@ static raw_kind_t decode_entry(const uint8_t *e, long_name_t *ln, bool with_volu
     entry->attributes    = attributes;
     entry->first_cluster = (uint32_t)get16(e + 20) << 16 | get16(e + 26);
     entry->size          = attributes & FAT32_ATTR_DIRECTORY ? 0 : get32(e + 28);
+    entry->write_time    = get16(e + 22);
+    entry->write_date    = get16(e + 24);
     return RAW_ENTRY;
 }
 

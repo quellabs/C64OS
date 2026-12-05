@@ -8,6 +8,7 @@
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
 #include "drivers/timer.h"
+#include "drivers/rtc.h"
 #include "drivers/video/video.h"
 #include "shared/kernal.h"
 #include <stdbool.h>
@@ -483,6 +484,14 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3
             return (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;
         }
         return (uint64_t)devices_info((int)a1, a2, (kernal_device_info_t *)(uintptr_t)a3);
+    case KERNAL_CLOCK:
+        if (!user_memory(a1, sizeof(kernal_clock_t), true)) {
+            return (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;
+        }
+        rtc_read((kernal_clock_t *)(uintptr_t)a1);
+        return 0;
+    case KERNAL_CURSOR_SHOW:
+        return console_show_cursor((int)a1) ? 1 : 0;
     default:
         return FAILED;
     }

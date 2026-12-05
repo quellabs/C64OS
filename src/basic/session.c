@@ -347,4 +347,7 @@ void session_line(session_t *s, const char *line, uint32_t length) {
     interp_request_t request = s->interp.request;
     s->interp.request        = REQUEST_NONE;
     handle(s, request);
+
+    /* LOCATE , , 0 hid the cursor for the program, not for READY. */
+    s->io->cursor_show(s->io, 1);
 }

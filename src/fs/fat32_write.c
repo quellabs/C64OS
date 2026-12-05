@@ -11,6 +11,8 @@
 #define MAX_DEPTH      4096          /* directories above another, at most, when checking a move */
 #define DOTDOT         "..         " /* the short name of ".." */
 
+static fat32_clock_t clock; /* dates entries; NULL: 1 January 1980 */
+
 /* A slot in a directory: one 32-byte entry. */
 typedef struct {
     uint32_t cluster;
@@ -68,7 +70,26 @@ static bool make_short_name(const char *name, uint8_t out[SHORT_NAME_LEN]) {
 }
 
 /**
- * Fills in a short directory entry, with all dates set to 1 January 1980.
+ * Sets the clock that dates the entries made and changed from now on.
+ *
+ * @param source  the clock, or NULL for 1 January 1980
+ */
+void fat32_set_clock(fat32_clock_t source) {
+    clock = source;
+}
+
+/**
+ * The date and time now, as FAT packs them (fat32_clock_t).
+ *
+ * @return  the date in the top 16 bits, the time in the low 16
+ */
+static uint32_t now(void) {
+    return clock ? clock() : (uint32_t)DATE_1980 << 16;
+}
+
+/**
+ * Fills in a short directory entry, dated now (creation, last access and
+ * last write).
  *
  * @param e           receives the 32-byte entry
  * @param name        the 11-byte short name
@@ -82,10 +103,14 @@ static void build_entry(uint8_t *e, const uint8_t *name, uint8_t attributes, uin
     memcpy(e, name, SHORT_NAME_LEN);
     e[11] = attributes;
 
-    /* Creation date (16), last access date (18), last write date (24). */
-    put16(e + 16, DATE_1980);
-    put16(e + 18, DATE_1980);
-    put16(e + 24, DATE_1980);
+    /* Creation time (14) and date (16), last access date (18), last write
+     * time (22) and date (24). */
+    uint32_t stamp = now();
+    put16(e + 14, (uint16_t)stamp);
+    put16(e + 16, (uint16_t)(stamp >> 16));
+    put16(e + 18, (uint16_t)(stamp >> 16));
+    put16(e + 22, (uint16_t)stamp);
+    put16(e + 24, (uint16_t)(stamp >> 16));
 
     /* The first cluster is split: high half at 20, low half at 26. */
     put16(e + 20, (uint16_t)(first >> 16));
@@ -444,7 +469,8 @@ fat32_result_t fat32_create(fat32_t *fs, uint32_t directory, const char *name, b
 }
 
 /**
- * Writes a file's first cluster and size into its directory entry.
+ * Writes a file's first cluster and size into its directory entry, and
+ * dates the change (last write and last access).
  *
  * @param fs    the filesystem
  * @param file  the file
@@ -460,6 +486,10 @@ static fat32_result_t update_entry(const fat32_t *fs, const fat32_file_t *file) 
     put16(e + 20, (uint16_t)(file->first_cluster >> 16));
     put16(e + 26, (uint16_t)file->first_cluster);
     put32(e + 28, file->size);
+    uint32_t stamp = now();
+    put16(e + 18, (uint16_t)(stamp >> 16));
+    put16(e + 22, (uint16_t)stamp);
+    put16(e + 24, (uint16_t)(stamp >> 16));
     return store_slot(fs, &slot) ? FAT32_OK : FAT32_ERROR;
 }
 
