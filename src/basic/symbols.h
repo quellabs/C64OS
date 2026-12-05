@@ -23,7 +23,8 @@
  * each has its TYPE as owner, and its first parameter, THIS, refers to
  * the record it was called for. Its constructors are in a list of their
  * own (SUBs with SYM_CONSTRUCTOR, whose record is the TYPE), its
- * destructor apart.
+ * destructor apart. A PROPERTY is a member procedure with SYM_PROPERTY: a
+ * FUNCTION for a getter, a SUB for a setter.
  */
 #ifndef SIXTYFOUR_BASIC_SYMBOLS_H
 #define SIXTYFOUR_BASIC_SYMBOLS_H
@@ -49,13 +50,14 @@ enum {
     SYM_STATIC      = 1 << 1, /* STATIC: a procedure's, in a global slot */
     SYM_LOCAL       = 1 << 2, /* its slot is in the procedure's frame */
     SYM_PARAMETER   = 1 << 3,
-    SYM_BYREF       = 1 << 4, /* a parameter that changes the caller's variable */
-    SYM_DYNAMIC     = 1 << 5, /* an array sized by REDIM: names() */
-    SYM_FOLDED      = 1 << 6, /* a CONST whose number is known before running: value */
-    SYM_CONSTRUCTOR = 1 << 7, /* a TYPE's constructor */
-    SYM_DESTRUCTS   = 1 << 8, /* a TYPE whose records have a destructor to run: its own,
+    SYM_BYREF       = 1 << 4,  /* a parameter that changes the caller's variable */
+    SYM_DYNAMIC     = 1 << 5,  /* an array sized by REDIM: names() */
+    SYM_FOLDED      = 1 << 6,  /* a CONST whose number is known before running: value */
+    SYM_CONSTRUCTOR = 1 << 7,  /* a TYPE's constructor */
+    SYM_DESTRUCTS   = 1 << 8,  /* a TYPE whose records have a destructor to run: its own,
                                  or a field's */
-    SYM_RESULT_SET  = 1 << 9, /* a FUNCTION whose result is set by FUNCTION = value */
+    SYM_RESULT_SET  = 1 << 9,  /* a FUNCTION whose result is set by FUNCTION = value */
+    SYM_PROPERTY    = 1 << 10, /* a member procedure that is a PROPERTY's getter or setter */
 };
 
 struct symbol {

@@ -3,7 +3,8 @@
  * name [(parameters)] AS type ... END FUNCTION (docs/basic.md, "SUBs and
  * FUNCTIONs"). They stand in the program itself, never inside a block, and
  * cannot be typed at READY. A member procedure is written SUB Type.name,
- * after DECLARE SUB name in the TYPE.
+ * after DECLARE SUB name in the TYPE; a PROPERTY Type.name is a member SUB
+ * (a setter) or, with a result type, a member FUNCTION (a getter).
  */
 #include "basic/rules/rules.h"
 
@@ -52,9 +53,35 @@ static ast_node_t *special_declaration(parser_t *p, token_t t) {
 }
 
 /**
- * Reads DECLARE SUB name [(parameters)] or DECLARE FUNCTION name
- * [(parameters)] AS type in a TYPE: a member procedure, defined later as
- * SUB Type.name; or DECLARE CONSTRUCTOR or DESTRUCTOR.
+ * Reads a PROPERTY's result type, if it has one, which makes it a getter,
+ * and checks its parameter count: a getter takes none, or one if indexed;
+ * a setter one, or two if indexed (FreeBASIC's hCheckPropParams).
+ *
+ * @param p     the parser
+ * @param node  the DECLARE, SUB or FUNCTION, its parameters read
+ * @param line  the line of its keyword, for errors
+ */
+static void property_tail(parser_t *p, ast_node_t *node, uint32_t line) {
+    node->flags |= AST_PROPERTY;
+    uint32_t count = ast_list_count(node->a);
+    if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+        node->op = rule_type(p, &node->c);
+        if (node->kind == AST_SUB) {
+            node->kind = AST_FUNCTION;
+        }
+        if (count > 1) {
+            parser_raise(p, BASIC_ERR_PROPERTY_GET_PARAMETERS, line);
+        }
+    } else if (count < 1 || count > 2) {
+        parser_raise(p, BASIC_ERR_PROPERTY_SET_PARAMETERS, line);
+    }
+}
+
+/**
+ * Reads DECLARE SUB name [(parameters)], DECLARE FUNCTION name
+ * [(parameters)] AS type or DECLARE PROPERTY name [(parameters)] [AS type]
+ * in a TYPE: a member procedure, defined later as SUB Type.name; or
+ * DECLARE CONSTRUCTOR or DESTRUCTOR.
  *
  * @param p  the parser
  * @return   its DECLARE node
@@ -63,7 +90,7 @@ ast_node_t *rule_member_declaration(parser_t *p) {
     lexer_match(&p->lx, TOK_DECLARE);
     token_t t = lexer_peek(&p->lx);
     if (t.type != TOK_SUB && t.type != TOK_FUNCTION && t.type != TOK_CONSTRUCTOR
-        && t.type != TOK_DESTRUCTOR) {
+        && t.type != TOK_DESTRUCTOR && t.type != TOK_PROPERTY) {
         parser_unexpected(p);
     }
     lexer_next(&p->lx);
@@ -78,7 +105,9 @@ ast_node_t *rule_member_declaration(parser_t *p) {
     }
     ast_node_t *node = parser_name(p, AST_DECLARE);
     node->a          = rule_parameters(p);
-    if (t.type == TOK_FUNCTION) {
+    if (t.type == TOK_PROPERTY) {
+        property_tail(p, node, t.line);
+    } else if (t.type == TOK_FUNCTION) {
         lexer_match(&p->lx, TOK_AS);
         node->op = rule_type(p, &node->c);
     }
@@ -111,8 +140,8 @@ static ast_node_t *special_head(parser_t *p, token_t t) {
 /**
  * The block end and the error for a missing one of a procedure.
  *
- * @param type   its keyword: TOK_SUB, TOK_FUNCTION, TOK_CONSTRUCTOR or
- *               TOK_DESTRUCTOR
+ * @param type   its keyword: TOK_SUB, TOK_FUNCTION, TOK_CONSTRUCTOR,
+ *               TOK_DESTRUCTOR or TOK_PROPERTY
  * @param error  gets the error for a missing end
  * @return       its block end
  */
@@ -127,6 +156,9 @@ static block_end_t procedure_end(token_type_t type, basic_error_code_t *error) {
     case TOK_CONSTRUCTOR:
         *error = BASIC_ERR_EXPECTED_END_CONSTRUCTOR;
         return BLOCK_END_CONSTRUCTOR;
+    case TOK_PROPERTY:
+        *error = BASIC_ERR_EXPECTED_END_PROPERTY;
+        return BLOCK_END_PROPERTY;
     default:
         *error = BASIC_ERR_EXPECTED_END_DESTRUCTOR;
         return BLOCK_END_DESTRUCTOR;
@@ -150,8 +182,8 @@ static const ast_node_t *owner_type(const parser_t *p, const ast_node_t *name) {
 }
 
 /**
- * Reads a SUB, FUNCTION, CONSTRUCTOR or DESTRUCTOR, up to its END SUB or
- * the like.
+ * Reads a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR or PROPERTY, up to its
+ * END SUB or the like.
  *
  * @param p  the parser
  * @return   its SUB or FUNCTION node
@@ -165,13 +197,15 @@ ast_node_t *rule_procedure(parser_t *p) {
     if (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR) {
         node = special_head(p, t);
     } else {
-        node       = procedure_name(p, t.type == TOK_SUB ? AST_SUB : AST_FUNCTION);
+        node       = procedure_name(p, t.type == TOK_FUNCTION ? AST_FUNCTION : AST_SUB);
         node->line = t.line;
         node->a    = rule_parameters(p);
     }
     if (t.type == TOK_FUNCTION) {
         lexer_match(&p->lx, TOK_AS);
         node->op = rule_type(p, &node->c);
+    } else if (t.type == TOK_PROPERTY) {
+        property_tail(p, node, t.line);
     }
 
     /* The statements, up to the matching END; a member procedure's see

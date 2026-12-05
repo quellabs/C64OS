@@ -116,7 +116,24 @@
     X(EXPECTED_CLASS_IDENTIFIER, "EXPECTED CLASS OR UDT IDENTIFIER", 0)                            \
     X(KEYWORD_FIELDS_IN_CLASS,                                                                     \
       "FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES", \
-      0)
+      0)                                                                                           \
+    X(EXPECTED_END_PROPERTY, "EXPECTED 'END PROPERTY'", 0)                                         \
+    X(PROPERTY_GET_PARAMETERS, "PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED", 0) \
+    X(PROPERTY_SET_PARAMETERS, "PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED",   \
+      0)                                                                                           \
+    X(EXPECTED_PROPERTY, "EXPECTED 'PROPERTY'", 0)                                                 \
+    X(ILLEGAL_OUTSIDE_PROPERTY, "ILLEGAL OUTSIDE A PROPERTY BLOCK", 0)                             \
+    X(NO_GET, "PROPERTY HAS NO GET METHOD/ACCESSOR", 0)                                            \
+    X(NO_SET, "PROPERTY HAS NO SET METHOD/ACCESSOR", 0)                                            \
+    X(NO_INDEXED_GET, "PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR", 0)                            \
+    X(NO_INDEXED_SET, "PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR", 0)                            \
+    X(EXPECTED_EXPRESSION, "EXPECTED EXPRESSION", 0)                                               \
+    X(EXPECTED_IDENTIFIER, "EXPECTED IDENTIFIER", 0)                                               \
+    X(EXPECTED_CLOSING_PARENTHESIS, "EXPECTED ')'", 0)                                             \
+    X(RETURN_TYPE_MISMATCH, "RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE", 0)                \
+    X(DEFAULT_TYPES,                                                                               \
+      "DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB", 0)           \
+    X(UNDEFINED_SYMBOL, "UNDEFINED SYMBOL", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

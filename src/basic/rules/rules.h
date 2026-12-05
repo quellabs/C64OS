@@ -29,6 +29,7 @@ typedef enum {
     BLOCK_END_SCOPE,
     BLOCK_END_CONSTRUCTOR,
     BLOCK_END_DESTRUCTOR,
+    BLOCK_END_PROPERTY,
 } block_end_t;
 
 #define BLOCK_ENDS(end) (1u << (end))

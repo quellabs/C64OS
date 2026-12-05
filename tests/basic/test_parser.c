@@ -309,6 +309,33 @@ static void test_constructors(void) {
 }
 
 /**
+ * Properties: declared in a TYPE, getters with a result type, setters
+ * without; defined as PROPERTY Type.name.
+ */
+static void test_properties(void) {
+    CHECK(tree_is("TYPE T\n    x AS INTEGER\n    DECLARE PROPERTY v () AS INTEGER\n"
+                  "    DECLARE PROPERTY v (n AS INTEGER)\nEND TYPE",
+                  "(TYPE T {(x INTEGER)} {(DECLARE PROPERTY v () INTEGER) "
+                  "(DECLARE PROPERTY v ((n INTEGER)))})"));
+    CHECK(tree_is("PROPERTY T.v () AS INTEGER\n    PROPERTY = x\n    EXIT PROPERTY\nEND PROPERTY",
+                  "(PROPERTY T.v () INTEGER {(RESULT x) (EXIT PROPERTY)})"));
+    CHECK(tree_is("PROPERTY T.w (i AS INTEGER, n AS INTEGER)\n    x = n\nEND PROPERTY",
+                  "(PROPERTY T.w ((i INTEGER) (n INTEGER)) {(= x n)})"));
+    CHECK(fails("PROPERTY T.v (n AS INTEGER)\n    PRINT 1", false, BASIC_ERR_EXPECTED_END_PROPERTY,
+                1));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE PROPERTY g (a AS INTEGER, b AS INTEGER) "
+                "AS INTEGER\nEND TYPE",
+                false, BASIC_ERR_PROPERTY_GET_PARAMETERS, 3));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE PROPERTY s ()\nEND TYPE", false,
+                BASIC_ERR_PROPERTY_SET_PARAMETERS, 3));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE PROPERTY s (a AS INTEGER, b AS INTEGER, "
+                "c AS INTEGER)\nEND TYPE",
+                false, BASIC_ERR_PROPERTY_SET_PARAMETERS, 3));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE SUB PROPERTY ()\nEND TYPE", false,
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+}
+
+/**
  * IF in both forms, with ELSEIF and ELSE.
  */
 static void test_if(void) {
@@ -539,6 +566,7 @@ void test_parser(void) {
     test_procedures();
     test_member_procedures();
     test_constructors();
+    test_properties();
     test_graphics();
     test_files_and_data();
     test_prompt();

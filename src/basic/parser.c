@@ -250,6 +250,8 @@ block_end_t parser_block_end(const parser_t *p) {
         return BLOCK_END_CONSTRUCTOR;
     case TOK_DESTRUCTOR:
         return BLOCK_END_DESTRUCTOR;
+    case TOK_PROPERTY:
+        return BLOCK_END_PROPERTY;
     default:
         return BLOCK_END_NONE;
     }
@@ -462,6 +464,7 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_SELECT:
         return rule_select(p);
     case TOK_FUNCTION:
+    case TOK_PROPERTY:
         return lexer_lookahead(&p->lx) == TOK_EQUAL ? rule_result(p) : rule_procedure(p);
     case TOK_SUB:
     case TOK_CONSTRUCTOR:

@@ -17,8 +17,9 @@
  * CONSTRUCTOR.
  *
  * Errors: DUPLICATED DEFINITION for a name used twice, a field twice in
- * one TYPE, a member procedure named as a field, or two of one name that
- * take the same arguments; UNDEFINED TYPE for a field or alias whose type is no TYPE;
+ * one TYPE, a member procedure named as a field, two of one name that
+ * take the same arguments (a PROPERTY's getter and setter may), or a
+ * PROPERTY named as another member procedure; UNDEFINED TYPE for a field or alias whose type is no TYPE;
  * RECURSIVE TYPE NOT ALLOWED for a TYPE that holds itself, through its
  * fields or theirs, as it would never end (FreeBASIC's rule), or an alias
  * that stands for itself.
@@ -78,6 +79,27 @@ static void add_fields(semantic_t *s, symbol_t *type) {
 }
 
 /**
+ * Whether a member procedure cannot have the name of another one of its
+ * TYPE: a PROPERTY shares it with no other kind of member procedure, and
+ * two that take the same parameters clash, unless one is a PROPERTY's
+ * getter and the other its setter.
+ *
+ * @param s     the analysis
+ * @param m     the one entered before, of the same name
+ * @param decl  the new one's DECLARE
+ * @return      true if they clash
+ */
+static bool clashes(semantic_t *s, const symbol_t *m, const ast_node_t *decl) {
+    bool property = decl->flags & AST_PROPERTY;
+    if (((m->flags & SYM_PROPERTY) != 0) != property) {
+        return true;
+    }
+    bool getter = decl->op != TOK_NONE;
+    return semantic_same_parameters(s, m->node->a, decl->a)
+           && (!property || (m->kind == SYM_FUNCTION) == getter);
+}
+
+/**
  * Enters one member procedure, constructor or destructor in a list of its
  * TYPE's. Several in one list may have one name if each takes other
  * arguments (overloading); a TYPE has one destructor.
@@ -89,8 +111,7 @@ static void add_fields(semantic_t *s, symbol_t *type) {
  */
 static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast_node_t *decl) {
     for (const symbol_t *m = *list; m; m = m->next) {
-        if (symbols_named(m, decl->text, decl->length)
-            && semantic_same_parameters(s, m->node->a, decl->a)) {
+        if (symbols_named(m, decl->text, decl->length) && clashes(s, m, decl)) {
             semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
         }
     }
@@ -108,6 +129,9 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     if (decl->flags & AST_CONSTRUCTOR) {
         m->flags |= SYM_CONSTRUCTOR;
         m->record = type; /* what it makes */
+    }
+    if (decl->flags & AST_PROPERTY) {
+        m->flags |= SYM_PROPERTY;
     }
 }
 

@@ -550,8 +550,12 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
 static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
     check_expression(s, node->b);
 
-    /* A member FUNCTION's result; a SUB gives none. */
+    /* A member FUNCTION's result, or a PROPERTY's getter's; a SUB gives
+     * none. */
     if (symbols_is_method(node->symbol)) {
+        if (node->symbol->flags & SYM_PROPERTY) {
+            property_get(s, node, node->flags & AST_PARENS);
+        }
         check_method(s, node, node->a);
         if (node->symbol->kind == SYM_SUB) {
             semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
@@ -655,6 +659,29 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks that the records a target's field belongs to are no PROPERTY's
+ * that has a setter: fbc takes r.name.x as the setter's, which has no
+ * field x (UNDEFINED SYMBOL). A getter's alone is a record that is no
+ * variable's.
+ *
+ * @param s     the analysis
+ * @param base  what comes before the target's ".", resolved
+ */
+static void expect_no_setter(semantic_t *s, const ast_node_t *base) {
+    for (; base->kind == AST_MEMBER; base = base->b) {
+        const symbol_t *sym = base->symbol;
+        if (!(sym->flags & SYM_PROPERTY)) {
+            continue;
+        }
+        for (const symbol_t *m = sym->owner->methods; m; m = m->next) {
+            if (m->kind == SYM_SUB && symbols_named(m, sym->name, sym->length)) {
+                semantic_raise(s, BASIC_ERR_UNDEFINED_SYMBOL, base->line);
+            }
+        }
+    }
+}
+
+/**
  * Checks something a value is put into: a variable, an array element, or
  * a record's field.
  *
@@ -662,13 +689,17 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
  * @param node  the target, a NAME or MEMBER
  * @return      its type; anything else raises an error: CANNOT MODIFY A
  *              CONSTANT for a CONST, ARRAY ACCESS, INDEX EXPECTED for a
- *              whole array, SYNTAX for the rest (such as a FUNCTION)
+ *              whole array, EXPECTED IDENTIFIER for a member procedure,
+ *              SYNTAX for the rest (such as a FUNCTION). A field of a
+ *              record that is no variable's (r.f().x) may be one: it is
+ *              changed, and then destroyed, as in FreeBASIC.
  */
 static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
     if (node->kind == AST_MEMBER) {
-        if (!symbols_is_place(node)) {
-            semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+        if (symbols_is_method(node->symbol)) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line);
         }
+        expect_no_setter(s, node->b);
         node->type = member_type(s, node);
         return node->type;
     }
@@ -689,6 +720,45 @@ static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks an assignment to a member procedure: one to a PROPERTY becomes
+ * its setter's call, the indexes and then the value its arguments. Only
+ * "=" sets one (FreeBASIC reads "+=" as the getter followed by junk:
+ * EXPECTED EXPRESSION); any other member procedure is EXPECTED
+ * END-OF-LINE, as fbc says.
+ *
+ * @param s     the analysis
+ * @param node  the ASSIGN, which becomes a CALL
+ */
+static void check_property_assign(semantic_t *s, ast_node_t *node) {
+    ast_node_t *member = node->a;
+    if (!(member->symbol->flags & SYM_PROPERTY)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+    }
+    check_expression(s, member->b);
+    if (node->op != TOK_EQUAL) {
+        property_get(s, member, member->flags & AST_PARENS);
+        semantic_raise(s, BASIC_ERR_EXPECTED_EXPRESSION, node->line);
+    }
+    property_set(s, member);
+
+    /* The setter's call. */
+    ast_list_t args;
+    ast_list_init(&args);
+    args.first = member->a;
+    while (*args.tail) {
+        args.tail = &(*args.tail)->next;
+    }
+    ast_list_add(&args, node->b);
+    node->kind   = AST_CALL;
+    node->text   = member->text;
+    node->length = member->length;
+    node->a      = args.first;
+    node->b      = member;
+    member->a    = NULL;
+    check_method(s, member, node->a);
+}
+
+/**
  * Checks an assignment: = takes the target's type (for a record, its
  * TYPE), += numbers or strings, &= gives a string anything, the others
  * take numbers.
@@ -697,6 +767,10 @@ static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
  * @param node  the ASSIGN
  */
 static void check_assign(semantic_t *s, ast_node_t *node) {
+    if (node->a->kind == AST_MEMBER && symbols_is_method(node->a->symbol)) {
+        check_property_assign(s, node);
+        return;
+    }
     basic_type_t target = check_target(s, node->a);
     if (target == TYPE_RECORD) {
         if (node->op != TOK_EQUAL) {
@@ -853,6 +927,9 @@ static void check_call(checker_t *c, ast_node_t *node) {
     case AST_CALL:
         if (node->b) {
             check_expression(c->s, node->b->b);
+            if (node->b->symbol->flags & SYM_PROPERTY) {
+                property_call(c->s, node);
+            }
             check_method(c->s, node->b, node->a);
         } else {
             check_arguments(c->s, node->symbol, node->a);

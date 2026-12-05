@@ -52,5 +52,8 @@ void         check_types(semantic_t *s, ast_node_t *program);
 basic_type_t check_expression(semantic_t *s, ast_node_t *node);
 symbol_t    *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, ast_node_t *args,
                              uint32_t line, bool required);
+void         property_get(semantic_t *s, ast_node_t *member, bool indexed);
+void         property_set(semantic_t *s, ast_node_t *member);
+void         property_call(semantic_t *s, const ast_node_t *call);
 
 #endif

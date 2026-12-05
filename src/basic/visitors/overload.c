@@ -10,7 +10,8 @@
  * has its declared type, "/" and "^" give a DOUBLE, "\" and MOD a whole
  * number, and "+" "-" "*" give a whole number for two whole numbers.
  *
- * Constructors are chosen alike, among a TYPE's.
+ * Constructors are chosen alike, among a TYPE's, and a PROPERTY's getters
+ * for a value, its setters for an assignment.
  *
  * Errors: ARGUMENT COUNT MISMATCH when there is only one, NO MATCHING
  * OVERLOADED FUNCTION when none fits, AMBIGUOUS CALL TO OVERLOADED
@@ -194,6 +195,20 @@ static int candidate_score(semantic_t *s, const symbol_t *proc, ast_node_t *args
 }
 
 /**
+ * Whether a member procedure is one of those a call chooses among: of the
+ * name of the one resolved; for a PROPERTY, of its kind too (getters for a
+ * value, setters for an assignment).
+ *
+ * @param m      the member procedure
+ * @param first  the one resolved, of the kind wanted
+ * @return       true if it is one
+ */
+static bool candidate(const symbol_t *m, const symbol_t *first) {
+    return symbols_named(m, first->name, first->length)
+           && (!(first->flags & SYM_PROPERTY) || m->kind == first->kind);
+}
+
+/**
  * Chooses the member procedure or constructor a call is of, among those
  * of its name in a list.
  *
@@ -223,7 +238,7 @@ symbol_t *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, 
     int       score = -1;
     bool      tie   = false;
     for (symbol_t *m = list; m; m = m->next) {
-        int fit = symbols_named(m, first->name, first->length) ? candidate_score(s, m, args) : -1;
+        int fit = candidate(m, first) ? candidate_score(s, m, args) : -1;
         if (fit > score) {
             best  = m;
             score = fit;

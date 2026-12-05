@@ -46,7 +46,8 @@
  *   SEPARATOR op: TOK_SEMICOLON or TOK_COMMA, between PRINT's items
  *   ASSIGN    op: TOK_EQUAL or a compound one (TOK_PLUS_ASSIGN); a: the
  *             target (a NAME); b: the value
- *   RESULT    a: the value (FUNCTION = value)
+ *   RESULT    a: the value (FUNCTION = value); op: TOK_FUNCTION or
+ *             TOK_PROPERTY as written, TOK_NONE for "name = value"
  *   CALL      text: the SUB; a: the arguments; flags PARENS if they
  *             were in parentheses; b: for a member procedure, the MEMBER
  *             that names it (r.show), without the arguments
@@ -78,8 +79,8 @@
  *             flags CASE_ELSE; body
  *   CASE_IS   op: the comparison's token; a: the value (CASE IS < 5)
  *   GOTO      text: the label
- *   EXIT      op: what it leaves: TOK_FOR, TOK_DO, TOK_WHILE, TOK_SUB or
- *             TOK_FUNCTION
+ *   EXIT      op: what it leaves: TOK_FOR, TOK_DO, TOK_WHILE, TOK_SUB,
+ *             TOK_FUNCTION, TOK_CONSTRUCTOR, TOK_DESTRUCTOR or TOK_PROPERTY
  *   CONTINUE  op: TOK_FOR, TOK_DO or TOK_WHILE
  *   RETURN    a: the value, if any
  *   END       (END on its own: ends the program)
@@ -98,12 +99,15 @@
  *   SUB       text: the name; a: the parameters (DECLs); body; d: for a
  *             member procedure (SUB Vec.show), the TYPE's name (a NAME).
  *             A CONSTRUCTOR or DESTRUCTOR is a SUB with flags CONSTRUCTOR
- *             or DESTRUCTOR, named after its TYPE (text and d)
+ *             or DESTRUCTOR, named after its TYPE (text and d). A
+ *             PROPERTY is a SUB (setter) or, with a result type, a
+ *             FUNCTION (getter), with flags PROPERTY
  *   FUNCTION  text: the name; a: the parameters; op: the result's type,
  *             and c its name as in DECL; body; d as for SUB
  *   DECLARE   a member procedure declared in a TYPE: text: the name; a:
  *             the parameters; op and c: a FUNCTION's result type, TOK_NONE
- *             for a SUB; flags CONSTRUCTOR or DESTRUCTOR for those
+ *             for a SUB; flags CONSTRUCTOR, DESTRUCTOR or PROPERTY for
+ *             those
  *   TYPE      text: the name; a: the fields (DECLs), flags KEYWORD for
  *             one named as a keyword; b: the member procedures
  *             (DECLAREs); a field sized
@@ -213,6 +217,7 @@ enum {
     AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */
     AST_CONSTRUCTOR = 1 << 20, /* a SUB or DECLARE that is a CONSTRUCTOR */
     AST_DESTRUCTOR  = 1 << 21, /* a SUB or DECLARE that is a DESTRUCTOR */
+    AST_PROPERTY    = 1 << 22, /* a SUB, FUNCTION or DECLARE that is a PROPERTY */
 };
 
 typedef struct ast_node ast_node_t;

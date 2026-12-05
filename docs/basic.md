@@ -405,9 +405,56 @@ map(1).spot.x += 1
   first. `END` and errors destroy nothing, as in FreeBASIC.
 - `a = b` copies a record field by field, without constructors or the
   destructor; a record that is no variable's on the right is destroyed
-  afterwards. `r = 5` is `?INVALID ASSIGNMENT/CONVERSION ERROR`.
-- Not yet: properties and operators of a `TYPE`, access rules (`PRIVATE`),
-  static members, inheritance, `UNION`, and fixed-length strings.
+  afterwards. `r = 5` is `?INVALID ASSIGNMENT/CONVERSION ERROR`. A field
+  of a record that is no variable's can be set (`f().x = 1`): the record
+  is changed and then thrown away, as in FreeBASIC.
+- A `TYPE` can have **properties**: names used like fields that run code
+  when read or set. A property's **getter** has a result type and gives
+  its value; its **setter** has none and takes the value set. Either may
+  take an index first, which is written in parentheses after the name.
+
+  ```basic
+  TYPE Meter
+      total AS DOUBLE
+      DECLARE PROPERTY reading () AS DOUBLE        ' getter
+      DECLARE PROPERTY reading (v AS DOUBLE)       ' setter
+      DECLARE PROPERTY digit (i AS INTEGER) AS INTEGER
+  END TYPE
+
+  PROPERTY Meter.reading () AS DOUBLE
+      PROPERTY = total
+  END PROPERTY
+
+  PROPERTY Meter.reading (v AS DOUBLE)
+      IF v < 0 THEN EXIT PROPERTY
+      total = v
+  END PROPERTY
+
+  PROPERTY Meter.digit (i AS INTEGER) AS INTEGER
+      RETURN INT(total / 10 ^ i) MOD 10
+  END PROPERTY
+
+  DIM m AS Meter
+  m.reading = 1234                       ' runs the setter
+  PRINT m.reading; m.digit(2)            ' runs the getters: 1234  2
+  ```
+
+  `PROPERTY = value`, `RETURN value` or the property's own name, `reading
+  = value`, sets a getter's result (the name only in a getter without an
+  index); a setter leaves with `RETURN` or `EXIT PROPERTY`. Inside member
+  procedures a property can be named without `THIS.`, like a field.
+  Several setters (or getters) of one name may take other types, and are
+  chosen like overloaded member procedures. Only `=` sets a property:
+  `m.reading += 1` is `?EXPECTED EXPRESSION ERROR`, as in FreeBASIC; write
+  `m.reading = m.reading + 1`. A property cannot be filled by `INPUT` or
+  `READ` (`?EXPECTED IDENTIFIER ERROR`). When a property is set the value
+  is worked out before the index.
+- A getter may give a record: `m.spot.x` reads a field of it, and `m.spot.x
+  = 1` sets a field of that record, which is then thrown away; but if the
+  property also has a setter, fbc reads that as the setter's and finds no
+  field (`?UNDEFINED SYMBOL ERROR`).
+- Not yet: operators of a `TYPE`, access rules (`PRIVATE`), static
+  members, inheritance, `UNION`, and fixed-length strings.
 
 ### Operators
 
@@ -766,7 +813,10 @@ keeps high numbers free for them). The numbers never change.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC; also, *before*: `DIM SHARED` inside a block, a `RETURN` of the wrong kind inside a `SUB` or `FUNCTION`, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
+| `SYNTAX` | the line cannot be read as BASIC; also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
+| `EXPECTED EXPRESSION` | a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
+| `EXPECTED IDENTIFIER` | `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
+| `EXPECTED ')'` | more than one index for a property that is set (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, or `.field` outside a `WITH` (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a variable used as an array, a `SUB` used as a value (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
@@ -781,12 +831,17 @@ keeps high numbers free for them). The numbers never change.
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array (*before*) |
-| `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor (*before*) |
-| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits (*before*) |
+| `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses (*before*) |
+| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits, or none of a property's getters (or setters) (*before*) |
+| `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
+| `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
+| `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1` (*before*) |
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well (*before*) |
-| `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters and result type (*before*) |
-| `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE` (*before*) |
-| `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none (*before*) |
+| `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
+| `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` (*before*) |
+| `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor; a member `FUNCTION` that is set, `r.f = 1` (*before*) |
+| `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
+| `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |
 | `INVALID ASSIGNMENT/CONVERSION` | a number or string put into a record, `r = 5` (*before*) |
@@ -796,10 +851,11 @@ keeps high numbers free for them). The numbers never change.
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
 | `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
-| `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB` (`RETURN` may leave a constructor or destructor too); `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (*before*) |
-| `ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK`, `ILLEGAL OUTSIDE A DESTRUCTOR BLOCK` | `EXIT CONSTRUCTOR` outside a constructor; `EXIT DESTRUCTOR` outside a destructor (*before*) |
+| `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB` (`RETURN` may leave a constructor, destructor or property's setter too, but `EXIT SUB` not a setter); `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (a getter takes `RETURN value`, not `EXIT FUNCTION`) (*before*) |
+| `ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK`, `ILLEGAL OUTSIDE A DESTRUCTOR BLOCK`, `ILLEGAL OUTSIDE A PROPERTY BLOCK` | `EXIT CONSTRUCTOR` outside a constructor; `EXIT DESTRUCTOR` outside a destructor; `EXIT PROPERTY` or `PROPERTY = value` outside a property (*before*) |
+| `EXPECTED 'PROPERTY'` | `FUNCTION = value` in a property's getter (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE` | a block closed that was not opened (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open (*before*) |
 
 Errors while the program runs, with FreeBASIC's numbers:
 
@@ -914,7 +970,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- The rest of objects: properties, operators, access rules, static
-  members and inheritance (member procedures, constructors and destructors
-  exist).
+- The rest of objects: operators, access rules, static members and
+  inheritance (member procedures, constructors, destructors and
+  properties exist).
   Pointers are not planned.

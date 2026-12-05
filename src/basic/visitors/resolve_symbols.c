@@ -24,7 +24,9 @@
  * may be one of that record's fields or member procedures: x is THIS.x.
  *
  * "name = value" inside FUNCTION name, or Type.name in a member FUNCTION,
- * sets the result, as FUNCTION = value does (it becomes a RESULT). The bounds of a
+ * sets the result, as FUNCTION = value does (it becomes a RESULT); in a
+ * PROPERTY's getter, only if it is not indexed (FreeBASIC's hProcSymbol),
+ * else it is the setter's call. The bounds of a
  * TYPE's array fields may only name CONSTs (EXPECTED CONSTANT).
  */
 #include "basic/interpreter/number.h"
@@ -340,6 +342,28 @@ static bool is_local(const resolver_t *r, const ast_node_t *node) {
 }
 
 /**
+ * Finds a TYPE's member procedure by its name; for a PROPERTY, its getter
+ * if it has one, as the record r.name.x reads is the getter's (check_types
+ * chooses the one a use calls).
+ *
+ * @param methods  the TYPE's member procedures
+ * @param node     the node with the name
+ * @return         the member procedure, or NULL if none has the name
+ */
+static symbol_t *find_method(symbol_t *methods, const ast_node_t *node) {
+    symbol_t *first = symbols_find(methods, node->text, node->length);
+    if (!first || !(first->flags & SYM_PROPERTY)) {
+        return first;
+    }
+    for (symbol_t *m = methods; m; m = m->next) {
+        if (m->kind == SYM_FUNCTION && symbols_named(m, node->text, node->length)) {
+            return m;
+        }
+    }
+    return first;
+}
+
+/**
  * The field or member procedure a name stands for inside a member
  * procedure, when no local name hides it: x for THIS.x.
  *
@@ -353,7 +377,7 @@ static const symbol_t *own_member(const resolver_t *r, const ast_node_t *node) {
         return NULL;
     }
     const symbol_t *sym = symbols_find(owner->fields, node->text, node->length);
-    return sym ? sym : symbols_find(owner->methods, node->text, node->length);
+    return sym ? sym : find_method(owner->methods, node);
 }
 
 /**
@@ -367,7 +391,8 @@ static const symbol_t *own_member(const resolver_t *r, const ast_node_t *node) {
 static bool names_result(const resolver_t *r, const ast_node_t *target) {
     const symbol_t *proc = r->procedure;
     if (!proc || proc->kind != SYM_FUNCTION || (target->flags & AST_PARENS)
-        || !symbols_named(proc, target->text, target->length)) {
+        || !symbols_named(proc, target->text, target->length)
+        || ((proc->flags & SYM_PROPERTY) && proc->parameters > 0)) {
         return false;
     }
     if (target->kind == AST_NAME) {
@@ -462,7 +487,7 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
     }
     symbol_t *field = symbols_find(base->record->fields, node->text, node->length);
     if (!field) {
-        field = symbols_find(base->record->methods, node->text, node->length);
+        field = find_method(base->record->methods, node);
     }
     if (!field) {
         semantic_raise(r->s, BASIC_ERR_ELEMENT_NOT_DEFINED, node->line);

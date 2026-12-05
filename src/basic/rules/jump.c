@@ -1,6 +1,6 @@
 /*
  * The jump rule: the statements that leave or skip part of the program.
- * GOTO label, EXIT FOR/DO/WHILE/SUB/FUNCTION/CONSTRUCTOR/DESTRUCTOR,
+ * GOTO label, EXIT FOR/DO/WHILE/SUB/FUNCTION/CONSTRUCTOR/DESTRUCTOR/PROPERTY,
  * CONTINUE FOR/DO/WHILE,
  * RETURN [value], and END on its own (END IF and the others end blocks and
  * never reach here).
@@ -25,6 +25,7 @@ static token_type_t block_kind(parser_t *p, bool exit) {
     case TOK_FUNCTION:
     case TOK_CONSTRUCTOR:
     case TOK_DESTRUCTOR:
+    case TOK_PROPERTY:
         if (exit) {
             return t.type;
         }

@@ -2,12 +2,16 @@
  * The validate_placement pass: statements that may stand only in certain
  * places, with FreeBASIC's errors where they stand elsewhere:
  *   - EXIT and CONTINUE FOR, DO or WHILE inside such a loop (ILLEGAL
- *     OUTSIDE A FOR COMPOUND STATEMENT, and so on); EXIT SUB and EXIT
- *     FUNCTION inside one (ILLEGAL OUTSIDE A SUB BLOCK, ... FUNCTION
- *     BLOCK);
- *   - RETURN with a value and FUNCTION = value inside a FUNCTION, RETURN
- *     without one inside a SUB (the same errors outside them; SYNTAX for
- *     the wrong one inside them);
+ *     OUTSIDE A FOR COMPOUND STATEMENT, and so on); EXIT SUB, EXIT
+ *     FUNCTION, EXIT PROPERTY and the like inside one (ILLEGAL OUTSIDE A
+ *     SUB BLOCK, ... FUNCTION BLOCK): a PROPERTY is neither a SUB nor a
+ *     FUNCTION here;
+ *   - RETURN with a value and FUNCTION = value inside a FUNCTION or a
+ *     PROPERTY's getter, RETURN without one inside a SUB, constructor,
+ *     destructor or PROPERTY's setter (the same errors outside them;
+ *     SYNTAX for a value where none goes, EXPECTED EXPRESSION for none
+ *     where one does); PROPERTY = value only in a getter (ILLEGAL OUTSIDE
+ *     A PROPERTY BLOCK), where FUNCTION = value is EXPECTED 'PROPERTY';
  *   - DIM SHARED only in the main program, outside any block (SYNTAX).
  */
 #include "basic/visitors/visitors.h"
@@ -16,6 +20,7 @@ typedef struct {
     ast_visitor_t base;
     semantic_t   *s;
     token_type_t  procedure; /* TOK_SUB, TOK_FUNCTION, or TOK_NONE in the main program */
+    bool          valued;    /* in a FUNCTION or a PROPERTY's getter: it has a result */
     uint32_t      fors, dos, whiles;
     uint32_t      blocks; /* blocks open, procedures' bodies included */
 } placement_t;
@@ -44,7 +49,8 @@ static token_type_t loop_keyword(ast_kind_t kind) {
 /**
  * The error for a statement that belongs inside a kind of block.
  *
- * @param kind  TOK_FOR, TOK_DO, TOK_WHILE, TOK_SUB or TOK_FUNCTION
+ * @param kind  TOK_FOR, TOK_DO, TOK_WHILE, TOK_SUB, TOK_FUNCTION or the
+ *              keyword of another kind of procedure
  * @return      ILLEGAL OUTSIDE A ... for it
  */
 static basic_error_code_t outside(token_type_t kind) {
@@ -61,6 +67,8 @@ static basic_error_code_t outside(token_type_t kind) {
         return BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR;
     case TOK_DESTRUCTOR:
         return BASIC_ERR_ILLEGAL_OUTSIDE_DESTRUCTOR;
+    case TOK_PROPERTY:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_PROPERTY;
     default:
         return BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION;
     }
@@ -70,9 +78,13 @@ static basic_error_code_t outside(token_type_t kind) {
  * The keyword of the kind of procedure a SUB or FUNCTION node is.
  *
  * @param node  the SUB or FUNCTION
- * @return      TOK_SUB, TOK_FUNCTION, TOK_CONSTRUCTOR or TOK_DESTRUCTOR
+ * @return      TOK_SUB, TOK_FUNCTION, TOK_CONSTRUCTOR, TOK_DESTRUCTOR or
+ *              TOK_PROPERTY
  */
 static token_type_t procedure_keyword(const ast_node_t *node) {
+    if (node->flags & AST_PROPERTY) {
+        return TOK_PROPERTY;
+    }
     if (node->flags & AST_CONSTRUCTOR) {
         return TOK_CONSTRUCTOR;
     }
@@ -91,7 +103,7 @@ static token_type_t procedure_keyword(const ast_node_t *node) {
 static void check_jump(placement_t *pl, const ast_node_t *node) {
     bool ok;
     if (node->op == TOK_SUB || node->op == TOK_FUNCTION || node->op == TOK_CONSTRUCTOR
-        || node->op == TOK_DESTRUCTOR) {
+        || node->op == TOK_DESTRUCTOR || node->op == TOK_PROPERTY) {
         ok = pl->procedure == node->op;
     } else {
         ok = *loops(pl, node->op) > 0;
@@ -102,24 +114,36 @@ static void check_jump(placement_t *pl, const ast_node_t *node) {
 }
 
 /**
- * Checks RETURN and FUNCTION = value.
+ * Checks RETURN, FUNCTION = value and PROPERTY = value.
  *
  * @param pl    the pass
  * @param node  the RETURN or RESULT
  */
 static void check_return(placement_t *pl, const ast_node_t *node) {
-    /* What it needs: a FUNCTION for a value, a SUB (or a CONSTRUCTOR or
-     * DESTRUCTOR) for a bare RETURN. */
-    token_type_t needs = node->kind == AST_RESULT || node->a ? TOK_FUNCTION : TOK_SUB;
-    token_type_t in    = pl->procedure;
-    if (in == TOK_NONE) {
-        semantic_raise(pl->s, outside(needs), node->line);
-    }
-    if (needs == TOK_SUB && (in == TOK_CONSTRUCTOR || in == TOK_DESTRUCTOR)) {
+    token_type_t in = pl->procedure;
+
+    /* PROPERTY = value belongs in a getter, where FUNCTION = value does
+     * not. */
+    if (node->kind == AST_RESULT && node->op == TOK_PROPERTY) {
+        if (in != TOK_PROPERTY) {
+            semantic_raise(pl->s, BASIC_ERR_ILLEGAL_OUTSIDE_PROPERTY, node->line);
+        }
+        if (!pl->valued) {
+            semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
+        }
         return;
     }
-    if (in != needs) {
-        semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
+    if (node->kind == AST_RESULT && in == TOK_PROPERTY) {
+        semantic_raise(pl->s, BASIC_ERR_EXPECTED_PROPERTY, node->line);
+    }
+
+    /* A value goes where there is a result, a bare RETURN elsewhere. */
+    bool value = node->kind == AST_RESULT || node->a;
+    if (in == TOK_NONE) {
+        semantic_raise(pl->s, outside(value ? TOK_FUNCTION : TOK_SUB), node->line);
+    }
+    if (value != pl->valued) {
+        semantic_raise(pl->s, value ? BASIC_ERR_SYNTAX : BASIC_ERR_EXPECTED_EXPRESSION, node->line);
     }
 }
 
@@ -137,6 +161,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_SUB:
     case AST_FUNCTION:
         pl->procedure = procedure_keyword(node);
+        pl->valued    = node->kind == AST_FUNCTION;
         break;
     case AST_FOR:
     case AST_DO:
@@ -220,7 +245,7 @@ static void leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *l
 void validate_placement(semantic_t *s, ast_node_t *program) {
     placement_t pl = {
         { enter, leave, enter_block, leave_block },
-        s, TOK_NONE, 0, 0, 0, 0
+        s, TOK_NONE, false, 0, 0, 0, 0
     };
     ast_walk(&pl.base, program);
 }

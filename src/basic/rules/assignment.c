@@ -2,7 +2,8 @@
  * The rules for statements that start with a name: an assignment
  * ("x = 5", "a(i) += 1", "room.exits(2) = 7") or a call of one's own SUB
  * ("box 10, 10" or "box(10, 10)", "r.show 1" for a member procedure); and
- * FUNCTION = value, which sets a FUNCTION's result.
+ * FUNCTION = value, which sets a FUNCTION's result (PROPERTY = value, a
+ * PROPERTY's).
  */
 #include "basic/rules/rules.h"
 
@@ -131,7 +132,7 @@ ast_node_t *rule_assignment(parser_t *p) {
 }
 
 /**
- * Reads FUNCTION = value.
+ * Reads FUNCTION = value, or PROPERTY = value.
  *
  * @param p  the parser
  * @return   its RESULT node
@@ -141,6 +142,7 @@ ast_node_t *rule_result(parser_t *p) {
     lexer_match(&p->lx, TOK_EQUAL);
 
     ast_node_t *node = parser_node(p, AST_RESULT, t.line);
+    node->op         = t.type;
     node->a          = rule_expression(p);
     return node;
 }

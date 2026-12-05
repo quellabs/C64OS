@@ -200,7 +200,7 @@ static void test_member_procedures(void) {
                 15));
     CHECK(fails(METHODS "SUB T.other()\nEND SUB", BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 15));
     CHECK(fails(METHODS "FUNCTION T.later() AS INTEGER\nEND FUNCTION",
-                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 15));
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 15));
     CHECK(fails(METHODS "SUB T.go(a AS INTEGER)\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 15));
     CHECK(fails("SUB U.go()\nEND SUB", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE SUB x()\nEND TYPE",
@@ -215,7 +215,7 @@ static void test_member_procedures(void) {
     CHECK(fails(METHODS "r.x", BASIC_ERR_EXPECTED_EQUAL, 15));
     CHECK(fails(METHODS "r.go r", BASIC_ERR_NO_MATCHING_OVERLOAD, 15));
     CHECK(fails(METHODS "r.f 1", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 15));
-    CHECK(fails(METHODS "r.f() = r", BASIC_ERR_SYNTAX, 15));
+    CHECK(fails(METHODS "r.f() = r", BASIC_ERR_EXPECTED_END_OF_LINE, 15));
     CHECK(fails(METHODS "r.nothing", BASIC_ERR_ELEMENT_NOT_DEFINED, 15));
     CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE SUB s(a AS INTEGER)\n"
                 "    DECLARE SUB s(a AS INTEGER, b AS INTEGER)\nEND TYPE\nDIM r AS T\nr.s",
@@ -289,6 +289,133 @@ static void test_constructors(void) {
                 BASIC_ERR_ILLEGAL_OUTSIDE_SUB, 6));
 }
 
+/* A TYPE with a getter and setter v, an indexed getter and setter w, a
+ * getter only g and a setter only s: the line after it is line 28. */
+#define PROPS                                                                                      \
+    "TYPE T\n    x AS INTEGER\n    DECLARE PROPERTY v () AS INTEGER\n"                             \
+    "    DECLARE PROPERTY v (n AS INTEGER)\n    DECLARE PROPERTY w (i AS INTEGER) AS INTEGER\n"   \
+    "    DECLARE PROPERTY w (i AS INTEGER, n AS INTEGER)\n    DECLARE PROPERTY g () AS INTEGER\n" \
+    "    DECLARE PROPERTY s (n AS INTEGER)\nEND TYPE\n"                                            \
+    "PROPERTY T.v () AS INTEGER\n    RETURN x\nEND PROPERTY\n"                                     \
+    "PROPERTY T.v (n AS INTEGER)\n    x = n\nEND PROPERTY\n"                                       \
+    "PROPERTY T.w (i AS INTEGER) AS INTEGER\n    RETURN i\nEND PROPERTY\n"                         \
+    "PROPERTY T.w (i AS INTEGER, n AS INTEGER)\nEND PROPERTY\n"                                    \
+    "PROPERTY T.g () AS INTEGER\n    g = 1\nEND PROPERTY\n"                                        \
+    "PROPERTY T.s (n AS INTEGER)\n    RETURN\nEND PROPERTY\nDIM a AS T\n"
+
+/* A TYPE with a getter only: the line after it is line 8. */
+#define GETTER                                                                                     \
+    "TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY g () AS INTEGER\nEND TYPE\n"                   \
+    "PROPERTY U.g () AS INTEGER\nEND PROPERTY\nDIM a AS U\n"
+
+/**
+ * Properties: getters and setters chosen by how they are used, and the
+ * errors FreeBASIC gives.
+ */
+static void test_properties(void) {
+    CHECK(passes(PROPS "a.v = 1: a.w(1) = 2: PRINT a.v + a.w(2) + a.g: a.s = 3: a.g: a.w(1)"));
+    CHECK(passes(PROPS "WITH a\n    .v = .w(1)\nEND WITH"));
+
+    /* The TYPE must have an accessor of the kind; then the name. */
+    CHECK(fails(GETTER "a.g = 5", BASIC_ERR_NO_SET, 8));
+    CHECK(fails(GETTER "PRINT a.g(1)", BASIC_ERR_NO_INDEXED_GET, 8));
+    CHECK(fails(GETTER "PRINT a.g()", BASIC_ERR_NO_INDEXED_GET, 8));
+    CHECK(fails(GETTER "a.g(1) = 2", BASIC_ERR_NO_INDEXED_SET, 8));
+    CHECK(fails(PROPS "a.g = 5", BASIC_ERR_INVALID_DATA_TYPES, 28));
+    CHECK(fails(PROPS "PRINT a.s", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 28));
+    CHECK(fails(PROPS "a.v = \"x\"", BASIC_ERR_NO_MATCHING_OVERLOAD, 28));
+    CHECK(fails(PROPS "PRINT a.v(1)", BASIC_ERR_NO_MATCHING_OVERLOAD, 28));
+    CHECK(fails(PROPS "PRINT a.w", BASIC_ERR_NO_MATCHING_OVERLOAD, 28));
+    CHECK(fails(PROPS "a.s = \"x\"", BASIC_ERR_TYPE_MISMATCH, 28));
+    CHECK(fails(PROPS "PRINT a.w(1, 2)", BASIC_ERR_NO_MATCHING_OVERLOAD, 28));
+    CHECK(fails(PROPS "a.s", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 28));
+    CHECK(fails(PROPS "a.g 5", BASIC_ERR_INVALID_DATA_TYPES, 28));
+
+    /* As a statement, one index; only "=" sets. */
+    CHECK(fails(PROPS "a.s() = 4", BASIC_ERR_EXPECTED_EXPRESSION, 28));
+    CHECK(fails(PROPS "a.w(1, 2) = 3", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 28));
+    CHECK(fails(PROPS "a.v += 1", BASIC_ERR_EXPECTED_EXPRESSION, 28));
+    CHECK(fails(PROPS "INPUT a.v", BASIC_ERR_EXPECTED_IDENTIFIER, 28));
+    CHECK(fails(PROPS "READ a.g", BASIC_ERR_EXPECTED_IDENTIFIER, 28));
+
+    /* Declarations and definitions. */
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE PROPERTY x () AS INTEGER\nEND TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE PROPERTY g () AS INTEGER\n"
+                "    DECLARE SUB g ()\nEND TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE PROPERTY g () AS INTEGER\n"
+                "    DECLARE PROPERTY g () AS STRING\nEND TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails(GETTER "SUB U.g ()\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails(GETTER "PROPERTY U.g () AS STRING\nEND PROPERTY",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY g () AS INTEGER\nEND TYPE\n"
+                "PROPERTY U.g () AS STRING\nEND PROPERTY",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 5));
+    CHECK(fails(GETTER "PROPERTY U.g (n AS INTEGER)\nEND PROPERTY",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 8));
+    CHECK(fails(GETTER "PROPERTY U.h () AS INTEGER\nEND PROPERTY",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 8));
+    CHECK(fails("PROPERTY Q.g () AS INTEGER\nEND PROPERTY", BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, 1));
+    CHECK(fails("PROPERTY g () AS INTEGER\nEND PROPERTY", BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, 1));
+    CHECK(fails("TYPE U\n    x AS INTEGER\nEND TYPE\nPROPERTY U.g () AS INTEGER\nEND PROPERTY",
+                BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, 4));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY g () AS INTEGER\nEND TYPE\n"
+                "DIM a AS U\nPRINT a.g",
+                BASIC_ERR_UNDEFINED_REFERENCE, 6));
+
+    /* Inside them: PROPERTY = value in a getter, the right RETURN. */
+    CHECK(fails(PROPS "PROPERTY = 5", BASIC_ERR_ILLEGAL_OUTSIDE_PROPERTY, 28));
+    CHECK(fails("SUB s\n    EXIT PROPERTY\nEND SUB", BASIC_ERR_ILLEGAL_OUTSIDE_PROPERTY, 2));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE FUNCTION f () AS INTEGER\nEND TYPE\n"
+                "FUNCTION U.f () AS INTEGER\n    PROPERTY = 1\nEND FUNCTION",
+                BASIC_ERR_ILLEGAL_OUTSIDE_PROPERTY, 6));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY g () AS INTEGER\nEND TYPE\n"
+                "PROPERTY U.g () AS INTEGER\n    FUNCTION = 1\nEND PROPERTY",
+                BASIC_ERR_EXPECTED_PROPERTY, 6));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY s (n AS INTEGER)\nEND TYPE\n"
+                "PROPERTY U.s (n AS INTEGER)\n    PROPERTY = 1\nEND PROPERTY",
+                BASIC_ERR_SYNTAX, 6));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY s (n AS INTEGER)\nEND TYPE\n"
+                "PROPERTY U.s (n AS INTEGER)\n    RETURN 5\nEND PROPERTY",
+                BASIC_ERR_SYNTAX, 6));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY g () AS INTEGER\nEND TYPE\n"
+                "PROPERTY U.g () AS INTEGER\n    RETURN\nEND PROPERTY",
+                BASIC_ERR_EXPECTED_EXPRESSION, 6));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY s (n AS INTEGER)\nEND TYPE\n"
+                "PROPERTY U.s (n AS INTEGER)\n    EXIT SUB\nEND PROPERTY",
+                BASIC_ERR_ILLEGAL_OUTSIDE_SUB, 6));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY g () AS INTEGER\nEND TYPE\n"
+                "PROPERTY U.g () AS INTEGER\n    EXIT FUNCTION\nEND PROPERTY",
+                BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION, 6));
+    CHECK(fails("TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY w (i AS INTEGER) AS INTEGER\n"
+                "END TYPE\nPROPERTY U.w (i AS INTEGER) AS INTEGER\n    w = 5\nEND PROPERTY",
+                BASIC_ERR_NO_SET, 6));
+
+    /* A field of a getter's record may be set, not of one with a setter. */
+    CHECK(passes(VEC "TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY p () AS Vec\nEND TYPE\n"
+                     "PROPERTY U.p () AS Vec\nEND PROPERTY\nDIM a AS U\na.p.x = 1"));
+    CHECK(fails(VEC "TYPE U\n    x AS INTEGER\n    DECLARE PROPERTY p () AS Vec\n"
+                    "    DECLARE PROPERTY p (v AS Vec)\nEND TYPE\nPROPERTY U.p () AS Vec\n"
+                    "END PROPERTY\nPROPERTY U.p (v AS Vec)\nEND PROPERTY\nDIM a AS U\na.p.x = 1",
+                BASIC_ERR_UNDEFINED_SYMBOL, 15));
+}
+
+/**
+ * Member procedures of a TYPE that is no class, as fbc sees it: one that
+ * declares no member procedure, constructor or destructor.
+ */
+static void test_no_class(void) {
+    CHECK(fails("TYPE U\n    x AS INTEGER\nEND TYPE\nSUB U.h ()\nEND SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 4));
+    CHECK(fails("TYPE U\n    x AS INTEGER\nEND TYPE\nFUNCTION U.h () AS INTEGER\nEND FUNCTION",
+                BASIC_ERR_DEFAULT_TYPES, 4));
+    CHECK(fails("FUNCTION Q.h () AS INTEGER\nEND FUNCTION", BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("TYPE A AS INTEGER\nSUB A.h ()\nEND SUB", BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails(CTOR "SUB T.h ()\nEND SUB", BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 8));
+}
+
 /**
  * TYPEs, their records and fields: what may be done with them.
  */
@@ -341,8 +468,8 @@ static void test_records(void) {
                 11));
     CHECK(fails(ROOM "DIM r AS Room\nr.title(1) = \"\"", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(passes(ROOM "FUNCTION f() AS Room\nEND FUNCTION\nPRINT f().spot.x; f().exits(2)"));
-    CHECK(fails(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nf().x = 1", BASIC_ERR_SYNTAX, 12));
-    CHECK(fails(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nINPUT f().x", BASIC_ERR_SYNTAX, 12));
+    CHECK(passes(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nf().x = 1"));
+    CHECK(passes(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nINPUT f().x"));
     CHECK(fails(ROOM "FUNCTION f() AS DOUBLE\nEND FUNCTION\nPRINT f().x",
                 BASIC_ERR_TYPE_MISMATCH, 12));
 
@@ -548,7 +675,7 @@ static void test_placement(void) {
     CHECK(fails("RETURN", BASIC_ERR_ILLEGAL_OUTSIDE_SUB, 1));
     CHECK(fails("RETURN 1", BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION, 1));
     CHECK(fails("SUB s\nRETURN 1\nEND SUB", BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("FUNCTION f AS DOUBLE\nRETURN\nEND FUNCTION", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("FUNCTION f AS DOUBLE\nRETURN\nEND FUNCTION", BASIC_ERR_EXPECTED_EXPRESSION, 2));
     CHECK(fails("FUNCTION = 1", BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION, 1));
     CHECK(fails("SUB s\nEXIT FUNCTION\nEND SUB", BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION, 2));
     CHECK(fails("EXIT SUB", BASIC_ERR_ILLEGAL_OUTSIDE_SUB, 1));
@@ -659,6 +786,8 @@ void test_semantic(void) {
     test_records();
     test_member_procedures();
     test_constructors();
+    test_properties();
+    test_no_class();
     test_builtins();
     test_procedures();
     test_slots();

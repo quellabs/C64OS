@@ -400,8 +400,9 @@ static void put_select(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes the head of a SUB, FUNCTION, CONSTRUCTOR or DESTRUCTOR, or of its
- * DECLARE in a TYPE: (SUB Type.name, (DECLARE CONSTRUCTOR, (DESTRUCTOR Type.
+ * Writes the head of a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR or PROPERTY,
+ * or of its DECLARE in a TYPE: (SUB Type.name, (DECLARE CONSTRUCTOR,
+ * (DESTRUCTOR Type, (PROPERTY Type.name.
  *
  * @param w     the writer
  * @param node  the node
@@ -412,6 +413,7 @@ static void put_procedure_head(writer_t *w, const ast_node_t *node, bool sub) {
     put_head(w, node->kind == AST_DECLARE ? "DECLARE " : "");
     put(w, (node->flags & AST_CONSTRUCTOR)  ? "CONSTRUCTOR"
            : (node->flags & AST_DESTRUCTOR) ? "DESTRUCTOR"
+           : (node->flags & AST_PROPERTY)   ? "PROPERTY "
            : sub                            ? "SUB "
                                             : "FUNCTION ");
     if (special) {
