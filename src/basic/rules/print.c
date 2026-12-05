@@ -75,7 +75,7 @@ ast_node_t *rule_print(parser_t *p) {
         if (next.type == TOK_SEMICOLON || next.type == TOK_COMMA) {
             ast_list_add(&items, separator(p, lexer_next(&p->lx)));
             after_value = false;
-        } else if (after_value) {
+        } else if (after_value || !rule_starts_operand(p)) {
             parser_junk(p); /* EXPECTED END-OF-LINE, as fbc says */
         } else {
             ast_list_add(&items, rule_expression(p));

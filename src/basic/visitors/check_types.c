@@ -720,6 +720,9 @@ static void expect_overload_fits(semantic_t *s, const builtin_t *sig, const ast_
     if (!token_runtime(sig->keyword) || !token_overloaded(sig->keyword)) {
         return;
     }
+    if (arg->flags & AST_HALTED) {
+        semantic_raise_early(s, BASIC_ERR_NO_MATCHING_OVERLOAD, arg->line); /* LEFT("a", */
+    }
     if ((letter == 'D' && arg->type == TYPE_STRING)
         || (letter == 'S' && arg->type == TYPE_DOUBLE)) {
         semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, arg->line);
@@ -736,6 +739,9 @@ static void expect_overload_fits(semantic_t *s, const builtin_t *sig, const ast_
  */
 static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args, uint32_t line) {
     uint32_t count = ast_list_count(args);
+    if ((count < sig->min || count > sig->max) && token_runtime(sig->keyword)) {
+        semantic_raise_early(s, count_error(sig), line); /* fbc's at the list's end */
+    }
     if (count < sig->min || count > sig->max) {
         semantic_raise(s, count_error(sig), line);
     }
@@ -1723,6 +1729,9 @@ static void check_call(checker_t *c, ast_node_t *node) {
         if (node->b) {
             if (node->b->symbol->flags & SYM_PROPERTY) {
                 property_call(c->s, node);
+            }
+            if (!symbols_is_method(node->b->symbol)) {
+                semantic_raise_early(c->s, BASIC_ERR_EXPECTED_EQUAL, node->line); /* r.n 1 */
             }
             if (!(node->flags & AST_PARENS) && node->a && takes_none(node->b->symbol)) {
                 semantic_raise(c->s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* r.m 1 */

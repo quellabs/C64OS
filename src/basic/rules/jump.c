@@ -39,6 +39,26 @@ static token_type_t block_kind(parser_t *p, bool exit) {
 }
 
 /**
+ * Reads the label a GOTO jumps to: a name, or a number, which fbc takes as
+ * a label too (none can be defined, line numbers being no part of the
+ * language: ONLY VALID IN -LANG ...).
+ *
+ * @param p  the parser, after GOTO
+ * @return   the GOTO node, its text the label
+ */
+static ast_node_t *goto_target(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type != TOK_NUMBER) {
+        return parser_name(p, AST_GOTO);
+    }
+    lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_GOTO, t.line);
+    node->text       = p->lx.source + t.offset;
+    node->length     = t.length;
+    return node;
+}
+
+/**
  * Reads GOTO, EXIT, CONTINUE, RETURN or END.
  *
  * @param p  the parser
@@ -48,7 +68,7 @@ ast_node_t *rule_jump(parser_t *p) {
     token_t t = lexer_next(&p->lx);
     switch (t.type) {
     case TOK_GOTO: {
-        ast_node_t *node = parser_name(p, AST_GOTO);
+        ast_node_t *node = goto_target(p);
         node->line       = t.line;
         return node;
     }

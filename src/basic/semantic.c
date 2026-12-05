@@ -26,8 +26,29 @@ void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool p
 }
 
 /**
+ * Raises an error that fbc finds where it reads a name or the end of its
+ * arguments (an undeclared name, a "(" after a scalar, a count of
+ * arguments), so before a parse error later on its line: as
+ * semantic_raise, but on a source stopped at a parse error (semantic_again)
+ * it stands on the parse error's line too.
+ *
+ * @param s     the analysis
+ * @param code  what went wrong
+ * @param line  the line it is on
+ */
+__attribute__((noreturn)) void semantic_raise_early(semantic_t *s, basic_error_code_t code,
+                                                    uint32_t line) {
+    if (s->deferred && line >= s->deferred_at) {
+        basic_raise(s->errors, s->deferred, s->deferred_line);
+    }
+    basic_raise(s->errors, code, line);
+}
+
+/**
  * Raises an error found by the analysis; or the deferred one instead, if
- * fbc would report that first, at a line before this one.
+ * fbc would report that first, at a line before this one. On a source
+ * stopped at a parse error, the parse error is reported instead of one on
+ * its line: fbc stops at it before it checks the statement it is in.
  *
  * @param s     the analysis
  * @param code  what went wrong
@@ -35,10 +56,11 @@ void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool p
  */
 __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t code,
                                               uint32_t line) {
-    if (s->deferred && line >= s->deferred_at) {
-        basic_raise(s->errors, s->deferred, s->deferred_line);
+    const basic_error_t *e = s->errors;
+    if (e->halt && line >= e->halt_line && !(s->deferred && line >= s->deferred_at)) {
+        basic_raise(s->errors, e->halt_code, e->halt_line);
     }
-    basic_raise(s->errors, code, line);
+    semantic_raise_early(s, code, line);
 }
 
 /**
@@ -79,10 +101,10 @@ __attribute__((noreturn)) void semantic_cut(semantic_t *s, const ast_node_t *nod
  */
 void semantic_expect_count(semantic_t *s, uint32_t parameters, uint32_t count, uint32_t line) {
     if (count != parameters) {
-        semantic_raise(s,
-                       parameters == 0 ? BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS
-                                       : BASIC_ERR_ARGUMENT_COUNT_MISMATCH,
-                       line);
+        semantic_raise_early(s,
+                             parameters == 0 ? BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS
+                                             : BASIC_ERR_ARGUMENT_COUNT_MISMATCH,
+                             line);
     }
 }
 
@@ -103,6 +125,46 @@ void semantic_defer(semantic_t *s, basic_error_code_t code, uint32_t line, uint3
     s->deferred      = code;
     s->deferred_line = line;
     s->deferred_at   = at;
+}
+
+/**
+ * After an error while a line or program is checked, prepares to check it
+ * again if that tells better what fbc reports: after REPARSE, parsed to
+ * the cut (semantic_cut); after a parse error, parsed up to it and
+ * analysed, as fbc reports errors before it first.
+ *
+ * @param e  the error
+ * @return   true if it is to be checked again
+ */
+bool semantic_again(basic_error_t *e) {
+    if (e->code == BASIC_ERR_REPARSE) {
+        return true;
+    }
+    if (!e->position || e->cut || e->halt) {
+        return false;
+    }
+    e->halt      = e->position;
+    e->halt_code = e->code;
+    e->halt_line = e->line;
+    e->position  = NULL;
+    return true;
+}
+
+/**
+ * Ends the checks after an error. The parser failing again on the source
+ * stopped at a parse error (where it cannot stand in for what is missing)
+ * leaves that parse error standing.
+ *
+ * @param e  the error
+ */
+void semantic_done(basic_error_t *e) {
+    if (e->halt && e->position && !e->cut) {
+        e->code = e->halt_code;
+        e->line = e->halt_line;
+    }
+    e->position = NULL;
+    e->halt     = NULL;
+    e->cut      = NULL;
 }
 
 /**
@@ -377,6 +439,13 @@ void semantic_analyze(semantic_t *s, ast_node_t *program) {
     resolve_symbols(s, program);
     validate_jumps(s, program);
     check_types(s, program);
+
+    /* On a source stopped at a parse error, that error is fbc's unless
+     * one it reports before is waiting. */
+    const basic_error_t *e = s->errors;
+    if (e->halt && !(s->deferred && e->halt_line >= s->deferred_at)) {
+        basic_raise(s->errors, e->halt_code, e->halt_line);
+    }
     if (s->deferred) {
         basic_raise(s->errors, s->deferred, s->deferred_line);
     }

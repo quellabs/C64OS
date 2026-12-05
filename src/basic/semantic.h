@@ -49,8 +49,12 @@ typedef struct {
 void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool prompt,
                    basic_error_t *errors);
 void semantic_analyze(semantic_t *s, ast_node_t *program);
+__attribute__((noreturn)) void semantic_raise_early(semantic_t *s, basic_error_code_t code,
+                                                    uint32_t line);
 __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t code,
                                               uint32_t line);
+bool                           semantic_again(basic_error_t *e);
+void                           semantic_done(basic_error_t *e);
 void semantic_defer(semantic_t *s, basic_error_code_t code, uint32_t line, uint32_t at);
 void semantic_expect_count(semantic_t *s, uint32_t parameters, uint32_t count, uint32_t line);
 __attribute__((noreturn)) void semantic_cut(semantic_t *s, const ast_node_t *node,

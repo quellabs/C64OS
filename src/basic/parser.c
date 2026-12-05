@@ -36,6 +36,7 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
  * @param line  the line it is on
  */
 __attribute__((noreturn)) void parser_raise(parser_t *p, basic_error_code_t code, uint32_t line) {
+    p->errors->position = p->lx.source + lexer_peek(&p->lx).offset;
     basic_raise(p->errors, code, line);
 }
 
@@ -46,8 +47,10 @@ __attribute__((noreturn)) void parser_raise(parser_t *p, basic_error_code_t code
  * @param p  the parser
  */
 __attribute__((noreturn)) void parser_unexpected(parser_t *p) {
-    token_t t = lexer_next(&p->lx);
-    parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    token_t t           = lexer_peek(&p->lx);
+    p->errors->position = p->lx.source + t.offset;
+    lexer_next(&p->lx);
+    basic_raise(p->errors, BASIC_ERR_SYNTAX, t.line);
 }
 
 /**
@@ -58,8 +61,10 @@ __attribute__((noreturn)) void parser_unexpected(parser_t *p) {
  * @param p  the parser
  */
 __attribute__((noreturn)) void parser_junk(parser_t *p) {
-    token_t t = lexer_next(&p->lx);
-    parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, t.line);
+    token_t t           = lexer_peek(&p->lx);
+    p->errors->position = p->lx.source + t.offset;
+    lexer_next(&p->lx);
+    basic_raise(p->errors, BASIC_ERR_EXPECTED_END_OF_LINE, t.line);
 }
 
 /**
@@ -482,6 +487,9 @@ ast_node_t *parser_statements(parser_t *p, uint32_t ends) {
  * @param line      the line the block starts on, for that error
  */
 void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed, uint32_t line) {
+    if (lexer_halted(&p->lx)) {
+        return; /* the source was stopped before it, for an error */
+    }
     if (lexer_peek(&p->lx).type == TOK_SOURCE_END) {
         parser_raise(p, p->prompt ? BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY : unclosed, line);
     }
@@ -607,6 +615,13 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_PRIVATE:
     case TOK_PUBLIC:
         return rule_linkage(p);
+    case TOK_RESUME:
+        parser_raise(p, BASIC_ERR_ONLY_VALID_IN_LANG, t.line);
+    case TOK_NUMBER:
+        /* A line number; a number after ":" is a value where none belongs. */
+        parser_raise(p,
+                     at_line_start(p) ? BASIC_ERR_ONLY_VALID_IN_LANG : BASIC_ERR_INVALID_DATA_TYPES,
+                     t.line);
     case TOK_GOTO:
     case TOK_EXIT:
     case TOK_CONTINUE:

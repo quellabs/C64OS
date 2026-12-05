@@ -7,6 +7,7 @@
  */
 #include "basic/builtins.h"
 #include "basic/rules/rules.h"
+#include "lib/lib.h"
 
 /**
  * Reads arguments in parentheses: "(a, b)", or "()" for none. When the
@@ -31,6 +32,10 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
         return NULL;
     }
     *flags |= AST_PARENS;
+    if (lexer_halted(&p->lx)) {
+        *flags |= AST_HALTED; /* the source stops after the "(" */
+        return NULL;
+    }
 
     if (!lexer_optional_match(&p->lx, TOK_PAREN_CLOSE, NULL)) {
         do {
@@ -39,6 +44,9 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
         t = lexer_peek(&p->lx);
         if (t.type != TOK_PAREN_CLOSE && p->errors->cut_short) {
             parser_raise(p, p->errors->cut_short, t.line);
+        }
+        if (lexer_halted(&p->lx)) {
+            *flags |= AST_HALTED; /* the source stops before the ")" */
         }
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
     }
@@ -69,6 +77,10 @@ ast_node_t *rule_members(parser_t *p, ast_node_t *record) {
  */
 ast_node_t *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *before) {
     while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
+        token_t t = lexer_peek(&p->lx);
+        if (t.type != TOK_IDENTIFIER && t.type < TOK_KEYWORD_FIRST) {
+            parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line); /* PRINT . */
+        }
         ast_node_t *member = parser_field_name(p, AST_MEMBER);
         if (before) {
             *before = lexer_save(&p->lx);
@@ -101,6 +113,24 @@ ast_node_t *rule_reference(parser_t *p) {
 }
 
 /**
+ * Appends a string literal to the one before it, as fbc joins adjacent
+ * literals ("a" "b" is "ab"). The text stays as written, doubled quotes
+ * and all, in a copy in the arena.
+ *
+ * @param p     the parser
+ * @param node  the STRING so far
+ * @param t     the literal after it, already taken
+ */
+static void join(parser_t *p, ast_node_t *node, token_t t) {
+    char *text = ast_alloc(p->arena, node->length + t.length + 1, t.line);
+    memcpy(text, node->text, node->length);
+    memcpy(text + node->length, p->lx.source + t.offset, t.length);
+    node->text = text;
+    node->length += t.length;
+    node->flags |= t.quotes ? AST_QUOTES : 0;
+}
+
+/**
  * Makes the node for a literal: a number or a string.
  *
  * @param p  the parser
@@ -120,6 +150,9 @@ static ast_node_t *literal(parser_t *p, token_t t) {
     node->text       = p->lx.source + t.offset;
     node->length     = t.length;
     node->flags      = t.quotes ? AST_QUOTES : 0;
+    while (lexer_peek(&p->lx).type == TOK_STRING_LITERAL) {
+        join(p, node, lexer_next(&p->lx));
+    }
     return node;
 }
 
@@ -210,13 +243,95 @@ static ast_node_t *temporary(parser_t *p) {
 }
 
 /**
+ * Makes the operand that stands in for one past where the source was
+ * stopped for a parse error (lexer_halted): the analysis gives way to that
+ * error once it reaches it (resolve_symbols).
+ *
+ * @param p  the parser
+ * @return   a NUMBER flagged HALTED
+ */
+static ast_node_t *halted_operand(parser_t *p) {
+    ast_node_t *node = parser_node(p, AST_NUMBER, lexer_line(&p->lx));
+    node->text       = "0";
+    node->length     = 1;
+    node->flags      = AST_HALTED;
+    return node;
+}
+
+/**
+ * Raises fbc's error for a token where an operand belongs: EXPECTED
+ * POINTER for "*" (fbc's dereference), SYNTAX for a run-time SUB's name
+ * (x = CLS), else EXPECTED EXPRESSION.
+ *
+ * @param p  the parser
+ */
+__attribute__((noreturn)) static void missing_operand(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type == TOK_ERROR || token_runtime(t.type)) {
+        parser_unexpected(p);
+    }
+    parser_raise(p, t.type == TOK_STAR ? BASIC_ERR_EXPECTED_POINTER : BASIC_ERR_EXPECTED_EXPRESSION,
+                 t.line);
+}
+
+/**
+ * Whether the next token can start an operand, with any sign or NOT
+ * before it: a literal, "(", a name, or a keyword that is a function or a
+ * run-time procedure's name. PRINT ends where none does, as in fbc.
+ *
+ * @param p  the parser
+ * @return   true if it can
+ */
+bool rule_starts_operand(const parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    switch (t.type) {
+    case TOK_NUMBER:
+    case TOK_STRING_LITERAL:
+    case TOK_PAREN_OPEN:
+    case TOK_IDENTIFIER:
+    case TOK_DOT:
+    case TOK_THIS:
+    case TOK_BASE:
+    case TOK_TYPE:
+    case TOK_MINUS:
+    case TOK_PLUS:
+    case TOK_NOT:
+    case TOK_STAR:
+    case TOK_ERROR:
+        return true;
+    default:
+        return token_runtime(t.type) || builtin_function(t.type) || parser_own_field(p, t);
+    }
+}
+
+/**
+ * Checks the start of the arguments of one of fbc's intrinsic functions
+ * (ABS, LEN ...), which fbc reads as "(" and an expression: EXPECTED '('
+ * without one, EXPECTED EXPRESSION for "()".
+ *
+ * @param p  the parser, after the function's name
+ */
+static void intrinsic_open(parser_t *p) {
+    if (lexer_peek(&p->lx).type != TOK_PAREN_OPEN) {
+        parser_raise(p, BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, lexer_line(&p->lx));
+    }
+    if (lexer_lookahead(&p->lx) == TOK_PAREN_CLOSE) {
+        lexer_next(&p->lx);
+        missing_operand(p);
+    }
+}
+
+/**
  * Reads an operand of an expression.
  *
  * @param p  the parser
- * @return   its node; raises SYNTAX if no operand is next
+ * @return   its node; raises fbc's error if no operand is next
  */
 ast_node_t *rule_primary(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
+    if (lexer_halted(&p->lx)) {
+        return halted_operand(p);
+    }
 
     /* A literal, or an expression in parentheses. */
     if (t.type == TOK_NUMBER || t.type == TOK_STRING_LITERAL) {
@@ -242,10 +357,14 @@ ast_node_t *rule_primary(parser_t *p) {
     }
 
     /* A built-in function. */
-    if (!builtin_function(t.type)) {
-        parser_unexpected(p);
+    const builtin_t *sig = builtin_function(t.type);
+    if (!sig) {
+        missing_operand(p);
     }
     lexer_next(&p->lx);
+    if (sig->min > 0 && !token_runtime(t.type)) {
+        intrinsic_open(p);
+    }
     ast_node_t *node = parser_node(p, AST_BUILTIN, t.line);
     node->op         = t.type;
     node->a          = rule_arguments(p, &node->flags);

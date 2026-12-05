@@ -36,6 +36,32 @@ static void reset(void) {
 }
 
 /**
+ * Parses and analyses a source text, as the session does (check_line):
+ * after REPARSE only parsed, to the cut.
+ *
+ * @param src     the source text
+ * @param prompt  true for a line at READY.
+ * @param arena   where the tree goes
+ * @param p       the parser to use
+ * @param s       the analysis to use
+ * @return        its tree
+ */
+static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parser_t *p,
+                         semantic_t *s) {
+    errors.position = NULL;
+    ast_arena_init(arena, tree_memory, sizeof tree_memory, &errors);
+    parser_init(p, src, (uint32_t)strlen(src), prompt, arena, &errors);
+    semantic_init(s, &symbols, arena, prompt, &errors);
+    ast_node_t *tree = parser_parse(p);
+    errors.position  = NULL;
+    if (errors.cut) {
+        basic_raise(&errors, BASIC_ERR_SYNTAX, errors.line);
+    }
+    semantic_analyze(s, tree);
+    return tree;
+}
+
+/**
  * Parses, analyzes and runs a source text with the current symbols and
  * interpreter, as a program or a line at READY. An error found before the
  * line runs declares nothing; one while it runs leaves the heap to be
@@ -52,29 +78,23 @@ static bool execute(const char *src, bool prompt) {
     symbols_mark_t     mark = symbols_mark(&symbols);
 
     errors.code = BASIC_OK;
-    ast_arena_init(&arena, tree_memory, sizeof tree_memory, &errors);
-    parser_init(&p, src, (uint32_t)strlen(src), prompt, &arena, &errors);
-    semantic_init(&s, &symbols, &arena, prompt, &errors);
     static bool running;
     running = false;
     if (basic_setjmp(&errors.jump) != 0) {
-        /* An error the parser finds once told where to stop (semantic_cut). */
-        if (errors.code == BASIC_ERR_REPARSE) {
-            ast_arena_init(&arena, tree_memory, sizeof tree_memory, &errors);
-            parser_init(&p, src, (uint32_t)strlen(src), prompt, &arena, &errors);
-            parser_parse(&p);
-            basic_raise(&errors, BASIC_ERR_SYNTAX, errors.line);
+        /* Some errors are checked again, to find the one fbc reports. */
+        if (!running && semantic_again(&errors)) {
+            symbols_rollback(&symbols, mark);
+            check(src, prompt, &arena, &p, &s);
         }
-        errors.cut = NULL;
+        semantic_done(&errors);
         if (!running) {
             symbols_rollback(&symbols, mark);
         }
         interp_recover(&interp);
         return false;
     }
-    ast_node_t *program = parser_parse(&p);
-    semantic_analyze(&s, program);
-    running           = true;
+    ast_node_t *program = check(src, prompt, &arena, &p, &s);
+    running             = true;
     interp.in_program = !prompt; /* a program's variables are destroyed when it ends */
     interp_run(&interp, program, symbols.globals);
     return true;
@@ -6140,6 +6160,97 @@ static void test_fbc_output(void) {
 }
 
 /**
+ * Names written with "$" (a$ is a, print$ is PRINT) and string literals side by side
+ * ("a" "b"), as fbc runs them. The outputs come from fbc.
+ */
+static void test_suffixes_output(void) {
+    CHECK(prints("VAR a$ = 1\n"
+                 "PRINT a",
+                 " 1\n"));
+    CHECK(prints("DIM AS INTEGER a$\n"
+                 "a = 2\n"
+                 "PRINT a",
+                 " 2\n"));
+    CHECK(prints("DIM a$(2) AS INTEGER\n"
+                 "a(1) = 4\n"
+                 "PRINT a$(1)",
+                 " 4\n"));
+    CHECK(prints("FUNCTION g(n AS INTEGER) AS INTEGER\n"
+                 "    RETURN n\n"
+                 "END FUNCTION\n"
+                 "PRINT g$(2)",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "    n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "r.n = 1\n"
+                 "PRINT r.n$",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "    n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r$ AS T\n"
+                 "r.n = 1\n"
+                 "PRINT r$.n",
+                 " 1\n"));
+    CHECK(prints("PRINT$ \"a\"",
+                 "a\n"));
+    CHECK(prints("x$: PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x$\n"
+                 "x:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("GOTO x\n"
+                 "x$:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("DIM a AS INTEGER\n"
+                 "a$ = 3\n"
+                 "PRINT a",
+                 " 3\n"));
+    CHECK(prints("FOR$ i AS INTEGER = 1 TO 2: PRINT i: NEXT",
+                 " 1\n"
+                 " 2\n"));
+    CHECK(prints("PRINT \"a\"\"b\"",
+                 "a\"b\n"));
+    CHECK(prints("PRINT \"a\" _\n"
+                 " \"b\"",
+                 "ab\n"));
+    CHECK(prints("SUB s\n"
+                 "END SUB\n"
+                 "s",
+                 ""));
+    CHECK(prints("DIM a$ AS INTEGER",
+                 ""));
+    CHECK(prints("DIM a AS STRING\n"
+                 "PRINT a$",
+                 "\n"));
+    CHECK(prints("PRINT$ 1",
+                 " 1\n"));
+    CHECK(prints("DIM x AS INTEGER\n"
+                 "x = timer$",
+                 ""));
+    CHECK(prints("DIM s AS STRING\n"
+                 "s = left$(\"ab\", 1)\n"
+                 "PRINT s",
+                 "a\n"));
+    CHECK(prints("SUB f(a$ AS INTEGER)\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("CONST a$ = 1",
+                 ""));
+    CHECK(prints("DIM a AS STRING\n"
+                 "a$ = \"x\"",
+                 ""));
+    CHECK(prints("PRINT ERR",
+                 " 0\n"));
+    CHECK(prints("PRINT ERR()",
+                 " 0\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -6161,6 +6272,7 @@ void test_interpreter(void) {
     test_inheritance();
     test_runtime_names();
     test_fbc_output();
+    test_suffixes_output();
     test_data();
     test_machine();
     test_prompt();

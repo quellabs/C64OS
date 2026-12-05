@@ -92,18 +92,18 @@ static bool error_is(const char *src, basic_error_code_t code) {
 static void test_keywords(void) {
     for (int t = TOK_KEYWORD_FIRST; t < TOK_KEYWORD_END; t++) {
         const char *name = token_name((token_type_t)t);
-        CHECK((int)token_keyword(name, (uint32_t)strlen(name), NULL) == t);
+        CHECK((int)token_keyword(name, (uint32_t)strlen(name)) == t);
         if (t > TOK_KEYWORD_FIRST) {
             CHECK(strcmp(token_name((token_type_t)(t - 1)), name) < 0);
         }
     }
-    CHECK(token_keyword("print", 5, NULL) == TOK_PRINT);
-    CHECK(token_keyword("Print", 5, NULL) == TOK_PRINT);
-    CHECK(token_keyword("PRINTX", 6, NULL) == TOK_IDENTIFIER);
-    CHECK(token_keyword("PRIN", 4, NULL) == TOK_IDENTIFIER);
-    CHECK(token_keyword("peek32", 6, NULL) == TOK_PEEK32);
-    CHECK(token_keyword("A", 1, NULL) == TOK_IDENTIFIER);
-    CHECK(token_keyword("ZZZ", 3, NULL) == TOK_IDENTIFIER);
+    CHECK(token_keyword("print", 5) == TOK_PRINT);
+    CHECK(token_keyword("Print", 5) == TOK_PRINT);
+    CHECK(token_keyword("PRINTX", 6) == TOK_IDENTIFIER);
+    CHECK(token_keyword("PRIN", 4) == TOK_IDENTIFIER);
+    CHECK(token_keyword("peek32", 6) == TOK_PEEK32);
+    CHECK(token_keyword("A", 1) == TOK_IDENTIFIER);
+    CHECK(token_keyword("ZZZ", 3) == TOK_IDENTIFIER);
 }
 
 /**
@@ -261,15 +261,18 @@ static void test_operators(void) {
 }
 
 /**
- * Names: "$" only after built-in string functions, and the length limit.
+ * Names: "$" after any name, which it is not part of (as in fbc), and the
+ * length limit.
  */
 static void test_names(void) {
     token_t t = first("LEFT$(s, 1)");
     CHECK(t.type == TOK_LEFT && t.dollar && t.length == 4);
     CHECK(first("LEFT(s, 1)").type == TOK_LEFT && !first("LEFT(s, 1)").dollar);
     CHECK(first("chr$(34)").type == TOK_CHR);
-    CHECK(error_is("name$ = 1", BASIC_ERR_SYNTAX));
-    CHECK(error_is("PRINT$", BASIC_ERR_SYNTAX));
+    t = first("score$ = 1");
+    CHECK(t.type == TOK_IDENTIFIER && t.dollar && t.length == 5);
+    t = first("PRINT$ 1");
+    CHECK(t.type == TOK_PRINT && t.dollar && t.length == 5);
 
     /* 40 characters are fine, 41 are too many. */
     CHECK(first("abcdefghijabcdefghijabcdefghijabcdefghij").type == TOK_IDENTIFIER);

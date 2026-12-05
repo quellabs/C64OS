@@ -165,7 +165,7 @@ ast_node_t *rule_assignment(parser_t *p) {
     call->length     = name->length;
     if ((name->flags & AST_PARENS) && parser_at_statement_end(p)) {
         call->a     = name->a;
-        call->flags = AST_PARENS;
+        call->flags = AST_PARENS | (name->flags & AST_HALTED);
         return call;
     }
     lexer_restore(&p->lx, after);

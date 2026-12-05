@@ -1,12 +1,11 @@
 #include "basic/token.h"
 #include <stddef.h>
 
-#define BASIC_KEYWORD_ENTRY(name, text, dollar) { text, TOK_##name, dollar },
+#define BASIC_KEYWORD_ENTRY(name, text) { text, TOK_##name },
 
 typedef struct {
     const char  *text;
     token_type_t type;
-    bool         dollar; /* may be written with "$" */
 } keyword_t;
 
 /* The keywords in ASCII order, for a binary search. */
@@ -59,14 +58,12 @@ static int compare_word(const char *text, uint32_t length, const char *keyword) 
 /**
  * Looks a word up among the keywords, ignoring case.
  *
- * @param text            the word (not NUL-terminated)
- * @param length          its length
- * @param dollar_allowed  receives whether the keyword may be written with
- *                        "$"; may be NULL
- * @return                the keyword's token, or TOK_IDENTIFIER if the word
- *                        is not a keyword
+ * @param text    the word (not NUL-terminated)
+ * @param length  its length
+ * @return        the keyword's token, or TOK_IDENTIFIER if the word is not
+ *                a keyword
  */
-token_type_t token_keyword(const char *text, uint32_t length, bool *dollar_allowed) {
+token_type_t token_keyword(const char *text, uint32_t length) {
     uint32_t low = 0, high = KEYWORD_COUNT;
 
     /* Halve the range until the word is found or the range is empty. */
@@ -74,9 +71,6 @@ token_type_t token_keyword(const char *text, uint32_t length, bool *dollar_allow
         uint32_t mid = (low + high) / 2;
         int      cmp = compare_word(text, length, keywords[mid].text);
         if (cmp == 0) {
-            if (dollar_allowed) {
-                *dollar_allowed = keywords[mid].dollar;
-            }
             return keywords[mid].type;
         }
         if (cmp < 0) {
@@ -334,6 +328,7 @@ bool token_runtime(token_type_t type) {
     case TOK_SPACE:
     case TOK_TIME:
     case TOK_TIMER:
+    case TOK_VAL:
         return true;
     default:
         return false;
@@ -347,8 +342,8 @@ bool token_runtime(token_type_t type) {
  * procedure's name is DUPLICATED DEFINITION.
  *
  * @param type  the token type
- * @return      true for BIN, DIR, HEX, LEFT, OCT, POS, RIGHT, SCREENINFO
- *              and SLEEP
+ * @return      true for BIN, DIR, HEX, LEFT, OCT, POS, RIGHT, SCREENINFO,
+ *              SLEEP and VAL
  */
 bool token_overloaded(token_type_t type) {
     switch (type) {
@@ -361,6 +356,7 @@ bool token_overloaded(token_type_t type) {
     case TOK_RIGHT:
     case TOK_SCREENINFO:
     case TOK_SLEEP:
+    case TOK_VAL:
         return true;
     default:
         return false;

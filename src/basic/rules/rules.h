@@ -66,6 +66,8 @@ ast_node_t       *rule_linkage(parser_t *p);
 /* Expressions (expression.c, primary.c). */
 ast_node_t *rule_expression(parser_t *p);
 ast_node_t *rule_primary(parser_t *p);
+void        rule_expect_unsuffixed(parser_t *p, token_type_t keyword);
+bool        rule_starts_operand(const parser_t *p);
 ast_node_t *rule_arguments(parser_t *p, uint32_t *flags);
 ast_node_t *rule_members(parser_t *p, ast_node_t *record);
 ast_node_t *rule_with_record(parser_t *p);

@@ -625,7 +625,7 @@ static bool names_result(const resolver_t *r, const ast_node_t *target) {
  * @return      its keyword, or TOK_NONE
  */
 static token_type_t runtime_name(const ast_node_t *node) {
-    token_type_t type = token_keyword(node->text, node->length, NULL);
+    token_type_t type = token_keyword(node->text, node->length);
     return token_runtime(type) ? type : TOK_NONE;
 }
 
@@ -693,7 +693,7 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
         semantic_raise(r->s, BASIC_ERR_RESULT_OUTSIDE_FUNCTION, node->line); /* left = 1 */
     }
     if (!sym || sym->kind == SYM_TYPE) {
-        semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->line);
+        semantic_raise_early(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->line);
     }
     use_name(r, node, sym);
 }
@@ -728,17 +728,17 @@ static bool is_input(const resolver_t *r, const ast_node_t *node) {
  */
 static void parens_error(resolver_t *r, const ast_node_t *node, const symbol_t *sym,
                          uint32_t count) {
-    if (sym->kind == SYM_VARIABLE && count > 0) {
-        semantic_raise(r->s, BASIC_ERR_ARRAY_NOT_DIMENSIONED, node->line);
+    if (sym->kind == SYM_VARIABLE && (count > 0 || (node->flags & AST_HALTED))) {
+        semantic_raise_early(r->s, BASIC_ERR_ARRAY_NOT_DIMENSIONED, node->line);
     }
     if (sym->kind == SYM_VARIABLE && sym->record) {
-        semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+        semantic_raise_early(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
     }
     if (sym->kind == SYM_CONST && node == r->assigned) {
-        semantic_raise(r->s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+        semantic_raise_early(r->s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
     }
     if (sym->kind == SYM_CONST && is_input(r, node)) {
-        semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+        semantic_raise_early(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
     }
     semantic_cut(r->s, node, r->cut_short);
 }
@@ -831,9 +831,9 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
     symbol_t       *field  = find_member(type, node);
     bool            method = field && symbols_is_method(field);
     if (!field) {
-        semantic_raise(r->s,
-                       qualified ? BASIC_ERR_VARIABLE_NOT_DECLARED : BASIC_ERR_ELEMENT_NOT_DEFINED,
-                       node->line);
+        semantic_raise_early(
+            r->s, qualified ? BASIC_ERR_VARIABLE_NOT_DECLARED : BASIC_ERR_ELEMENT_NOT_DEFINED,
+            node->line);
     }
     if (qualified && !method && !(field->flags & SYM_STATIC_MEMBER)) {
         semantic_raise(r->s,
@@ -1088,6 +1088,33 @@ static void resolve_is(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Raises fbc's error for a statement that starts with a variable but is no
+ * assignment ("x 1", "a(1)(2) = 3"), which fbc reads as one: CANNOT MODIFY
+ * A CONSTANT for a CONST, ARRAY NOT DIMENSIONED for indexes after a scalar
+ * (or a "(" the source was stopped after: semantic_again), else EXPECTED
+ * '=' (x() too, as fbc says); an array the source was stopped in has the
+ * parse error.
+ *
+ * @param r     the pass
+ * @param node  the CALL
+ * @param sym   the variable, array or CONST it names
+ */
+__attribute__((noreturn)) static void variable_statement(resolver_t *r, const ast_node_t *node,
+                                                         const symbol_t *sym) {
+    if (sym->kind == SYM_CONST) {
+        semantic_raise_early(r->s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+    }
+    bool indexed = (node->flags & AST_PARENS) && node->a;
+    if (sym->kind == SYM_VARIABLE && (indexed || (node->flags & AST_HALTED))) {
+        semantic_raise_early(r->s, BASIC_ERR_ARRAY_NOT_DIMENSIONED, node->line); /* not x() */
+    }
+    if (sym->kind == SYM_ARRAY && (node->flags & AST_HALTED)) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_EQUAL, node->line); /* a(: the parse error */
+    }
+    semantic_raise_early(r->s, BASIC_ERR_EXPECTED_EQUAL, node->line);
+}
+
+/**
  * Resolves a statement that calls a SUB (or a FUNCTION, whose value is
  * then not used). One of a run-time FUNCTION's name, which the program
  * does not have, is that FUNCTION's call: a COMMAND of its keyword.
@@ -1101,6 +1128,9 @@ static void resolve_call(resolver_t *r, ast_node_t *node) {
         node->kind = AST_COMMAND; /* left("A", 1): a run-time FUNCTION's value not used */
         node->op   = runtime_name(node);
         return;
+    }
+    if (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY || sym->kind == SYM_CONST)) {
+        variable_statement(r, node, sym);
     }
     if (!sym || (sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION)) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);

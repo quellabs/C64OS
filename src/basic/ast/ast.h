@@ -258,6 +258,8 @@ enum {
     AST_PROTECTED   = 1 << 27, /* a field's DECL or a member's DECLARE after PROTECTED: */
     AST_REDIM_FIELD = 1 << 28, /* a field's DECL written with REDIM: sized later, first so */
     AST_CONSTANT    = 1 << 29, /* a TYPE's CONST, a DECL among its fields */
+    AST_HALTED      = 1 << 30, /* a NUMBER standing in for an operand past the halt; a
+                                  name whose arguments the halt cuts off */
 };
 
 typedef struct ast_node ast_node_t;

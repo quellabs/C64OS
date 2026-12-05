@@ -17,6 +17,32 @@ static symbols_t     symbols;
 static ast_arena_t   symbol_arena;
 
 /**
+ * Parses and analyses a source text, as the session does (check_line):
+ * after REPARSE only parsed, to the cut.
+ *
+ * @param src     the source text
+ * @param prompt  true for a line at READY.
+ * @param arena   where the tree goes
+ * @param p       the parser to use
+ * @param s       the analysis to use
+ * @return        its tree
+ */
+static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parser_t *p,
+                         semantic_t *s) {
+    errors.position = NULL;
+    ast_arena_init(arena, tree_memory, sizeof tree_memory, &errors);
+    parser_init(p, src, (uint32_t)strlen(src), prompt, arena, &errors);
+    semantic_init(s, &symbols, arena, prompt, &errors);
+    ast_node_t *tree = parser_parse(p);
+    errors.position  = NULL;
+    if (errors.cut) {
+        basic_raise(&errors, BASIC_ERR_SYNTAX, errors.line);
+    }
+    semantic_analyze(s, tree);
+    return tree;
+}
+
+/**
  * Parses and analyzes a source text with the given symbols: the main
  * program's, or the prompt's.
  *
@@ -25,26 +51,22 @@ static ast_arena_t   symbol_arena;
  * @return        true if it passed; program holds its tree
  */
 static bool analyze_with(const char *src, bool prompt) {
-    ast_arena_t arena;
-    parser_t    p;
-    semantic_t  s;
+    static ast_arena_t    arena;
+    static parser_t       p;
+    static semantic_t     s;
+    static symbols_mark_t mark;
 
-    ast_arena_init(&arena, tree_memory, sizeof tree_memory, &errors);
-    parser_init(&p, src, (uint32_t)strlen(src), prompt, &arena, &errors);
-    semantic_init(&s, &symbols, &arena, prompt, &errors);
+    mark = symbols_mark(&symbols);
     if (basic_setjmp(&errors.jump) != 0) {
-        /* An error the parser finds once told where to stop (semantic_cut). */
-        if (errors.code == BASIC_ERR_REPARSE) {
-            ast_arena_init(&arena, tree_memory, sizeof tree_memory, &errors);
-            parser_init(&p, src, (uint32_t)strlen(src), prompt, &arena, &errors);
-            parser_parse(&p);
-            basic_raise(&errors, BASIC_ERR_SYNTAX, errors.line);
+        /* Some errors are checked again, to find the one fbc reports. */
+        if (semantic_again(&errors)) {
+            symbols_rollback(&symbols, mark);
+            check(src, prompt, &arena, &p, &s);
         }
-        errors.cut = NULL;
+        semantic_done(&errors);
         return false;
     }
-    program = parser_parse(&p);
-    semantic_analyze(&s, program);
+    program = check(src, prompt, &arena, &p, &s);
     return true;
 }
 
@@ -634,7 +656,7 @@ static void test_procedures(void) {
     CHECK(fails("FUNCTION f AS STRING\nFUNCTION = 1\nEND FUNCTION", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails("SUB s\nEND SUB\nPRINT s", BASIC_ERR_TYPE_MISMATCH, 3));
     CHECK(fails("prnt 5", BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("DIM v AS DOUBLE\nv", BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("DIM v AS DOUBLE\nv", BASIC_ERR_EXPECTED_EQUAL, 2));
 
     /* Names: their own, and the main program's only if shared. */
     CHECK(fails("SUB s\nDIM x AS DOUBLE\nEND SUB\nx = 1", BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
@@ -5296,6 +5318,492 @@ static void test_expected_tokens(void) {
 }
 
 /**
+ * A parse error after something fbc reports first (an undeclared name, a "(" after a
+ * scalar, a count of arguments): the checks run again on the source up to the parse
+ * error (semantic_again). The cases and errors come from fbc.
+ */
+static void test_parse_error_order(void) {
+    CHECK(fails("DIM a$ = 1",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("SUB f$(n AS INTEGER)\n"
+                "    PRINT n\n"
+                "END SUB\n"
+                "f 3",
+                BASIC_ERR_INVALID_CHARACTER, 1));
+    CHECK(fails("FUNCTION g$(n AS INTEGER) AS INTEGER\n"
+                "    RETURN n\n"
+                "END FUNCTION\n"
+                "PRINT g(2)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT \"a\" 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("PRINT 1 \"a\"",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("DIM s AS STRING = \"a\"\n"
+                "PRINT s \"b\"",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x 1",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "a(1) 2",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "a(1) + 2",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x(",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT a(",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT a(1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT x(1",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("PRINT y(",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("FUNCTION g(n AS INTEGER) AS INTEGER\n"
+                "    RETURN n\n"
+                "END FUNCTION\n"
+                "PRINT g(",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT x(1 +",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "IF x( THEN",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("PRINT CLS",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT 1 + CLS",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("x = LOCATE",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x = RANDOMIZE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("y = 5",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("PRINT 1\n"
+                "100 PRINT 2",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 2));
+    CHECK(fails("100",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 1));
+    CHECK(fails("PRINT 1: 100",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("RESUME 5",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 1));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x =",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x = )",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("PRINT 1 +",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT 1 + )",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT (",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT (1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("IF THEN PRINT 1",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x = 1 + * 2",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(fails("PRINT -",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT NOT",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT a(,1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("PRINT LEFT(",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT LEFT(\"a\",",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("FOR i AS INTEGER = TO 3\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("WHILE\n"
+                "WEND",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("DIM x AS INTEGER = ",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT ABS()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT x(",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "a(",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "a(1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "a(1) =",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("SUB s(n AS INTEGER)\n"
+                "END SUB\n"
+                "s(",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(fails("SUB s(n AS INTEGER)\n"
+                "END SUB\n"
+                "s(1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+    CHECK(fails("SUB s(n AS INTEGER)\n"
+                "END SUB\n"
+                "s 1 2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(fails("SUB s(n AS INTEGER)\n"
+                "END SUB\n"
+                "s(1)(2)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x(1)",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("CONST c = 1\n"
+                "c 1",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(fails("CONST c = 1\n"
+                "c(",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(fails("TYPE T\n"
+                "    n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS T\n"
+                "r 1",
+                BASIC_ERR_EXPECTED_EQUAL, 5));
+    CHECK(fails("TYPE T\n"
+                "    n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS T\n"
+                "r.n 1",
+                BASIC_ERR_EXPECTED_EQUAL, 5));
+    CHECK(fails("TYPE T\n"
+                "    n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS T\n"
+                "r.n(",
+                BASIC_ERR_EXPECTED_EQUAL, 5));
+    CHECK(fails("DIM x AS INTEGER, y AS INTEGER\n"
+                "PRINT y + x(",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT zz + x(",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT a(1)(",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+}
+
+/**
+ * fbc's parse errors: EXPECTED EXPRESSION for a missing operand, EXPECTED '(' after an
+ * intrinsic function, statements that start with a variable, "$" after names, line
+ * numbers and RESUME. The cases and errors come from fbc.
+ */
+static void test_parse_errors_fbc(void) {
+    CHECK(fails("FUNCTION g(n AS INTEGER) AS INTEGER\n"
+                "    RETURN n\n"
+                "END FUNCTION\n"
+                "PRINT g(1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 4));
+    CHECK(fails("FUNCTION g(n AS INTEGER) AS INTEGER\n"
+                "    RETURN n\n"
+                "END FUNCTION\n"
+                "PRINT g(1,",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("FUNCTION g(n AS INTEGER) AS INTEGER\n"
+                "    RETURN n\n"
+                "END FUNCTION\n"
+                "PRINT g(1, 2",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("FUNCTION g() AS INTEGER\n"
+                "    RETURN 1\n"
+                "END FUNCTION\n"
+                "PRINT g(1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 4));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "IF 1 THEN\n"
+                "    PRINT x(\n"
+                "END IF",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 3));
+    CHECK(fails("SUB f\n"
+                "    DIM x AS INTEGER\n"
+                "    PRINT x(\n"
+                "END SUB",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 3));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "FOR i AS INTEGER = x( TO 3\n"
+                "NEXT",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT x(1 2)",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT x(1)) + 1",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT x(1); y(",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x = 1 +",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x = PRINT",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x == 1",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("PRINT {1}",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("DIM a(3) AS INTEGER\n"
+                "PRINT LEN(a(1)(2))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+    CHECK(fails("PRINT \"HELLO\"\n"
+                "PRINT 1 +",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a = 1",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("DIM a",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("DIM a, b AS INTEGER",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("DIM a(3)",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("DIM SHARED a",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("STATIC a",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("FUNCTION g$(n AS INTEGER)\n"
+                "    RETURN \"x\"\n"
+                "END FUNCTION\n"
+                "PRINT g(1)",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("SUB f$\n"
+                "END SUB",
+                BASIC_ERR_INVALID_CHARACTER, 1));
+    CHECK(fails("FUNCTION g$() AS STRING\n"
+                "END FUNCTION",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DECLARE SUB f$(n AS INTEGER)",
+                BASIC_ERR_INVALID_CHARACTER, 1));
+    CHECK(fails("DECLARE FUNCTION g$(n AS INTEGER) AS STRING",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE T\n"
+                "    DECLARE SUB m$()\n"
+                "END TYPE",
+                BASIC_ERR_INVALID_CHARACTER, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT x()",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "PRINT x() 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x()",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "x() = 1",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(fails("PRINT 1: 100: PRINT 2",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("PRINT 1\n"
+                " 100 PRINT 2",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 2));
+    CHECK(fails("100: PRINT 1",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 1));
+    CHECK(fails("1.5 PRINT 1",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 1));
+    CHECK(fails("&H10 PRINT 1",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 1));
+    CHECK(fails("RESUME: PRINT 1",
+                BASIC_ERR_ONLY_VALID_IN_LANG, 1));
+    CHECK(fails("DIM resume AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM left$ = 1",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("DIM left$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM mid$ = 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM AS INTEGER left$",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM print$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM chr$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM SHARED left$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("VAR left$ = 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("CONST left$ = 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM cls$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM timer$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("SUB f(left$ AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM if$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM str$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("REDIM left$(3) AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("STATIC left$ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM a$",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("a$ = \"x\"",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("PRINT cls$",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE T\n"
+                "    a$ AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("PRINT ABS",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT LEN",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+}
+
+/**
+ * More of test_parse_errors_fbc.
+ */
+static void test_parse_errors_more(void) {
+    CHECK(fails("PRINT SQR",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT LEFT",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT CHR",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT ASC",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT HEX",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT MID",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT INSTR",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT VAL",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT STR",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT UCASE",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT SPACE",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT INT",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT SGN",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT FIX",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT FRAC",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT SIN",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT EXP",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT LOG",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT ATN",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT LCASE",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT LTRIM",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT TRIM",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT RIGHT",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT OCT",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT BIN",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT EOF",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT LOF",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT PEEK",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT POINT",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(fails("PRINT ABS()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT LEN()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT SQR()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT LEFT()",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT CHR()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT ASC()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT HEX()",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT MID()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT INSTR()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT VAL()",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT STR()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT UCASE()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT SPACE()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT INT()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT SGN()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT FIX()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT FRAC()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT SIN()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT EXP()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT LOG()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT ATN()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT LCASE()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT LTRIM()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT TRIM()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT RIGHT()",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT OCT()",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT BIN()",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT EOF()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT LOF()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT PEEK()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("PRINT POINT()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -5321,6 +5829,9 @@ void test_semantic(void) {
     test_parenthesis_errors();
     test_parenthesis_contexts();
     test_expected_tokens();
+    test_parse_error_order();
+    test_parse_errors_fbc();
+    test_parse_errors_more();
     test_slots();
     test_placement();
     test_labels();

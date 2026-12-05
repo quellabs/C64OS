@@ -119,6 +119,33 @@ void session_init(session_t *s, basic_io_t *io, uint8_t *area, uint64_t size,
 }
 
 /**
+ * Parses and analyses a line typed at READY. After REPARSE it is only
+ * parsed, to the cut, which the parser then finds the error at.
+ *
+ * @param s       the session
+ * @param line    the line
+ * @param length  its length
+ * @param arena   where its tree goes
+ * @param p       the parser to use
+ * @param sem     the analysis to use
+ * @return        its tree
+ */
+static ast_node_t *check_line(session_t *s, const char *line, uint32_t length, ast_arena_t *arena,
+                              parser_t *p, semantic_t *sem) {
+    s->errors.position = NULL;
+    ast_arena_init(arena, s->line_area, s->sizes.line, &s->errors);
+    parser_init(p, line, length, true, arena, &s->errors);
+    semantic_init(sem, &s->symbols, arena, true, &s->errors);
+    ast_node_t *tree   = parser_parse(p);
+    s->errors.position = NULL;
+    if (s->errors.cut) {
+        basic_raise(&s->errors, BASIC_ERR_SYNTAX, s->errors.line);
+    }
+    semantic_analyze(sem, tree);
+    return tree;
+}
+
+/**
  * Parses, checks and runs one line. An error found before it runs
  * declares nothing; one while it runs keeps what was done until then.
  *
@@ -136,14 +163,12 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
     mark    = symbols_mark(&s->symbols);
     running = false;
     if (basic_setjmp(&s->errors.jump) != 0) {
-        /* An error the parser finds once told where to stop (semantic_cut). */
-        if (s->errors.code == BASIC_ERR_REPARSE) {
-            ast_arena_init(&arena, s->line_area, s->sizes.line, &s->errors);
-            parser_init(&p, line, length, true, &arena, &s->errors);
-            parser_parse(&p);
-            basic_raise(&s->errors, BASIC_ERR_SYNTAX, s->errors.line);
+        /* Some errors are checked again, to find the one fbc reports. */
+        if (!running && semantic_again(&s->errors)) {
+            symbols_rollback(&s->symbols, mark);
+            check_line(s, line, length, &arena, &p, &sem);
         }
-        s->errors.cut = NULL;
+        semantic_done(&s->errors);
         if (!running) {
             symbols_rollback(&s->symbols, mark);
         } else {
@@ -154,12 +179,8 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
         return;
     }
 
-    ast_arena_init(&arena, s->line_area, s->sizes.line, &s->errors);
-    parser_init(&p, line, length, true, &arena, &s->errors);
-    semantic_init(&sem, &s->symbols, &arena, true, &s->errors);
-    ast_node_t *tree = parser_parse(&p);
-    semantic_analyze(&sem, tree);
-    running = true;
+    ast_node_t *tree = check_line(s, line, length, &arena, &p, &sem);
+    running          = true;
     interp_run(&s->interp, tree, s->symbols.globals);
 }
 
@@ -199,6 +220,30 @@ static void run_native(session_t *s) {
 }
 
 /**
+ * Parses and analyses the loaded program, as check_line does a line.
+ *
+ * @param s        the session
+ * @param arena    where its tree goes
+ * @param symbols  its symbols, made anew
+ * @param sem      the analysis to use
+ * @return         its tree
+ */
+static ast_node_t *check_program(session_t *s, ast_arena_t *arena, symbols_t *symbols,
+                                 semantic_t *sem) {
+    s->errors.position = NULL;
+    ast_arena_init(arena, s->program_area, s->sizes.program, &s->errors);
+    ast_node_t *tree   = program_parse(&s->program, arena);
+    s->errors.position = NULL;
+    if (s->errors.cut) {
+        basic_raise(&s->errors, BASIC_ERR_SYNTAX, s->errors.line);
+    }
+    symbols_init(symbols, arena);
+    semantic_init(sem, symbols, arena, false, &s->errors);
+    semantic_analyze(sem, tree);
+    return tree;
+}
+
+/**
  * RUN: checks the whole loaded program, then runs it from the start with
  * variables of its own; the prompt's are as they were afterwards.
  *
@@ -212,13 +257,11 @@ static void run_program(session_t *s) {
 
     running = false;
     if (basic_setjmp(&s->errors.jump) != 0) {
-        /* An error the parser finds once told where to stop (semantic_cut). */
-        if (s->errors.code == BASIC_ERR_REPARSE) {
-            ast_arena_init(&arena, s->program_area, s->sizes.program, &s->errors);
-            program_parse(&s->program, &arena);
-            basic_raise(&s->errors, BASIC_ERR_SYNTAX, s->errors.line);
+        /* Some errors are checked again, to find the one fbc reports. */
+        if (!running && semantic_again(&s->errors)) {
+            check_program(s, &arena, &symbols, &sem);
         }
-        s->errors.cut = NULL;
+        semantic_done(&s->errors);
         if (running) {
             interp_recover(&s->interp);
             interp_leave_program(&s->interp);
@@ -229,11 +272,7 @@ static void run_program(session_t *s) {
     }
 
     /* Checked before the first line runs. */
-    ast_arena_init(&arena, s->program_area, s->sizes.program, &s->errors);
-    ast_node_t *tree = program_parse(&s->program, &arena);
-    symbols_init(&symbols, &arena);
-    semantic_init(&sem, &symbols, &arena, false, &s->errors);
-    semantic_analyze(&sem, tree);
+    ast_node_t *tree = check_program(s, &arena, &symbols, &sem);
 
     interp_enter_program(&s->interp);
     running = true;

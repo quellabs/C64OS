@@ -1,5 +1,6 @@
 #include "basic/lexer.h"
 #include <float.h>
+#include <stddef.h>
 
 #define EXPONENT_MAX 10000 /* written exponents are kept within +/- this */
 #define DIGITS_MAX   19    /* significant digits that fit a uint64_t exactly */
@@ -392,12 +393,13 @@ static token_t scan_string(lexer_t *lx) {
 }
 
 /**
- * Scans a name or keyword, with an optional "$" after a built-in string
- * function. REM makes the rest of the line a comment.
+ * Scans a name or keyword, with an optional "$" after it, which fbc takes
+ * after any name (left$ is LEFT, a$ is a). REM makes the rest of the line
+ * a comment.
  *
  * @param lx  the lexer, at the first letter
  * @return    a keyword token, a TOK_IDENTIFIER, or a TOK_ERROR (SYNTAX) for a
- *            name too long or a "$" where it does not belong
+ *            name too long
  */
 static token_t scan_name(lexer_t *lx) {
     uint32_t start = lx->state.pos, line = lx->state.line;
@@ -405,18 +407,17 @@ static token_t scan_name(lexer_t *lx) {
         lx->state.pos++;
     }
 
-    uint32_t     length         = lx->state.pos - start;
-    bool         dollar_allowed = false;
-    token_type_t type           = token_keyword(lx->source + start, length, &dollar_allowed);
+    uint32_t     length = lx->state.pos - start;
+    token_type_t type   = token_keyword(lx->source + start, length);
     if (type == TOK_REM) {
         skip_to_line_end(lx);
         return scan_token(lx);
     }
 
-    /* A "$" belongs only after built-in string functions. */
+    /* The "$" is not part of the name. */
     bool dollar = char_at(lx, 0) == '$';
     lx->state.pos += dollar;
-    if (length > BASIC_NAME_MAX || (dollar && !dollar_allowed)) {
+    if (length > BASIC_NAME_MAX) {
         return make_error(lx, BASIC_ERR_SYNTAX, start, line);
     }
     token_t t = make_token(lx, type, start, line);
@@ -516,7 +517,7 @@ static token_t scan_token(lexer_t *lx) {
     token_t t;
     start = lx->state.pos;
     line  = lx->state.line;
-    if (start >= lx->length) {
+    if (start >= lx->length || (lx->halt && lx->source + start >= lx->halt)) {
         return make_token(lx, TOK_SOURCE_END, start, line);
     }
     if (is_letter(c)) {
@@ -568,9 +569,11 @@ void lexer_init(lexer_t *lx, const char *source, uint32_t length, basic_error_t 
  */
 void lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t first_line,
                    basic_error_t *errors) {
+    bool inside     = errors->halt >= source && errors->halt <= source + length;
     lx->source      = source;
     lx->length      = length;
     lx->errors      = errors;
+    lx->halt        = errors->halt && inside ? errors->halt : NULL;
     lx->state       = (lexer_state_t){ 0 };
     lx->state.line  = first_line;
     lx->state.next  = scan_token(lx);
@@ -585,6 +588,17 @@ void lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t fi
  */
 token_t lexer_peek(const lexer_t *lx) {
     return lx->state.next;
+}
+
+/**
+ * Whether the source has been read up to where it was stopped for a parse
+ * error found before (basic_error_t's halt): it ends there.
+ *
+ * @param lx  the lexer
+ * @return    true if it has
+ */
+bool lexer_halted(const lexer_t *lx) {
+    return lx->halt && lx->state.next.type == TOK_SOURCE_END;
 }
 
 /**
@@ -606,6 +620,7 @@ token_type_t lexer_lookahead(const lexer_t *lx) {
 token_t lexer_next(lexer_t *lx) {
     token_t t = lx->state.next;
     if (t.type == TOK_ERROR) {
+        lx->errors->position = lx->source + t.offset;
         basic_raise(lx->errors, (basic_error_code_t)t.error, t.line);
     }
 
@@ -645,11 +660,19 @@ static basic_error_code_t expected_error(token_type_t type) {
  * @param lx    the lexer
  * @param type  the type it must have
  * @return      the token; any other raises fbc's error for the one missing
- *              (or its own error if the lexer could not read it)
+ *              (or its own error if the lexer could not read it). Where
+ *              the source was stopped (lexer_halted), it is taken as there,
+ *              unless it would be a name or value to make up
  */
 token_t lexer_match(lexer_t *lx, token_type_t type) {
     token_t t = lx->state.next;
+    if (lexer_halted(lx) && type != TOK_IDENTIFIER && type != TOK_NUMBER
+        && type != TOK_STRING_LITERAL) {
+        t.type = type;
+        return t;
+    }
     if (t.type != type && t.type != TOK_ERROR) {
+        lx->errors->position = lx->source + t.offset;
         basic_raise(lx->errors, expected_error(type), t.line);
     }
     return lexer_next(lx);

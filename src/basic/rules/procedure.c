@@ -343,6 +343,28 @@ static uint32_t override_attribute(parser_t *p) {
 }
 
 /**
+ * Raises fbc's error for a SUB or FUNCTION named with "$" (f$): INVALID
+ * CHARACTER for a SUB; for a FUNCTION, which "$" would give its type,
+ * SYNTAX at an AS that gives one, else DEFAULT TYPES OR SUFFIXES ....
+ *
+ * @param p        the parser, before the name
+ * @param keyword  the procedure's keyword
+ */
+void rule_expect_unsuffixed(parser_t *p, token_type_t keyword) {
+    token_t name = lexer_peek(&p->lx);
+    if (!name.dollar || (keyword != TOK_SUB && keyword != TOK_FUNCTION)) {
+        return;
+    }
+    if (keyword == TOK_SUB) {
+        parser_raise(p, BASIC_ERR_INVALID_CHARACTER, name.line);
+    }
+    lexer_next(&p->lx);
+    rule_parameters(p);
+    token_t after = lexer_peek(&p->lx);
+    parser_raise(p, after.type == TOK_AS ? BASIC_ERR_SYNTAX : BASIC_ERR_DEFAULT_TYPES, after.line);
+}
+
+/**
  * Reads the rest of DECLARE SUB name [(parameters)], DECLARE FUNCTION name
  * [(parameters)] AS type or DECLARE PROPERTY name [(parameters)] [AS
  * type], after the keyword.
@@ -357,6 +379,7 @@ static ast_node_t *named_declaration(parser_t *p, token_t t) {
     if (token_reserved(name.type)) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, name.line);
     }
+    rule_expect_unsuffixed(p, t.type);
     ast_node_t *node = parser_name(p, AST_DECLARE);
     node->a          = rule_parameters(p);
     if (t.type == TOK_PROPERTY) {
@@ -607,6 +630,7 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
     } else if (t.type == TOK_OPERATOR) {
         node = operator_head(p, t);
     } else {
+        rule_expect_unsuffixed(p, t.type);
         node       = procedure_name(p, t.type == TOK_FUNCTION ? AST_FUNCTION : AST_SUB);
         node->line = t.line;
         node->a    = rule_parameters(p);

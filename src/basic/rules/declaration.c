@@ -198,15 +198,18 @@ static void qualify(parser_t *p, ast_node_t *decl) {
  * @return       its DECL node
  */
 static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bool field) {
+    if (field && lexer_peek(&p->lx).dollar) {
+        parser_raise(p, BASIC_ERR_SYNTAX, lexer_line(&p->lx)); /* a$ AS INTEGER */
+    }
     ast_node_t *decl = field ? parser_field_name(p, AST_DECL) : declared_name(p);
     if (!field && lexer_peek(&p->lx).type == TOK_DOT) {
         qualify(p, decl);
     }
     dimensions(p, decl);
 
-    /* "DIM AS type a, b" gives the type once; else each name has its own.
-     * Type.name must say its type (fbc: DEFAULT TYPES ...). */
-    if (type == TOK_NONE && decl->d && lexer_peek(&p->lx).type != TOK_AS) {
+    /* "DIM AS type a, b" gives the type once; else each name has its own
+     * (fbc: DEFAULT TYPES ... without it). */
+    if (type == TOK_NONE && !field && lexer_peek(&p->lx).type != TOK_AS) {
         parser_raise(p, BASIC_ERR_DEFAULT_TYPES, decl->line);
     }
     if (type == TOK_NONE) {

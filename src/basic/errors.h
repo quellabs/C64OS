@@ -97,6 +97,7 @@
     X(TOO_MANY_EXPRESSIONS, "TOO MANY EXPRESSIONS", 0)                                             \
     X(EXPECTED_CLOSING_BRACE, "EXPECTED '}'", 0)                                                   \
     X(EXPECTED_OPENING_BRACE, "EXPECTED '{'", 0)                                                   \
+    X(EXPECTED_OPENING_PARENTHESIS, "EXPECTED '('", 0)                                             \
     X(VAR_LEN_ARRAY_INITIALIZED, "VAR-LEN ARRAYS CANNOT BE INITIALIZED", 0)                        \
     X(EXPECTED_ARRAY, "EXPECTED ARRAY", 0)                                                         \
     X(INVALID_DATA_TYPES, "INVALID DATA TYPES", 0)                                                 \
@@ -137,6 +138,9 @@
     X(NO_INDEXED_GET, "PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR", 0)                            \
     X(NO_INDEXED_SET, "PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR", 0)                            \
     X(EXPECTED_EXPRESSION, "EXPECTED EXPRESSION", 0)                                               \
+    X(EXPECTED_POINTER, "EXPECTED POINTER", 0)                                                     \
+    X(INVALID_CHARACTER, "INVALID CHARACTER", 0)                                                   \
+    X(ONLY_VALID_IN_LANG, "ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB", 0)                     \
     X(EXPECTED_IDENTIFIER, "EXPECTED IDENTIFIER", 0)                                               \
     X(EXPECTED_CLOSING_PARENTHESIS, "EXPECTED ')'", 0)                                             \
     X(RETURN_TYPE_MISMATCH, "RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE", 0)                \
@@ -243,6 +247,16 @@ typedef struct {
      * arguments it then leaves short (0: EXPECTED ')'). */
     const char        *cut;
     basic_error_code_t cut_short;
+
+    /* A parse error's place in the source: set where the lexer and parser
+     * raise one, NULL for any other error. fbc reads a program once, so it
+     * reports what is wrong before a parse error first: the checks run
+     * again on the source up to there (halt), and the parse error
+     * (halt_code, halt_line) stands if they find nothing (semantic_again). */
+    const char        *position;
+    const char        *halt;
+    basic_error_code_t halt_code;
+    uint32_t           halt_line;
 } basic_error_t;
 
 /* A program's line numbers say which of its files they are in: the

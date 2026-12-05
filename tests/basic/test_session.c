@@ -98,7 +98,7 @@ static void test_load_and_run(void) {
 static void test_program_errors(void) {
     start();
     CHECK(gives("LOAD \"BAD.BAS\"", ""));
-    CHECK(gives("RUN", "?SYNTAX ERROR IN BAD.BAS LINE 2\n"));
+    CHECK(gives("RUN", "?EXPECTED EXPRESSION ERROR IN BAD.BAS LINE 2\n"));
     CHECK(gives("LOAD \"ERRINC.BAS\"", ""));
     CHECK(gives("RUN", "?VARIABLE NOT DECLARED ERROR IN BADINC.BAS LINE 3\n"));
     CHECK(gives("LOAD \"GAMES/MAZE.BAS\"", ""));

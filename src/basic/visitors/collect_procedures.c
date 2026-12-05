@@ -295,7 +295,7 @@ static void add_operator(semantic_t *s, ast_node_t *node) {
  * @param node  the SUB, FUNCTION or DECLARE
  */
 static void add_procedure(semantic_t *s, ast_node_t *node) {
-    token_type_t runtime = token_keyword(node->text, node->length, NULL);
+    token_type_t runtime = token_keyword(node->text, node->length);
     if (token_runtime(runtime) && !token_overloaded(runtime)) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }

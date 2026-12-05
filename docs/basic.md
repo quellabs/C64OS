@@ -123,21 +123,25 @@ Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOCATE`, `LOF`,
 `MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
-`SCREENINFO`, `SCREENRES`, `SLEEP`, `SPACE`, `TIME` and `TIMER`. Their
+`SCREENINFO`, `SCREENRES`, `SLEEP`, `SPACE`, `TIME`, `TIMER` and `VAL`. Their
 names are free for fields, member procedures, `TYPE`s and labels; inside
 a `TYPE`'s member procedures such a member hides the built-in
 (`left` is the field). A variable, `CONST` or parameter of such a name
 is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `HEX`, `LEFT`, `OCT`,
-`POS`, `RIGHT`, `SCREENINFO` and `SLEEP` are overloaded: a `SUB` or
+`POS`, `RIGHT`, `SCREENINFO`, `SLEEP` and `VAL` are overloaded: a `SUB` or
 `FUNCTION` of the program of that name is one more overload, which a call
 takes when its arguments fit it (`hex("q")` calls `FUNCTION hex (BYVAL s AS
 STRING)`, `hex(255)` the built-in); one of another of these names is
 `?DUPLICATED DEFINITION ERROR`. Like any `SUB`, those that are statements
 may hold their values in parentheses: `CLS()`, `LOCATE(1, 2)`.
 
-Built-in names that give a string may be written with or without `$`, as
-FreeBASIC allows: `LEFT$` is `LEFT`, `CHR$` is `CHR`, `INKEY$` is `INKEY`.
-This holds only for built-ins, not for your own names.
+Any name may be written with `$` after it, as FreeBASIC allows: `LEFT$` is
+`LEFT`, `CHR$` is `CHR`, and `a$` is the variable `a`, whatever its type.
+The `$` gives no type: `DIM a$` without `AS` is `?DEFAULT TYPES OR
+SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB ERROR`, a
+`SUB` named with `$` is `?INVALID CHARACTER ERROR` and a field `?SYNTAX
+ERROR`, as in fbc. Next to each other, string literals are one: `"a" "b"`
+is `"ab"`.
 
 ### Types
 
@@ -1197,11 +1201,22 @@ others while it runs. Those have a number, which `ERR` gives: FreeBASIC's
 for its errors, from 1000 up for SIXTYFOUR OS's own (FreeBASIC's manual
 keeps high numbers free for them). The numbers never change.
 
+FreeBASIC reads a program once, from the top, and reports the first error
+it meets; so does `RUN`. A line that cannot be read is checked up to where
+it goes wrong, and something wrong before that comes first: `PRINT x(` is
+`?ARRAY NOT DIMENSIONED ERROR` for a variable `x` without indexes,
+`?VARIABLE NOT DECLARED ERROR` for one never declared, and `?EXPECTED
+EXPRESSION ERROR` for an array.
+
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC; also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
-| `EXPECTED EXPRESSION` | a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
-| `EXPECTED IDENTIFIER` | `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
+| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of a `SUB` that does not exist |
+| `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
+| `EXPECTED IDENTIFIER` | no name after a `.` (`r. = 1`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
+| `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses (*before*) |
+| `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of) (*before*) |
+| `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
+| `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, or `RESUME`, which only FreeBASIC's older dialects have (*before*) |
 | `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set (*before*) |
 | `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`), or after a block's first line; arguments without parentheses to a `SUB` without parameters (*before*) |
 | `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
@@ -1254,7 +1269,7 @@ keeps high numbers free for them). The numbers never change.
 | `INVALID RESULT TYPE FOR THIS OPERATOR` | `NEXT` that gives anything but an `INTEGER` (*before*) |
 | `INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS` | `FOR`, `STEP` or `NEXT` whose parameter is no record of its `TYPE` (*before*) |
 | `CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE` | `LET (BYVAL b AS Type)` in that `TYPE` (*before*) |
-| `EXPECTED '='` | a field alone as a statement, `r.x`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`) (*before*) |
+| `EXPECTED '='` | a variable or field alone as a statement, `v` or `r.x`, or with values after it as if it were a `SUB`, `v 1`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`, `a(1)(2) = 3`) (*before*) |
 | `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
 | `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
