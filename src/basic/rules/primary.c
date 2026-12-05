@@ -320,6 +320,8 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_THIS:
     case TOK_BASE:
     case TOK_TYPE:
+    case TOK_CAST:
+    case TOK_IIF:
     case TOK_MINUS:
     case TOK_PLUS:
     case TOK_NOT:
@@ -327,7 +329,8 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_BAD:
         return true;
     default:
-        return token_runtime(t.type) || builtin_function(t.type) || parser_own_field(p, t);
+        return token_runtime(t.type) || builtin_function(t.type)
+               || rule_conversion_type(t.type) != TOK_NONE || parser_own_field(p, t);
     }
 }
 
@@ -375,6 +378,12 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     if (t.type == TOK_BASE) {
         return rule_members(p, rule_base(p));
+    }
+    if (rule_conversion_type(t.type) != TOK_NONE || t.type == TOK_CAST) {
+        return rule_conversion(p);
+    }
+    if (t.type == TOK_IIF) {
+        return rule_iif(p);
     }
 
     /* A function of the SixtyFour namespace; a name, with or without

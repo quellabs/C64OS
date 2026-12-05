@@ -76,6 +76,12 @@ ast_node_t *rule_named(parser_t *p);
 ast_node_t *rule_base(parser_t *p);
 ast_node_t *rule_initializer(parser_t *p);
 ast_node_t *rule_expression_list(parser_t *p);
+ast_node_t *rule_expression_above_comparison(parser_t *p);
+
+/* Conversions and IIF (conversion.c). */
+token_type_t rule_conversion_type(token_type_t keyword);
+ast_node_t  *rule_conversion(parser_t *p);
+ast_node_t  *rule_iif(parser_t *p);
 
 /* Declarations (declaration.c). */
 token_type_t rule_type(parser_t *p, ast_node_t **name);

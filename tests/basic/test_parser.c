@@ -575,6 +575,8 @@ static void test_files_and_data(void) {
     CHECK(fails("OPEN \"X\" FOR RANDOM AS 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("OPEN \"X\" AS 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("DATA k * 2, \"a\" + \"b\"", "(DATA (* k 2) (+ \"a\" \"b\"))"));
+    CHECK(tree_is("PRINT CINT(x); CAST(T, y); IIF(c, 1, 2)",
+                  "(PRINT (INTEGER x) ; (T y) ; (IIF c 1 2))"));
     CHECK(fails("DATA", false, BASIC_ERR_EXPECTED_EXPRESSION, 1));
     CHECK(fails("DATA 1,", false, BASIC_ERR_EXPECTED_EXPRESSION, 1));
     CHECK(fails("READ -1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));

@@ -125,6 +125,8 @@
     X(EXPECTED_TO, "EXPECTED 'TO'", 0)                                                             \
     X(EXPECTED_COMMA, "EXPECTED ','", 0)                                                           \
     X(EXPECTED_COMMA_OR_SEMICOLON, "EXPECTED ',' OR ';'", 0)                                       \
+    X(EXPECTED_GREATER, "EXPECTED '>'", 0)                                                         \
+    X(INVALID_SIZE, "INVALID SIZE", 0)                                                             \
     X(ARRAY_NOT_DIMENSIONED, "ARRAY NOT DIMENSIONED", 0)                                           \
     X(EXPECTED_SCALAR_COUNTER, "EXPECTED SCALAR COUNTER", 0)                                       \
     X(REPARSE, "REPARSE", 0)                                                                       \

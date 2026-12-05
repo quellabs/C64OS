@@ -1080,6 +1080,47 @@ static void base_init(resolver_t *r, const ast_node_t *node) {
 }
 
 /**
+ * Resolves a conversion: CAST's TYPE, which must be one (SYNTAX, as fbc
+ * reads no type there), noted on its name, its value, and CINT<n>'s n. A
+ * CAST to a TYPE stands for its record (fields may follow it).
+ *
+ * @param r     the resolver
+ * @param node  the CONVERT
+ */
+static void resolve_convert(resolver_t *r, ast_node_t *node) {
+    if (node->c) {
+        ast_node_t *name = node->c;
+        symbol_t   *sym  = symbols_find(r->s->symbols->main.symbols, name->text, name->length);
+        if (!sym || sym->kind != SYM_TYPE) {
+            semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
+        }
+        name->symbol = sym;
+    }
+    if (node->b) {
+        ast_walk(&r->base, node->b);
+    }
+    ast_walk(&r->base, node->a);
+    if (node->c) {
+        node->symbol = node->a->symbol;
+    }
+}
+
+/**
+ * Resolves IIF. It stands for the record of a value that is one, for
+ * fields after it (check_types checks the other is alike).
+ *
+ * @param r     the resolver
+ * @param node  the IIF
+ */
+static void resolve_iif(resolver_t *r, ast_node_t *node) {
+    ast_walk(&r->base, node->a);
+    ast_walk(&r->base, node->b);
+    ast_walk(&r->base, node->c);
+    const symbol_t *yes = node->b->symbol, *no = node->c->symbol;
+    node->symbol = (symbol_t *)(yes && yes->record ? yes : no && no->record ? no : NULL);
+}
+
+/**
  * Resolves IS: its record, and the TYPE it names, if it names one
  * (check_types tells what is wrong in fbc's order).
  *
@@ -1316,6 +1357,12 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         return true;
     case AST_IS:
         resolve_is(r, node);
+        return false;
+    case AST_CONVERT:
+        resolve_convert(r, node);
+        return false;
+    case AST_IIF:
+        resolve_iif(r, node);
         return false;
     default:
         return true;

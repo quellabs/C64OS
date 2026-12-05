@@ -2218,6 +2218,164 @@ static void test_chr_codes(void) {
                  "f\n"));
 }
 
+/**
+ * CINT and the other conversions, CAST and IIF, as fbc: rounding and
+ * wrapping to the type, strings read as READ reads them, a record by its
+ * CAST, a conversion to the same type the value itself, IIF working out
+ * one value. The outputs are fbc's.
+ */
+static void test_conversions(void) {
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CINT(2.5); CINT(3.5); CINT(-2.5); CINT(1E30)",
+                 " 2 4-2-9223372036854775808\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CBYTE(200); CUBYTE(-1); CSHORT(40000); CUSHORT(-1)",
+                 "-56255-2553665535\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CUINT(-1); CLNG(3000000000); CULNG(-1); CLNGINT(1E18); CULNGINT(-1)",
+                 "18446744073709551615-12949672964294967295 100000000000000000018446744073709551"
+                 "615\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CSNG(1 / 3); CDBL(1 / 3); CDBL(CSNG(0.1))",
+                 " 0.3333333 0.3333333333333333 0.1000000014901161\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CSIGN(u - 6); CUNSG(-1); CUNSG(n - 8); CSIGN(d)",
+                 "-11844674407370955161518446744073709551615 2.5\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CINT(d); CINT(n); CLNG(d * 3); CINT(s); CDBL(\"1.5\")",
+                 " 2 7 8 12 1.5\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CINT<8>(200); CINT<16>(40000); CINT<32>(3000000000); CINT<64>(1E18); "
+                 "CUINT<8>(-1); CUINT<32>(-1)",
+                 "-56-25536-1294967296 10000000000000000002554294967295\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "CONST b = 16\n"
+                 "PRINT CINT<b>(40000); CINT<8 + 8>(40000)",
+                 "-25536-25536\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CAST(INTEGER, 2.5); CAST(BYTE, 300); CAST(DOUBLE, n) / 2; CAST(ULONG, "
+                 "-1); CAST(SINGLE, 0.1); CAST(STRING, s)",
+                 " 2 44 3.54294967295 0.112\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CBYTE(s); CUBYTE(\"-1\"); CINT(\"12abc\"); CINT(\"&HFF\"); CDBL(\"1d2\"); "
+                 "CULNGINT(\"-1\")",
+                 " 12255 12 255 10018446744073709551615\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CSIGN(\"300\"); CSIGN(\"-5\"); CUNSG(\"12\") + \"a\"; CSIGN(s) + \"b\"",
+                 " 44-512a12b\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CINT(-0.5); CINT(0.5); CINT(1.5); CUBYTE(255.5); CBYTE(-128.5)",
+                 " 0 0 20-128\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "DIM b AS BYTE = -1\n"
+                 "PRINT CUNSG(b); CSIGN(CUBYTE(200)); CUNSG(CSHORT(-1))",
+                 "255-5665535\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CULNGINT(1E19); CLNGINT(-1E19); CUINT(5000000000); CULNG(1E10)",
+                 "10000000000000000000-922337203685477580850000000001410065408\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT CINT(d / 0); CLNG(SQR(-1)); CINT(CSNG(16777217))",
+                 "-9223372036854775808-2147483648 16777216\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "TYPE T\n"
+                 "    x AS INTEGER\n"
+                 "    DECLARE OPERATOR CAST() AS INTEGER\n"
+                 "    DECLARE OPERATOR CAST() AS STRING\n"
+                 "END TYPE\n"
+                 "OPERATOR T.CAST() AS INTEGER\n"
+                 "    RETURN x * 10\n"
+                 "END OPERATOR\n"
+                 "OPERATOR T.CAST() AS STRING\n"
+                 "    RETURN \"s\" & x\n"
+                 "END OPERATOR\n"
+                 "DIM a AS T\n"
+                 "a.x = 4\n"
+                 "PRINT CINT(a); CAST(INTEGER, a); CAST(STRING, a); CAST(T, a).x",
+                 " 40 40s4 4\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "TYPE Score AS INTEGER\n"
+                 "PRINT CAST(Score, 2.5)",
+                 " 2\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "DIM a(CINT(2.5)) AS INTEGER = {1, 2, 3}\n"
+                 "PRINT UBOUND(a)",
+                 " 2\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "SUB g(BYREF x AS INTEGER)\n"
+                 "    x = 1\n"
+                 "END SUB\n"
+                 "g(CINT(n))\n"
+                 "PRINT n; ",
+                 " 1"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "SUB g(BYREF x AS LONGINT)\n"
+                 "    x = 1\n"
+                 "END SUB\n"
+                 "g(CLNGINT(n))\n"
+                 "PRINT n",
+                 " 1\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "SUB g(BYREF x AS STRING)\n"
+                 "    x = \"z\"\n"
+                 "END SUB\n"
+                 "g(CAST(STRING, s))\n"
+                 "PRINT s",
+                 "z\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "SUB g(BYREF x AS INTEGER)\n"
+                 "    x = 1\n"
+                 "END SUB\n"
+                 "g(IIF(n, n, n))\n"
+                 "PRINT n",
+                 " 7\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "CONST k = CINT(2.5) + CDBL(1)\n"
+                 "DATA CLNG(7.5), IIF(1, 2, 3), CAST(BYTE, 300)\n"
+                 "READ n, d, u\n"
+                 "PRINT k; n; d; u",
+                 " 3 8 244\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT IIF(n > 5, \"big\", \"small\"); IIF(n < 5, 1, 2.5); IIF(0, 1, 2); IIF(0, "
+                 "1, \"a\"); IIF(1, 1, \"a\")",
+                 "big 2.5 2a 1\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT IIF(n, u, -1); IIF(n, d, n); LEN(IIF(n, \"ab\", \"c\")); IIF(n, \"a\", "
+                 "\"b\") + \"c\"",
+                 " 5 2.5 2ac\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "FUNCTION f(x AS INTEGER) AS INTEGER\n"
+                 "    PRINT \"f\"; x;\n"
+                 "    RETURN x\n"
+                 "END FUNCTION\n"
+                 "PRINT IIF(n, f(1), f(2))",
+                 "f 1 1\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "TYPE T\n"
+                 "    x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM a AS T, b AS T\n"
+                 "a.x = 1: b.x = 2\n"
+                 "PRINT IIF(n, a, b).x; IIF(0, a, b).x",
+                 " 1 2\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "DIM i AS INTEGER, j AS UINTEGER = 3\n"
+                 "PRINT IIF(i, i, j) - 4",
+                 "18446744073709551615\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "DIM i AS SINGLE = 0.1, j AS INTEGER\n"
+                 "PRINT IIF(j, j, i); IIF(1 = 1, i, 2.0); IIF(1.5, 1, 2); IIF(0.0, 1, 2)",
+                 " 0.1 0.1 1 2\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "PRINT -CUBYTE(200); NOT CUBYTE(1); CUBYTE(200) + CUBYTE(100); HEX(CBYTE(-1)); "
+                 "HEX(CSHORT(-1))",
+                 "-200-2 300FFFFFF\n"));
+    CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
+                 "FOR i AS INTEGER = CINT(0.4) TO IIF(n, 2, 3)\n"
+                 "    PRINT i;\n"
+                 "NEXT",
+                 " 0 1 2"));
+}
+
 static void test_val_functions(void) {
     CHECK(prints("DIM s AS STRING\n"
                  "DATA \"a\", 2\n"
@@ -8937,6 +9095,7 @@ void test_interpreter(void) {
     test_data_conversions();
     test_val_functions();
     test_chr_codes();
+    test_conversions();
     test_machine();
     test_prompt();
     test_files();

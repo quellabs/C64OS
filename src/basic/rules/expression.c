@@ -178,6 +178,17 @@ ast_node_t *rule_expression(parser_t *p) {
 }
 
 /**
+ * Reads an expression of operators above the comparisons, which ends at
+ * a ">": the size of CINT<size>(x).
+ *
+ * @param p  the parser
+ * @return   its node
+ */
+ast_node_t *rule_expression_above_comparison(parser_t *p) {
+    return level(p, LEVEL_COMPARISON + 1);
+}
+
+/**
  * Reads expressions separated by commas, up to the statement's end; there
  * may be none.
  *

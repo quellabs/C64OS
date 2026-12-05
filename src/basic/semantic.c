@@ -354,6 +354,43 @@ void semantic_expect_concrete(semantic_t *s, const symbol_t *type, uint32_t line
 }
 
 /**
+ * Works out a comparison of two numbers before the program runs.
+ *
+ * @param op     the comparison's token
+ * @param a      the left number
+ * @param b      the right one
+ * @param value  gets -1 if it holds, else 0
+ * @return       false for an operator that is no comparison
+ */
+static bool fold_comparison(token_type_t op, double a, double b, double *value) {
+    bool holds;
+    switch (op) {
+    case TOK_EQUAL:
+        holds = a == b;
+        break;
+    case TOK_UNEQUAL:
+        holds = a != b;
+        break;
+    case TOK_LESS:
+        holds = a < b;
+        break;
+    case TOK_GREATER:
+        holds = a > b;
+        break;
+    case TOK_LESS_EQUAL:
+        holds = a <= b;
+        break;
+    case TOK_GREATER_EQUAL:
+        holds = a >= b;
+        break;
+    default:
+        return false;
+    }
+    *value = holds ? -1 : 0;
+    return true;
+}
+
+/**
  * Works out an operator on two numbers known before running, as the
  * interpreter would (expression.c, arithmetic).
  *
@@ -389,8 +426,31 @@ static bool fold_operator(token_type_t op, double a, double b, double *value) {
         *value = (double)(op == TOK_MOD ? (int64_t)ia % (int64_t)ib : (int64_t)ia / (int64_t)ib);
         return true;
     default:
+        return fold_comparison(op, a, b, value);
+    }
+}
+
+/**
+ * Works out a conversion of a number before the program runs: to a whole
+ * number rounded, halves to even, and kept to the bits its type holds; to
+ * a SINGLE with 24 bits of precision.
+ *
+ * @param type   the type's keyword
+ * @param x      the number
+ * @param value  gets the converted number
+ * @return       false for a number no 64-bit whole number holds
+ */
+static bool fold_conversion(token_type_t type, double x, double *value) {
+    if (!numeric_whole(type)) {
+        *value = type == TOK_SINGLE ? numeric_single(x) : x;
+        return true;
+    }
+    double r = number_round(x);
+    if (!(r >= -9223372036854775808.0 && r < 9223372036854775808.0)) {
         return false;
     }
+    *value = numeric_whole_double(numeric_wrap((int64_t)r, type), type);
+    return true;
 }
 
 /**
@@ -420,6 +480,9 @@ bool semantic_fold(const ast_node_t *node, double *value) {
     case AST_BINARY:
         return semantic_fold(node->a, &a) && semantic_fold(node->b, &b)
                && fold_operator(node->op, a, b, value);
+    case AST_CONVERT:
+        return node->a->type == TYPE_DOUBLE && semantic_fold(node->a, &a)
+               && fold_conversion(node->op, a, value);
     default:
         return false;
     }
@@ -499,6 +562,8 @@ bool semantic_constant(const ast_node_t *node) {
         return semantic_constant(node->a) && semantic_constant(node->b);
     case AST_UNARY:
         return semantic_constant(node->a);
+    case AST_CONVERT:
+        return node->op != TOK_IDENTIFIER && semantic_constant(node->a);
     case AST_BUILTIN:
         if (!constant_function(node->op)) {
             return false;

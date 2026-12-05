@@ -37,6 +37,12 @@
  *   CONSTRUCT a record made by a constructor (check_types makes it of a
  *             RECORD, T(5), or wraps a value that is converted or
  *             copied): symbol: the constructor; a: its arguments
+ *   CONVERT   a conversion, CINT(x) or CAST(type, x): op: the type's
+ *             keyword (TOK_INTEGER), TOK_IDENTIFIER and c: the TYPE's
+ *             name (a NAME), or TOK_CSIGN or TOK_CUNSG until check_types
+ *             gives the type; a: the value; b: for CINT<n> and CUINT<n>,
+ *             n, until check_types gives the type
+ *   IIF       a: the condition; b: the value if it holds; c: if not
  *   OMITTED   an argument left out, as in COLOR , 2
  *   IS        a: the record; c: the TYPE's name (a NAME), as written,
  *             or op its type's keyword (r IS Derived); symbol: the TYPE
@@ -171,6 +177,8 @@ typedef enum {
     AST_RECORD,
     AST_LIST,
     AST_CONSTRUCT,
+    AST_CONVERT,
+    AST_IIF,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,

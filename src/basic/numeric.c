@@ -137,6 +137,18 @@ static bool whole_operator(token_type_t op) {
 }
 
 /**
+ * Of two types, the one IIF gives its values (ast-node-iif.bas,
+ * hCheckTypes, and typeMax): the higher ranked, without promoting them.
+ *
+ * @param a  the one type
+ * @param b  the other
+ * @return   the higher ranked
+ */
+token_type_t numeric_higher(token_type_t a, token_type_t b) {
+    return higher(a, b);
+}
+
+/**
  * The type an operator converts both its operands to: "/" and "^" work on
  * floating-point numbers (a DOUBLE for a whole number), AND and the other
  * whole-number operators on whole numbers (an INTEGER for a DOUBLE, a

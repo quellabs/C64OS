@@ -115,17 +115,17 @@ static basic_string_t *value_text(interp_t *in, const ast_node_t *value, uint32_
 }
 
 /**
- * Reads a DATA value's text into a number of a type, as fbc's run-time
- * library does (fb_DataRead*): a BYTE, SHORT or LONG as VALINT, an
- * unsigned one as VALUINT, the 64-bit ones as VALLNG and VALULNG, SINGLE
- * and DOUBLE as VAL.
+ * Reads a text into a number of a type, as fbc's run-time library does
+ * for READ (fb_DataRead*) and a conversion of a string (rtlStrToVal): a
+ * BYTE, SHORT or LONG as VALINT, an unsigned one as VALUINT, the 64-bit
+ * ones as VALLNG and VALULNG, SINGLE and DOUBLE as VAL.
  *
  * @param type    the number's type
  * @param text    the text
  * @param length  its length
  * @return        the number
  */
-static cell_t read_number(token_type_t type, const char *text, uint32_t length) {
+cell_t text_number(token_type_t type, const char *text, uint32_t length) {
     if (!numeric_whole(type)) {
         return cell_number(number_val(text, length));
     }
@@ -140,7 +140,7 @@ static cell_t read_number(token_type_t type, const char *text, uint32_t length) 
 
 /**
  * Runs READ: the next DATA values into the variables, each read from its
- * text as its type reads it (read_number). Past the last value a number
+ * text as its type reads it (text_number). Past the last value a number
  * gets 0 and a string "", as in fbc.
  *
  * @param in    the interpreter
@@ -160,7 +160,7 @@ void exec_read(interp_t *in, const ast_node_t *node) {
             fill(in, target, cell_string(text));
             continue;
         }
-        cell_t v = read_number(numeric_keyword(target), string_text(text), string_length(text));
+        cell_t v = text_number(numeric_keyword(target), string_text(text), string_length(text));
         string_release(in->heap, text);
         fill(in, target, v);
     }

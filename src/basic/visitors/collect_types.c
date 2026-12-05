@@ -471,7 +471,7 @@ static const ast_node_t *unalias(const aliases_t *a, const ast_node_t *typed) {
  */
 static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
     if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD
-        || node->kind == AST_DECLARE || node->kind == AST_IS) {
+        || node->kind == AST_DECLARE || node->kind == AST_IS || node->kind == AST_CONVERT) {
         const ast_node_t *typed = unalias((aliases_t *)v, node);
         node->op                = typed->op;
         node->c                 = typed->c;

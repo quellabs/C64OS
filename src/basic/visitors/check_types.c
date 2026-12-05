@@ -28,6 +28,7 @@
  * most precise number. The error where none does is fbc's for the place.
  */
 #include "basic/builtins.h"
+#include "basic/numeric.h"
 #include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
 
@@ -45,6 +46,8 @@ static void         check_initializer(semantic_t *s, ast_node_t *value, const sy
 static void         check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args);
 static void         check_declaration(semantic_t *s, const ast_node_t *node);
 static void         expect_variable(semantic_t *s, const ast_node_t *t);
+static basic_type_t convert_type(semantic_t *s, ast_node_t *node);
+static basic_type_t iif_type(semantic_t *s, ast_node_t *node);
 
 /**
  * Checks that an expression has the given type.
@@ -1193,6 +1196,12 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_IS:
         type = is_type(s, node);
         break;
+    case AST_CONVERT:
+        type = convert_type(s, node);
+        break;
+    case AST_IIF:
+        type = iif_type(s, node);
+        break;
     case AST_BUILTIN:
         type = builtin_type(s, node);
         break;
@@ -1207,6 +1216,167 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     }
     node->type = type;
     return type;
+}
+
+/**
+ * Works out the type of CINT<n> or CUINT<n> from n, a constant number of
+ * bits (EXPECTED CONSTANT otherwise): 8, 16, 32 or 64 (INVALID SIZE
+ * otherwise), as fbc does (hIntegerTypeFromBitSize).
+ *
+ * @param s     the analysis
+ * @param node  the CONVERT, whose op becomes the type
+ */
+static void sized_type(semantic_t *s, ast_node_t *node) {
+    static const token_type_t types[] = { TOK_BYTE, TOK_SHORT, TOK_LONG, TOK_LONGINT };
+    double                    bits;
+    check_expression(s, node->b);
+    if (node->b->type != TYPE_DOUBLE || !semantic_fold(node->b, &bits)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, node->line);
+    }
+
+    for (int i = 0; i < 4; i++) {
+        if (bits == 8 << i) {
+            node->op = numeric_signedness(types[i], node->op == TOK_UINTEGER);
+            node->b  = NULL;
+            return;
+        }
+    }
+    semantic_raise(s, BASIC_ERR_INVALID_SIZE, node->line);
+}
+
+/**
+ * Converts a record for a conversion to a number or string: only by a CAST
+ * of its TYPE to exactly that type, as fbc's conversions take a record
+ * (AST_CONVOPT_EXACT_CAST); else TYPE MISMATCH.
+ *
+ * @param s     the analysis
+ * @param node  the CONVERT, its value a checked record
+ */
+static void convert_record(semantic_t *s, ast_node_t *node) {
+    const symbol_t *cast = cast_find(node->a->symbol->record, node->op, NULL);
+    if (!cast || cast->declared != node->op) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    cast_to(s, node->a, node->op, NULL);
+}
+
+/**
+ * The type CSIGN or CUNSG converts a value to: the signed or unsigned
+ * type of its size; a floating-point number or a string stays as it is.
+ * A constant string is a ZSTRING in fbc, whose characters count as
+ * unsigned: CUNSG leaves it, CSIGN reads it into a BYTE.
+ *
+ * @param s     the analysis
+ * @param node  the CONVERT, its value checked
+ * @return      the type's keyword
+ */
+static token_type_t signedness_type(semantic_t *s, const ast_node_t *node) {
+    if (node->a->type == TYPE_RECORD) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    if (node->a->type == TYPE_STRING) {
+        return node->op == TOK_CSIGN && semantic_constant(node->a) ? TOK_BYTE : TOK_STRING;
+    }
+    return numeric_signedness(numeric_keyword(node->a), node->op == TOK_CUNSG);
+}
+
+/**
+ * Whether a conversion converts nothing, as fbc makes none (astNewCONV):
+ * a string to a string, a number to its own type or one of its size and
+ * sign (INTEGER and LONGINT), a record to its own TYPE. The value then
+ * stands for itself: CINT(n) passes n BYREF.
+ *
+ * @param node  the CONVERT, its value checked
+ * @return      true if it does
+ */
+static bool converts_nothing(const ast_node_t *node) {
+    if (node->a->type != TYPE_DOUBLE) {
+        return node->op == TOK_STRING || node->op == TOK_IDENTIFIER;
+    }
+    token_type_t from = numeric_keyword(node->a), to = node->op;
+    if (!numeric_whole(from) || !numeric_whole(to)) {
+        return from == to;
+    }
+    return numeric_bits(from) == numeric_bits(to) && numeric_unsigned(from) == numeric_unsigned(to);
+}
+
+/**
+ * Checks a conversion and gives it its type (CSIGN and CUNSG as
+ * signedness_type). A string converts to a string, but a constant one,
+ * which fbc keeps as a ZSTRING, does not (TYPE MISMATCH); or it is read
+ * into a number as READ reads it. A number cannot become a string (TYPE
+ * MISMATCH). A record converts to its own TYPE or by its CAST
+ * (convert_record). A conversion that converts nothing becomes its value
+ * (converts_nothing).
+ *
+ * @param s     the analysis
+ * @param node  the CONVERT, resolved
+ * @return      its type
+ */
+static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
+    if (node->b) {
+        sized_type(s, node);
+    }
+    basic_type_t from   = check_expression(s, node->a);
+    bool         signer = node->op == TOK_CSIGN || node->op == TOK_CUNSG;
+    if (signer) {
+        node->op = signedness_type(s, node);
+    }
+
+    /* What each type converts to. */
+    if (node->op == TOK_IDENTIFIER
+        && (from != TYPE_RECORD || node->a->symbol->record != node->c->symbol)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    if (from == TYPE_RECORD && node->op != TOK_IDENTIFIER) {
+        convert_record(s, node);
+        from = node->a->type;
+    }
+    if (node->op == TOK_STRING
+        && (from != TYPE_STRING || (!signer && semantic_constant(node->a)))) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+
+    if (converts_nothing(node)) {
+        ast_node_t *next = node->next;
+        *node            = *node->a;
+        node->next       = next;
+        return node->type;
+    }
+    return node->op == TOK_STRING ? TYPE_STRING : TYPE_DOUBLE;
+}
+
+/**
+ * Checks IIF, as fbc does (astNewIIF): the condition a number (INVALID
+ * DATA TYPES otherwise). A constant condition picks its value before the
+ * program runs, without checking the other: the IIF becomes it. Else
+ * both values are numbers, strings, or records of one TYPE (INVALID DATA
+ * TYPES otherwise); two numbers give the higher of their types
+ * (numeric_keyword).
+ *
+ * @param s     the analysis
+ * @param node  the IIF, resolved
+ * @return      its type
+ */
+static basic_type_t iif_type(semantic_t *s, ast_node_t *node) {
+    double       value;
+    basic_type_t condition = check_expression(s, node->a);
+    basic_type_t yes       = check_expression(s, node->b);
+    basic_type_t no        = check_expression(s, node->c);
+    if (condition != TYPE_DOUBLE) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    if (semantic_constant(node->a) && semantic_fold(node->a, &value)) {
+        ast_node_t *next = node->next;
+        *node            = value != 0 ? *node->b : *node->c;
+        node->next       = next;
+        return node->type;
+    }
+
+    if (yes != no || (yes == TYPE_RECORD && node->b->symbol->record != node->c->symbol->record)) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    return yes;
 }
 
 /**
@@ -2185,6 +2355,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_DATA:
         check_data(s, node);
         break;
+    case AST_IIF:
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* IIF's value alone */
     case AST_IF:
     case AST_WHILE:
     case AST_DO:

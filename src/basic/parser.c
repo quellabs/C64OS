@@ -591,6 +591,8 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_type_declaration(p);
     case TOK_IF:
         return rule_if(p);
+    case TOK_IIF:
+        return rule_iif(p); /* no statement: check_types tells */
     case TOK_FOR:
         return rule_for(p);
     case TOK_DO:

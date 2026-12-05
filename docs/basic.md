@@ -1270,7 +1270,8 @@ As in FreeBASIC:
 |---|---|
 | Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1, see below) |
 | Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
-| Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `VALINT(s)`, `VALLNG(s)`, `VALUINT(s)`, `VALULNG(s)` (see below), `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
+| Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `VALINT(s)`, `VALLNG(s)`, `VALUINT(s)`, `VALULNG(s)` (see below), `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)`; to a type: `CBYTE`, `CUBYTE`, `CSHORT`, `CUSHORT`, `CINT`, `CUINT`, `CLNG`, `CULNG`, `CLNGINT`, `CULNGINT`, `CSNG`, `CDBL`, `CSIGN`, `CUNSG`, `CAST(type, x)` (see below) |
+| Choosing | `IIF(condition, yes, no)` (see below) |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
 | System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none) and `ERL` (its line; see "Handling errors") |
 
@@ -1305,6 +1306,35 @@ the program runs: one past 255 counts as 255 and one that comes out as
 its lowest byte (`CHR(n)` with `n` 300 is `CHR(44)`), as is the code of
 `STRING(n, code)`. `ASC` gives a `ULONG`, which prints without a space in
 front.
+
+`CINT(x)` and its kin convert a value to a type: `CBYTE` to `BYTE`,
+`CUBYTE` to `UBYTE`, and so on through `CSHORT`, `CUSHORT`, `CINT`
+(`INTEGER`), `CUINT` (`UINTEGER`), `CLNG` (`LONG`), `CULNG`, `CLNGINT`,
+`CULNGINT`, `CSNG` and `CDBL`. `CINT<bits>(x)` and `CUINT<bits>(x)` take
+the size, a constant 8, 16, 32 or 64 (`CINT<8>(200)` is -56), and
+`CAST(type, x)` any type: a number's, `STRING`, or a `TYPE`'s. As in
+FreeBASIC, a number converts as a variable of the type takes it: rounded,
+halves to even, and kept to the bits the type holds (`CBYTE(200)` is -56,
+`CINT(2.5)` is 2); a string is read as `READ` reads one (`CINT("12abc")`
+is 12). A number does not become a string (`CAST(STRING, 5)` is `?TYPE
+MISMATCH ERROR`), nor does a string in quotes or a `CONST` (FreeBASIC
+keeps those as `ZSTRING`s). A record converts only by a `CAST` of its
+`TYPE` to exactly that type, or to its own `TYPE`. `CSIGN` and `CUNSG`
+give the signed or unsigned type of a value's size (`CUNSG(-1)` is
+18446744073709551615); a floating-point number or a string stays as it
+is, but `CSIGN` reads a string in quotes into a `BYTE`. A conversion to
+the type a value has already changes nothing: `CINT(n)` of an `INTEGER`
+`n` given to a `BYREF` parameter passes `n` itself. Of constants, the
+conversions are constants.
+
+`IIF(condition, yes, no)` gives `yes` if the condition is not 0, else
+`no`, working out only the one it gives. Both must be numbers, strings,
+or records of one `TYPE` (else `?INVALID DATA TYPES ERROR`, as is a
+string as the condition and `IIF` as a statement); two numbers give the
+higher of their types, as an operator does (`IIF(c, 1, 2.5)` is a
+`DOUBLE`). A record's fields may follow: `IIF(c, a, b).x`. As in
+FreeBASIC, with a constant condition `IIF` is the value it picks, which
+need not be of the other's type (`IIF(0, 1, "a")` is `"a"`).
 
 ## At READY.
 
@@ -1426,7 +1456,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH` (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE` (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
@@ -1438,6 +1468,7 @@ EXPRESSION ERROR` for an array.
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
+| `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND` or `LBOUND` of something that is not an array (*before*) |
 | `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a start, end or step a record `FOR` loop's `TYPE` cannot take (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |

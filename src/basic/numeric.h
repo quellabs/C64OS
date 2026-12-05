@@ -20,6 +20,7 @@ bool         numeric_whole(token_type_t type);
 bool         numeric_unsigned(token_type_t type);
 uint32_t     numeric_bits(token_type_t type);
 token_type_t numeric_promoted(token_type_t type);
+token_type_t numeric_higher(token_type_t a, token_type_t b);
 token_type_t numeric_operands(token_type_t op, token_type_t a, token_type_t b);
 token_type_t numeric_binary(token_type_t op, token_type_t a, token_type_t b);
 token_type_t numeric_unary(token_type_t op, token_type_t type);

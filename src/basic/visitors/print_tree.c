@@ -238,6 +238,22 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
         }
         put_call(w, "", node);
         break;
+    case AST_CONVERT:
+        put(w, "(");
+        put(w, node->c ? "" : token_name(node->op));
+        if (node->c) {
+            put_name(w, node->c);
+        }
+        put_part(w, node->a);
+        put(w, ")");
+        break;
+    case AST_IIF:
+        put(w, "(IIF");
+        put_part(w, node->a);
+        put_part(w, node->b);
+        put_part(w, node->c);
+        put(w, ")");
+        break;
     case AST_OMITTED:
         put(w, "_");
         break;

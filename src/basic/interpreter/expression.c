@@ -10,6 +10,7 @@
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
 #include "basic/numeric.h"
+#include "basic/visitors/visitors.h"
 
 /**
  * A number as text, as STR and & show it.
@@ -380,6 +381,46 @@ static bool eval_is(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Works out a conversion: a number to its type as a variable of it takes
+ * it, a string read into it as READ reads one (text_number); a string to
+ * a string stays itself.
+ *
+ * @param in    the interpreter
+ * @param node  the CONVERT
+ * @return      the value, of the type
+ */
+static cell_t eval_convert(interp_t *in, const ast_node_t *node) {
+    cell_t value = eval(in, node->a);
+    if (node->op == TOK_STRING) {
+        return value;
+    }
+    if (value.tag == CELL_STRING) {
+        basic_string_t *s = value.string;
+        cell_t          n = text_number(node->op, string_text(s), string_length(s));
+        string_release(in->heap, s);
+        value = n;
+    }
+    return numeric_value(value, node->op);
+}
+
+/**
+ * Works out IIF: only the value the condition picks; a number of the type
+ * of both (numeric_keyword).
+ *
+ * @param in    the interpreter
+ * @param node  the IIF
+ * @return      the value
+ */
+static cell_t eval_iif(interp_t *in, const ast_node_t *node) {
+    cell_t condition = eval(in, node->a);
+    cell_t value     = eval(in, numeric_double(&condition) != 0 ? node->b : node->c);
+    if (node->type != TYPE_DOUBLE) {
+        return value;
+    }
+    return numeric_value(value, numeric_keyword(node));
+}
+
+/**
  * Works out an expression.
  *
  * @param in    the interpreter
@@ -405,6 +446,10 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
         return eval_construct(in, node);
     case AST_IS:
         return cell_whole(TOK_INTEGER, eval_is(in, node) ? -1 : 0);
+    case AST_CONVERT:
+        return eval_convert(in, node);
+    case AST_IIF:
+        return eval_iif(in, node);
     case AST_BUILTIN:
         return call_builtin(in, node);
     case AST_UNARY:

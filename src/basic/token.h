@@ -37,9 +37,14 @@
     X(BYVAL, "BYVAL")             \
     X(CASE, "CASE")               \
     X(CAST, "CAST")               \
+    X(CBYTE, "CBYTE")             \
     X(CD, "CD")                   \
+    X(CDBL, "CDBL")               \
     X(CHDIR, "CHDIR")             \
     X(CHR, "CHR")                 \
+    X(CINT, "CINT")               \
+    X(CLNG, "CLNG")               \
+    X(CLNGINT, "CLNGINT")         \
     X(CLOSE, "CLOSE")             \
     X(CLR, "CLR")                 \
     X(CLS, "CLS")                 \
@@ -48,8 +53,17 @@
     X(CONSTRUCTOR, "CONSTRUCTOR") \
     X(CONTINUE, "CONTINUE")       \
     X(COS, "COS")                 \
+    X(CSHORT, "CSHORT")           \
+    X(CSIGN, "CSIGN")             \
+    X(CSNG, "CSNG")               \
     X(CSRLIN, "CSRLIN")           \
+    X(CUBYTE, "CUBYTE")           \
+    X(CUINT, "CUINT")             \
+    X(CULNG, "CULNG")             \
+    X(CULNGINT, "CULNGINT")       \
+    X(CUNSG, "CUNSG")             \
     X(CURDIR, "CURDIR")           \
+    X(CUSHORT, "CUSHORT")         \
     X(DATA, "DATA")               \
     X(DECLARE, "DECLARE")         \
     X(DESTRUCTOR, "DESTRUCTOR")   \
@@ -82,6 +96,7 @@
     X(HELP, "HELP")               \
     X(HEX, "HEX")                 \
     X(IF, "IF")                   \
+    X(IIF, "IIF")                 \
     X(IMP, "IMP")                 \
     X(IMPLEMENTS, "IMPLEMENTS")   \
     X(INCLUDE, "INCLUDE")         \

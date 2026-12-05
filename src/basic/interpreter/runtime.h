@@ -72,6 +72,7 @@ double          eval_number(interp_t *in, const ast_node_t *node);
 int64_t         eval_integer(interp_t *in, const ast_node_t *node);
 basic_string_t *eval_string(interp_t *in, const ast_node_t *node);
 basic_string_t *number_text(interp_t *in, cell_t value, uint32_t line);
+cell_t          text_number(token_type_t type, const char *text, uint32_t length);
 cell_t          typed(const symbol_t *sym, cell_t value);
 cell_t         *slot_cell(interp_t *in, const symbol_t *sym);
 cell_t         *variable_cell(interp_t *in, const symbol_t *sym);
