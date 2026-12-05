@@ -175,6 +175,36 @@ ast_node_t *rule_assignment(parser_t *p) {
 }
 
 /**
+ * Reads a statement that starts with a conversion or IIF, as fbc reads
+ * one (cAssignmentOrPtrCall): its value, and then an assignment to it.
+ * What the value stands for, a variable or a call, check_types knows: so
+ * the statement is an ASSIGN all the same. Without "=", it has no value
+ * (b); with something else after it, that is passed over and the ASSIGN
+ * marked HALTED.
+ *
+ * @param p  the parser, at the keyword
+ * @return   its ASSIGN
+ */
+ast_node_t *rule_converted_assignment(parser_t *p) {
+    ast_node_t *target = rule_primary(p);
+    if (at_assignment(p)) {
+        return assignment(p, target);
+    }
+
+    /* The value alone, or with something after it that fbc does not read. */
+    ast_node_t *node = parser_node(p, AST_ASSIGN, target->line);
+    node->op         = TOK_EQUAL;
+    node->a          = target;
+    if (!parser_at_statement_end(p)) {
+        node->flags |= AST_HALTED;
+        while (!parser_at_statement_end(p)) {
+            lexer_next(&p->lx);
+        }
+    }
+    return node;
+}
+
+/**
  * Reads a statement that starts with BASE: with a "." after it, an
  * assignment to a field of the record's base part or a call of one of the
  * base's member procedures (BASE.x = 1, BASE.show); else a constructor's

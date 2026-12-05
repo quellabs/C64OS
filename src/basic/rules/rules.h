@@ -111,6 +111,7 @@ ast_node_t *rule_show(parser_t *p);
 ast_node_t *rule_include(parser_t *p);
 bool        rule_is_file_bi(const ast_node_t *include);
 ast_node_t *rule_assignment(parser_t *p);
+ast_node_t *rule_converted_assignment(parser_t *p);
 ast_node_t *rule_base_statement(parser_t *p);
 ast_node_t *rule_result(parser_t *p);
 ast_node_t *rule_if(parser_t *p);

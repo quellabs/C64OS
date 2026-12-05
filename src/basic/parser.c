@@ -592,7 +592,8 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_IF:
         return rule_if(p);
     case TOK_IIF:
-        return rule_iif(p); /* no statement: check_types tells */
+    case TOK_CAST:
+        return rule_converted_assignment(p);
     case TOK_FOR:
         return rule_for(p);
     case TOK_DO:
@@ -648,10 +649,14 @@ ast_node_t *parser_statement(parser_t *p) {
         break;
     }
 
-    /* The statements that are a keyword and a list of values; a run-time
-     * FUNCTION's name starts a call (or a wrong assignment to it). */
+    /* The statements that are a keyword and a list of values; a conversion
+     * may be assigned to; a run-time FUNCTION's name starts a call (or a
+     * wrong assignment to it). */
     if (rule_is_command(t.type)) {
         return rule_command(p);
+    }
+    if (rule_conversion_type(t.type) != TOK_NONE) {
+        return rule_converted_assignment(p);
     }
     if (token_runtime(t.type)) {
         return rule_assignment(p);

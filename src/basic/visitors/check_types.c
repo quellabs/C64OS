@@ -1439,6 +1439,114 @@ static void expect_no_setter(semantic_t *s, const ast_node_t *base) {
     }
 }
 
+/* What a conversion or IIF stands for where a variable belongs. */
+typedef enum {
+    HELD_VARIABLE, /* a variable, an array's element or a field */
+    HELD_CALL,     /* a FUNCTION's call, or a string read into a number */
+    HELD_VALUE,    /* any other value */
+} held_t;
+
+/**
+ * Whether a conversion converts between whole numbers of one size, of
+ * either sign: fbc makes no conversion of it (astNewCONV's doconv), which
+ * an assignment takes away (astRemoveNoConvCAST): CUNSG(n) = -1 sets n.
+ *
+ * @param node  the CONVERT, checked
+ * @return      true if it does
+ */
+static bool converts_bits_alone(const ast_node_t *node) {
+    if (node->a->type != TYPE_DOUBLE) {
+        return false;
+    }
+    token_type_t from = numeric_keyword(node->a);
+    return numeric_whole(from) && numeric_whole(node->op)
+           && numeric_bits(from) == numeric_bits(node->op);
+}
+
+/**
+ * Checks a conversion or IIF where a variable belongs (an assignment's
+ * target, SWAP's, what READ fills) and makes it what fbc takes it as: a
+ * conversion that converts nothing, or only between whole numbers of one
+ * size, becomes its value; an IIF of a constant condition the value it
+ * picks.
+ *
+ * @param s     the analysis
+ * @param node  the CONVERT or IIF, which becomes its value
+ * @return      what that stands for; fbc skips the conversions before a
+ *              call (cMaybeIgnoreCallResult)
+ */
+static held_t reduce_target(semantic_t *s, ast_node_t *node) {
+    check_expression(s, node);
+    while (node->kind == AST_CONVERT && converts_bits_alone(node)) {
+        ast_node_t *next = node->next;
+        *node            = *node->a;
+        node->next       = next;
+    }
+
+    /* A variable, element or field; else what is under the conversions. */
+    const symbol_t *sym = node->symbol;
+    if ((node->kind == AST_NAME && sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY))
+        || (node->kind == AST_MEMBER && !symbols_is_method(sym))) {
+        return HELD_VARIABLE;
+    }
+    const ast_node_t *inner = node;
+    for (; inner->kind == AST_CONVERT; inner = inner->a) {
+        if (inner->a->type == TYPE_STRING) {
+            return HELD_CALL; /* VALINT and its kin */
+        }
+    }
+    sym = inner->symbol;
+    if ((inner->kind == AST_NAME && sym && sym->kind == SYM_FUNCTION)
+        || (inner->kind == AST_MEMBER && symbols_is_method(sym))) {
+        return HELD_CALL;
+    }
+    return HELD_VALUE;
+}
+
+/**
+ * Checks an operand that must be a variable (SWAP's, what READ or INPUT
+ * fills) if it is a conversion or IIF: it must stand for one (else
+ * INVALID DATA TYPES, as fbc says), which it becomes (reduce_target).
+ *
+ * @param s     the analysis
+ * @param node  the operand
+ */
+static void expect_converted_variable(semantic_t *s, ast_node_t *node) {
+    if ((node->kind == AST_CONVERT || node->kind == AST_IIF)
+        && reduce_target(s, node) != HELD_VARIABLE) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+}
+
+/**
+ * Checks a statement that starts with a conversion or IIF
+ * (rule_converted_assignment), as fbc does: one standing for a variable
+ * is assigned to (without "=": EXPECTED '='); a call's value alone is let
+ * go (with more after it: EXPECTED END-OF-LINE); anything else is INVALID
+ * DATA TYPES.
+ *
+ * @param s     the analysis
+ * @param node  the ASSIGN; its target becomes the variable
+ * @return      true if the assignment goes on to it, false for a call
+ */
+static bool converted_assign(semantic_t *s, ast_node_t *node) {
+    held_t held  = reduce_target(s, node->a);
+    bool   alone = !node->b && !(node->flags & AST_HALTED);
+    if (held == HELD_VALUE) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    if (held == HELD_CALL) {
+        if (!alone) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+        }
+        return false;
+    }
+    if (!node->b) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_EQUAL, node->line);
+    }
+    return true;
+}
+
 /**
  * Checks something a value is put into: a variable, an array element, or
  * a record's field.
@@ -1587,12 +1695,16 @@ static void convert_value(semantic_t *s, ast_node_t *node, basic_type_t target) 
 /**
  * Checks an assignment: = takes the target's type (for a record, its
  * TYPE), += numbers or strings, &= gives a string anything, the others
- * take numbers.
+ * take numbers. A conversion assigned to is the variable it stands for
+ * (converted_assign).
  *
  * @param s     the analysis
  * @param node  the ASSIGN
  */
 static void check_assign(semantic_t *s, ast_node_t *node) {
+    if ((node->a->kind == AST_CONVERT || node->a->kind == AST_IIF) && !converted_assign(s, node)) {
+        return;
+    }
     if (node->a->kind == AST_MEMBER && symbols_is_method(node->a->symbol)) {
         check_property_assign(s, node);
         return;
@@ -1691,7 +1803,8 @@ static void expect_variable(semantic_t *s, const ast_node_t *t) {
  * any expression there, as fbc's cExpression does): EXPECTED IDENTIFIER for
  * a string or a string CONST (READ: CANNOT MODIFY A CONSTANT, where fbc's
  * program crashes writing into it). Other values, such as a FUNCTION's,
- * fbc fills too: they are worked out, and the value let go.
+ * fbc fills too: they are worked out, and the value let go. A conversion
+ * may stand for a variable (expect_converted_variable).
  *
  * @param s     the analysis
  * @param node  the statement
@@ -1699,6 +1812,7 @@ static void expect_variable(semantic_t *s, const ast_node_t *t) {
  * @return      its type
  */
 static basic_type_t filled_type(semantic_t *s, const ast_node_t *node, ast_node_t *t) {
+    expect_converted_variable(s, t);
     const symbol_t *sym = t->kind == AST_NAME ? t->symbol : NULL;
     if (node->kind == AST_READ || !(node->flags & AST_LINE_INPUT) || node->c || node->op) {
         expect_variable(s, t);
@@ -2263,13 +2377,15 @@ static void check_condition(semantic_t *s, ast_node_t *node) {
  * Checks one of SWAP's operands, which must be a variable, an array's
  * element or a field, as fbc says: CANNOT MODIFY A CONSTANT for a string,
  * NO MATCHING OVERLOADED FUNCTION for a property, INVALID DATA TYPES for
- * anything else; a whole array as expect_indexed says.
+ * anything else; a whole array as expect_indexed says. A conversion may
+ * stand for one (expect_converted_variable).
  *
  * @param s     the analysis
  * @param node  the operand
  * @return      its type
  */
 static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
+    expect_converted_variable(s, node);
     const symbol_t *sym = node->symbol;
     if (node->kind == AST_NAME && sym && sym->kind == SYM_ARRAY) {
         expect_indexed(s, node);
@@ -2355,8 +2471,6 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_DATA:
         check_data(s, node);
         break;
-    case AST_IIF:
-        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* IIF's value alone */
     case AST_IF:
     case AST_WHILE:
     case AST_DO:

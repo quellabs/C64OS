@@ -667,12 +667,24 @@ static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t 
 }
 
 /**
- * Runs an assignment, plain or compound.
+ * Runs an assignment, plain or compound. One without a value is a call's
+ * value standing alone (CINT(f()), check_types' converted_assign): it is
+ * worked out and let go.
  *
  * @param in    the interpreter
  * @param node  the ASSIGN
  */
 static void exec_assign(interp_t *in, const ast_node_t *node) {
+    if (!node->b) {
+        cell_t result = eval(in, node->a);
+        if (result.tag == CELL_RECORD) {
+            temporary(in, result, node->line); /* destroyed when the statement ends */
+        } else {
+            cell_clear(in->heap, &result);
+        }
+        return;
+    }
+
     cell_t value = settle(in, node->b, eval(in, node->b));
     if (node->op != TOK_EQUAL) {
         cell_t old = cell_copy(target_cell(in, node->a));

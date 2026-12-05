@@ -2374,6 +2374,53 @@ static void test_conversions(void) {
                  "    PRINT i;\n"
                  "NEXT",
                  " 0 1 2"));
+
+    /* Assigned to, a conversion that converts nothing (or only the sign)
+     * is its variable; a call's value alone is let go. */
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, a(3) AS INTEGER, l AS LONGINT\n"
+                 "CINT(n) = 5: CAST(INTEGER, n) += 1: CLNGINT(n) *= 2\n"
+                 "PRINT n",
+                 " 12\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, a(3) AS INTEGER, l AS LONGINT\n"
+                 "CUNSG(n) = -1: CSIGN(n) -= 1\n"
+                 "PRINT n",
+                 "-2\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, a(3) AS INTEGER, l AS LONGINT\n"
+                 "CINT(a(2)) = 7: CDBL(d) = 1.5: "
+                 "CAST(STRING, s) = \"x\": CAST(STRING, s) &= \"y\"\n"
+                 "PRINT a(2); d; s",
+                 " 7 1.5xy\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, a(3) AS INTEGER, l AS LONGINT\n"
+                 "CINT<64>(n) = 4: CAST(INTEGER, CINT(n)) += 4\n"
+                 "PRINT n",
+                 " 8\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, a(3) AS INTEGER, l AS LONGINT\n"
+                 "IIF(1, n, d) = 5: IIF(0, n, d) += 1.5: IIF(1, s, \"a\") = \"q\"\n"
+                 "PRINT n; d; s",
+                 " 5 1.5q\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, a(3) AS INTEGER, l AS LONGINT\n"
+                 "TYPE T\n"
+                 "    x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "CAST(T, r).x = 9\n"
+                 "PRINT r.x",
+                 " 9\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, a(3) AS INTEGER, l AS LONGINT\n"
+                 "l = 3\n"
+                 "SWAP CINT(n), l\n"
+                 "READ CLNGINT(a(1))\n"
+                 "DATA 4\n"
+                 "PRINT n; l; a(1)",
+                 " 3 0 4\n"));
+    CHECK(prints("DIM n AS INTEGER, d AS DOUBLE, s AS STRING, a(3) AS INTEGER, l AS LONGINT\n"
+                 "FUNCTION f() AS INTEGER\n"
+                 "    PRINT \"f\";\n"
+                 "    RETURN 1\n"
+                 "END FUNCTION\n"
+                 "CINT(f()): CAST(DOUBLE, f())\n"
+                 "PRINT",
+                 "ff\n"));
 }
 
 static void test_val_functions(void) {

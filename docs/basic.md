@@ -1324,8 +1324,11 @@ give the signed or unsigned type of a value's size (`CUNSG(-1)` is
 18446744073709551615); a floating-point number or a string stays as it
 is, but `CSIGN` reads a string in quotes into a `BYTE`. A conversion to
 the type a value has already changes nothing: `CINT(n)` of an `INTEGER`
-`n` given to a `BYREF` parameter passes `n` itself. Of constants, the
-conversions are constants.
+`n` given to a `BYREF` parameter passes `n` itself. Such a conversion,
+or one that changes only the sign of a whole number of its size, may be
+assigned to, swapped or read into as its variable: `CINT(n) = 5` and
+`CUNSG(n) = -1` set `n`; any other conversion there is `?INVALID DATA
+TYPES ERROR`. Of constants, the conversions are constants.
 
 `IIF(condition, yes, no)` gives `yes` if the condition is not 0, else
 `no`, working out only the one it gives. Both must be numbers, strings,
@@ -1334,7 +1337,8 @@ string as the condition and `IIF` as a statement); two numbers give the
 higher of their types, as an operator does (`IIF(c, 1, 2.5)` is a
 `DOUBLE`). A record's fields may follow: `IIF(c, a, b).x`. As in
 FreeBASIC, with a constant condition `IIF` is the value it picks, which
-need not be of the other's type (`IIF(0, 1, "a")` is `"a"`).
+need not be of the other's type (`IIF(0, 1, "a")` is `"a"`): so
+`IIF(1, n, d) = 5` sets `n`.
 
 ## At READY.
 
@@ -1502,7 +1506,7 @@ EXPRESSION ERROR` for an array.
 | `INVALID RESULT TYPE FOR THIS OPERATOR` | `NEXT` that gives anything but an `INTEGER` (*before*) |
 | `INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS` | `FOR`, `STEP` or `NEXT` whose parameter is no record of its `TYPE` (*before*) |
 | `CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE` | `LET (BYVAL b AS Type)` in that `TYPE` (*before*) |
-| `EXPECTED '='` | a variable or field alone as a statement, `v` or `r.x`, or with values after it as if it were a `SUB`, `v 1`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`, `a(1)(2) = 3`) (*before*) |
+| `EXPECTED '='` | a variable or field alone as a statement, `v` or `r.x` (or a conversion that stands for one, `CINT(n)`), or with values after it as if it were a `SUB`, `v 1`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`, `a(1)(2) = 3`) (*before*) |
 | `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
 | `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |

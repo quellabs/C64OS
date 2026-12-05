@@ -89,6 +89,7 @@ static bool fails(const char *src, bool prompt, basic_error_code_t code, uint32_
  */
 static void test_expressions(void) {
     CHECK(tree_is("x = 1 + 2 * 3", "(= x (+ 1 (* 2 3)))"));
+    CHECK(tree_is("CINT(x) += 1", "(+= (INTEGER x) 1)"));
     CHECK(tree_is("x = (1 + 2) * 3", "(= x (* (+ 1 2) 3))"));
     CHECK(tree_is("x = 1 - 2 - 3", "(= x (- (- 1 2) 3))"));
     CHECK(tree_is("x = 2 ^ 3 ^ 2", "(= x (^ (^ 2 3) 2))"));
