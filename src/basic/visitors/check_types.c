@@ -625,10 +625,24 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Whether a member procedure is named after its TYPE's name (Type.name),
+ * or by its name alone where there is no THIS, rather than on a record.
+ *
+ * @param member  the MEMBER, resolved
+ * @return        true if it is
+ */
+static bool type_qualified(const ast_node_t *member) {
+    const ast_node_t *base = member->b;
+    return base && base->kind == AST_NAME && base->symbol && base->symbol->kind == SYM_TYPE;
+}
+
+/**
  * Checks a call of a member procedure: chooses among those of its name by
  * the arguments (select_overload), then checks them. A PRIVATE one is
- * ILLEGAL MEMBER ACCESS outside its TYPE's member procedures; one that is
- * declared but never defined cannot be called (UNDEFINED REFERENCE).
+ * ILLEGAL MEMBER ACCESS outside its TYPE's member procedures, one that is
+ * not STATIC MEMBER ISN'T STATIC after the TYPE's name (Type.name), and
+ * one that is declared but never defined cannot be called (UNDEFINED
+ * REFERENCE).
  *
  * @param s       the analysis
  * @param member  the MEMBER that names it, resolved
@@ -641,6 +655,9 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
     member->symbol = select_overload(s, member->symbol->owner->methods, member->symbol, args,
                                      member->line, OVERLOAD_REQUIRED);
     semantic_access(s, member->symbol, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, member->line);
+    if (type_qualified(member) && !(member->symbol->flags & SYM_STATIC_MEMBER)) {
+        semantic_raise(s, BASIC_ERR_MEMBER_NOT_STATIC, member->line);
+    }
     if (member->symbol->node->kind == AST_DECLARE) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, member->line);
     }
@@ -656,7 +673,9 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
  * @return      its type
  */
 static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
-    check_expression(s, node->b);
+    if (!type_qualified(node)) {
+        check_expression(s, node->b);
+    }
 
     /* A CAST's call, which a conversion chose. */
     if ((node->symbol->flags & SYM_OPERATOR) && node->symbol->node->oper == TOK_CAST) {
@@ -935,7 +954,8 @@ static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
  * its setter's call, the indexes and then the value its arguments. Only
  * "=" sets one (FreeBASIC reads "+=" as the getter followed by junk:
  * EXPECTED EXPRESSION); any other member procedure is EXPECTED
- * END-OF-LINE, as fbc says.
+ * END-OF-LINE, as fbc says, or after its TYPE's name FUNCTION RESULT
+ * ASSIGNMENT OUTSIDE OF THE FUNCTION.
  *
  * @param s     the analysis
  * @param node  the ASSIGN, which becomes a CALL
@@ -943,7 +963,10 @@ static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
 static void check_property_assign(semantic_t *s, ast_node_t *node) {
     ast_node_t *member = node->a;
     if (!(member->symbol->flags & SYM_PROPERTY)) {
-        semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+        semantic_raise(s,
+                       type_qualified(member) ? BASIC_ERR_RESULT_OUTSIDE_FUNCTION
+                                              : BASIC_ERR_EXPECTED_END_OF_LINE,
+                       node->line);
     }
     check_expression(s, member->b);
     if (node->op != TOK_EQUAL) {
@@ -1405,8 +1428,10 @@ static void check_graphics(semantic_t *s, const ast_node_t *node) {
 static void check_call(checker_t *c, ast_node_t *node) {
     switch (node->kind) {
     case AST_CALL:
+        if (node->b && node->b->b && !type_qualified(node->b)) {
+            check_expression(c->s, node->b->b); /* the record, unless a STATIC field's */
+        }
         if (node->b) {
-            check_expression(c->s, node->b->b);
             if (node->b->symbol->flags & SYM_PROPERTY) {
                 property_call(c->s, node);
             }
@@ -1438,6 +1463,29 @@ static void check_call(checker_t *c, ast_node_t *node) {
 }
 
 /**
+ * Checks the starting value of DIM Type.name, a TYPE's STATIC field, which
+ * it has before the program runs: known by then (EXPECTED CONSTANT); a
+ * STRING has none (VAR-LEN STRINGS CANNOT BE INITIALIZED).
+ *
+ * @param s      the analysis
+ * @param decl   the DECL
+ * @param value  the value, or a LIST of them for an array
+ */
+static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast_node_t *value) {
+    double number;
+    if (decl->symbol->type == TYPE_STRING) {
+        semantic_raise(s, BASIC_ERR_VAR_LEN_STRING_INITIALIZED, decl->line);
+    }
+    if (value->kind == AST_LIST) {
+        for (const ast_node_t *item = value->a; item; item = item->next) {
+            expect_static_start(s, decl, item);
+        }
+    } else if (decl->symbol->type == TYPE_DOUBLE && !semantic_fold(value, &number)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, decl->line);
+    }
+}
+
+/**
  * Checks a declaration: array bounds are numbers, a starting value has
  * the declared type; the destructor that destroys a record declared may
  * be used here (DESTRUCTOR HAS NO PUBLIC ACCESS for a PRIVATE one).
@@ -1455,8 +1503,11 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
             convert(s, range->b, TOK_INTEGER, BASIC_ERR_INVALID_DATA_TYPES);
             expect(s, range->b, TYPE_DOUBLE);
         }
-        if (decl->d) {
-            check_expression(s, decl->d->b);
+        if (decl->d && decl->d->kind == AST_MEMBER) {
+            check_expression(s, decl->d->b); /* REDIM r.list(...)'s record */
+        }
+        if (node->kind == AST_DIM && decl->d && decl->b) {
+            expect_static_start(s, decl, decl->b);
         }
         expect_constructible(s, node, decl);
         if (decl->b && decl->symbol->kind != SYM_ARRAY) {
@@ -1579,7 +1630,25 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
 }
 
 /**
- * Runs the pass.
+ * Checks that a name used is no STATIC field without its DIM Type.name,
+ * which fbc's linker reports (UNDEFINED REFERENCE), after every other
+ * error.
+ *
+ * @param v     the walk
+ * @param node  a node
+ * @return      true: the walk goes on into its operands
+ */
+static bool expect_defined_static(ast_visitor_t *v, ast_node_t *node) {
+    const symbol_t *sym = node->symbol;
+    if (node->kind == AST_NAME && sym && (sym->flags & SYM_STATIC_MEMBER)
+        && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY) && !(sym->flags & SYM_DEFINED)) {
+        semantic_raise(((checker_t *)v)->s, BASIC_ERR_UNDEFINED_REFERENCE, node->line);
+    }
+    return true;
+}
+
+/**
+ * Runs the pass, then looks for STATIC fields used but never defined.
  *
  * @param s        the analysis
  * @param program  the program's statements
@@ -1590,4 +1659,10 @@ void check_types(semantic_t *s, ast_node_t *program) {
         s, NULL
     };
     ast_walk(&c.base, program);
+
+    checker_t statics = {
+        { expect_defined_static, NULL, NULL, NULL },
+        s, NULL
+    };
+    ast_walk(&statics.base, program);
 }

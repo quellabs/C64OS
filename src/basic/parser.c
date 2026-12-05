@@ -460,8 +460,12 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_show(p);
     case TOK_HASH:
         return rule_include(p);
-    case TOK_DIM:
     case TOK_STATIC:
+        if (rule_is_procedure(lexer_lookahead(&p->lx))) {
+            return rule_static_procedure(p);
+        }
+        return rule_dim(p);
+    case TOK_DIM:
         return rule_dim(p);
     case TOK_REDIM:
         return rule_redim(p);

@@ -3713,6 +3713,625 @@ static void test_access(void) {
 }
 
 /**
+ * STATIC fields, STATIC member procedures, CONSTs and REDIM fields in a TYPE; outputs from fbc.
+ */
+static void test_statics(void) {
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC count AS INTEGER\n"
+                 "  DECLARE SUB bump()\n"
+                 "END TYPE\n"
+                 "DIM T.count AS INTEGER = 5\n"
+                 "SUB T.bump()\n"
+                 "  count += 1\n"
+                 "  this.count += 10\n"
+                 "  T.count += 100\n"
+                 "END SUB\n"
+                 "DIM v AS T, w AS T\n"
+                 "v.bump()\n"
+                 "PRINT T.count; v.count; w.count",
+                 " 116 116 116\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC count AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC a(3) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.a(3) AS INTEGER\n"
+                 "T.a(2) = 7\n"
+                 "DIM v AS T\n"
+                 "PRINT v.a(2); UBOUND(T.a)",
+                 " 7 3\n"));
+    CHECK(prints("TYPE A\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR A()\n"
+                 "  PRINT \"ctor\"\n"
+                 "END CONSTRUCTOR\n"
+                 "DESTRUCTOR A()\n"
+                 "  PRINT \"dtor\"\n"
+                 "END DESTRUCTOR\n"
+                 "TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC inst AS A\n"
+                 "END TYPE\n"
+                 "PRINT \"start\"\n"
+                 "DIM T.inst AS A\n"
+                 "PRINT \"after\"\n"
+                 "T.inst.n = 3\n"
+                 "PRINT T.inst.n",
+                 "ctor\n"
+                 "start\n"
+                 "after\n"
+                 " 3\n"
+                 "dtor\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC inst AS T\n"
+                 "END TYPE\n"
+                 "DIM T.inst AS T\n"
+                 "T.inst.x = 4\n"
+                 "PRINT T.inst.x",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC count AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM SHARED T.count AS INTEGER = 3\n"
+                 "SUB s()\n"
+                 "  PRINT T.count\n"
+                 "END SUB\n"
+                 "s()",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC count AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.count AS INTEGER = 3\n"
+                 "SUB s()\n"
+                 "  PRINT T.count\n"
+                 "END SUB\n"
+                 "s()",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC count AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.count AS INTEGER = 3\n"
+                 "DIM v AS T, w AS T\n"
+                 "v.x = 1\n"
+                 "w = v\n"
+                 "T.count = 9\n"
+                 "PRINT w.x; w.count",
+                 " 1 9\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC AS INTEGER a, b\n"
+                 "END TYPE\n"
+                 "DIM T.a AS INTEGER = 1\n"
+                 "DIM T.b AS INTEGER = 2\n"
+                 "PRINT T.a; T.b",
+                 " 1 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC count AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.count AS INTEGER\n"
+                 "DIM v AS T = (1, 2)\n"
+                 "PRINT v.x; v.y",
+                 " 1 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC count AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.count AS INTEGER = 1, y AS INTEGER = 2\n"
+                 "PRINT T.count; y",
+                 " 1 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC count AS INTEGER\n"
+                 "END TYPE\n"
+                 "T.count = 4\n"
+                 "DIM T.count AS INTEGER = 1\n"
+                 "PRINT T.count",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC SUB hello(n AS INTEGER)\n"
+                 "  DECLARE STATIC FUNCTION twice(n AS INTEGER) AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB T.hello(n AS INTEGER)\n"
+                 "  PRINT \"hello\"; n\n"
+                 "END SUB\n"
+                 "FUNCTION T.twice(n AS INTEGER) AS INTEGER\n"
+                 "  RETURN n * 2\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T\n"
+                 "T.hello(1)\n"
+                 "v.hello(2)\n"
+                 "T.hello 3\n"
+                 "PRINT T.twice(4); v.twice(5)",
+                 "hello 1\n"
+                 "hello 2\n"
+                 "hello 3\n"
+                 " 8 10\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC SUB hello()\n"
+                 "END TYPE\n"
+                 "STATIC SUB T.hello()\n"
+                 "  PRINT \"hi\"\n"
+                 "END SUB\n"
+                 "T.hello()",
+                 "hi\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC n AS INTEGER\n"
+                 "  DECLARE STATIC SUB a()\n"
+                 "  DECLARE STATIC SUB b()\n"
+                 "END TYPE\n"
+                 "DIM T.n AS INTEGER = 1\n"
+                 "SUB T.a()\n"
+                 "  b()\n"
+                 "  n += 1\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "SUB T.b()\n"
+                 "  PRINT \"b\"\n"
+                 "END SUB\n"
+                 "T.a()",
+                 "b\n"
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC SUB s(a AS INTEGER)\n"
+                 "  DECLARE SUB s(a AS STRING)\n"
+                 "END TYPE\n"
+                 "SUB T.s(a AS INTEGER)\n"
+                 "  PRINT \"st\"\n"
+                 "END SUB\n"
+                 "SUB T.s(a AS STRING)\n"
+                 "  PRINT \"in\"; x\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.s(1): v.s(\"a\"): T.s(2)",
+                 "st\n"
+                 "in 0\n"
+                 "st\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC FUNCTION make(n AS INTEGER) AS T\n"
+                 "END TYPE\n"
+                 "FUNCTION T.make(n AS INTEGER) AS T\n"
+                 "  DIM r AS T\n"
+                 "  r.x = n\n"
+                 "  RETURN r\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T = T.make(6)\n"
+                 "PRINT v.x; T.make(7).x",
+                 " 6 7\n"));
+    CHECK(prints("TYPE T\n"
+                 "PRIVATE:\n"
+                 "  x AS INTEGER\n"
+                 "PUBLIC:\n"
+                 "  DECLARE STATIC FUNCTION peek2(r AS T) AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION T.peek2(r AS T) AS INTEGER\n"
+                 "  r.x = 5\n"
+                 "  RETURN r.x\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T\n"
+                 "PRINT T.peek2(v)",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  DIM v AS T\n"
+                 "  v.x = 3\n"
+                 "  PRINT v.x\n"
+                 "END SUB\n"
+                 "T.s",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "WITH v\n"
+                 "  .s()\n"
+                 "END WITH",
+                 "s\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST n = 3\n"
+                 "  CONST s AS STRING = \"a\"\n"
+                 "  DECLARE SUB p()\n"
+                 "END TYPE\n"
+                 "SUB T.p()\n"
+                 "  PRINT n; s\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.p()\n"
+                 "PRINT T.n; T.s; v.n",
+                 " 3a\n"
+                 " 3a 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  CONST n = 3\n"
+                 "  a(n) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "PRINT UBOUND(v.a)",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  REDIM a(1 TO 3) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "PRINT UBOUND(v.a)",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST a = 1, b = a + 1\n"
+                 "END TYPE\n"
+                 "PRINT T.a; T.b",
+                 " 1 2\n"));
+    CHECK(prints("CONST g = 10\n"
+                 "TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST a = g * 2\n"
+                 "END TYPE\n"
+                 "PRINT T.a",
+                 " 20\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST a = 1\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "WITH v\n"
+                 "  PRINT .a\n"
+                 "END WITH",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST a = 5\n"
+                 "  DECLARE STATIC SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "T.s()",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER = 2\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  DECLARE STATIC SUB s()\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 7\n"
+                 "SUB T.s()\n"
+                 "  k += 1\n"
+                 "  PRINT k\n"
+                 "END SUB\n"
+                 "T.s()\n"
+                 "DIM v AS T\n"
+                 "PRINT v.x",
+                 " 8\n"
+                 " 2\n"));
+    CHECK(prints("CONST n = 1\n"
+                 "TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST n = 2\n"
+                 "  DECLARE SUB p()\n"
+                 "END TYPE\n"
+                 "SUB T.p()\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.p()\n"
+                 "PRINT n",
+                 " 2\n"
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC a() AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.a() AS INTEGER\n"
+                 "REDIM T.a(4)\n"
+                 "PRINT UBOUND(T.a)",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM T.s AS STRING\n"
+                 "T.s = \"abc\"\n"
+                 "PRINT T.s",
+                 "abc\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER\n"
+                 "SUB inc(BYREF n AS INTEGER)\n"
+                 "  n += 1\n"
+                 "END SUB\n"
+                 "inc(T.k): inc(T.k)\n"
+                 "PRINT T.k",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM AS INTEGER T.k = 3\n"
+                 "PRINT T.k",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  DECLARE STATIC SUB s()\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 2\n"
+                 "SUB T.s()\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB\n"
+                 "FUNCTION f() AS T\n"
+                 "  PRINT \"f\"\n"
+                 "  DIM r AS T\n"
+                 "  RETURN r\n"
+                 "END FUNCTION\n"
+                 "PRINT f().k\n"
+                 "f().s()",
+                 " 2\n"
+                 "s\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC a(2) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.a(2) AS INTEGER = {4, 5, 6}\n"
+                 "PRINT T.a(1)",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC SUB s(n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.s(n AS INTEGER)\n"
+                 "  IF n > 0 THEN PRINT n; : T.s n - 1\n"
+                 "END SUB\n"
+                 "T.s 3",
+                 " 3 2 1"));
+    CHECK(prints("TYPE T\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  x AS INTEGER = 1\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 4\n"
+                 "DIM v AS T\n"
+                 "PRINT v.x",
+                 " 1\n"));
+    CHECK(prints("TYPE A\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST c = 1\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "PRINT v.c + T.c",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST n = 4\n"
+                 "END TYPE\n"
+                 "DIM a(T.n) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC a(ANY) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.a(ANY) AS INTEGER\n"
+                 "REDIM T.a(3)\n"
+                 "PRINT UBOUND(T.a)",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC FUNCTION f() AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION T.f() AS INTEGER\n"
+                 "  PRINT \"f\"\n"
+                 "  RETURN 1\n"
+                 "END FUNCTION\n"
+                 "T.f()",
+                 "f\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC SUB s()\n"
+                 "  DECLARE SUB m()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB\n"
+                 "SUB T.m()\n"
+                 "  s()\n"
+                 "  this.s()\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.m()",
+                 "s\n"
+                 "s\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC FUNCTION f() AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION T.f() AS INTEGER\n"
+                 "  f = 3\n"
+                 "END FUNCTION\n"
+                 "PRINT T.f()",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC a(5) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.a(5) AS INTEGER\n"
+                 "DIM v AS T\n"
+                 "PRINT UBOUND(v.a)",
+                 " 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 2.7\n"
+                 "PRINT T.k",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC a(3) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.a(0 TO 3) AS INTEGER\n"
+                 "PRINT T.a(3)",
+                 " 0\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM SHARED AS INTEGER T.k, y\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM T.s AS STRING\n"
+                 "SUB p()\n"
+                 "  T.s += \"x\"\n"
+                 "END SUB\n"
+                 "p(): p()\n"
+                 "PRINT T.s",
+                 "xx\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  REDIM a(ANY) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "REDIM v.a(2)\n"
+                 "PRINT UBOUND(v.a)",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  REDIM a(2) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T, w AS T\n"
+                 "v.a(1) = 5\n"
+                 "w = v\n"
+                 "REDIM PRESERVE v.a(4)\n"
+                 "PRINT UBOUND(v.a); v.a(1); w.a(1); UBOUND(w.a)",
+                 " 4 5 5 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER, j AS STRING\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 1\n"
+                 "DIM T.j AS STRING\n"
+                 "PRINT T.k",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST k AS INTEGER = 2.6\n"
+                 "END TYPE\n"
+                 "PRINT T.k",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  CONST k = \"a\" + \"b\"\n"
+                 "END TYPE\n"
+                 "PRINT T.k",
+                 "ab\n"));
+    CHECK(prints("TYPE T\n"
+                 "  CONST n = 3\n"
+                 "  b AS INTEGER = n + 1\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  c AS INTEGER = k\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 7\n"
+                 "DIM v AS T\n"
+                 "PRINT v.b; v.c",
+                 " 4 7\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 3\n"
+                 "DIM v AS T\n"
+                 "WITH v\n"
+                 "  .k += 1\n"
+                 "  PRINT .k\n"
+                 "END WITH",
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  DECLARE STATIC FUNCTION f() AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 3\n"
+                 "FUNCTION T.f() AS INTEGER\n"
+                 "  RETURN T.k * 2\n"
+                 "END FUNCTION\n"
+                 "SUB s()\n"
+                 "  PRINT T.f(); T.k\n"
+                 "END SUB\n"
+                 "s()",
+                 " 6 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  DECLARE STATIC SUB s()\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 1\n"
+                 "SUB T.s()\n"
+                 "  DIM k AS INTEGER = 5\n"
+                 "  PRINT k; T.k\n"
+                 "END SUB\n"
+                 "T.s()",
+                 " 5 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 1\n"
+                 "DIM k AS INTEGER = 2\n"
+                 "PRINT k; T.k",
+                 " 2 1\n"));
+    CHECK(prints("TYPE Counter\n"
+                 "    CONST limit = 3\n"
+                 "    STATIC made AS INTEGER\n"
+                 "    n AS INTEGER\n"
+                 "    DECLARE CONSTRUCTOR ()\n"
+                 "    DECLARE STATIC FUNCTION total () AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM Counter.made AS INTEGER = 0\n"
+                 "CONSTRUCTOR Counter ()\n"
+                 "    made += 1\n"
+                 "    n = made\n"
+                 "END CONSTRUCTOR\n"
+                 "FUNCTION Counter.total () AS INTEGER\n"
+                 "    RETURN made\n"
+                 "END FUNCTION\n"
+                 "DIM a AS Counter, b AS Counter\n"
+                 "PRINT Counter.total(); b.made; Counter.limit",
+                 " 2 2 3\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -3730,6 +4349,7 @@ void test_interpreter(void) {
     test_casts();
     test_for_operators();
     test_access();
+    test_statics();
     test_data();
     test_machine();
     test_prompt();

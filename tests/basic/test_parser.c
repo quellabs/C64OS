@@ -241,7 +241,7 @@ static void test_records(void) {
                   "(= r.print (+ r.end(1) LEN(r.len))) (REDIM (r.next(2))) (WITH r {(= .loop 1)})"));
     CHECK(tree_is("TYPE AS INTEGER Score, Points", "(TYPE Score AS INTEGER) (TYPE Points AS INTEGER)"));
     CHECK(fails("TYPE T\n    left$ AS INTEGER\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
-    CHECK(fails("TYPE T\n    CONST a = 1\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE T\n    CONST a = 1\nEND TYPE", false, BASIC_ERR_EMPTY_TYPE, 3));
     CHECK(fails("TYPE T\n    x AS INTEGER\nEND", false, BASIC_ERR_SYNTAX, 3));
     CHECK(tree_is("TYPE P\n    x AS DOUBLE = 1\n    AS STRING a, b = \"B\"\nEND TYPE",
                   "(TYPE P {(x DOUBLE = 1) (a STRING) (b STRING = \"B\")})"));

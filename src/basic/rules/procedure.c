@@ -211,16 +211,21 @@ static void operator_tail(parser_t *p, ast_node_t *node) {
 }
 
 /**
- * Reads DECLARE OPERATOR op [(parameters)] [AS type], after OPERATOR.
+ * Reads DECLARE OPERATOR op [(parameters)] [AS type], after OPERATOR. No
+ * member OPERATOR may be STATIC (THIS OPERATOR CANNOT BE STATIC).
  *
- * @param p       the parser
- * @param t       OPERATOR, already taken
- * @param member  true in a TYPE
+ * @param p          the parser
+ * @param t          OPERATOR, already taken
+ * @param member     true in a TYPE
+ * @param is_static  true after DECLARE STATIC
  * @return        its DECLARE node
  */
-static ast_node_t *operator_declaration(parser_t *p, token_t t, bool member) {
+static ast_node_t *operator_declaration(parser_t *p, token_t t, bool member, bool is_static) {
     ast_node_t *node = parser_node(p, AST_DECLARE, t.line);
     operator_name(p, node, member);
+    if (is_static) {
+        parser_raise(p, BASIC_ERR_OPERATOR_CANNOT_BE_STATIC, t.line);
+    }
     node->a = rule_parameters(p);
     operator_tail(p, node);
     return node;
@@ -276,7 +281,9 @@ static void property_tail(parser_t *p, ast_node_t *node, uint32_t line) {
  * [(parameters)] AS type, DECLARE PROPERTY name [(parameters)] [AS type]
  * or DECLARE OPERATOR op [(parameters)] [AS type]; in a TYPE, a member
  * procedure, defined later as SUB Type.name, or DECLARE CONSTRUCTOR or
- * DESTRUCTOR.
+ * DESTRUCTOR. A member SUB or FUNCTION may be STATIC (flag STATIC): it
+ * has no THIS. A PROPERTY, constructor or destructor cannot be (MEMBER
+ * CANNOT BE STATIC).
  *
  * @param p       the parser
  * @param member  true in a TYPE
@@ -284,17 +291,22 @@ static void property_tail(parser_t *p, ast_node_t *node, uint32_t line) {
  */
 static ast_node_t *declaration(parser_t *p, bool member) {
     lexer_match(&p->lx, TOK_DECLARE);
-    token_t t = lexer_peek(&p->lx);
+    bool    is_static = member && lexer_optional_match(&p->lx, TOK_STATIC, NULL);
+    token_t t         = lexer_peek(&p->lx);
     if (t.type != TOK_SUB && t.type != TOK_FUNCTION && t.type != TOK_CONSTRUCTOR
         && t.type != TOK_DESTRUCTOR && t.type != TOK_PROPERTY && t.type != TOK_OPERATOR) {
         parser_unexpected(p);
+    }
+    if (is_static
+        && (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR || t.type == TOK_PROPERTY)) {
+        parser_raise(p, BASIC_ERR_MEMBER_CANNOT_BE_STATIC, t.line);
     }
     lexer_next(&p->lx);
     if (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR) {
         return special_declaration(p, t);
     }
     if (t.type == TOK_OPERATOR) {
-        return operator_declaration(p, t, member);
+        return operator_declaration(p, t, member, is_static);
     }
 
     /* A keyword proper is no name for it (FreeBASIC: DUPLICATED DEFINITION). */
@@ -310,6 +322,7 @@ static ast_node_t *declaration(parser_t *p, bool member) {
         lexer_match(&p->lx, TOK_AS);
         node->op = rule_type(p, &node->c);
     }
+    node->flags |= is_static ? AST_STATIC : 0;
     return node;
 }
 
@@ -345,6 +358,18 @@ ast_node_t *rule_declare(parser_t *p) {
 }
 
 /**
+ * Whether a keyword starts a procedure: SUB, FUNCTION, PROPERTY,
+ * OPERATOR, CONSTRUCTOR or DESTRUCTOR.
+ *
+ * @param type  the keyword's token type
+ * @return      true if it does
+ */
+bool rule_is_procedure(token_type_t type) {
+    return type == TOK_SUB || type == TOK_FUNCTION || type == TOK_PROPERTY || type == TOK_OPERATOR
+           || type == TOK_CONSTRUCTOR || type == TOK_DESTRUCTOR;
+}
+
+/**
  * Reads PRIVATE or PUBLIC before a SUB, FUNCTION or other procedure, a
  * TYPE, DIM, REDIM, STATIC, VAR or CONST: in FreeBASIC it says whether
  * other modules see the name, which one program alone never shows. As
@@ -361,14 +386,11 @@ ast_node_t *rule_linkage(parser_t *p) {
                                   : BASIC_ERR_ILLEGAL_INSIDE_COMPOUND,
                      t.line);
     }
-    switch (lexer_peek(&p->lx).type) {
-    case TOK_SUB:
-    case TOK_FUNCTION:
-    case TOK_PROPERTY:
-    case TOK_OPERATOR:
-    case TOK_CONSTRUCTOR:
-    case TOK_DESTRUCTOR:
+    token_type_t next = lexer_peek(&p->lx).type;
+    if (rule_is_procedure(next)) {
         return rule_procedure(p);
+    }
+    switch (next) {
     case TOK_TYPE:
     case TOK_DIM:
     case TOK_REDIM:
@@ -474,12 +496,14 @@ static const ast_node_t *owner_type(const parser_t *p, const ast_node_t *name) {
 
 /**
  * Reads a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR, up
- * to its END SUB or the like.
+ * to its END SUB or the like. One written STATIC must be a member
+ * procedure (STATIC USED ON NON-MEMBER PROCEDURE), and gets flag STATIC.
  *
- * @param p  the parser
- * @return   its SUB or FUNCTION node
+ * @param p          the parser
+ * @param is_static  true after STATIC
+ * @return           its SUB or FUNCTION node
  */
-ast_node_t *rule_procedure(parser_t *p) {
+static ast_node_t *procedure(parser_t *p, bool is_static) {
     token_t t = lexer_next(&p->lx);
     parser_top_level(p, t.line);
 
@@ -500,6 +524,10 @@ ast_node_t *rule_procedure(parser_t *p) {
     } else if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);
     }
+    if (is_static && !node->d) {
+        parser_raise(p, BASIC_ERR_STATIC_NON_MEMBER, t.line);
+    }
+    node->flags |= is_static ? AST_STATIC : 0;
 
     /* The statements, up to the matching END; a member procedure's see
      * its TYPE's fields (parser_own_field). */
@@ -512,4 +540,27 @@ ast_node_t *rule_procedure(parser_t *p) {
     p->owner               = NULL;
     parser_end_block(p, end, unclosed, node->line);
     return node;
+}
+
+/**
+ * Reads a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR, up
+ * to its END SUB or the like.
+ *
+ * @param p  the parser
+ * @return   its SUB or FUNCTION node
+ */
+ast_node_t *rule_procedure(parser_t *p) {
+    return procedure(p, false);
+}
+
+/**
+ * Reads STATIC SUB Type.name ... END SUB, or another member procedure
+ * after STATIC: one its TYPE declares STATIC.
+ *
+ * @param p  the parser
+ * @return   its SUB or FUNCTION node
+ */
+ast_node_t *rule_static_procedure(parser_t *p) {
+    lexer_match(&p->lx, TOK_STATIC);
+    return procedure(p, true);
 }

@@ -102,6 +102,8 @@ ast_node_t *rule_with(parser_t *p);
 ast_node_t *rule_scope(parser_t *p);
 ast_node_t *rule_select(parser_t *p);
 ast_node_t *rule_procedure(parser_t *p);
+ast_node_t *rule_static_procedure(parser_t *p);
+bool        rule_is_procedure(token_type_t type);
 ast_node_t *rule_jump(parser_t *p);
 bool        rule_is_command(token_type_t type);
 ast_node_t *rule_command(parser_t *p);

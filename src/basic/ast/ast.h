@@ -64,8 +64,9 @@
  *             TOK_IDENTIFIER for a TYPE's name, or TOK_NONE if it comes
  *             from the value; a: the array's dimensions (RANGEs); b: the
  *             starting value; c: the TYPE's name (a NAME), for
- *             TOK_IDENTIFIER; flags ARRAY (the dimensions may be empty:
- *             names()), BYREF, BYVAL
+ *             TOK_IDENTIFIER; d: in a DIM, the TYPE's NAME of
+ *             Type.name, which defines its STATIC field; flags ARRAY (the
+ *             dimensions may be empty: names()), BYREF, BYVAL
  *   RANGE     a: the lower bound (NULL: the default); b: the upper bound
  *   IF        a: the condition; body: THEN's statements; b: ELSE's
  *             statements (an ELSEIF is an IF there, flagged ELSEIF);
@@ -119,8 +120,10 @@
  *             flags CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR (with
  *             oper) for those
  *   TYPE      text: the name; a: the fields (DECLs), flags KEYWORD for
- *             one named as a keyword; b: the member procedures
- *             (DECLAREs); a field sized
+ *             one named as a keyword, with its STATIC fields (flags
+ *             STATIC), REDIM fields (flags REDIM_FIELD) and CONSTs (flags
+ *             CONSTANT); b: the member procedures
+ *             (DECLAREs, flags STATIC for a STATIC one); a field sized
  *             later has a RANGE without bounds for each ANY. An alias
  *             (TYPE Score AS INTEGER) has no fields, and its type as a
  *             DECL has it, in op and c
@@ -211,7 +214,8 @@ enum {
     AST_BYREF       = 1 << 3,
     AST_BYVAL       = 1 << 4,
     AST_SHARED      = 1 << 5,
-    AST_STATIC      = 1 << 6,
+    AST_STATIC      = 1 << 6, /* a STATIC DIM; a TYPE's STATIC field's DECL; a STATIC
+                                 member procedure's DECLARE, SUB or FUNCTION */
     AST_PRESERVE    = 1 << 7,
     AST_SINGLE_LINE = 1 << 8,
     AST_ELSEIF      = 1 << 9,
@@ -233,6 +237,8 @@ enum {
     AST_RECORD_FOR  = 1 << 25, /* a FOR loop whose variable is a record (check_types) */
     AST_PRIVATE     = 1 << 26, /* a field's DECL or a member's DECLARE after PRIVATE: */
     AST_PROTECTED   = 1 << 27, /* a field's DECL or a member's DECLARE after PROTECTED: */
+    AST_REDIM_FIELD = 1 << 28, /* a field's DECL written with REDIM: sized later, first so */
+    AST_CONSTANT    = 1 << 29, /* a TYPE's CONST, a DECL among its fields */
 };
 
 typedef struct ast_node ast_node_t;

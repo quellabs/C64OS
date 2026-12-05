@@ -82,8 +82,9 @@ void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
         interp_recover(in);
         return;
     }
-    /* A program's variables are destroyed when it ends; those of a line
-     * typed at READY. live on. */
+    /* The TYPEs' STATIC fields first. A program's variables are destroyed
+     * when it ends; those of a line typed at READY. live on. */
+    statics_define(in, program);
     if (in->in_program) {
         exec_block(in, program);
         statics_destroy(in);

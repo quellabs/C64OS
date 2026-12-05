@@ -17,7 +17,9 @@
  *
  * A TYPE ... END TYPE is a symbol of the main program too, seen
  * everywhere. Its fields are symbols of their own, in a list of the
- * TYPE's; a field's slot is its place in a record. Every symbol whose
+ * TYPE's; a field's slot is its place in a record. Its STATIC fields,
+ * variables of the TYPE rather than of its records, have global slots,
+ * and are in another list with its CONSTs (SYM_STATIC_MEMBER). Every symbol whose
  * value is a record (TYPE_RECORD) points to its TYPE. Its member
  * procedures are in another list, several of one name if overloaded;
  * each has its TYPE as owner, and its first parameter, THIS, refers to
@@ -51,21 +53,23 @@ typedef enum {
 
 /* Symbol flags. */
 enum {
-    SYM_SHARED      = 1 << 0, /* DIM SHARED: seen inside SUBs and FUNCTIONs */
-    SYM_STATIC      = 1 << 1, /* STATIC: a procedure's, in a global slot */
-    SYM_LOCAL       = 1 << 2, /* its slot is in the procedure's frame */
-    SYM_PARAMETER   = 1 << 3,
-    SYM_BYREF       = 1 << 4,  /* a parameter that changes the caller's variable */
-    SYM_DYNAMIC     = 1 << 5,  /* an array sized by REDIM: names() */
-    SYM_FOLDED      = 1 << 6,  /* a CONST whose number is known before running: value */
-    SYM_CONSTRUCTOR = 1 << 7,  /* a TYPE's constructor */
-    SYM_DESTRUCTS   = 1 << 8,  /* a TYPE whose records have a destructor to run: its own,
+    SYM_SHARED        = 1 << 0, /* DIM SHARED: seen inside SUBs and FUNCTIONs */
+    SYM_STATIC        = 1 << 1, /* STATIC: a procedure's, in a global slot */
+    SYM_LOCAL         = 1 << 2, /* its slot is in the procedure's frame */
+    SYM_PARAMETER     = 1 << 3,
+    SYM_BYREF         = 1 << 4,  /* a parameter that changes the caller's variable */
+    SYM_DYNAMIC       = 1 << 5,  /* an array sized by REDIM: names() */
+    SYM_FOLDED        = 1 << 6,  /* a CONST whose number is known before running: value */
+    SYM_CONSTRUCTOR   = 1 << 7,  /* a TYPE's constructor */
+    SYM_DESTRUCTS     = 1 << 8,  /* a TYPE whose records have a destructor to run: its own,
                                  or a field's */
-    SYM_RESULT_SET  = 1 << 9,  /* a FUNCTION whose result is set by FUNCTION = value */
-    SYM_PROPERTY    = 1 << 10, /* a member procedure that is a PROPERTY's getter or setter */
-    SYM_OPERATOR    = 1 << 11, /* an OPERATOR */
-    SYM_PRIVATE     = 1 << 12, /* a TYPE's member after PRIVATE: */
-    SYM_PROTECTED   = 1 << 13, /* a TYPE's member after PROTECTED: */
+    SYM_RESULT_SET    = 1 << 9,  /* a FUNCTION whose result is set by FUNCTION = value */
+    SYM_PROPERTY      = 1 << 10, /* a member procedure that is a PROPERTY's getter or setter */
+    SYM_OPERATOR      = 1 << 11, /* an OPERATOR */
+    SYM_PRIVATE       = 1 << 12, /* a TYPE's member after PRIVATE: */
+    SYM_PROTECTED     = 1 << 13, /* a TYPE's member after PROTECTED: */
+    SYM_STATIC_MEMBER = 1 << 14, /* a TYPE's STATIC field or member procedure, or its CONST */
+    SYM_DEFINED       = 1 << 15, /* a STATIC field that DIM Type.name defines */
 };
 
 struct symbol {
@@ -80,6 +84,7 @@ struct symbol {
     const ast_node_t *node;       /* a SUB's or FUNCTION's node, a LABEL, a field's DECL */
     symbol_t         *labels;     /* a SUB's or FUNCTION's labels */
     symbol_t         *fields;     /* a TYPE's fields */
+    symbol_t         *statics;    /* a TYPE's STATIC fields and CONSTs */
     symbol_t         *methods;    /* a TYPE's member procedures */
     symbol_t         *constructors; /* a TYPE's constructors */
     symbol_t         *destructor;   /* a TYPE's destructor, or NULL */

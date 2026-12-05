@@ -71,28 +71,38 @@ static uint32_t access_flags(const ast_node_t *decl) {
 }
 
 /**
- * Enters a TYPE's fields in its list, each with its place in a record.
+ * Enters a TYPE's fields in its list, each with its place in a record;
+ * its STATIC fields and CONSTs in another, each with a global slot. A
+ * CONST's type is known once its value is resolved (resolve_symbols).
  *
  * @param s     the analysis
  * @param type  the TYPE's symbol
  */
 static void add_fields(semantic_t *s, symbol_t *type) {
     for (ast_node_t *decl = type->node->a; decl; decl = decl->next) {
-        if (symbols_find(type->fields, decl->text, decl->length)) {
+        if (symbols_find(type->fields, decl->text, decl->length)
+            || symbols_find(type->statics, decl->text, decl->length)) {
             semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
         }
 
-        bool      array = decl->flags & AST_ARRAY;
-        symbol_t *field =
-            symbols_add(s->symbols->arena, &type->fields, decl, array ? SYM_ARRAY : SYM_VARIABLE);
+        /* A STATIC field or CONST is the TYPE's, in a global slot; any
+         * other field is in every record, at its place. */
+        bool          array = decl->flags & AST_ARRAY;
+        bool          own   = decl->flags & (AST_STATIC | AST_CONSTANT);
+        symbol_kind_t kind  = (decl->flags & AST_CONSTANT) ? SYM_CONST
+                              : array                      ? SYM_ARRAY
+                                                           : SYM_VARIABLE;
+        symbol_t     *field =
+            symbols_add(s->symbols->arena, own ? &type->statics : &type->fields, decl, kind);
         field->type       = semantic_keyword_type(decl->op);
         field->declared   = decl->op;
         field->record     = semantic_record(s, decl);
         field->dimensions = ast_list_count(decl->a);
-        field->flags      = (array && !decl->a->b) ? SYM_DYNAMIC : 0;
-        field->flags |= access_flags(decl);
+        bool dynamic      = array && (!decl->a || !decl->a->b || (decl->flags & AST_REDIM_FIELD));
+        field->flags      = dynamic ? SYM_DYNAMIC : 0;
+        field->flags |= access_flags(decl) | (own ? SYM_STATIC_MEMBER : 0);
         field->owner = type;
-        field->slot  = type->frame++;
+        field->slot  = own ? s->symbols->globals++ : type->frame++;
         field->node  = decl;
         decl->symbol = field;
     }
@@ -182,7 +192,8 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     m->record          = semantic_record(s, decl);
     m->owner           = type;
     m->flags           = access_flags(decl);
-    decl->symbol       = m;
+    m->flags |= (decl->flags & AST_STATIC) ? SYM_STATIC_MEMBER : 0;
+    decl->symbol = m;
     if (decl->flags & AST_CONSTRUCTOR) {
         m->flags |= SYM_CONSTRUCTOR;
         m->record = type; /* what it makes */
@@ -210,7 +221,9 @@ static void add_methods(semantic_t *s, symbol_t *type) {
             add_method(s, type, &type->destructor, decl);
         } else {
             bool named = !(decl->flags & AST_OPERATOR); /* CAST may be a field's name too */
-            if (named && symbols_find(type->fields, decl->text, decl->length)) {
+            if (named
+                && (symbols_find(type->fields, decl->text, decl->length)
+                    || symbols_find(type->statics, decl->text, decl->length))) {
                 semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
             }
             add_method(s, type, &type->methods, decl);

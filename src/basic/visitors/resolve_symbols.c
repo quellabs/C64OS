@@ -134,6 +134,86 @@ static symbol_t *declare_typed(resolver_t *r, ast_node_t *decl, symbol_kind_t ki
 }
 
 /**
+ * Checks that a STATIC field's DIM Type.name has the dimensions its TYPE
+ * declares: as many (WRONG NUMBER OF DIMENSIONS), sized later if they are
+ * (EXPECTED VAR-LEN ARRAY), and the same bounds (ARRAY BOUNDARIES DO NOT
+ * MATCH THE ORIGINAL EXTERN DECLARATION).
+ *
+ * @param s     the analysis
+ * @param decl  the DIM's DECL
+ * @param sym   the STATIC field
+ */
+static void expect_same_dimensions(semantic_t *s, const ast_node_t *decl, const symbol_t *sym) {
+    bool array = decl->flags & AST_ARRAY;
+    if (array != (sym->kind == SYM_ARRAY)) {
+        semantic_raise(s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
+    }
+    if (!array) {
+        return;
+    }
+    bool dynamic = !decl->a || !decl->a->b;
+    if (dynamic != ((sym->flags & SYM_DYNAMIC) != 0)) {
+        semantic_raise(
+            s, dynamic ? BASIC_ERR_EXPECTED_VAR_LEN_ARRAY : BASIC_ERR_EXTERN_BOUNDS_MISMATCH,
+            decl->line);
+    }
+    if (dynamic) {
+        return;
+    }
+    if (ast_list_count(decl->a) != sym->dimensions) {
+        semantic_raise(s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
+    }
+
+    /* The same bounds, dimension by dimension. */
+    const ast_node_t *b = sym->node->a;
+    for (const ast_node_t *a = decl->a; a; a = a->next, b = b->next) {
+        double la = 0, lb = 0, ua, ub;
+        if ((a->a && !semantic_fold(a->a, &la)) || (b->a && !semantic_fold(b->a, &lb))
+            || !semantic_fold(a->b, &ua) || !semantic_fold(b->b, &ub)
+            || number_round(la) != number_round(lb) || number_round(ua) != number_round(ub)) {
+            semantic_raise(s, BASIC_ERR_EXTERN_BOUNDS_MISMATCH, decl->line);
+        }
+    }
+}
+
+/**
+ * Resolves DIM Type.name, which defines a TYPE's STATIC field: only in the
+ * main program outside any block (DECLARATION OUTSIDE THE ORIGINAL
+ * NAMESPACE in a member procedure, else DUPLICATED DEFINITION, as fbc
+ * says), once (... NAMESPACE OR CLASS), with its type (... NAMESPACE) and
+ * dimensions. Anything but a STATIC field is DEFAULT TYPES ..., as fbc
+ * reads the "." then.
+ *
+ * @param r     the pass
+ * @param decl  the DECL, the TYPE's NAME in d
+ */
+static void define_static(resolver_t *r, ast_node_t *decl) {
+    if (r->procedure && r->procedure->owner) {
+        semantic_raise(r->s, BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, decl->line);
+    }
+    if (r->scope != &r->s->symbols->main) {
+        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+    }
+    const ast_node_t *name = decl->d;
+    symbol_t         *type = symbols_find(r->s->symbols->main.symbols, name->text, name->length);
+    symbol_t         *sym  = type && type->kind == SYM_TYPE
+                                 ? symbols_find(type->statics, decl->text, decl->length)
+                                 : NULL;
+    if (!sym || sym->kind == SYM_CONST) {
+        semantic_raise(r->s, BASIC_ERR_DEFAULT_TYPES, decl->line);
+    }
+    if (sym->flags & SYM_DEFINED) {
+        semantic_raise(r->s, BASIC_ERR_DECLARATION_OUTSIDE_CLASS, decl->line);
+    }
+    if (decl->op != sym->declared || semantic_record(r->s, decl) != sym->record) {
+        semantic_raise(r->s, BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, decl->line);
+    }
+    expect_same_dimensions(r->s, decl, sym);
+    sym->flags |= SYM_DEFINED;
+    decl->symbol = sym;
+}
+
+/**
  * Resolves DIM and STATIC: each name's bounds and starting value, then
  * the name itself.
  *
@@ -144,6 +224,10 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         ast_walk(&r->base, decl->a);
         ast_walk(&r->base, decl->b);
+        if (decl->d) {
+            define_static(r, decl);
+            continue;
+        }
 
         bool     array = decl->flags & AST_ARRAY;
         uint32_t flags = (node->flags & AST_SHARED) ? SYM_SHARED : 0;
@@ -152,6 +236,40 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
 
         symbol_t *sym   = declare_typed(r, decl, array ? SYM_ARRAY : SYM_VARIABLE, flags);
         sym->dimensions = ast_list_count(decl->a);
+    }
+}
+
+/**
+ * The type of a VAR's or CONST's value, resolved: the one CONST gives, else
+ * the value's. A VAR may hold a record; a CONST may not (TYPE MISMATCH).
+ *
+ * @param r         the pass
+ * @param decl      the DECL, its value resolved
+ * @param constant  true for a CONST
+ * @return          the type
+ */
+static basic_type_t valued_type(resolver_t *r, const ast_node_t *decl, bool constant) {
+    basic_type_t type =
+        decl->op != TOK_NONE ? semantic_keyword_type(decl->op) : check_expression(r->s, decl->b);
+    if (type == TYPE_RECORD && constant) {
+        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
+    }
+    return type;
+}
+
+/**
+ * Notes a CONST's number if it is known now: it can then size an array
+ * with starting values, or a TYPE's array field.
+ *
+ * @param sym   the CONST
+ * @param decl  its DECL
+ */
+static void fold_constant(symbol_t *sym, const ast_node_t *decl) {
+    double value;
+    if (sym->type == TYPE_DOUBLE && semantic_fold(decl->b, &value)
+        && (semantic_whole_number(decl->op) ? value == number_round(value) : true)) {
+        sym->flags |= SYM_FOLDED;
+        sym->value = value;
     }
 }
 
@@ -165,21 +283,12 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
 static void valued_statement(resolver_t *r, const ast_node_t *node) {
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         ast_walk(&r->base, decl->b);
-        basic_type_t type = decl->op != TOK_NONE ? semantic_keyword_type(decl->op)
-                                                 : check_expression(r->s, decl->b);
-        if (type == TYPE_RECORD && node->kind == AST_CONST) {
-            semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
-        }
+        basic_type_t    type   = valued_type(r, decl, node->kind == AST_CONST);
         const symbol_t *record = type == TYPE_RECORD ? decl->b->symbol->record : NULL;
         symbol_t       *sym =
             declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type, record, 0);
-
-        /* A CONST's number known now can size an array with starting values. */
-        double value;
-        if (node->kind == AST_CONST && type == TYPE_DOUBLE && semantic_fold(decl->b, &value)
-            && (semantic_whole_number(decl->op) ? value == number_round(value) : true)) {
-            sym->flags |= SYM_FOLDED;
-            sym->value = value;
+        if (node->kind == AST_CONST) {
+            fold_constant(sym, decl);
         }
     }
 }
@@ -239,10 +348,12 @@ static void redim_field(resolver_t *r, ast_node_t *decl) {
             || semantic_record(r->s, decl) != field->record)) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
     }
-    if (ast_list_count(decl->a) != field->dimensions) {
+    uint32_t count = ast_list_count(decl->a);
+    if (field->dimensions != 0 && count != field->dimensions) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
     }
-    decl->symbol = field;
+    field->dimensions = count; /* a STATIC field names() takes them now */
+    decl->symbol      = field;
 }
 
 /**
@@ -330,9 +441,41 @@ static ast_node_t *this_node(resolver_t *r, ast_kind_t kind, uint32_t line) {
 }
 
 /**
+ * Whether the procedure being resolved has THIS: a member procedure that
+ * is not STATIC.
+ *
+ * @param r  the pass
+ * @return   true if it has
+ */
+static bool has_this(const resolver_t *r) {
+    return r->procedure && r->procedure->owner && !(r->procedure->flags & SYM_STATIC_MEMBER);
+}
+
+/**
+ * Makes a node for the record a member is used on when only its name is
+ * written: THIS in a member procedure, else (a STATIC one, or the TYPE's
+ * body) the TYPE's name, as Type.name would be written.
+ *
+ * @param r     the pass
+ * @param line  the line it is on
+ * @return      the NAME
+ */
+static ast_node_t *owner_node(resolver_t *r, uint32_t line) {
+    if (has_this(r)) {
+        return this_node(r, AST_NAME, line);
+    }
+    const symbol_t *type = r->s->within;
+    ast_node_t     *node = ast_new(r->s->arena, AST_NAME, line);
+    node->text           = type->name;
+    node->length         = type->length;
+    node->symbol         = (symbol_t *)type;
+    return node;
+}
+
+/**
  * Starts a SUB or FUNCTION: its scope, with its parameters, which take
  * the first slots of its frame; a member procedure's first is THIS, a
- * reference to the record it was called for.
+ * reference to the record it was called for, unless it is STATIC.
  *
  * @param r     the pass
  * @param node  the SUB or FUNCTION
@@ -341,7 +484,7 @@ static void procedure(resolver_t *r, ast_node_t *node) {
     r->procedure = node->symbol;
     r->s->within = node->symbol->owner;
     push(r, true, node->line);
-    if (r->procedure->owner) {
+    if (has_this(r)) {
         declare(r, this_node(r, AST_DECL, node->line), SYM_VARIABLE, TYPE_RECORD,
                 r->procedure->owner, SYM_PARAMETER | SYM_BYREF);
     }
@@ -397,19 +540,23 @@ static symbol_t *find_method(symbol_t *methods, const ast_node_t *node) {
 }
 
 /**
- * The field or member procedure a name stands for inside a member
- * procedure, when no local name hides it: x for THIS.x.
+ * The field, STATIC field, CONST or member procedure a name stands for
+ * inside a member procedure, when no local name hides it (x for THIS.x),
+ * or in its TYPE's body.
  *
  * @param r     the pass
  * @param node  the NAME or CALL
  * @return      the field or member procedure, or NULL if it is none
  */
-static const symbol_t *own_member(const resolver_t *r, const ast_node_t *node) {
-    const symbol_t *owner = r->procedure ? r->procedure->owner : NULL;
-    if (!owner || is_local(r, node)) {
+static symbol_t *own_member(const resolver_t *r, const ast_node_t *node) {
+    const symbol_t *owner = r->s->within;
+    if (!owner || (r->procedure && is_local(r, node))) {
         return NULL;
     }
-    const symbol_t *sym = symbols_find(owner->fields, node->text, node->length);
+    symbol_t *sym = symbols_find(owner->fields, node->text, node->length);
+    if (!sym) {
+        sym = symbols_find(owner->statics, node->text, node->length);
+    }
     return sym ? sym : find_method(owner->methods, node);
 }
 
@@ -462,6 +609,8 @@ static bool constructor_call(resolver_t *r, ast_node_t *node) {
     return true;
 }
 
+static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym);
+
 /**
  * Resolves a name used in an expression or as a target: a variable, an
  * array element, a whole array, or a FUNCTION's call.
@@ -474,7 +623,18 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
     if (!sym || sym->kind == SYM_TYPE) {
         semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->line);
     }
+    use_name(r, node, sym);
+}
 
+/**
+ * Notes what a name used in an expression or as a target stands for,
+ * checking its indexes or arguments against it.
+ *
+ * @param r     the pass
+ * @param node  the NAME
+ * @param sym   what it stands for
+ */
+static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
     /* Indexes and arguments, as the symbol's kind wants them. */
     uint32_t count = ast_list_count(node->a);
     bool     ok;
@@ -508,8 +668,10 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
 /**
  * Resolves a record's field: to the field of the TYPE of what comes
  * before the ".": a variable, an array element, a field, a FUNCTION's
- * result or TYPE<name>(...), holding a record. A PRIVATE field is
- * ILLEGAL MEMBER ACCESS outside its TYPE's member procedures; a member
+ * result or TYPE<name>(...), holding a record; or the TYPE's own STATIC
+ * field, CONST or member procedure, after the record or the TYPE's name
+ * (Type.name: VARIABLE NOT DECLARED for anything else). A PRIVATE field
+ * is ILLEGAL MEMBER ACCESS outside its TYPE's member procedures; a member
  * procedure's access is checked once chosen among its overloads.
  *
  * @param r     the pass
@@ -517,29 +679,73 @@ static void resolve_name(resolver_t *r, ast_node_t *node) {
  */
 static void resolve_member(resolver_t *r, ast_node_t *node) {
     const symbol_t *base = node->b->symbol;
-    if (!base || !base->record) {
+    bool qualified = node->b->kind == AST_NAME && base && base->kind == SYM_TYPE; /* Type.name */
+    if (!base || (!qualified && !base->record)) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
-    symbol_t *field = symbols_find(base->record->fields, node->text, node->length);
+    const symbol_t *type  = qualified ? base : base->record;
+    symbol_t       *field = symbols_find(type->fields, node->text, node->length);
     if (!field) {
-        field = find_method(base->record->methods, node);
+        field = symbols_find(type->statics, node->text, node->length);
     }
     if (!field) {
-        semantic_raise(r->s, BASIC_ERR_ELEMENT_NOT_DEFINED, node->line);
+        field = find_method(type->methods, node);
     }
-    if (!symbols_is_method(field)) {
+    bool method = field && symbols_is_method(field);
+    if (!field || (qualified && !method && !(field->flags & SYM_STATIC_MEMBER))) {
+        semantic_raise(r->s,
+                       qualified ? BASIC_ERR_VARIABLE_NOT_DECLARED : BASIC_ERR_ELEMENT_NOT_DEFINED,
+                       node->line);
+    }
+    if (!method) {
         semantic_access(r->s, field, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
     }
 
     /* Indexes only for an array field, as many as it has dimensions. */
     uint32_t count = ast_list_count(node->a);
-    if (field->kind == SYM_VARIABLE && (node->flags & AST_PARENS)) {
+    if ((field->kind == SYM_VARIABLE || field->kind == SYM_CONST) && (node->flags & AST_PARENS)) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
     if (field->kind == SYM_ARRAY && count > 0 && count != field->dimensions) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, node->line);
     }
     node->symbol = field;
+
+    /* A STATIC field or CONST is the TYPE's own: a name, whatever record
+     * it was written on (which is not worked out, as in FreeBASIC). */
+    if (!method && (field->flags & SYM_STATIC_MEMBER)) {
+        node->kind = AST_NAME;
+        node->b    = NULL;
+    }
+}
+
+/**
+ * Whether what comes before a "." is a TYPE's name, Type.name, which
+ * names a STATIC field, CONST or member procedure of the TYPE.
+ *
+ * @param r     the pass
+ * @param base  what comes before the "."
+ * @return      true if it is (its symbol is then the TYPE)
+ */
+static bool type_name(resolver_t *r, ast_node_t *base) {
+    if (base->kind != AST_NAME || base->a || (base->flags & AST_PARENS)) {
+        return false;
+    }
+    if (base->symbol) {
+        return base->symbol->kind == SYM_TYPE;
+    }
+    if (own_member(r, base)) {
+        return false; /* a field or the like hides the TYPE */
+    }
+    symbol_t *sym = symbols_lookup(r->scope, base->text, base->length);
+    if (!sym) {
+        sym = symbols_find(r->s->symbols->main.symbols, base->text, base->length);
+    }
+    if (!sym || sym->kind != SYM_TYPE) {
+        return false;
+    }
+    base->symbol = sym;
+    return true;
 }
 
 /**
@@ -561,28 +767,67 @@ static void expect_constant(semantic_t *s, const ast_node_t *list) {
 }
 
 /**
- * Resolves a TYPE where it stands: the bounds of its array fields and the
- * fields' starting values. The TYPE and its fields were entered by
- * collect_types. The values are worked out whenever a record is made,
- * wherever that is, so they see what a SUB would see: SUBs, FUNCTIONs,
- * CONSTs and DIM SHARED variables.
+ * Resolves a TYPE where it stands: its CONSTs, which get their types, the
+ * bounds of its array fields and the fields' starting values. The TYPE
+ * and its fields were entered by collect_types. The values are worked out
+ * whenever a record is made, wherever that is, so they see what a SUB
+ * would see: SUBs, FUNCTIONs, CONSTs and DIM SHARED variables, and the
+ * TYPE's own STATIC fields and CONSTs.
  *
  * @param r     the pass
  * @param node  the TYPE
  */
 static void type_statement(resolver_t *r, const ast_node_t *node) {
+    r->s->within = node->symbol;
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
-        ast_walk(&r->base, decl->a);
-        expect_constant(r->s, decl->a);
+        if (decl->flags & AST_CONSTANT) {
+            ast_walk(&r->base, decl->b);
+            decl->symbol->type = valued_type(r, decl, true);
+            fold_constant(decl->symbol, decl);
+        } else {
+            ast_walk(&r->base, decl->a);
+            expect_constant(r->s, decl->a);
+        }
     }
 
     push(r, true, node->line);
-    r->s->within = node->symbol;
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
-        ast_walk(&r->base, decl->b);
+        if (!(decl->flags & AST_CONSTANT)) {
+            ast_walk(&r->base, decl->b);
+        }
     }
-    r->s->within = NULL;
     pop(r);
+    r->s->within = NULL;
+}
+
+/**
+ * Resolves a name that stands for a member of the TYPE whose member
+ * procedure or body it is in: a STATIC field or CONST as it is, a field
+ * or member procedure as a MEMBER of THIS, or of the TYPE's name where
+ * there is no THIS (a field is then ONLY STATIC MEMBERS CAN BE ACCESSED
+ * ..., as fbc says).
+ *
+ * @param r     the pass
+ * @param node  the NAME
+ * @return      true if it is such a member: resolved, or made a MEMBER to
+ *              resolve as one
+ */
+static bool own_name(resolver_t *r, ast_node_t *node) {
+    symbol_t *own = own_member(r, node);
+    if (!own) {
+        return false;
+    }
+    bool method = symbols_is_method(own);
+    if (!method && (own->flags & SYM_STATIC_MEMBER)) {
+        use_name(r, node, own);
+        return true;
+    }
+    if (!method && !has_this(r)) {
+        semantic_raise(r->s, BASIC_ERR_ONLY_STATIC_MEMBERS, node->line);
+    }
+    node->kind = AST_MEMBER;
+    node->b    = owner_node(r, node->line);
+    return true;
 }
 
 /**
@@ -677,10 +922,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         r->procedure->flags |= SYM_RESULT_SET;
         return true;
     case AST_NAME:
-        if (own_member(r, node)) {
-            node->kind = AST_MEMBER;
-            node->b    = this_node(r, AST_NAME, node->line);
-            return enter(v, node);
+        if (own_name(r, node)) {
+            return node->kind == AST_MEMBER ? enter(v, node) : true;
         }
         if (constructor_call(r, node)) {
             return enter(v, node);
@@ -688,7 +931,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         resolve_name(r, node);
         return true;
     case AST_MEMBER:
-        ast_walk(v, node->b);
+        if (!type_name(r, node->b)) {
+            ast_walk(v, node->b);
+        }
         ast_walk(v, node->a);
         resolve_member(r, node);
         return false;
@@ -707,7 +952,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             node->b         = ast_new(r->s->arena, AST_MEMBER, node->line);
             node->b->text   = node->text;
             node->b->length = node->length;
-            node->b->b      = this_node(r, AST_NAME, node->line);
+            node->b->b      = owner_node(r, node->line);
         }
         if (node->b) {
             ast_walk(v, node->a);

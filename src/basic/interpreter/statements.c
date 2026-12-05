@@ -370,7 +370,8 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
 
     /* PRESERVE keeps the elements, and makes records for the new ones;
      * those cut off are destroyed. */
-    cell_t *cell = decl->d ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
+    bool    field = decl->d && !(decl->symbol->flags & SYM_STATIC_MEMBER); /* REDIM r.list() */
+    cell_t *cell  = field ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
     if (preserve && cell->array) {
         cut_elements(in, cell->array, &shape, decl->line);
         uint64_t kept = cell->array->count;
@@ -394,7 +395,8 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
 static void exec_redim(interp_t *in, const ast_node_t *node) {
     bool preserve = node->flags & AST_PRESERVE;
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
-        cell_t *cell = decl->d ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
+        bool    field = decl->d && !(decl->symbol->flags & SYM_STATIC_MEMBER);
+        cell_t *cell  = field ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
         if (!preserve) {
             destroy_cell(in, cell, decl->line);
         }
@@ -402,6 +404,27 @@ static void exec_redim(interp_t *in, const ast_node_t *node) {
         if (!decl->d) {
             objects_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
         }
+    }
+}
+
+/**
+ * Gives one name of a DIM its starting value: 0, "", a new record, the
+ * value written, or a new array.
+ *
+ * @param in    the interpreter
+ * @param decl  the DECL
+ */
+static void dim_start(interp_t *in, const ast_node_t *decl) {
+    const symbol_t *sym = decl->symbol;
+    if (sym->kind == SYM_ARRAY && !(sym->flags & SYM_DYNAMIC)) {
+        size_array(in, decl, false);
+    } else if (sym->kind == SYM_ARRAY) {
+        cell_clear(in->heap, variable_cell(in, sym));
+    } else {
+        cell_t value = decl->b       ? settle_start(in, decl->b, eval(in, decl->b))
+                       : sym->record ? record_make(in, sym->record, decl->line)
+                                     : cell_number(0);
+        store(in, sym, variable_cell(in, sym), value, decl->line);
     }
 }
 
@@ -423,20 +446,33 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
 
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
         const symbol_t *sym = decl->symbol;
-        if (sym->kind == SYM_ARRAY && !(sym->flags & SYM_DYNAMIC)) {
-            size_array(in, decl, false);
-        } else if (sym->kind == SYM_ARRAY) {
-            cell_clear(in->heap, variable_cell(in, sym));
-        } else {
-            cell_t value = decl->b       ? settle_start(in, decl->b, eval(in, decl->b))
-                           : sym->record ? record_make(in, sym->record, decl->line)
-                                         : cell_number(0);
-            store(in, sym, variable_cell(in, sym), value, decl->line);
+        if (sym->flags & SYM_STATIC_MEMBER) {
+            continue; /* made as the program started (statics_define) */
         }
+        dim_start(in, decl);
         if (node->flags & AST_STATIC) {
             statics_add(in, variable_cell(in, sym), sym, decl->line);
         } else {
             objects_add(in, variable_cell(in, sym), sym, decl->line);
+        }
+    }
+}
+
+/**
+ * Makes the TYPEs' STATIC fields that DIM Type.name defines, before the
+ * program's first statement runs, as FreeBASIC makes them; they are
+ * destroyed when it ends, with the STATIC variables.
+ *
+ * @param in       the interpreter
+ * @param program  the program's statements
+ */
+void statics_define(interp_t *in, const ast_node_t *program) {
+    for (const ast_node_t *node = program; node; node = node->next) {
+        for (const ast_node_t *decl = node->a; node->kind == AST_DIM && decl; decl = decl->next) {
+            if (decl->symbol->flags & SYM_STATIC_MEMBER) {
+                dim_start(in, decl);
+                statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+            }
         }
     }
 }

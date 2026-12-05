@@ -117,6 +117,8 @@ static bool defines(semantic_t *s, const symbol_t *m, const ast_node_t *node, bo
 
 /**
  * Finds the member procedure a definition (SUB Type.name) is the body of.
+ * One written STATIC must be declared STATIC (STATIC USED HERE, BUT NOT
+ * ... IN THE DECLARE STATEMENT); one declared STATIC need not say so.
  *
  * @param s     the analysis
  * @param node  the SUB or FUNCTION, its TYPE's name in d
@@ -133,6 +135,9 @@ static void add_member(semantic_t *s, ast_node_t *node) {
     for (symbol_t *m = list; m; m = m->next) {
         if (!defines(s, m, node, special)) {
             continue;
+        }
+        if ((node->flags & AST_STATIC) && !(m->flags & SYM_STATIC_MEMBER)) {
+            semantic_raise(s, BASIC_ERR_STATIC_NOT_IN_DECLARE, node->line);
         }
         m->node      = node;
         node->symbol = m;

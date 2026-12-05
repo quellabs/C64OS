@@ -49,8 +49,8 @@ void fill_array(interp_t *in, basic_array_t *a, const ast_node_t *list, const sy
 }
 
 /**
- * Makes an array field's array: of the bounds its TYPE gives, or none yet
- * for a field sized later (ANY).
+ * Makes an array field's array: of the bounds its TYPE gives (a REDIM
+ * field's first ones), or none yet for a field sized later (ANY).
  *
  * @param in     the interpreter
  * @param field  the field
@@ -59,7 +59,8 @@ void fill_array(interp_t *in, basic_array_t *a, const ast_node_t *list, const sy
  */
 static cell_t field_array(interp_t *in, const symbol_t *field, uint32_t line) {
     cell_t value = { .tag = CELL_ARRAY, .array = NULL };
-    if (!(field->flags & SYM_DYNAMIC)) {
+    bool   sized = !(field->flags & SYM_DYNAMIC) || field->node->a->b; /* REDIM a(1 TO 3) */
+    if (sized) {
         basic_array_t shape;
         array_shape(in, field->node->a, &shape, line);
         value.array = array_make(in, &shape, field->record, line);
@@ -249,7 +250,9 @@ cell_t eval_member(interp_t *in, const ast_node_t *node) {
 /**
  * Calls a member procedure for a record: r.show(1). THIS refers to the
  * record when it is a place, so the procedure can change it; any other
- * record (a FUNCTION's result, one made on the spot) is a temporary.
+ * record (a FUNCTION's result, one made on the spot) is a temporary. A
+ * STATIC one has no THIS: the record is not even worked out, as in
+ * FreeBASIC (Type.name has none).
  *
  * @param in      the interpreter
  * @param member  the MEMBER that names the procedure
@@ -257,6 +260,9 @@ cell_t eval_member(interp_t *in, const ast_node_t *node) {
  * @return        a FUNCTION's result (a SUB's is 0), which the caller owns
  */
 cell_t call_member(interp_t *in, const ast_node_t *member, const ast_node_t *args) {
+    if (member->symbol->flags & SYM_STATIC_MEMBER) {
+        return call_procedure(in, member->symbol, NULL, args, member->line);
+    }
     const ast_node_t *base = member->b;
     cell_t           *self;
     if (symbols_is_place(base)) {

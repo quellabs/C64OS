@@ -2516,6 +2516,441 @@ static void test_access(void) {
 }
 
 /**
+ * STATIC fields, STATIC member procedures, CONSTs and REDIM fields in a TYPE, as fbc checks them.
+ */
+static void test_statics(void) {
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC count AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT T.count",
+                BASIC_ERR_UNDEFINED_REFERENCE, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC count AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.count AS INTEGER\n"
+                "DIM T.count AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.x AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DEFAULT_TYPES, 4));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC count AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.count AS STRING\n"
+                "PRINT 1",
+                BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC count AS INTEGER = 3\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EXTERN_INITIALIZED, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC a(3) AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.a(4) AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_EXTERN_BOUNDS_MISMATCH, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC s AS STRING\n"
+                "END TYPE\n"
+                "DIM T.s AS STRING = \"hi\"\n"
+                "PRINT T.s; LEN(T.s)",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 5));
+    CHECK(fails("TYPE T\n"
+                "  STATIC count AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.count AS INTEGER = 2\n"
+                "PRINT T.count",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC count AS INTEGER\n"
+                "END TYPE\n"
+                "SUB s()\n"
+                "  DIM T.count AS INTEGER\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  STATIC count AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.count AS INTEGER = 3\n"
+                "PRINT T.count",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 7));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC count AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.count\n"
+                "PRINT 1",
+                BASIC_ERR_DEFAULT_TYPES, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC SUB hello()\n"
+                "END TYPE\n"
+                "SUB T.hello()\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC SUB hello()\n"
+                "END TYPE\n"
+                "SUB T.hello()\n"
+                "  PRINT this.x\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC SUB hello()\n"
+                "  DECLARE SUB other()\n"
+                "END TYPE\n"
+                "SUB T.hello()\n"
+                "  other()\n"
+                "END SUB\n"
+                "SUB T.other()\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_MEMBER_NOT_STATIC, 7));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "END SUB\n"
+                "T.m()",
+                BASIC_ERR_MEMBER_NOT_STATIC, 7));
+    CHECK(fails("STATIC SUB s()\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_STATIC_NON_MEMBER, 1));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC PROPERTY p AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_MEMBER_CANNOT_BE_STATIC, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC OPERATOR CAST() AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_OPERATOR_CANNOT_BE_STATIC, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_MEMBER_CANNOT_BE_STATIC, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "STATIC SUB T.s()\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_STATIC_NOT_IN_DECLARE, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC SUB s(a AS INTEGER)\n"
+                "  DECLARE SUB s(a AS STRING)\n"
+                "END TYPE\n"
+                "SUB T.s(a AS INTEGER)\n"
+                "END SUB\n"
+                "SUB T.s(a AS STRING)\n"
+                "END SUB\n"
+                "T.s(\"a\")",
+                BASIC_ERR_MEMBER_NOT_STATIC, 10));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  DECLARE STATIC SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "END SUB\n"
+                "T.s()",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 8));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC SUB s()\n"
+                "END TYPE\n"
+                "T.s()",
+                BASIC_ERR_UNDEFINED_REFERENCE, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC OPERATOR + (a AS T, b AS T) AS T\n"
+                "END TYPE\n"
+                "OPERATOR T.+ (a AS T, b AS T) AS T\n"
+                "  DIM r AS T\n"
+                "  r.x = a.x + b.x\n"
+                "  RETURN r\n"
+                "END OPERATOR\n"
+                "DIM v AS T, w AS T\n"
+                "v.x = 1: w.x = 2\n"
+                "PRINT (v + w).x",
+                BASIC_ERR_OPERATOR_CANNOT_BE_MEMBER, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "PRIVATE:\n"
+                "  CONST n = 3\n"
+                "END TYPE\n"
+                "PRINT T.n",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  REDIM a() AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "REDIM v.a(2)\n"
+                "PRINT UBOUND(v.a)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 3));
+    CHECK(fails("TYPE T\n"
+                "  CONST n = 3\n"
+                "END TYPE\n"
+                "PRINT T.n",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  CONST x = 3\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  CONST n = 3\n"
+                "END TYPE\n"
+                "T.n = 4",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT T.x",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "END TYPE\n"
+                "DIM a AS INTEGER = 5\n"
+                "DIM T.k AS INTEGER = a\n"
+                "PRINT T.k",
+                BASIC_ERR_EXPECTED_CONSTANT, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.zz AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DEFAULT_TYPES, 4));
+    CHECK(fails("DIM Q.zz AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "END TYPE\n"
+                "SCOPE\n"
+                "  DIM T.k AS INTEGER\n"
+                "END SCOPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "  DECLARE SUB k()\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "DIM T.k AS INTEGER\n"
+                "SUB T.s()\n"
+                "  DIM T.k AS INTEGER\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, 8));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT T",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "  k = 1\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_UNDEFINED_REFERENCE, 7));
+    CHECK(fails("CONST c = 1\n"
+                "c = 2",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC a(3) AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.a() AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC a(1 TO 3) AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.a(3) AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_EXTERN_BOUNDS_MISMATCH, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.k(3) AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC a(3) AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.a AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS LONG\n"
+                "END TYPE\n"
+                "DIM T.k AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE U\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB U.s()\n"
+                "  DIM T.k AS INTEGER\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, 10));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  CONST c = 1\n"
+                "END TYPE\n"
+                "DIM T.c AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DEFAULT_TYPES, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC SUB s()\n"
+                "END TYPE\n"
+                "DIM T.s AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DEFAULT_TYPES, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  REDIM y AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_ARRAY, 3));
+    CHECK(fails("DECLARE STATIC SUB s()\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  REDIM a(2) AS INTEGER = {1, 2, 3}\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, 3));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  CONST k = x\n"
+                "END TYPE\n"
+                "PRINT T.k",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 3));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER = 2\n"
+                "  b AS INTEGER = a + 1\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v.b",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 3));
+    CHECK(fails("DIM SHARED a AS INTEGER = 5\n"
+                "TYPE T\n"
+                "  a AS INTEGER = 2\n"
+                "  b AS INTEGER = a + 1\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v.b",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 4));
+    CHECK(fails("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE FUNCTION f() AS INTEGER\n"
+                "  b AS INTEGER = f()\n"
+                "END TYPE\n"
+                "FUNCTION T.f() AS INTEGER\n"
+                "  RETURN 9\n"
+                "END FUNCTION\n"
+                "DIM v AS T\n"
+                "PRINT v.b",
+                BASIC_ERR_MEMBER_NOT_STATIC, 4));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT T.zz",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "  PRINT \"s\"\n"
+                "END SUB\n"
+                "T.s = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 8));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T.k AS INTEGER\n"
+                "T.k",
+                BASIC_ERR_EXPECTED_EQUAL, 6));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  CONST n = 2\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB T.s()\n"
+                "  n = 3\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 7));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -2534,6 +2969,7 @@ void test_semantic(void) {
     test_casts();
     test_for_operators();
     test_access();
+    test_statics();
     test_slots();
     test_placement();
     test_labels();

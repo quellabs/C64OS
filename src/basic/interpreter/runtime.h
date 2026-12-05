@@ -52,6 +52,7 @@ const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i);
 
 /* statements.c */
 flow_t exec_block(interp_t *in, const ast_node_t *list);
+void   statics_define(interp_t *in, const ast_node_t *program);
 flow_t exec_statements(interp_t *in, const ast_node_t *list);
 void   array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, uint32_t line);
 

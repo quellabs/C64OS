@@ -275,6 +275,13 @@ static cell_t eval_name(interp_t *in, const ast_node_t *node) {
     if (sym->kind == SYM_FUNCTION) {
         return call_procedure(in, sym, NULL, node->a, node->line);
     }
+
+    /* A TYPE's CONST is its value, of its type, wherever it is used. */
+    if (sym->kind == SYM_CONST && sym->owner) {
+        cell_t value = cell_number(0);
+        store(in, sym, &value, eval(in, sym->node->b), node->line);
+        return value;
+    }
     const cell_t *cell = sym->kind == SYM_ARRAY ? element_cell(in, node) : variable_cell(in, sym);
     return cell_clone(in->heap, cell, node->line);
 }

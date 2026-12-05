@@ -166,6 +166,24 @@ static ast_node_t *redim_target(parser_t *p) {
 }
 
 /**
+ * Reads the rest of Type.name in a DIM, which defines a TYPE's STATIC
+ * field: the DECL takes the field's name, and the TYPE's NAME in d.
+ *
+ * @param p     the parser, at the "."
+ * @param decl  the DECL, named after the TYPE so far
+ */
+static void qualify(parser_t *p, ast_node_t *decl) {
+    lexer_match(&p->lx, TOK_DOT);
+    ast_node_t *type       = parser_node(p, AST_NAME, decl->line);
+    type->text             = decl->text;
+    type->length           = decl->length;
+    const ast_node_t *name = parser_name(p, AST_NAME);
+    decl->text             = name->text;
+    decl->length           = name->length;
+    decl->d                = type;
+}
+
+/**
  * Reads one name of a DIM or STATIC, with its dimensions, its type unless
  * the statement gave it, and its starting value if any (rule_initializer).
  *
@@ -177,9 +195,16 @@ static ast_node_t *redim_target(parser_t *p) {
  */
 static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bool field) {
     ast_node_t *decl = field ? parser_field_name(p, AST_DECL) : declared_name(p);
+    if (!field && lexer_peek(&p->lx).type == TOK_DOT) {
+        qualify(p, decl);
+    }
     dimensions(p, decl);
 
-    /* "DIM AS type a, b" gives the type once; else each name has its own. */
+    /* "DIM AS type a, b" gives the type once; else each name has its own.
+     * Type.name must say its type (fbc: DEFAULT TYPES ...). */
+    if (type == TOK_NONE && decl->d && lexer_peek(&p->lx).type != TOK_AS) {
+        parser_raise(p, BASIC_ERR_DEFAULT_TYPES, decl->line);
+    }
     if (type == TOK_NONE) {
         lexer_match(&p->lx, TOK_AS);
         type = rule_type(p, &name);
@@ -389,10 +414,80 @@ static ast_node_t *fields(parser_t *p) {
 }
 
 /**
+ * Reads STATIC name [(dimensions)] AS type, ... in a TYPE: variables of
+ * the TYPE itself, not of its records, each defined once by DIM
+ * Type.name. They take no starting value here (EXTERN OR COMMON VARIABLES
+ * CANNOT BE INITIALIZED, as fbc says).
+ *
+ * @param p  the parser
+ * @return   their DECLs, flag STATIC, as a list
+ */
+static ast_node_t *static_fields(parser_t *p) {
+    lexer_match(&p->lx, TOK_STATIC);
+    ast_node_t *list = dim_names(p, true);
+    for (ast_node_t *decl = list; decl; decl = decl->next) {
+        if (decl->b) {
+            parser_raise(p, BASIC_ERR_EXTERN_INITIALIZED, decl->line);
+        }
+        decl->flags |= AST_STATIC;
+    }
+    if (!parser_at_statement_end(p)) {
+        parser_unexpected(p);
+    }
+    return list;
+}
+
+/**
+ * Reads REDIM name(bounds) AS type, ... in a TYPE: array fields sized
+ * later, as ANY ones are, but made with these bounds first. Each must be
+ * an array (EXPECTED ARRAY) with bounds (EXPECTED EXPRESSION).
+ *
+ * @param p  the parser
+ * @return   their DECLs, flag REDIM, as a list
+ */
+static ast_node_t *redim_fields(parser_t *p) {
+    lexer_match(&p->lx, TOK_REDIM);
+    ast_node_t *list = dim_names(p, true);
+    for (ast_node_t *decl = list; decl; decl = decl->next) {
+        if (!(decl->flags & AST_ARRAY)) {
+            parser_raise(p, BASIC_ERR_EXPECTED_ARRAY, decl->line);
+        }
+        if (!decl->a) {
+            parser_raise(p, BASIC_ERR_EXPECTED_EXPRESSION, decl->line);
+        }
+        if (decl->b) {
+            parser_raise(p, BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, decl->line);
+        }
+        decl->flags |= AST_REDIM_FIELD;
+    }
+    if (!parser_at_statement_end(p)) {
+        parser_unexpected(p);
+    }
+    return list;
+}
+
+/**
+ * Reads CONST name [AS type] = value, ... in a TYPE: constants of the
+ * TYPE, named Type.name outside it.
+ *
+ * @param p  the parser
+ * @return   their DECLs, flag CONSTANT, as a list
+ */
+static ast_node_t *type_constants(parser_t *p) {
+    ast_node_t *list = valued(p, AST_CONST)->a;
+    for (ast_node_t *decl = list; decl; decl = decl->next) {
+        decl->flags |= AST_CONSTANT;
+    }
+    if (!parser_at_statement_end(p)) {
+        parser_unexpected(p);
+    }
+    return list;
+}
+
+/**
  * Whether the TYPE's fields end here: at END, unless it is a field named
- * END (followed by AS, "(" or ":"), as FreeBASIC tells them apart. The
- * statements a TYPE may hold besides fields come later (CONST, STATIC,
- * REDIM, an inner TYPE): until then they are errors, not fields.
+ * END (followed by AS, "(" or ":"), as FreeBASIC tells them apart. An
+ * inner TYPE comes later: until then it is an error, not a field.
  *
  * @param p  the parser
  * @return   true at the END of END TYPE
@@ -400,8 +495,7 @@ static ast_node_t *fields(parser_t *p) {
 static bool fields_end(parser_t *p) {
     token_type_t next  = lexer_peek(&p->lx).type;
     token_type_t after = lexer_lookahead(&p->lx);
-    if (next == TOK_CONST || next == TOK_STATIC || next == TOK_REDIM
-        || (next == TOK_TYPE && after != TOK_AS)) {
+    if (next == TOK_TYPE && after != TOK_AS) {
         parser_unexpected(p);
     }
     return next == TOK_END && after != TOK_AS && after != TOK_PAREN_OPEN && after != TOK_COLON;
@@ -461,7 +555,24 @@ static ast_node_t *mark(ast_node_t *list, uint32_t flags) {
 }
 
 /**
- * Reads a TYPE's fields and member procedures, up to and with END TYPE. A
+ * Whether a TYPE's list holds a field of its records, not only STATIC
+ * fields and CONSTs.
+ *
+ * @param list  the DECLs
+ * @return      true if it does
+ */
+static bool has_fields(const ast_node_t *list) {
+    for (const ast_node_t *decl = list; decl; decl = decl->next) {
+        if (!(decl->flags & (AST_STATIC | AST_CONSTANT))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Reads a TYPE's fields and member procedures, up to and with END TYPE,
+ * with its STATIC fields, REDIM fields and CONSTs among the fields. A
  * TYPE has at least one field; one named as a keyword proper (END) only
  * if it has no member procedures, as in FreeBASIC.
  *
@@ -483,6 +594,12 @@ static void type_body(parser_t *p, ast_node_t *node) {
             flags = access(p);
         } else if (next == TOK_DECLARE) {
             ast_list_add(&methods, mark(rule_member_declaration(p), flags));
+        } else if (next == TOK_STATIC) {
+            ast_list_add(&list, mark(static_fields(p), flags));
+        } else if (next == TOK_REDIM) {
+            ast_list_add(&list, mark(redim_fields(p), flags));
+        } else if (next == TOK_CONST) {
+            ast_list_add(&list, mark(type_constants(p), flags));
         } else if (fields_end(p)) {
             break;
         } else {
@@ -493,7 +610,7 @@ static void type_body(parser_t *p, ast_node_t *node) {
     /* END TYPE, where fbc tells what is wrong with the whole. */
     token_t end = lexer_match(&p->lx, TOK_END);
     lexer_match(&p->lx, TOK_TYPE);
-    if (!list.first) {
+    if (!has_fields(list.first)) {
         parser_raise(p, BASIC_ERR_EMPTY_TYPE, end.line);
     }
     for (const ast_node_t *field = list.first; field && methods.first; field = field->next) {

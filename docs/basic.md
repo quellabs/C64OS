@@ -639,8 +639,68 @@ map(1).spot.x += 1
   is not checked, as in FreeBASIC. Records are copied whatever their
   fields. `PROTECTED` is the same as `PRIVATE` until there is
   inheritance. The `:` must follow (`?EXPECTED ':' ERROR`).
-- Not yet: static members, inheritance, `UNION`, and fixed-length
-  strings.
+- `STATIC`, `CONST` and `REDIM` in a `TYPE` declare members of the `TYPE`
+  itself rather than of each record:
+
+  ```basic
+  TYPE Counter
+      CONST limit = 3                    ' a CONST of the TYPE
+      STATIC made AS INTEGER             ' one for all Counters
+      n AS INTEGER
+      DECLARE CONSTRUCTOR ()
+      DECLARE STATIC FUNCTION total () AS INTEGER
+  END TYPE
+
+  DIM Counter.made AS INTEGER = 0        ' defines the STATIC field
+
+  CONSTRUCTOR Counter ()
+      made += 1
+      n = made
+  END CONSTRUCTOR
+
+  FUNCTION Counter.total () AS INTEGER   ' no this: only STATIC members
+      RETURN made
+  END FUNCTION
+
+  DIM a AS Counter, b AS Counter
+  PRINT Counter.total(); b.made; Counter.limit   ' 2 2 3
+  ```
+
+  A `STATIC` field is only declared in the `TYPE`; `DIM Type.name AS
+  type` at the top of the program, outside any block, defines it, once,
+  with the same type and dimensions (`DIM SHARED` also works). Its
+  starting value must be known before the program runs
+  (`?EXPECTED CONSTANT ERROR`; a `STRING` takes none:
+  `?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`), as it is given before
+  the first line runs; a record is constructed then and destroyed at the
+  end. One used but never defined is `?UNDEFINED REFERENCE ERROR`, as
+  fbc's linker reports it. A value in the `TYPE` is `?EXTERN OR COMMON
+  VARIABLES CANNOT BE INITIALIZED ERROR`; a second definition `?DECLARATION
+  OUTSIDE THE ORIGINAL NAMESPACE OR CLASS ERROR`, one of another type or
+  inside a member procedure `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE
+  ERROR`, other bounds `?ARRAY BOUNDARIES DO NOT MATCH THE ORIGINAL EXTERN
+  DECLARATION ERROR`.
+
+  `STATIC` fields, `CONST`s and `STATIC` member procedures are used as
+  `Type.name`, on any record (`b.made`, which is not worked out: `f().made`
+  does not call `f`), by their name alone inside the `TYPE`'s member
+  procedures and the `TYPE`'s own field values, and as `.name` in `WITH`.
+  They are visible in every `SUB` without `SHARED`, and records are copied
+  without them. A `STATIC` member procedure (`DECLARE STATIC SUB` or
+  `FUNCTION`; its definition may repeat `STATIC`) has no `this`: a field
+  there is `?ONLY STATIC MEMBERS CAN BE ACCESSED FROM STATIC FUNCTIONS AND
+  PARAMETER INITIALIZERS ERROR`, and a member procedure that is not
+  `STATIC`, called there or as `Type.name`, `?MEMBER ISN'T STATIC ERROR`.
+  Constructors, destructors and properties cannot be `STATIC`
+  (`?MEMBER CANNOT BE STATIC ERROR`), nor `CAST` and the other operators
+  (`?THIS OPERATOR CANNOT BE STATIC ERROR`). A `CONST` cannot be changed
+  (`?CANNOT MODIFY A CONSTANT ERROR`) and may size a field array or an
+  array outside (`DIM a(Counter.limit)`).
+
+  `REDIM a(1 TO 3) AS INTEGER` declares a field that is a dynamic array,
+  sized so at first; `REDIM r.a(5)` resizes it later. The access rules hold
+  for all of these.
+- Not yet: inheritance, `UNION`, and fixed-length strings.
 
 ### Operators
 
@@ -1195,7 +1255,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- The rest of objects: static members and inheritance (member
-  procedures, constructors, destructors, properties, operators and access
-  rules exist).
+- The rest of objects: inheritance (member procedures, constructors,
+  destructors, properties, operators, access rules and static members
+  exist).
   Pointers are not planned.
