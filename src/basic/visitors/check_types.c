@@ -1877,6 +1877,55 @@ static void check_condition(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks one of SWAP's operands, which must be a variable, an array's
+ * element or a field, as fbc says: CANNOT MODIFY A CONSTANT for a string,
+ * NO MATCHING OVERLOADED FUNCTION for a property, INVALID DATA TYPES for
+ * anything else; a whole array is ARRAY ACCESS, INDEX EXPECTED, and a()
+ * ends before its "(" (semantic_cut).
+ *
+ * @param s     the analysis
+ * @param node  the operand
+ * @return      its type
+ */
+static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
+    const symbol_t *sym = node->symbol;
+    if (node->kind == AST_NAME && sym && sym->kind == SYM_ARRAY && !node->a) {
+        if (node->flags & AST_PARENS) {
+            semantic_cut(s, node, 0);
+        }
+        semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, node->line);
+    }
+    if (node->kind == AST_STRING) {
+        semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+    }
+    if (node->kind == AST_MEMBER && sym && (sym->flags & SYM_PROPERTY)) {
+        semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, node->line);
+    }
+    bool variable = sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY);
+    bool field    = node->kind == AST_MEMBER && sym && !symbols_is_method(sym);
+    if (!((node->kind == AST_NAME && variable) || field)) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    return check_expression(s, node);
+}
+
+/**
+ * Checks SWAP a, b: two variables of the same kind, two numbers (of any
+ * of the number types: each is converted to the other's), two strings or
+ * two records of one TYPE; else TYPE MISMATCH.
+ *
+ * @param s     the analysis
+ * @param node  the SWAP
+ */
+static void check_swap(semantic_t *s, ast_node_t *node) {
+    basic_type_t a = swap_operand(s, node->a);
+    basic_type_t b = swap_operand(s, node->b);
+    if (a != b || (a == TYPE_RECORD && node->a->symbol->record != node->b->symbol->record)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+}
+
+/**
  * Checks a statement's values as the walk reaches it; the walk goes on
  * into its blocks.
  *
@@ -1895,6 +1944,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_ASSIGN:
         check_assign(s, node);
+        break;
+    case AST_SWAP:
+        check_swap(s, node);
         break;
     case AST_CALL:
     case AST_COMMAND:

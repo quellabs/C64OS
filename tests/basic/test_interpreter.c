@@ -6251,6 +6251,87 @@ static void test_suffixes_output(void) {
 }
 
 /**
+ * SWAP of numbers (fitted to each other's types), strings, records, elements and fields.
+ * The outputs come from fbc.
+ */
+static void test_swap(void) {
+    CHECK(prints("DIM i AS INTEGER = 1, d AS DOUBLE = 2.5\n"
+                 "SWAP i, d\n"
+                 "PRINT i; d",
+                 " 2 1\n"));
+    CHECK(prints("DIM i AS INTEGER = 1, d AS DOUBLE = 2.7\n"
+                 "SWAP d, i\n"
+                 "PRINT i; d",
+                 " 3 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "    n AS INTEGER\n"
+                 "    s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM p AS T, q AS T\n"
+                 "p.n = 1: p.s = \"x\": q.n = 2\n"
+                 "SWAP p.n, q.n\n"
+                 "SWAP p.s, q.s\n"
+                 "PRINT p.n; q.n; p.s; q.s",
+                 " 2 1x\n"));
+    CHECK(prints("DIM a(3) AS STRING\n"
+                 "a(1) = \"x\"\n"
+                 "SWAP a(1), a(3)\n"
+                 "PRINT a(1); a(3)",
+                 "x\n"));
+    CHECK(prints("DIM x AS INTEGER = 3\n"
+                 "SWAP x, x\n"
+                 "PRINT x",
+                 " 3\n"));
+    CHECK(prints("SUB f(BYREF a AS INTEGER, BYVAL b AS INTEGER)\n"
+                 "    SWAP a, b\n"
+                 "    PRINT a; b\n"
+                 "END SUB\n"
+                 "DIM x AS INTEGER = 5\n"
+                 "f x, 7\n"
+                 "PRINT x",
+                 " 7 5\n"
+                 " 7\n"));
+    CHECK(prints("DIM x AS INTEGER = 1\n"
+                 "DIM y AS INTEGER = 2\n"
+                 "SWAP x, y: PRINT x; y",
+                 " 2 1\n"));
+    CHECK(prints("FOR i AS INTEGER = 1 TO 2\n"
+                 "    DIM j AS INTEGER = 9\n"
+                 "    SWAP i, j\n"
+                 "    PRINT i; j\n"
+                 "NEXT",
+                 " 9 1\n"));
+    CHECK(prints("DIM x AS INTEGER = 1, y AS INTEGER = 2\n"
+                 "SWAP x, y\n"
+                 "PRINT x; y",
+                 " 2 1\n"));
+    CHECK(prints("DIM a AS STRING = \"p\", b AS STRING = \"q\"\n"
+                 "SWAP a, b\n"
+                 "PRINT a; b",
+                 "qp\n"));
+    CHECK(prints("DIM a(2) AS INTEGER\n"
+                 "a(0) = 5\n"
+                 "SWAP a(0), a(2)\n"
+                 "PRINT a(0); a(2)",
+                 " 0 5\n"));
+    CHECK(prints("DIM x AS INTEGER, d AS DOUBLE\n"
+                 "SWAP x, d",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "    n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM p AS T, q AS T\n"
+                 "p.n = 1\n"
+                 "SWAP p, q\n"
+                 "PRINT p.n; q.n",
+                 " 0 1\n"));
+    CHECK(prints("DIM a(3) AS INTEGER\n"
+                 "SWAP a(1), a(2)\n"
+                 "PRINT a(1)",
+                 " 0\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -6273,6 +6354,7 @@ void test_interpreter(void) {
     test_runtime_names();
     test_fbc_output();
     test_suffixes_output();
+    test_swap();
     test_data();
     test_machine();
     test_prompt();

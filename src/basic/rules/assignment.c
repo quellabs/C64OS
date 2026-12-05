@@ -3,7 +3,8 @@
  * ("x = 5", "a(i) += 1", "room.exits(2) = 7") or a call of one's own SUB
  * ("box 10, 10" or "box(10, 10)", "r.show 1" for a member procedure); and
  * FUNCTION = value, which sets a FUNCTION's result (PROPERTY = value, a
- * PROPERTY's). Statements that start with BASE are read here too.
+ * PROPERTY's). Statements that start with BASE are read here too, and
+ * SWAP a, b, which exchanges two variables' values.
  */
 #include "basic/rules/rules.h"
 
@@ -196,6 +197,36 @@ ast_node_t *rule_base_statement(parser_t *p) {
             lexer_next(&p->lx);
         }
     }
+    return node;
+}
+
+/**
+ * Reads one of SWAP's operands: fbc reads a variable there, so an operand
+ * ends before any operator ("SWAP x + 1, y": EXPECTED ','); what is no
+ * variable is an error once its kind is known (check_types).
+ *
+ * @param p  the parser
+ * @return   the operand; EXPECTED IDENTIFIER if there is none
+ */
+static ast_node_t *swap_operand(parser_t *p) {
+    if (parser_at_statement_end(p)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, lexer_line(&p->lx));
+    }
+    return rule_primary(p);
+}
+
+/**
+ * Reads SWAP a, b.
+ *
+ * @param p  the parser
+ * @return   its SWAP node, the operands in a and b
+ */
+ast_node_t *rule_swap(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_SWAP, t.line);
+    node->a          = swap_operand(p);
+    lexer_match(&p->lx, TOK_COMMA);
+    node->b = swap_operand(p);
     return node;
 }
 

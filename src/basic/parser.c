@@ -542,6 +542,8 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_assignment(p);
     case TOK_BASE:
         return rule_base_statement(p);
+    case TOK_SWAP:
+        return rule_swap(p);
     case TOK_PRINT:
         return rule_print(p);
     case TOK_WRITE:

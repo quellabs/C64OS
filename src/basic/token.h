@@ -163,6 +163,7 @@
     X(STR, "STR")                 \
     X(STRING, "STRING")           \
     X(SUB, "SUB")                 \
+    X(SWAP, "SWAP")               \
     X(TAN, "TAN")                 \
     X(THEN, "THEN")               \
     X(THIS, "THIS")               \

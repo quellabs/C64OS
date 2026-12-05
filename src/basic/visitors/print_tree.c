@@ -633,6 +633,12 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         put_part(w, node->b);
         put(w, ")");
         break;
+    case AST_SWAP:
+        put_head(w, "SWAP");
+        put_part(w, node->a);
+        put_part(w, node->b);
+        put(w, ")");
+        break;
     case AST_RANGE:
         if (!node->b) {
             put(w, "ANY");

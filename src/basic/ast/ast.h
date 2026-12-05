@@ -169,6 +169,7 @@ typedef enum {
     AST_PRINT,
     AST_SEPARATOR,
     AST_ASSIGN,
+    AST_SWAP,
     AST_RESULT,
     AST_CALL,
     AST_INPUT,

@@ -207,6 +207,13 @@ new value, so `VAR a = 5: PRINT a * 2` can be run as often as you like.
 Declaring it again with another type is `?DUPLICATED DEFINITION ERROR`.
 A line with an error declares nothing, even what comes before the error.
 
+`SWAP a, b` exchanges the values of two variables, array elements or
+fields: two strings, two records of one `TYPE`, or two numbers of any
+types (each value is fitted to the other's type, as an assignment does).
+Anything else is an error, as in FreeBASIC: `?TYPE MISMATCH ERROR` for a
+string and a number, `?INVALID DATA TYPES ERROR` for a `CONST`, a number
+or a `FUNCTION`'s value.
+
 ### Arrays
 
 ```basic

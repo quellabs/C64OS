@@ -5804,6 +5804,118 @@ static void test_parse_errors_more(void) {
 }
 
 /**
+ * SWAP's errors: operands that are no variables, types that differ, a whole array, a
+ * missing operand or ",". The cases and errors come from fbc.
+ */
+static void test_swap_errors(void) {
+    CHECK(fails("TYPE A\n"
+                "    n AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE B\n"
+                "    n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM p AS A, q AS B\n"
+                "SWAP p, q",
+                BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails("TYPE A\n"
+                "    n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM p AS A, x AS INTEGER\n"
+                "SWAP p, x",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("DIM a(2) AS INTEGER, b(2) AS INTEGER\n"
+                "SWAP a(), b()",
+                BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("DIM a(2) AS INTEGER, b(2) AS INTEGER\n"
+                "SWAP a, b",
+                BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
+    CHECK(fails("CONST c = 1\n"
+                "DIM x AS INTEGER\n"
+                "SWAP c, x",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(fails("CONST c = 1\n"
+                "DIM x AS INTEGER\n"
+                "SWAP x, c",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(fails("DIM x AS INTEGER, y AS INTEGER\n"
+                "SWAP x + 1, y",
+                BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("DIM x AS INTEGER, y AS INTEGER\n"
+                "SWAP x, y + 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("FUNCTION f() AS INTEGER\n"
+                "    RETURN 1\n"
+                "END FUNCTION\n"
+                "DIM x AS INTEGER\n"
+                "SWAP f(), x",
+                BASIC_ERR_INVALID_DATA_TYPES, 5));
+    CHECK(fails("DIM x AS INTEGER, y AS INTEGER\n"
+                "SWAP x, y, x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "SWAP x,",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(fails("SWAP",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("TYPE T\n"
+                "    n AS INTEGER\n"
+                "    DECLARE PROPERTY p AS INTEGER\n"
+                "    DECLARE PROPERTY p(v AS INTEGER)\n"
+                "END TYPE\n"
+                "PROPERTY T.p AS INTEGER\n"
+                "    RETURN n\n"
+                "END PROPERTY\n"
+                "PROPERTY T.p(v AS INTEGER)\n"
+                "    n = v\n"
+                "END PROPERTY\n"
+                "DIM r AS T\n"
+                "DIM x AS INTEGER\n"
+                "SWAP r.p, x",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 14));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "SWAP \"a\", x",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(fails("DIM x AS INTEGER, s AS STRING\n"
+                "SWAP x, s",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "SWAP x, 1",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "SWAP x",
+                BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "SWAP x(1), x",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("TYPE T\n"
+                "    n AS INTEGER\n"
+                "    s AS STRING\n"
+                "    DECLARE SUB m()\n"
+                "END TYPE\n"
+                "DIM t AS T\n"
+                "SWAP t.n(1), t.n",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(fails("TYPE T\n"
+                "    n AS INTEGER\n"
+                "    s AS STRING\n"
+                "    DECLARE SUB m()\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "SWAP v.n(1), v.n",
+                BASIC_ERR_EXPECTED_COMMA, 7));
+    CHECK(fails("DIM x AS INTEGER\n"
+                "SWAP x, x(1)",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 2));
+    CHECK(fails("TYPE T\n"
+                "    n AS INTEGER\n"
+                "    DECLARE SUB m()\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "SWAP v.n, v.n(1)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 6));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -5832,6 +5944,7 @@ void test_semantic(void) {
     test_parse_error_order();
     test_parse_errors_fbc();
     test_parse_errors_more();
+    test_swap_errors();
     test_slots();
     test_placement();
     test_labels();

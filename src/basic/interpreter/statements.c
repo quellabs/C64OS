@@ -530,6 +530,27 @@ static void exec_assign(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Runs SWAP a, b. A number goes into the other variable fitted to its
+ * type, as an assignment does; strings and records change places.
+ *
+ * @param in    the interpreter
+ * @param node  the SWAP
+ */
+static void exec_swap(interp_t *in, const ast_node_t *node) {
+    cell_t *a = target_cell(in, node->a);
+    cell_t *b = target_cell(in, node->b);
+    if (node->a->type == TYPE_DOUBLE) {
+        cell_t was = *a;
+        store(in, node->a->symbol, a, *b, node->line);
+        store(in, node->b->symbol, b, was, node->line);
+        return;
+    }
+    cell_t was = *a;
+    *a         = *b;
+    *b         = was;
+}
+
+/**
  * Runs a statement that always goes on with the next one.
  *
  * @param in    the interpreter
@@ -539,6 +560,9 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     switch (node->kind) {
     case AST_ASSIGN:
         exec_assign(in, node);
+        break;
+    case AST_SWAP:
+        exec_swap(in, node);
         break;
     case AST_PRINT:
         exec_print(in, node);
