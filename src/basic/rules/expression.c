@@ -1,42 +1,46 @@
 /*
  * The expression rule: operators and their precedence (docs/basic.md,
- * "Operators"), from the lowest level to the highest. Operands are read by
- * rule_primary (primary.c).
+ * "Operators"), from the lowest level to the highest, as FreeBASIC's
+ * parser-expr-binary.bas has them. Operands are read by rule_primary
+ * (primary.c).
  *
- * Each level is either binary (operands of the next level up, joined by
- * its operators, from left to right) or a prefix (its operator in front
- * of an operand of the same level, else the next level up). Power is read
- * on its own: its right operand may carry a sign (2 ^ -1), yet "-2 ^ 2" is
- * -(2 ^ 2), as in FreeBASIC.
+ * Each binary level joins operands of the next level up by its operators,
+ * from left to right. Above them come powers, whose operands may carry a
+ * sign or NOT: "-" and "+" apply to a power ("-2 ^ 2" is -(2 ^ 2), "2 ^ -1
+ * ^ 2" is 2 ^ -(1 ^ 2)), NOT to a comparison ("NOT a = b" is NOT (a = b),
+ * and "1 + NOT 0" is 1 + (NOT 0)). An operator followed by "=" is no
+ * operator here: it starts a compound assignment (x AND= 1).
  */
 #include "basic/rules/rules.h"
 
 #define LEVEL_OPERATORS 6
 
 typedef struct {
-    bool         prefix;
     token_type_t operators[LEVEL_OPERATORS]; /* ends at TOK_NONE */
 } level_t;
 
 static const level_t levels[] = {
-    { false, { TOK_OR, TOK_XOR }                                                                  },
-    { false, { TOK_AND }                                                                          },
-    { true,  { TOK_NOT }                                                                          },
-    { false, { TOK_EQUAL, TOK_UNEQUAL, TOK_LESS, TOK_GREATER, TOK_LESS_EQUAL, TOK_GREATER_EQUAL } },
-    { false, { TOK_AMPERSAND }                                                                    },
-    { false, { TOK_PLUS, TOK_MINUS }                                                              },
-    { false, { TOK_MOD }                                                                          },
-    { false, { TOK_BACKSLASH }                                                                    },
-    { false, { TOK_STAR, TOK_SLASH }                                                              },
-    { true,  { TOK_MINUS, TOK_PLUS }                                                              },
+    { { TOK_ANDALSO, TOK_ORELSE } },
+    { { TOK_XOR, TOK_EQV, TOK_IMP } },
+    { { TOK_OR } },
+    { { TOK_AND } },
+    { { TOK_EQUAL, TOK_UNEQUAL, TOK_LESS, TOK_GREATER, TOK_LESS_EQUAL, TOK_GREATER_EQUAL } },
+    { { TOK_AMPERSAND } },
+    { { TOK_PLUS, TOK_MINUS } },
+    { { TOK_SHL, TOK_SHR } },
+    { { TOK_MOD } },
+    { { TOK_BACKSLASH } },
+    { { TOK_STAR, TOK_SLASH } },
 };
 
-#define LEVEL_COUNT ((int)(sizeof levels / sizeof levels[0]))
+#define LEVEL_COUNT      ((int)(sizeof levels / sizeof levels[0]))
+#define LEVEL_COMPARISON 4
 
 static ast_node_t *level(parser_t *p, int n);
 
 /**
- * Whether the next token is one of a level's operators.
+ * Whether the next token is one of a level's operators, and not the start
+ * of a compound assignment (followed by "=").
  *
  * @param p  the parser
  * @param n  the level
@@ -44,6 +48,9 @@ static ast_node_t *level(parser_t *p, int n);
  */
 static bool at_operator(const parser_t *p, int n) {
     token_type_t t = lexer_peek(&p->lx).type;
+    if (n != LEVEL_COMPARISON && lexer_lookahead(&p->lx) == TOK_EQUAL) {
+        return false;
+    }
     for (int i = 0; i < LEVEL_OPERATORS && levels[n].operators[i] != TOK_NONE; i++) {
         if (levels[n].operators[i] == t) {
             return true;
@@ -70,17 +77,24 @@ static ast_node_t *op_node(parser_t *p, ast_kind_t kind, token_t op, ast_node_t 
     return node;
 }
 
+static ast_node_t *power(parser_t *p);
+
 /**
- * Reads a power's right operand: an operand with any signs in front.
+ * Reads an operand of a power: a sign and a power, NOT and a comparison,
+ * or an operand of its own (FreeBASIC's NegNotExpression).
  *
  * @param p  the parser
  * @return   its node
  */
-static ast_node_t *power_operand(parser_t *p) {
+static ast_node_t *signed_operand(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
     if (t.type == TOK_MINUS || t.type == TOK_PLUS) {
         lexer_next(&p->lx);
-        return op_node(p, AST_UNARY, t, power_operand(p), NULL);
+        return op_node(p, AST_UNARY, t, power(p), NULL);
+    }
+    if (t.type == TOK_NOT) {
+        lexer_next(&p->lx);
+        return op_node(p, AST_UNARY, t, level(p, LEVEL_COMPARISON), NULL);
     }
     return rule_primary(p);
 }
@@ -92,16 +106,17 @@ static ast_node_t *power_operand(parser_t *p) {
  * @return   their node
  */
 static ast_node_t *power(parser_t *p) {
-    ast_node_t *left = rule_primary(p);
-    while (lexer_peek(&p->lx).type == TOK_CARET) {
+    ast_node_t *left = signed_operand(p);
+    while (lexer_peek(&p->lx).type == TOK_CARET && lexer_lookahead(&p->lx) != TOK_EQUAL) {
         token_t op = lexer_next(&p->lx);
-        left       = op_node(p, AST_BINARY, op, left, power_operand(p));
+        left       = op_node(p, AST_BINARY, op, left, signed_operand(p));
     }
     return left;
 }
 
 /**
- * Reads an expression from the given precedence level up.
+ * Reads an expression from the given precedence level up: operands of
+ * the next level joined by its operators, from left to right.
  *
  * @param p  the parser
  * @param n  the level, an index into levels; LEVEL_COUNT is power
@@ -111,17 +126,6 @@ static ast_node_t *level(parser_t *p, int n) {
     if (n == LEVEL_COUNT) {
         return power(p);
     }
-
-    /* A prefix operator applies to an operand of its own level. */
-    if (levels[n].prefix) {
-        if (!at_operator(p, n)) {
-            return level(p, n + 1);
-        }
-        token_t op = lexer_next(&p->lx);
-        return op_node(p, AST_UNARY, op, level(p, n), NULL);
-    }
-
-    /* Binary operators join operands of the next level, left to right. */
     ast_node_t *left = level(p, n + 1);
     while (at_operator(p, n)) {
         token_t op = lexer_next(&p->lx);

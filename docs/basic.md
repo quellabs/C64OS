@@ -462,25 +462,34 @@ From highest to lowest precedence:
 
 | Operators | Meaning |
 |---|---|
+| `-` `+` (unary), `NOT` | negation; `NOT` works on the bits |
 | `^` | power |
-| `-` (unary) | negation |
 | `*` `/` | multiply, divide |
 | `\` | integer division (rounds towards zero) |
 | `MOD` | remainder |
+| `SHL` `SHR` | shift the bits left, right |
 | `+` `-` | add, subtract; `+` also joins two strings |
 | `&` | joins strings, turning numbers into text |
 | `=` `<>` `<` `>` `<=` `>=` | compare numbers or strings |
-| `NOT` | |
 | `AND` | |
-| `OR`, `XOR` | |
+| `OR` | |
+| `XOR` `EQV` `IMP` | |
+| `ANDALSO` `ORELSE` | |
+
+As in FreeBASIC, `-` and `+` in front apply to a power (`-2 ^ 2` is
+`-(2 ^ 2)`, `2 ^ -1 ^ 2` is `2 ^ -(1 ^ 2)`), and `NOT` to a comparison
+(`NOT a = b` is `NOT (a = b)`, and `1 + NOT 0` is `1 + (NOT 0)`).
 
 Comparisons give `-1` for true and `0` for false, and anything that is not
-`0` counts as true. `NOT`, `AND`, `OR` and `XOR` work on the bits of whole
-numbers, so they serve both as logic and for masks:
-`PEEK32($1000) AND $FF`.
+`0` counts as true. `NOT`, `AND`, `OR`, `XOR`, `EQV` and `IMP` work on the
+bits of whole numbers, so they serve both as logic and for masks:
+`PEEK32($1000) AND $FF`. `SHL` and `SHR` count the bits modulo 64.
+`ANDALSO` and `ORELSE` give `-1` or `0`, and work out their right side
+only if the left one does not settle it.
 
-Assignment is `x = 5`; compound assignments are `x += 1`, `x -= 2`,
-`x *= 3`, `x /= 4`, `x \= 2`, `x ^= 2` and `s &= "!"`.
+Assignment is `x = 5`. Every operator from `^` to `ORELSE` but the
+comparisons makes a compound assignment with `=` after it: `x += 1`,
+`x MOD= 3`, `x SHL= 1`, `s &= "!"`, as `x = x + 1` and so on.
 
 ## Control flow
 
@@ -774,7 +783,7 @@ DATA "EASY", 1, "NORMAL", 2, "HARD", 4
 
 | Kind | Functions |
 |---|---|
-| Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `SQR`, `SIN`, `COS`, `TAN`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1; `RANDOMIZE seed` restarts it) |
+| Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1; `RANDOMIZE seed` restarts it) |
 | Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`), `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
@@ -861,7 +870,7 @@ Errors while the program runs, with FreeBASIC's numbers:
 
 | Number | Error | When |
 |---|---|---|
-| 1 | `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)`, `POKE` outside its memory or an array's upper bound below its lower one |
+| 1 | `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)` or `ASIN(2)`, `POKE` outside its memory or an array's upper bound below its lower one |
 | 2 | `FILE NOT FOUND` | no such file |
 | 4 | `OUT OF MEMORY` | the BASIC area is full |
 | 6 | `OUT OF BOUNDS ARRAY ACCESS` | an array index outside its bounds, or an array not sized yet |

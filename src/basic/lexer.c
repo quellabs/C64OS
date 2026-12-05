@@ -426,23 +426,6 @@ static token_t scan_name(lexer_t *lx) {
 }
 
 /**
- * The token for an operator that may be followed by "=" to make a compound
- * assignment.
- *
- * @param lx      the lexer, just after the operator
- * @param plain   the operator's own token
- * @param assign  its compound assignment's token
- * @return        assign (taking the "=") if "=" follows, otherwise plain
- */
-static token_type_t with_assign(lexer_t *lx, token_type_t plain, token_type_t assign) {
-    if (char_at(lx, 0) != '=') {
-        return plain;
-    }
-    lx->state.pos++;
-    return assign;
-}
-
-/**
  * The token for a comparison: <, <=, <>, > or >=.
  *
  * @param lx  the lexer, just after the "<" or ">"
@@ -494,19 +477,19 @@ static token_type_t symbol(lexer_t *lx, char c) {
     case '=':
         return TOK_EQUAL;
     case '+':
-        return with_assign(lx, TOK_PLUS, TOK_PLUS_ASSIGN);
+        return TOK_PLUS;
     case '-':
-        return with_assign(lx, TOK_MINUS, TOK_MINUS_ASSIGN);
+        return TOK_MINUS;
     case '*':
-        return with_assign(lx, TOK_STAR, TOK_STAR_ASSIGN);
+        return TOK_STAR;
     case '/':
-        return with_assign(lx, TOK_SLASH, TOK_SLASH_ASSIGN);
+        return TOK_SLASH;
     case '\\':
-        return with_assign(lx, TOK_BACKSLASH, TOK_BACKSLASH_ASSIGN);
+        return TOK_BACKSLASH;
     case '^':
-        return with_assign(lx, TOK_CARET, TOK_CARET_ASSIGN);
+        return TOK_CARET;
     case '&':
-        return with_assign(lx, TOK_AMPERSAND, TOK_AMPERSAND_ASSIGN);
+        return TOK_AMPERSAND;
     case '<':
     case '>':
         return comparison(lx, c);

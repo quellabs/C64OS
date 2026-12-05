@@ -44,7 +44,8 @@
  *   PRINT     a: the items: expressions and SEPARATORs, in order; c: the
  *             file number, for PRINT #
  *   SEPARATOR op: TOK_SEMICOLON or TOK_COMMA, between PRINT's items
- *   ASSIGN    op: TOK_EQUAL or a compound one (TOK_PLUS_ASSIGN); a: the
+ *   ASSIGN    op: TOK_EQUAL, or a compound one's operator (TOK_PLUS for
+ *             +=, TOK_MOD for MOD=); a: the
  *             target (a NAME); b: the value
  *   RESULT    a: the value (FUNCTION = value); op: TOK_FUNCTION or
  *             TOK_PROPERTY as written, TOK_NONE for "name = value"

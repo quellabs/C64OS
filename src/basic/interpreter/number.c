@@ -128,6 +128,45 @@ double number_atn(double x) {
 }
 
 /**
+ * The angle of a point from the x axis, in radians: fpatan works out
+ * atan(st1 / st0), in the right quadrant.
+ *
+ * @param y  the point's y
+ * @param x  the point's x
+ * @return   the angle, from -pi to pi
+ */
+static double atan2_long(long double y, long double x) {
+    __asm__("fpatan" : "+t"(x), "+u"(y));
+    return (double)x;
+}
+
+/**
+ * Arcsine (ASIN), in radians.
+ *
+ * @param x  the number, from -1 to 1
+ * @return   its arcsine; NaN outside that range
+ */
+double number_asin(double x) {
+    if (!(x >= -1 && x <= 1)) {
+        return __builtin_nan("");
+    }
+    return atan2_long(x, number_sqrt(1 - x * x));
+}
+
+/**
+ * Arccosine (ACOS), in radians.
+ *
+ * @param x  the number, from -1 to 1
+ * @return   its arccosine; NaN outside that range
+ */
+double number_acos(double x) {
+    if (!(x >= -1 && x <= 1)) {
+        return __builtin_nan("");
+    }
+    return atan2_long(number_sqrt(1 - x * x), x);
+}
+
+/**
  * Base-2 logarithm, in long double: fyl2x works out st1 * log2(st0).
  *
  * @param x  the number, above 0

@@ -106,6 +106,8 @@ static void test_declarations(void) {
     CHECK(fails("CONST W = 320\nW = 1", BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
     CHECK(fails("CONST S AS STRING = 1", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("DIM s AS STRING = 5", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("PRINT \"a\" ANDALSO 1", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM s AS STRING\ns MOD= 2", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails("VAR v = v", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
 }
 

@@ -8,21 +8,32 @@
 #include "basic/rules/rules.h"
 
 /**
- * Whether a token is "=" or a compound assignment such as "+=".
+ * Whether a token is an operator that makes a compound assignment when
+ * "=" follows it (x += 1, x MOD= 2), as FreeBASIC's cOperator; a space
+ * may stand between them (x + = 1).
  *
  * @param type  the token
  * @return      true if it is
  */
-static bool is_assignment(token_type_t type) {
+static bool compound_operator(token_type_t type) {
     switch (type) {
-    case TOK_EQUAL:
-    case TOK_PLUS_ASSIGN:
-    case TOK_MINUS_ASSIGN:
-    case TOK_STAR_ASSIGN:
-    case TOK_SLASH_ASSIGN:
-    case TOK_BACKSLASH_ASSIGN:
-    case TOK_CARET_ASSIGN:
-    case TOK_AMPERSAND_ASSIGN:
+    case TOK_PLUS:
+    case TOK_MINUS:
+    case TOK_STAR:
+    case TOK_SLASH:
+    case TOK_BACKSLASH:
+    case TOK_CARET:
+    case TOK_AMPERSAND:
+    case TOK_MOD:
+    case TOK_AND:
+    case TOK_OR:
+    case TOK_XOR:
+    case TOK_EQV:
+    case TOK_IMP:
+    case TOK_SHL:
+    case TOK_SHR:
+    case TOK_ANDALSO:
+    case TOK_ORELSE:
         return true;
     default:
         return false;
@@ -30,14 +41,29 @@ static bool is_assignment(token_type_t type) {
 }
 
 /**
+ * Whether an assignment follows: "=", or an operator and "=".
+ *
+ * @param p  the parser
+ * @return   true if one does
+ */
+static bool at_assignment(const parser_t *p) {
+    token_type_t t = lexer_peek(&p->lx).type;
+    return t == TOK_EQUAL || (compound_operator(t) && lexer_lookahead(&p->lx) == TOK_EQUAL);
+}
+
+/**
  * Reads the rest of an assignment, after its target.
  *
  * @param p       the parser
  * @param target  the NAME or MEMBER assigned to
- * @return        its ASSIGN node
+ * @return        its ASSIGN node: op TOK_EQUAL, or the operator of a
+ *                compound one
  */
 static ast_node_t *assignment(parser_t *p, ast_node_t *target) {
-    token_t     op   = lexer_next(&p->lx);
+    token_t op = lexer_next(&p->lx);
+    if (op.type != TOK_EQUAL) {
+        lexer_next(&p->lx); /* the "=" after the operator */
+    }
     ast_node_t *node = parser_node(p, AST_ASSIGN, target->line);
     node->op         = op.type;
     node->a          = target;
@@ -83,7 +109,7 @@ static ast_node_t *member_call(parser_t *p, ast_node_t *member, lexer_state_t be
 static ast_node_t *field_statement(parser_t *p, ast_node_t *record) {
     lexer_state_t before = lexer_save(&p->lx);
     ast_node_t   *target = rule_members_at(p, record, &before);
-    if (is_assignment(lexer_peek(&p->lx).type)) {
+    if (at_assignment(p)) {
         return assignment(p, target);
     }
     if (target->kind != AST_MEMBER) {
@@ -112,7 +138,7 @@ ast_node_t *rule_assignment(parser_t *p) {
     if (lexer_peek(&p->lx).type == TOK_DOT) {
         return field_statement(p, name);
     }
-    if (is_assignment(lexer_peek(&p->lx).type)) {
+    if (at_assignment(p)) {
         return assignment(p, name);
     }
 

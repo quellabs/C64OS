@@ -23,6 +23,12 @@ static double maths(interp_t *in, token_type_t op, double x, uint32_t line) {
     case TOK_ABS:
         r = x < 0 ? -x : x;
         break;
+    case TOK_ACOS:
+        r = number_acos(x);
+        break;
+    case TOK_ASIN:
+        r = number_asin(x);
+        break;
     case TOK_ATN:
         r = number_atn(x);
         break;
@@ -34,6 +40,9 @@ static double maths(interp_t *in, token_type_t op, double x, uint32_t line) {
         break;
     case TOK_FIX:
         r = number_fix(x);
+        break;
+    case TOK_FRAC:
+        r = x - number_fix(x);
         break;
     case TOK_INT:
         r = number_floor(x);

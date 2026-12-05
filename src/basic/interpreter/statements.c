@@ -444,28 +444,7 @@ static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t 
         return result;
     }
 
-    token_type_t op;
-    switch (node->op) {
-    case TOK_PLUS_ASSIGN:
-        op = TOK_PLUS;
-        break;
-    case TOK_MINUS_ASSIGN:
-        op = TOK_MINUS;
-        break;
-    case TOK_STAR_ASSIGN:
-        op = TOK_STAR;
-        break;
-    case TOK_SLASH_ASSIGN:
-        op = TOK_SLASH;
-        break;
-    case TOK_CARET_ASSIGN:
-        op = TOK_CARET;
-        break;
-    default:
-        op = TOK_BACKSLASH;
-        break;
-    }
-    return cell_number(operate(in, op, old.number, add.number, node->line));
+    return cell_number(operate(in, node->op, old.number, add.number, node->line));
 }
 
 /**

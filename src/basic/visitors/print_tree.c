@@ -627,6 +627,7 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         break;
     case AST_ASSIGN:
         put_head(w, token_name(node->op));
+        put(w, node->op != TOK_EQUAL ? "=" : "");
         put_part(w, node->a);
         put_part(w, node->b);
         put(w, ")");

@@ -10,10 +10,13 @@
 static const builtin_t builtins[] = {
     /* Functions on numbers. */
     { TOK_ABS,        D, 1, 1, "D",   0                      },
+    { TOK_ACOS,       D, 1, 1, "D",   0                      },
+    { TOK_ASIN,       D, 1, 1, "D",   0                      },
     { TOK_ATN,        D, 1, 1, "D",   0                      },
     { TOK_COS,        D, 1, 1, "D",   0                      },
     { TOK_EXP,        D, 1, 1, "D",   0                      },
     { TOK_FIX,        D, 1, 1, "D",   0                      },
+    { TOK_FRAC,       D, 1, 1, "D",   0                      },
     { TOK_INT,        D, 1, 1, "D",   0                      },
     { TOK_LOG,        D, 1, 1, "D",   0                      },
     { TOK_RND,        D, 0, 1, "D",   0                      },

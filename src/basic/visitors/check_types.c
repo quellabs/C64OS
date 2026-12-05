@@ -788,10 +788,10 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
     bool ok;
     switch (node->op) {
     case TOK_EQUAL:
-    case TOK_PLUS_ASSIGN:
+    case TOK_PLUS:
         ok = target == value;
         break;
-    case TOK_AMPERSAND_ASSIGN:
+    case TOK_AMPERSAND:
         ok = target == TYPE_STRING;
         break;
     default:

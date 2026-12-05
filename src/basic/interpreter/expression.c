@@ -280,6 +280,48 @@ static cell_t eval_name(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Works out an operator that works on whole numbers.
+ *
+ * @param in    the interpreter
+ * @param op    the operator's token
+ * @param ia    the left operand, rounded
+ * @param ib    the right operand, rounded
+ * @param line  the program line, for errors
+ * @return      the result
+ */
+static double whole_arithmetic(interp_t *in, token_type_t op, int64_t ia, int64_t ib,
+                               uint32_t line) {
+    /* A shift counts its bits modulo 64, as the processor does for fbc. */
+    switch (op) {
+    case TOK_AND:
+        return (double)(ia & ib);
+    case TOK_OR:
+        return (double)(ia | ib);
+    case TOK_XOR:
+        return (double)(ia ^ ib);
+    case TOK_EQV:
+        return (double)~(ia ^ ib);
+    case TOK_IMP:
+        return (double)(~ia | ib);
+    case TOK_SHL:
+        return (double)(int64_t)((uint64_t)ia << (ib & 63));
+    case TOK_SHR:
+        return (double)(ia >> (ib & 63));
+    default:
+        break;
+    }
+
+    /* MOD and "\". */
+    if (ib == 0) {
+        interp_raise(in, BASIC_ERR_DIVISION_BY_ZERO, line);
+    }
+    if (ia == INT64_MIN && ib == -1) {
+        interp_raise(in, BASIC_ERR_OVERFLOW, line);
+    }
+    return (double)(op == TOK_MOD ? ia % ib : ia / ib);
+}
+
+/**
  * Works out an operator on two numbers.
  *
  * @param in    the interpreter
@@ -316,29 +358,16 @@ static double arithmetic(interp_t *in, token_type_t op, double a, double b, uint
             interp_raise(in, BASIC_ERR_DIVISION_BY_ZERO, line);
         }
         return a / b;
+    case TOK_ANDALSO:
+        return a != 0 && b != 0 ? -1 : 0;
+    case TOK_ORELSE:
+        return a != 0 || b != 0 ? -1 : 0;
     default:
         break;
     }
 
     /* The rest work on whole numbers. */
-    int64_t ia = to_integer(in, a, line), ib = to_integer(in, b, line);
-    switch (op) {
-    case TOK_AND:
-        return (double)(ia & ib);
-    case TOK_OR:
-        return (double)(ia | ib);
-    case TOK_XOR:
-        return (double)(ia ^ ib);
-    default:
-        break;
-    }
-    if (ib == 0) {
-        interp_raise(in, BASIC_ERR_DIVISION_BY_ZERO, line);
-    }
-    if (ia == INT64_MIN && ib == -1) {
-        interp_raise(in, BASIC_ERR_OVERFLOW, line);
-    }
-    return (double)(op == TOK_MOD ? ia % ib : ia / ib);
+    return whole_arithmetic(in, op, to_integer(in, a, line), to_integer(in, b, line), line);
 }
 
 /**
@@ -399,7 +428,11 @@ static cell_t binary(interp_t *in, const ast_node_t *node) {
         return string_binary(in, node);
     }
 
+    /* ANDALSO and ORELSE work out their right operand only if needed. */
     double a = eval_number(in, node->a);
+    if ((node->op == TOK_ANDALSO && a == 0) || (node->op == TOK_ORELSE && a != 0)) {
+        return cell_number(a == 0 ? 0 : -1);
+    }
     double b = eval_number(in, node->b);
     return cell_number(operate(in, node->op, a, b, node->line));
 }

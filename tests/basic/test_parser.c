@@ -82,6 +82,12 @@ static void test_expressions(void) {
     CHECK(tree_is("s = \"A\" & 1 + 2", "(= s (& \"A\" (+ 1 2)))"));
     CHECK(tree_is("x = a < b AND NOT c = d OR e XOR f",
                   "(= x (XOR (OR (AND (< a b) (NOT (= c d))) e) f))"));
+    CHECK(tree_is("x = a XOR b OR c EQV d IMP e", "(= x (IMP (EQV (XOR a (OR b c)) d) e))"));
+    CHECK(tree_is("x = a ORELSE b ANDALSO c XOR d", "(= x (ANDALSO (ORELSE a b) (XOR c d)))"));
+    CHECK(tree_is("x = a + b SHL c MOD d", "(= x (+ a (SHL b (MOD c d))))"));
+    CHECK(tree_is("x = 1 + NOT a = b", "(= x (+ 1 (NOT (= a b))))"));
+    CHECK(tree_is("x = 2 ^ -1 ^ 2", "(= x (^ 2 (- (^ 1 2))))"));
+    CHECK(tree_is("x = NOT a + b", "(= x (NOT (+ a b)))"));
     CHECK(tree_is("x = PEEK32($1000) AND $FF", "(= x (AND PEEK32(4096) 255))"));
     CHECK(tree_is("x = LEFT$(s, 2) + MID(s, 3, 1)", "(= x (+ LEFT(s, 2) MID(s, 3, 1)))"));
     CHECK(tree_is("k = INKEY: t = TIMER", "(= k INKEY) (= t TIMER)"));
@@ -98,6 +104,8 @@ static void test_expressions(void) {
  */
 static void test_simple_statements(void) {
     CHECK(tree_is("x += 1: s &= \"!\": a(i) = 0", "(+= x 1) (&= s \"!\") (= a(i) 0)"));
+    CHECK(tree_is("x MOD= 2: x SHL = 1: x ANDALSO= y", "(MOD= x 2) (SHL= x 1) (ANDALSO= x y)"));
+    CHECK(fails("x == 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("box 10, 20", "(CALL box 10 20)"));
     CHECK(tree_is("box(10, 20)", "(CALL box 10 20)"));
     CHECK(tree_is("box (1 + 2) * 3, 4", "(CALL box (* (+ 1 2) 3) 4)"));

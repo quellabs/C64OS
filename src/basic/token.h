@@ -17,11 +17,14 @@
  * name, its spelling, and whether it may be written with "$". */
 #define BASIC_KEYWORDS(X)            \
     X(ABS, "ABS", 0)                 \
+    X(ACOS, "ACOS", 0)               \
     X(AND, "AND", 0)                 \
+    X(ANDALSO, "ANDALSO", 0)         \
     X(ANY, "ANY", 0)                 \
     X(APPEND, "APPEND", 0)           \
     X(AS, "AS", 0)                   \
     X(ASC, "ASC", 0)                 \
+    X(ASIN, "ASIN", 0)               \
     X(ATN, "ATN", 0)                 \
     X(BIN, "BIN", 1)                 \
     X(BORDER, "BORDER", 0)           \
@@ -54,6 +57,7 @@
     X(ELSEIF, "ELSEIF", 0)           \
     X(END, "END", 0)                 \
     X(EOF, "EOF", 0)                 \
+    X(EQV, "EQV", 0)                 \
     X(ERR, "ERR", 0)                 \
     X(EXIT, "EXIT", 0)               \
     X(EXP, "EXP", 0)                 \
@@ -61,6 +65,7 @@
     X(FILEEXISTS, "FILEEXISTS", 0)   \
     X(FIX, "FIX", 0)                 \
     X(FOR, "FOR", 0)                 \
+    X(FRAC, "FRAC", 0)               \
     X(FRE, "FRE", 0)                 \
     X(FREEFILE, "FREEFILE", 0)       \
     X(FUNCTION, "FUNCTION", 0)       \
@@ -68,6 +73,7 @@
     X(HELP, "HELP", 0)               \
     X(HEX, "HEX", 1)                 \
     X(IF, "IF", 0)                   \
+    X(IMP, "IMP", 0)                 \
     X(INCLUDE, "INCLUDE", 0)         \
     X(INKEY, "INKEY", 1)             \
     X(INPUT, "INPUT", 0)             \
@@ -99,6 +105,7 @@
     X(OCT, "OCT", 1)                 \
     X(OPEN, "OPEN", 0)               \
     X(OR, "OR", 0)                   \
+    X(ORELSE, "ORELSE", 0)           \
     X(OUTPUT, "OUTPUT", 0)           \
     X(PALETTE, "PALETTE", 0)         \
     X(PEEK, "PEEK", 0)               \
@@ -130,8 +137,10 @@
     X(SELECT, "SELECT", 0)           \
     X(SGN, "SGN", 0)                 \
     X(SHARED, "SHARED", 0)           \
+    X(SHL, "SHL", 0)                 \
     X(SHORT, "SHORT", 0)             \
     X(SHOW, "SHOW", 0)               \
+    X(SHR, "SHR", 0)                 \
     X(SIN, "SIN", 0)                 \
     X(SLEEP, "SLEEP", 0)             \
     X(SPACE, "SPACE", 1)             \
@@ -194,13 +203,6 @@ typedef enum {
     TOK_GREATER,
     TOK_LESS_EQUAL,
     TOK_GREATER_EQUAL,
-    TOK_PLUS_ASSIGN, /* += */
-    TOK_MINUS_ASSIGN,
-    TOK_STAR_ASSIGN,
-    TOK_SLASH_ASSIGN,
-    TOK_BACKSLASH_ASSIGN,
-    TOK_CARET_ASSIGN,
-    TOK_AMPERSAND_ASSIGN,
     TOK_NUMBER,
     TOK_STRING_LITERAL,
     TOK_IDENTIFIER,

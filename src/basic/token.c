@@ -17,42 +17,21 @@ _Static_assert(KEYWORD_COUNT == TOK_KEYWORD_END - TOK_KEYWORD_FIRST, "a table en
 
 /* The names of the tokens that are not keywords, for messages and tests. */
 static const char *const symbol_names[] = {
-    [TOK_NONE]             = "NONE",
-    [TOK_SOURCE_END]       = "END OF FILE",
-    [TOK_ERROR]            = "ERROR",
-    [TOK_NEWLINE]          = "NEWLINE",
-    [TOK_COLON]            = ":",
-    [TOK_COMMA]            = ",",
-    [TOK_SEMICOLON]        = ";",
-    [TOK_PAREN_OPEN]       = "(",
-    [TOK_PAREN_CLOSE]      = ")",
-    [TOK_BRACE_OPEN]       = "{",
-    [TOK_BRACE_CLOSE]      = "}",
-    [TOK_HASH]             = "#",
-    [TOK_DOT]              = ".",
-    [TOK_PLUS]             = "+",
-    [TOK_MINUS]            = "-",
-    [TOK_STAR]             = "*",
-    [TOK_SLASH]            = "/",
-    [TOK_BACKSLASH]        = "\\",
-    [TOK_CARET]            = "^",
-    [TOK_AMPERSAND]        = "&",
-    [TOK_EQUAL]            = "=",
-    [TOK_UNEQUAL]          = "<>",
-    [TOK_LESS]             = "<",
-    [TOK_GREATER]          = ">",
-    [TOK_LESS_EQUAL]       = "<=",
-    [TOK_GREATER_EQUAL]    = ">=",
-    [TOK_PLUS_ASSIGN]      = "+=",
-    [TOK_MINUS_ASSIGN]     = "-=",
-    [TOK_STAR_ASSIGN]      = "*=",
-    [TOK_SLASH_ASSIGN]     = "/=",
-    [TOK_BACKSLASH_ASSIGN] = "\\=",
-    [TOK_CARET_ASSIGN]     = "^=",
-    [TOK_AMPERSAND_ASSIGN] = "&=",
-    [TOK_NUMBER]           = "NUMBER",
-    [TOK_STRING_LITERAL]   = "STRING LITERAL",
-    [TOK_IDENTIFIER]       = "NAME",
+    [TOK_NONE] = "NONE",       [TOK_SOURCE_END] = "END OF FILE",
+    [TOK_ERROR] = "ERROR",     [TOK_NEWLINE] = "NEWLINE",
+    [TOK_COLON] = ":",         [TOK_COMMA] = ",",
+    [TOK_SEMICOLON] = ";",     [TOK_PAREN_OPEN] = "(",
+    [TOK_PAREN_CLOSE] = ")",   [TOK_BRACE_OPEN] = "{",
+    [TOK_BRACE_CLOSE] = "}",   [TOK_HASH] = "#",
+    [TOK_DOT] = ".",           [TOK_PLUS] = "+",
+    [TOK_MINUS] = "-",         [TOK_STAR] = "*",
+    [TOK_SLASH] = "/",         [TOK_BACKSLASH] = "\\",
+    [TOK_CARET] = "^",         [TOK_AMPERSAND] = "&",
+    [TOK_EQUAL] = "=",         [TOK_UNEQUAL] = "<>",
+    [TOK_LESS] = "<",          [TOK_GREATER] = ">",
+    [TOK_LESS_EQUAL] = "<=",   [TOK_GREATER_EQUAL] = ">=",
+    [TOK_NUMBER] = "NUMBER",   [TOK_STRING_LITERAL] = "STRING LITERAL",
+    [TOK_IDENTIFIER] = "NAME",
 };
 
 #define SYMBOL_COUNT (sizeof symbol_names / sizeof symbol_names[0])
@@ -140,6 +119,7 @@ bool token_reserved(token_type_t type) {
     case TOK_EXIT:
     case TOK_FIX:
     case TOK_FOR:
+    case TOK_FRAC:
     case TOK_FUNCTION:
     case TOK_GOTO:
     case TOK_IF:
@@ -188,11 +168,27 @@ bool token_reserved(token_type_t type) {
  * which cannot name even a field.
  *
  * @param type  the token type
- * @return      true for AND, MOD, NEW, NOT, OR and XOR
+ * @return      true for AND, ANDALSO, EQV, IMP, MOD, NEW, NOT, OR, ORELSE,
+ *              SHL, SHR and XOR
  */
 bool token_operator(token_type_t type) {
-    return type == TOK_AND || type == TOK_MOD || type == TOK_NEW || type == TOK_NOT
-           || type == TOK_OR || type == TOK_XOR;
+    switch (type) {
+    case TOK_AND:
+    case TOK_ANDALSO:
+    case TOK_EQV:
+    case TOK_IMP:
+    case TOK_MOD:
+    case TOK_NEW:
+    case TOK_NOT:
+    case TOK_OR:
+    case TOK_ORELSE:
+    case TOK_SHL:
+    case TOK_SHR:
+    case TOK_XOR:
+        return true;
+    default:
+        return false;
+    }
 }
 
 /**

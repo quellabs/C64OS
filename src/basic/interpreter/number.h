@@ -27,6 +27,8 @@ double   number_sin(double x);
 double   number_cos(double x);
 double   number_tan(double x);
 double   number_atn(double x);
+double   number_asin(double x);
+double   number_acos(double x);
 double   number_exp(double x);
 double   number_log(double x);
 double   number_power(double x, double y);

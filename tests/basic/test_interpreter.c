@@ -183,6 +183,29 @@ static void test_print_and_operators(void) {
     CHECK(prints("PRINT 2 ^ 10; 10 \\ 3; 10 MOD 3; -7 \\ 2; -7 MOD 2", " 1024 3 1-3-1\n"));
     CHECK(prints("PRINT 1 < 2; 2 < 1; \"A\" < \"B\"; NOT 0; 6 AND 3; 6 OR 3; 6 XOR 3",
                  "-1 0-1-1 2 7 5\n"));
+    CHECK(prints("PRINT 6 XOR 3 OR 4; 1 + NOT 0; 5 = NOT 1 = 2; 2 ^ -1 ^ 2; NOT 1 + 1",
+                 " 1 0 0 0.5-3\n"));
+    CHECK(prints("PRINT 1 SHL 2 + 1; 1 + 8 SHR 1; 7 MOD 4 SHL 1; 1 SHL 65; -8 SHR 1; 2.5 SHL 1",
+                 " 5 5 6 2-4 4\n"));
+    CHECK(prints("PRINT 5 EQV 3; 5 IMP 3; 1 OR 2 IMP 0; 1.5 XOR 0", "-7-5-4 2\n"));
+    CHECK(prints("FUNCTION f() AS INTEGER\n"
+                 "    PRINT \"f\";\n"
+                 "    RETURN 1\n"
+                 "END FUNCTION\n"
+                 "PRINT 0 ANDALSO f(); 1 ORELSE f(); 1 ANDALSO f(); 0.4 ANDALSO 2",
+                 " 0-1f-1-1\n"));
+    CHECK(prints("DIM x AS INTEGER = 6\n"
+                 "x MOD= 4: PRINT x;\n"
+                 "x AND= 3: PRINT x;\n"
+                 "x OR= 8: PRINT x;\n"
+                 "x XOR= 1: PRINT x;\n"
+                 "x SHL= 2: PRINT x;\n"
+                 "x SHR= 1: PRINT x;\n"
+                 "x EQV= 3: PRINT x;\n"
+                 "x IMP= 0: PRINT x;\n"
+                 "x + = 1: PRINT x;\n"
+                 "x ORELSE= 0: PRINT x",
+                 " 2 2 10 11 44 22-22 21 22-1\n"));
     CHECK(prints("PRINT \"SAY \"\"HI\"\"\"", "SAY \"HI\"\n"));
     CHECK(prints("PRINT \"N=\" & 5 & \"!\"; \"A\" + \"B\"", "N=5!AB\n"));
     CHECK(prints("PRINT 1;\nPRINT 2,\nPRINT 3", " 1 2           3\n"));
@@ -197,6 +220,9 @@ static void test_print_and_operators(void) {
  * Tests the built-in functions.
  */
 static void test_functions(void) {
+    CHECK(prints("PRINT FRAC(2.75); FRAC(-2.75); ASIN(1); ACOS(0); ASIN(-0.5); ACOS(-1)",
+                 " 0.75-0.75 1.5707963267949 1.5707963267949-0.523598775598299 3.14159265358979\n"));
+    CHECK(stops("PRINT ASIN(2)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(prints("PRINT LEFT(\"HELLO\", 2); RIGHT(\"HELLO\", 3); MID(\"HELLO\", 2, 3); "
                  "LEN(\"ABC\"); INSTR(\"HELLO\", \"L\"); UCASE(\"abc\"); \"|\"; TRIM(\"  x  \"); \"|\"",
                  "HELLOELL 3 3ABC|x|\n"));
