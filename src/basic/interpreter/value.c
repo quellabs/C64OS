@@ -15,6 +15,18 @@ cell_t cell_number(double number) {
 }
 
 /**
+ * A whole number, as a value.
+ *
+ * @param kind   its type: TOK_INTEGER and the others
+ * @param whole  the number; an unsigned one as its bits
+ * @return       a cell holding it
+ */
+cell_t cell_whole(token_type_t kind, int64_t whole) {
+    cell_t c = { .tag = CELL_NUMBER, .kind = kind, .whole = whole };
+    return c;
+}
+
+/**
  * A string, as a value. The cell takes over the reference.
  *
  * @param string  the string, or NULL for ""
@@ -67,7 +79,7 @@ cell_t cell_copy(const cell_t *cell) {
     if (cell->tag == CELL_STRING) {
         return cell_string(string_retain(cell->string));
     }
-    return cell_number(cell->number);
+    return cell->tag == CELL_NUMBER ? *cell : cell_number(0);
 }
 
 /**

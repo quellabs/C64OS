@@ -135,6 +135,25 @@ static bool fails(const char *src, basic_error_code_t code, uint32_t line) {
 /**
  * Declarations and scopes.
  */
+/**
+ * Tests the errors fbc gives before a program runs for constants: "\\" or
+ * MOD by 0, and an index outside a fixed array's bounds (as with -exx).
+ */
+static void test_constant_errors(void) {
+    CHECK(fails("DIM x AS INTEGER = 3\nPRINT x \\ 0", BASIC_ERR_DIVISION_BY_ZERO, 2));
+    CHECK(fails("DIM x AS INTEGER = 3\nPRINT x MOD 0.2", BASIC_ERR_DIVISION_BY_ZERO, 2));
+    CHECK(fails("CONST z = 0\nDIM x AS INTEGER = 3\nx \\= z", BASIC_ERR_DIVISION_BY_ZERO, 3));
+    CHECK(passes("DIM x AS DOUBLE = 3\nPRINT x / 0; x \\ 0.6"));
+    CHECK(fails("DIM a(2) AS INTEGER\na(5) = 1", BASIC_ERR_ARRAY_OUT_OF_BOUNDS, 2));
+    CHECK(fails("DIM a(2, 3) AS INTEGER\nPRINT a(1, 4)", BASIC_ERR_ARRAY_OUT_OF_BOUNDS, 2));
+    CHECK(fails("CONST k = 7\nDIM a(2) AS INTEGER\nPRINT a(k)", BASIC_ERR_ARRAY_OUT_OF_BOUNDS, 3));
+    CHECK(fails("DIM a(1 TO 3) AS INTEGER\nPRINT a(0)", BASIC_ERR_ARRAY_OUT_OF_BOUNDS, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\nPRINT a(2.6)", BASIC_ERR_ARRAY_OUT_OF_BOUNDS, 2));
+    CHECK(fails("TYPE T\n    v(2) AS INTEGER\nEND TYPE\nDIM r AS T\nPRINT r.v(3)",
+                BASIC_ERR_ARRAY_OUT_OF_BOUNDS, 5));
+    CHECK(passes("DIM a() AS INTEGER\nREDIM a(2)\nPRINT a(5)"));
+}
+
 static void test_declarations(void) {
     CHECK(passes("DIM x AS DOUBLE\nx = 1"));
     CHECK(fails("x = 1", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
@@ -7654,6 +7673,7 @@ static void test_on_errors_more(void) {
  */
 void test_semantic(void) {
     test_declarations();
+    test_constant_errors();
     test_arrays();
     test_types();
     test_records();

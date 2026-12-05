@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "basic/errors.h"
+#include "basic/token.h"
 
 #define NUMBER_TEXT_MAX 24 /* the longest text number_format makes, "-1.234567890123456e-308" */
 
@@ -34,6 +35,9 @@ double   number_exp(double x);
 double   number_log(double x);
 double   number_power(double x, double y);
 uint32_t number_format(double x, char *out);
+uint32_t number_format_single(double x, char *out);
+int      number_scan(const char *text, uint32_t length, basic_error_t *errors, uint32_t line,
+                     token_t *t);
 double   number_parse(const char *text, uint32_t length, basic_error_t *errors, uint32_t line);
 
 #endif

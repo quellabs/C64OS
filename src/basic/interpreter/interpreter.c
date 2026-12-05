@@ -297,7 +297,7 @@ static void pass_arguments(interp_t *in, const ast_node_t *params, const ast_nod
         cell->ref = target;
         return;
     }
-    store(in, sym, cell, settle_start(in, args, eval(in, args)), args->line);
+    store(in, sym, cell, settle_start(in, args, eval(in, args)));
     objects_add(in, cell, sym, args->line);
 }
 

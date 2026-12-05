@@ -602,7 +602,7 @@ static void test_lines(void) {
                   "(= x 1)"));
     CHECK(tree_is("PRINT 1, _\n      2", "(PRINT 1 , 2)"));
     CHECK(tree_is("x = 1\r\ny = 2\r\n", "(= x 1) (= y 2)"));
-    CHECK(fails("x = 1\n\ny = 1E999", false, BASIC_ERR_OVERFLOW, 3));
+    CHECK(fails("x = 1\n\ny = &H1FFFFFFFFFFFFFFFF", false, BASIC_ERR_OVERFLOW, 3));
     CHECK(fails("x = 1\nPRINT _\n 1 +", false, BASIC_ERR_EXPECTED_EXPRESSION, 3));
 }
 

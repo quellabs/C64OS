@@ -147,21 +147,51 @@ is `"ab"`.
 
 ### Types
 
-There are two types for now:
+The types are FreeBASIC's (as 64-bit FreeBASIC has them):
 
 | Type | Holds | Starts as |
 |---|---|---|
-| `DOUBLE` | a 64-bit floating-point number: whole numbers are exact up to 2^53, which covers every address and colour | `0` |
+| `INTEGER`, `LONGINT` | a whole number of 64 bits, -9223372036854775808 to 9223372036854775807 | `0` |
+| `LONG`, `SHORT`, `BYTE` | a whole number of 32, 16 or 8 bits | `0` |
+| `UINTEGER`, `ULONGINT`, `ULONG`, `USHORT`, `UBYTE` | the same sizes without a sign: 0 up to 18446744073709551615, 4294967295, 65535, 255 | `0` |
+| `DOUBLE` | a 64-bit floating-point number, 16 digits shown | `0` |
+| `SINGLE` | a 32-bit floating-point number, 7 digits shown | `0` |
 | `STRING` | text of any length (as memory allows) | `""` |
 
-FreeBASIC's whole-number types are accepted so that FreeBASIC code loads:
-`INTEGER`, `LONG`, `LONGINT`, `SHORT` and `BYTE` (and their `U` unsigned
-forms) are stored as `DOUBLE` for now, but a value put into one is rounded
-to a whole number and must fit its range, or it is `?OVERFLOW ERROR`. They
-become real types later, without changing what programs see.
+Numbers behave as in FreeBASIC:
+
+- A value put into a whole-number variable is rounded (halves to the even
+  one: 2.5 becomes 2) and keeps the bits the type holds, without an error:
+  `300` in a `BYTE` is `44`, `-1` in a `UBYTE` is `255`, and
+  `9223372036854775807 + 1` is `-9223372036854775808`. A floating-point
+  number too big for the type becomes what the processor makes of it
+  (`-9223372036854775808` for an `INTEGER`).
+- An operator works on `INTEGER` or `UINTEGER` at least (two `BYTE`s add up
+  to an `INTEGER`: `100 + 100` is `200`), on a `DOUBLE` or `SINGLE` when
+  either side is one, and on the unsigned type when either side is one
+  (`u > -1` is false for a `UINTEGER u`). `/` and `^` always work on
+  floating-point numbers, `\`, `MOD`, `AND` and the other bitwise
+  operators on whole numbers. Minus in front of an unsigned number gives a
+  signed one.
+- A floating-point calculation is never an error: `1 / 0` is an infinity,
+  printed `1.#INF` (`-1.#INF` below zero), and one with no value, such as
+  `0 / 0` or `SQR(-1)`, is printed `-1.#IND` or `1.#QNAN`, as FreeBASIC on
+  Windows prints them. `\` or `MOD` by 0 is `?DIVISION BY ZERO ERROR`, and
+  by a constant 0 found before the program runs.
+- `PRINT` puts a space in front of a number that is not negative, where its
+  sign would go; an unsigned number has none, so it gets no space.
 
 Records of your own, made of these, are declared with `TYPE` (see
 "Records" below).
+
+A number written without a fraction or exponent is an `INTEGER`; one of 10
+digits past 2147483647 (up to 4294967295) a `UINTEGER`, as one past
+9223372036854775807; one with a fraction or exponent a `DOUBLE`, as in
+fbc. A suffix gives the type: `5U` (`UINTEGER`), `5L` (`LONG`), `5UL`,
+`5LL` (`LONGINT`), `5ULL`, `5%` (`INTEGER`), `5&` (`LONG`), `2.5!` or
+`2.5F` (`SINGLE`), `3#` or `3D` (`DOUBLE`). `&H`, `&O` and `&B` numbers
+are `INTEGER`s of the bits written: `&HFFFFFFFFFFFFFFFF` is `-1`. `VAR`
+and a `CONST` without a type take the value's type.
 
 Numbers are written `42`, `-3.5`, `1.5E3`; hex numbers `&H10000`, octal
 `&O17` and binary `&B1010`, as in FreeBASIC. Hex may also be written
@@ -845,7 +875,9 @@ As in FreeBASIC, `-` and `+` in front apply to a power (`-2 ^ 2` is
 Comparisons give `-1` for true and `0` for false, and anything that is not
 `0` counts as true. `NOT`, `AND`, `OR`, `XOR`, `EQV` and `IMP` work on the
 bits of whole numbers, so they serve both as logic and for masks:
-`PEEK32($1000) AND $FF`. `SHL` and `SHR` count the bits modulo 64.
+`PEEK32($1000) AND $FF`. `SHL` and `SHR` count the bits modulo 64;
+`SHR` keeps the sign of a signed number. What type an operator works on
+is said under "Types".
 `ANDALSO` and `ORELSE` give `-1` or `0`, and work out their right side
 only if the left one does not settle it.
 
@@ -1404,6 +1436,7 @@ EXPRESSION ERROR` for an array.
 | `ILLEGAL OUTSIDE A CLASS, TYPE OR UNION METHOD` | `BASE` outside a member procedure that has `this` (*before*) |
 | `CLASS, TYPE OR UNION NOT DERIVED` | `BASE` in a `TYPE` without a base, or more `BASE`s than it has (*before*) |
 | `EXPECTED PERIOD ('.')` | `BASE` not followed by `.` (*before*) |
+| `ARRAY OUT-OF-BOUNDS` | a constant index outside the constant bounds of an array that is not dynamic (`DIM a(2)`: `a(5)`), as fbc finds it when it checks bounds (*before*) |
 | `BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR` | `BASE(...)` after anything that runs, or twice (*before*) |
 | `EXPECTED A CLASS, TYPE OR UNION SYMBOL TYPE`, `SYMBOL TYPE HAS NO RUN-TIME TYPE INFO (RTTI)`, `TYPES HAVE NO HIERARCHICAL RELATION` | `IS` on something that is no record, or of a `TYPE` that does not extend `OBJECT`; `IS` with a `TYPE` that does not extend the record's (*before*) |
 | `METHOD DECLARED VIRTUAL, BUT UDT DOES NOT EXTEND OBJECT`, `METHOD DECLARED ABSTRACT, BUT UDT DOES NOT EXTEND OBJECT` | `VIRTUAL` or `ABSTRACT` in a `TYPE` whose records do not know their `TYPE` (*before*) |
@@ -1425,7 +1458,7 @@ Errors while the program runs, with FreeBASIC's numbers:
 
 | Number | Error | When |
 |---|---|---|
-| 1 | `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `SQR(-1)` or `ASIN(2)`, `POKE` outside its memory or an array's upper bound below its lower one |
+| 1 | `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `POKE` outside its memory or an array's upper bound below its lower one |
 | 2 | `FILE NOT FOUND` | no such file |
 | 4 | `OUT OF MEMORY` | the BASIC area is full |
 | 6 | `OUT OF BOUNDS ARRAY ACCESS` | an array index outside its bounds, or an array not sized yet |
@@ -1439,8 +1472,8 @@ runs; the others have numbers:
 |---|---|---|
 | | `BLOCK NOT ALLOWED AT READY` | a block that would go on past the prompt's line |
 | | `UNDEFINED TYPE` | `AS name` where no `TYPE` has that name |
-| 1000 | `DIVISION BY ZERO` | |
-| 1001 | `OVERFLOW` | a number too big for where it goes (FreeBASIC does not check) |
+| 1000 | `DIVISION BY ZERO` | `\` or `MOD` by 0 (FreeBASIC's program stops without a message); by a constant 0 found *before* |
+| 1001 | `OVERFLOW` | a number written with more than 64 bits (`&H` and the others), or a floating-point number too big for a whole-number statement argument such as an array index |
 | 1002 | `OUT OF DATA` | `READ` after the last `DATA` |
 | 1003 | `NO PROGRAM` | `RUN` without a loaded program |
 | 1004 | `BREAK` | STOP (CTRL+ESC) was pressed |
@@ -1510,6 +1543,11 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 
 - A program cannot start another: `RUN "OTHER.BAS"` is `?ARGUMENT COUNT
   MISMATCH ERROR`. Programs are started with `LOAD` and `RUN` at READY.
+- `\` or `MOD` by 0, and `-9223372036854775808 \ -1`, stop the program
+  with `?DIVISION BY ZERO ERROR` and `?OVERFLOW ERROR`, where FreeBASIC's
+  program crashes.
+- `RGB` gives the colour without FreeBASIC's alpha byte (`&HFF000000`),
+  as the screen's colours take it.
 - Graphics modes are scaled into the screen rather than switching the
   monitor's resolution, and are never full screen without a border.
 - The old 2-, 4- and 16-colour modes (`SCREEN 1` to `12`) have the full
@@ -1525,8 +1563,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 
 ## Not in the first version
 
-- Real whole-number types (`INTEGER` and the others are accepted now, as
-  `DOUBLE` with rounding).
 - `FOR BINARY` and `FOR RANDOM` files (`GET #`, `PUT #`, `SEEK`), and
   `OPEN` as a function.
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,

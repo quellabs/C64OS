@@ -6,11 +6,10 @@
  */
 #include "basic/rules/rules.h"
 
-/* The type names: DOUBLE and STRING, and FreeBASIC's whole-number types,
- * which are accepted and stored as DOUBLE for now. */
+/* The type names: STRING and FreeBASIC's numeric types (numeric.h). */
 static const token_type_t types[] = {
-    TOK_DOUBLE, TOK_STRING, TOK_INTEGER,  TOK_LONG,  TOK_LONGINT,  TOK_SHORT,
-    TOK_BYTE,   TOK_UBYTE,  TOK_UINTEGER, TOK_ULONG, TOK_ULONGINT, TOK_USHORT,
+    TOK_DOUBLE, TOK_SINGLE, TOK_STRING,   TOK_INTEGER, TOK_LONG,     TOK_LONGINT, TOK_SHORT,
+    TOK_BYTE,   TOK_UBYTE,  TOK_UINTEGER, TOK_ULONG,   TOK_ULONGINT, TOK_USHORT,
 };
 
 /**

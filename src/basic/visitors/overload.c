@@ -6,11 +6,8 @@
  * written, then of the type closest to it as fbc ranks them (convert.c),
  * or else be a record that a CAST of its TYPE converts; a record of a
  * TYPE that extends the parameter's fits less the further it is from it.
- * Scores and their
- * oddities are fbc's (symb-proc.bas). An expression's numeric
- * type follows FreeBASIC's: 1 is an INTEGER and 1.5 a DOUBLE, a variable
- * has its declared type, "/" and "^" give a DOUBLE, "\" and MOD a whole
- * number, and "+" "-" "*" give a whole number for two whole numbers.
+ * Scores and their oddities are fbc's (symb-proc.bas). An expression's
+ * numeric type follows FreeBASIC's (numeric.h).
  *
  * Constructors are chosen alike, among a TYPE's, and a PROPERTY's getters
  * for a value, its setters for an assignment.
@@ -19,56 +16,13 @@
  * OVERLOADED FUNCTION when none fits, AMBIGUOUS CALL TO OVERLOADED
  * FUNCTION when two fit as well.
  */
+#include "basic/numeric.h"
 #include "basic/visitors/visitors.h"
 
 /**
- * Whether a number is written with a fraction or an exponent (1.0, 1E3),
- * which makes it a DOUBLE, or with a type's suffix of one.
- *
- * @param node  the NUMBER
- * @return      true for such a number
- */
-static bool fractional_literal(const ast_node_t *node) {
-    if (!node->text || node->text[0] == '&') {
-        return false; /* &HFF and the others are whole numbers */
-    }
-    for (uint32_t i = 0; i < node->length; i++) {
-        char c = node->text[i];
-        if (c == '.' || c == 'E' || c == 'e' || c == 'D' || c == 'd' || c == '#' || c == '!') {
-            return true;
-        }
-    }
-    return false;
-}
-
-/**
- * The numeric type an operator's result has.
- *
- * @param node  the BINARY
- * @return      TOK_DOUBLE, or a whole-number type
- */
-static token_type_t binary_keyword(const ast_node_t *node) {
-    switch (node->op) {
-    case TOK_SLASH:
-    case TOK_CARET:
-        return TOK_DOUBLE;
-    case TOK_PLUS:
-    case TOK_MINUS:
-    case TOK_STAR: {
-        token_type_t a = numeric_keyword(node->a);
-        token_type_t b = numeric_keyword(node->b);
-        if (a == b) {
-            return a;
-        }
-        return semantic_whole_number(a) && semantic_whole_number(b) ? TOK_INTEGER : TOK_DOUBLE;
-    }
-    default:
-        return TOK_INTEGER; /* "\", MOD, comparisons, AND and the others */
-    }
-}
-
-/**
- * The numeric type of an expression, as FreeBASIC sees it.
+ * The numeric type of an expression, as FreeBASIC sees it (numeric.h): a
+ * literal's as written, a variable's as declared, an operator's or
+ * built-in function's from its operands'.
  *
  * @param node  the expression, checked to be a number
  * @return      TOK_DOUBLE, or a whole-number type such as TOK_INTEGER
@@ -76,16 +30,23 @@ static token_type_t binary_keyword(const ast_node_t *node) {
 token_type_t numeric_keyword(const ast_node_t *node) {
     switch (node->kind) {
     case AST_NUMBER:
-        return fractional_literal(node) ? TOK_DOUBLE : TOK_INTEGER;
+        return node->numeric != TOK_NONE ? node->numeric : TOK_DOUBLE;
     case AST_NAME:
     case AST_MEMBER:
         return node->symbol->declared != TOK_NONE ? node->symbol->declared : TOK_DOUBLE;
     case AST_UNARY:
-        return node->op == TOK_NOT ? TOK_INTEGER : numeric_keyword(node->a);
+        return numeric_unary(node->op, numeric_keyword(node->a));
+    case AST_BINARY:
+        if (node->a->type != TYPE_DOUBLE || node->b->type != TYPE_DOUBLE) {
+            return TOK_INTEGER; /* a comparison of strings */
+        }
+        return numeric_binary(node->op, numeric_keyword(node->a), numeric_keyword(node->b));
+    case AST_BUILTIN:
+        return numeric_builtin(node->op, node->a && node->a->type == TYPE_DOUBLE
+                                             ? numeric_keyword(node->a)
+                                             : TOK_DOUBLE);
     case AST_IS:
         return TOK_INTEGER;
-    case AST_BINARY:
-        return binary_keyword(node);
     default:
         return TOK_DOUBLE;
     }

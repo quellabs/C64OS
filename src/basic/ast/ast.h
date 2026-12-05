@@ -222,8 +222,9 @@ typedef enum {
     AST_BASE_INIT,
 } ast_kind_t;
 
-/* The types of values (docs/basic.md, "Types"). FreeBASIC's whole-number
- * types are DOUBLE here; the symbol keeps the type as declared. A RECORD
+/* The types of values (docs/basic.md, "Types"). TYPE_DOUBLE stands for
+ * every numeric type (INTEGER, SINGLE and the others): the symbol keeps the
+ * type as declared, and numeric.h works out an expression's. A RECORD
  * is a value of a TYPE ... END TYPE; the symbol says which TYPE. */
 typedef enum {
     TYPE_NONE,
@@ -282,13 +283,15 @@ typedef struct symbol   symbol_t;
 
 struct ast_node {
     ast_kind_t   kind;
-    uint32_t     line;   /* the line the node starts on, from 1 */
-    token_type_t op;     /* an operator, keyword or type, by kind */
-    uint32_t     flags;  /* AST_PARENS and the others */
-    double       number; /* NUMBER: the value */
-    const char  *text;   /* a name, label or string, in the source */
-    uint32_t     length; /* how long text is */
-    token_type_t oper;   /* an OPERATOR's operator */
+    uint32_t     line;    /* the line the node starts on, from 1 */
+    token_type_t op;      /* an operator, keyword or type, by kind */
+    uint32_t     flags;   /* AST_PARENS and the others */
+    double       number;  /* NUMBER: the value */
+    int64_t      whole;   /* NUMBER of a whole-number type: the value exactly */
+    token_type_t numeric; /* NUMBER: its type, TOK_INTEGER and the others (numeric.h) */
+    const char  *text;    /* a name, label or string, in the source */
+    uint32_t     length;  /* how long text is */
+    token_type_t oper;    /* an OPERATOR's operator */
     ast_node_t  *a, *b, *c, *d;
     ast_node_t  *body;
     ast_node_t  *next;   /* the next node of a list */

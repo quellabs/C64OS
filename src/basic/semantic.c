@@ -2,6 +2,7 @@
  * BASIC's semantic analysis (semantic.h): runs the passes in visitors/.
  */
 #include "basic/semantic.h"
+#include "basic/numeric.h"
 #include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
 
@@ -225,7 +226,7 @@ bool semantic_byref(const ast_node_t *param) {
  * @return      true for INTEGER and the others
  */
 bool semantic_whole_number(token_type_t type) {
-    return type != TOK_NONE && type != TOK_DOUBLE && type != TOK_STRING && type != TOK_IDENTIFIER;
+    return numeric_whole(type);
 }
 
 /**

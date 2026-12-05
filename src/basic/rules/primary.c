@@ -156,6 +156,8 @@ static ast_node_t *literal(parser_t *p, token_t t) {
     if (t.type == TOK_NUMBER) {
         ast_node_t *node = parser_node(p, AST_NUMBER, t.line);
         node->number     = t.number;
+        node->whole      = t.whole;
+        node->numeric    = t.kind;
         node->text       = p->lx.source + t.offset; /* tells 1 from 1.0 */
         node->length     = t.length;
         return node;
@@ -278,6 +280,7 @@ static ast_node_t *halted_operand(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_NUMBER, lexer_line(&p->lx));
     node->text       = "0";
     node->length     = 1;
+    node->numeric    = TOK_INTEGER;
     node->flags      = AST_HALTED;
     return node;
 }

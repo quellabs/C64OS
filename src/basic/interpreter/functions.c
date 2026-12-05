@@ -5,19 +5,19 @@
  */
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
+#include "basic/numeric.h"
 #include "shared/keys.h"
 
 /**
- * Works out a function of one number.
+ * Works out a function of one number. As in fbc, nothing is an error: a
+ * number a function cannot take gives a NaN (SQR(-1)), one too big an
+ * infinity.
  *
- * @param in    the interpreter
- * @param op    the function's keyword
- * @param x     its argument
- * @param line  the program line, for errors
- * @return      the result; raises ILLEGAL FUNCTION CALL for SQR or LOG
- *              of a number they cannot take, OVERFLOW if too big
+ * @param op  the function's keyword
+ * @param x   its argument
+ * @return    the result
  */
-static double maths(interp_t *in, token_type_t op, double x, uint32_t line) {
+static double maths(token_type_t op, double x) {
     double r;
     switch (op) {
     case TOK_ABS:
@@ -63,7 +63,7 @@ static double maths(interp_t *in, token_type_t op, double x, uint32_t line) {
         r = number_tan(x);
         break;
     }
-    return checked(in, r, line);
+    return r;
 }
 
 /**
@@ -255,14 +255,19 @@ static basic_string_t *repeat(interp_t *in, const ast_node_t *node) {
 
 /**
  * HEX, OCT and BIN: a whole number in base 16, 8 or 2; a negative one as
- * its 64 bits. With a digit count, cut or padded with zeros to it.
+ * the bits its type holds (HEX of a BYTE -1 is FF), a floating-point one
+ * rounded to a ULONGINT, as fbc's overloads take them. With a digit
+ * count, cut or padded with zeros to it.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
  * @return      the digits, a new string
  */
 static basic_string_t *radix_text(interp_t *in, const ast_node_t *node) {
-    uint64_t n     = (uint64_t)eval_integer(in, node->a);
+    cell_t   x     = eval(in, node->a);
+    uint32_t bits  = numeric_whole(x.kind) ? numeric_bits(x.kind) : 64;
+    uint64_t n     = (uint64_t)numeric_value(x, TOK_ULONGINT).whole;
+    n              = bits == 64 ? n : n & ((1ULL << bits) - 1);
     int64_t  want  = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 0;
     uint32_t shift = node->op == TOK_HEX ? 4 : node->op == TOK_OCT ? 3 : 1;
     uint64_t mask  = (1u << shift) - 1;
@@ -401,7 +406,7 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
         if (node->a->type == TYPE_STRING) {
             return eval_string(in, node->a); /* fbc's STR of a string is the string */
         }
-        return number_text(in, eval_number(in, node->a), node->line);
+        return number_text(in, eval(in, node->a), node->line);
     case TOK_INKEY:
         return inkey(in, node);
     case TOK_TIME:
@@ -482,12 +487,67 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         in->io->cursor_get(in->io, &col, &row);
         return node->op == TOK_CSRLIN ? row + 1 : col + 1;
     default:
-        return maths(in, node->op, eval_number(in, node->a), node->line);
+        return maths(node->op, eval_number(in, node->a));
     }
 }
 
 /**
- * Calls a built-in function.
+ * ABS, INT, FIX, FRAC or SGN of a whole number, which stays whole as in
+ * fbc: of its type promoted (numeric_promoted); SGN an INTEGER.
+ *
+ * @param op  the function's keyword
+ * @param x   the number
+ * @return    the result
+ */
+static cell_t whole_maths(token_type_t op, cell_t x) {
+    token_type_t kind = numeric_builtin(op, x.kind);
+    int64_t      v    = numeric_value(x, numeric_promoted(x.kind)).whole;
+    bool         neg  = !numeric_unsigned(numeric_promoted(x.kind)) && v < 0;
+    switch (op) {
+    case TOK_ABS:
+        return cell_whole(kind, neg ? (int64_t)(0 - (uint64_t)v) : v);
+    case TOK_FRAC:
+        return cell_whole(kind, 0);
+    case TOK_SGN:
+        return cell_whole(kind, neg ? -1 : v != 0);
+    default: /* INT, FIX */
+        return cell_whole(kind, v);
+    }
+}
+
+/**
+ * Whether a function works on a number as fbc's unary operators do,
+ * keeping its type: ABS, SGN, INT, FIX, FRAC, and the functions of a
+ * SINGLE that give a SINGLE (SIN, SQR, ...).
+ *
+ * @param op  the function's keyword
+ * @return    true for those
+ */
+static bool typed_maths(token_type_t op) {
+    switch (op) {
+    case TOK_ABS:
+    case TOK_SGN:
+    case TOK_INT:
+    case TOK_FIX:
+    case TOK_FRAC:
+    case TOK_SIN:
+    case TOK_COS:
+    case TOK_TAN:
+    case TOK_ATN:
+    case TOK_ASIN:
+    case TOK_ACOS:
+    case TOK_SQR:
+    case TOK_LOG:
+    case TOK_EXP:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * Calls a built-in function. Its value is of the type fbc gives it
+ * (numeric_builtin).
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
@@ -497,5 +557,14 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node) {
     if (node->type == TYPE_STRING) {
         return cell_string(string_function(in, node));
     }
-    return cell_number(number_function(in, node));
+    if (typed_maths(node->op)) {
+        cell_t x = eval(in, node->a);
+        if (numeric_whole(numeric_builtin(node->op, x.kind))) {
+            return whole_maths(node->op, x);
+        }
+        double r = maths(node->op, numeric_double(&x));
+        return numeric_value(cell_number(r), numeric_builtin(node->op, numeric_kind(&x)));
+    }
+    double r = number_function(in, node);
+    return numeric_value(cell_number(r), numeric_builtin(node->op, TOK_DOUBLE));
 }

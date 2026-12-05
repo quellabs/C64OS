@@ -147,7 +147,7 @@ static void test_decimal(void) {
     CHECK(number_is("123456789012345678901234", 123456789012345678901234.0));
     CHECK(number_is("1E308", 1e308));
     CHECK(number_is("1E-400", 0));
-    CHECK(error_is("1E400", BASIC_ERR_OVERFLOW));
+    CHECK(number_is("1E400", __builtin_inf())); /* too big for a double: infinite, as in fbc */
     CHECK(lexes_to("1E", TOK_NUMBER, TOK_IDENTIFIER, TOK_SOURCE_END)); /* E without digits is a name */
 }
 
@@ -164,7 +164,7 @@ static void test_radix(void) {
     CHECK(number_is("0xFF", 255));
     CHECK(number_is("0XfF", 255));
     CHECK(number_is("0b101", 5));
-    CHECK(number_is("&HFFFFFFFFFFFFFFFF", 18446744073709551615.0));
+    CHECK(number_is("&HFFFFFFFFFFFFFFFF", -1.0));
     CHECK(error_is("&H1FFFFFFFFFFFFFFFF", BASIC_ERR_OVERFLOW));
     CHECK(error_is("$", BASIC_ERR_SYNTAX));
     CHECK(lexes_to("a&h", TOK_IDENTIFIER, TOK_AMPERSAND, TOK_IDENTIFIER, TOK_SOURCE_END));
@@ -300,7 +300,7 @@ static void test_taking(void) {
 
     /* Taking a token the lexer could not read raises its own error. */
     raised = 0;
-    start(&lx, "1E999");
+    start(&lx, "&H1FFFFFFFFFFFFFFFF");
     if (basic_setjmp(&errors.jump) == 0) {
         lexer_next(&lx);
     } else {

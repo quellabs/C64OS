@@ -118,7 +118,7 @@ void exec_read(interp_t *in, const ast_node_t *node) {
 
         cell_t v = eval(in, value);
         if (target->type == TYPE_STRING && value->kind == AST_NUMBER) {
-            v = cell_string(number_text(in, v.number, node->line));
+            v = cell_string(number_text(in, v, node->line));
         }
         fill(in, target, v);
     }

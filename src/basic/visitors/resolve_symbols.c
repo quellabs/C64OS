@@ -300,6 +300,12 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
         const symbol_t *record = type == TYPE_RECORD ? decl->b->symbol->record : NULL;
         symbol_t       *sym =
             declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type, record, 0);
+
+        /* A number without a type written is of its value's type, as in
+         * fbc: VAR n = 5 is an INTEGER. */
+        if (type == TYPE_DOUBLE && decl->op == TOK_NONE) {
+            sym->declared = numeric_keyword(decl->b);
+        }
         if (node->kind == AST_CONST) {
             fold_constant(sym, decl);
         }

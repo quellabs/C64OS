@@ -142,6 +142,7 @@ bool token_reserved(token_type_t type) {
     case TOK_SGN:
     case TOK_SHARED:
     case TOK_SHORT:
+    case TOK_SINGLE:
     case TOK_STATIC:
     case TOK_STEP:
     case TOK_STRING:

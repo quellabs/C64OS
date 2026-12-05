@@ -99,6 +99,8 @@ static fb_type_t fb_type(token_type_t keyword) {
         return FB_LONGINT;
     case TOK_ULONGINT:
         return FB_ULONGINT;
+    case TOK_SINGLE:
+        return FB_SINGLE;
     case TOK_DOUBLE:
         return FB_DOUBLE;
     default:

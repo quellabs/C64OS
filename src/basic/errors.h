@@ -243,7 +243,8 @@
     X(OVERRIDE_PARAMETERS_DIFFER, "OVERRIDE HAS DIFFERENT PARAMETERS THAN OVERRIDDEN METHOD", 0)   \
     X(ABSTRACT_NON_MEMBER, "ABSTRACT USED ON NON-MEMBER PROCEDURE", 0)                             \
     X(VIRTUAL_NON_MEMBER, "VIRTUAL USED ON NON-MEMBER PROCEDURE", 0)                               \
-    X(EXPECTED_PERIOD, "EXPECTED PERIOD ('.')", 0)
+    X(EXPECTED_PERIOD, "EXPECTED PERIOD ('.')", 0)                                                 \
+    X(ARRAY_OUT_OF_BOUNDS, "ARRAY OUT-OF-BOUNDS", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

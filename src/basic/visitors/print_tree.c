@@ -102,6 +102,10 @@ static void put_number(writer_t *w, double x) {
         put(w, "-");
         x = -x;
     }
+    if (x - x != 0) {
+        put(w, x == x ? "INF" : "NAN");
+        return;
+    }
     if (x == 0 || (x >= 1e-4 && x < 1e15)) {
         put_fixed(w, x);
         return;

@@ -28,6 +28,7 @@ static ast_node_t *value(parser_t *p) {
     lexer_match(&p->lx, TOK_NUMBER);
     ast_node_t *node = parser_node(p, AST_NUMBER, t.line);
     node->number     = minus ? -t.number : t.number;
+    node->numeric    = TOK_DOUBLE;
     return node;
 }
 

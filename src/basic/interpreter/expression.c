@@ -9,52 +9,33 @@
  */
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
-
-/**
- * Checks the result of a calculation: a NaN is a value the function could
- * not take, an infinity one too big for a double.
- *
- * @param in    the interpreter
- * @param x     the result
- * @param line  the program line, for the error
- * @return      x, if finite
- */
-double checked(interp_t *in, double x, uint32_t line) {
-    if (!number_is_finite(x)) {
-        interp_raise(in, x != x ? BASIC_ERR_ILLEGAL_FUNCTION_CALL : BASIC_ERR_OVERFLOW, line);
-    }
-    return x;
-}
-
-/**
- * Rounds a number to a whole one that fits 64 bits, for the operators and
- * functions that work on whole numbers (AND, MOD, CHR, ...).
- *
- * @param in    the interpreter
- * @param x     the number
- * @param line  the program line, for the error
- * @return      it rounded; raises OVERFLOW if it does not fit
- */
-int64_t to_integer(interp_t *in, double x, uint32_t line) {
-    double r = number_round(x);
-    if (!(r >= -9223372036854775808.0 && r < 9223372036854775808.0)) {
-        interp_raise(in, BASIC_ERR_OVERFLOW, line);
-    }
-    return (int64_t)r;
-}
+#include "basic/numeric.h"
 
 /**
  * A number as text, as STR and & show it.
  *
- * @param in    the interpreter
- * @param x     the number
- * @param line  the program line, for the error
- * @return      a new string
+ * @param in     the interpreter
+ * @param value  the number
+ * @param line   the program line, for the error
+ * @return       a new string
  */
-basic_string_t *number_text(interp_t *in, double x, uint32_t line) {
+basic_string_t *number_text(interp_t *in, cell_t value, uint32_t line) {
     char     text[NUMBER_TEXT_MAX];
-    uint32_t length = number_format(x, text);
+    uint32_t length = numeric_format(&value, text);
     return string_new(in->heap, text, length, line);
+}
+
+/**
+ * A value read from where a symbol keeps it, of the symbol's type: a
+ * number of the type it was declared with (a cell of zeros is the DOUBLE
+ * 0, which becomes the type's 0).
+ *
+ * @param sym    the variable, field, CONST or FUNCTION
+ * @param value  the value
+ * @return       it, of the symbol's type
+ */
+cell_t typed(const symbol_t *sym, cell_t value) {
+    return sym->type == TYPE_DOUBLE ? numeric_value(value, sym->declared) : value;
 }
 
 /**
@@ -153,66 +134,6 @@ cell_t *index_array(interp_t *in, basic_array_t *a, const int64_t *index, uint32
 }
 
 /**
- * Fits a number to a whole-number type: FreeBASIC's INTEGER and the
- * others are stored as DOUBLE for now, rounded and within their range
- * (docs/basic.md, "Types").
- *
- * @param in        the interpreter
- * @param declared  the type as declared (TOK_INTEGER), or another
- * @param x         the number
- * @param line      the program line, for the error
- * @return          it rounded, or as it is for DOUBLE; raises OVERFLOW if
- *                  outside the type's range
- */
-static double fit(interp_t *in, token_type_t declared, double x, uint32_t line) {
-    double lo, hi;
-    switch (declared) {
-    case TOK_BYTE:
-        lo = -128.0;
-        hi = 127.0;
-        break;
-    case TOK_UBYTE:
-        lo = 0;
-        hi = 255.0;
-        break;
-    case TOK_SHORT:
-        lo = -32768.0;
-        hi = 32767.0;
-        break;
-    case TOK_USHORT:
-        lo = 0;
-        hi = 65535.0;
-        break;
-    case TOK_LONG:
-        lo = -2147483648.0;
-        hi = 2147483647.0;
-        break;
-    case TOK_ULONG:
-        lo = 0;
-        hi = 4294967295.0;
-        break;
-    case TOK_INTEGER:
-    case TOK_LONGINT:
-        lo = -9223372036854775808.0;
-        hi = 9223372036854774784.0;
-        break;
-    case TOK_UINTEGER:
-    case TOK_ULONGINT:
-        lo = 0;
-        hi = 18446744073709549568.0;
-        break;
-    default:
-        return x;
-    }
-
-    double r = number_round(x);
-    if (r < lo || r > hi) {
-        interp_raise(in, BASIC_ERR_OVERFLOW, line);
-    }
-    return r;
-}
-
-/**
  * Puts a record where a record of a TYPE goes when either is of a TYPE
  * that extends that one, as FreeBASIC copies it: only the fields of the
  * TYPE wanted. Into a record already there they are copied, and it keeps its
@@ -245,19 +166,18 @@ static void slice(interp_t *in, const symbol_t *type, cell_t *dst, cell_t value)
 }
 
 /**
- * Puts a value into a variable's or element's cell, fitted to the type it
- * was declared with (a record of a TYPE that extends the one declared is
+ * Puts a value into a variable's or element's cell, converted to the type
+ * it was declared with (a record of a TYPE that extends the one declared is
  * cut down to it: slice). The cell takes over the value.
  *
  * @param in     the interpreter
  * @param sym    the variable's symbol, for its type
  * @param dst    the cell
- * @param value  the value, of the variable's type
- * @param line   the program line, for the error
+ * @param value  the value, of the variable's type (a number of any)
  */
-void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line) {
+void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value) {
     if (sym->type == TYPE_DOUBLE) {
-        value.number = fit(in, sym->declared, value.number, line);
+        value = numeric_value(value, sym->declared);
     }
     bool other = value.tag == CELL_RECORD
                  && (value.record->type != sym->record
@@ -278,7 +198,7 @@ void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_
  * @param value   the value, worked out before (it may resize the array)
  */
 void assign(interp_t *in, const ast_node_t *target, cell_t value) {
-    store(in, target->symbol, target_cell(in, target), value, target->line);
+    store(in, target->symbol, target_cell(in, target), value);
 }
 
 /**
@@ -365,102 +285,11 @@ static cell_t eval_name(interp_t *in, const ast_node_t *node) {
     /* A TYPE's CONST is its value, of its type, wherever it is used. */
     if (sym->kind == SYM_CONST && sym->owner) {
         cell_t value = cell_number(0);
-        store(in, sym, &value, eval(in, sym->node->b), node->line);
+        store(in, sym, &value, eval(in, sym->node->b));
         return value;
     }
     const cell_t *cell = sym->kind == SYM_ARRAY ? element_cell(in, node) : variable_cell(in, sym);
-    return cell_clone(in->heap, cell, node->line);
-}
-
-/**
- * Works out an operator that works on whole numbers.
- *
- * @param in    the interpreter
- * @param op    the operator's token
- * @param ia    the left operand, rounded
- * @param ib    the right operand, rounded
- * @param line  the program line, for errors
- * @return      the result
- */
-static double whole_arithmetic(interp_t *in, token_type_t op, int64_t ia, int64_t ib,
-                               uint32_t line) {
-    /* A shift counts its bits modulo 64, as the processor does for fbc. */
-    switch (op) {
-    case TOK_AND:
-        return (double)(ia & ib);
-    case TOK_OR:
-        return (double)(ia | ib);
-    case TOK_XOR:
-        return (double)(ia ^ ib);
-    case TOK_EQV:
-        return (double)~(ia ^ ib);
-    case TOK_IMP:
-        return (double)(~ia | ib);
-    case TOK_SHL:
-        return (double)(int64_t)((uint64_t)ia << (ib & 63));
-    case TOK_SHR:
-        return (double)(ia >> (ib & 63));
-    default:
-        break;
-    }
-
-    /* MOD and "\". */
-    if (ib == 0) {
-        interp_raise(in, BASIC_ERR_DIVISION_BY_ZERO, line);
-    }
-    if (ia == INT64_MIN && ib == -1) {
-        interp_raise(in, BASIC_ERR_OVERFLOW, line);
-    }
-    return (double)(op == TOK_MOD ? ia % ib : ia / ib);
-}
-
-/**
- * Works out an operator on two numbers.
- *
- * @param in    the interpreter
- * @param op    the operator's token
- * @param a     the left operand
- * @param b     the right operand
- * @param line  the program line, for errors
- * @return      the result
- */
-static double arithmetic(interp_t *in, token_type_t op, double a, double b, uint32_t line) {
-    switch (op) {
-    case TOK_PLUS:
-        return a + b;
-    case TOK_MINUS:
-        return a - b;
-    case TOK_STAR:
-        return a * b;
-    case TOK_CARET:
-        return number_power(a, b);
-    case TOK_EQUAL:
-        return a == b ? -1 : 0;
-    case TOK_UNEQUAL:
-        return a != b ? -1 : 0;
-    case TOK_LESS:
-        return a < b ? -1 : 0;
-    case TOK_GREATER:
-        return a > b ? -1 : 0;
-    case TOK_LESS_EQUAL:
-        return a <= b ? -1 : 0;
-    case TOK_GREATER_EQUAL:
-        return a >= b ? -1 : 0;
-    case TOK_SLASH:
-        if (b == 0) {
-            interp_raise(in, BASIC_ERR_DIVISION_BY_ZERO, line);
-        }
-        return a / b;
-    case TOK_ANDALSO:
-        return a != 0 && b != 0 ? -1 : 0;
-    case TOK_ORELSE:
-        return a != 0 || b != 0 ? -1 : 0;
-    default:
-        break;
-    }
-
-    /* The rest work on whole numbers. */
-    return whole_arithmetic(in, op, to_integer(in, a, line), to_integer(in, b, line), line);
+    return typed(sym, cell_clone(in->heap, cell, node->line));
 }
 
 /**
@@ -478,8 +307,8 @@ static cell_t string_binary(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_PLUS) {
         result = cell_string(string_join(in->heap, a, b, node->line));
     } else {
-        double order = string_compare(a, b);
-        result       = cell_number(arithmetic(in, node->op, order, 0, node->line));
+        cell_t order = cell_whole(TOK_INTEGER, string_compare(a, b));
+        result       = operate(in, node->op, order, cell_whole(TOK_INTEGER, 0), node->line);
     }
 
     string_release(in->heap, a);
@@ -498,7 +327,7 @@ static basic_string_t *eval_text(interp_t *in, const ast_node_t *node) {
     if (node->type == TYPE_STRING) {
         return eval_string(in, node);
     }
-    return number_text(in, eval_number(in, node), node->line);
+    return number_text(in, eval(in, node), node->line);
 }
 
 /**
@@ -521,27 +350,18 @@ static cell_t binary(interp_t *in, const ast_node_t *node) {
         return string_binary(in, node);
     }
 
-    /* ANDALSO and ORELSE work out their right operand only if needed. */
-    double a = eval_number(in, node->a);
-    if ((node->op == TOK_ANDALSO && a == 0) || (node->op == TOK_ORELSE && a != 0)) {
-        return cell_number(a == 0 ? 0 : -1);
+    /* ANDALSO and ORELSE work out their right operand only if needed, and
+     * give an INTEGER, -1 or 0. */
+    cell_t a = eval(in, node->a);
+    if (node->op == TOK_ANDALSO || node->op == TOK_ORELSE) {
+        bool truth = numeric_double(&a) != 0;
+        if (truth == (node->op == TOK_ANDALSO)) {
+            cell_t b = eval(in, node->b);
+            truth    = numeric_double(&b) != 0;
+        }
+        return cell_whole(TOK_INTEGER, truth ? -1 : 0);
     }
-    double b = eval_number(in, node->b);
-    return cell_number(operate(in, node->op, a, b, node->line));
-}
-
-/**
- * Works out an operator on two numbers, checking the result.
- *
- * @param in    the interpreter
- * @param op    the operator's token (TOK_PLUS, TOK_MOD, TOK_LESS, ...)
- * @param a     the left operand
- * @param b     the right operand
- * @param line  the program line, for errors
- * @return      the result; raises OVERFLOW if it is too big
- */
-double operate(interp_t *in, token_type_t op, double a, double b, uint32_t line) {
-    return checked(in, arithmetic(in, op, a, b, line), line);
+    return operate(in, node->op, a, eval(in, node->b), node->line);
 }
 
 /**
@@ -568,7 +388,10 @@ static bool eval_is(interp_t *in, const ast_node_t *node) {
 cell_t eval(interp_t *in, const ast_node_t *node) {
     switch (node->kind) {
     case AST_NUMBER:
-        return cell_number(node->number);
+        if (numeric_whole(node->numeric)) {
+            return cell_whole(node->numeric, node->whole);
+        }
+        return numeric_value(cell_number(node->number), node->numeric);
     case AST_STRING:
         return cell_string(literal(in, node));
     case AST_NAME:
@@ -580,16 +403,11 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
     case AST_CONSTRUCT:
         return eval_construct(in, node);
     case AST_IS:
-        return cell_number(eval_is(in, node) ? -1 : 0);
+        return cell_whole(TOK_INTEGER, eval_is(in, node) ? -1 : 0);
     case AST_BUILTIN:
         return call_builtin(in, node);
-    case AST_UNARY: {
-        double x = eval_number(in, node->a);
-        if (node->op == TOK_NOT) {
-            return cell_number((double)~to_integer(in, x, node->line));
-        }
-        return cell_number(node->op == TOK_MINUS ? -x : x);
-    }
+    case AST_UNARY:
+        return operate_unary(node->op, eval(in, node->a));
     default:
         return binary(in, node);
     }
@@ -603,7 +421,8 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
  * @return      its value
  */
 double eval_number(interp_t *in, const ast_node_t *node) {
-    return eval(in, node).number;
+    cell_t value = eval(in, node);
+    return numeric_double(&value);
 }
 
 /**
@@ -614,7 +433,11 @@ double eval_number(interp_t *in, const ast_node_t *node) {
  * @return      its value, rounded; raises OVERFLOW past 64 bits
  */
 int64_t eval_integer(interp_t *in, const ast_node_t *node) {
-    return to_integer(in, eval_number(in, node), node->line);
+    cell_t value = eval(in, node);
+    if (numeric_whole(value.kind)) {
+        return value.whole;
+    }
+    return to_integer(in, value.number, node->line);
 }
 
 /**

@@ -22,6 +22,7 @@
 #define SIXTYFOUR_BASIC_RUNTIME_H
 
 #include "basic/interpreter/interpreter.h"
+#include "basic/numeric.h"
 #include "basic/symbols.h"
 
 /* How a statement ends: going on with the next one, or leaving a loop,
@@ -70,17 +71,15 @@ cell_t          eval(interp_t *in, const ast_node_t *node);
 double          eval_number(interp_t *in, const ast_node_t *node);
 int64_t         eval_integer(interp_t *in, const ast_node_t *node);
 basic_string_t *eval_string(interp_t *in, const ast_node_t *node);
-double          checked(interp_t *in, double x, uint32_t line);
-double          operate(interp_t *in, token_type_t op, double a, double b, uint32_t line);
-int64_t         to_integer(interp_t *in, double x, uint32_t line);
-basic_string_t *number_text(interp_t *in, double x, uint32_t line);
+basic_string_t *number_text(interp_t *in, cell_t value, uint32_t line);
+cell_t          typed(const symbol_t *sym, cell_t value);
 cell_t         *slot_cell(interp_t *in, const symbol_t *sym);
 cell_t         *variable_cell(interp_t *in, const symbol_t *sym);
 cell_t         *element_cell(interp_t *in, const ast_node_t *name);
 uint32_t        eval_indexes(interp_t *in, const ast_node_t *list, int64_t *index, uint32_t line);
 cell_t         *index_array(interp_t *in, basic_array_t *a, const int64_t *index, uint32_t count,
                             uint32_t line);
-void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line);
+void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value);
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 void            unfilled(interp_t *in, const ast_node_t *target);
 void            fill(interp_t *in, const ast_node_t *target, cell_t value);
@@ -115,6 +114,15 @@ cell_t  settle(interp_t *in, const ast_node_t *from, cell_t value);
 cell_t  settle_start(interp_t *in, const ast_node_t *from, cell_t value);
 
 /* functions.c */
+int64_t      to_integer(interp_t *in, double x, uint32_t line);
+token_type_t numeric_kind(const cell_t *c);
+double       numeric_double(const cell_t *c);
+cell_t       numeric_value(cell_t value, token_type_t kind);
+cell_t       operate(interp_t *in, token_type_t op, cell_t a, cell_t b, uint32_t line);
+cell_t       operate_unary(token_type_t op, cell_t a);
+uint32_t     numeric_format(const cell_t *c, char *out);
+cell_t       numeric_parse(interp_t *in, const char *text, uint32_t length, uint32_t line);
+
 cell_t call_builtin(interp_t *in, const ast_node_t *node);
 double interp_timer(interp_t *in);
 

@@ -3,6 +3,7 @@
  * "Drives and files"): on the screen, and with #n to and from a file.
  */
 #include "basic/interpreter/number.h"
+#include "basic/numeric.h"
 #include "basic/interpreter/runtime.h"
 
 #define ZONE      14  /* PRINT's comma moves to the next multiple of this column */
@@ -59,7 +60,8 @@ static void out_string(interp_t *in, basic_file_t *f, basic_string_t *s, uint32_
 
 /**
  * Prints one of PRINT's values: a string as it is, a number with a space
- * in front where the sign would go if it is not negative.
+ * in front where the sign would go if it is not negative; an unsigned
+ * number has no sign, so no space either, as in fbc.
  *
  * @param in    the interpreter
  * @param f     the file, or NULL for the screen
@@ -71,12 +73,12 @@ static void print_value(interp_t *in, basic_file_t *f, const ast_node_t *item) {
         return;
     }
 
-    double   x = eval_number(in, item);
+    cell_t   x = eval(in, item);
     char     text[NUMBER_TEXT_MAX + 1];
-    uint32_t length = number_format(x, text + 1);
+    uint32_t length = numeric_format(&x, text + 1);
     text[0]         = ' ';
-    bool minus      = text[1] == '-';
-    out(in, f, minus ? text + 1 : text, minus ? length : length + 1, item->line);
+    bool bare       = text[1] == '-' || numeric_unsigned(x.kind);
+    out(in, f, bare ? text + 1 : text, bare ? length : length + 1, item->line);
 }
 
 /**
@@ -118,8 +120,9 @@ static void write_values(interp_t *in, basic_file_t *f, const ast_node_t *node) 
             out_string(in, f, text, node->line);
             out(in, f, "\"", 1, node->line);
         } else {
+            cell_t   x = eval(in, item);
             char     text[NUMBER_TEXT_MAX];
-            uint32_t length = number_format(eval_number(in, item), text);
+            uint32_t length = numeric_format(&x, text);
             out(in, f, text, length, node->line);
         }
     }
@@ -245,9 +248,9 @@ static void input_file(interp_t *in, const ast_node_t *node) {
             fill(in, target, cell_string(text));
             continue;
         }
-        double x = number_parse(string_text(text), string_length(text), in->errors, node->line);
+        cell_t x = numeric_parse(in, string_text(text), string_length(text), node->line);
         string_release(in->heap, text);
-        fill(in, target, cell_number(x));
+        fill(in, target, x);
     }
 }
 
@@ -308,7 +311,7 @@ void exec_input(interp_t *in, const ast_node_t *node) {
         if (target->type == TYPE_STRING) {
             value = cell_string(string_new(in->heap, f.text, f.length, node->line));
         } else {
-            value = cell_number(number_parse(f.text, f.length, in->errors, node->line));
+            value = numeric_parse(in, f.text, f.length, node->line);
         }
         fill(in, target, value);
     }

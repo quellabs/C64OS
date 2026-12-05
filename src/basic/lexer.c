@@ -1,4 +1,5 @@
 #include "basic/lexer.h"
+#include "basic/numeric.h"
 #include <float.h>
 #include <stddef.h>
 
@@ -205,6 +206,97 @@ static basic_error_code_t skip_blanks(lexer_t *lx) {
 }
 
 /**
+ * A letter in upper case; any other character as it is.
+ *
+ * @param c  the character
+ * @return   it in upper case
+ */
+static char upper(char c) {
+    return c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
+}
+
+/**
+ * Gives a number token its type and value.
+ *
+ * @param t      the token
+ * @param kind   the type
+ * @param whole  the value, for a whole-number type
+ * @param x      the value, for a floating-point type
+ */
+static void number_kind(token_t *t, token_type_t kind, uint64_t whole, double x) {
+    t->kind = kind;
+    if (numeric_whole(kind)) {
+        t->whole  = numeric_wrap((int64_t)whole, kind);
+        t->number = numeric_whole_double(t->whole, kind);
+    } else {
+        t->number = kind == TOK_SINGLE ? numeric_single(x) : x;
+    }
+}
+
+/**
+ * Reads a number's type suffix, if one follows it, as fbc does (lex.bas,
+ * hReadNumber): after a whole number U (unsigned), L (LONG), LL
+ * (LONGINT), UL, ULL, % (INTEGER) or & (LONG); after any number F or !
+ * (SINGLE), D or # (DOUBLE).
+ *
+ * @param lx     the lexer, just after the number
+ * @param t      the number's token, typed; its type changes
+ * @param whole  its value, if it is a whole number
+ */
+static void scan_suffix(lexer_t *lx, token_t *t, uint64_t whole) {
+    bool         is_whole = numeric_whole(t->kind), u = false;
+    token_type_t kind = t->kind;
+    char         c    = upper(char_at(lx, 0));
+    if (is_whole && c == 'U') {
+        u    = true;
+        kind = numeric_signedness(kind, true);
+        lx->state.pos++;
+        c = upper(char_at(lx, 0));
+    }
+
+    /* The letters, then the type characters. */
+    if (is_whole && c == 'L') {
+        bool twice = upper(char_at(lx, 1)) == 'L';
+        lx->state.pos += twice ? 2 : 1;
+        kind = twice ? (u ? TOK_ULONGINT : TOK_LONGINT) : (u ? TOK_ULONG : TOK_LONG);
+    } else if (!u && (c == 'F' || c == '!')) {
+        lx->state.pos++;
+        kind = TOK_SINGLE;
+    } else if (!u && (c == 'D' || (c == '#' && char_at(lx, 1) != '#'))) {
+        lx->state.pos++;
+        kind = TOK_DOUBLE;
+    } else if (is_whole && !u && (c == '%' || c == '&')) {
+        lx->state.pos++;
+        kind = c == '%' ? TOK_INTEGER : TOK_LONG;
+    }
+    number_kind(t, kind, whole, t->number);
+}
+
+/**
+ * The type fbc gives a whole decimal number written without a suffix
+ * (lex.bas, readNumberChars): an INTEGER; one of 10 digits past LONG's
+ * range but within ULONG's a UINTEGER, as one of 19 digits past
+ * LONGINT's and one of 20. One past 64 bits is a DOUBLE here.
+ *
+ * @param value   the number
+ * @param digits  how many digits it has, leading zeros not counted
+ * @param over    whether it is past 64 bits
+ * @return        its type
+ */
+static token_type_t decimal_kind(uint64_t value, int digits, bool over) {
+    if (over || digits > 20) {
+        return TOK_DOUBLE;
+    }
+    if (digits == 10) {
+        return value > 2147483647u && value <= 4294967295u ? TOK_UINTEGER : TOK_INTEGER;
+    }
+    if (digits == 19) {
+        return value > INT64_MAX ? TOK_UINTEGER : TOK_INTEGER;
+    }
+    return digits == 20 ? TOK_UINTEGER : TOK_INTEGER;
+}
+
+/**
  * Scans the digits of a whole number in base 2, 8 or 16 (after its &H, $,
  * 0x or other prefix).
  *
@@ -227,8 +319,12 @@ static token_t scan_radix(lexer_t *lx, uint32_t start, uint32_t line, uint32_t r
         return make_error(lx, BASIC_ERR_OVERFLOW, start, line);
     }
 
+    /* An INTEGER of those bits, as fbc makes &HFFFFFFFFFFFFFFFF -1. */
     token_t t = make_token(lx, TOK_NUMBER, start, line);
-    t.number  = (double)value;
+    t.kind    = TOK_INTEGER;
+    t.number  = (double)(int64_t)value;
+    scan_suffix(lx, &t, value);
+    t.length = lx->state.pos - start;
     return t;
 }
 
@@ -308,30 +404,39 @@ static int scan_exponent(lexer_t *lx) {
  * exponent.
  *
  * @param lx  the lexer, at the first digit or the decimal point
- * @return    a TOK_NUMBER, or a TOK_BAD (OVERFLOW) if it does not fit a
- *            double
+ * @return    a TOK_NUMBER, typed as fbc types it (decimal_kind, a suffix)
  */
 static token_t scan_decimal(lexer_t *lx) {
     uint32_t start = lx->state.pos, line = lx->state.line;
-    uint64_t mant   = 0;
-    int      digits = 0, exponent = 0;
+    uint64_t mant = 0, exact = 0;
+    int      digits = 0, exponent = 0, places = 0;
+    bool     over = false;
 
+    /* The whole part, also exactly, as long as it fits 64 bits. */
     for (; is_digit(char_at(lx, 0)); lx->state.pos++) {
-        add_digit(&mant, &digits, &exponent, char_at(lx, 0) - '0', false);
+        uint64_t d = (uint64_t)(char_at(lx, 0) - '0');
+        add_digit(&mant, &digits, &exponent, (int)d, false);
+        over  = over || exact > (UINT64_MAX - d) / 10;
+        exact = exact * 10 + d;
+        places += places > 0 || d != 0;
     }
-    if (char_at(lx, 0) == '.') {
+    bool fraction = char_at(lx, 0) == '.';
+    if (fraction) {
         for (lx->state.pos++; is_digit(char_at(lx, 0)); lx->state.pos++) {
             add_digit(&mant, &digits, &exponent, char_at(lx, 0) - '0', true);
         }
     }
 
     /* The value: the significant digits, scaled by the place and exponent. */
-    long double value = lexer_scale10((long double)mant, exponent + scan_exponent(lx));
-    if (value > DBL_MAX) {
-        return make_error(lx, BASIC_ERR_OVERFLOW, start, line);
-    }
-    token_t t = make_token(lx, TOK_NUMBER, start, line);
-    t.number  = (double)value;
+    /* One too big for a double is an infinity, as in fbc. */
+    uint32_t    before = lx->state.pos;
+    long double value  = lexer_scale10((long double)mant, exponent + scan_exponent(lx));
+    token_t     t      = make_token(lx, TOK_NUMBER, start, line);
+    t.number           = value > DBL_MAX ? __builtin_inf() : (double)value;
+    t.kind = fraction || lx->state.pos != before ? TOK_DOUBLE : decimal_kind(exact, places, over);
+    number_kind(&t, t.kind, exact, t.number);
+    scan_suffix(lx, &t, exact);
+    t.length = lx->state.pos - start;
     return t;
 }
 

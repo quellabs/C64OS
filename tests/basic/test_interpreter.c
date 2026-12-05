@@ -249,10 +249,11 @@ static void test_print_and_operators(void) {
     CHECK(prints("PRINT \"N=\" & 5 & \"!\"; \"A\" + \"B\"", "N=5!AB\n"));
     CHECK(prints("PRINT 1;\nPRINT 2,\nPRINT 3", " 1 2           3\n"));
     CHECK(prints("PRINT", "\n"));
-    CHECK(stops("PRINT 1\nPRINT 1 / 0", BASIC_ERR_DIVISION_BY_ZERO, 2));
+    CHECK(prints("PRINT 1\nPRINT 1 / 0", " 1\n 1.#INF\n"));
+    CHECK(stops("PRINT 1\nPRINT 1 \\ LEN(\"\")", BASIC_ERR_DIVISION_BY_ZERO, 2));
     CHECK(stops("PRINT 5 MOD 0", BASIC_ERR_DIVISION_BY_ZERO, 1));
-    CHECK(stops("PRINT 1E300 * 1E300", BASIC_ERR_OVERFLOW, 1));
-    CHECK(stops("PRINT (-8) ^ 0.5", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("PRINT 1E300 * 1E300; -1 / 0; 0 / 0", " 1.#INF-1.#INF-1.#IND\n"));
+    CHECK(prints("PRINT (-8) ^ 0.5", "-1.#IND\n"));
 }
 
 /**
@@ -261,7 +262,7 @@ static void test_print_and_operators(void) {
 static void test_functions(void) {
     CHECK(prints("PRINT FRAC(2.75); FRAC(-2.75); ASIN(1); ACOS(0); ASIN(-0.5); ACOS(-1)",
                  " 0.75-0.75 1.570796326794897 1.570796326794897-0.5235987755982989 3.141592653589793\n"));
-    CHECK(stops("PRINT ASIN(2)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("PRINT ASIN(2); ACOS(2); ATN(1 / 0); TAN(1 / 0)", "-1.#IND-1.#IND 1.570796326794897-1.#IND\n"));
     CHECK(prints("PRINT LEFT(\"HELLO\", 2); RIGHT(\"HELLO\", 3); MID(\"HELLO\", 2, 3); "
                  "LEN(\"ABC\"); INSTR(\"HELLO\", \"L\"); UCASE(\"abc\"); \"|\"; TRIM(\"  x  \"); \"|\"",
                  "HELLOELL 3 3ABC|x|\n"));
@@ -279,10 +280,11 @@ static void test_functions(void) {
     CHECK(prints("RANDOMIZE 1\nDIM r AS DOUBLE = RND\nRANDOMIZE 1\nPRINT RND = r; RND(0) = r; "
                  "RND < 1",
                  "-1-1-1\n"));
-    CHECK(prints("PRINT RGB(255, 128, 1); TIME", " 1674444900:00:00\n"));
-    CHECK(stops("PRINT SQR(-1)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("PRINT RGB(255, 128, 1); TIME", "1674444900:00:00\n"));
+    CHECK(prints("PRINT SQR(-1); LOG(0); LOG(-1); EXP(1000)", "-1.#IND-1.#INF 1.#QNAN 1.#INF\n"));
     CHECK(stops("PRINT CHR(256)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
-    CHECK(stops("PRINT LOG(0)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("PRINT LOG(1 / 0); EXP(1 / 0); EXP(-1 / 0); SQR(1 / 0); SIN(1 / 0); COS(1 / 0)",
+                 " 1.#INF 1.#INF 0 1.#INF 1.#QNAN 1.#QNAN\n"));
 }
 
 /**
@@ -308,8 +310,8 @@ static void test_loops(void) {
                  "s &= \"C\": s += \"D\": s &= 1\nPRINT b; c; s; LEN(s)",
                  " 2 4ABCD1 5\n"));
     CHECK(prints("DIM x AS DOUBLE = 2\nx *= 3: x -= 1: x /= 2: x ^= 2: x \\= 2\nPRINT x", " 3\n"));
-    CHECK(stops("DIM b AS BYTE = 100\nb += 100", BASIC_ERR_OVERFLOW, 2));
-    CHECK(stops("DIM u AS UINTEGER = -1", BASIC_ERR_OVERFLOW, 1));
+    CHECK(prints("DIM b AS BYTE = 100\nb += 100\nPRINT b", "-56\n"));
+    CHECK(prints("DIM u AS UINTEGER = -1\nPRINT u", "18446744073709551615\n"));
 
     /* NEXT j, i ends both loops; a name after a comma may be left out (fbc). */
     CHECK(prints("FOR i AS INTEGER = 1 TO 2\n"
@@ -385,7 +387,7 @@ static void test_procedures(void) {
                  "IN"));
     CHECK(stops("FUNCTION f (n AS DOUBLE) AS DOUBLE\n    RETURN f(n + 1)\nEND FUNCTION\nPRINT f(1)",
                 BASIC_ERR_OUT_OF_MEMORY, 2));
-    CHECK(stops("SUB s (t AS STRING)\n    PRINT t & 1 / 0\nEND SUB\ns \"X\"",
+    CHECK(stops("SUB s (t AS STRING)\n    PRINT t & 1 \\ LEN(\"\")\nEND SUB\ns \"X\"",
                 BASIC_ERR_DIVISION_BY_ZERO, 2));
     CHECK(prints("DIM x AS INTEGER = 1\n"
                  "SCOPE\n"
@@ -421,7 +423,8 @@ static void test_arrays(void) {
     CHECK(prints("SUB grow (list() AS DOUBLE)\n    REDIM list(3)\n    list(3) = 7\nEND SUB\n"
                  "DIM v() AS DOUBLE\ngrow v()\nPRINT v(3)",
                  " 7\n"));
-    CHECK(stops("DIM a(3) AS DOUBLE\nPRINT a(4)", BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 2));
+    CHECK(stops("DIM a(3) AS DOUBLE\nDIM i AS INTEGER = 4\nPRINT a(i)", BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 3));
+    CHECK(stops("DIM a(3) AS DOUBLE\nPRINT a(4)", BASIC_ERR_ARRAY_OUT_OF_BOUNDS, 2));
     CHECK(stops("DIM a() AS DOUBLE\nPRINT a(0)", BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 2));
     CHECK(stops("DIM a(-1) AS DOUBLE", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 }
@@ -512,9 +515,9 @@ static void test_records(void) {
                       "        .title = \"E\"\n    END WITH\nNEXT\n"
                       "PRINT m(0).title; m(1).title; m(2).title; \"|\"",
                  "HALL 7 3 6\n 6 6\nEHALL|\n"));
-    CHECK(stops(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nWITH f()\n    PRINT 1 / .x\nEND WITH",
+    CHECK(stops(ROOM "FUNCTION f() AS Vec\nEND FUNCTION\nWITH f()\n    PRINT 1 \\ .x\nEND WITH",
                 BASIC_ERR_DIVISION_BY_ZERO, 13));
-    CHECK(stops(ROOM "DIM r AS Room\nWITH r\n    WITH .spot\n        PRINT 1 / .x\n"
+    CHECK(stops(ROOM "DIM r AS Room\nWITH r\n    WITH .spot\n        PRINT 1 \\ .x\n"
                      "    END WITH\nEND WITH",
                 BASIC_ERR_DIVISION_BY_ZERO, 13));
     CHECK(prints("TYPE Bag\n    items(ANY) AS STRING\n    count AS INTEGER\nEND TYPE\n"
@@ -551,9 +554,9 @@ static void test_records(void) {
                  "LIGHTHOUSE 7 1 0\n"));
 
     /* Errors, also with records in a SUB's frame to give back. */
-    CHECK(stops(ROOM "DIM r AS Room\nr.exits(5) = 1", BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 11));
-    CHECK(stops(ROOM "DIM r AS Room\nr.spot.y = 1E30", BASIC_ERR_OVERFLOW, 11));
-    CHECK(stops(ROOM "SUB s\n    DIM r AS Room\n    r.title = \"X\"\n    PRINT 1 / 0\nEND SUB\ns",
+    CHECK(stops(ROOM "DIM r AS Room\nr.exits(5) = 1", BASIC_ERR_ARRAY_OUT_OF_BOUNDS, 11));
+    CHECK(prints(ROOM "DIM r AS Room\nr.spot.y = 1E30\nPRINT r.spot.y", "-9223372036854775808\n"));
+    CHECK(stops(ROOM "SUB s\n    DIM r AS Room\n    r.title = \"X\"\n    PRINT 1 \\ r.spot.y\nEND SUB\ns",
                 BASIC_ERR_DIVISION_BY_ZERO, 13));
 }
 
@@ -2001,9 +2004,9 @@ static void test_machine(void) {
                  "<FFFF55/0000AA><FFFF55/123456><B00AA00><CLS> 3\n"));
     CHECK(prints("POKE &H1000, 65: SixtyFour.Poke32(&H1004, &H12345678)\n"
                  "PRINT PEEK(&H1000); HEX(SixtyFour.Peek32(&H1004)); PEEK(&H1004)",
-                 " 6512345678 120\n"));
+                 "6512345678120\n"));
     CHECK(strcmp(prompt_line("BORDER 3: POKE32 &H1004, 9: PRINT PEEK32(&H1004)"),
-                 "<B00AAAA> 9\n") == 0);
+                 "<B00AAAA>9\n") == 0);
     CHECK(prints("SLEEP 100: PRINT TIMER > 0", "-1\n"));
     CHECK(stops("POKE 0, 1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(stops("POKE &H1000, 256", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
@@ -2035,7 +2038,7 @@ static void test_prompt(void) {
     CHECK(strcmp(prompt_line("VAR a = 5"), "") == 0);
     CHECK(strcmp(prompt_line("PRINT a * 2"), " 10\n") == 0);
     CHECK(strcmp(prompt_line("VAR a = 7: PRINT a"), " 7\n") == 0);
-    CHECK(strcmp(prompt_line("VAR s = \"X\": PRINT 1 / 0"), "") == 0);
+    CHECK(strcmp(prompt_line("VAR s = \"X\": PRINT 1 \\ LEN(\"\")"), "") == 0);
     CHECK(errors.code == BASIC_ERR_DIVISION_BY_ZERO);
     CHECK(strcmp(prompt_line("PRINT s; a"), "X 7\n") == 0);
     CHECK(strcmp(prompt_line("VAR t = 1: PRINT nope"), "") == 0);
@@ -2303,15 +2306,15 @@ static void test_show(void) {
  */
 static void test_graphics(void) {
     CHECK(prints("SCREEN 13: PSET (1, 2), 4: PRINT POINT(1, 2); POINT(0, 0); POINT(400, 0)",
-                 "<GFX 320x200x8><MODE 1><00000F/000000> 4 0-1\n"));
+                 "<GFX 320x200x8><MODE 1><00000F/000000>404294967295\n"));
     CHECK(prints("SCREENRES 20, 20: LINE (2, 2)-(5, 5), 3, BF: PRINT POINT(3, 3); POINT(6, 6)",
-                 "<GFX 20x20x8><MODE 1><00000F/000000> 3 0\n"));
+                 "<GFX 20x20x8><MODE 1><00000F/000000>30\n"));
     CHECK(prints("SCREENRES 20, 20: LINE (2, 2)-(5, 5), 3, B: PRINT POINT(5, 3); POINT(3, 3)",
-                 "<GFX 20x20x8><MODE 1><00000F/000000> 3 0\n"));
+                 "<GFX 20x20x8><MODE 1><00000F/000000>30\n"));
     CHECK(prints("SCREEN 13: PSET (0, 0), 1: LINE -(3, 0), 2: PRINT POINT(2, 0); POINT(0, 0)",
-                 "<GFX 320x200x8><MODE 1><00000F/000000> 2 2\n"));
+                 "<GFX 320x200x8><MODE 1><00000F/000000>22\n"));
     CHECK(prints("SCREEN 13: COLOR 5: PSET (0, 0): PRINT POINT(0, 0)",
-                 "<GFX 320x200x8><MODE 1><00000F/000000><000005/000000> 5\n"));
+                 "<GFX 320x200x8><MODE 1><00000F/000000><000005/000000>5\n"));
     CHECK(prints("SCREENRES 10, 10, 32: PSET (0, 0), &HFF8000: PRINT HEX(POINT(0, 0))",
                  "<GFX 10x10x32><MODE 1><FFFFFF/000000>FF8000\n"));
     CHECK(prints("COLOR 14, 1: SCREEN 13: SCREEN 0",
@@ -7494,6 +7497,355 @@ static void test_goto_into(void) {
 }
 
 /**
+ * Tests the whole-number types as fbc has them: 64-bit INTEGER, wrapping, unsigned
+ * printing, literals and their types (output taken from fbc).
+ */
+static void test_whole_types(void) {
+    CHECK(prints("DIM a AS LONGINT = 9223372036854775807\n"
+                 "PRINT a\n"
+                 "a = a + 1\n"
+                 "PRINT a\n"
+                 "DIM b AS INTEGER = 9007199254740993\n"
+                 "PRINT b; b + 2",
+                 " 9223372036854775807\n"
+                 "-9223372036854775808\n"
+                 " 9007199254740993 9007199254740995\n"));
+    CHECK(prints("DIM b AS BYTE = 300\n"
+                 "DIM u AS UBYTE = -1\n"
+                 "DIM s AS SHORT = 40000\n"
+                 "DIM l AS LONG = 3000000000\n"
+                 "PRINT b; u; s; l",
+                 " 44255-25536-1294967296\n"));
+    CHECK(prints("DIM u AS UINTEGER = 5\n"
+                 "DIM v AS ULONG = 7\n"
+                 "DIM w AS UBYTE = 9\n"
+                 "PRINT u; v; w; \"|\"\n"
+                 "PRINT u, v\n"
+                 "PRINT STR(u); STR(-3)",
+                 "579|\n"
+                 "5             7\n"
+                 "5-3\n"));
+    CHECK(prints("PRINT 1 / 0; -1 / 0; 0 / 0\n"
+                 "DIM d AS DOUBLE = 1 / 0\n"
+                 "PRINT d * 0; STR(d)",
+                 " 1.#INF-1.#INF-1.#IND\n"
+                 "-1.#IND1.#INF\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "i = 2.5: PRINT i;\n"
+                 "i = 3.5: PRINT i;\n"
+                 "i = -2.5: PRINT i;\n"
+                 "i = 2.4999: PRINT i",
+                 " 2 4-2 2\n"));
+    CHECK(prints("DIM a AS INTEGER = 7, b AS INTEGER = 2\n"
+                 "PRINT a / b; a \\ b; a MOD b; -7 \\ 2; -7 MOD 2; 7.6 \\ 2",
+                 " 3.5 3 1-3-1 4\n"));
+    CHECK(prints("PRINT 2147483648; 9223372036854775807; 12345678901234567890; 18446744073709551615\n"
+                 "PRINT &HFFFFFFFF; &HFFFFFFFFFFFFFFFF; -&H8000000000000000",
+                 "2147483648 92233720368547758071234567890123456789018446744073709551615\n"
+                 " 4294967295-1-9223372036854775808\n"));
+    CHECK(prints("DIM s AS SINGLE = 1 / 3\n"
+                 "PRINT s; s * 3; s + 1D-10\n"
+                 "DIM t AS SINGLE = 16777217\n"
+                 "PRINT t; 1.1!",
+                 " 0.3333333 1 0.3333333433674408\n"
+                 " 1.677722e+007 1.1\n"));
+    CHECK(prints("DIM b AS BYTE = -1\n"
+                 "DIM l AS LONG = -1\n"
+                 "DIM i AS INTEGER = -1\n"
+                 "PRINT HEX(b); \" \"; HEX(l); \" \"; HEX(i); \" \"; HEX(-1); \" \"; HEX(255.7)",
+                 "FF FFFFFFFF FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF 100\n"));
+    CHECK(prints("DIM a AS INTEGER = 4611686018427387904\n"
+                 "PRINT a * 2; a * 4\n"
+                 "DIM b AS LONG = 2147483647\n"
+                 "PRINT b + 1; b * b",
+                 "-9223372036854775808 0\n"
+                 " 2147483648 4611686014132420609\n"));
+    CHECK(prints("DIM a AS BYTE = 100, b AS BYTE = 100\n"
+                 "PRINT a + b\n"
+                 "DIM c AS BYTE = a + b\n"
+                 "PRINT c",
+                 " 200\n"
+                 "-56\n"));
+    CHECK(prints("DIM d AS DOUBLE = 1e30\n"
+                 "DIM i AS INTEGER = d\n"
+                 "DIM l AS LONG = d\n"
+                 "DIM u AS UBYTE = 256.7\n"
+                 "PRINT i; l; u",
+                 "-9223372036854775808-21474836481\n"));
+    CHECK(prints("FOR i AS UBYTE = 250 TO 254\n"
+                 "PRINT i;\n"
+                 "NEXT\n"
+                 "PRINT",
+                 "250251252253254\n"));
+    CHECK(prints("DIM u AS UINTEGER = 1\n"
+                 "DIM i AS INTEGER = -1\n"
+                 "PRINT u > i; u - 2",
+                 " 018446744073709551615\n"));
+    CHECK(prints("DIM u AS UBYTE = 5\n"
+                 "PRINT NOT u; NOT 5; 1 SHL 63; 1 SHL 64; -8 SHR 1\n"
+                 "DIM v AS ULONG = &HFFFFFFFF\n"
+                 "PRINT v SHR 1; NOT v",
+                 "-6-6-9223372036854775808 1-4\n"
+                 " 2147483647-4294967296\n"));
+    CHECK(prints("DIM a AS INTEGER = 3\n"
+                 "PRINT a ^ 2; a = 3; -(a = 3)",
+                 " 9-1 1\n"));
+    CHECK(prints("DIM u AS ULONGINT = 18446744073709551615\n"
+                 "PRINT u; u + 1; u \\ 2\n"
+                 "DIM d AS DOUBLE = u\n"
+                 "PRINT d",
+                 "1844674407370955161509223372036854775807\n"
+                 " 1.844674407370955e+019\n"));
+    CHECK(prints("DIM u AS UBYTE = 5\n"
+                 "DIM i AS INTEGER = -9007199254740993\n"
+                 "PRINT ABS(i); INT(i); FIX(i); SGN(i); ABS(u); SGN(u); INT(u)",
+                 " 9007199254740993-9007199254740993-9007199254740993-1 5 1 5\n"));
+    CHECK(prints("PRINT ABS(-2.5); INT(-2.5); FIX(-2.5); SGN(-2.5); FRAC(-2.5)",
+                 " 2.5-3-2-1-0.5\n"));
+    CHECK(prints("DIM u AS UBYTE = 5\n"
+                 "DIM v AS UINTEGER = 5\n"
+                 "DIM l AS ULONG = 5\n"
+                 "PRINT -u; -v; -l",
+                 "-5-5-5\n"));
+    CHECK(prints("DIM u AS UINTEGER = 5\n"
+                 "PRINT 1 ANDALSO 2; 0 ORELSE 3; u AND 1; u = 5",
+                 "-1-11-1\n"));
+    CHECK(prints("FOR i AS INTEGER = 1 TO 2.6\n"
+                 "PRINT i;\n"
+                 "NEXT\n"
+                 "FOR j AS INTEGER = 1 TO 3 STEP 0.6\n"
+                 "PRINT j;\n"
+                 "NEXT",
+                 " 1 2 3 1 2 3"));
+    CHECK(prints("DIM a AS UINTEGER = -1.0\n"
+                 "DIM b AS UINTEGER = 1e19\n"
+                 "DIM c AS UINTEGER = 1e30\n"
+                 "DIM d AS ULONG = -1.0\n"
+                 "DIM e AS USHORT = 70000.4\n"
+                 "PRINT a; \" \"; b; \" \"; c; \" \"; d; \" \"; e",
+                 "18446744073709551615 10000000000000000000 0 4294967295 4464\n"));
+    CHECK(prints("DIM a AS LONGINT = 9007199254740993\n"
+                 "DIM d AS DOUBLE = a\n"
+                 "PRINT d; a + 0.0",
+                 " 9007199254740992 9007199254740992\n"));
+    CHECK(prints("DIM u AS UBYTE = 200\n"
+                 "DIM b AS BYTE = -5\n"
+                 "PRINT \"[\" & u & \"][\" & b & \"][\" & STR(u) & \"]\"\n"
+                 "DIM s AS STRING = \"x\"\n"
+                 "s &= u\n"
+                 "PRINT s",
+                 "[200][-5][200]\n"
+                 "x200\n"));
+    CHECK(prints("PRINT 5U; 5L; 5UL; 5LL; 5ULL; 5%; 5&; 2.5!; 3#; 1F; 7D",
+                 "5 55 55 5 5 2.5 3 1 7\n"));
+    CHECK(prints("PRINT &H7FFFFFFF; &H80000000; &HFFFFFFFF + 1; &H100000000; &HFFFFFFFFFFFFFFFF; &H8000000000000000\n"
+                 "PRINT &O37777777777; &B11111111111111111111111111111111",
+                 " 2147483647 2147483648 4294967296 4294967296-1-9223372036854775808\n"
+                 " 4294967295 4294967295\n"));
+    CHECK(prints("DIM b AS UBYTE = 250\n"
+                 "b += 10\n"
+                 "PRINT b\n"
+                 "DIM i AS INTEGER = 9223372036854775807\n"
+                 "i += 1\n"
+                 "PRINT i",
+                 "4\n"
+                 "-9223372036854775808\n"));
+    CHECK(prints("DIM u AS UINTEGER = 18446744073709551615\n"
+                 "SELECT CASE u\n"
+                 "CASE IS > 5\n"
+                 "PRINT \"big\"\n"
+                 "CASE ELSE\n"
+                 "PRINT \"small\"\n"
+                 "END SELECT",
+                 "big\n"));
+    CHECK(prints("DIM a AS LONGINT = 9007199254740993\n"
+                 "DIM b AS DOUBLE = 9007199254740992\n"
+                 "PRINT a = b; a > b; a = 9007199254740992",
+                 "-1 0 0\n"));
+}
+
+/**
+ * More of test_whole_types: HEX of typed values, VAR and CONST types, FOR loops of
+ * typed counters.
+ */
+static void test_whole_types_more(void) {
+    CHECK(prints("PRINT HEX(-1.0); \" \"; HEX(255.5); \" \"; HEX(256.5); \" \"; HEX(1e30); \" \"; HEX(-2.5)\n"
+                 "DIM s AS SHORT = -2\n"
+                 "DIM u AS USHORT = 65535\n"
+                 "DIM ul AS ULONG = 1\n"
+                 "PRINT HEX(s); \" \"; HEX(u); \" \"; HEX(ul); \" \"; HEX(s, 2); \" \"; OCT(s); \" \"; BIN(s)\n"
+                 "PRINT HEX(s + 0); \" \"; HEX(5, 20)",
+                 "FFFFFFFFFFFFFFFF 100 100 0 FFFFFFFFFFFFFFFE\n"
+                 "FFFE FFFF 1 FE 177776 1111111111111110\n"
+                 "FFFFFFFFFFFFFFFE 00000000000000000005\n"));
+    CHECK(prints("VAR a = 5\n"
+                 "VAR b = 2147483648\n"
+                 "VAR c = 1.5\n"
+                 "VAR d = &HFFFFFFFF\n"
+                 "a = 2.5: b = -1\n"
+                 "PRINT a; b; c; d",
+                 " 218446744073709551615 1.5 4294967295\n"));
+    CHECK(prints("CONST k = 2147483648\n"
+                 "CONST m = -5\n"
+                 "PRINT k; m; k - 2147483649",
+                 "2147483648-518446744073709551615\n"));
+    CHECK(prints("PRINT 9223372036854775807 + 1; 4294967295 + 1; 4294967295 * 4294967295",
+                 "-9223372036854775808429496729618446744065119617025\n"));
+    CHECK(prints("DIM i AS LONGINT = 9007199254740993\n"
+                 "PRINT i + 1; i * 1.0; i + 0.5",
+                 " 9007199254740994 9007199254740992 9007199254740992\n"));
+    CHECK(prints("FUNCTION f () AS UBYTE\n"
+                 "    RETURN 300\n"
+                 "END FUNCTION\n"
+                 "FUNCTION g (BYVAL x AS BYTE) AS INTEGER\n"
+                 "    RETURN x\n"
+                 "END FUNCTION\n"
+                 "PRINT f(); g(200)",
+                 "44-56\n"));
+    CHECK(prints("DIM u AS ULONG\n"
+                 "PRINT u; STR(u); u + 0",
+                 "00 0\n"));
+    CHECK(prints("DIM u AS UINTEGER = 5\n"
+                 "PRINT SGN(u); ABS(u); INT(u); FIX(-u); FRAC(u)",
+                 " 155-50\n"));
+    CHECK(prints("FOR i AS UBYTE = 5 TO 1 STEP -1\n"
+                 "PRINT i;\n"
+                 "NEXT\n"
+                 "PRINT",
+                 "54321\n"));
+    CHECK(prints("DIM s AS INTEGER = -1\n"
+                 "FOR i AS UBYTE = 5 TO 1 STEP s\n"
+                 "PRINT i;\n"
+                 "NEXT\n"
+                 "PRINT",
+                 "54321\n"));
+    CHECK(prints("FOR d AS DOUBLE = 1 TO 2 STEP 0.5\n"
+                 "PRINT d;\n"
+                 "NEXT\n"
+                 "DIM k AS INTEGER\n"
+                 "FOR k = 2147483646 TO 2147483647\n"
+                 "PRINT k;\n"
+                 "NEXT\n"
+                 "PRINT k",
+                 " 1 1.5 2 2147483646 2147483647 2147483648\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "FOR b AS BYTE = 125 TO 127\n"
+                 "PRINT b;\n"
+                 "n += 1\n"
+                 "IF n > 5 THEN EXIT FOR\n"
+                 "NEXT\n"
+                 "PRINT",
+                 " 125 126 127-128-127-126\n"));
+    CHECK(prints("DIM x AS SINGLE\n"
+                 "FOR x = 0 TO 1 STEP 0.25\n"
+                 "PRINT x;\n"
+                 "NEXT\n"
+                 "PRINT x",
+                 " 0 0.25 0.5 0.75 1 1.25\n"));
+}
+
+/**
+ * Tests SINGLE: 24 bits of precision, 7 digits printed (output taken from fbc).
+ */
+static void test_single(void) {
+    CHECK(prints("DIM s AS SINGLE = 1 / 3\n"
+                 "PRINT s; s * 3; s + 1D-10; s * 2; s / 7",
+                 " 0.3333333 1 0.3333333433674408 0.6666667 0.04761904903820583\n"));
+    CHECK(prints("DIM t AS SINGLE = 16777217\n"
+                 "PRINT t; 1.1!; 1.1F; 2.5! * 2; 0.1! + 0.2!",
+                 " 1.677722e+007 1.1 1.1 5 0.3\n"));
+    CHECK(prints("DIM s AS SINGLE = 123456789\n"
+                 "PRINT s; 0.1!; 1e20!; 1.5e-8!; STR(s)",
+                 " 1.234568e+008 0.1 1e+020 1.5e-0081.234568e+008\n"));
+    CHECK(prints("DIM s AS SINGLE = 2\n"
+                 "PRINT SQR(s); SIN(s); EXP(s); LOG(s); ATN(s); ABS(-s); INT(s / 3); FIX(-s / 3); SGN(-s)",
+                 " 1.414214 0.9092974 7.389056 0.6931472 1.107149 2 0-0-1\n"));
+    CHECK(prints("DIM s AS SINGLE = 0.15\n"
+                 "DIM d AS DOUBLE = s\n"
+                 "PRINT s; d; s = 0.15; s = 0.15!",
+                 " 0.15 0.1500000059604645 0-1\n"));
+    CHECK(prints("DIM s AS SINGLE = 3.7\n"
+                 "DIM i AS INTEGER = s\n"
+                 "DIM b AS BYTE = s * 100\n"
+                 "PRINT i; b; s \\ 1; s MOD 2",
+                 " 4 114 4 0\n"));
+    CHECK(prints("DIM s AS SINGLE = 1\n"
+                 "DIM i AS INTEGER = 3\n"
+                 "PRINT s / i; i / s; s ^ 2; i + s; s - 0.1",
+                 " 0.3333333333333333 3 1 4 0.9\n"));
+    CHECK(prints("VAR v = 1.5!\n"
+                 "v = v / 3\n"
+                 "PRINT v\n"
+                 "WRITE v, 1 / 3!",
+                 " 0.5\n"
+                 "0.5,0.3333333333333333\n"));
+    CHECK(prints("DIM s AS SINGLE\n"
+                 "FOR s = 0 TO 0.5 STEP 0.1\n"
+                 "PRINT s;\n"
+                 "NEXT\n"
+                 "PRINT s",
+                 " 0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+    CHECK(prints("DIM a(2) AS SINGLE\n"
+                 "a(1) = 2 / 3\n"
+                 "PRINT a(1); a(1) * 1.0",
+                 " 0.6666667 0.6666666865348816\n"));
+    CHECK(prints("FUNCTION f (x AS SINGLE) AS SINGLE\n"
+                 "    RETURN x / 3\n"
+                 "END FUNCTION\n"
+                 "PRINT f(1); f(1) * 3",
+                 " 0.3333333 1\n"));
+    CHECK(prints("DIM s AS SINGLE = 1e38\n"
+                 "PRINT s * 10; -s * 10; s * 10 - s * 10",
+                 " 1.#INF-1.#INF-1.#IND\n"));
+    CHECK(prints("DIM s AS SINGLE = 100000\n"
+                 "PRINT s; s * 10; s * 100; 1234567!; 12345678!; 0.0001!; 0.00001!",
+                 " 100000 1000000 1e+007 1234567 1.234568e+007 0.0001 1e-005\n"));
+}
+
+/**
+ * Tests floating-point results that are no error in fbc: infinities and NaNs, as
+ * Windows prints them (output taken from fbc).
+ */
+static void test_infinity(void) {
+    CHECK(prints("PRINT SQR(-1); LOG(0); LOG(-1); EXP(1000)",
+                 "-1.#IND-1.#INF 1.#QNAN 1.#INF\n"));
+    CHECK(prints("PRINT 1e308 * 10; -1e308 * 10; (-8) ^ 0.5; 0 ^ -1",
+                 " 1.#INF-1.#INF-1.#IND 1.#INF\n"));
+    CHECK(prints("PRINT ASIN(2); ACOS(2); ATN(1 / 0); TAN(1 / 0)",
+                 "-1.#IND-1.#IND 1.570796326794897-1.#IND\n"));
+    CHECK(prints("DIM d AS DOUBLE = 1 / 0\n"
+                 "DIM i AS INTEGER = d\n"
+                 "DIM n AS DOUBLE = 0 / 0\n"
+                 "DIM j AS INTEGER = n\n"
+                 "PRINT i; j; INT(d); FIX(d); FRAC(d); SGN(d); ABS(-d)",
+                 "-9223372036854775808-9223372036854775808 1.#INF 1.#INF-1.#IND 1 1.#INF\n"));
+    CHECK(prints("DIM n AS DOUBLE = 0 / 0\n"
+                 "PRINT n = n; n <> n; n < 1; n > 1; -n; STR(-n)\n"
+                 "WRITE n, 1 / 0",
+                 " 0-1 0 0 1.#QNAN1.#QNAN\n"
+                 "-1.#IND,1.#INF\n"));
+    CHECK(prints("DIM s AS SINGLE = 1 / 0\n"
+                 "PRINT s; -s; s - s; STR(s)",
+                 " 1.#INF-1.#INF-1.#IND1.#INF\n"));
+    CHECK(prints("DIM a AS DOUBLE = 0\n"
+                 "PRINT 1 / a; -1 / a; 0 / a; 1 / -a",
+                 " 1.#INF-1.#INF-1.#IND-1.#INF\n"));
+    CHECK(prints("PRINT VAL(\"1e400\"); VAL(\"-1e400\"); 1e400",
+                 " 1.#INF-1.#INF 1.#INF\n"));
+    CHECK(prints("DIM d AS DOUBLE = 1 / 0\n"
+                 "PRINT HEX(d); CHR(65); SPACE(0); LEN(STR(d))",
+                 "0A 6\n"));
+    CHECK(prints("PRINT 10 ^ 400; 2 ^ 1024; -(2 ^ 1024)",
+                 " 1.#INF 1.#INF-1.#INF\n"));
+    CHECK(prints("DIM d AS DOUBLE = 1e300\n"
+                 "d = d * d\n"
+                 "PRINT d; d / d",
+                 " 1.#INF-1.#IND\n"));
+    CHECK(prints("PRINT LOG(1 / 0); EXP(1 / 0); EXP(-1 / 0); SQR(1 / 0); SIN(1 / 0); COS(1 / 0)",
+                 " 1.#INF 1.#INF 0 1.#INF 1.#QNAN 1.#QNAN\n"));
+}
+
+/**
  * More of test_goto_into.
  */
 static void test_goto_into_more(void) {
@@ -8269,6 +8621,10 @@ void test_interpreter(void) {
     test_input_typed();
     test_goto_into();
     test_goto_into_more();
+    test_whole_types();
+    test_whole_types_more();
+    test_single();
+    test_infinity();
     test_on_error();
     test_on_error_more();
     test_on_error_rest();

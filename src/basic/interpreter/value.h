@@ -6,7 +6,10 @@
  * being worked out. A cell of zeros is the number 0, and also the empty
  * string, so new variables need nothing but clearing. The tag says what
  * the cell owns, for giving it back: the type of a variable's value is
- * known from its symbol.
+ * known from its symbol. A number says its type too: a whole number
+ * (INTEGER and the others) is held as 64 bits, a DOUBLE or SINGLE as a
+ * double; a cell of zeros is the DOUBLE 0, which reading a variable turns
+ * into its type (numeric_value).
  *
  * Strings are immutable text in the heap with a count of their users, so
  * copying a string value only counts one more; NULL is "". An array lives
@@ -47,10 +50,13 @@ typedef struct basic_record basic_record_t;
 typedef struct cell         cell_t;
 
 struct cell {
-    cell_tag_t tag;
+    cell_tag_t   tag;
+    token_type_t kind; /* a number's type: TOK_INTEGER and the others (numeric.h);
+                          TOK_NONE is a DOUBLE */
 
     union {
-        double          number;
+        double          number; /* a DOUBLE or SINGLE */
+        int64_t         whole;  /* a whole number; an unsigned one as its bits */
         basic_string_t *string;
         basic_array_t  *array;
         basic_record_t *record;
@@ -73,6 +79,7 @@ struct basic_record {
 };
 
 cell_t          cell_number(double number);
+cell_t          cell_whole(token_type_t kind, int64_t whole);
 cell_t          cell_string(basic_string_t *string);
 void            cell_clear(heap_t *heap, cell_t *cell);
 void            cell_move(heap_t *heap, cell_t *dst, cell_t value);

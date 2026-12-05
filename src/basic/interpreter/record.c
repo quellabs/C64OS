@@ -35,7 +35,7 @@ static void fill_dimension(interp_t *in, basic_array_t *a, const ast_node_t *lis
         if (d + 1 < a->dimensions) {
             fill_dimension(in, a, value, sym, d + 1, here);
         } else {
-            store(in, sym, &a->cells[here], eval(in, value), value->line);
+            store(in, sym, &a->cells[here], eval(in, value));
         }
     }
 }
@@ -95,7 +95,7 @@ static void make_fields(interp_t *in, basic_record_t *record, const symbol_t *f,
     if (f->kind == SYM_ARRAY) {
         *cell = field_array(in, f, line);
     } else if (f->node->b) {
-        store(in, f, cell, eval(in, f->node->b), line);
+        store(in, f, cell, eval(in, f->node->b));
     } else if (f->record) {
         *cell = record_make(in, f->record, line);
     }
@@ -135,7 +135,7 @@ static void put_field(interp_t *in, basic_record_t *record, const symbol_t *fiel
     if (field->kind == SYM_ARRAY) {
         fill_array(in, cell->array, value, field);
     } else {
-        store(in, field, cell, eval(in, value), value->line);
+        store(in, field, cell, eval(in, value));
     }
 }
 

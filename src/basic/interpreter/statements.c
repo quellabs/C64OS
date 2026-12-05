@@ -227,33 +227,48 @@ static flow_t exec_record_for(interp_t *in, const ast_node_t *node) {
     return pass;
 }
 
+/* A FOR loop's end and step, worked out once. */
+typedef struct {
+    cell_t end;
+    cell_t step;
+    bool   up; /* whether the step is not negative */
+} for_range_t;
+
 /**
  * Starts a FOR loop: works out its end and step, once, and puts its start
- * into the variable. A loop entered at a label in it (interp_t.entering)
- * keeps the variable as it is, as fbc's does.
+ * into the variable. As in fbc, the end is of the variable's type, and
+ * the step too but signed or unsigned as written (so a UBYTE can count
+ * down by -1). A loop entered at a label in it (interp_t.entering) keeps
+ * the variable as it is, as fbc's does.
  *
  * @param in     the interpreter
  * @param node   the FOR
  * @param enter  true if the loop is entered at a label
- * @param to     receives the end
- * @param step   receives the step
+ * @return       the end and step
  */
-static void for_start(interp_t *in, const ast_node_t *node, bool enter, double *to, double *step) {
-    uint32_t mark = in->temporaries.count;
-    double   from = enter ? 0 : eval_number(in, node->b);
-    *to           = eval_number(in, node->c);
-    *step         = node->d ? eval_number(in, node->d) : 1;
+static for_range_t for_start(interp_t *in, const ast_node_t *node, bool enter) {
+    const symbol_t *sym  = node->a->symbol;
+    token_type_t    kind = sym->declared == TOK_NONE ? TOK_DOUBLE : sym->declared;
+    uint32_t        mark = in->temporaries.count;
+    cell_t          from = enter ? cell_number(0) : eval(in, node->b);
+    for_range_t     r;
+    r.end       = numeric_value(eval(in, node->c), kind);
+    cell_t step = node->d ? eval(in, node->d) : cell_whole(TOK_INTEGER, 1);
+    r.step      = numeric_value(step, numeric_signedness(kind, numeric_unsigned(step.kind)));
+    r.up        = numeric_unsigned(r.step.kind) || numeric_double(&r.step) >= 0;
     temporaries_destroy(in, mark, node->line);
     if (!enter) {
-        const symbol_t *sym = node->a->symbol;
-        store(in, sym, variable_cell(in, sym), cell_number(from), node->line);
+        store(in, sym, variable_cell(in, sym), from);
     }
+    return r;
 }
 
 /**
  * Runs a FOR loop. The end and step are worked out once; the variable is
  * read back every round, so the body may change it. Entered at a label,
- * the first round runs from it, without the test.
+ * the first round runs from it, without the test. The variable keeps
+ * the bits its type holds, so a BYTE counting to 127 goes on for ever, as
+ * in fbc.
  *
  * @param in    the interpreter
  * @param node  the FOR
@@ -265,16 +280,17 @@ static flow_t exec_for(interp_t *in, const ast_node_t *node) {
     }
     const symbol_t *sym   = node->a->symbol;
     bool            enter = in->entering;
-    double          to, step;
-    in->entering = false;
-    for_start(in, node, enter, &to, &step);
-    in->entering = enter;
+    in->entering          = false;
+    for_range_t r         = for_start(in, node, enter);
+    in->entering          = enter;
 
     flow_t pass = FLOW_NEXT;
     for (;;) {
         interp_poll(in, node->line);
-        double value = variable_cell(in, sym)->number;
-        if (!enter && (step >= 0 ? value > to : value < to)) {
+        cell_t value = typed(sym, *variable_cell(in, sym));
+        cell_t goes =
+            operate(in, r.up ? TOK_LESS_EQUAL : TOK_GREATER_EQUAL, value, r.end, node->line);
+        if (!enter && goes.whole == 0) {
             return FLOW_NEXT;
         }
         enter       = false;
@@ -283,7 +299,7 @@ static flow_t exec_for(interp_t *in, const ast_node_t *node) {
             return pass;
         }
         cell_t *cell = variable_cell(in, sym);
-        store(in, sym, cell, cell_number(checked(in, cell->number + step, node->line)), node->line);
+        store(in, sym, cell, operate(in, TOK_PLUS, typed(sym, *cell), r.step, node->line));
     }
 }
 
@@ -368,7 +384,9 @@ static int case_compare(interp_t *in, const cell_t *value, const ast_node_t *nod
         order = string_compare(value->string, other.string);
         string_release(in->heap, other.string);
     } else {
-        order = value->number < other.number ? -1 : value->number > other.number ? 1 : 0;
+        order = operate(in, TOK_LESS, *value, other, node->line).whole      ? -1
+                : operate(in, TOK_GREATER, *value, other, node->line).whole ? 1
+                                                                            : 0;
     }
     return order;
 }
@@ -555,7 +573,7 @@ static void dim_start(interp_t *in, const ast_node_t *decl) {
         cell_t value = decl->b       ? settle_start(in, decl->b, eval(in, decl->b))
                        : sym->record ? record_make(in, sym->record, decl->line)
                                      : cell_number(0);
-        store(in, sym, variable_cell(in, sym), value, decl->line);
+        store(in, sym, variable_cell(in, sym), value);
     }
 }
 
@@ -617,7 +635,7 @@ void statics_define(interp_t *in, const ast_node_t *program) {
 static void exec_valued(interp_t *in, const ast_node_t *node) {
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
         cell_t value = settle_start(in, decl->b, eval(in, decl->b));
-        store(in, decl->symbol, variable_cell(in, decl->symbol), value, decl->line);
+        store(in, decl->symbol, variable_cell(in, decl->symbol), value);
         objects_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
     }
 }
@@ -635,14 +653,17 @@ static void exec_valued(interp_t *in, const ast_node_t *node) {
 static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t add) {
     if (node->a->type == TYPE_STRING) {
         basic_string_t *right =
-            add.tag == CELL_STRING ? add.string : number_text(in, add.number, node->line);
+            add.tag == CELL_STRING ? add.string : number_text(in, add, node->line);
         cell_t result = cell_string(string_join(in->heap, old.string, right, node->line));
         string_release(in->heap, old.string);
         string_release(in->heap, right);
         return result;
     }
 
-    return cell_number(operate(in, node->op, old.number, add.number, node->line));
+    if (node->a->symbol) {
+        old = typed(node->a->symbol, old);
+    }
+    return operate(in, node->op, old, add, node->line);
 }
 
 /**
@@ -672,8 +693,8 @@ static void exec_swap(interp_t *in, const ast_node_t *node) {
     cell_t *b = target_cell(in, node->b);
     if (node->a->type == TYPE_DOUBLE) {
         cell_t was = *a;
-        store(in, node->a->symbol, a, *b, node->line);
-        store(in, node->b->symbol, b, was, node->line);
+        store(in, node->a->symbol, a, *b);
+        store(in, node->b->symbol, b, was);
         return;
     }
     cell_t was = *a;
@@ -734,7 +755,7 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     }
     case AST_RESULT: {
         cell_t value = settle(in, node->a, eval(in, node->a));
-        store(in, in->frame->procedure, &in->frame->result, value, node->line);
+        store(in, in->frame->procedure, &in->frame->result, value);
         break;
     }
     case AST_PSET:
@@ -786,7 +807,7 @@ static flow_t exec_jump(interp_t *in, const ast_node_t *node) {
     case AST_RETURN:
         if (node->a) {
             cell_t value = settle_start(in, node->a, eval(in, node->a));
-            store(in, in->frame->procedure, &in->frame->result, value, node->line);
+            store(in, in->frame->procedure, &in->frame->result, value);
         }
         return FLOW_RETURN;
     case AST_GOTO:

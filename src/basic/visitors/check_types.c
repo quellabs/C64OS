@@ -530,6 +530,33 @@ static basic_type_t value_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks an array's constant indexes against its constant bounds, as fbc
+ * does when it checks bounds (as -exx): one outside is ARRAY OUT-OF-BOUNDS
+ * before the program runs. A dynamic array's bounds are known only as it
+ * runs.
+ *
+ * @param s        the analysis
+ * @param array    the array, or a TYPE's array field
+ * @param indexes  its indexes, checked
+ */
+static void expect_in_bounds(semantic_t *s, const symbol_t *array, const ast_node_t *indexes) {
+    if (!array->node || (array->flags & SYM_DYNAMIC)) {
+        return;
+    }
+    const ast_node_t *range = array->node->a;
+    for (const ast_node_t *n = indexes; n && range && range->b; n = n->next, range = range->next) {
+        double index, lower = 0, upper;
+        if (semantic_fold(n, &index) && semantic_fold(range->b, &upper)
+            && (!range->a || semantic_fold(range->a, &lower))) {
+            index = number_round(index);
+            if (index < number_round(lower) || index > number_round(upper)) {
+                semantic_raise(s, BASIC_ERR_ARRAY_OUT_OF_BOUNDS, n->line);
+            }
+        }
+    }
+}
+
+/**
  * Checks that every expression of a list is a number: an array's indexes,
  * where a record converts by a CAST of its TYPE (else INVALID ARRAY INDEX).
  *
@@ -833,6 +860,7 @@ static basic_type_t name_type(semantic_t *s, ast_node_t *node) {
     } else if (sym->kind == SYM_ARRAY) {
         expect_indexed(s, node);
         expect_numbers(s, node->a);
+        expect_in_bounds(s, sym, node->a);
     }
     return sym->type;
 }
@@ -915,6 +943,7 @@ static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
     if (node->symbol->kind == SYM_ARRAY) {
         expect_indexed(s, node);
         expect_numbers(s, node->a);
+        expect_in_bounds(s, node->symbol, node->a);
     }
     return node->symbol->type;
 }
@@ -1019,6 +1048,22 @@ static void convert_operands(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
+ * Raises DIVISION BY ZERO for "\" or MOD by a constant that is 0 as a
+ * whole number (0.2 too), as fbc does before the program runs.
+ *
+ * @param s        the analysis
+ * @param op       the operator's token
+ * @param divisor  its right operand, checked
+ */
+static void expect_divisor(semantic_t *s, token_type_t op, const ast_node_t *divisor) {
+    double value;
+    if ((op == TOK_BACKSLASH || op == TOK_MOD) && divisor->type == TYPE_DOUBLE
+        && semantic_fold(divisor, &value) && number_round(value) == 0) {
+        semantic_raise(s, BASIC_ERR_DIVISION_BY_ZERO, divisor->line);
+    }
+}
+
+/**
  * The type of an operator's result, checking its operands.
  *
  * @param s     the analysis
@@ -1059,6 +1104,7 @@ static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
         break;
     default:
         if (left == TYPE_DOUBLE && right == TYPE_DOUBLE) {
+            expect_divisor(s, node->op, node->b);
             return TYPE_DOUBLE;
         }
         break;
@@ -1210,6 +1256,9 @@ static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
         semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
     }
     expect_numbers(s, node->a);
+    if (sym->kind == SYM_ARRAY) {
+        expect_in_bounds(s, sym, node->a);
+    }
     node->type = sym->type;
     return sym->type;
 }
@@ -1365,6 +1414,7 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
     if (!ok) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
+    expect_divisor(s, node->op, node->b);
 }
 
 /**
@@ -1645,8 +1695,10 @@ static void check_record_for(semantic_t *s, ast_node_t *node) {
     ast_node_t *step = node->d;
     bool        has  = step->b != NULL;
     if (!has && !var->record->constructors) {
-        step->b         = ast_new(s->arena, AST_NUMBER, node->line);
-        step->b->number = 1;
+        step->b          = ast_new(s->arena, AST_NUMBER, node->line);
+        step->b->number  = 1;
+        step->b->whole   = 1;
+        step->b->numeric = TOK_INTEGER;
     }
 
     ast_list_t setup;

@@ -160,6 +160,7 @@
     X(SHOW, "SHOW")               \
     X(SHR, "SHR")                 \
     X(SIN, "SIN")                 \
+    X(SINGLE, "SINGLE")           \
     X(SLEEP, "SLEEP")             \
     X(SPACE, "SPACE")             \
     X(SQR, "SQR")                 \
@@ -240,6 +241,8 @@ typedef struct {
     uint32_t     offset; /* where its text starts in the source */
     uint32_t     length; /* how long its text is */
     double       number; /* TOK_NUMBER: the value */
+    int64_t      whole;  /* TOK_NUMBER of a whole-number type: the value exactly */
+    token_type_t kind;   /* TOK_NUMBER: its type, TOK_INTEGER and the others (numeric.h) */
     uint32_t     error;  /* TOK_BAD: a basic_error_code_t */
     bool         dollar; /* a name written with "$" */
     bool         quotes; /* TOK_STRING_LITERAL: it holds doubled quotes */

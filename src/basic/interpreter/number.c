@@ -23,6 +23,27 @@ bool number_is_finite(double x) {
 }
 
 /**
+ * A NaN of the given bits: the processor's "indefinite" one
+ * (0xFFF8000000000000), which an invalid operation such as 0 / 0 gives and
+ * Windows prints -1.#IND, or the quiet one of the C library's functions
+ * (0x7FF8000000000000), 1.#QNAN.
+ *
+ * @param bits  the bits
+ * @return      the NaN
+ */
+static double nan_of(uint64_t bits) {
+    union {
+        uint64_t u;
+        double   d;
+    } b = { .u = bits };
+
+    return b.d;
+}
+
+#define NAN_INDEFINITE nan_of(0xFFF8000000000000ULL)
+#define NAN_QUIET      nan_of(0x7FF8000000000000ULL)
+
+/**
  * Rounds to the nearest whole number, halves to the even one, as
  * FreeBASIC rounds a value put into an INTEGER.
  *
@@ -48,7 +69,8 @@ double number_fix(double x) {
     if (!(x < TWO_TO_52 && x > -TWO_TO_52)) {
         return x;
     }
-    return (double)(int64_t)x;
+    double r = (double)(int64_t)x;
+    return r == 0 && x < 0 ? -0.0 : r; /* FIX(-0.5) is -0, as C's trunc gives */
 }
 
 /**
@@ -66,11 +88,11 @@ double number_floor(double x) {
  * Square root (SQR).
  *
  * @param x  the number
- * @return   its square root; NaN if negative
+ * @return   its square root; NaN if negative, as the processor gives
  */
 double number_sqrt(double x) {
     if (x < 0) {
-        return __builtin_nan("");
+        return NAN_INDEFINITE;
     }
     long double r = x;
     __asm__("fsqrt" : "+t"(r));
@@ -81,9 +103,12 @@ double number_sqrt(double x) {
  * Sine (SIN), of an angle in radians.
  *
  * @param x  the angle
- * @return   its sine
+ * @return   its sine; NaN for an infinite angle, as the C library's
  */
 double number_sin(double x) {
+    if (x - x != 0) {
+        return x != x ? x : NAN_QUIET;
+    }
     long double r = x;
     __asm__("fsin" : "+t"(r));
     return (double)r;
@@ -93,9 +118,12 @@ double number_sin(double x) {
  * Cosine (COS), of an angle in radians.
  *
  * @param x  the angle
- * @return   its cosine
+ * @return   its cosine; NaN for an infinite angle, as the C library's
  */
 double number_cos(double x) {
+    if (x - x != 0) {
+        return x != x ? x : NAN_QUIET;
+    }
     long double r = x;
     __asm__("fcos" : "+t"(r));
     return (double)r;
@@ -148,7 +176,7 @@ static double atan2_long(long double y, long double x) {
  */
 double number_asin(double x) {
     if (!(x >= -1 && x <= 1)) {
-        return __builtin_nan("");
+        return x != x ? x : NAN_INDEFINITE;
     }
     return atan2_long(x, number_sqrt(1 - x * x));
 }
@@ -161,7 +189,7 @@ double number_asin(double x) {
  */
 double number_acos(double x) {
     if (!(x >= -1 && x <= 1)) {
-        return __builtin_nan("");
+        return x != x ? x : NAN_INDEFINITE;
     }
     return atan2_long(number_sqrt(1 - x * x), x);
 }
@@ -207,6 +235,9 @@ static long double exp2_long(long double t) {
  * @return   e^x; infinite if too big for a double
  */
 double number_exp(double x) {
+    if (x != x) {
+        return x;
+    }
     long double log2e;
     __asm__("fldl2e" : "=t"(log2e));
     return (double)exp2_long(x * log2e);
@@ -216,11 +247,11 @@ double number_exp(double x) {
  * Natural logarithm (LOG): fyl2x with ln(2) as the factor.
  *
  * @param x  the number
- * @return   ln(x); NaN if not above 0
+ * @return   ln(x); minus infinity for 0, NaN below, as the C library's
  */
 double number_log(double x) {
     if (!(x > 0)) {
-        return __builtin_nan("");
+        return x == 0 ? -__builtin_inf() : x != x ? x : NAN_QUIET;
     }
     long double r = x;
     __asm__("fldln2\n\tfxch\n\tfyl2x" : "+t"(r));
@@ -264,7 +295,7 @@ double number_power(double x, double y) {
 
     /* Others as 2^(y * log2(x)), which needs a positive base. */
     if (x < 0) {
-        return __builtin_nan("");
+        return NAN_INDEFINITE;
     }
     if (x == 0) {
         return y > 0 ? 0 : __builtin_inf();
@@ -407,15 +438,17 @@ static int round_digits(char *digits, uint32_t count, uint32_t keep) {
 }
 
 /**
- * Works out a positive number's first 16 significant digits as fbc's
- * %.16g gives them: Windows' C library rounds the exact value to 17
- * digits first, then those to 16 (so 1/7 ends in 429, not 428).
+ * Works out a positive number's first significant digits as fbc's %.16g
+ * or %.7g gives them: Windows' C library rounds the exact value to 17
+ * digits first, then those to as many as wanted (so 1/7 ends in 429, not
+ * 428).
  *
  * @param x       the number, above 0 and finite
- * @param digits  receives the DIGITS digits
+ * @param digits  receives the digits
+ * @param want    how many: 16, or 7 for a SINGLE
  * @return        the power of ten of the first digit (1234.5: 3)
  */
-static int decimal_digits(double x, char *digits) {
+static int decimal_digits(double x, char *digits, uint32_t want) {
     char     all[9 * BIG_LIMBS];
     uint32_t count;
     int      e = exact_digits(x, all, &count);
@@ -424,8 +457,8 @@ static int decimal_digits(double x, char *digits) {
     }
 
     e += round_digits(all, count, DIGITS + 1);
-    e += round_digits(all, DIGITS + 1, DIGITS);
-    for (uint32_t i = 0; i < DIGITS; i++) {
+    e += round_digits(all, DIGITS + 1, want);
+    for (uint32_t i = 0; i < want; i++) {
         digits[i] = all[i];
     }
     return e;
@@ -497,25 +530,54 @@ static char *put_fixed(char *p, const char *digits, int n, int e) {
 }
 
 /**
- * Turns a number into text, as PRINT and STR show it: up to 16
- * significant digits, as fbc's %.16g.
+ * An infinity or NaN as text, as Windows' C library prints it for fbc:
+ * 1.#INF, -1.#INF; -1.#IND for the processor's indefinite NaN, 1.#QNAN
+ * or -1.#QNAN for others.
  *
- * @param x    the number
- * @param out  receives the text (NUMBER_TEXT_MAX bytes), not NUL-terminated
- * @return     its length
+ * @param x  the number, infinite or NaN
+ * @return   its text
  */
-uint32_t number_format(double x, char *out) {
+static const char *non_finite(double x) {
+    union {
+        double   d;
+        uint64_t u;
+    } bits = { .d = x };
+
+    bool minus = bits.u >> 63;
+    if (x == x) {
+        return minus ? "-1.#INF" : "1.#INF";
+    }
+    if (bits.u == 0xFFF8000000000000ULL) {
+        return "-1.#IND";
+    }
+    return minus ? "-1.#QNAN" : "1.#QNAN";
+}
+
+/**
+ * Turns a number into text with up to so many significant digits, as
+ * %g does.
+ *
+ * @param x     the number
+ * @param want  the digits: 16, or 7 for a SINGLE
+ * @param out   receives the text (NUMBER_TEXT_MAX bytes), not NUL-terminated
+ * @return      its length
+ */
+static uint32_t format_digits(double x, uint32_t want, char *out) {
     char *p = out;
     if (!number_is_finite(x)) {
-        const char *text = x != x ? "nan" : x < 0 ? "-inf" : "inf";
+        const char *text = non_finite(x);
         while (*text) {
             *p++ = *text++;
         }
         return (uint32_t)(p - out);
     }
     if (x == 0) {
+        bool minus = 1 / x < 0; /* -0, which %g writes so */
+        if (minus) {
+            *p++ = '-';
+        }
         *p = '0';
-        return 1;
+        return minus ? 2 : 1;
     }
 
     /* The digits without the zeros at the end, then in one form or the
@@ -525,13 +587,37 @@ uint32_t number_format(double x, char *out) {
         x    = -x;
     }
     char digits[DIGITS];
-    int  e = decimal_digits(x, digits);
-    int  n = DIGITS;
+    int  e = decimal_digits(x, digits, want);
+    int  n = (int)want;
     while (n > 1 && digits[n - 1] == '0') {
         n--;
     }
-    p = (e < -4 || e >= DIGITS) ? put_exponent(p, digits, n, e) : put_fixed(p, digits, n, e);
+    p = (e < -4 || e >= (int)want) ? put_exponent(p, digits, n, e) : put_fixed(p, digits, n, e);
     return (uint32_t)(p - out);
+}
+
+/**
+ * Turns a number into text, as PRINT and STR show a DOUBLE: up to 16
+ * significant digits, as fbc's %.16g.
+ *
+ * @param x    the number
+ * @param out  receives the text (NUMBER_TEXT_MAX bytes), not NUL-terminated
+ * @return     its length
+ */
+uint32_t number_format(double x, char *out) {
+    return format_digits(x, DIGITS, out);
+}
+
+/**
+ * Turns a number into text as PRINT and STR show a SINGLE: up to 7
+ * significant digits, as fbc's %.7g.
+ *
+ * @param x    the number
+ * @param out  receives the text (NUMBER_TEXT_MAX bytes), not NUL-terminated
+ * @return     its length
+ */
+uint32_t number_format_single(double x, char *out) {
+    return format_digits(x, 7, out);
 }
 
 /**
@@ -543,9 +629,12 @@ uint32_t number_format(double x, char *out) {
  * @param length  its length
  * @param errors  where OVERFLOW is raised to
  * @param line    the program line, for the error
- * @return        the number; 0 if the text does not start with one
+ * @param t       receives the number's token, without the sign
+ * @return        -1 for a number with a minus sign, 1 for one without, 0
+ *                if the text does not start with a number
  */
-double number_parse(const char *text, uint32_t length, basic_error_t *errors, uint32_t line) {
+int number_scan(const char *text, uint32_t length, basic_error_t *errors, uint32_t line,
+                token_t *t) {
     uint32_t i = 0;
     while (i < length && (text[i] == ' ' || text[i] == '\t')) {
         i++;
@@ -558,12 +647,27 @@ double number_parse(const char *text, uint32_t length, basic_error_t *errors, ui
     /* The lexer reads the number itself, just as in a program. */
     lexer_t lx;
     lexer_init(&lx, text + i, length - i, errors);
-    token_t t = lexer_peek(&lx);
-    if (t.type == TOK_BAD && t.error == BASIC_ERR_OVERFLOW) {
+    *t = lexer_peek(&lx);
+    if (t->type == TOK_BAD && t->error == BASIC_ERR_OVERFLOW) {
         basic_raise(errors, BASIC_ERR_OVERFLOW, line);
     }
-    if (t.type != TOK_NUMBER || t.offset != 0) {
+    if (t->type != TOK_NUMBER || t->offset != 0) {
         return 0;
     }
-    return minus ? -t.number : t.number;
+    return minus ? -1 : 1;
+}
+
+/**
+ * Reads a number from the start of a text, as VAL does (number_scan).
+ *
+ * @param text    the text
+ * @param length  its length
+ * @param errors  where OVERFLOW is raised to
+ * @param line    the program line, for the error
+ * @return        the number; 0 if the text does not start with one
+ */
+double number_parse(const char *text, uint32_t length, basic_error_t *errors, uint32_t line) {
+    token_t t;
+    int     sign = number_scan(text, length, errors, line, &t);
+    return sign == 0 ? 0 : sign * t.number;
 }
