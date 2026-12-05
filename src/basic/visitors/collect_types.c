@@ -19,10 +19,17 @@
  * Errors: DUPLICATED DEFINITION for a name used twice, a field twice in
  * one TYPE, a member procedure named as a field, two of one name that
  * take the same arguments (a PROPERTY's getter and setter may), or a
- * PROPERTY named as another member procedure; UNDEFINED TYPE for a field or alias whose type is no TYPE;
+ * PROPERTY named as another member procedure (two CASTs clash if they
+ * give the same type); UNDEFINED TYPE for a field or alias whose type is
+ * no TYPE;
  * RECURSIVE TYPE NOT ALLOWED for a TYPE that holds itself, through its
  * fields or theirs, as it would never end (FreeBASIC's rule), or an alias
- * that stands for itself.
+ * that stands for itself. A member OPERATOR's head is checked as fbc
+ * does (hCheckOpOvlParams): LET cannot take its TYPE BYVAL (CLONING
+ * OPERATORS ... CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE), CAST cannot
+ * give its TYPE (PARAMETER AND RESULT CAN'T BE OF THE SAME TYPE), the
+ * first parameter of FOR, STEP and NEXT is a record of the TYPE (INVALID
+ * PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS).
  *
  * TYPEs stand only in the program itself (the parser sees to that). The
  * bounds of array fields are resolved later, where the TYPE stands
@@ -94,9 +101,45 @@ static bool clashes(semantic_t *s, const symbol_t *m, const ast_node_t *decl) {
     if (((m->flags & SYM_PROPERTY) != 0) != property) {
         return true;
     }
+    if (decl->oper == TOK_CAST) {
+        return m->declared == decl->op && m->record == semantic_record(s, decl);
+    }
     bool getter = decl->op != TOK_NONE;
     return semantic_same_parameters(s, m->node->a, decl->a)
            && (!property || (m->kind == SYM_FUNCTION) == getter);
+}
+
+/**
+ * Checks a member OPERATOR's head against its TYPE.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE's symbol
+ * @param decl  its DECLARE
+ */
+static void check_member_operator(semantic_t *s, const symbol_t *type, const ast_node_t *decl) {
+    const ast_node_t *first = decl->a;
+    bool parent = first && first->op == TOK_IDENTIFIER && semantic_record(s, first) == type;
+    switch (decl->oper) {
+    case TOK_LET:
+        if (parent && (first->flags & AST_BYVAL)) {
+            semantic_raise(s, BASIC_ERR_CLONING_BYVAL, decl->line);
+        }
+        break;
+    case TOK_CAST:
+        if (semantic_record(s, decl) == type) {
+            semantic_raise(s, BASIC_ERR_SAME_PARAMETER_AND_RESULT, decl->line);
+        }
+        break;
+    case TOK_FOR:
+    case TOK_STEP:
+    case TOK_NEXT:
+        if (first && !parent) {
+            semantic_raise(s, BASIC_ERR_PARAMETER_NOT_PARENT, decl->line);
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 /**
@@ -133,6 +176,10 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     if (decl->flags & AST_PROPERTY) {
         m->flags |= SYM_PROPERTY;
     }
+    if (decl->flags & AST_OPERATOR) {
+        m->flags |= SYM_OPERATOR;
+        check_member_operator(s, type, decl);
+    }
 }
 
 /**
@@ -148,7 +195,8 @@ static void add_methods(semantic_t *s, symbol_t *type) {
         } else if (decl->flags & AST_DESTRUCTOR) {
             add_method(s, type, &type->destructor, decl);
         } else {
-            if (symbols_find(type->fields, decl->text, decl->length)) {
+            bool named = !(decl->flags & AST_OPERATOR); /* CAST may be a field's name too */
+            if (named && symbols_find(type->fields, decl->text, decl->length)) {
                 semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
             }
             add_method(s, type, &type->methods, decl);

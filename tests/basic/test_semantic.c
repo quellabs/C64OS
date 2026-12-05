@@ -684,6 +684,124 @@ static void test_declare(void) {
     CHECK(fails("DECLARE CONSTRUCTOR f ()", BASIC_ERR_SYNTAX, 1));
 }
 
+/* A TYPE for the OPERATOR tests: their own lines start at 4. */
+#define OP_TYPE "TYPE V\n    x AS INTEGER\nEND TYPE\n"
+
+/**
+ * Checks OPERATORs: where they may stand, their heads as fbc checks them,
+ * and the operations that find none.
+ */
+static void test_operators(void) {
+    CHECK(passes(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\nRETURN a\nEND OPERATOR\n"
+                         "DIM p AS V\np = p + p"));
+    CHECK(passes("TYPE T\ncast AS INTEGER\nlet AS INTEGER\noperator AS INTEGER\nEND TYPE"));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\n    FUNCTION = a\nEND OPERATOR",
+                BASIC_ERR_EXPECTED_OPERATOR, 5));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\n    PROPERTY = a\nEND OPERATOR",
+                BASIC_ERR_ILLEGAL_OUTSIDE_PROPERTY, 5));
+    CHECK(fails(OP_TYPE "SUB s\n    OPERATOR = 1\nEND SUB", BASIC_ERR_ILLEGAL_OUTSIDE_OPERATOR, 5));
+    CHECK(fails(OP_TYPE "SUB s\n    EXIT OPERATOR\nEND SUB", BASIC_ERR_ILLEGAL_OUTSIDE_OPERATOR, 5));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\n    RETURN\nEND OPERATOR",
+                BASIC_ERR_EXPECTED_EXPRESSION, 5));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\nEND FUNCTION",
+                BASIC_ERR_SYNTAX, 5));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\n    PRINT 1",
+                BASIC_ERR_EXPECTED_END_OPERATOR, 4));
+    CHECK(fails(OP_TYPE "OPERATOR ANDALSO (a AS V, b AS V) AS V\nEND OPERATOR",
+                BASIC_ERR_EXPECTED_OPERATOR, 4));
+    CHECK(fails(OP_TYPE "OPERATOR = 1", BASIC_ERR_EXPECTED_RESULT_TYPE, 4));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V)\nEND OPERATOR", BASIC_ERR_EXPECTED_RESULT_TYPE,
+                4));
+
+    /* The same parameters twice, whatever the result or the names. */
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\nRETURN a\nEND OPERATOR\n"
+                        "OPERATOR + (q AS V, r AS V) AS V\nRETURN q\nEND OPERATOR",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\nEND OPERATOR\n"
+                        "OPERATOR + (a AS V, b AS V) AS INTEGER\nEND OPERATOR",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(fails(OP_TYPE "OPERATOR NOT (a AS V) AS V\nRETURN a\nEND OPERATOR\n"
+                        "OPERATOR NOT (a AS V, b AS V) AS V\nRETURN a\nEND OPERATOR",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 7));
+
+    /* Members and the others. */
+    CHECK(fails(OP_TYPE "OPERATOR CAST (a AS V) AS INTEGER\nEND OPERATOR",
+                BASIC_ERR_OPERATOR_MUST_BE_MEMBER, 4));
+    CHECK(fails(OP_TYPE "OPERATOR LET (a AS V, b AS INTEGER)\nEND OPERATOR",
+                BASIC_ERR_OPERATOR_MUST_BE_MEMBER, 4));
+    CHECK(fails(OP_TYPE "OPERATOR FOR (a AS V)\nEND OPERATOR", BASIC_ERR_OPERATOR_MUST_BE_MEMBER,
+                4));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR + (b AS V) AS V\nEND TYPE",
+                BASIC_ERR_OPERATOR_CANNOT_BE_MEMBER, 3));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR += (b AS V) AS V\nEND TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS INTEGER, b AS INTEGER) AS INTEGER\nRETURN 1\n"
+                        "END OPERATOR",
+                BASIC_ERR_NEED_UDT_PARAMETER, 4));
+    CHECK(fails(OP_TYPE "OPERATOR - (a AS INTEGER) AS INTEGER\nRETURN 1\nEND OPERATOR",
+                BASIC_ERR_NEED_UDT_PARAMETER, 4));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR LET (BYVAL b AS V)\nEND TYPE",
+                BASIC_ERR_CLONING_BYVAL, 3));
+    CHECK(passes("TYPE V\nx AS INTEGER\nDECLARE OPERATOR LET (b AS V)\nEND TYPE"));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR CAST () AS V\nEND TYPE",
+                BASIC_ERR_SAME_PARAMETER_AND_RESULT, 3));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR FOR (n AS INTEGER)\nEND TYPE",
+                BASIC_ERR_PARAMETER_NOT_PARENT, 3));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR NEXT (BYREF e AS V) AS DOUBLE\nEND TYPE",
+                BASIC_ERR_INVALID_RESULT_TYPE, 3));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR NEXT () AS INTEGER\nEND TYPE",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR STEP () AS INTEGER\nEND TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR LET (n AS INTEGER)\nEND TYPE\n"
+                "OPERATOR V.LET (n AS INTEGER)\nEND OPERATOR\nOPERATOR V.LET (b AS V)\n"
+                "END OPERATOR",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 7));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR LET (n AS INTEGER)\nEND TYPE\n"
+                "OPERATOR V.LET (n AS INTEGER)\n    RETURN 1\nEND OPERATOR",
+                BASIC_ERR_SYNTAX, 6));
+    CHECK(fails("TYPE V\nx AS INTEGER\nDECLARE OPERATOR LET (n AS INTEGER)\nEND TYPE\n"
+                "OPERATOR V.LET (n AS INTEGER)\n    OPERATOR = 1\nEND OPERATOR",
+                BASIC_ERR_SYNTAX, 6));
+
+    /* DECLARE OPERATOR, and its definition. */
+    CHECK(fails(OP_TYPE "DECLARE OPERATOR + (a AS V, b AS V) AS V\nDIM p AS V\np = p + p",
+                BASIC_ERR_UNDEFINED_REFERENCE, 6));
+    CHECK(fails(OP_TYPE "DECLARE OPERATOR + (a AS V, b AS V) AS V\n"
+                        "OPERATOR + (a AS V, b AS V) AS INTEGER\nEND OPERATOR",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 5));
+    CHECK(fails(OP_TYPE "DECLARE OPERATOR + (a AS V, b AS V) AS V\n"
+                        "DECLARE OPERATOR + (a AS V, b AS V) AS V",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+
+    /* Operations no OPERATOR takes. */
+    CHECK(fails(OP_TYPE "DIM p AS V\np = -p", BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails(OP_TYPE "OPERATOR <> (a AS V, b AS V) AS INTEGER\nRETURN 0\nEND OPERATOR\n"
+                        "DIM p AS V\nPRINT p = p",
+                BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\nRETURN a\nEND OPERATOR\n"
+                        "DIM p AS V\nPRINT 1 + p",
+                BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\nRETURN a\nEND OPERATOR\n"
+                        "DIM p AS V, q AS V\np += q\np -= q",
+                BASIC_ERR_TYPE_MISMATCH, 9));
+    CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\n    RETURN 1\nEND OPERATOR",
+                BASIC_ERR_INVALID_ASSIGNMENT, 5));
+    CHECK(fails(OP_TYPE "FUNCTION f () AS V\n    RETURN 1\nEND FUNCTION",
+                BASIC_ERR_INVALID_ASSIGNMENT, 5));
+
+    /* LET alone neither takes += nor values of other types. */
+    const char *let = "TYPE L\nx AS INTEGER\nDECLARE OPERATOR LET (n AS INTEGER)\nEND TYPE\n"
+                      "OPERATOR L.LET (n AS INTEGER)\nEND OPERATOR\n";
+    char src[512];
+    snprintf(src, sizeof src, "%sDIM l1 AS L\nl1 += 1", let);
+    CHECK(fails(src, BASIC_ERR_TYPE_MISMATCH, 8));
+    snprintf(src, sizeof src, "%sDIM l1 AS L\nl1 = \"7\"", let);
+    CHECK(fails(src, BASIC_ERR_INVALID_ASSIGNMENT, 8));
+    snprintf(src, sizeof src, "%sDIM l2 AS L = 3", let);
+    CHECK(fails(src, BASIC_ERR_INVALID_DATA_TYPES, 7));
+}
+
 /**
  * The slots values live in: parameters and own variables in the frame,
  * STATIC and the main program's in global slots.
@@ -831,6 +949,7 @@ void test_semantic(void) {
     test_builtins();
     test_procedures();
     test_declare();
+    test_operators();
     test_slots();
     test_placement();
     test_labels();

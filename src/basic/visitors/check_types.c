@@ -17,7 +17,12 @@
  * A record (a value of a TYPE) only goes where a value is put or passed
  * as a whole: "=", an argument, a starting value, a FUNCTION's result;
  * there it must be of the same TYPE. Anywhere else, in operators, PRINT,
- * INPUT or a built-in, it is a TYPE MISMATCH.
+ * INPUT or a built-in, it is a TYPE MISMATCH, unless an OPERATOR takes
+ * it: an operator, a sign or one of the functions fbc counts as
+ * operators (ABS, LEN and the others) with a record among its operands
+ * calls the OPERATOR that fits them, an assignment to a record its TYPE's
+ * LET, a compound one its TYPE's self version (+=), or else is done as
+ * the operator and "=": a += b as a = a + b (operator.c).
  */
 #include "basic/builtins.h"
 #include "basic/interpreter/number.h"
@@ -30,6 +35,7 @@ typedef struct {
 } checker_t;
 
 static basic_type_t check_target(semantic_t *s, ast_node_t *node);
+static void         check_assign(semantic_t *s, ast_node_t *node);
 static void         check_initializer(semantic_t *s, ast_node_t *value, const symbol_t *sym,
                                       const ast_node_t *bounds);
 static void         check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args);
@@ -575,6 +581,63 @@ static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Makes an operation with a record among its operands the call of the
+ * OPERATOR that fits them; with none, it is a TYPE MISMATCH.
+ *
+ * @param s     the analysis
+ * @param node  the BINARY, UNARY or BUILTIN, its operands checked
+ * @param args  its operands, as a list
+ * @return      the call's type
+ */
+static basic_type_t record_operation(semantic_t *s, ast_node_t *node, ast_node_t *args) {
+    symbol_t *op = operator_global(s, node->op, args, node->line);
+    if (!op) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    operator_call(s, node, op, args);
+    return name_type(s, node);
+}
+
+/**
+ * The type of a sign's or NOT's result, checking its operand: a number,
+ * or a record an OPERATOR takes.
+ *
+ * @param s     the analysis
+ * @param node  the UNARY
+ * @return      its type
+ */
+static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
+    basic_type_t type = check_expression(s, node->a);
+    if (type == TYPE_RECORD) {
+        return record_operation(s, node, node->a);
+    }
+    if (type != TYPE_DOUBLE) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    return TYPE_DOUBLE;
+}
+
+/**
+ * The type of a built-in function's result, checking its arguments; a
+ * record given to one fbc counts as an operator calls the OPERATOR of its
+ * name instead.
+ *
+ * @param s     the analysis
+ * @param node  the BUILTIN
+ * @return      its type
+ */
+static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
+    ast_node_t *arg = node->a;
+    if (token_operator_function(node->op) && arg && !arg->next
+        && check_expression(s, arg) == TYPE_RECORD) {
+        return record_operation(s, node, arg);
+    }
+    const builtin_t *sig = builtin_function(node->op);
+    check_builtin(s, sig, node->a, node->line);
+    return sig->result;
+}
+
+/**
  * The type of an operator's result, checking its operands.
  *
  * @param s     the analysis
@@ -582,8 +645,12 @@ static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
  * @return      its type
  */
 static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
-    basic_type_t left  = value_type(s, node->a);
-    basic_type_t right = value_type(s, node->b);
+    basic_type_t left  = check_expression(s, node->a);
+    basic_type_t right = check_expression(s, node->b);
+    if (left == TYPE_RECORD || right == TYPE_RECORD) {
+        node->a->next = node->b;
+        return record_operation(s, node, node->a);
+    }
 
     switch (node->op) {
     case TOK_AMPERSAND:
@@ -640,15 +707,11 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_CONSTRUCT:
         type = TYPE_RECORD; /* its arguments were checked when it was made */
         break;
-    case AST_BUILTIN: {
-        const builtin_t *sig = builtin_function(node->op);
-        check_builtin(s, sig, node->a, node->line);
-        type = sig->result;
+    case AST_BUILTIN:
+        type = builtin_type(s, node);
         break;
-    }
     case AST_UNARY:
-        expect(s, node->a, TYPE_DOUBLE);
-        type = TYPE_DOUBLE;
+        type = unary_type(s, node);
         break;
     case AST_BINARY:
         type = binary_type(s, node);
@@ -761,6 +824,44 @@ static void check_property_assign(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks an assignment to a record through an OPERATOR of its TYPE: LET
+ * for "=", the self version for a compound one (+=), if one fits the
+ * value. A compound one with none is done as the operator and "=": a += b
+ * as a = a + b.
+ *
+ * @param s     the analysis
+ * @param node  the ASSIGN, its target a record
+ * @return      true if it was checked so; false for a plain "="
+ */
+static bool assign_operator(semantic_t *s, ast_node_t *node) {
+    const symbol_t *type = node->a->symbol->record;
+    ast_node_t     *args = node->b;
+    if (node->b->kind != AST_RECORD) {
+        check_expression(s, node->b);
+    }
+    symbol_t *op = operator_member(s, type, node->op, args, node->line);
+    if (op) {
+        operator_assign(s, node, op);
+        check_method(s, node->b, node->a);
+        return true;
+    }
+    if (node->op == TOK_EQUAL) {
+        return false;
+    }
+
+    /* a = a + b, the target read again as the operator's operand. */
+    ast_node_t *binary = ast_new(s->arena, AST_BINARY, node->line);
+    binary->op         = node->op;
+    binary->a          = ast_new(s->arena, AST_NAME, node->line);
+    *binary->a         = *node->a;
+    binary->b          = node->b;
+    node->b            = binary;
+    node->op           = TOK_EQUAL;
+    check_assign(s, node);
+    return true;
+}
+
+/**
  * Checks an assignment: = takes the target's type (for a record, its
  * TYPE), += numbers or strings, &= gives a string anything, the others
  * take numbers.
@@ -775,8 +876,8 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
     }
     basic_type_t target = check_target(s, node->a);
     if (target == TYPE_RECORD) {
-        if (node->op != TOK_EQUAL) {
-            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        if (assign_operator(s, node)) {
+            return;
         }
         if (node->b->kind != AST_RECORD && check_expression(s, node->b) != TYPE_RECORD) {
             semantic_raise(s, BASIC_ERR_INVALID_ASSIGNMENT, node->line); /* r = 5 */
@@ -944,6 +1045,10 @@ static void check_call(checker_t *c, ast_node_t *node) {
     default: /* RETURN and RESULT: the FUNCTION's type */
         if (node->a && node->kind == AST_RETURN) {
             construct_from(c->s, node->a, c->procedure->record, false);
+        }
+        if (node->a && c->procedure->type == TYPE_RECORD && node->a->kind != AST_RECORD
+            && node->a->kind != AST_CONSTRUCT && check_expression(c->s, node->a) != TYPE_RECORD) {
+            semantic_raise(c->s, BASIC_ERR_INVALID_ASSIGNMENT, node->line); /* RETURN 1 */
         }
         if (node->a) {
             expect_like(c->s, node->a, c->procedure->type, c->procedure->record);

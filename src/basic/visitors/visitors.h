@@ -55,5 +55,10 @@ symbol_t    *select_overload(semantic_t *s, symbol_t *list, const symbol_t *firs
 void         property_get(semantic_t *s, ast_node_t *member, bool indexed);
 void         property_set(semantic_t *s, ast_node_t *member);
 void         property_call(semantic_t *s, const ast_node_t *call);
+symbol_t    *operator_global(semantic_t *s, token_type_t op, ast_node_t *args, uint32_t line);
+symbol_t    *operator_member(semantic_t *s, const symbol_t *type, token_type_t op, ast_node_t *args,
+                             uint32_t line);
+void         operator_call(semantic_t *s, ast_node_t *node, symbol_t *op, ast_node_t *args);
+void         operator_assign(semantic_t *s, ast_node_t *node, symbol_t *op);
 
 #endif

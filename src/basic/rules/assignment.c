@@ -158,7 +158,7 @@ ast_node_t *rule_assignment(parser_t *p) {
 }
 
 /**
- * Reads FUNCTION = value, or PROPERTY = value.
+ * Reads FUNCTION = value, PROPERTY = value or OPERATOR = value.
  *
  * @param p  the parser
  * @return   its RESULT node

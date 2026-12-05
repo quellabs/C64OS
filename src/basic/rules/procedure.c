@@ -5,6 +5,14 @@
  * cannot be typed at READY. A member procedure is written SUB Type.name,
  * after DECLARE SUB name in the TYPE; a PROPERTY Type.name is a member SUB
  * (a setter) or, with a result type, a member FUNCTION (a getter).
+ *
+ * An OPERATOR op (parameters) [AS type] is a FUNCTION, or a SUB without a
+ * result type, named after its operator (docs/basic.md, "Operator
+ * overloading"). The operators that change their record (+= and the other
+ * self versions, LET, CAST, FOR, STEP, NEXT) are members, OPERATOR
+ * Type.+= (...), declared in the TYPE; the others stand on their own.
+ * The checks fbc makes on the head alone are made here
+ * (parser-proc.bas, hCheckOpOvlParams); those that need the types, later.
  */
 #include "basic/rules/rules.h"
 
@@ -29,6 +37,192 @@ static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
     node->text   = p->lx.source + t.offset;
     node->length = t.length;
     node->d      = owner;
+    return node;
+}
+
+/**
+ * Whether a token is an operator of two operands that has a self version
+ * (FreeBASIC's cOperator): + and the others, MOD, the logical ones.
+ *
+ * @param type  the token
+ * @return      true for such an operator
+ */
+static bool binary_operator(token_type_t type) {
+    switch (type) {
+    case TOK_PLUS:
+    case TOK_MINUS:
+    case TOK_STAR:
+    case TOK_SLASH:
+    case TOK_BACKSLASH:
+    case TOK_CARET:
+    case TOK_AMPERSAND:
+    case TOK_MOD:
+    case TOK_SHL:
+    case TOK_SHR:
+    case TOK_AND:
+    case TOK_OR:
+    case TOK_XOR:
+    case TOK_EQV:
+    case TOK_IMP:
+    case TOK_ANDALSO:
+    case TOK_ORELSE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * Whether a token is an operator without a self version: a comparison,
+ * NOT, or a function fbc counts as an operator (ABS, LEN and the others).
+ *
+ * @param type  the token
+ * @return      true for such an operator
+ */
+static bool plain_operator(token_type_t type) {
+    switch (type) {
+    case TOK_EQUAL:
+    case TOK_UNEQUAL:
+    case TOK_LESS:
+    case TOK_GREATER:
+    case TOK_LESS_EQUAL:
+    case TOK_GREATER_EQUAL:
+    case TOK_NOT:
+        return true;
+    default:
+        return token_operator_function(type);
+    }
+}
+
+/**
+ * The length of a NUL-terminated name.
+ *
+ * @param text  the name
+ * @return      its length
+ */
+static uint32_t name_length(const char *text) {
+    uint32_t n = 0;
+    while (text[n]) {
+        n++;
+    }
+    return n;
+}
+
+/**
+ * Reads the operator an OPERATOR is named by, which names its node: "+",
+ * "+=" for a self version (op followed by "="), "LET". A self operator
+ * must be a member, any other must not be (OPERATOR MUST BE A MEMBER
+ * FUNCTION, OPERATOR CANNOT BE ...); ANDALSO and ORELSE cannot be
+ * overloaded (EXPECTED OPERATOR).
+ *
+ * @param p       the parser
+ * @param node    the DECLARE, SUB or FUNCTION
+ * @param member  true in a TYPE, or after Type.
+ */
+static void operator_name(parser_t *p, ast_node_t *node, bool member) {
+    token_t t   = lexer_next(&p->lx);
+    bool self   = t.type == TOK_LET || t.type == TOK_CAST || t.type == TOK_FOR || t.type == TOK_STEP
+                  || t.type == TOK_NEXT;
+    bool binary = binary_operator(t.type);
+    if (!self && !binary && !plain_operator(t.type)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_OPERATOR, t.line);
+    }
+    if (binary) {
+        self = lexer_optional_match(&p->lx, TOK_EQUAL, NULL);
+    }
+    if (t.type == TOK_ANDALSO || t.type == TOK_ORELSE) {
+        parser_raise(p, BASIC_ERR_EXPECTED_OPERATOR, t.line);
+    }
+    if (self != member) {
+        parser_raise(p,
+                     self ? BASIC_ERR_OPERATOR_MUST_BE_MEMBER : BASIC_ERR_OPERATOR_CANNOT_BE_MEMBER,
+                     t.line);
+    }
+
+    node->flags |= AST_OPERATOR | (self ? AST_SELF : 0);
+    node->oper   = t.type;
+    node->text   = self && binary ? token_self_name(t.type) : token_name(t.type);
+    node->length = name_length(node->text);
+}
+
+/**
+ * How many parameters an OPERATOR takes, as fbc counts them (a member's
+ * record not among them): two for an operator of two operands, one for +
+ * and - written as signs; one for the self versions and LET; none for
+ * CAST; FOR and STEP take the step or not, NEXT the end and maybe the
+ * step.
+ *
+ * @param node  the OPERATOR
+ * @param min   gets the fewest
+ * @param max   gets the most
+ */
+static void operator_parameters(const ast_node_t *node, uint32_t *min, uint32_t *max) {
+    token_type_t oper       = node->oper;
+    bool         self       = node->flags & AST_SELF;
+    bool         comparison = oper >= TOK_EQUAL && oper <= TOK_GREATER_EQUAL;
+    *min = *max = 1;
+    if (oper == TOK_CAST) {
+        *min = *max = 0;
+    } else if (oper == TOK_FOR || oper == TOK_STEP) {
+        *min = 0;
+    } else if (oper == TOK_NEXT) {
+        *max = 2;
+    } else if (!self && (binary_operator(oper) || comparison)) {
+        *min = (oper == TOK_PLUS || oper == TOK_MINUS) ? 1 : 2;
+        *max = 2;
+    }
+}
+
+/**
+ * Reads what follows an OPERATOR's parameters: the result type, which
+ * makes it a FUNCTION; and checks the parameters' count. The self
+ * versions, LET, FOR and STEP have none (EXPECTED END-OF-LINE); every
+ * other must say it (EXPECTED EXPLICIT RESULT TYPE), NEXT an INTEGER
+ * (INVALID RESULT TYPE FOR THIS OPERATOR).
+ *
+ * @param p     the parser
+ * @param node  the DECLARE, SUB or FUNCTION, its parameters read
+ */
+static void operator_tail(parser_t *p, ast_node_t *node) {
+    bool valued = !(node->flags & AST_SELF) || node->oper == TOK_CAST || node->oper == TOK_NEXT;
+    bool typed  = lexer_peek(&p->lx).type == TOK_AS;
+    if (typed && !valued) {
+        parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+    }
+    if (!typed && valued) {
+        parser_raise(p, BASIC_ERR_EXPECTED_RESULT_TYPE, node->line);
+    }
+    if (typed) {
+        lexer_next(&p->lx);
+        node->op = rule_type(p, &node->c);
+        if (node->kind == AST_SUB) {
+            node->kind = AST_FUNCTION;
+        }
+    }
+
+    uint32_t min, max, count = ast_list_count(node->a);
+    operator_parameters(node, &min, &max);
+    if (count < min || count > max) {
+        parser_raise(p, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, node->line);
+    }
+    if (node->oper == TOK_NEXT && node->op != TOK_INTEGER) {
+        parser_raise(p, BASIC_ERR_INVALID_RESULT_TYPE, node->line);
+    }
+}
+
+/**
+ * Reads DECLARE OPERATOR op [(parameters)] [AS type], after OPERATOR.
+ *
+ * @param p       the parser
+ * @param t       OPERATOR, already taken
+ * @param member  true in a TYPE
+ * @return        its DECLARE node
+ */
+static ast_node_t *operator_declaration(parser_t *p, token_t t, bool member) {
+    ast_node_t *node = parser_node(p, AST_DECLARE, t.line);
+    operator_name(p, node, member);
+    node->a = rule_parameters(p);
+    operator_tail(p, node);
     return node;
 }
 
@@ -79,23 +273,28 @@ static void property_tail(parser_t *p, ast_node_t *node, uint32_t line) {
 
 /**
  * Reads DECLARE SUB name [(parameters)], DECLARE FUNCTION name
- * [(parameters)] AS type or DECLARE PROPERTY name [(parameters)] [AS type]
- * in a TYPE: a member procedure, defined later as SUB Type.name; or
- * DECLARE CONSTRUCTOR or DESTRUCTOR.
+ * [(parameters)] AS type, DECLARE PROPERTY name [(parameters)] [AS type]
+ * or DECLARE OPERATOR op [(parameters)] [AS type]; in a TYPE, a member
+ * procedure, defined later as SUB Type.name, or DECLARE CONSTRUCTOR or
+ * DESTRUCTOR.
  *
- * @param p  the parser
- * @return   its DECLARE node
+ * @param p       the parser
+ * @param member  true in a TYPE
+ * @return        its DECLARE node
  */
-ast_node_t *rule_member_declaration(parser_t *p) {
+static ast_node_t *declaration(parser_t *p, bool member) {
     lexer_match(&p->lx, TOK_DECLARE);
     token_t t = lexer_peek(&p->lx);
     if (t.type != TOK_SUB && t.type != TOK_FUNCTION && t.type != TOK_CONSTRUCTOR
-        && t.type != TOK_DESTRUCTOR && t.type != TOK_PROPERTY) {
+        && t.type != TOK_DESTRUCTOR && t.type != TOK_PROPERTY && t.type != TOK_OPERATOR) {
         parser_unexpected(p);
     }
     lexer_next(&p->lx);
     if (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR) {
         return special_declaration(p, t);
+    }
+    if (t.type == TOK_OPERATOR) {
+        return operator_declaration(p, t, member);
     }
 
     /* A keyword proper is no name for it (FreeBASIC: DUPLICATED DEFINITION). */
@@ -115,9 +314,20 @@ ast_node_t *rule_member_declaration(parser_t *p) {
 }
 
 /**
- * Reads DECLARE SUB name [(parameters)] or DECLARE FUNCTION name
- * [(parameters)] AS type in the program itself: a SUB or FUNCTION defined
- * later, maybe after it is called.
+ * Reads a member procedure's DECLARE in a TYPE.
+ *
+ * @param p  the parser
+ * @return   its DECLARE node
+ */
+ast_node_t *rule_member_declaration(parser_t *p) {
+    return declaration(p, true);
+}
+
+/**
+ * Reads DECLARE SUB name [(parameters)], DECLARE FUNCTION name
+ * [(parameters)] AS type or DECLARE OPERATOR op (...) in the program
+ * itself: a SUB, FUNCTION or OPERATOR defined later, maybe after it is
+ * called.
  *
  * @param p  the parser
  * @return   its DECLARE node
@@ -127,11 +337,32 @@ ast_node_t *rule_declare(parser_t *p) {
         parser_raise(p, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, lexer_peek(&p->lx).line);
     }
     token_type_t t = lexer_lookahead(&p->lx);
-    if (t != TOK_SUB && t != TOK_FUNCTION) {
+    if (t != TOK_SUB && t != TOK_FUNCTION && t != TOK_OPERATOR) {
         lexer_next(&p->lx);
         parser_unexpected(p);
     }
-    return rule_member_declaration(p);
+    return declaration(p, false);
+}
+
+/**
+ * Reads the head of OPERATOR [Type.]op [(parameters)] [AS type], after
+ * the keyword: a SUB, or a FUNCTION with a result type, whose TYPE's name
+ * for a member goes to d.
+ *
+ * @param p  the parser
+ * @param t  OPERATOR, already taken
+ * @return   its node
+ */
+static ast_node_t *operator_head(parser_t *p, token_t t) {
+    ast_node_t *node = parser_node(p, AST_SUB, t.line);
+    if (lexer_peek(&p->lx).type == TOK_IDENTIFIER) {
+        node->d = parser_name(p, AST_NAME);
+        lexer_match(&p->lx, TOK_DOT);
+    }
+    operator_name(p, node, node->d != NULL);
+    node->a = rule_parameters(p);
+    operator_tail(p, node);
+    return node;
 }
 
 /**
@@ -161,7 +392,7 @@ static ast_node_t *special_head(parser_t *p, token_t t) {
  * The block end and the error for a missing one of a procedure.
  *
  * @param type   its keyword: TOK_SUB, TOK_FUNCTION, TOK_CONSTRUCTOR,
- *               TOK_DESTRUCTOR or TOK_PROPERTY
+ *               TOK_DESTRUCTOR, TOK_PROPERTY or TOK_OPERATOR
  * @param error  gets the error for a missing end
  * @return       its block end
  */
@@ -179,6 +410,9 @@ static block_end_t procedure_end(token_type_t type, basic_error_code_t *error) {
     case TOK_PROPERTY:
         *error = BASIC_ERR_EXPECTED_END_PROPERTY;
         return BLOCK_END_PROPERTY;
+    case TOK_OPERATOR:
+        *error = BASIC_ERR_EXPECTED_END_OPERATOR;
+        return BLOCK_END_OPERATOR;
     default:
         *error = BASIC_ERR_EXPECTED_END_DESTRUCTOR;
         return BLOCK_END_DESTRUCTOR;
@@ -202,8 +436,8 @@ static const ast_node_t *owner_type(const parser_t *p, const ast_node_t *name) {
 }
 
 /**
- * Reads a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR or PROPERTY, up to its
- * END SUB or the like.
+ * Reads a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR, up
+ * to its END SUB or the like.
  *
  * @param p  the parser
  * @return   its SUB or FUNCTION node
@@ -216,6 +450,8 @@ ast_node_t *rule_procedure(parser_t *p) {
     ast_node_t *node;
     if (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR) {
         node = special_head(p, t);
+    } else if (t.type == TOK_OPERATOR) {
+        node = operator_head(p, t);
     } else {
         node       = procedure_name(p, t.type == TOK_FUNCTION ? AST_FUNCTION : AST_SUB);
         node->line = t.line;

@@ -25,6 +25,11 @@
  * own (SUBs with SYM_CONSTRUCTOR, whose record is the TYPE), its
  * destructor apart. A PROPERTY is a member procedure with SYM_PROPERTY: a
  * FUNCTION for a getter, a SUB for a setter.
+ *
+ * An OPERATOR has SYM_OPERATOR and is named after its operator ("+",
+ * "+=", "CAST"): a member one among its TYPE's member procedures, any
+ * other a FUNCTION of the main program's scope, where several of one
+ * name may stand if each takes other parameters.
  */
 #ifndef SIXTYFOUR_BASIC_SYMBOLS_H
 #define SIXTYFOUR_BASIC_SYMBOLS_H
@@ -58,6 +63,7 @@ enum {
                                  or a field's */
     SYM_RESULT_SET  = 1 << 9,  /* a FUNCTION whose result is set by FUNCTION = value */
     SYM_PROPERTY    = 1 << 10, /* a member procedure that is a PROPERTY's getter or setter */
+    SYM_OPERATOR    = 1 << 11, /* an OPERATOR */
 };
 
 struct symbol {

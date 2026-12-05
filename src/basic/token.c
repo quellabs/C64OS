@@ -1,4 +1,5 @@
 #include "basic/token.h"
+#include <stddef.h>
 
 #define BASIC_KEYWORD_ENTRY(name, text, dollar) { text, TOK_##name, dollar },
 
@@ -185,6 +186,80 @@ bool token_operator(token_type_t type) {
     case TOK_SHL:
     case TOK_SHR:
     case TOK_XOR:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * The name of an operator's self version, as an OPERATOR is named in a
+ * TYPE: "+=" for +, "MOD=" for MOD (FreeBASIC's astGetOpSelfVer).
+ *
+ * @param type  the operator's token
+ * @return      the name; NULL for an operator that has no self version
+ */
+const char *token_self_name(token_type_t type) {
+    switch (type) {
+    case TOK_PLUS:
+        return "+=";
+    case TOK_MINUS:
+        return "-=";
+    case TOK_STAR:
+        return "*=";
+    case TOK_SLASH:
+        return "/=";
+    case TOK_BACKSLASH:
+        return "\\=";
+    case TOK_CARET:
+        return "^=";
+    case TOK_AMPERSAND:
+        return "&=";
+    case TOK_MOD:
+        return "MOD=";
+    case TOK_SHL:
+        return "SHL=";
+    case TOK_SHR:
+        return "SHR=";
+    case TOK_AND:
+        return "AND=";
+    case TOK_OR:
+        return "OR=";
+    case TOK_XOR:
+        return "XOR=";
+    case TOK_EQV:
+        return "EQV=";
+    case TOK_IMP:
+        return "IMP=";
+    default:
+        return NULL;
+    }
+}
+
+/**
+ * Whether a built-in function is one fbc counts as an operator, which an
+ * OPERATOR may be named after, to take a record (FreeBASIC's cOperator).
+ *
+ * @param type  the function's keyword
+ * @return      true for ABS, LEN and the others
+ */
+bool token_operator_function(token_type_t type) {
+    switch (type) {
+    case TOK_ABS:
+    case TOK_SGN:
+    case TOK_FIX:
+    case TOK_FRAC:
+    case TOK_INT:
+    case TOK_EXP:
+    case TOK_LOG:
+    case TOK_SIN:
+    case TOK_ASIN:
+    case TOK_COS:
+    case TOK_ACOS:
+    case TOK_TAN:
+    case TOK_ATN:
+    case TOK_SQR:
+    case TOK_LEN:
         return true;
     default:
         return false;

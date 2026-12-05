@@ -453,8 +453,82 @@ map(1).spot.x += 1
   = 1` sets a field of that record, which is then thrown away; but if the
   property also has a setter, fbc reads that as the setter's and finds no
   field (`?UNDEFINED SYMBOL ERROR`).
-- Not yet: operators of a `TYPE`, access rules (`PRIVATE`), static
-  members, inheritance, `UNION`, and fixed-length strings.
+- Operators can be **overloaded** for records: an `OPERATOR` says what
+  an operator does when a record is among its operands. Most stand on
+  their own and take the operands as parameters, at least one of them a
+  record; those that change their record (`LET` and the compound
+  assignments) are members of its `TYPE`, declared in it.
+
+  ```basic
+  TYPE Vec
+      x AS DOUBLE
+      y AS DOUBLE
+      DECLARE OPERATOR += (b AS Vec)
+      DECLARE OPERATOR LET (n AS DOUBLE)
+  END TYPE
+
+  OPERATOR + (a AS Vec, b AS Vec) AS Vec
+      RETURN TYPE<Vec>(a.x + b.x, a.y + b.y)
+  END OPERATOR
+
+  OPERATOR * (a AS Vec, k AS DOUBLE) AS Vec
+      RETURN TYPE<Vec>(a.x * k, a.y * k)
+  END OPERATOR
+
+  OPERATOR - (a AS Vec) AS Vec              ' the sign
+      RETURN TYPE<Vec>(-a.x, -a.y)
+  END OPERATOR
+
+  OPERATOR = (a AS Vec, b AS Vec) AS INTEGER
+      RETURN a.x = b.x ANDALSO a.y = b.y
+  END OPERATOR
+
+  OPERATOR ABS (a AS Vec) AS DOUBLE
+      RETURN SQR(a.x ^ 2 + a.y ^ 2)
+  END OPERATOR
+
+  OPERATOR Vec.+= (b AS Vec)
+      x += b.x
+      y += b.y
+  END OPERATOR
+
+  OPERATOR Vec.LET (n AS DOUBLE)
+      x = n
+      y = n
+  END OPERATOR
+
+  DIM a AS Vec = TYPE<Vec>(3, 4), b AS Vec
+  b = 1                                  ' LET: b is (1, 1)
+  b += a * 2                             ' b is (7, 9)
+  PRINT ABS(a); a = b                    ' 5  0
+  ```
+
+  The operators that can be overloaded on their own are `+ - * / \ ^ &
+  MOD SHL SHR AND OR XOR EQV IMP`, the comparisons, the signs `-` and `+`
+  (with one parameter), `NOT`, and the functions `ABS SGN FIX FRAC INT
+  EXP LOG SIN ASIN COS ACOS TAN ATN SQR LEN`. `OPERATOR = value`,
+  `RETURN value` or `EXIT OPERATOR` end one, as in a `FUNCTION`; it must
+  say its result type, which for a comparison may be any. Several of one
+  operator may take other types, and the one that fits the operands is
+  called, as for overloaded procedures; one written with the same
+  parameters twice is `?DUPLICATED DEFINITION ERROR`, whatever its
+  result. `ANDALSO` and `ORELSE` cannot be overloaded, and `<>` is not
+  made of `=`. An operator no `OPERATOR` fits is `?TYPE MISMATCH ERROR`,
+  as before. As for any procedure, a record is passed `BYREF` unless
+  `BYVAL` is written, and the operands are worked out the last first.
+  `DECLARE OPERATOR` may come first, as for a `SUB`.
+- The member operators are the compound assignments (`OPERATOR Vec.+=`,
+  `OPERATOR Vec.MOD=`, one parameter each) and `LET`, which `a = value`
+  calls when it fits the value. A record put into a record of its `TYPE`
+  that no `LET` takes is copied as before; any other value is `?INVALID
+  ASSIGNMENT/CONVERSION ERROR`. `LET` does not start a record: `DIM r AS
+  Vec = 5` needs a constructor. Without its own compound assignment, `a
+  += b` is `a = a + b`. They have no result type, and leave with
+  `RETURN` or `EXIT OPERATOR`. `LET` cannot take a record of its own
+  `TYPE` `BYVAL`.
+- Not yet: `CAST` and the `FOR`, `STEP` and `NEXT` operators, access
+  rules (`PRIVATE`), static members, inheritance, `UNION`, and
+  fixed-length strings.
 
 ### Operators
 
@@ -857,7 +931,17 @@ keeps high numbers free for them). The numbers never change.
 | `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |
-| `INVALID ASSIGNMENT/CONVERSION` | a number or string put into a record, `r = 5` (*before*) |
+| `INVALID ASSIGNMENT/CONVERSION` | a number or string put into a record, `r = 5`, unless a `LET` of its `TYPE` takes it; `RETURN 5` in a `FUNCTION` that gives a record (*before*) |
+| `EXPECTED 'END OPERATOR'` | an `OPERATOR` without its `END OPERATOR` (*before*) |
+| `EXPECTED OPERATOR` | `OPERATOR` followed by something that cannot be overloaded, such as `ANDALSO`; `FUNCTION = value` in an `OPERATOR` (*before*) |
+| `EXPECTED EXPLICIT RESULT TYPE` | an `OPERATOR` that must give a result written without `AS type` (*before*) |
+| `ILLEGAL OUTSIDE AN OPERATOR BLOCK` | `OPERATOR = value` or `EXIT OPERATOR` outside an `OPERATOR` (*before*) |
+| `OPERATOR MUST BE A MEMBER FUNCTION`, `OPERATOR CANNOT BE A MEMBER FUNCTION` | `LET`, `CAST`, `FOR`, `STEP`, `NEXT` or a compound assignment written on its own; any other operator declared in a `TYPE` (*before*) |
+| `AT LEAST ONE PARAMETER MUST BE A USER-DEFINED TYPE` | an `OPERATOR` none of whose operands is a record (*before*) |
+| `PARAMETER AND RESULT CAN'T BE OF THE SAME TYPE` | `CAST` to its own `TYPE` (*before*) |
+| `INVALID RESULT TYPE FOR THIS OPERATOR` | `NEXT` that gives anything but an `INTEGER` (*before*) |
+| `INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS` | `FOR`, `STEP` or `NEXT` whose parameter is no record of its `TYPE` (*before*) |
+| `CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE` | `LET (BYVAL b AS Type)` in that `TYPE` (*before*) |
 | `EXPECTED '='` | a field alone as a statement, `r.x` (*before*) |
 | `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
 | `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
@@ -983,7 +1067,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- The rest of objects: operators, access rules, static members and
-  inheritance (member procedures, constructors, destructors and
-  properties exist).
+- The rest of objects: `CAST` and the `FOR` operators, access rules,
+  static members and inheritance (member procedures, constructors,
+  destructors, properties and operators exist).
   Pointers are not planned.

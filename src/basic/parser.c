@@ -252,6 +252,8 @@ block_end_t parser_block_end(const parser_t *p) {
         return BLOCK_END_DESTRUCTOR;
     case TOK_PROPERTY:
         return BLOCK_END_PROPERTY;
+    case TOK_OPERATOR:
+        return BLOCK_END_OPERATOR;
     default:
         return BLOCK_END_NONE;
     }
@@ -470,6 +472,9 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_CONSTRUCTOR:
     case TOK_DESTRUCTOR:
         return rule_procedure(p);
+    case TOK_OPERATOR:
+        /* Inside a procedure, OPERATOR = value sets an OPERATOR's result. */
+        return p->depth > 0 ? rule_result(p) : rule_procedure(p);
     case TOK_DECLARE:
         return rule_declare(p);
     case TOK_GOTO:

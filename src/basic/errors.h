@@ -135,7 +135,20 @@
       "DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB", 0)           \
     X(UNDEFINED_SYMBOL, "UNDEFINED SYMBOL", 0)                                                     \
     X(ILLEGAL_INSIDE_FUNCTIONS, "ILLEGAL INSIDE FUNCTIONS", 0)                                     \
-    X(ILLEGAL_INSIDE_COMPOUND, "ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK", 0)
+    X(ILLEGAL_INSIDE_COMPOUND, "ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK", 0)           \
+    X(EXPECTED_END_OPERATOR, "EXPECTED 'END OPERATOR'", 0)                                         \
+    X(EXPECTED_RESULT_TYPE, "EXPECTED EXPLICIT RESULT TYPE", 0)                                    \
+    X(EXPECTED_OPERATOR, "EXPECTED OPERATOR", 0)                                                   \
+    X(ILLEGAL_OUTSIDE_OPERATOR, "ILLEGAL OUTSIDE AN OPERATOR BLOCK", 0)                            \
+    X(OPERATOR_MUST_BE_MEMBER, "OPERATOR MUST BE A MEMBER FUNCTION", 0)                            \
+    X(OPERATOR_CANNOT_BE_MEMBER, "OPERATOR CANNOT BE A MEMBER FUNCTION", 0)                        \
+    X(NEED_UDT_PARAMETER, "AT LEAST ONE PARAMETER MUST BE A USER-DEFINED TYPE", 0)                 \
+    X(SAME_PARAMETER_AND_RESULT, "PARAMETER AND RESULT CAN'T BE OF THE SAME TYPE", 0)              \
+    X(INVALID_RESULT_TYPE, "INVALID RESULT TYPE FOR THIS OPERATOR", 0)                             \
+    X(PARAMETER_NOT_PARENT,                                                                        \
+      "INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS", 0)                   \
+    X(CLONING_BYVAL,                                                                               \
+      "CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

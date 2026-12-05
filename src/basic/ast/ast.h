@@ -105,10 +105,15 @@
  *             FUNCTION (getter), with flags PROPERTY
  *   FUNCTION  text: the name; a: the parameters; op: the result's type,
  *             and c its name as in DECL; body; d as for SUB
- *   DECLARE   a member procedure declared in a TYPE: text: the name; a:
- *             the parameters; op and c: a FUNCTION's result type, TOK_NONE
- *             for a SUB; flags CONSTRUCTOR, DESTRUCTOR or PROPERTY for
- *             those
+ *             An OPERATOR is a SUB or FUNCTION with flags OPERATOR:
+ *             oper: its operator's token (TOK_PLUS, TOK_NOT, TOK_LET),
+ *             text: its name, the operator's spelling ("+", "+=" for a
+ *             self operator, which also has flags SELF, as LET, CAST,
+ *             FOR, STEP and NEXT do); d for a member one
+ *   DECLARE   a procedure declared: text: the name; a: the parameters;
+ *             op and c: a FUNCTION's result type, TOK_NONE for a SUB;
+ *             flags CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR (with
+ *             oper) for those
  *   TYPE      text: the name; a: the fields (DECLs), flags KEYWORD for
  *             one named as a keyword; b: the member procedures
  *             (DECLAREs); a field sized
@@ -219,6 +224,8 @@ enum {
     AST_CONSTRUCTOR = 1 << 20, /* a SUB or DECLARE that is a CONSTRUCTOR */
     AST_DESTRUCTOR  = 1 << 21, /* a SUB or DECLARE that is a DESTRUCTOR */
     AST_PROPERTY    = 1 << 22, /* a SUB, FUNCTION or DECLARE that is a PROPERTY */
+    AST_OPERATOR    = 1 << 23, /* a SUB, FUNCTION or DECLARE that is an OPERATOR */
+    AST_SELF        = 1 << 24, /* an OPERATOR that changes its record: +=, LET, CAST, FOR */
 };
 
 typedef struct ast_node ast_node_t;
@@ -232,6 +239,7 @@ struct ast_node {
     double       number; /* NUMBER: the value */
     const char  *text;   /* a name, label or string, in the source */
     uint32_t     length; /* how long text is */
+    token_type_t oper;   /* an OPERATOR's operator */
     ast_node_t  *a, *b, *c, *d;
     ast_node_t  *body;
     ast_node_t  *next;   /* the next node of a list */

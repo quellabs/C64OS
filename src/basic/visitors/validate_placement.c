@@ -12,6 +12,9 @@
  *     SYNTAX for a value where none goes, EXPECTED EXPRESSION for none
  *     where one does); PROPERTY = value only in a getter (ILLEGAL OUTSIDE
  *     A PROPERTY BLOCK), where FUNCTION = value is EXPECTED 'PROPERTY';
+ *     OPERATOR = value and EXIT OPERATOR only in an OPERATOR (ILLEGAL
+ *     OUTSIDE AN OPERATOR BLOCK), where FUNCTION = value is EXPECTED
+ *     OPERATOR;
  *   - DIM SHARED only in the main program, outside any block (SYNTAX);
  *   - DECLARE only there too (ILLEGAL INSIDE FUNCTIONS, ILLEGAL INSIDE A
  *     COMPOUND STATEMENT OR SCOPED BLOCK).
@@ -71,6 +74,8 @@ static basic_error_code_t outside(token_type_t kind) {
         return BASIC_ERR_ILLEGAL_OUTSIDE_DESTRUCTOR;
     case TOK_PROPERTY:
         return BASIC_ERR_ILLEGAL_OUTSIDE_PROPERTY;
+    case TOK_OPERATOR:
+        return BASIC_ERR_ILLEGAL_OUTSIDE_OPERATOR;
     default:
         return BASIC_ERR_ILLEGAL_OUTSIDE_FUNCTION;
     }
@@ -80,12 +85,15 @@ static basic_error_code_t outside(token_type_t kind) {
  * The keyword of the kind of procedure a SUB or FUNCTION node is.
  *
  * @param node  the SUB or FUNCTION
- * @return      TOK_SUB, TOK_FUNCTION, TOK_CONSTRUCTOR, TOK_DESTRUCTOR or
- *              TOK_PROPERTY
+ * @return      TOK_SUB, TOK_FUNCTION, TOK_CONSTRUCTOR, TOK_DESTRUCTOR,
+ *              TOK_PROPERTY or TOK_OPERATOR
  */
 static token_type_t procedure_keyword(const ast_node_t *node) {
     if (node->flags & AST_PROPERTY) {
         return TOK_PROPERTY;
+    }
+    if (node->flags & AST_OPERATOR) {
+        return TOK_OPERATOR;
     }
     if (node->flags & AST_CONSTRUCTOR) {
         return TOK_CONSTRUCTOR;
@@ -105,7 +113,7 @@ static token_type_t procedure_keyword(const ast_node_t *node) {
 static void check_jump(placement_t *pl, const ast_node_t *node) {
     bool ok;
     if (node->op == TOK_SUB || node->op == TOK_FUNCTION || node->op == TOK_CONSTRUCTOR
-        || node->op == TOK_DESTRUCTOR || node->op == TOK_PROPERTY) {
+        || node->op == TOK_DESTRUCTOR || node->op == TOK_PROPERTY || node->op == TOK_OPERATOR) {
         ok = pl->procedure == node->op;
     } else {
         ok = *loops(pl, node->op) > 0;
@@ -116,7 +124,7 @@ static void check_jump(placement_t *pl, const ast_node_t *node) {
 }
 
 /**
- * Checks RETURN, FUNCTION = value and PROPERTY = value.
+ * Checks RETURN, FUNCTION = value, PROPERTY = value and OPERATOR = value.
  *
  * @param pl    the pass
  * @param node  the RETURN or RESULT
@@ -126,9 +134,9 @@ static void check_return(placement_t *pl, const ast_node_t *node) {
 
     /* PROPERTY = value belongs in a getter, where FUNCTION = value does
      * not. */
-    if (node->kind == AST_RESULT && node->op == TOK_PROPERTY) {
-        if (in != TOK_PROPERTY) {
-            semantic_raise(pl->s, BASIC_ERR_ILLEGAL_OUTSIDE_PROPERTY, node->line);
+    if (node->kind == AST_RESULT && (node->op == TOK_PROPERTY || node->op == TOK_OPERATOR)) {
+        if (in != node->op) {
+            semantic_raise(pl->s, outside(node->op), node->line);
         }
         if (!pl->valued) {
             semantic_raise(pl->s, BASIC_ERR_SYNTAX, node->line);
@@ -137,6 +145,9 @@ static void check_return(placement_t *pl, const ast_node_t *node) {
     }
     if (node->kind == AST_RESULT && in == TOK_PROPERTY) {
         semantic_raise(pl->s, BASIC_ERR_EXPECTED_PROPERTY, node->line);
+    }
+    if (node->kind == AST_RESULT && in == TOK_OPERATOR) {
+        semantic_raise(pl->s, BASIC_ERR_EXPECTED_OPERATOR, node->line);
     }
 
     /* A value goes where there is a result, a bare RETURN elsewhere. */

@@ -19,6 +19,14 @@
  * and a PROPERTY of one EXPECTED CLASS OR UDT IDENTIFIER, as is a
  * constructor or destructor of a TYPE that declares none.
  *
+ * An OPERATOR that is no member is entered like a FUNCTION, but several
+ * of one name may be, each taking other parameters; one that takes the
+ * same as another is a DUPLICATED DEFINITION, whatever its result type.
+ * One of its parameters must be a record (AT LEAST ONE PARAMETER MUST BE
+ * A USER-DEFINED TYPE): the first of a sign or function, either of an
+ * operator of two operands. A member OPERATOR's definition is found as
+ * any member procedure's is; a CAST's by the type it gives.
+ *
  * A SUB or FUNCTION may be declared first, DECLARE SUB name (...), and
  * defined later; the definition must match: RETURN TYPE HERE DOES NOT
  * MATCH DECLARE PROTOTYPE for another kind or result type, ARGUMENT COUNT
@@ -51,7 +59,7 @@ static symbol_t *find_class(semantic_t *s, const ast_node_t *node) {
     }
 
     /* A constructor or destructor needs a TYPE that declares one. */
-    bool special = node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR | AST_PROPERTY);
+    bool special = node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR | AST_PROPERTY | AST_OPERATOR);
     if ((special && !type) || (type && (node->flags & AST_CONSTRUCTOR) && !type->constructors)
         || (type && (node->flags & AST_DESTRUCTOR) && !type->destructor)) {
         semantic_raise(s, BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, node->line);
@@ -92,6 +100,10 @@ static bool defines(semantic_t *s, const symbol_t *m, const ast_node_t *node, bo
     if (((m->flags & SYM_PROPERTY) && m->kind != kind)
         || !semantic_same_parameters(s, m->node->a, node->a)) {
         return false;
+    }
+    if (node->oper == TOK_CAST
+        && (m->declared != node->op || m->record != semantic_record(s, node))) {
+        return false; /* another CAST's */
     }
     if (m->node->kind != AST_DECLARE) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
@@ -152,6 +164,57 @@ static void match_declare(semantic_t *s, const symbol_t *sym, const ast_node_t *
 }
 
 /**
+ * Checks that an OPERATOR that is no member takes a record: as its one
+ * operand, or as either of two.
+ *
+ * @param s     the analysis
+ * @param node  the OPERATOR
+ */
+static void expect_record_parameter(semantic_t *s, const ast_node_t *node) {
+    const ast_node_t *first  = node->a;
+    const ast_node_t *second = first ? first->next : NULL;
+    if ((first && semantic_record(s, first)) || (second && semantic_record(s, second))) {
+        return;
+    }
+    semantic_raise(s, BASIC_ERR_NEED_UDT_PARAMETER, node->line);
+}
+
+/**
+ * Enters an OPERATOR that is no member, or its DECLARE. A definition of
+ * one declared with the same parameters becomes its body.
+ *
+ * @param s     the analysis
+ * @param node  the SUB, FUNCTION or DECLARE
+ */
+static void add_operator(semantic_t *s, ast_node_t *node) {
+    expect_record_parameter(s, node);
+    for (symbol_t *sym = s->symbols->main.symbols; sym; sym = sym->next) {
+        if (!(sym->flags & SYM_OPERATOR) || !symbols_named(sym, node->text, node->length)
+            || !semantic_same_parameters(s, sym->node->a, node->a)) {
+            continue;
+        }
+        if (node->kind == AST_DECLARE || sym->node->kind != AST_DECLARE) {
+            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
+        }
+        match_declare(s, sym, node);
+        sym->node    = node;
+        node->symbol = sym;
+        return;
+    }
+
+    bool      sub   = node->op == TOK_NONE;
+    symbol_t *sym   = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node,
+                                  sub ? SYM_SUB : SYM_FUNCTION);
+    sym->node       = node;
+    sym->parameters = ast_list_count(node->a);
+    sym->declared   = node->op;
+    sym->type       = sub ? TYPE_NONE : semantic_keyword_type(node->op);
+    sym->record     = semantic_record(s, node);
+    sym->flags      = SYM_OPERATOR;
+    node->symbol    = sym;
+}
+
+/**
  * Enters a SUB or FUNCTION, or its DECLARE; a definition of one declared
  * becomes its body.
  *
@@ -196,6 +259,8 @@ void collect_procedures(semantic_t *s, ast_node_t *program) {
         }
         if (node->d || (node->flags & AST_PROPERTY)) {
             add_member(s, node);
+        } else if (node->flags & AST_OPERATOR) {
+            add_operator(s, node);
         } else {
             add_procedure(s, node);
         }

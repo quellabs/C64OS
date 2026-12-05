@@ -32,6 +32,7 @@
     X(BYTE, "BYTE", 0)               \
     X(BYVAL, "BYVAL", 0)             \
     X(CASE, "CASE", 0)               \
+    X(CAST, "CAST", 0)               \
     X(CD, "CD", 0)                   \
     X(CHDIR, "CHDIR", 0)             \
     X(CHR, "CHR", 1)                 \
@@ -86,6 +87,7 @@
     X(LCASE, "LCASE", 1)             \
     X(LEFT, "LEFT", 1)               \
     X(LEN, "LEN", 0)                 \
+    X(LET, "LET", 0)                 \
     X(LINE, "LINE", 0)               \
     X(LOAD, "LOAD", 0)               \
     X(LOCATE, "LOCATE", 0)           \
@@ -104,6 +106,7 @@
     X(NOT, "NOT", 0)                 \
     X(OCT, "OCT", 1)                 \
     X(OPEN, "OPEN", 0)               \
+    X(OPERATOR, "OPERATOR", 0)       \
     X(OR, "OR", 0)                   \
     X(ORELSE, "ORELSE", 0)           \
     X(OUTPUT, "OUTPUT", 0)           \
@@ -229,5 +232,7 @@ token_type_t token_keyword(const char *text, uint32_t length, bool *dollar_allow
 bool         token_reserved(token_type_t type);
 bool         token_operator(token_type_t type);
 const char  *token_name(token_type_t type);
+const char  *token_self_name(token_type_t type);
+bool         token_operator_function(token_type_t type);
 
 #endif

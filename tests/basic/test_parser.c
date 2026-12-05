@@ -344,6 +344,49 @@ static void test_properties(void) {
 }
 
 /**
+ * OPERATOR heads: global and member ones, self versions, OPERATOR = value,
+ * EXIT OPERATOR, and what fbc refuses in the head alone.
+ */
+static void test_operators(void) {
+    CHECK(tree_is("OPERATOR + (a AS V, b AS V) AS V\n    OPERATOR = a\nEND OPERATOR",
+                  "(OPERATOR + ((a V) (b V)) V {(RESULT a)})"));
+    CHECK(tree_is("OPERATOR - (a AS V) AS V\n    RETURN a\nEND OPERATOR",
+                  "(OPERATOR - ((a V)) V {(RETURN a)})"));
+    CHECK(tree_is("OPERATOR MOD (a AS V, b AS INTEGER) AS V\nEND OPERATOR",
+                  "(OPERATOR MOD ((a V) (b INTEGER)) V {})"));
+    CHECK(tree_is("OPERATOR <= (a AS V, b AS V) AS INTEGER\nEND OPERATOR",
+                  "(OPERATOR <= ((a V) (b V)) INTEGER {})"));
+    CHECK(tree_is("OPERATOR V.+= (b AS V)\n    EXIT OPERATOR\nEND OPERATOR",
+                  "(OPERATOR V.+= ((b V)) {(EXIT OPERATOR)})"));
+    CHECK(tree_is("OPERATOR V.SHL= (n AS INTEGER)\nEND OPERATOR",
+                  "(OPERATOR V.SHL= ((n INTEGER)) {})"));
+    CHECK(tree_is("OPERATOR V.CAST () AS STRING\nEND OPERATOR",
+                  "(OPERATOR V.CAST () STRING {})"));
+    CHECK(tree_is("TYPE V\n    x AS INTEGER\n    DECLARE OPERATOR LET (n AS INTEGER)\n"
+                  "    DECLARE OPERATOR NEXT (BYREF e AS V) AS INTEGER\nEND TYPE",
+                  "(TYPE V {(x INTEGER)} {(DECLARE OPERATOR LET ((n INTEGER))) "
+                  "(DECLARE OPERATOR NEXT ((BYREF e V)) INTEGER)})"));
+    CHECK(tree_is("DECLARE OPERATOR NOT (a AS V) AS V", "(DECLARE OPERATOR NOT ((a V)) V)"));
+    CHECK(fails("OPERATOR ORELSE (a AS V, b AS V) AS V\nEND OPERATOR", false,
+                BASIC_ERR_EXPECTED_OPERATOR, 1));
+    CHECK(fails("OPERATOR PRINT (a AS V) AS V\nEND OPERATOR", false, BASIC_ERR_EXPECTED_OPERATOR,
+                1));
+    CHECK(fails("OPERATOR += (a AS V, b AS V)\nEND OPERATOR", false,
+                BASIC_ERR_OPERATOR_MUST_BE_MEMBER, 1));
+    CHECK(fails("OPERATOR V.- (a AS V) AS V\nEND OPERATOR", false,
+                BASIC_ERR_OPERATOR_CANNOT_BE_MEMBER, 1));
+    CHECK(fails("OPERATOR * (a AS V) AS V\nEND OPERATOR", false,
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("OPERATOR V.CAST (n AS INTEGER) AS STRING\nEND OPERATOR", false,
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("OPERATOR V.LET (n AS INTEGER) AS V\nEND OPERATOR", false,
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("OPERATOR V.CAST ()\nEND OPERATOR", false, BASIC_ERR_EXPECTED_RESULT_TYPE, 1));
+    CHECK(fails("OPERATOR + (a AS V, b AS V) AS V\nEND OPERATOR", true,
+                BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
+}
+
+/**
  * IF in both forms, with ELSEIF and ELSE.
  */
 static void test_if(void) {
@@ -575,6 +618,7 @@ void test_parser(void) {
     test_member_procedures();
     test_constructors();
     test_properties();
+    test_operators();
     test_graphics();
     test_files_and_data();
     test_prompt();
