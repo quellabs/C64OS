@@ -63,6 +63,38 @@ ast_node_t *parser_node(parser_t *p, ast_kind_t kind, uint32_t line) {
 }
 
 /**
+ * Takes a name: an identifier, or the name of one of FreeBASIC's run-time
+ * procedures (token_runtime), which it does not reserve. One of those with
+ * "$" is DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN ..., as in fbc.
+ *
+ * @param p  the parser
+ * @return   its token; raises SYNTAX if no name is next
+ */
+token_t parser_name_token(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (token_runtime(t.type) && t.dollar) {
+        parser_raise(p, BASIC_ERR_DEFAULT_TYPES, t.line);
+    }
+    if (token_runtime(t.type)) {
+        return lexer_next(&p->lx);
+    }
+    return lexer_match(&p->lx, TOK_IDENTIFIER);
+}
+
+/**
+ * Raises DUPLICATED DEFINITION, as fbc does, if the name a variable, CONST
+ * or parameter is about to be given is a run-time procedure's.
+ *
+ * @param p  the parser, before the name
+ */
+void parser_expect_free_name(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (token_runtime(t.type) && !t.dollar) {
+        parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
+    }
+}
+
+/**
  * Takes a name and makes a node holding it.
  *
  * @param p     the parser
@@ -70,7 +102,7 @@ ast_node_t *parser_node(parser_t *p, ast_kind_t kind, uint32_t line) {
  * @return      the node, its text the name; raises SYNTAX if no name is next
  */
 ast_node_t *parser_name(parser_t *p, ast_kind_t kind) {
-    token_t     t    = lexer_match(&p->lx, TOK_IDENTIFIER);
+    token_t     t    = parser_name_token(p);
     ast_node_t *node = parser_node(p, kind, t.line);
     node->text       = p->lx.source + t.offset;
     node->length     = t.length;
@@ -89,7 +121,10 @@ ast_node_t *parser_name(parser_t *p, ast_kind_t kind) {
  */
 ast_node_t *parser_field_name(parser_t *p, ast_kind_t kind) {
     token_t t = lexer_peek(&p->lx);
-    if (t.type < TOK_KEYWORD_FIRST || t.dollar || token_operator(t.type)) {
+    if (t.type >= TOK_KEYWORD_FIRST && t.dollar) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line); /* left$ AS INTEGER */
+    }
+    if (t.type < TOK_KEYWORD_FIRST || token_operator(t.type)) {
         return parser_name(p, kind);
     }
     lexer_next(&p->lx);
@@ -140,6 +175,11 @@ bool parser_own_field(const parser_t *p, token_t t) {
         for (const ast_node_t *field = type->a; field; field = field->next) {
             if (parser_same_name(field, p->lx.source + t.offset, t.length)) {
                 return true;
+            }
+        }
+        for (const ast_node_t *method = type->b; method; method = method->next) {
+            if (parser_same_name(method, p->lx.source + t.offset, t.length)) {
+                return true; /* a member procedure named as a run-time one */
             }
         }
     }
@@ -546,9 +586,13 @@ ast_node_t *parser_statement(parser_t *p) {
         break;
     }
 
-    /* The statements that are a keyword and a list of values. */
+    /* The statements that are a keyword and a list of values; a run-time
+     * FUNCTION's name starts a call (or a wrong assignment to it). */
     if (rule_is_command(t.type)) {
         return rule_command(p);
+    }
+    if (token_runtime(t.type)) {
+        return rule_assignment(p);
     }
     parser_unexpected(p);
 }

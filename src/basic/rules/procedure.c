@@ -33,7 +33,7 @@ static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
     owner->text       = node->text;
     owner->length     = node->length;
 
-    token_t t    = lexer_match(&p->lx, TOK_IDENTIFIER);
+    token_t t    = parser_name_token(p);
     node->text   = p->lx.source + t.offset;
     node->length = t.length;
     node->d      = owner;

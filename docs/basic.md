@@ -119,6 +119,22 @@ A name starts with a letter and goes on with letters, digits and `_`, up to
 except of a record's fields (see "Records"); `DIM print AS INTEGER` is
 `?DUPLICATED DEFINITION ERROR`, as in FreeBASIC.
 
+Some built-ins are, as in FreeBASIC, procedures of its run-time library
+rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
+`EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOCATE`, `LOF`,
+`MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
+`SCREENINFO`, `SCREENRES`, `SLEEP`, `SPACE`, `TIME` and `TIMER`. Their
+names are free for fields, member procedures, `TYPE`s and labels; inside
+a `TYPE`'s member procedures such a member hides the built-in
+(`left` is the field). A variable, `CONST` or parameter of such a name
+is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `HEX`, `LEFT`, `OCT`,
+`POS`, `RIGHT`, `SCREENINFO` and `SLEEP` are overloaded: a `SUB` or
+`FUNCTION` of the program of that name is one more overload, which a call
+takes when its arguments fit it (`hex("q")` calls `FUNCTION hex (BYVAL s AS
+STRING)`, `hex(255)` the built-in); one of another of these names is
+`?DUPLICATED DEFINITION ERROR`. Like any `SUB`, those that are statements
+may hold their values in parentheses: `CLS()`, `LOCATE(1, 2)`.
+
 Built-in names that give a string may be written with or without `$`, as
 FreeBASIC allows: `LEFT$` is `LEFT`, `CHR$` is `CHR`, `INKEY$` is `INKEY`.
 This holds only for built-ins, not for your own names.
@@ -1169,7 +1185,7 @@ keeps high numbers free for them). The numbers never change.
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, or `.field` outside a `WITH` (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a variable used as an array, a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
-| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments; a definition with another number of parameters than its `DECLARE` (*before*) |
+| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE` (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` or `RESTORE` to a missing label (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |

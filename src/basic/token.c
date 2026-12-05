@@ -292,3 +292,77 @@ const char *token_name(token_type_t type) {
     }
     return "?";
 }
+
+/**
+ * Whether a keyword is a procedure of FreeBASIC's run-time library, which
+ * it declares rather than reserves (rtl-*.bas): a name, which a field, a
+ * member procedure, a TYPE or a label may have, and which a SUB or
+ * FUNCTION of the program may have if it is overloaded there
+ * (token_overloaded), but no variable, CONST or parameter.
+ *
+ * @param type  the token type
+ * @return      true for BIN, CLS, LEFT, LOCATE, RND, TIMER and the others
+ */
+bool token_runtime(token_type_t type) {
+    switch (type) {
+    case TOK_BIN:
+    case TOK_CHDIR:
+    case TOK_CLS:
+    case TOK_CSRLIN:
+    case TOK_CURDIR:
+    case TOK_DIR:
+    case TOK_EOF:
+    case TOK_FRE:
+    case TOK_FREEFILE:
+    case TOK_HEX:
+    case TOK_INKEY:
+    case TOK_KILL:
+    case TOK_LEFT:
+    case TOK_LOCATE:
+    case TOK_LOF:
+    case TOK_MKDIR:
+    case TOK_OCT:
+    case TOK_POS:
+    case TOK_RANDOMIZE:
+    case TOK_RIGHT:
+    case TOK_RMDIR:
+    case TOK_RND:
+    case TOK_RUN:
+    case TOK_SCREENINFO:
+    case TOK_SCREENRES:
+    case TOK_SLEEP:
+    case TOK_SPACE:
+    case TOK_TIME:
+    case TOK_TIMER:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * Whether a run-time procedure is overloaded in FreeBASIC (FB_RTL_OPT_OVER):
+ * a SUB or FUNCTION of the program of its name is one more overload, which
+ * a call takes if its arguments fit it; one of any other run-time
+ * procedure's name is DUPLICATED DEFINITION.
+ *
+ * @param type  the token type
+ * @return      true for BIN, DIR, HEX, LEFT, OCT, POS, RIGHT, SCREENINFO
+ *              and SLEEP
+ */
+bool token_overloaded(token_type_t type) {
+    switch (type) {
+    case TOK_BIN:
+    case TOK_DIR:
+    case TOK_HEX:
+    case TOK_LEFT:
+    case TOK_OCT:
+    case TOK_POS:
+    case TOK_RIGHT:
+    case TOK_SCREENINFO:
+    case TOK_SLEEP:
+        return true;
+    default:
+        return false;
+    }
+}

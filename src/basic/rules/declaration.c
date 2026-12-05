@@ -23,8 +23,9 @@ static const token_type_t types[] = {
  *              TYPE; raises SYNTAX if no type is next
  */
 token_type_t rule_type(parser_t *p, ast_node_t **name) {
-    if (name && lexer_peek(&p->lx).type == TOK_IDENTIFIER) {
-        *name = parser_name(p, AST_NAME);
+    token_type_t next = lexer_peek(&p->lx).type;
+    if (name && (next == TOK_IDENTIFIER || token_runtime(next))) {
+        *name = parser_name(p, AST_NAME); /* TYPE left: no word FreeBASIC reserves */
         return TOK_IDENTIFIER;
     }
 
@@ -307,6 +308,7 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
     ast_list_t list;
     ast_list_init(&list);
     do {
+        parser_expect_free_name(p);
         ast_node_t *decl = kind == AST_VAR ? declared_name(p) : parser_name(p, AST_DECL);
         if (kind == AST_CONST && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
             decl->op = rule_type(p, &decl->c);
@@ -355,6 +357,7 @@ static ast_node_t *parameter(parser_t *p) {
     }
 
     /* An array parameter is written with empty parentheses: list(). */
+    parser_expect_free_name(p);
     ast_node_t *decl = parser_name(p, AST_DECL);
     decl->flags      = flags;
     if (lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {

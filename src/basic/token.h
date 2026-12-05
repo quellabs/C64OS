@@ -4,7 +4,9 @@
  *
  * Keywords are tokens of their own, from TOK_KEYWORD_FIRST on; everything
  * the language reserves is one, built-in functions included ("Keywords
- * cannot be names", docs/basic.md). Built-in functions that give a string
+ * cannot be names", docs/basic.md). The names of FreeBASIC's run-time
+ * procedures (token_runtime) are keywords too, but the parser takes them
+ * as names wherever a name may stand. Built-in functions that give a string
  * may also be written with "$" (LEFT$ is LEFT), as FreeBASIC allows.
  */
 #ifndef SIXTYFOUR_BASIC_TOKEN_H
@@ -239,6 +241,8 @@ typedef struct {
 token_type_t token_keyword(const char *text, uint32_t length, bool *dollar_allowed);
 bool         token_reserved(token_type_t type);
 bool         token_operator(token_type_t type);
+bool         token_runtime(token_type_t type);
+bool         token_overloaded(token_type_t type);
 const char  *token_name(token_type_t type);
 const char  *token_self_name(token_type_t type);
 bool         token_operator_function(token_type_t type);

@@ -287,12 +287,18 @@ static void add_operator(semantic_t *s, ast_node_t *node) {
 
 /**
  * Enters a SUB or FUNCTION, or its DECLARE; a definition of one declared
- * becomes its body.
+ * becomes its body. One named as a run-time procedure of FreeBASIC's is
+ * one more overload of it if that is overloaded, else DUPLICATED
+ * DEFINITION, as in fbc (token_runtime).
  *
  * @param s     the analysis
  * @param node  the SUB, FUNCTION or DECLARE
  */
 static void add_procedure(semantic_t *s, ast_node_t *node) {
+    token_type_t runtime = token_keyword(node->text, node->length, NULL);
+    if (token_runtime(runtime) && !token_overloaded(runtime)) {
+        semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
+    }
     symbol_t *sym = symbols_find(s->symbols->main.symbols, node->text, node->length);
     if (sym && node->kind != AST_DECLARE && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION)
         && sym->node->kind == AST_DECLARE) {

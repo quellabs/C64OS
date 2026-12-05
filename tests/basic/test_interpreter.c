@@ -5837,6 +5837,103 @@ static void test_inheritance(void) {
 }
 
 /**
+ * The names of FreeBASIC's run-time procedures (LEFT, CLS, RND ...), which it declares rather than reserves, as fbc treats them.
+ */
+static void test_runtime_names(void) {
+    CHECK(prints("FUNCTION left(BYVAL k AS INTEGER) AS INTEGER\n"
+                 "  RETURN k * 2\n"
+                 "END FUNCTION\n"
+                 "PRINT left(4)",
+                 " 8\n"));
+    CHECK(prints("TYPE TR\n"
+                 "  k AS INTEGER\n"
+                 "  DECLARE FUNCTION left() AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION TR.left() AS INTEGER\n"
+                 "  RETURN 7\n"
+                 "END FUNCTION\n"
+                 "DIM r AS TR\n"
+                 "PRINT r.left(); LEFT(\"AB\", 1)",
+                 " 7A\n"));
+    CHECK(prints("TYPE left\n"
+                 "  k AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS left\n"
+                 "PRINT v.k",
+                 " 0\n"));
+    CHECK(prints("TYPE TR\n"
+                 "  left AS INTEGER\n"
+                 "  right AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS TR\n"
+                 "r.left = 1\n"
+                 "r.right = 2\n"
+                 "WITH r\n"
+                 "  PRINT .left; .right\n"
+                 "END WITH",
+                 " 1 2\n"));
+    CHECK(prints("PRINT left(\"HELLO\", 3)",
+                 "HEL\n"));
+    CHECK(prints("SUB left()\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB\n"
+                 "left()",
+                 "s\n"));
+    CHECK(prints("FUNCTION left(BYREF s AS STRING, BYVAL n AS INTEGER) AS STRING\n"
+                 "  RETURN \"x\"\n"
+                 "END FUNCTION\n"
+                 "PRINT left(\"ab\", 1)",
+                 "x\n"));
+    CHECK(prints("FUNCTION hex(BYVAL s AS STRING) AS STRING\n"
+                 "  RETURN \"h\" & s\n"
+                 "END FUNCTION\n"
+                 "PRINT hex(\"q\"); hex(255)",
+                 "hqFF\n"));
+    CHECK(prints("TYPE TR\n"
+                 "  pos AS INTEGER\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB TR.s()\n"
+                 "  pos = 3\n"
+                 "  PRINT pos\n"
+                 "END SUB\n"
+                 "DIM r AS TR\n"
+                 "r.s()",
+                 " 3\n"));
+    CHECK(prints("PRINT left$(\"abc\", 1)",
+                 "a\n"));
+    CHECK(prints("RANDOMIZE TIMER\n"
+                 "PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("left(\"a\", 1)",
+                 ""));
+    CHECK(prints("TYPE TR\n"
+                 "  k AS INTEGER\n"
+                 "  DECLARE SUB cls()\n"
+                 "END TYPE\n"
+                 "SUB TR.cls()\n"
+                 "  PRINT \"m\"\n"
+                 "END SUB\n"
+                 "DIM r AS TR\n"
+                 "r.cls()",
+                 "m\n"));
+    CHECK(prints("TYPE TR\n"
+                 "  k AS INTEGER\n"
+                 "  DECLARE SUB cls()\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB TR.cls()\n"
+                 "  PRINT \"m\"\n"
+                 "END SUB\n"
+                 "SUB TR.s()\n"
+                 "  cls\n"
+                 "END SUB\n"
+                 "DIM r AS TR\n"
+                 "r.s()",
+                 "m\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -5856,6 +5953,7 @@ void test_interpreter(void) {
     test_access();
     test_statics();
     test_inheritance();
+    test_runtime_names();
     test_data();
     test_machine();
     test_prompt();

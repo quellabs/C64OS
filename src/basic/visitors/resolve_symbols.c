@@ -608,6 +608,42 @@ static bool names_result(const resolver_t *r, const ast_node_t *target) {
 }
 
 /**
+ * The run-time procedure of FreeBASIC's that a name names, if any
+ * (token_runtime): LEFT, CLS and the others are names there, not words
+ * it reserves.
+ *
+ * @param node  the node with the name
+ * @return      its keyword, or TOK_NONE
+ */
+static token_type_t runtime_name(const ast_node_t *node) {
+    token_type_t type = token_keyword(node->text, node->length, NULL);
+    return token_runtime(type) ? type : TOK_NONE;
+}
+
+/**
+ * Notes, for a call of an overloaded run-time procedure, the program's
+ * SUB or FUNCTION of the same name, if there is one: check_types calls
+ * that one instead if the arguments fit it.
+ *
+ * @param r     the pass
+ * @param node  the BUILTIN or COMMAND
+ */
+static void runtime_overload(resolver_t *r, ast_node_t *node) {
+    if (!token_runtime(node->op) || !token_overloaded(node->op)) {
+        return;
+    }
+    const char *name   = token_name(node->op);
+    uint32_t    length = 0;
+    while (name[length]) {
+        length++;
+    }
+    symbol_t *sym = symbols_find(r->s->symbols->main.symbols, name, length);
+    if (sym && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION)) {
+        node->symbol = sym;
+    }
+}
+
+/**
  * Whether a name is a constructor's call, Type(arguments), which then
  * becomes the record made on the spot it is, TYPE<Type>(arguments).
  *
@@ -644,6 +680,9 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym);
  */
 static void resolve_name(resolver_t *r, ast_node_t *node) {
     symbol_t *sym = symbols_lookup(r->scope, node->text, node->length);
+    if (!sym && runtime_name(node)) {
+        semantic_raise(r->s, BASIC_ERR_RESULT_OUTSIDE_FUNCTION, node->line); /* left = 1 */
+    }
     if (!sym || sym->kind == SYM_TYPE) {
         semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->line);
     }
@@ -968,13 +1007,19 @@ static void resolve_is(resolver_t *r, ast_node_t *node) {
 
 /**
  * Resolves a statement that calls a SUB (or a FUNCTION, whose value is
- * then not used).
+ * then not used). One of a run-time FUNCTION's name, which the program
+ * does not have, is that FUNCTION's call: a COMMAND of its keyword.
  *
  * @param r     the pass
  * @param node  the CALL
  */
 static void resolve_call(resolver_t *r, ast_node_t *node) {
     symbol_t *sym = symbols_lookup(r->scope, node->text, node->length);
+    if (!sym && runtime_name(node)) {
+        node->kind = AST_COMMAND; /* left("A", 1): a run-time FUNCTION's value not used */
+        node->op   = runtime_name(node);
+        return;
+    }
     if (!sym || (sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION)) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
     }
@@ -1104,6 +1149,10 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_PERIOD, node->line); /* no "." after it */
     case AST_BASE_INIT:
         base_init(r, node);
+        return true;
+    case AST_BUILTIN:
+    case AST_COMMAND:
+        runtime_overload(r, node);
         return true;
     case AST_IS:
         resolve_is(r, node);

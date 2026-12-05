@@ -6,12 +6,19 @@
 #include "basic/rules/rules.h"
 
 /**
- * Reads the loop variable: a DECL if FOR declares it, else a NAME.
+ * Reads the loop variable: a DECL if FOR declares it, else a NAME. A
+ * run-time procedure's name is neither (VARIABLE NOT DECLARED, or for FOR
+ * name AS type DUPLICATED DEFINITION), as fbc says.
  *
  * @param p  the parser
  * @return   its node
  */
 static ast_node_t *variable(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (token_runtime(t.type) && !t.dollar && lexer_lookahead(&p->lx) != TOK_AS) {
+        parser_raise(p, BASIC_ERR_VARIABLE_NOT_DECLARED, t.line); /* FOR left = ..., as fbc */
+    }
+    parser_expect_free_name(p);
     ast_node_t *node = parser_name(p, AST_NAME);
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         node->kind = AST_DECL;

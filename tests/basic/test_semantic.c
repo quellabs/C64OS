@@ -587,10 +587,10 @@ static void test_records(void) {
 static void test_builtins(void) {
     CHECK(passes("PRINT LEFT(\"ABC\", 2), MID(\"ABC\", 2), INSTR(\"AB\", \"B\"), "
                  "INSTR(2, \"AB\", \"B\"), STRING(3, \"*\"), STRING(3, 42), INKEY, TIMER"));
-    CHECK(fails("PRINT LEFT(\"ABC\")", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT LEFT(\"ABC\")", BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
     CHECK(fails("PRINT LEN(5)", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("PRINT INSTR(\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 1));
-    CHECK(fails("PRINT INKEY(1)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT INKEY(1)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
     CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: POKE32 $1004, RGB(1, 2, 3): CLS"));
     CHECK(fails("POKE 1", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
     CHECK(fails("POKE , 1", BASIC_ERR_SYNTAX, 1));
@@ -4061,6 +4061,120 @@ static void test_inheritance(void) {
 }
 
 /**
+ * The names of FreeBASIC's run-time procedures (LEFT, CLS, RND ...), which it declares rather than reserves, as fbc treats them.
+ */
+static void test_runtime_names(void) {
+    CHECK(fails("DIM left AS INTEGER = 3\n"
+                "PRINT left",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("SUB s()\n"
+                "  DIM left AS INTEGER = 5\n"
+                "  PRINT left\n"
+                "END SUB\n"
+                "s()",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("SUB s(BYVAL left AS INTEGER)\n"
+                "  PRINT left\n"
+                "END SUB\n"
+                "s(6)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM left$ = \"q\"\n"
+                "PRINT left$",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(fails("CONST left = 9\n"
+                "PRINT left",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("SUB s()\n"
+                "  DIM left AS INTEGER = 5\n"
+                "  PRINT LEFT(\"HELLO\", 2)\n"
+                "END SUB\n"
+                "s()",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("PRINT left",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT left(\"HELLO\")",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("DIM SHARED left AS INTEGER\n"
+                "left = 2\n"
+                "PRINT left",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("left = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(fails("PRINT RND(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT SPACE()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("CLS 1, 2",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT HEX()",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("LOCATE 1, 2, 3, 4, 5, 6",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT TIMER(1)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("PRINT INKEY(1)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(fails("PRINT LEFT(\"A\", 1, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT RIGHT(\"A\")",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("SLEEP 1, 2, 3",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT EOF()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("PRINT LEFT(1, 1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT LEFT(\"A\", \"B\")",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT HEX(\"A\")",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("SUB locate(BYVAL k AS INTEGER)\n"
+                "  PRINT \"mine\"; k\n"
+                "END SUB\n"
+                "locate 5\n"
+                "locate(1)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("SUB cls()\n"
+                "  PRINT \"mine\"\n"
+                "END SUB\n"
+                "cls",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("FUNCTION rnd() AS INTEGER\n"
+                "  RETURN 4\n"
+                "END FUNCTION\n"
+                "PRINT rnd()",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM SHARED timer AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("FOR left = 1 TO 2\n"
+                "NEXT",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("DIM a(3) AS INTEGER\n"
+                "PRINT a(left)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
+    CHECK(fails("SUB s(left() AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("left",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("VAR left = 3",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("REDIM left(3) AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM r AS INTEGER\n"
+                "r = left",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
+    CHECK(fails("SUB s()\n"
+                "  STATIC left AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("TYPE T\n"
+                "    mid$ AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+}
+
+/**
  * Runs the semantic analysis's tests.
  */
 void test_semantic(void) {
@@ -4081,6 +4195,7 @@ void test_semantic(void) {
     test_access();
     test_statics();
     test_inheritance();
+    test_runtime_names();
     test_slots();
     test_placement();
     test_labels();

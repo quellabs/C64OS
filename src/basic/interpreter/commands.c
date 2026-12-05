@@ -5,6 +5,7 @@
  * commands are handed on to drives.c and graphics.c. Arguments left out
  * (COLOR , 2) are OMITTED nodes and keep what was there.
  */
+#include "basic/builtins.h"
 #include "basic/interpreter/runtime.h"
 
 static const char help_text[] =
@@ -109,6 +110,11 @@ __attribute__((noreturn)) static void stop_for(interp_t *in, const ast_node_t *n
  * @param node  the COMMAND
  */
 void exec_command(interp_t *in, const ast_node_t *node) {
+    if (!builtin_command(node->op)) {
+        cell_t value = call_builtin(in, node); /* left("A", 1): its value is not used */
+        cell_clear(in->heap, &value);
+        return;
+    }
     switch (node->op) {
     case TOK_CLS:
         in->io->clear(in->io);

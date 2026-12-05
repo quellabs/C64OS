@@ -686,6 +686,47 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
 }
 
 /**
+ * The error for a call of a built-in with too few or too many arguments:
+ * ARGUMENT COUNT MISMATCH; for a run-time procedure of FreeBASIC's
+ * without parameters EXPECTED ')', and for an overloaded one NO MATCHING
+ * OVERLOADED FUNCTION, as fbc says.
+ *
+ * @param sig  the built-in's signature
+ * @return     the error
+ */
+static basic_error_code_t count_error(const builtin_t *sig) {
+    if (!token_runtime(sig->keyword)) {
+        return BASIC_ERR_ARGUMENT_COUNT_MISMATCH;
+    }
+    if (sig->max == 0) {
+        return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS; /* TIMER(1) */
+    }
+    return token_overloaded(sig->keyword) ? BASIC_ERR_NO_MATCHING_OVERLOAD
+                                          : BASIC_ERR_ARGUMENT_COUNT_MISMATCH;
+}
+
+/**
+ * Checks an argument of an overloaded run-time procedure (LEFT, HEX ...)
+ * against its parameter's type: a string for a number or a number for a
+ * string fits none of its overloads (NO MATCHING OVERLOADED FUNCTION).
+ *
+ * @param s       the analysis
+ * @param sig     the procedure's signature
+ * @param arg     the argument, checked
+ * @param letter  its parameter's letter
+ */
+static void expect_overload_fits(semantic_t *s, const builtin_t *sig, const ast_node_t *arg,
+                                 char letter) {
+    if (!token_runtime(sig->keyword) || !token_overloaded(sig->keyword)) {
+        return;
+    }
+    if ((letter == 'D' && arg->type == TYPE_STRING)
+        || (letter == 'S' && arg->type == TYPE_DOUBLE)) {
+        semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, arg->line);
+    }
+}
+
+/**
  * Checks the arguments of a built-in function or statement.
  *
  * @param s     the analysis
@@ -696,7 +737,7 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
 static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args, uint32_t line) {
     uint32_t count = ast_list_count(args);
     if (count < sig->min || count > sig->max) {
-        semantic_raise(s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, line);
+        semantic_raise(s, count_error(sig), line);
     }
 
     /* INSTR(s, find) leaves out its first argument, INSTR(start, s, find). */
@@ -713,8 +754,37 @@ static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args,
         if (letter != 'A' && letter != 'V' && check_expression(s, arg) == TYPE_RECORD) {
             record_argument(s, sig->keyword, i + skip, arg, letter);
         }
+        expect_overload_fits(s, sig, arg, letter);
         check_letter(s, arg, letter);
     }
+}
+
+/**
+ * Whether the program's SUB or FUNCTION named as an overloaded run-time
+ * procedure takes a call's arguments: as many as its parameters, each of
+ * its parameter's type (a record of its TYPE or one extending it).
+ *
+ * @param s     the analysis
+ * @param proc  the SUB or FUNCTION
+ * @param args  the arguments
+ * @return      true if it does: the call is then its
+ */
+static bool user_overload_fits(semantic_t *s, const symbol_t *proc, ast_node_t *args) {
+    if (ast_list_count(args) != proc->parameters) {
+        return false;
+    }
+    const ast_node_t *param = proc->node->a;
+    for (ast_node_t *arg = args; arg; arg = arg->next, param = param->next) {
+        if (arg->kind == AST_OMITTED || (param->flags & AST_ARRAY) || arg->kind == AST_RECORD) {
+            return false;
+        }
+        basic_type_t type = check_expression(s, arg);
+        if (type != semantic_keyword_type(param->op)
+            || (type == TYPE_RECORD && !related(arg->symbol->record, param->symbol->record))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**
@@ -874,6 +944,13 @@ static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
  * @return      its type
  */
 static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
+    const symbol_t *user = node->symbol;
+    if (user && user->kind == SYM_FUNCTION && user_overload_fits(s, user, node->a)) {
+        node->kind   = AST_NAME; /* the program's FUNCTION of the run-time one's name */
+        node->text   = user->name;
+        node->length = user->length;
+        return name_type(s, node);
+    }
     ast_node_t *arg = node->a;
     if (token_operator_function(node->op) && arg && !arg->next
         && check_expression(s, arg) == TYPE_RECORD) {
@@ -1589,6 +1666,34 @@ static void check_graphics(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
+ * Checks a command statement. One named as an overloaded run-time
+ * procedure is the program's SUB or FUNCTION of that name if the
+ * arguments fit it; a run-time FUNCTION's call there (left("A", 1)) gives
+ * a value that is not used.
+ *
+ * @param s     the analysis
+ * @param node  the COMMAND
+ */
+static void check_command(semantic_t *s, ast_node_t *node) {
+    const symbol_t *user = node->symbol;
+    if (user && user_overload_fits(s, user, node->a)) {
+        node->kind   = AST_CALL;
+        node->text   = user->name;
+        node->length = user->length;
+        node->b      = NULL;
+        expect_defined(s, user, node->line);
+        check_arguments(s, user, node->a);
+        return;
+    }
+    const builtin_t *sig = builtin_command(node->op);
+    if (!sig) {
+        sig        = builtin_function(node->op);
+        node->type = sig->result; /* call_builtin's */
+    }
+    check_builtin(s, sig, node->a, node->line);
+}
+
+/**
  * Checks the statements that call something, or return a value from it.
  *
  * @param c     the pass
@@ -1611,7 +1716,7 @@ static void check_call(checker_t *c, ast_node_t *node) {
         }
         break;
     case AST_COMMAND:
-        check_builtin(c->s, builtin_command(node->op), node->a, node->line);
+        check_command(c->s, node);
         break;
     default: /* RETURN and RESULT: the FUNCTION's type */
         if (node->a && node->kind == AST_RETURN) {

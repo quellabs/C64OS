@@ -111,6 +111,19 @@ static ast_node_t *bare_path(parser_t *p) {
 }
 
 /**
+ * Whether the parentheses that follow end the statement: CLS() or
+ * LOCATE(1, 2), unlike SLEEP (1 + 2) * 3.
+ *
+ * @param p  the parser, before the "("
+ * @return   true if they do
+ */
+static bool group_ends_statement(parser_t *p) {
+    token_type_t after = parser_after_group(p);
+    return after == TOK_COLON || after == TOK_NEWLINE || after == TOK_SOURCE_END
+           || after == TOK_ELSE;
+}
+
+/**
  * Reads a command statement: its keyword and values.
  *
  * @param p  the parser
@@ -127,6 +140,17 @@ ast_node_t *rule_command(parser_t *p) {
         return node;
     }
 
+    /* A run-time procedure's call may hold its values in parentheses, as
+     * any SUB's: CLS(), LOCATE(1, 2). */
+    bool parens = token_runtime(t.type) && lexer_peek(&p->lx).type == TOK_PAREN_OPEN
+                  && group_ends_statement(p);
+    if (parens) {
+        lexer_next(&p->lx);
+        if (lexer_optional_match(&p->lx, TOK_PAREN_CLOSE, NULL)) {
+            return node;
+        }
+    }
+
     /* Each value of a command that takes paths may be a bare one. */
     bool       paths = takes_paths(t.type);
     ast_list_t list;
@@ -136,5 +160,8 @@ ast_node_t *rule_command(parser_t *p) {
         ast_list_add(&list, path ? path : argument(p));
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     node->a = list.first;
+    if (parens) {
+        lexer_match(&p->lx, TOK_PAREN_CLOSE);
+    }
     return node;
 }
