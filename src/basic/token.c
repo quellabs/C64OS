@@ -164,6 +164,7 @@ bool token_reserved(token_type_t type) {
     case TOK_WEND:
     case TOK_WHILE:
     case TOK_WITH:
+    case TOK_ZSTRING:
         return true;
     default:
         return false;

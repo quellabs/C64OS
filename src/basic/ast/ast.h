@@ -39,7 +39,8 @@
  *             copied): symbol: the constructor; a: its arguments
  *   CONVERT   a conversion, CINT(x) or CAST(type, x): op: the type's
  *             keyword (TOK_INTEGER), TOK_IDENTIFIER and c: the TYPE's
- *             name (a NAME), or TOK_CSIGN or TOK_CUNSG until check_types
+ *             name (a NAME), TOK_STRING with flags ZSTRING and c the
+ *             length for CAST(ZSTRING * n, x), or TOK_CSIGN or TOK_CUNSG until check_types
  *             gives the type; a: the value; b: for CINT<n> and CUINT<n>,
  *             n, until check_types gives the type
  *   IIF       a: the condition; b: the value if it holds; c: if not
@@ -91,7 +92,9 @@
  *             TOK_IDENTIFIER for a TYPE's name, or TOK_NONE if it comes
  *             from the value; a: the array's dimensions (RANGEs); b: the
  *             starting value; c: the TYPE's name (a NAME), for
- *             TOK_IDENTIFIER (for a parameter, b: the value a call that
+ *             TOK_IDENTIFIER, or for TOK_STRING the length of STRING * n
+ *             (flags ZSTRING for ZSTRING * n, which also has op
+ *             TOK_STRING) (for a parameter, b: the value a call that
  *             leaves it out passes); d: in a DIM, the TYPE's NAME of
  *             Type.name, which defines its STATIC field; flags ARRAY (the
  *             dimensions may be empty: names()), BYREF, BYVAL
@@ -286,7 +289,11 @@ enum {
     AST_DISCARD     = 1 << 15, /* a COMMAND that calls the function of its name, its value let
                                   go (DIR in a program, SixtyFour.Peek32) */
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */
+    AST_ZSTRING     = 1 << 16, /* a DECL, CONVERT, alias TYPE, FUNCTION or DECLARE whose
+                                  type is ZSTRING * n (op TOK_STRING, c the length) */
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
+    AST_FULL        = 1 << 17, /* a NAME or MEMBER of a STRING * n read whole, its padding
+                                  included, as fbc's run-time functions read it */
     AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value */
     AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */
     AST_CONSTRUCTOR = 1 << 20, /* a SUB or DECLARE that is a CONSTRUCTOR */

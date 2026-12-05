@@ -10648,6 +10648,379 @@ static void test_optional_more(void) {
 }
 
 /**
+ * STRING * n and ZSTRING * n, with fbc's results.
+ */
+static void test_fixed_strings(void) {
+    CHECK(prints("DIM s AS STRING * 5\n"
+                 "s = \"abcdefgh\"\n"
+                 "PRINT \"[\" & s & \"]\"; LEN(s)\n"
+                 "s = \"ab\"\n"
+                 "PRINT \"[\" & s & \"]\"; LEN(s); LEN(s & \"\")",
+                 "[abcde] 5\n"
+                 "[ab] 5 2\n"));
+    CHECK(prints("DIM s AS STRING * 5 = \"ab\"\n"
+                 "PRINT s = \"ab\"; s = \"ab   \"\n"
+                 "PRINT s < \"abd\"; s > \"a\"",
+                 "-1 0\n"
+                 "-1-1\n"));
+    CHECK(prints("DIM s AS STRING * 4\n"
+                 "PRINT \"[\" & s & \"]\"; LEN(s); ASC(s); ASC(s, 4)",
+                 "[] 400\n"));
+    CHECK(prints("DIM z AS ZSTRING * 5\n"
+                 "z = \"abcdefgh\"\n"
+                 "PRINT \"[\" & z & \"]\"; LEN(z)\n"
+                 "z = \"ab\"\n"
+                 "PRINT \"[\" & z & \"]\"; LEN(z)\n"
+                 "DIM y AS ZSTRING * 1\n"
+                 "y = \"abc\"\n"
+                 "PRINT \"[\" & y & \"]\"; LEN(y)",
+                 "[abcd] 4\n"
+                 "[ab] 2\n"
+                 "[] 0\n"));
+    CHECK(prints("DIM s AS STRING * 5\n"
+                 "s = \"ab\"\n"
+                 "PRINT LEN(LEFT(s, 4)); LEN(RIGHT(s, 4)); LEN(MID(s, 2)); LEN(MID(s, 2, 2))\n"
+                 "PRINT LEN(UCASE(s)); LEN(LCASE(s)); LEN(TRIM(s)); LEN(LTRIM(s)); LEN(RTRIM(s))\n"
+                 "PRINT INSTR(s, CHR(0)); INSTR(2, s, CHR(0)); INSTR(s, \"b\")\n"
+                 "PRINT ASC(s, 3); ASC(s, 6); LEN(STR(s)); VAL(s)",
+                 " 4 4 4 2\n"
+                 " 5 5 2 5 2\n"
+                 " 3 3 2\n"
+                 "00 5 0\n"));
+    CHECK(prints("DIM s AS STRING * 5\n"
+                 "s = \"ab\"\n"
+                 "PRINT LEN(s & \"\"); LEN(s + \"\"); LEN(STRING(2, s))\n"
+                 "DIM v AS STRING = s\n"
+                 "PRINT LEN(v)\n"
+                 "v = s\n"
+                 "PRINT LEN(v)\n"
+                 "VAR w = s\n"
+                 "w = w & \"!\"\n"
+                 "PRINT w; LEN(w)",
+                 " 2 2 2\n"
+                 " 2\n"
+                 " 2\n"
+                 "ab! 3\n"));
+    CHECK(prints("DIM s AS STRING * 4 = \"ab\"\n"
+                 "DIM c AS INTEGER = 1\n"
+                 "PRINT LEN(IIF(c, s, \"x\")); LEN(IIF(c - 1, \"x\", s)); LEN(IIF(c, \"x\", s))\n"
+                 "DIM z AS ZSTRING * 4 = \"ab\"\n"
+                 "PRINT LEN(IIF(c, z, \"x\"))",
+                 " 2 2 1\n"
+                 " 2\n"));
+    CHECK(prints("DIM z AS ZSTRING * 4 = \"cd\"\n"
+                 "PRINT STR(z); LEN(STR(z)); LEN(UCASE(z)); LEN(LEFT(z, 4)); INSTR(z, CHR(0))",
+                 "cd 2 2 2 0\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "DIM v AS STRING = \"ab\" & CHR(n) & \"cd\"\n"
+                 "DIM s AS STRING * 6\n"
+                 "s = v\n"
+                 "PRINT LEN(s & \"\"); ASC(s, 3); ASC(s, 4); LEN(MID(s, 1))\n"
+                 "DIM z AS ZSTRING * 6\n"
+                 "z = v\n"
+                 "PRINT LEN(z & \"\"); ASC(z, 4)",
+                 " 2099 6\n"
+                 " 20\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "DIM v AS STRING = \"ab\" & CHR(n) & CHR(n) & \" \"\n"
+                 "PRINT LEN(RTRIM(v)); LEN(TRIM(v)); LEN(LTRIM(CHR(n) & \"a\"))",
+                 " 2 2 2\n"));
+    CHECK(prints("DIM s AS STRING * 5 = \"hello world\"\n"
+                 "DIM z AS ZSTRING * 5 = \"hello world\"\n"
+                 "PRINT \"[\" & s & \"][\" & z & \"]\"\n"
+                 "DIM AS STRING * 3 a = \"abcd\", b = \"x\"\n"
+                 "PRINT a; \"|\" & b & \"|\"; LEN(b)",
+                 "[hello][hell]\n"
+                 "abc|x| 3\n"));
+    CHECK(prints("TYPE Rec\n"
+                 "  label AS STRING * 4\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS Rec\n"
+                 "r.label = \"abcdef\"\n"
+                 "r.n = 3\n"
+                 "DIM u AS Rec = r\n"
+                 "PRINT \"[\" & u.label & \"]\"; LEN(u.label); u.n",
+                 "[abcd] 4 3\n"));
+    CHECK(prints("TYPE Rec\n"
+                 "  s AS STRING * 3 = \"abcdef\"\n"
+                 "  z AS ZSTRING * 3 = \"abcdef\"\n"
+                 "END TYPE\n"
+                 "DIM r AS Rec\n"
+                 "PRINT r.s; \"|\"; r.z\n"
+                 "TYPE Pair\n"
+                 "  s AS STRING * 3\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM p AS Pair = (\"abcdef\", 4)\n"
+                 "PRINT p.s; p.n",
+                 "abc|ab\n"
+                 "abc 4\n"));
+    CHECK(prints("DIM a(2) AS STRING * 3\n"
+                 "a(1) = \"hello\"\n"
+                 "a(2) = \"x\"\n"
+                 "PRINT \"[\" & a(0) & \"][\" & a(1) & \"][\" & a(2) & \"]\"\n"
+                 "DIM b(1) AS STRING * 3 = {\"a\", \"bcdef\"}\n"
+                 "PRINT \"[\" & b(0) & \"]\"; b(1); LEN(b(0))",
+                 "[][hel][x]\n"
+                 "[a]bcd 3\n"));
+    CHECK(prints("DIM a() AS STRING * 2\n"
+                 "REDIM a(3) AS STRING * 3\n"
+                 "a(1) = \"abcdef\"\n"
+                 "PRINT a(1); LEN(a(1))\n"
+                 "REDIM PRESERVE a(5)\n"
+                 "PRINT a(1); UBOUND(a)",
+                 "ab 2\n"
+                 "ab 5\n"));
+    CHECK(prints("DIM a(1) AS STRING * 3\n"
+                 "a(1) = \"ab\"\n"
+                 "ERASE a\n"
+                 "PRINT \"[\" & a(1) & \"]\"; LEN(a(1))",
+                 "[] 3\n"));
+    CHECK(prints("SUB p (s AS STRING)\n"
+                 "  PRINT \"[\" & s & \"]\"; LEN(s)\n"
+                 "  s = \"changed!\"\n"
+                 "END SUB\n"
+                 "DIM f AS STRING * 4\n"
+                 "f = \"ab\"\n"
+                 "p f\n"
+                 "PRINT \"[\" & f & \"]\"\n"
+                 "TYPE Rec\n"
+                 "  g AS STRING * 3\n"
+                 "END TYPE\n"
+                 "DIM r AS Rec\n"
+                 "p r.g\n"
+                 "PRINT r.g\n"
+                 "DIM a(1) AS STRING * 2\n"
+                 "p a(1)\n"
+                 "PRINT a(1)",
+                 "[ab] 2\n"
+                 "[chan]\n"
+                 "[] 0\n"
+                 "cha\n"
+                 "[] 0\n"
+                 "ch\n"));
+    CHECK(prints("SUB p (BYVAL s AS STRING)\n"
+                 "  PRINT \"[\" & s & \"]\"; LEN(s)\n"
+                 "  s = \"x\"\n"
+                 "END SUB\n"
+                 "DIM f AS STRING * 4\n"
+                 "f = \"abcdef\"\n"
+                 "p f\n"
+                 "PRINT f",
+                 "[abcd] 4\n"
+                 "abcd\n"));
+    CHECK(prints("SUB p (s AS STRING)\n"
+                 "  s = \"changed\"\n"
+                 "END SUB\n"
+                 "DIM z AS ZSTRING * 9 = \"ab\"\n"
+                 "p z\n"
+                 "PRINT z",
+                 "ab\n"));
+    CHECK(prints("TYPE Rec\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR (BYREF x AS STRING)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR Rec (BYREF x AS STRING)\n"
+                 "  x = \"changed\"\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM f AS STRING * 4 = \"ab\"\n"
+                 "DIM r AS Rec = Rec(f)\n"
+                 "PRINT f",
+                 "chan\n"));
+    CHECK(prints("DIM s AS STRING * 3 = \"abc\"\n"
+                 "DIM v AS STRING = \"longer\"\n"
+                 "SWAP s, v\n"
+                 "PRINT \"[\" & s & \"][\" & v & \"]\"\n"
+                 "DIM a AS STRING * 5 = \"hello\"\n"
+                 "DIM b AS STRING * 2 = \"xy\"\n"
+                 "SWAP a, b\n"
+                 "PRINT \"[\" & a & \"]\"; b; \"|\"; LEN(a & \"\"); LEN(b & \"\")\n"
+                 "DIM z AS ZSTRING * 3\n"
+                 "SWAP z, v\n"
+                 "PRINT z; \"|\"; v; \"|\"",
+                 "[lon][abc]\n"
+                 "[xy]he| 2 2\n"
+                 "ab||\n"));
+    CHECK(prints("DIM s AS STRING * 3\n"
+                 "READ s\n"
+                 "PRINT \"[\" & s & \"]\"\n"
+                 "DATA \"abcdef\"",
+                 "[abc]\n"));
+    CHECK(prints("CONST n = 3\n"
+                 "DIM s AS STRING * n\n"
+                 "s = \"abcdef\"\n"
+                 "PRINT s; LEN(s)\n"
+                 "DIM t AS STRING * 3 * 2\n"
+                 "t = \"abcdefghij\"\n"
+                 "PRINT t; LEN(t)\n"
+                 "DIM u AS STRING * 2.7\n"
+                 "u = \"abcdef\"\n"
+                 "PRINT u; LEN(u)\n"
+                 "DIM w AS STRING * (1 + 1) = \"xyz\"\n"
+                 "PRINT w",
+                 "abc 3\n"
+                 "abcdef 6\n"
+                 "abc 3\n"
+                 "xy\n"));
+    CHECK(prints("DIM s AS STRING * 4 = \"ab\"\n"
+                 "s += \"cdef\"\n"
+                 "PRINT \"[\" & s & \"]\"\n"
+                 "s &= \"x\"\n"
+                 "PRINT \"[\" & s & \"]\"\n"
+                 "SUB q\n"
+                 "  STATIC t AS STRING * 3\n"
+                 "  t = t & \"a\"\n"
+                 "  PRINT \"[\" & t & \"]\"; LEN(t & \"\")\n"
+                 "END SUB\n"
+                 "q\n"
+                 "q\n"
+                 "q\n"
+                 "q",
+                 "[abcd]\n"
+                 "[abcd]\n"
+                 "[a] 1\n"
+                 "[aa] 2\n"
+                 "[aaa] 3\n"
+                 "[aaa] 3\n"));
+    CHECK(prints("DIM SHARED s AS STRING * 3\n"
+                 "SUB p\n"
+                 "  s = \"xyzw\"\n"
+                 "END SUB\n"
+                 "p\n"
+                 "PRINT s",
+                 "xyz\n"));
+    CHECK(prints("DIM s AS STRING * 4 = \"ab\"\n"
+                 "SELECT CASE s\n"
+                 "CASE \"ab\": PRINT \"yes\"\n"
+                 "CASE ELSE: PRINT \"no\"\n"
+                 "END SELECT\n"
+                 "SUB p OVERLOAD (t AS STRING)\n"
+                 "  PRINT \"string\"\n"
+                 "END SUB\n"
+                 "SUB p (n AS INTEGER)\n"
+                 "  PRINT \"int\"\n"
+                 "END SUB\n"
+                 "p s\n"
+                 "DIM z AS ZSTRING * 3\n"
+                 "p z",
+                 "yes\n"
+                 "string\n"
+                 "string\n"));
+    CHECK(prints("DIM s AS STRING * 6 = \"12\"\n"
+                 "PRINT VAL(s) + 1; CINT(s) + 1; VALINT(s)\n"
+                 "DIM n AS STRING * 3 = \"3\"\n"
+                 "FOR i AS INTEGER = 1 TO VAL(n)\n"
+                 "  PRINT i;\n"
+                 "NEXT\n"
+                 "PRINT",
+                 " 13 13 12\n"
+                 " 1 2 3\n"));
+    CHECK(prints("DIM s AS STRING * 4 = \"ab\"\n"
+                 "PRINT USING \"!|\\  \\|&|\"; s; s; s",
+                 "a|ab  |ab|\n"));
+    CHECK(prints("TYPE Fixed AS STRING * 3\n"
+                 "DIM s AS Fixed\n"
+                 "s = \"abcdef\"\n"
+                 "PRINT s; LEN(s)\n"
+                 "TYPE Z3 AS ZSTRING * 3\n"
+                 "TYPE Z3B AS Z3\n"
+                 "DIM z AS Z3B\n"
+                 "z = \"abc\"\n"
+                 "PRINT z; LEN(z)",
+                 "abc 3\n"
+                 "ab 2\n"));
+    CHECK(prints("PRINT CAST(ZSTRING * 3, \"abcdef\"); \"|\"\n"
+                 "CONST c = \"hello\"\n"
+                 "PRINT CAST(ZSTRING * 2, c); \"|\"\n"
+                 "DIM z AS ZSTRING * 9 = \"hello\"\n"
+                 "PRINT CAST(ZSTRING * 2, z); \"|\"; LEN(CAST(ZSTRING * 2, z))",
+                 "abcdef|\n"
+                 "hello|\n"
+                 "hello| 5\n"));
+    CHECK(prints("DIM s AS STRING * 2 = \"ab\"\n"
+                 "DIM z AS ZSTRING * 9 = \"cd\"\n"
+                 "WRITE s, z, 1\n"
+                 "PRINT s; z; 1",
+                 "\"ab\",\"cd\",1\n"
+                 "abcd 1\n"));
+    CHECK(prints("DIM s AS STRING * 4 = \"ab\"\n"
+                 "OPEN \"FX.TXT\" FOR OUTPUT AS #1\n"
+                 "PRINT #1, s; \"|\"\n"
+                 "WRITE #1, s\n"
+                 "CLOSE #1\n"
+                 "OPEN \"FX.TXT\" FOR INPUT AS #1\n"
+                 "DIM l AS STRING\n"
+                 "LINE INPUT #1, l\n"
+                 "PRINT LEN(l)\n"
+                 "LINE INPUT #1, l\n"
+                 "PRINT LEN(l)\n"
+                 "CLOSE #1",
+                 " 5\n"
+                 " 6\n"));
+    CHECK(prints("OPEN \"FX2.TXT\" FOR OUTPUT AS #1\n"
+                 "PRINT #1, \"abcdefgh\"\n"
+                 "PRINT #1, \"12345,xyz\"\n"
+                 "CLOSE #1\n"
+                 "DIM s AS STRING * 3\n"
+                 "OPEN \"FX2.TXT\" FOR INPUT AS #1\n"
+                 "LINE INPUT #1, s\n"
+                 "PRINT s\n"
+                 "INPUT #1, s\n"
+                 "PRINT s\n"
+                 "INPUT #1, s\n"
+                 "PRINT s\n"
+                 "CLOSE #1",
+                 "abc\n"
+                 "123\n"
+                 "xyz\n"));
+    CHECK(prints("DIM SHARED AS STRING * 2 s\n"
+                 "s = \"abc\"\n"
+                 "PRINT s\n"
+                 "DIM AS ZSTRING * 4 a, b\n"
+                 "a = \"abcdef\": b = \"x\"\n"
+                 "PRINT a; b",
+                 "ab\n"
+                 "abcx\n"));
+    CHECK(prints("TYPE Rec\n"
+                 "  s AS STRING * 3\n"
+                 "END TYPE\n"
+                 "DIM a AS Rec\n"
+                 "DIM b AS Rec\n"
+                 "a.s = \"ab\"\n"
+                 "PRINT a.s = b.s\n"
+                 "b = a\n"
+                 "PRINT \"[\" & b.s & \"]\"; LEN(b.s)",
+                 " 0\n"
+                 "[ab] 3\n"));
+}
+
+/**
+ * STRING * n and ZSTRING * n where fbc is wrong (docs/freebasic-bugs.md):
+ * an array parameter of ZSTRING * n holds what is stored in it.
+ */
+static void test_fixed_strings_more(void) {
+    CHECK(prints("SUB p (a() AS ZSTRING * 3)\n"
+                 "  PRINT a(1); LEN(a(1))\n"
+                 "  a(0) = \"abcdef\"\n"
+                 "END SUB\n"
+                 "DIM b(1) AS ZSTRING * 3\n"
+                 "b(1) = \"hi\"\n"
+                 "p b()\n"
+                 "PRINT b(0)",
+                 "hi 2\nab\n"));
+    CHECK(prints("DIM n AS INTEGER = 0\n"
+                 "DIM c AS STRING = CHR(n)\n"
+                 "DIM s AS STRING * 6\n"
+                 "s = \"ab\" & c & \"cd\"\n"
+                 "PRINT LEN(s & \"\"); ASC(s, 4)",
+                 " 299\n"));
+    CHECK(prints("DIM s AS STRING * 3 = \"abcd\"\n"
+                 "PRINT CAST(STRING, s); LEN(CAST(STRING, s))",
+                 "abc 3\n"));
+}
+
+/**
  * ERASE: fixed arrays cleared, others freed, as fbc does.
  */
 static void test_erase(void) {
@@ -11130,4 +11503,6 @@ void test_interpreter(void) {
     test_optional();
     test_optional_more();
     test_erase();
+    test_fixed_strings();
+    test_fixed_strings_more();
 }

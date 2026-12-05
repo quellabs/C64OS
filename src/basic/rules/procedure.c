@@ -230,7 +230,7 @@ static void operator_tail(parser_t *p, ast_node_t *node) {
     }
     if (typed) {
         lexer_next(&p->lx);
-        node->op = rule_type(p, &node->c);
+        rule_result_type(p, node);
         if (node->kind == AST_SUB) {
             node->kind = AST_FUNCTION;
         }
@@ -316,7 +316,7 @@ static void property_tail(parser_t *p, ast_node_t *node, uint32_t line) {
     node->flags |= AST_PROPERTY;
     uint32_t count = ast_list_count(node->a);
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-        node->op = rule_type(p, &node->c);
+        rule_result_type(p, node);
         if (node->kind == AST_SUB) {
             node->kind = AST_FUNCTION;
         }
@@ -440,7 +440,7 @@ static ast_node_t *named_declaration(parser_t *p, token_t t) {
         property_tail(p, node, t.line);
     } else if (t.type == TOK_FUNCTION) {
         lexer_match(&p->lx, TOK_AS);
-        node->op = rule_type(p, &node->c);
+        rule_result_type(p, node);
     }
     return node;
 }
@@ -690,7 +690,7 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
     }
     if (t.type == TOK_FUNCTION) {
         lexer_match(&p->lx, TOK_AS);
-        node->op = rule_type(p, &node->c);
+        rule_result_type(p, node);
     } else if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);
     }

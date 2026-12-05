@@ -475,6 +475,9 @@ static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
         const ast_node_t *typed = unalias((aliases_t *)v, node);
         node->op                = typed->op;
         node->c                 = typed->c;
+        if (typed != node) {
+            node->flags = (node->flags & ~AST_ZSTRING) | (typed->flags & AST_ZSTRING);
+        }
     }
     return true;
 }

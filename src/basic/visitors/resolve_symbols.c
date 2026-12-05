@@ -278,6 +278,19 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
 }
 
 /**
+ * Resolves the length of a STRING * n or ZSTRING * n, where a type has
+ * one: the CONSTs it may name.
+ *
+ * @param r      the pass
+ * @param typed  the DECL or CONVERT with the type
+ */
+static void resolve_length(resolver_t *r, const ast_node_t *typed) {
+    if (typed->op == TOK_STRING && typed->c) {
+        ast_walk(&r->base, typed->c);
+    }
+}
+
+/**
  * Resolves DIM and STATIC: each name's bounds and starting value, then
  * the name itself.
  *
@@ -288,6 +301,7 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         ast_walk(&r->base, decl->a);
         ast_walk(&r->base, decl->b);
+        resolve_length(r, decl);
         if (decl->d) {
             define_static(r, decl);
             continue;
@@ -364,6 +378,20 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
 }
 
 /**
+ * Whether a REDIM's type is of the same kind of string as its array's,
+ * as fbc requires (DUPLICATED DEFINITION else): a STRING, a STRING * n or
+ * a ZSTRING * n, whatever n (the array keeps its own).
+ *
+ * @param decl  the REDIM's DECL, with a type
+ * @param was   the DECL that declared the array
+ * @return      true if they are, or are no strings
+ */
+static bool same_string_kind(const ast_node_t *decl, const ast_node_t *was) {
+    bool fixed = decl->op == TOK_STRING && decl->c, was_fixed = was->op == TOK_STRING && was->c;
+    return fixed == was_fixed && (decl->flags & AST_ZSTRING) == (was->flags & AST_ZSTRING);
+}
+
+/**
  * Resolves one name of a REDIM: an existing array sized later (names()),
  * or a new one if REDIM gives its type, as FreeBASIC allows.
  *
@@ -390,6 +418,8 @@ static void redim_name(resolver_t *r, ast_node_t *decl) {
                && (semantic_keyword_type(decl->op) != sym->type
                    || semantic_record(r->s, decl) != sym->record)) {
         semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
+    } else if (decl->op != TOK_NONE && !same_string_kind(decl, sym->node)) {
+        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
     } else if (sym->dimensions != 0 && sym->dimensions != count) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
     }
@@ -622,6 +652,7 @@ static void procedure(resolver_t *r, ast_node_t *node) {
         bool     array = param->flags & AST_ARRAY;
         uint32_t flags = SYM_PARAMETER | (array ? SYM_DYNAMIC : 0);
         flags |= semantic_byref(param) ? SYM_BYREF : 0;
+        resolve_length(r, param);
         declare_typed(r, param, array ? SYM_ARRAY : SYM_VARIABLE, flags);
     }
 }
@@ -1202,6 +1233,7 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
         } else {
             ast_walk(&r->base, decl->a);
             expect_constant(r->s, decl->a);
+            resolve_length(r, decl);
         }
     }
 
@@ -1351,7 +1383,8 @@ static void base_init(resolver_t *r, const ast_node_t *node) {
  * @param node  the CONVERT
  */
 static void resolve_convert(resolver_t *r, ast_node_t *node) {
-    if (node->c) {
+    resolve_length(r, node);
+    if (node->c && node->op == TOK_IDENTIFIER) {
         ast_node_t *name = node->c;
         symbol_t   *sym  = symbols_find(r->s->symbols->main.symbols, name->text, name->length);
         if (!sym || sym->kind != SYM_TYPE) {
@@ -1363,7 +1396,7 @@ static void resolve_convert(resolver_t *r, ast_node_t *node) {
         ast_walk(&r->base, node->b);
     }
     ast_walk(&r->base, node->a);
-    if (node->c) {
+    if (node->c && node->op == TOK_IDENTIFIER) {
         node->symbol = node->a->symbol;
     }
 }
@@ -1562,6 +1595,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_REDIM:
         for (ast_node_t *decl = node->a; decl; decl = decl->next) {
             ast_walk(v, decl->a);
+            resolve_length(r, decl);
             if (decl->d) {
                 redim_field(r, decl);
             } else {

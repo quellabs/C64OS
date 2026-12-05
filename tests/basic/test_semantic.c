@@ -8255,6 +8255,148 @@ static void test_omitted_errors(void) {
 }
 
 /**
+ * STRING * n and ZSTRING * n errors, as fbc gives them.
+ */
+static void test_fixed_string_errors(void) {
+    CHECK(fails("DIM s AS STRING * 0",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM n AS INTEGER = 3\n"
+                "DIM s AS STRING * n",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(fails("DIM s AS STRING * -1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM z AS ZSTRING\n"
+                "PRINT z",
+                BASIC_ERR_EXPECTED_POINTER, 1));
+    CHECK(fails("SUB p (s AS STRING * 3)\n"
+                "END SUB",
+                BASIC_ERR_BYREF_FIXED_STRING, 1));
+    CHECK(fails("FUNCTION f () AS STRING * 3\n"
+                "END FUNCTION",
+                BASIC_ERR_FIXED_STRING_RESULT, 1));
+    CHECK(fails("DIM s AS STRING * \"a\"",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(fails("SUB p (BYREF s AS STRING * 3)\n"
+                "END SUB",
+                BASIC_ERR_BYREF_FIXED_STRING, 1));
+    CHECK(fails("SUB p (BYVAL z AS ZSTRING * 3)\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(fails("FUNCTION f () AS ZSTRING * 3\n"
+                "END FUNCTION",
+                BASIC_ERR_FIXED_STRING_RESULT, 1));
+    CHECK(fails("TYPE T\n"
+                "  z AS ZSTRING\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(fails("DIM s AS STRING * 3 = 5",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("DIM s AS STRING *\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("DECLARE SUB p (s AS STRING * 3)",
+                BASIC_ERR_BYREF_FIXED_STRING, 1));
+    CHECK(fails("TYPE T\n"
+                "  DECLARE PROPERTY v () AS STRING * 3\n"
+                "END TYPE",
+                BASIC_ERR_FIXED_STRING_RESULT, 2));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE OPERATOR LET (s AS STRING * 3)\n"
+                "END TYPE",
+                BASIC_ERR_BYREF_FIXED_STRING, 3));
+    CHECK(fails("DIM s AS STRING * 4\n"
+                "s = 5",
+                BASIC_ERR_INVALID_ASSIGNMENT, 2));
+    CHECK(fails("SUB p (a() AS STRING)\n"
+                "  PRINT a(0)\n"
+                "END SUB\n"
+                "DIM b(1) AS STRING * 3\n"
+                "p b()",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("SUB p (a() AS STRING * 3)\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(fails("PRINT CAST(STRING * 3, \"abcdef\")",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("DIM z AS ZSTRING * 0",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("CONST s AS STRING * 3 = \"abcdef\"\n"
+                "PRINT s",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("FOR s AS STRING * 3 = \"a\" TO \"b\"\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_SCALAR_COUNTER, 1));
+    CHECK(fails("DIM a() AS STRING * 2\n"
+                "REDIM a(3) AS STRING",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DIM a() AS STRING * 2\n"
+                "REDIM a(3) AS ZSTRING * 3",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(fails("DIM a(1) AS STRING * 2, b(1) AS STRING * 2\n"
+                "SWAP a, b",
+                BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
+    CHECK(fails("TYPE F AS STRING * 3\n"
+                "SUB p (s AS F)\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 2));
+    CHECK(fails("PRINT CAST(ZSTRING, \"a\")",
+                BASIC_ERR_EXPECTED_POINTER, 1));
+    CHECK(fails("CONST z AS ZSTRING = \"a\"\n"
+                "PRINT z",
+                BASIC_ERR_EXPECTED_POINTER, 1));
+    CHECK(fails("DIM a AS INTEGER * 3",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS T * 3",
+                BASIC_ERR_SYNTAX, 4));
+    CHECK(fails("DIM s AS STRING = \"hello\"\n"
+                "PRINT CAST(ZSTRING * 2, s); \"|\"",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("PRINT CAST(ZSTRING * 3, 65); \"|\"",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM n AS INTEGER = 3\n"
+                "PRINT CAST(ZSTRING * n, \"abc\")",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(fails("DIM s AS STRING * 5 = \"hello\"\n"
+                "PRINT CAST(ZSTRING * 2, s); \"|\"",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("DIM z AS ZSTRING * 9 = \"hello\"\n"
+                "PRINT CAST(ZSTRING * 0, z); \"|\"",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE T\n"
+                "  s AS STRING * 3 = 5\n"
+                "END TYPE",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("TYPE T\n"
+                "  s AS STRING * 0\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("DIM s AS ZSTRING * 3\n"
+                "PRINT LEN(s); LEN(z)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS T\n"
+                "PRINT r IS ZSTRING",
+                BASIC_ERR_NO_RTTI, 5));
+    CHECK(fails("DIM zstring AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM s AS ZSTRING * 3\n"
+                "s = 5",
+                BASIC_ERR_INVALID_ASSIGNMENT, 2));
+    CHECK(fails("SUB p (s() AS ZSTRING * 3)\n"
+                "END SUB\n"
+                "DIM b(1) AS ZSTRING * 3\n"
+                "DIM c(1) AS STRING\n"
+                "p c()",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+}
+
+/**
  * ERASE's errors, as fbc gives them.
  */
 static void test_erase_errors(void) {
@@ -8406,6 +8548,7 @@ void test_semantic(void) {
     test_optional_errors();
     test_omitted_errors();
     test_erase_errors();
+    test_fixed_string_errors();
     test_slots();
     test_placement();
     test_labels();

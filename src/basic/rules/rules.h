@@ -78,6 +78,7 @@ ast_node_t *rule_base(parser_t *p);
 ast_node_t *rule_initializer(parser_t *p);
 ast_node_t *rule_expression_list(parser_t *p);
 ast_node_t *rule_expression_above_comparison(parser_t *p);
+ast_node_t *rule_expression_before_equal(parser_t *p);
 
 /* Conversions and IIF (conversion.c). */
 token_type_t rule_conversion_type(token_type_t keyword);
@@ -86,6 +87,9 @@ ast_node_t  *rule_iif(parser_t *p);
 
 /* Declarations (declaration.c). */
 token_type_t rule_type(parser_t *p, ast_node_t **name);
+void         rule_set_type(ast_node_t *node, token_type_t type, ast_node_t *name);
+void         rule_typed(parser_t *p, ast_node_t *node);
+void         rule_result_type(parser_t *p, ast_node_t *node);
 ast_node_t  *rule_dim(parser_t *p);
 ast_node_t  *rule_redim(parser_t *p);
 ast_node_t  *rule_var(parser_t *p);

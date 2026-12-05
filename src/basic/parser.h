@@ -41,6 +41,7 @@ typedef struct {
     parser_type_t    *types;     /* the TYPEs read so far */
     const ast_node_t *owner;     /* the TYPE of the member procedure being read, or NULL */
     ast_node_t       *next;      /* NEXT a, b, c: the names left for the loops around */
+    bool              no_equal;  /* "=" compares only in parentheses: STRING * n = "x" */
 } parser_t;
 
 void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,

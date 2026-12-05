@@ -6,35 +6,132 @@
  */
 #include "basic/rules/rules.h"
 
-/* The type names: STRING, BOOLEAN and FreeBASIC's numeric types (numeric.h). */
+/* The type names: STRING, ZSTRING, BOOLEAN and FreeBASIC's numeric types (numeric.h). */
 static const token_type_t types[] = {
-    TOK_DOUBLE, TOK_SINGLE, TOK_STRING,   TOK_INTEGER, TOK_LONG,     TOK_LONGINT, TOK_SHORT,
-    TOK_BYTE,   TOK_UBYTE,  TOK_UINTEGER, TOK_ULONG,   TOK_ULONGINT, TOK_USHORT,  TOK_BOOLEAN,
+    TOK_DOUBLE,  TOK_SINGLE,   TOK_STRING, TOK_INTEGER, TOK_LONG,
+    TOK_LONGINT, TOK_SHORT,    TOK_BYTE,   TOK_UBYTE,   TOK_UINTEGER,
+    TOK_ULONG,   TOK_ULONGINT, TOK_USHORT, TOK_BOOLEAN, TOK_ZSTRING,
 };
 
 /**
+ * Whether a token is a type's keyword.
+ *
+ * @param type  the token type
+ * @return      true for one of types
+ */
+static bool is_type_keyword(token_type_t type) {
+    for (size_t i = 0; i < sizeof types / sizeof types[0]; i++) {
+        if (types[i] == type) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Reads the length of STRING * n or ZSTRING * n, after the "*": an
+ * expression in which "=" compares only in parentheses, as in fbc. A
+ * number of 0 or less is SYNTAX at once, as fbc says; check_types checks
+ * any other once its value is known.
+ *
+ * @param p  the parser
+ * @return   the length's expression
+ */
+static ast_node_t *fixed_length(parser_t *p) {
+    ast_node_t       *length = rule_expression_before_equal(p);
+    const ast_node_t *number = length;
+    if (number->kind == AST_UNARY && number->op == TOK_MINUS) {
+        number = number->a;
+    }
+    if (number->kind == AST_NUMBER && (number != length || number->number <= 0)) {
+        parser_raise(p, BASIC_ERR_SYNTAX, length->line);
+    }
+    return length;
+}
+
+/**
  * Takes a type's name: a keyword, or where name is given also the name of
- * a TYPE ... END TYPE.
+ * a TYPE ... END TYPE. STRING and ZSTRING may have a length, * n, which
+ * name gets; a ZSTRING must (EXPECTED POINTER, as fbc says: it has no
+ * pointers), and no other type may (SYNTAX).
  *
  * @param p     the parser
- * @param name  gets the TYPE's NAME node; NULL where only keywords may stand
+ * @param name  gets the TYPE's NAME node, or the length's expression;
+ *              NULL where only keywords may stand
  * @return      its keyword, such as TOK_DOUBLE, or TOK_IDENTIFIER for a
  *              TYPE; raises SYNTAX if no type is next
  */
 token_type_t rule_type(parser_t *p, ast_node_t **name) {
     token_type_t next = lexer_peek(&p->lx).type;
+    token_t      t;
     if (name && (next == TOK_IDENTIFIER || token_runtime(next))) {
         *name = parser_name(p, AST_NAME); /* TYPE left: no word FreeBASIC reserves */
-        return TOK_IDENTIFIER;
-    }
-
-    token_t t = lexer_next(&p->lx);
-    for (size_t i = 0; i < sizeof types / sizeof types[0]; i++) {
-        if (types[i] == t.type) {
-            return t.type;
+        t     = (token_t){ .type = TOK_IDENTIFIER, .line = (*name)->line };
+    } else {
+        t = lexer_next(&p->lx);
+        if (!is_type_keyword(t.type)) {
+            parser_raise(p, BASIC_ERR_SYNTAX, t.line);
         }
     }
-    parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+
+    /* The length of a STRING * n or ZSTRING * n. */
+    bool sized = t.type == TOK_STRING || t.type == TOK_ZSTRING;
+    if (lexer_peek(&p->lx).type == TOK_STAR) {
+        if (!sized) {
+            parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+        }
+        lexer_next(&p->lx);
+        ast_node_t *length = fixed_length(p);
+        if (name) {
+            *name = length;
+        }
+    } else if (t.type == TOK_ZSTRING) {
+        parser_raise(p, BASIC_ERR_EXPECTED_POINTER, t.line);
+    }
+    return t.type;
+}
+
+/**
+ * Gives a node its type: op its keyword, a ZSTRING's TOK_STRING with
+ * AST_ZSTRING; c the TYPE's name, or a STRING * n's length.
+ *
+ * @param node  the DECL, FUNCTION, alias TYPE or other that has a type
+ * @param type  the keyword rule_type read
+ * @param name  what rule_type gave name, or NULL
+ */
+void rule_set_type(ast_node_t *node, token_type_t type, ast_node_t *name) {
+    node->op = type == TOK_ZSTRING ? TOK_STRING : type;
+    node->c  = name;
+    if (type == TOK_ZSTRING) {
+        node->flags |= AST_ZSTRING;
+    }
+}
+
+/**
+ * Reads a type into the node that has it (rule_set_type).
+ *
+ * @param p     the parser
+ * @param node  the DECL, FUNCTION, alias TYPE or other that has a type
+ */
+void rule_typed(parser_t *p, ast_node_t *node) {
+    ast_node_t  *name = NULL;
+    token_type_t type = rule_type(p, &name);
+    rule_set_type(node, type, name);
+}
+
+/**
+ * Reads the type of a FUNCTION's, PROPERTY's or OPERATOR's result, which
+ * may not be a STRING * n (FIXED-LEN STRINGS CANNOT BE RETURNED FROM
+ * FUNCTIONS, as fbc says).
+ *
+ * @param p     the parser
+ * @param node  the FUNCTION or DECLARE
+ */
+void rule_result_type(parser_t *p, ast_node_t *node) {
+    rule_typed(p, node);
+    if (node->op == TOK_STRING && node->c) {
+        parser_raise(p, BASIC_ERR_FIXED_STRING_RESULT, node->line);
+    }
 }
 
 /**
@@ -215,8 +312,7 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bo
         lexer_match(&p->lx, TOK_AS);
         type = rule_type(p, &name);
     }
-    decl->op = type;
-    decl->c  = name;
+    rule_set_type(decl, type, name);
     if (lexer_optional_match(&p->lx, TOK_EQUAL, NULL)) {
         decl->b = rule_initializer(p);
     }
@@ -291,7 +387,7 @@ ast_node_t *rule_redim(parser_t *p) {
             parser_raise(p, BASIC_ERR_SYNTAX, decl->line);
         }
         if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-            decl->op = rule_type(p, &decl->c);
+            rule_typed(p, decl);
         }
         ast_list_add(&list, decl);
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
@@ -316,7 +412,10 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
         parser_expect_free_name(p);
         ast_node_t *decl = kind == AST_VAR ? declared_name(p) : parser_name(p, AST_DECL);
         if (kind == AST_CONST && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-            decl->op = rule_type(p, &decl->c);
+            rule_typed(p, decl);
+            if (decl->op == TOK_STRING && decl->c) {
+                parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, decl->line); /* STRING * n */
+            }
         }
         lexer_match(&p->lx, TOK_EQUAL);
         decl->b = rule_expression(p);
@@ -369,6 +468,30 @@ static void parameter_default(parser_t *p, ast_node_t *decl) {
 }
 
 /**
+ * Checks a parameter's type: a STRING * n cannot be passed, as fbc cannot
+ * say "* n" of what a parameter refers to: FIXED-LENGTH STRING COMBINED
+ * WITH BYREF, or ILLEGAL SPECIFICATION for one BYVAL or an array of them.
+ * An array of ZSTRING * n may be passed.
+ *
+ * @param p     the parser
+ * @param decl  the parameter's DECL, its type read
+ */
+static void expect_passable(parser_t *p, const ast_node_t *decl) {
+    if (decl->op != TOK_STRING || !decl->c) {
+        return;
+    }
+    if (decl->flags & AST_ARRAY) {
+        if (!(decl->flags & AST_ZSTRING)) {
+            parser_raise(p, BASIC_ERR_ILLEGAL_SPECIFICATION, decl->line);
+        }
+        return;
+    }
+    parser_raise(
+        p, decl->flags & AST_BYVAL ? BASIC_ERR_ILLEGAL_SPECIFICATION : BASIC_ERR_BYREF_FIXED_STRING,
+        decl->line);
+}
+
+/**
  * Reads one parameter: [BYREF | BYVAL] name [()] AS type [= value]. An
  * array is always passed BYREF, and takes neither word (as in FreeBASIC).
  *
@@ -395,7 +518,8 @@ static ast_node_t *parameter(parser_t *p) {
         decl->flags |= AST_ARRAY;
     }
     lexer_match(&p->lx, TOK_AS);
-    decl->op = rule_type(p, &decl->c);
+    rule_typed(p, decl);
+    expect_passable(p, decl);
     parameter_default(p, decl);
     return decl;
 }
@@ -561,8 +685,7 @@ static ast_node_t *aliases(parser_t *p, uint32_t line) {
     do {
         ast_node_t *node = parser_name(p, AST_TYPE);
         node->line       = line;
-        node->op         = type;
-        node->c          = name;
+        rule_set_type(node, type, name);
         ast_list_add(&list, node);
         note_type(p, node);
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
@@ -735,7 +858,7 @@ ast_node_t *rule_type_declaration(parser_t *p) {
     ast_node_t *node = parser_name(p, AST_TYPE);
     node->line       = t.line;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-        node->op = rule_type(p, &node->c);
+        rule_typed(p, node);
         note_type(p, node);
         return node;
     }

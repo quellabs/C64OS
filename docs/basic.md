@@ -162,6 +162,8 @@ The types are FreeBASIC's (as 64-bit FreeBASIC has them):
 | `SINGLE` | a 32-bit floating-point number, 7 digits shown | `0` |
 | `BOOLEAN` | true or false, 8 bits | `false` |
 | `STRING` | text of any length (as memory allows) | `""` |
+| `STRING * n` | text of n characters, padded with 0 characters (see below) | n 0 characters |
+| `ZSTRING * n` | text of up to n - 1 characters, ended by a 0 character | `""` |
 
 Numbers behave as in FreeBASIC:
 
@@ -204,6 +206,48 @@ A `BOOLEAN` is FreeBASIC's:
 - `CBOOL(x)` converts to it; a string is `true` when it is `"true"` (in
   any case), or a number other than 0 (`CBOOL("2")`), as `READ`, `INPUT`
   and `INPUT #` read one.
+
+Fixed-length strings are FreeBASIC's:
+
+- `DIM s AS STRING * 5` holds 5 characters: a longer string put into it
+  keeps its first 5, a shorter one is padded with 0 characters
+  (`CHR(0)`). `ZSTRING * 5` holds 4 and the 0 character that ends them; a
+  string put into it keeps only what comes before its first 0 character.
+  The length is a constant expression, 1 or more, rounded to a whole
+  number (`STRING * 2.7` holds 3); one that is not constant is
+  `?EXPECTED CONSTANT ERROR`, 0 or less `?SYNTAX ERROR`. In `DIM s AS
+  STRING * 5 = "hello"` the `=` gives the starting value; a comparison
+  in the length goes in parentheses.
+- Read, a `STRING * n` stops at its first 0 character, as `&`, `+`,
+  comparisons, `SELECT CASE`, `PRINT USING` and putting it into another
+  string read it: after `s = "ab"`, `s = "ab"` is true and `s & "!"` is
+  `"ab!"`. The string functions (`LEFT`, `RIGHT`, `MID`, `INSTR`, `UCASE`,
+  `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `ASC`, `STR`, `VAL` and the like),
+  `PRINT` and `WRITE` take all n characters, as fbc hands them to its
+  run-time functions: `LEN(s)` is n, `MID(s, 2)` has the 0 characters
+  too, and `PRINT s` prints them. `RTRIM` and `TRIM` drop 0 characters at
+  the end along with spaces, of any string, as in fbc. A `ZSTRING * n`
+  always stops at its 0 character: `LEN(z)` is the length of its text.
+- They may be variables, arrays, a `TYPE`'s fields and its `STATIC`
+  fields; `TYPE Name AS STRING * 8` names one. A `TYPE` with them still
+  takes `(...)` starting values, as their text is held in its records. A
+  `REDIM` of an array of them keeps its length, whatever it says, but not
+  another kind of string (`?DUPLICATED DEFINITION ERROR`). `CONST` cannot
+  have one (`?INVALID DATA TYPES ERROR`), nor `CAST` (`CAST(STRING * 3,
+  x)`); `CAST(ZSTRING * n, x)` takes a string in quotes, a string `CONST`
+  or a `ZSTRING * n` as it is, anything else is `?TYPE MISMATCH ERROR`.
+- A `STRING * n` passed to a `BYREF STRING` parameter is copied into a
+  `STRING` of the procedure's, and what the procedure leaves there is put
+  back into it when the call ends; a `ZSTRING * n`'s is lost, as in fbc.
+  `SWAP` with one fits each value to where it goes. A parameter cannot be
+  one (`?FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED) ERROR`,
+  or `?ILLEGAL SPECIFICATION ERROR` for `BYVAL` or through a `TYPE`
+  alias), but an array parameter may be of `ZSTRING * n`, given an array
+  of `ZSTRING * n` of the same n (`?TYPE MISMATCH ERROR` else); a
+  `FUNCTION` cannot give one (`?FIXED-LEN STRINGS CANNOT BE RETURNED FROM
+  FUNCTIONS ERROR`). `ZSTRING` without a length needs pointers, which are
+  not here yet: `?EXPECTED POINTER ERROR`. `*` after any other type is
+  `?SYNTAX ERROR`.
 
 Records of your own, made of these, are declared with `TYPE` (see
 "Records" below).
@@ -1631,10 +1675,12 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
 | `EXPECTED ';'` | anything but `;` after `SPC(n)`, `TAB(n)` or `USING`'s format, or between `USING`'s values (*before*) |
 | `EXPECTED FILE NUMBER EXPRESSION` | `#` without a number after it (`WIDTH #`) (*before*) |
-| `ILLEGAL SPECIFICATION` | a value for an array parameter to pass when left out, other than `= ANY` (*before*) |
+| `ILLEGAL SPECIFICATION` | a value for an array parameter to pass when left out, other than `= ANY`; a `BYVAL` parameter of `STRING * n` or `ZSTRING * n`, an array parameter of `STRING * n`, or a parameter of a `TYPE` alias of one (*before*) |
+| `FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED)` | a parameter of `STRING * n` or `ZSTRING * n`, but `BYVAL` or an array (*before*) |
+| `FIXED-LEN STRINGS CANNOT BE RETURNED FROM FUNCTIONS` | a `FUNCTION`, `PROPERTY` or `OPERATOR` that gives a `STRING * n` or `ZSTRING * n` (*before*) |
 | `PARAMETER CANNOT BE OPTIONAL` | a value to pass when left out for a `PROPERTY`'s parameter or an `OPERATOR`'s operand (*before*) |
 | `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value (*before*) |
-| `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of) (*before*) |
+| `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of); `ZSTRING` without a length (*before*) |
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
@@ -1655,7 +1701,7 @@ EXPRESSION ERROR` for an array.
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
-| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program") (*before*) |
+| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program") (*before*) |
 | `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |

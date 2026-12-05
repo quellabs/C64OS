@@ -268,7 +268,8 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes a type: its keyword, or the name of a TYPE.
+ * Writes a type: its keyword, the name of a TYPE, or STRING * n and
+ * ZSTRING * n with n's expression.
  *
  * @param w     the writer
  * @param node  the DECL or FUNCTION it belongs to
@@ -276,8 +277,12 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
 static void put_type_name(writer_t *w, const ast_node_t *node) {
     if (node->op == TOK_IDENTIFIER) {
         put_name(w, node->c);
-    } else {
-        put(w, token_name(node->op));
+        return;
+    }
+    put(w, (node->flags & AST_ZSTRING) ? "ZSTRING" : token_name(node->op));
+    if (node->op == TOK_STRING && node->c) {
+        put(w, " * ");
+        put_node(w, node->c);
     }
 }
 

@@ -139,13 +139,14 @@ static basic_string_t *transform(interp_t *in, const ast_node_t *node) {
     const char     *text  = string_text(s);
     uint32_t        start = 0, end = string_length(s);
 
-    /* The blanks to drop at either end. */
+    /* The blanks to drop at either end; at the right end NULs too, the
+     * padding of a STRING * n (fbc's fb_hStrSkipCharRev). */
     bool left  = node->op == TOK_LTRIM || node->op == TOK_TRIM;
     bool right = node->op == TOK_RTRIM || node->op == TOK_TRIM;
     while (left && start < end && text[start] == ' ') {
         start++;
     }
-    while (right && end > start && text[end - 1] == ' ') {
+    while (right && end > start && (text[end - 1] == ' ' || text[end - 1] == '\0')) {
         end--;
     }
 

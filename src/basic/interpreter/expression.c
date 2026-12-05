@@ -167,18 +167,87 @@ static void slice(interp_t *in, const symbol_t *type, cell_t *dst, cell_t value)
 }
 
 /**
+ * A string cut to the length of the string it holds up to a NUL, or to a
+ * length, whichever is shorter; the string itself if it needs no cut.
+ *
+ * @param in      the interpreter
+ * @param value   the string, which the result takes over
+ * @param at_nul  true to cut at its first NUL
+ * @param room    the most characters it may keep
+ * @param line    the program line, for errors
+ * @return        the string, cut
+ */
+static cell_t cut_string(interp_t *in, cell_t value, bool at_nul, uint32_t room, uint32_t line) {
+    const char *text   = string_text(value.string);
+    uint32_t    length = string_length(value.string);
+    uint32_t    keep   = length < room ? length : room;
+    for (uint32_t i = 0; at_nul && i < keep; i++) {
+        if (text[i] == '\0') {
+            keep = i;
+        }
+    }
+    if (keep == length) {
+        return value;
+    }
+    cell_t cut = cell_string(string_new(in->heap, text, keep, line));
+    cell_clear(in->heap, &value);
+    return cut;
+}
+
+/**
+ * The value of a STRING * n or ZSTRING * n as read: up to its first NUL,
+ * as fbc's string operators read it; or, for a STRING * n read whole
+ * (AST_FULL), its n characters, the NULs that pad them included, as fbc
+ * hands it to its run-time functions. Any other value is as it is.
+ *
+ * @param in     the interpreter
+ * @param node   the NAME or MEMBER read
+ * @param value  its value, which the result takes over
+ * @return       the value as read
+ */
+cell_t fixed_view(interp_t *in, const ast_node_t *node, cell_t value) {
+    const symbol_t *sym = node->symbol;
+    if (sym->type != TYPE_STRING || !sym->width) {
+        return value;
+    }
+    if (!(node->flags & AST_FULL)) {
+        return cut_string(in, value, true, UINT32_MAX, node->line);
+    }
+
+    /* Whole: the characters it holds, padded with NULs to n. */
+    uint32_t length = string_length(value.string);
+    if (length == sym->width) {
+        return value;
+    }
+    basic_string_t *whole = string_new(in->heap, NULL, sym->width, node->line);
+    for (uint32_t i = 0; i < sym->width; i++) {
+        whole->text[i] = i < length ? string_text(value.string)[i] : '\0';
+    }
+    cell_clear(in->heap, &value);
+    return cell_string(whole);
+}
+
+/**
  * Puts a value into a variable's or element's cell, converted to the type
  * it was declared with (a record of a TYPE that extends the one declared is
- * cut down to it: slice). The cell takes over the value.
+ * cut down to it: slice). A STRING * n keeps n characters of a string, a
+ * ZSTRING * n n - 1 and none from its first NUL on, as fbc's
+ * fb_StrAssign copies them (a STRING * n is padded when read whole:
+ * fixed_view). The cell takes over the value.
  *
  * @param in     the interpreter
  * @param sym    the variable's symbol, for its type
  * @param dst    the cell
  * @param value  the value, of the variable's type (a number of any)
+ * @param line   the program line, for errors
  */
-void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value) {
+void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line) {
     if (sym->type == TYPE_DOUBLE) {
         value = numeric_value(value, sym->declared);
+    }
+    if (sym->type == TYPE_STRING && sym->width) {
+        bool zstring = sym->flags & SYM_ZSTRING;
+        value        = cut_string(in, value, zstring, sym->width - zstring, line);
     }
     bool other = value.tag == CELL_RECORD
                  && (value.record->type != sym->record
@@ -199,7 +268,7 @@ void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value) {
  * @param value   the value, worked out before (it may resize the array)
  */
 void assign(interp_t *in, const ast_node_t *target, cell_t value) {
-    store(in, target->symbol, target_cell(in, target), value);
+    store(in, target->symbol, target_cell(in, target), value, target->line);
 }
 
 /**
@@ -287,11 +356,11 @@ static cell_t eval_name(interp_t *in, const ast_node_t *node) {
      * it before the program runs, even where a GOTO skipped the CONST. */
     if (sym->kind == SYM_CONST) {
         cell_t value = cell_number(0);
-        store(in, sym, &value, eval(in, sym->node->b));
+        store(in, sym, &value, eval(in, sym->node->b), node->line);
         return value;
     }
     const cell_t *cell = sym->kind == SYM_ARRAY ? element_cell(in, node) : variable_cell(in, sym);
-    return typed(sym, cell_clone(in->heap, cell, node->line));
+    return fixed_view(in, node, typed(sym, cell_clone(in->heap, cell, node->line)));
 }
 
 /**

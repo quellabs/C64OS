@@ -258,7 +258,7 @@ static for_range_t for_start(interp_t *in, const ast_node_t *node, bool enter) {
     r.up        = numeric_unsigned(r.step.kind) || numeric_double(&r.step) >= 0;
     temporaries_destroy(in, mark, node->line);
     if (!enter) {
-        store(in, sym, variable_cell(in, sym), from);
+        store(in, sym, variable_cell(in, sym), from, node->line);
     }
     return r;
 }
@@ -299,7 +299,8 @@ static flow_t exec_for(interp_t *in, const ast_node_t *node) {
             return pass;
         }
         cell_t *cell = variable_cell(in, sym);
-        store(in, sym, cell, operate(in, TOK_PLUS, typed(sym, *cell), r.step, node->line));
+        store(in, sym, cell, operate(in, TOK_PLUS, typed(sym, *cell), r.step, node->line),
+              node->line);
     }
 }
 
@@ -602,7 +603,7 @@ static void dim_start(interp_t *in, const ast_node_t *decl) {
         cell_t value = decl->b       ? settle_start(in, decl->b, eval(in, decl->b))
                        : sym->record ? record_make(in, sym->record, decl->line)
                                      : cell_number(0);
-        store(in, sym, variable_cell(in, sym), value);
+        store(in, sym, variable_cell(in, sym), value, decl->line);
     }
 }
 
@@ -664,7 +665,7 @@ void statics_define(interp_t *in, const ast_node_t *program) {
 static void exec_valued(interp_t *in, const ast_node_t *node) {
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
         cell_t value = settle_start(in, decl->b, eval(in, decl->b));
-        store(in, decl->symbol, variable_cell(in, decl->symbol), value);
+        store(in, decl->symbol, variable_cell(in, decl->symbol), value, decl->line);
         objects_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
     }
 }
@@ -724,7 +725,9 @@ static void exec_assign(interp_t *in, const ast_node_t *node) {
 
 /**
  * Runs SWAP a, b. A number goes into the other variable fitted to its
- * type, as an assignment does; strings and records change places.
+ * type, as an assignment does, and so does a string into a STRING * n
+ * or ZSTRING * n, read up to its first NUL from one (fbc's fb_StrSwap);
+ * other strings and records change places.
  *
  * @param in    the interpreter
  * @param node  the SWAP
@@ -732,10 +735,17 @@ static void exec_assign(interp_t *in, const ast_node_t *node) {
 static void exec_swap(interp_t *in, const ast_node_t *node) {
     cell_t *a = target_cell(in, node->a);
     cell_t *b = target_cell(in, node->b);
+    if (node->a->type == TYPE_STRING && (node->a->symbol->width || node->b->symbol->width)) {
+        cell_t was = fixed_view(in, node->a, cell_clone(in->heap, a, node->line));
+        store(in, node->a->symbol, a, fixed_view(in, node->b, cell_clone(in->heap, b, node->line)),
+              node->line);
+        store(in, node->b->symbol, b, was, node->line);
+        return;
+    }
     if (node->a->type == TYPE_DOUBLE) {
         cell_t was = *a;
-        store(in, node->a->symbol, a, *b);
-        store(in, node->b->symbol, b, was);
+        store(in, node->a->symbol, a, *b, node->line);
+        store(in, node->b->symbol, b, was, node->line);
         return;
     }
     cell_t was = *a;
@@ -802,7 +812,7 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     }
     case AST_RESULT: {
         cell_t value = settle(in, node->a, eval(in, node->a));
-        store(in, in->frame->procedure, &in->frame->result, value);
+        store(in, in->frame->procedure, &in->frame->result, value, node->line);
         break;
     }
     case AST_PSET:
@@ -854,7 +864,7 @@ static flow_t exec_jump(interp_t *in, const ast_node_t *node) {
     case AST_RETURN:
         if (node->a) {
             cell_t value = settle_start(in, node->a, eval(in, node->a));
-            store(in, in->frame->procedure, &in->frame->result, value);
+            store(in, in->frame->procedure, &in->frame->result, value, node->line);
         }
         return FLOW_RETURN;
     case AST_GOTO:

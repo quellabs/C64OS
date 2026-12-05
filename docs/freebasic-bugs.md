@@ -38,13 +38,16 @@ as bugs.
 - **Issue:** none filed. It is related to #111: fbc mixes up a
   `ZSTRING`'s text with its first character's code.
 
-### CAST(STRING, ...) of a string in quotes
+### CAST(STRING, ...) of a string in quotes or a STRING * n
 
 - **fbc:** `CAST(STRING, "a")`, and `CAST(STRING, k)` of a string
   `CONST`, are TYPE MISMATCH, again because such a string is a `ZSTRING`.
-  `CAST(STRING, s)` of a variable works.
-- **Expected:** a `ZSTRING` casts to `STRING`, as it is assigned to one.
-- **BASIC:** `CAST(STRING, "a")` is `"a"`.
+  So is `CAST(STRING, f)` of a `STRING * n` variable. `CAST(STRING, s)`
+  of a `STRING` variable works.
+- **Expected:** a `ZSTRING` or `STRING * n` casts to `STRING`, as it is
+  assigned to one.
+- **BASIC:** `CAST(STRING, "a")` is `"a"`; `CAST(STRING, f)` is `f`'s text
+  up to its first 0 character, as `v = f` gives it.
 - **Issue:** none filed.
 
 ### A conversion of a call as a statement
@@ -147,6 +150,41 @@ as bugs.
   characters; a longer run breaks it.
 - **Expected:** the text printed whatever its length.
 - **BASIC:** prints all of it.
+- **Issue:** none filed.
+
+### A string joined into a STRING * n loses its 0 characters
+
+- **fbc:** `f = "ab" & c & "cd"`, for a `STRING * 6` `f` and `c = CHR(0)`
+  in a variable, gives `f` the text `"abcd"`: fbc turns the assignment of
+  a joined string into appending each part in turn, and each part goes
+  where the text before it ends, at its first 0 character. `v = "ab" & c
+  & "cd"` followed by `f = v` gives `f` the 0 character in the middle, as
+  assigning a string to a `STRING * n` copies all of it.
+- **Expected:** the same text either way: the joined string's.
+- **BASIC:** `f` gets the joined string, 0 character and all, both ways.
+- **Issue:** none filed.
+
+### An array parameter of ZSTRING * n
+
+- **fbc:** `SUB p (a() AS ZSTRING * 3)` takes an array of `ZSTRING * n`
+  of any n, though its elements are then not where the parameter looks
+  for them. Even for an array of `ZSTRING * 3`, inside the `SUB` an
+  element set to `"hi"` reads as `""`, and what the `SUB` stores in one
+  is lost.
+- **Expected:** the elements read and stored as the array's own; an
+  array of another n is TYPE MISMATCH, as for an array of another type.
+- **BASIC:** works as expected.
+- **Issue:** none filed.
+
+### DIM of an alias of ZSTRING
+
+- **fbc:** `TYPE Z AS ZSTRING` then `DIM z AS Z` compiles, though `DIM z
+  AS ZSTRING` is EXPECTED POINTER: the variable has no room for even the
+  0 character that ends it.
+- **Expected:** EXPECTED POINTER either way.
+- **BASIC:** EXPECTED POINTER, already at `TYPE Z AS ZSTRING`, as a
+  `ZSTRING` without a length is only of use with pointers, which BASIC
+  does not have yet.
 - **Issue:** none filed.
 
 ## Open fbc issues for features BASIC does not have yet

@@ -103,15 +103,27 @@ typedef struct {
     catch_t *catch;
 } handler_t;
 
+/* A STRING * n passed to a BYREF STRING parameter: the procedure gets a
+ * STRING of its own, copied back when the call ends, as in fbc. */
+typedef struct copy_back copy_back_t;
+
+struct copy_back {
+    cell_t          box;   /* the STRING the parameter refers to */
+    cell_t         *place; /* the STRING * n's cell */
+    const symbol_t *sym;   /* its symbol */
+    copy_back_t    *next;
+};
+
 struct frame {
     cell_t         *cells;
     cell_t          result;    /* a FUNCTION's */
     const symbol_t *procedure; /* the SUB or FUNCTION */
     frame_t        *caller;
-    catch_t *catch;    /* where the call's handler takes an error */
-    uint32_t  objects; /* how many objects there were before the call */
-    handler_t saved;   /* the handler before the call's ON LOCAL ERROR */
-    bool      local;   /* an ON LOCAL ERROR saved it */
+    catch_t *catch;       /* where the call's handler takes an error */
+    uint32_t     objects; /* how many objects there were before the call */
+    handler_t    saved;   /* the handler before the call's ON LOCAL ERROR */
+    bool         local;   /* an ON LOCAL ERROR saved it */
+    copy_back_t *copies;  /* the STRING * n passed BYREF */
 };
 
 typedef struct {

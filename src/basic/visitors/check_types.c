@@ -705,6 +705,7 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
         if (!whole_array(s, arg) || arg->symbol->type != type || arg->symbol->record != record) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
+        fixed_expect_array(s, param->symbol, arg);
         arg->type = type;
     }
 }
@@ -913,6 +914,9 @@ static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args,
         }
         expect_overload_fits(s, sig, arg, letter);
         check_letter(s, arg, letter);
+        if (fixed_reads_whole(sig->keyword)) {
+            fixed_read_whole(arg);
+        }
     }
 }
 
@@ -1481,6 +1485,9 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
     }
 
     /* What each type converts to. */
+    if (node->op == TOK_STRING && node->c) {
+        fixed_cast(s, node); /* CAST(ZSTRING * n, x) */
+    }
     if (node->op == TOK_IDENTIFIER
         && (from != TYPE_RECORD || node->a->symbol->record != node->c->symbol)) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
@@ -2068,6 +2075,7 @@ static void check_print(semantic_t *s, ast_node_t *node) {
             }
             convert(s, item, TOK_STRING, BASIC_ERR_INVALID_DATA_TYPES);
             value_type(s, item);
+            fixed_read_whole(item);
         } else if (item->op == TOK_SPC || item->op == TOK_TAB) {
             expect_whole(s, item->a);
         } else if (item->op == TOK_USING) {
@@ -2613,6 +2621,9 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
             && !known_bounds(decl->a)) {
             decl->symbol->flags |= SYM_VAR_LENGTH;
         }
+        if (decl->symbol && decl->symbol->node == decl) {
+            fixed_declare(s, decl, decl->symbol); /* a REDIM's array keeps its own */
+        }
         expect_constructible(s, node, decl);
         if (decl->b && decl->symbol->kind != SYM_ARRAY) {
             construct_from(s, decl->b, decl->symbol->record, false);
@@ -2627,6 +2638,27 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         if (decl->symbol && decl->symbol->record) {
             semantic_access(s, decl->symbol->record->destructor, BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR,
                             decl->line);
+        }
+    }
+}
+
+/**
+ * Checks a procedure's parameters' types where aliases may hide them
+ * (fixed_expect_passable), and gives those that are arrays of ZSTRING * n
+ * their width. A FUNCTION's result may not be a STRING * n either (FIXED-
+ * LEN STRINGS CANNOT BE RETURNED FROM FUNCTIONS).
+ *
+ * @param s     the analysis
+ * @param node  the SUB, FUNCTION or DECLARE
+ */
+static void check_parameters(semantic_t *s, const ast_node_t *node) {
+    if (node->op == TOK_STRING && node->c) {
+        semantic_raise(s, BASIC_ERR_FIXED_STRING_RESULT, node->line);
+    }
+    for (const ast_node_t *param = node->a; param; param = param->next) {
+        fixed_expect_passable(s, param);
+        if (param->symbol && param->symbol->node == param) {
+            fixed_declare(s, param, param->symbol);
         }
     }
 }
@@ -2781,11 +2813,13 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     switch (node->kind) {
     case AST_SUB:
     case AST_FUNCTION:
+        check_parameters(s, node);
         check_parameter_defaults(s, node, node->symbol->owner);
         c->procedure = node->symbol;
         s->within    = node->symbol->owner;
         break;
     case AST_DECLARE:
+        check_parameters(s, node);
         check_parameter_defaults(s, node, NULL);
         break;
     case AST_ASSIGN:
@@ -2821,6 +2855,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         s->within = node->symbol; /* its fields' starting values */
         check_declaration(s, node);
         for (const ast_node_t *member = node->b; member; member = member->next) {
+            check_parameters(s, member);
             check_parameter_defaults(s, member, node->symbol);
         }
         s->within = NULL;

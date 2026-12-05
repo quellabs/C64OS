@@ -66,7 +66,10 @@ static void cast_type(parser_t *p, ast_node_t *node) {
     if (lexer_peek(&p->lx).type == TOK_ANY) {
         parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, lexer_line(&p->lx));
     }
-    node->op = rule_type(p, &node->c);
+    rule_typed(p, node);
+    if (node->op == TOK_STRING && node->c && !(node->flags & AST_ZSTRING)) {
+        parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* CAST(STRING * 3, x) */
+    }
     lexer_match(&p->lx, TOK_COMMA);
 }
 

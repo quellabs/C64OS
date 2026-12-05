@@ -82,7 +82,8 @@ cell_t         *element_cell(interp_t *in, const ast_node_t *name);
 uint32_t        eval_indexes(interp_t *in, const ast_node_t *list, int64_t *index, uint32_t line);
 cell_t         *index_array(interp_t *in, basic_array_t *a, const int64_t *index, uint32_t count,
                             uint32_t line);
-void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value);
+void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line);
+cell_t          fixed_view(interp_t *in, const ast_node_t *node, cell_t value);
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 void            unfilled(interp_t *in, const ast_node_t *target);
 void            fill(interp_t *in, const ast_node_t *target, cell_t value);

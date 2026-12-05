@@ -221,7 +221,8 @@
     X(WIDTH, "WIDTH")             \
     X(WITH, "WITH")               \
     X(WRITE, "WRITE")             \
-    X(XOR, "XOR")
+    X(XOR, "XOR")                 \
+    X(ZSTRING, "ZSTRING")
 
 #define BASIC_KEYWORD_ENUM(name, text) TOK_##name,
 

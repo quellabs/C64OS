@@ -189,6 +189,11 @@ static void test_declarations(void) {
     CHECK(tree_is("DIM lives AS DOUBLE = 3, n AS INTEGER",
                   "(DIM (lives DOUBLE = 3) (n INTEGER))"));
     CHECK(tree_is("DIM SHARED hi AS DOUBLE", "(DIM SHARED (hi DOUBLE))"));
+    CHECK(tree_is("DIM s AS STRING * 5 = \"ab\", z AS ZSTRING * (n + 1)",
+                  "(DIM (s STRING * 5 = \"ab\") (z ZSTRING * (+ n 1)))"));
+    CHECK(tree_is("DIM AS STRING * 2 * 3 a", "(DIM (a STRING * (* 2 3)))"));
+    CHECK(fails("DIM n AS INTEGER * 3", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DIM z AS ZSTRING", false, BASIC_ERR_EXPECTED_POINTER, 1));
     CHECK(tree_is("DIM scores(10) AS DOUBLE", "(DIM (scores(10) DOUBLE))"));
     CHECK(tree_is("DIM grid(1 TO 8, 1 TO 8) AS DOUBLE", "(DIM (grid(1 TO 8, 1 TO 8) DOUBLE))"));
     CHECK(tree_is("DIM names() AS STRING", "(DIM (names() STRING))"));

@@ -95,6 +95,7 @@ enum {
                                     may overload: the first written OVERLOAD, and those */
     SYM_VAR_LENGTH    = 1 << 21, /* an array DIM sizes with bounds known only as it runs: as
                                     FreeBASIC's, its bounds are not fixed */
+    SYM_ZSTRING       = 1 << 22, /* a ZSTRING * n: its width counts the NUL that ends it */
 };
 
 struct symbol {
@@ -122,6 +123,8 @@ struct symbol {
     uint32_t          parameters;   /* a SUB's or FUNCTION's parameter count */
     uint32_t          frame;        /* a SUB's or FUNCTION's local slots; a TYPE's fields */
     double            value;        /* a CONST's number, with SYM_FOLDED */
+    uint32_t          width;        /* the n of a STRING * n or ZSTRING * n (check_types);
+                                       0 for any other */
     uint32_t          length;
     char              name[BASIC_NAME_MAX + 1];
     symbol_t         *next; /* the next symbol of its scope */

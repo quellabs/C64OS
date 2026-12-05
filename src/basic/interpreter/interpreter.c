@@ -265,6 +265,50 @@ static cell_t *reference(interp_t *in, const ast_node_t *arg) {
 }
 
 /**
+ * The cell a BYREF STRING parameter refers to when given a STRING * n or
+ * ZSTRING * n, as fbc passes them (hCheckArgForStringParam): a STRING of
+ * its own with the text up to the first NUL. A STRING * n gets it back
+ * when the call ends (copy_back); what the procedure does to a ZSTRING *
+ * n's is lost, as in fbc.
+ *
+ * @param in     the interpreter
+ * @param f      the new frame
+ * @param arg    the argument, a variable, element or field
+ * @param place  its cell
+ * @return       the cell to refer to
+ */
+static cell_t *copy_in(interp_t *in, frame_t *f, const ast_node_t *arg, cell_t *place) {
+    copy_back_t *copy = heap_alloc(in->heap, sizeof(copy_back_t), arg->line);
+    copy->box         = fixed_view(in, arg, cell_clone(in->heap, place, arg->line));
+    copy->place       = place;
+    copy->sym         = arg->symbol;
+    copy->next        = f->copies;
+    f->copies         = copy;
+    return &copy->box;
+}
+
+/**
+ * Copies back what a call's procedure made of the STRING * n passed to it
+ * BYREF (copy_in), fitted to them, and lets the copies go.
+ *
+ * @param in    the interpreter
+ * @param f     the frame of the call that ended
+ * @param line  the line of the call, for errors
+ */
+static void copy_back(interp_t *in, frame_t *f, uint32_t line) {
+    while (f->copies) {
+        copy_back_t *copy = f->copies;
+        f->copies         = copy->next;
+        if (copy->sym->flags & SYM_ZSTRING) {
+            cell_clear(in->heap, &copy->box);
+        } else {
+            store(in, copy->sym, copy->place, copy->box, line);
+        }
+        heap_free(in->heap, copy);
+    }
+}
+
+/**
  * Fills in the parameters of a new frame from the arguments, worked out
  * while the caller's cells are still the ones seen, the last first, as
  * FreeBASIC does. A BYVAL record is destroyed when the call ends. For an
@@ -277,26 +321,30 @@ static cell_t *reference(interp_t *in, const ast_node_t *arg) {
  * @param index   the first one's place, from 0
  * @param given   the arguments for them, OMITTED for those left out; may
  *                end early
- * @param cells   the new frame's cells
+ * @param f       the new frame
  */
 static void pass_arguments(interp_t *in, const symbol_t *proc, const ast_node_t *params,
-                           uint32_t index, const ast_node_t *given, cell_t *cells) {
+                           uint32_t index, const ast_node_t *given, frame_t *f) {
     if (!params) {
         return;
     }
-    pass_arguments(in, proc, params->next, index + 1, given ? given->next : NULL, cells);
+    pass_arguments(in, proc, params->next, index + 1, given ? given->next : NULL, f);
     const ast_node_t *args =
         given && given->kind != AST_OMITTED ? given : symbols_parameter_default(proc, index);
     const symbol_t *sym  = params->symbol;
-    cell_t         *cell = &cells[sym->slot];
+    cell_t         *cell = &f->cells[sym->slot];
 
     /* Arrays, and variables passed BYREF, are referred to; a record
-     * passed BYREF that is no variable's is a temporary. */
+     * passed BYREF that is no variable's is a temporary, a STRING * n a
+     * STRING of its own (copy_in). */
     cell_t *target = NULL;
     if (sym->kind == SYM_ARRAY) {
         target = array_cell(in, args);
     } else if (sym->flags & SYM_BYREF) {
         target = reference(in, args);
+        if (target && sym->type == TYPE_STRING && args->symbol->width) {
+            target = copy_in(in, f, args, target);
+        }
         if (!target && sym->record) {
             target = temporary(in, eval(in, args), args->line);
         }
@@ -306,7 +354,7 @@ static void pass_arguments(interp_t *in, const symbol_t *proc, const ast_node_t 
         cell->ref = target;
         return;
     }
-    store(in, sym, cell, settle_start(in, args, eval(in, args)));
+    store(in, sym, cell, settle_start(in, args, eval(in, args)), args->line);
     objects_add(in, cell, sym, args->line);
 }
 
@@ -366,7 +414,7 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
     uint32_t mark = in->objects.count;
     frame_t  f    = {
         NULL, cell_number(0), proc, in->frame, &c, mark, { NULL, NULL },
-              false
+              false, NULL
     };
     if (proc->frame > 0) {
         f.cells = heap_alloc_zero(in->heap, proc->frame * sizeof(cell_t), line);
@@ -374,7 +422,7 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
     if (self) {
         f.cells[0] = (cell_t){ .tag = CELL_REF, .ref = self }; /* THIS: resolve_symbols */
     }
-    pass_arguments(in, proc, proc->node->a, 0, args, f.cells);
+    pass_arguments(in, proc, proc->node->a, 0, args, &f);
     if (proc->type == TYPE_RECORD) {
         f.result = new_result(in, proc, line);
     }
@@ -391,6 +439,7 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
     in->depth--;
 
     frame_free(in, f.cells, proc->frame);
+    copy_back(in, &f, line);
     return f.result;
 }
 

@@ -55,6 +55,9 @@ static bool at_operator(const parser_t *p, int n) {
     if (lexer_at_arrow(&p->lx)) {
         return false; /* "=>" assigns: it compares nothing */
     }
+    if (n == LEVEL_COMPARISON && t == TOK_EQUAL && p->no_equal) {
+        return false; /* STRING * 5 = "x": the starting value follows */
+    }
     for (int i = 0; i < LEVEL_OPERATORS && levels[n].operators[i] != TOK_NONE; i++) {
         if (levels[n].operators[i] == t) {
             return true;
@@ -134,7 +137,11 @@ static ast_node_t *is_operand(parser_t *p) {
     token_t     op   = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_IS, op.line);
     node->a          = left;
-    node->op         = rule_type(p, &node->c);
+    if (lexer_optional_match(&p->lx, TOK_ZSTRING, NULL)) {
+        rule_set_type(node, TOK_ZSTRING, NULL); /* no length needed: fbc checks the record first */
+        return node;
+    }
+    rule_typed(p, node);
     return node;
 }
 
@@ -177,7 +184,28 @@ static ast_node_t *level(parser_t *p, int n) {
  * @return   its node
  */
 ast_node_t *rule_expression(parser_t *p) {
-    return level(p, 0);
+    bool        no_equal = p->no_equal;
+    ast_node_t *node;
+    p->no_equal = false; /* in parentheses, "=" compares again */
+    node        = level(p, 0);
+    p->no_equal = no_equal;
+    return node;
+}
+
+/**
+ * Reads an expression whose "=" compares only in parentheses, as fbc's
+ * EqInParensOnlyExpr: the length of STRING * n, which a starting value
+ * may follow (DIM s AS STRING * 5 = "hello").
+ *
+ * @param p  the parser
+ * @return   its node
+ */
+ast_node_t *rule_expression_before_equal(parser_t *p) {
+    ast_node_t *node;
+    p->no_equal = true;
+    node        = level(p, 0);
+    p->no_equal = false;
+    return node;
 }
 
 /**

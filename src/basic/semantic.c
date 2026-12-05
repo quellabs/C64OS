@@ -310,7 +310,8 @@ static bool constructs(const symbol_t *type, bool destructor) {
         return true;
     }
     for (const symbol_t *f = type->fields; f; f = f->next) {
-        if (f->type == TYPE_STRING || f->node->b || (f->flags & SYM_DYNAMIC)
+        bool fixed = f->node->op == TOK_STRING && f->node->c; /* STRING * n: no STRING */
+        if ((f->type == TYPE_STRING && !fixed) || f->node->b || (f->flags & SYM_DYNAMIC)
             || (f->record && constructs(f->record, destructor))) {
             return true;
         }
@@ -320,7 +321,8 @@ static bool constructs(const symbol_t *type, bool destructor) {
 
 /**
  * Whether a TYPE has a constructor, its own or of FreeBASIC's making, as
- * FreeBASIC gives one to a TYPE with a STRING field, a field with a
+ * FreeBASIC gives one to a TYPE with a STRING field (not a STRING * n
+ * or ZSTRING * n, which it holds as it is), a field with a
  * starting value, an array field sized later, or a field of such a TYPE
  * (and to one with a destructor), and to a TYPE that extends one with a
  * constructor or extends OBJECT (whose records know their TYPE). Its
