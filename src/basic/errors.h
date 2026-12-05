@@ -187,6 +187,7 @@
     X(MISSING_STEP, "MISSING OVERLOADED OPERATOR: STEP", 0)                                        \
     X(MISSING_STEP_STEP, "MISSING OVERLOADED OPERATOR: STEP (WITH STEP)", 0)                       \
     X(MISSING_STEP_NO_STEP, "MISSING OVERLOADED OPERATOR: STEP (WITHOUT STEP)", 0)                 \
+    X(EXPECTED_RELATIONAL, "EXPECTED RELATIONAL OPERATOR ( =, >, <, <>, <=, >= )", 0)              \
     X(MISSING_NEXT, "MISSING OVERLOADED OPERATOR: NEXT", 0)                                        \
     X(MISSING_NEXT_STEP, "MISSING OVERLOADED OPERATOR: NEXT (WITH STEP)", 0)                       \
     X(MISSING_NEXT_NO_STEP, "MISSING OVERLOADED OPERATOR: NEXT (WITHOUT STEP)", 0)                 \

@@ -85,8 +85,23 @@ as bugs.
 
 - **fbc:** `DIM v AS Vec = ("A", 2)`, for a `TYPE Vec` of two numbers, is
   EXPECTED ')', as is `TYPE("A", 2)`; `(1, "A")` is INVALID DATA TYPES.
-- **Expected:** the same error for a string in any field.
-- **BASIC:** INVALID DATA TYPES for both.
+  A string alone, `DIM v AS Vec = ("A")` or `= (s)`, compiles, and the
+  string is dropped: both fields stay 0. The same `("A")` is INVALID
+  DATA TYPES for a `TYPE` whose one field is a `STRING`, and `TYPE("A")`
+  or `TYPE<Vec>("A")` is EXPECTED EXPRESSION.
+- **Expected:** INVALID DATA TYPES for a string in any field.
+- **BASIC:** INVALID DATA TYPES for all of them.
+- **Issue:** none filed.
+
+### A field as a FOR loop's counter
+
+- **fbc:** `FOR v.x = ...`, `FOR a(1) = ...` and `FOR this.x = ...` are
+  EXPECTED SCALAR COUNTER, but inside a `WITH v` block `FOR .x = ...` is
+  UNDEFINED SYMBOL, although `.x` is defined there, and inside a member
+  procedure `FOR x = ...`, for the `TYPE`'s own field `x`, is VARIABLE NOT
+  DECLARED, although `x = 3` there sets the field.
+- **Expected:** EXPECTED SCALAR COUNTER, as for the field written out.
+- **BASIC:** EXPECTED SCALAR COUNTER for all of them.
 - **Issue:** none filed.
 
 ## Open fbc issues for features BASIC does not have yet

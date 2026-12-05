@@ -4,20 +4,50 @@
  * variable (docs/basic.md, "Declaring variables").
  */
 #include "basic/rules/rules.h"
+#include "basic/builtins.h"
+
+/**
+ * Raises fbc's error where the loop variable is no name: EXPECTED
+ * IDENTIFIER for a literal, "(" or another sign; EXPECTED SCALAR COUNTER
+ * for a field (FOR this.x, FOR .x) or a function called (FOR LEN(s), FOR
+ * CINT(n)), which fbc reads and finds no variable; VARIABLE NOT DECLARED
+ * for any other keyword (FOR PRINT, FOR TIMER, FOR left$). FOR name AS
+ * type is left to the caller.
+ *
+ * @param p  the parser, before the variable
+ */
+static void expect_counter_name(parser_t *p) {
+    token_t      t      = lexer_peek(&p->lx);
+    token_type_t follow = lexer_lookahead(&p->lx);
+    if (t.type == TOK_IDENTIFIER || follow == TOK_AS) {
+        return;
+    }
+    if (t.type == TOK_DOT || t.type == TOK_THIS || parser_own_field(p, t)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_SCALAR_COUNTER, t.line);
+    }
+    if (t.type < TOK_KEYWORD_FIRST) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
+    }
+
+    /* A keyword: a function called, or a name fbc does not know. */
+    bool function = token_runtime(t.type) || builtin_function(t.type) || t.type == TOK_CAST
+                    || t.type == TOK_IIF || rule_conversion_type(t.type) != TOK_NONE;
+    if (function && follow == TOK_PAREN_OPEN) {
+        parser_raise(p, BASIC_ERR_EXPECTED_SCALAR_COUNTER, t.line);
+    }
+    parser_raise(p, BASIC_ERR_VARIABLE_NOT_DECLARED, t.line);
+}
 
 /**
  * Reads the loop variable: a DECL if FOR declares it, else a NAME. A
- * run-time procedure's name is neither (VARIABLE NOT DECLARED, or for FOR
- * name AS type DUPLICATED DEFINITION), as fbc says.
+ * run-time procedure's name is neither (for FOR name AS type DUPLICATED
+ * DEFINITION), as fbc says.
  *
  * @param p  the parser
  * @return   its node
  */
 static ast_node_t *variable(parser_t *p) {
-    token_t t = lexer_peek(&p->lx);
-    if (token_runtime(t.type) && !t.dollar && lexer_lookahead(&p->lx) != TOK_AS) {
-        parser_raise(p, BASIC_ERR_VARIABLE_NOT_DECLARED, t.line); /* FOR left = ..., as fbc */
-    }
+    expect_counter_name(p);
     parser_expect_free_name(p);
     ast_node_t  *node   = parser_name(p, AST_NAME);
     token_type_t follow = lexer_peek(&p->lx).type;

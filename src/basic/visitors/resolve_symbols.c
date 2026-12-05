@@ -416,6 +416,10 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
     } else {
         ast_walk(&r->base, node->a);
     }
+    if (node->a->kind == AST_MEMBER) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->a->line); /* a field */
+        return;
+    }
 
     /* A record's loop keeps its end and step in records of its own, as
      * FreeBASIC does: DECLs that hold the values (check_types). */
@@ -438,7 +442,7 @@ static void with_statement(resolver_t *r, ast_node_t *node) {
     ast_walk(&r->base, node->a);
     const symbol_t *sym = node->a->symbol;
     if (!sym || !sym->record) {
-        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* WITH n, as fbc */
     }
     push(r, false, node->line);
     declare(r, node, SYM_VARIABLE, TYPE_RECORD, sym->record, 0);

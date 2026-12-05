@@ -103,6 +103,27 @@ static bool related(const symbol_t *have, const symbol_t *want) {
 }
 
 /**
+ * Takes the parentheses off a starting value of a number or string:
+ * TYPE(...) and (...) make a record of the TYPE wanted where one is
+ * wanted, but for a number or string "(5)" is just its value.
+ *
+ * @param s     the analysis
+ * @param node  the value, replaced by what it holds
+ * @param type  the type wanted
+ */
+static void unwrap_value(semantic_t *s, ast_node_t *node, basic_type_t type) {
+    while (node->kind == AST_RECORD && !node->symbol && type != TYPE_RECORD
+           && (node->flags & AST_INITIALIZER)) {
+        if (!node->a || node->a->next) {
+            semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+        }
+        ast_node_t *next = node->next;
+        *node            = *node->a;
+        node->next       = next;
+    }
+}
+
+/**
  * Checks that a value has the given type and, for a record, the given
  * TYPE or one that extends it.
  *
@@ -113,17 +134,7 @@ static bool related(const symbol_t *have, const symbol_t *want) {
  */
 static void expect_like(semantic_t *s, ast_node_t *node, basic_type_t type,
                         const symbol_t *record) {
-    /* TYPE(...) and (...) make a record of the TYPE wanted here; for a
-     * number or string, "(5)" is just its value. */
-    while (node->kind == AST_RECORD && !node->symbol && type != TYPE_RECORD
-           && (node->flags & AST_INITIALIZER)) {
-        if (!node->a || node->a->next) {
-            semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
-        }
-        ast_node_t *next = node->next;
-        *node            = *node->a;
-        node->next       = next;
-    }
+    unwrap_value(s, node, type);
     if (node->kind == AST_RECORD && !node->symbol && type == TYPE_RECORD) {
         node->symbol = (symbol_t *)record;
     }
@@ -447,6 +458,7 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
  * @param sym    the variable, array, field or CONST it starts
  */
 static void expect_start(semantic_t *s, ast_node_t *value, const symbol_t *sym) {
+    unwrap_value(s, value, sym->type);
     bool record = value->kind == AST_RECORD || check_expression(s, value) == TYPE_RECORD;
     bool other  = record && value->kind != AST_RECORD && value->kind != AST_CONSTRUCT
                   && !related(value->symbol->record, sym->record);
@@ -2082,6 +2094,9 @@ static void check_for_operators(semantic_t *s, const ast_node_t *node) {
  */
 static void check_for(semantic_t *s, ast_node_t *node) {
     const symbol_t *var = node->a->symbol;
+    if (!var || node->a->kind == AST_MEMBER) {
+        return; /* an own field, which the resolver reported */
+    }
     if (node->a->kind == AST_NAME) {
         check_target(s, node->a);
     }
@@ -2089,17 +2104,21 @@ static void check_for(semantic_t *s, ast_node_t *node) {
         check_record_for(s, node);
         return;
     }
-    if (var->kind != SYM_VARIABLE || var->type != TYPE_DOUBLE) {
+    if (var->kind == SYM_VARIABLE && var->type == TYPE_STRING) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->a->line); /* FOR s, as fbc */
+    } else if (var->kind != SYM_VARIABLE || var->type != TYPE_DOUBLE) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->a->line);
     }
 
     /* A record converts by a CAST to the variable's type; fbc reports one
-     * that none converts as a missing LET. */
+     * that none converts, and a string, as a missing LET. */
     ast_node_t *range[3] = { node->b, node->c, node->d };
     for (int i = 0; i < 3; i++) {
         if (range[i]) {
             convert(s, range[i], symbol_keyword(var), BASIC_ERR_MISSING_LET);
-            expect(s, range[i], TYPE_DOUBLE);
+            if (check_expression(s, range[i]) == TYPE_STRING) {
+                semantic_raise(s, BASIC_ERR_MISSING_LET, range[i]->line);
+            }
         }
     }
 }
@@ -2488,7 +2507,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         check_for(s, node);
         break;
     case AST_WITH:
-        expect(s, node->a, TYPE_RECORD);
+        if (check_expression(s, node->a) != TYPE_RECORD) {
+            semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->a->line); /* WITH n, as fbc */
+        }
         break;
     case AST_SELECT:
         check_select(s, node);

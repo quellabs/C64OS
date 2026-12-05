@@ -18,7 +18,7 @@ static ast_node_t *test(parser_t *p) {
         token_t     op    = lexer_next(&p->lx);
         bool        arrow = op.type == TOK_EQUAL && op.length == 2; /* "=>" compares nothing */
         if (op.type < TOK_EQUAL || op.type > TOK_GREATER_EQUAL || arrow) {
-            parser_raise(p, BASIC_ERR_SYNTAX, op.line);
+            parser_raise(p, BASIC_ERR_EXPECTED_RELATIONAL, op.line); /* fbc's hFBrelop2IRrelop */
         }
         node->op = op.type;
         node->a  = rule_expression(p);
