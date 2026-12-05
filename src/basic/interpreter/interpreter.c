@@ -267,19 +267,26 @@ static cell_t *reference(interp_t *in, const ast_node_t *arg) {
 /**
  * Fills in the parameters of a new frame from the arguments, worked out
  * while the caller's cells are still the ones seen, the last first, as
- * FreeBASIC does. A BYVAL record is destroyed when the call ends.
+ * FreeBASIC does. A BYVAL record is destroyed when the call ends. For an
+ * argument left out, or past the last given, the parameter's value is
+ * worked out instead, as an argument would be (symbols_parameter_default).
  *
  * @param in      the interpreter
- * @param params  the parameters (DECLs)
- * @param args    the arguments, as many
+ * @param proc    the SUB or FUNCTION
+ * @param params  its parameters (DECLs) from the one at index on
+ * @param index   the first one's place, from 0
+ * @param given   the arguments for them, OMITTED for those left out; may
+ *                end early
  * @param cells   the new frame's cells
  */
-static void pass_arguments(interp_t *in, const ast_node_t *params, const ast_node_t *args,
-                           cell_t *cells) {
+static void pass_arguments(interp_t *in, const symbol_t *proc, const ast_node_t *params,
+                           uint32_t index, const ast_node_t *given, cell_t *cells) {
     if (!params) {
         return;
     }
-    pass_arguments(in, params->next, args->next, cells);
+    pass_arguments(in, proc, params->next, index + 1, given ? given->next : NULL, cells);
+    const ast_node_t *args =
+        given && given->kind != AST_OMITTED ? given : symbols_parameter_default(proc, index);
     const symbol_t *sym  = params->symbol;
     cell_t         *cell = &cells[sym->slot];
 
@@ -367,7 +374,7 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
     if (self) {
         f.cells[0] = (cell_t){ .tag = CELL_REF, .ref = self }; /* THIS: resolve_symbols */
     }
-    pass_arguments(in, proc->node->a, args, f.cells);
+    pass_arguments(in, proc, proc->node->a, 0, args, f.cells);
     if (proc->type == TYPE_RECORD) {
         f.result = new_result(in, proc, line);
     }

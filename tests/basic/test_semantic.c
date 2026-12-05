@@ -7975,6 +7975,332 @@ static void test_on_errors_more(void) {
 }
 
 /**
+ * Errors of optional parameters and arguments left out, with fbc's codes and lines.
+ */
+static void test_optional_errors(void) {
+    CHECK(fails("SUB p (a AS INTEGER = 1, b AS INTEGER)\n"
+                "  PRINT a; b\n"
+                "END SUB\n"
+                "p 1",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("SUB p (a AS INTEGER = 1)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p 1, 2",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("SUB p (a() AS INTEGER = 1)\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(fails("SUB p (a AS INTEGER = \"x\")\n"
+                "END SUB",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("DECLARE SUB p (a AS INTEGER)\n"
+                "SUB p (a AS INTEGER = 8)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 5));
+    CHECK(fails("DIM k AS INTEGER = 3\n"
+                "SUB p (a AS INTEGER = k)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_LOCAL_REFERENCED, 2));
+    CHECK(fails("SUB p (a AS INTEGER, b AS INTEGER = a)\n"
+                "  PRINT a; b\n"
+                "END SUB\n"
+                "p 2",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("SUB p OVERLOAD (a AS INTEGER, b AS INTEGER = 1)\n"
+                "  PRINT \"two\"\n"
+                "END SUB\n"
+                "SUB p (a AS INTEGER)\n"
+                "  PRINT \"one\"\n"
+                "END SUB\n"
+                "p 1",
+                BASIC_ERR_AMBIGUOUS_OVERLOAD, 7));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE SUB show (a AS INTEGER = 3)\n"
+                "END TYPE\n"
+                "SUB T.show (a AS INTEGER)\n"
+                "  PRINT n + a\n"
+                "END SUB\n"
+                "DIM t AS T\n"
+                "t.n = 1\n"
+                "t.show\n"
+                "t.show 5",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR (a AS INTEGER = 9)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T (a AS INTEGER)\n"
+                "  n = a\n"
+                "END CONSTRUCTOR\n"
+                "DIM t AS T\n"
+                "PRINT t.n\n"
+                "DIM u AS T = 2\n"
+                "PRINT u.n",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(fails("SUB p (a AS INTEGER, b AS INTEGER)\n"
+                "END SUB\n"
+                "p , 2",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(fails("FUNCTION f (a AS INTEGER, b AS INTEGER) AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "PRINT f(, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("SUB p (a AS INTEGER = a)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("SUB p (a AS INTEGER = zz)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("SUB p (a AS INTEGER = later)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "DIM SHARED later AS INTEGER = 4\n"
+                "p",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR + (a AS T, b AS T = TYPE<T>(1)) AS T\n"
+                "  RETURN TYPE<T>(a.n + b.n)\n"
+                "END OPERATOR\n"
+                "PRINT \"x\"",
+                BASIC_ERR_PARAMETER_NOT_OPTIONAL, 4));
+    CHECK(fails("SUB p (a AS INTEGER = ANY)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("SUB p (a AS INTEGER = 1 +)\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("SUB p (a AS INTEGER =)\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("TYPE T\n"
+                "  DECLARE PROPERTY v (i AS INTEGER = 2) AS INTEGER\n"
+                "END TYPE\n"
+                "PROPERTY T.v (i AS INTEGER) AS INTEGER\n"
+                "  RETURN i * 10\n"
+                "END PROPERTY\n"
+                "DIM r AS T\n"
+                "PRINT r.v(1); r.v()",
+                BASIC_ERR_PARAMETER_NOT_OPTIONAL, 2));
+    CHECK(fails("DIM k AS INTEGER = 3\n"
+                "DECLARE SUB p (a AS INTEGER = k)\n"
+                "SUB p (a AS INTEGER)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_LOCAL_REFERENCED, 2));
+    CHECK(fails("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE SUB show (a AS INTEGER = n)\n"
+                "END TYPE\n"
+                "SUB T.show (a AS INTEGER)\n"
+                "  PRINT a\n"
+                "END SUB",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 3));
+    CHECK(fails("SUB p OVERLOAD (a AS INTEGER = 1)\n"
+                "  PRINT \"int\"; a\n"
+                "END SUB\n"
+                "SUB p (a AS STRING = \"s\")\n"
+                "  PRINT \"str\"; a\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_AMBIGUOUS_OVERLOAD, 7));
+    CHECK(fails("SUB p (a AS INTEGER = 1, b AS INTEGER = 2)\n"
+                "  PRINT a; b\n"
+                "END SUB\n"
+                "p 1,,",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("DIM erase AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM a(3, 3) AS INTEGER\n"
+                "a(, 1) = 2",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("SUB p (a AS INTEGER = 1)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p ,",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("SUB p (a AS INTEGER = 1, b AS INTEGER = 2)\n"
+                "  PRINT a; b\n"
+                "END SUB\n"
+                "p (, 5) + 1, 3",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 4));
+    CHECK(fails("FUNCTION f (a AS INTEGER = 1) AS INTEGER\n"
+                "  RETURN a\n"
+                "END FUNCTION\n"
+                "DIM n AS INTEGER = f(,)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(fails("SUB q\n"
+                "  DIM l AS INTEGER = 1\n"
+                "END SUB\n"
+                "SUB p (a AS INTEGER = l)\n"
+                "END SUB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+}
+
+/**
+ * Arguments left out of arrays and built-in functions: fbc's errors.
+ */
+static void test_omitted_errors(void) {
+    CHECK(fails("DIM a(3, 3) AS INTEGER\n"
+                "PRINT a(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(3, 3) AS INTEGER\n"
+                "PRINT a(1, )",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("PRINT LEFT(, 2)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT LEFT(\"a\", )",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 1));
+    CHECK(fails("PRINT (, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT MID(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT SPACE(, 1)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT INSTR(, \"a\")",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT ABS(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT SQR(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT CHR(, 65)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT LEN(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT VAL(, \"1\")",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT STRING(, \"a\")",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT HEX(, 1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT RND(, 1)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT ASC(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT LCASE(, \"a\")",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT TRIM(, \"a\")",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT SIN(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT RND(1, )",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT STR(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT UBOUND(, 1)",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT INT(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT LTRIM(\"a\", )",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT RIGHT(\"a\", )",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT POINT(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT RGB(, 1, 2)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT EOF(, 1)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT TIMER(,)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT FIX(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT SGN(, 1)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(fails("DIM a(2) AS INTEGER\n"
+                "PRINT LOF(, 1)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+}
+
+/**
+ * ERASE's errors, as fbc gives them.
+ */
+static void test_erase_errors(void) {
+    CHECK(fails("DIM n AS INTEGER\n"
+                "ERASE n",
+                BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("DIM a(3) AS INTEGER\n"
+                "ERASE a()",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(fails("ERASE zz",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("ERASE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM a(3) AS INTEGER\n"
+                "ERASE a(1)",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("CONST k = 1\n"
+                "ERASE k",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(fails("DIM a(3) AS INTEGER\n"
+                "ERASE a,",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(fails("DIM s AS STRING\n"
+                "ERASE s",
+                BASIC_ERR_EXPECTED_ARRAY, 2));
+    CHECK(fails("SUB q\n"
+                "END SUB\n"
+                "ERASE q",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(fails("ERASE 1",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("TYPE V\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM w AS V\n"
+                "ERASE w",
+                BASIC_ERR_EXPECTED_ARRAY, 5));
+    CHECK(fails("TYPE V\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM w AS V\n"
+                "ERASE w.x",
+                BASIC_ERR_EXPECTED_ARRAY, 5));
+}
+
+/**
  * PRINT's SPC and TAB, WRITE, and the keywords they took: fbc's errors.
  */
 static void test_print_errors(void) {
@@ -8077,6 +8403,9 @@ void test_semantic(void) {
     test_on_errors_more();
     test_print_errors();
     test_using_errors();
+    test_optional_errors();
+    test_omitted_errors();
+    test_erase_errors();
     test_slots();
     test_placement();
     test_labels();

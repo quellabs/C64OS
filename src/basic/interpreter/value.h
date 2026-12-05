@@ -66,6 +66,7 @@ struct cell {
 
 struct basic_array {
     uint32_t dimensions;
+    bool     fixed; /* its bounds never change: ERASE clears it, not frees it */
     int64_t  lower[ARRAY_DIMENSIONS_MAX];
     int64_t  upper[ARRAY_DIMENSIONS_MAX];
     uint64_t count; /* the number of elements */

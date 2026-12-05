@@ -69,7 +69,8 @@ static cell_t field_array(interp_t *in, const symbol_t *field, uint32_t line) {
     if (sized) {
         basic_array_t shape;
         array_shape(in, field->node->a, &shape, line);
-        value.array = array_make(in, &shape, field->record, line);
+        value.array        = array_make(in, &shape, field->record, line);
+        value.array->fixed = !(field->flags & SYM_DYNAMIC);
         if (field->node->b) {
             fill_array(in, value.array, field->node->b, field);
         }

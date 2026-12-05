@@ -87,6 +87,22 @@ static void expect_uncut(parser_t *p) {
 }
 
 /**
+ * Whether a list of arguments leaves one out: "(, 5)" can only be a
+ * call's arguments, so fbc reads no more of them after the ")".
+ *
+ * @param args  the arguments
+ * @return      true if one is OMITTED
+ */
+static bool leaves_out(const ast_node_t *args) {
+    for (; args; args = args->next) {
+        if (args->kind == AST_OMITTED) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * Reads the rest of a member procedure's call as a statement: "r.box(1,
  * 2)" if the parentheses hold all the arguments, else "r.box (1 + 2) * 3,
  * 4", read again from before them as plain arguments.
@@ -103,6 +119,9 @@ static ast_node_t *member_call(parser_t *p, ast_node_t *member, const lexer_stat
     call->length     = member->length;
     call->b          = member;
     if (before && !((member->flags & AST_PARENS) && parser_at_statement_end(p))) {
+        if (leaves_out(member->a)) {
+            parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, lexer_line(&p->lx));
+        }
         lexer_restore(&p->lx, *before);
         member->a = rule_expression_list(p);
     } else {
@@ -170,8 +189,8 @@ ast_node_t *rule_assignment(parser_t *p) {
         call->flags = AST_PARENS | (name->flags & AST_HALTED);
         return call;
     }
-    if ((name->flags & AST_PARENS) && !name->a) {
-        /* "()" starts no argument: fbc has the call, f() + 1. */
+    if ((name->flags & AST_PARENS) && (!name->a || leaves_out(name->a))) {
+        /* "()" or "(, 5)" starts no argument: fbc has the call, f() + 1. */
         parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, lexer_line(&p->lx));
     }
     lexer_restore(&p->lx, after);
@@ -244,9 +263,9 @@ ast_node_t *rule_base_statement(parser_t *p) {
 }
 
 /**
- * Reads one of SWAP's operands: fbc reads a variable there, so an operand
- * ends before any operator ("SWAP x + 1, y": EXPECTED ','); what is no
- * variable is an error once its kind is known (check_types).
+ * Reads one of SWAP's or ERASE's operands: fbc reads a variable there,
+ * so an operand ends before any operator ("SWAP x + 1, y": EXPECTED ',');
+ * what is no variable is an error once its kind is known (check_types).
  *
  * @param p  the parser
  * @return   the operand; EXPECTED IDENTIFIER if there is none
@@ -270,6 +289,31 @@ ast_node_t *rule_swap(parser_t *p) {
     node->a          = swap_operand(p);
     lexer_match(&p->lx, TOK_COMMA);
     node->b = swap_operand(p);
+    return node;
+}
+
+/**
+ * Reads ERASE array, ...: each a name or array field, as fbc reads a
+ * variable there; what is no array is an error once its kind is known
+ * (check_types). Empty parentheses end the name, as in fbc (EXPECTED
+ * END-OF-LINE).
+ *
+ * @param p  the parser
+ * @return   its ERASE node, the arrays in a
+ */
+ast_node_t *rule_erase(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_ERASE, t.line);
+    ast_list_t  list;
+    ast_list_init(&list);
+    do {
+        ast_node_t *target = swap_operand(p);
+        if ((target->flags & AST_PARENS) && !target->a) {
+            parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, target->line); /* ERASE a() */
+        }
+        ast_list_add(&list, target);
+    } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+    node->a = list.first;
     return node;
 }
 

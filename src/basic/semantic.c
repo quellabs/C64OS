@@ -91,20 +91,22 @@ __attribute__((noreturn)) void semantic_cut(semantic_t *s, const ast_node_t *nod
 }
 
 /**
- * Checks a call's count of arguments against its procedure's parameters:
+ * Checks a call's arguments against its procedure's parameters: as many,
+ * or fewer if those left out have values (symbols_arguments_fit). Else
  * ARGUMENT COUNT MISMATCH, or for any to a procedure without parameters
  * EXPECTED ')', as fbc reads none before the ")".
  *
- * @param s           the analysis
- * @param parameters  how many the procedure has
- * @param count       how many the call gives
- * @param line        the call's line
+ * @param s     the analysis
+ * @param proc  the SUB or FUNCTION
+ * @param args  the call's arguments
+ * @param line  the call's line
  */
-void semantic_expect_count(semantic_t *s, uint32_t parameters, uint32_t count, uint32_t line) {
-    if (count != parameters) {
+void semantic_expect_arguments(semantic_t *s, const symbol_t *proc, const ast_node_t *args,
+                               uint32_t line) {
+    if (!symbols_arguments_fit(proc, args)) {
         semantic_raise_early(s,
-                             parameters == 0 ? BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS
-                                             : BASIC_ERR_ARGUMENT_COUNT_MISMATCH,
+                             proc->parameters == 0 ? BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS
+                                                   : BASIC_ERR_ARGUMENT_COUNT_MISMATCH,
                              line);
     }
 }

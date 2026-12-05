@@ -306,6 +306,18 @@ else is `?EXPECTED ARRAY ERROR` (of an element, `UBOUND(a(1))`, a
 `?TYPE MISMATCH ERROR`; of a number or `CONST`, `?INVALID DATA TYPES
 ERROR`).
 
+`ERASE a, b` empties arrays, as in FreeBASIC. One whose bounds are fixed
+(`DIM scores(10)`, its bounds known before the program runs) keeps them,
+and its elements are `0`, `""` or new records again: the old records'
+destructors run, then the new ones' constructors. Any other (`DIM a()`,
+one `REDIM` sized, or `DIM a(n)` sized as the program runs) loses its
+elements, `UBOUND(a)` is then `-1` and `LBOUND(a)` `0`, until `REDIM`
+sizes it again. An array passed to a `SUB` is erased as its own kind. The
+arrays are written without indexes or parentheses: `ERASE a()` is
+`?EXPECTED END-OF-LINE ERROR`, an element `?TYPE MISMATCH ERROR`, a
+number or `CONST` `?INVALID DATA TYPES ERROR`, and anything else
+`?EXPECTED ARRAY ERROR`, as fbc says.
+
 ### Records
 
 ```basic
@@ -1044,6 +1056,45 @@ PRINT max(3, 7)
   declared `DIM SHARED`. `STATIC count AS DOUBLE` keeps a variable's value
   between calls.
 - `SUB`s and `FUNCTION`s can call themselves (recursion).
+- **A parameter may have a value** that a call passes when it leaves the
+  argument out, as in FreeBASIC:
+
+  ```basic
+  SUB greet (who AS STRING = "WORLD", times AS INTEGER = 1)
+      FOR i AS INTEGER = 1 TO times
+          PRINT "HELLO, "; who
+      NEXT
+  END SUB
+  greet: greet "YOU": greet , 3: greet "YOU",
+  ```
+
+  Any argument may be left out by its comma, or at the end; one with no
+  value must be given (`?ARGUMENT COUNT MISMATCH ERROR`), even after one
+  that has a value. The value is worked out at every call, as a starting
+  value of the parameter's type (`2.7` for an `INTEGER` passes 3, `"x"` is
+  `?INVALID DATA TYPES ERROR`; a record's may be `(1, 2)`). It sees what
+  the procedure's own line sees: `CONST`s, `DIM SHARED` variables declared
+  before it, `SUB`s and `FUNCTION`s, and for a member procedure its
+  `TYPE`'s `STATIC` fields and `CONST`s. Not the other parameters (`?VARIABLE
+  NOT DECLARED ERROR`), not the main program's own variables (`?LOCAL
+  SYMBOLS CAN'T BE REFERENCED ERROR`), and not a `TYPE`'s fields (`?ONLY
+  STATIC MEMBERS CAN BE ACCESSED FROM STATIC FUNCTIONS AND PARAMETER
+  INITIALIZERS ERROR`). A `BYREF` parameter whose value is a variable
+  passes that variable. When a `DECLARE` announces the procedure, its
+  values count, whatever the definition says. An array parameter takes
+  none: `= ANY` says nothing, anything else is `?ILLEGAL SPECIFICATION
+  ERROR`. Neither do a `PROPERTY`'s parameters nor an `OPERATOR`'s
+  operands (`?PARAMETER CANNOT BE OPTIONAL ERROR`; `LET`'s may have one, as
+  in fbc). A constructor whose parameters all have values makes the
+  records nothing else makes (`DIM r AS T`). Among overloads, an argument
+  left out fits a parameter with a value as well as an argument of its own
+  type, and the parameters past the last argument count for nothing: with
+  `p (a AS INTEGER)` and `p (a AS INTEGER, b AS INTEGER = 1)`, `p 1` is
+  `?AMBIGUOUS CALL TO OVERLOADED FUNCTION ERROR`. Only a call leaves
+  arguments out: `a(, 1)` of an array is `?EXPECTED EXPRESSION ERROR`, as
+  are most built-in functions' (`MID(, 1)`); FreeBASIC's run-time
+  procedures say `?ARGUMENT COUNT MISMATCH ERROR` (`SPACE(, 1)`), or `?NO
+  MATCHING OVERLOADED FUNCTION ERROR` for overloaded ones (`LEFT(, 2)`).
 - **Several `SUB`s and `FUNCTION`s may share a name** if the first of them
   is written `OVERLOAD` after its name, as in FreeBASIC; the others need
   not say it again, and `SUB`s and `FUNCTION`s mix:
@@ -1575,17 +1626,20 @@ EXPRESSION ERROR` for an array.
 | Error | When |
 |---|---|
 | `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `DIM SHARED` inside a block, `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
-| `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
-| `EXPECTED IDENTIFIER` | no name after a `.` (`r. = 1`); no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
+| `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
+| `EXPECTED IDENTIFIER` | no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
 | `EXPECTED ';'` | anything but `;` after `SPC(n)`, `TAB(n)` or `USING`'s format, or between `USING`'s values (*before*) |
 | `EXPECTED FILE NUMBER EXPRESSION` | `#` without a number after it (`WIDTH #`) (*before*) |
+| `ILLEGAL SPECIFICATION` | a value for an array parameter to pass when left out, other than `= ANY` (*before*) |
+| `PARAMETER CANNOT BE OPTIONAL` | a value to pass when left out for a `PROPERTY`'s parameter or an `OPERATOR`'s operand (*before*) |
+| `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value (*before*) |
 | `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of) (*before*) |
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
 | `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set (*before*) |
-| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters (*before*) |
+| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()` (*before*) |
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
 | `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
@@ -1594,9 +1648,9 @@ EXPRESSION ERROR` for an array.
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
-| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE` (*before*) |
+| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST` (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
@@ -1607,8 +1661,8 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
-| `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND` or `LBOUND` of something that is not an array (*before*) |
-| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`) (*before*) |
+| `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array (*before*) |
+| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE` (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |

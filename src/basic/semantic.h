@@ -56,7 +56,8 @@ __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t 
 bool                           semantic_again(basic_error_t *e);
 void                           semantic_done(basic_error_t *e);
 void semantic_defer(semantic_t *s, basic_error_code_t code, uint32_t line, uint32_t at);
-void semantic_expect_count(semantic_t *s, uint32_t parameters, uint32_t count, uint32_t line);
+void semantic_expect_arguments(semantic_t *s, const symbol_t *proc, const ast_node_t *args,
+                               uint32_t line);
 __attribute__((noreturn)) void semantic_cut(semantic_t *s, const ast_node_t *node,
                                             basic_error_code_t cut_short);
 basic_type_t                   semantic_keyword_type(token_type_t keyword);

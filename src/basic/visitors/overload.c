@@ -143,7 +143,11 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
 }
 
 /**
- * How well a call's arguments fit a member procedure.
+ * How well a call's arguments fit a member procedure. One left out fits
+ * fully a parameter that has a value to pass, and so do those past the
+ * last given, though they add nothing (fbc's hCheckOvlProc); one left out
+ * at the end of the list is passed over, f(1, ), as fbc counts none
+ * there.
  *
  * @param s       the analysis
  * @param proc    the member procedure
@@ -154,18 +158,28 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
  */
 static int candidate_score(semantic_t *s, const symbol_t *proc, ast_node_t *args, bool binary) {
     int               total = 0;
-    uint32_t          exact = 0;
+    uint32_t          exact = 0, i = 0;
     const ast_node_t *param = proc->node->a;
     ast_node_t       *arg   = args;
-    for (; arg && param; arg = arg->next, param = param->next) {
-        int score = arg_score(s, arg, param);
+    for (; arg && param; arg = arg->next, param = param->next, i++) {
+        bool omitted = arg->kind == AST_OMITTED;
+        int  score   = omitted ? (symbols_parameter_default(proc, i) ? CONVERT_FULL : -1)
+                               : arg_score(s, arg, param);
         if (score < 0) {
             return -1;
         }
         exact += score >= CONVERT_TYPE;
         total += score;
     }
-    if (arg || param || (binary && !exact)) {
+    if (arg && arg->kind == AST_OMITTED && !arg->next) {
+        arg = NULL;
+    }
+    for (; param; param = param->next, i++) {
+        if (!symbols_parameter_default(proc, i)) {
+            return -1;
+        }
+    }
+    if (arg || (binary && !exact)) {
         return -1;
     }
     return total;
@@ -206,7 +220,7 @@ symbol_t *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, 
         count += symbols_named(m, first->name, first->length);
     }
     if (count == 1 && required) {
-        semantic_expect_count(s, first->parameters, ast_list_count(args), line);
+        semantic_expect_arguments(s, first, args, line);
         return (symbol_t *)first;
     }
 

@@ -79,6 +79,7 @@
     X(END, "END")                 \
     X(EOF, "EOF")                 \
     X(EQV, "EQV")                 \
+    X(ERASE, "ERASE")             \
     X(ERL, "ERL")                 \
     X(ERR, "ERR")                 \
     X(ERROR, "ERROR")             \

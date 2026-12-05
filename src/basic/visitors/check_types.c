@@ -671,7 +671,8 @@ static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_
 
 /**
  * Checks the arguments of a call of a SUB or FUNCTION against its
- * parameters (their number was checked when it was resolved).
+ * parameters (their number was checked when it was resolved); one left
+ * out passes its parameter's value.
  *
  * @param s     the analysis
  * @param sym   the SUB or FUNCTION
@@ -680,6 +681,9 @@ static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_
 static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args) {
     const ast_node_t *param = sym->node->a;
     for (ast_node_t *arg = args; arg && param; arg = arg->next, param = param->next) {
+        if (arg->kind == AST_OMITTED) {
+            continue; /* the parameter's value is passed */
+        }
         basic_type_t    type   = semantic_keyword_type(param->op);
         const symbol_t *record = param->symbol->record;
         if (!(param->flags & AST_ARRAY)) {
@@ -2564,6 +2568,24 @@ static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast
 }
 
 /**
+ * Whether an array's bounds are known before the program runs: else it is
+ * sized as it runs, and its bounds are not fixed (SYM_VAR_LENGTH).
+ *
+ * @param range  its first dimension's bounds, resolved
+ * @return       true if they are
+ */
+static bool known_bounds(const ast_node_t *range) {
+    double value;
+    for (; range; range = range->next) {
+        if ((range->a && !semantic_fold(range->a, &value)) || !range->b
+            || !semantic_fold(range->b, &value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Checks a declaration: array bounds are numbers, a starting value has
  * the declared type; the destructor that destroys a record declared may
  * be used here (DESTRUCTOR HAS NO PUBLIC ACCESS for a PRIVATE one).
@@ -2587,6 +2609,10 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         if (node->kind == AST_DIM && decl->d && decl->b) {
             expect_static_start(s, decl, decl->b);
         }
+        if (node->kind == AST_DIM && decl->a && decl->symbol && decl->symbol->kind == SYM_ARRAY
+            && !known_bounds(decl->a)) {
+            decl->symbol->flags |= SYM_VAR_LENGTH;
+        }
         expect_constructible(s, node, decl);
         if (decl->b && decl->symbol->kind != SYM_ARRAY) {
             construct_from(s, decl->b, decl->symbol->record, false);
@@ -2603,6 +2629,37 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
                             decl->line);
         }
     }
+}
+
+/**
+ * Checks the values a procedure's parameters pass when a call leaves them
+ * out as starting values of their types, as fbc does: 2.7 for an INTEGER
+ * is 3, "x" for one INVALID DATA TYPES.
+ *
+ * @param s      the analysis
+ * @param node   the SUB, FUNCTION or DECLARE
+ * @param owner  a member procedure's TYPE, whose PRIVATE members the
+ *               values may use; else NULL
+ */
+static void check_parameter_defaults(semantic_t *s, const ast_node_t *node, const symbol_t *owner) {
+    const symbol_t *within = s->within;
+    s->within              = owner;
+    for (const ast_node_t *param = node->a; param; param = param->next) {
+        if (!param->b) {
+            continue;
+        }
+        symbol_t sym = { 0 };
+        sym.kind     = SYM_VARIABLE;
+        sym.type     = semantic_keyword_type(param->op);
+        sym.declared = param->op;
+        sym.record   = semantic_record(s, param);
+        construct_from(s, param->b, sym.record, false);
+        if (param->b->kind == AST_LIST) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_ARRAY, param->b->line); /* = {1, 2} */
+        }
+        expect_start(s, param->b, &sym);
+    }
+    s->within = within;
 }
 
 /**
@@ -2668,6 +2725,33 @@ static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks ERASE's arrays, with fbc's errors: an array with indexes is a
+ * TYPE MISMATCH (fbc passes the element where the array is wanted), a
+ * CONST or any other value INVALID DATA TYPES, a variable, field or
+ * FUNCTION EXPECTED ARRAY.
+ *
+ * @param s     the analysis
+ * @param node  the ERASE
+ */
+static void check_erase(semantic_t *s, const ast_node_t *node) {
+    for (const ast_node_t *target = node->a; target; target = target->next) {
+        bool named = target->kind == AST_NAME || target->kind == AST_MEMBER;
+        if (!named || target->symbol->kind == SYM_CONST) {
+            semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, target->line);
+        }
+        if (target->symbol->kind != SYM_ARRAY) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_ARRAY, target->line);
+        }
+        if (target->a) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, target->line);
+        }
+        if (target->kind == AST_MEMBER && !type_qualified(target)) {
+            check_expression(s, target->b); /* the record the field is of */
+        }
+    }
+}
+
+/**
  * Checks SWAP a, b: two variables of the same kind, two numbers (of any
  * of the number types: each is converted to the other's), two strings or
  * two records of one TYPE; else TYPE MISMATCH.
@@ -2697,14 +2781,21 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     switch (node->kind) {
     case AST_SUB:
     case AST_FUNCTION:
+        check_parameter_defaults(s, node, node->symbol->owner);
         c->procedure = node->symbol;
         s->within    = node->symbol->owner;
+        break;
+    case AST_DECLARE:
+        check_parameter_defaults(s, node, NULL);
         break;
     case AST_ASSIGN:
         check_assign(s, node);
         break;
     case AST_SWAP:
         check_swap(s, node);
+        break;
+    case AST_ERASE:
+        check_erase(s, node);
         break;
     case AST_CALL:
     case AST_COMMAND:
@@ -2729,6 +2820,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_TYPE:
         s->within = node->symbol; /* its fields' starting values */
         check_declaration(s, node);
+        for (const ast_node_t *member = node->b; member; member = member->next) {
+            check_parameter_defaults(s, member, node->symbol);
+        }
         s->within = NULL;
         break;
     case AST_PRINT:

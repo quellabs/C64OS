@@ -347,8 +347,30 @@ ast_node_t *rule_const(parser_t *p) {
 }
 
 /**
- * Reads one parameter: [BYREF | BYVAL] name [()] AS type. An array is
- * always passed BYREF, and takes neither word (as in FreeBASIC).
+ * Reads what may follow a parameter: "= value", the value a call that
+ * leaves the argument out passes, read as a starting value is. An array
+ * takes none, only "= ANY", which says nothing (ILLEGAL SPECIFICATION
+ * for anything else, as fbc says).
+ *
+ * @param p     the parser
+ * @param decl  the parameter's DECL, its type read
+ */
+static void parameter_default(parser_t *p, ast_node_t *decl) {
+    if (!lexer_optional_match(&p->lx, TOK_EQUAL, NULL)) {
+        return;
+    }
+    if (!(decl->flags & AST_ARRAY)) {
+        decl->b = rule_initializer(p);
+        return;
+    }
+    if (!lexer_optional_match(&p->lx, TOK_ANY, NULL)) {
+        parser_raise(p, BASIC_ERR_ILLEGAL_SPECIFICATION, decl->line);
+    }
+}
+
+/**
+ * Reads one parameter: [BYREF | BYVAL] name [()] AS type [= value]. An
+ * array is always passed BYREF, and takes neither word (as in FreeBASIC).
  *
  * @param p  the parser
  * @return   its DECL node
@@ -374,6 +396,7 @@ static ast_node_t *parameter(parser_t *p) {
     }
     lexer_match(&p->lx, TOK_AS);
     decl->op = rule_type(p, &decl->c);
+    parameter_default(p, decl);
     return decl;
 }
 

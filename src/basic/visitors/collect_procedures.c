@@ -182,6 +182,21 @@ static void expect_base_destructor(semantic_t *s, const symbol_t *type, const as
 }
 
 /**
+ * Makes a procedure's definition the one its symbol stands for, in place
+ * of its DECLARE, which it keeps: a call that leaves out an argument
+ * passes the DECLARE's value for it, as in fbc, whatever the definition
+ * says (symbols_parameter_default).
+ *
+ * @param sym   the procedure, as declared
+ * @param node  its definition
+ */
+static void take_definition(symbol_t *sym, ast_node_t *node) {
+    sym->prototype = sym->node;
+    sym->node      = node;
+    node->symbol   = sym;
+}
+
+/**
  * Finds the member procedure a definition (SUB Type.name) is the body of.
  * One written STATIC must be declared STATIC (STATIC USED HERE, BUT NOT
  * ... IN THE DECLARE STATEMENT); one declared STATIC need not say so.
@@ -206,8 +221,7 @@ static void add_member(semantic_t *s, ast_node_t *node) {
             semantic_raise(s, BASIC_ERR_STATIC_NOT_IN_DECLARE, node->line);
         }
         expect_virtual_as_declared(s, m, node);
-        m->node      = node;
-        node->symbol = m;
+        take_definition(m, node);
         expect_base_destructor(s, type, node);
         return;
     }
@@ -298,8 +312,7 @@ static void add_overload(semantic_t *s, ast_node_t *node, uint32_t flags) {
             semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
         }
         match_declare(s, sym, node);
-        sym->node    = node;
-        node->symbol = sym;
+        take_definition(sym, node);
         return;
     }
     enter_procedure(s, node, flags);
@@ -329,8 +342,7 @@ static void add_procedure(semantic_t *s, ast_node_t *node) {
     }
     if (proc && node->kind != AST_DECLARE && sym->node->kind == AST_DECLARE) {
         match_declare(s, sym, node);
-        sym->node    = node;
-        node->symbol = sym;
+        take_definition(sym, node);
         return;
     }
     if (sym) {

@@ -551,6 +551,56 @@ static ast_node_t *owner_node(resolver_t *r, uint32_t line) {
 }
 
 /**
+ * Whether an expression uses a variable or array of the main program's
+ * own, not SHARED: one local to the main program, as fbc sees it.
+ *
+ * @param node  the expression, resolved
+ * @return      true if it does
+ */
+static bool uses_local(const ast_node_t *node) {
+    for (; node; node = node->next) {
+        const symbol_t *sym = node->kind == AST_NAME ? node->symbol : NULL;
+        if (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY)
+            && !(sym->flags & (SYM_SHARED | SYM_STATIC_MEMBER))) {
+            return true;
+        }
+        if (uses_local(node->a) || uses_local(node->b) || uses_local(node->c)
+            || uses_local(node->d)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Resolves the values a procedure's parameters pass when a call leaves
+ * them out, where the procedure is declared: outside it, so they see none
+ * of its parameters, and of a member procedure's TYPE only the STATIC
+ * fields and CONSTs (a field is ONLY STATIC MEMBERS CAN BE ACCESSED ...).
+ * A variable of the main program's own is LOCAL SYMBOLS CAN'T BE
+ * REFERENCED, as fbc says: a call may be anywhere, so only SHARED ones
+ * may be used.
+ *
+ * @param r      the pass
+ * @param node   the SUB, FUNCTION or DECLARE
+ * @param owner  a member procedure's TYPE; else NULL
+ */
+static void parameter_defaults(resolver_t *r, const ast_node_t *node, const symbol_t *owner) {
+    symbol_t       *procedure = r->procedure;
+    const symbol_t *within    = r->s->within;
+    r->procedure              = NULL;
+    r->s->within              = owner;
+    for (const ast_node_t *param = node->a; param; param = param->next) {
+        ast_walk(&r->base, param->b);
+        if (uses_local(param->b)) {
+            semantic_raise(r->s, BASIC_ERR_LOCAL_REFERENCED, param->line);
+        }
+    }
+    r->procedure = procedure;
+    r->s->within = within;
+}
+
+/**
  * Starts a SUB or FUNCTION: its scope, with its parameters, which take
  * the first slots of its frame; a member procedure's first is THIS, a
  * reference to the record it was called for, unless it is STATIC.
@@ -559,6 +609,7 @@ static ast_node_t *owner_node(resolver_t *r, uint32_t line) {
  * @param node  the SUB or FUNCTION
  */
 static void procedure(resolver_t *r, ast_node_t *node) {
+    parameter_defaults(r, node, node->symbol->owner);
     r->procedure = node->symbol;
     r->s->within = node->symbol->owner;
     push(r, true, node->line);
@@ -818,7 +869,7 @@ static bool procedure_assign(resolver_t *r, ast_node_t *node) {
         semantic_raise(r->s, BASIC_ERR_RESULT_OUTSIDE_FUNCTION, node->line);
     }
     if (node->op != TOK_EQUAL || !node->b || !name->a || name->a->next) {
-        semantic_expect_count(r->s, sym->parameters, ast_list_count(name->a), node->line);
+        semantic_expect_arguments(r->s, sym, name->a, node->line);
         semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
     }
 
@@ -855,18 +906,19 @@ static symbol_t *overload_function(const resolver_t *r, symbol_t *sym) {
 }
 
 /**
- * Checks the count of a call's arguments against a SUB or FUNCTION. Of
- * one that others of its name overload, check_types chooses the one that
- * takes them.
+ * Checks a call's arguments against a SUB or FUNCTION: as many as it
+ * takes. Of one that others of its name overload, check_types chooses the
+ * one that takes them.
  *
- * @param r      the pass
- * @param sym    the SUB or FUNCTION
- * @param count  the arguments' count
- * @param line   the call's line
+ * @param r     the pass
+ * @param sym   the SUB or FUNCTION
+ * @param args  the arguments
+ * @param line  the call's line
  */
-static void expect_count(const resolver_t *r, const symbol_t *sym, uint32_t count, uint32_t line) {
+static void expect_count(const resolver_t *r, const symbol_t *sym, const ast_node_t *args,
+                         uint32_t line) {
     if (!(sym->flags & SYM_OVERLOADED)) {
-        semantic_expect_count(r->s, sym->parameters, count, line);
+        semantic_expect_arguments(r->s, sym, args, line);
     }
 }
 
@@ -958,6 +1010,22 @@ static void resolve_arguments(resolver_t *r, ast_node_t *args, uint32_t needed,
 }
 
 /**
+ * Checks that no index is left out: only a call's arguments may be, so
+ * fbc reads none there (EXPECTED EXPRESSION).
+ *
+ * @param r     the pass
+ * @param list  the indexes
+ * @param line  their line
+ */
+static void expect_given(const resolver_t *r, const ast_node_t *list, uint32_t line) {
+    for (; list; list = list->next) {
+        if (list->kind == AST_OMITTED) {
+            semantic_raise_early(r->s, BASIC_ERR_EXPECTED_EXPRESSION, line);
+        }
+    }
+}
+
+/**
  * Notes what a name used in an expression or as a target stands for,
  * checking its indexes or arguments against it.
  *
@@ -978,13 +1046,14 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
         ok = true;
         break;
     case SYM_ARRAY:
+        expect_given(r, node->a, node->line);
         if (count > 0 && sym->dimensions > 0 && count != sym->dimensions) {
             semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, node->line);
         }
         ok = true;
         break;
     case SYM_FUNCTION:
-        expect_count(r, sym, count, node->line);
+        expect_count(r, sym, node->a, node->line);
         ok = true;
         break;
     case SYM_SUB:
@@ -1047,6 +1116,9 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
             semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
         }
         semantic_cut(r->s, node, r->cut_short); /* fbc ends the field at its "(" */
+    }
+    if (field->kind == SYM_ARRAY) {
+        expect_given(r, node->a, node->line);
     }
     if (field->kind == SYM_ARRAY && count > 0 && count != field->dimensions) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, node->line);
@@ -1114,7 +1186,8 @@ static void expect_constant(semantic_t *s, const ast_node_t *list) {
  * and its fields were entered by collect_types. The values are worked out
  * whenever a record is made, wherever that is, so they see what a SUB
  * would see: SUBs, FUNCTIONs, CONSTs and DIM SHARED variables, and the
- * TYPE's own STATIC fields and CONSTs.
+ * TYPE's own STATIC fields and CONSTs. So do the values its member
+ * procedures' parameters pass when left out (parameter_defaults).
  *
  * @param r     the pass
  * @param node  the TYPE
@@ -1139,6 +1212,9 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
         }
     }
     pop(r);
+    for (const ast_node_t *member = node->b; member; member = member->next) {
+        parameter_defaults(r, member, node->symbol);
+    }
     r->s->within = NULL;
 }
 
@@ -1378,7 +1454,7 @@ static void resolve_call(resolver_t *r, ast_node_t *node) {
         && !(sym->flags & SYM_OVERLOADED)) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* s 1 */
     }
-    expect_count(r, sym, ast_list_count(node->a), node->line);
+    expect_count(r, sym, node->a, node->line);
     node->symbol = sym;
 }
 
@@ -1402,6 +1478,47 @@ static void name_arguments(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Checks the arguments a built-in function's call leaves out, f(, 1), as
+ * fbc does: one it parses itself reads none there (EXPECTED EXPRESSION).
+ * A run-time procedure takes none (ARGUMENT COUNT MISMATCH, or EXPECTED
+ * ')' for one without parameters); an overloaded one passes over one left
+ * out at the end, VAL("1", ), and fits no overload with another.
+ *
+ * @param r     the pass
+ * @param node  the BUILTIN
+ */
+static void builtin_omitted(const resolver_t *r, ast_node_t *node) {
+    ast_node_t *last = NULL, *before = NULL, *omitted = NULL;
+    for (ast_node_t *arg = node->a; arg; arg = arg->next) {
+        before  = last;
+        last    = arg;
+        omitted = arg->kind == AST_OMITTED && !omitted ? arg : omitted;
+    }
+    if (!omitted) {
+        return;
+    }
+
+    token_type_t keyword = node->op;
+    if ((keyword == TOK_UBOUND || keyword == TOK_LBOUND) && node->a == omitted) {
+        semantic_raise_early(r->s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line); /* the array's */
+    }
+    if (!token_runtime(keyword)) {
+        semantic_raise_early(r->s, BASIC_ERR_EXPECTED_EXPRESSION, node->line);
+    }
+    if (!token_overloaded(keyword)) {
+        const builtin_t *sig = builtin_function(keyword);
+        semantic_raise_early(r->s,
+                             sig && sig->max == 0 ? BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS
+                                                  : BASIC_ERR_ARGUMENT_COUNT_MISMATCH,
+                             node->line);
+    }
+    if (omitted != last || !before) {
+        semantic_raise_early(r->s, BASIC_ERR_NO_MATCHING_OVERLOAD, node->line);
+    }
+    before->next = NULL;
+}
+
+/**
  * Resolves a built-in function's arguments: fbc reads those it needs one
  * after the other, so a list that ends short is EXPECTED ','; one the
  * program overloads is the program's FUNCTION (runtime_overload).
@@ -1411,6 +1528,9 @@ static void name_arguments(resolver_t *r, ast_node_t *node) {
  */
 static void builtin_arguments(resolver_t *r, ast_node_t *node) {
     const builtin_t *sig = builtin_function(node->op);
+    if (!node->symbol) {
+        builtin_omitted(r, node);
+    }
     if (node->symbol) {
         resolve_arguments(r, node->a, node->symbol->parameters, BASIC_ERR_ARGUMENT_COUNT_MISMATCH);
     } else {
@@ -1463,7 +1583,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         type_statement(r, node);
         return false;
     case AST_DECLARE:
-        return false; /* its parameters are its definition's to resolve */
+        parameter_defaults(r, node, NULL); /* the rest is its definition's to resolve */
+        return false;
     case AST_INPUT:
         r->inputs = node->b;
         return true;

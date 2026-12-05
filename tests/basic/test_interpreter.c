@@ -10301,6 +10301,535 @@ static void test_print_files(void) {
 }
 
 /**
+ * Optional parameters: the value passed for an argument left out, with fbc's output.
+ */
+static void test_optional(void) {
+    CHECK(prints("SUB p (a AS INTEGER, b AS INTEGER = 5)\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "p 1\n"
+                 "p 1, 2\n"
+                 "p(3)",
+                 " 1 5\n"
+                 " 1 2\n"
+                 " 3 5\n"));
+    CHECK(prints("SUB p (a AS INTEGER = 1, b AS INTEGER = 2, c AS INTEGER = 3)\n"
+                 "  PRINT a; b; c\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p , 9\n"
+                 "p ,, 7\n"
+                 "p 4,\n"
+                 "p(, , )\n"
+                 "p()",
+                 " 1 2 3\n"
+                 " 1 9 3\n"
+                 " 1 2 7\n"
+                 " 4 2 3\n"
+                 " 1 2 3\n"
+                 " 1 2 3\n"));
+    CHECK(prints("FUNCTION f (a AS INTEGER = 10) AS INTEGER\n"
+                 "  RETURN a * 2\n"
+                 "END FUNCTION\n"
+                 "PRINT f(); f(1); f",
+                 " 20 2 20\n"));
+    CHECK(prints("SUB p (s AS STRING = \"hi\")\n"
+                 "  PRINT s\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p \"yo\"",
+                 "hi\n"
+                 "yo\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER\n"
+                 "FUNCTION g () AS INTEGER\n"
+                 "  n += 1\n"
+                 "  RETURN n\n"
+                 "END FUNCTION\n"
+                 "SUB p (a AS INTEGER = g())\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p\n"
+                 "p 100\n"
+                 "p\n"
+                 "PRINT n",
+                 " 1\n"
+                 " 2\n"
+                 " 100\n"
+                 " 3\n"
+                 " 3\n"));
+    CHECK(prints("DIM SHARED k AS INTEGER = 3\n"
+                 "SUB p (a AS INTEGER = k * 2)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p\n"
+                 "k = 10\n"
+                 "p",
+                 " 6\n"
+                 " 20\n"));
+    CHECK(prints("SUB p (a AS INTEGER = 1, b AS INTEGER)\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "p , 2",
+                 " 1 2\n"));
+    CHECK(prints("SUB p (BYREF a AS INTEGER = 4)\n"
+                 "  a += 1\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p\n"
+                 "DIM x AS INTEGER = 1\n"
+                 "p x\n"
+                 "PRINT x",
+                 " 5\n"
+                 " 2\n"
+                 " 2\n"));
+    CHECK(prints("DECLARE SUB p (a AS INTEGER = 7)\n"
+                 "p\n"
+                 "SUB p (a AS INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB",
+                 " 7\n"));
+    CHECK(prints("DECLARE SUB p (a AS INTEGER = 7)\n"
+                 "p\n"
+                 "SUB p (a AS INTEGER = 8)\n"
+                 "  PRINT a\n"
+                 "END SUB",
+                 " 7\n"));
+    CHECK(prints("SUB p (a AS DOUBLE = 1 / 3, b AS INTEGER = 2.7)\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "p",
+                 " 0.3333333333333333 3\n"));
+    CHECK(prints("TYPE V\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p (v AS V = (1, 2))\n"
+                 "  PRINT v.x; v.y\n"
+                 "END SUB\n"
+                 "p",
+                 " 1 2\n"));
+    CHECK(prints("TYPE V\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p (v AS V = TYPE<V>(3, 4))\n"
+                 "  PRINT v.x; v.y\n"
+                 "END SUB\n"
+                 "p",
+                 " 3 4\n"));
+    CHECK(prints("SUB p OVERLOAD (a AS INTEGER, b AS INTEGER = 1)\n"
+                 "  PRINT \"two\"; a; b\n"
+                 "END SUB\n"
+                 "SUB p (a AS STRING)\n"
+                 "  PRINT \"str \"; a\n"
+                 "END SUB\n"
+                 "p 1\n"
+                 "p \"x\"\n"
+                 "p 1, 2",
+                 "two 1 1\n"
+                 "str x\n"
+                 "two 1 2\n"));
+    CHECK(prints("CONST K = 5\n"
+                 "SUB p (a AS INTEGER = K)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p",
+                 " 5\n"));
+    CHECK(prints("FUNCTION f (a AS INTEGER, b AS INTEGER = 4) AS INTEGER\n"
+                 "  RETURN a + b\n"
+                 "END FUNCTION\n"
+                 "PRINT f(1, )",
+                 " 5\n"));
+    CHECK(prints("SUB p (s AS STRING = STRING(3, \"a\") + \"b\")\n"
+                 "  PRINT s\n"
+                 "END SUB\n"
+                 "p",
+                 "aaab\n"));
+    CHECK(prints("SUB p (a() AS INTEGER = ANY)\n"
+                 "  PRINT \"ok\"\n"
+                 "END SUB\n"
+                 "DIM a(3) AS INTEGER\n"
+                 "p a()",
+                 "ok\n"));
+    CHECK(prints("SUB p (BYVAL s AS STRING = \"q\")\n"
+                 "  s += \"!\"\n"
+                 "  PRINT s\n"
+                 "END SUB\n"
+                 "p",
+                 "q!\n"));
+    CHECK(prints("SUB p (b AS BOOLEAN = TRUE)\n"
+                 "  PRINT b\n"
+                 "END SUB\n"
+                 "p",
+                 "true\n"));
+}
+
+/**
+ * Optional parameters of member procedures and constructors, overloads, and DECLAREs.
+ */
+static void test_optional_more(void) {
+    CHECK(prints("FUNCTION f (a AS INTEGER = 1, b AS INTEGER = 2, c AS INTEGER = 3) AS INTEGER\n"
+                 "  RETURN a * 100 + b * 10 + c\n"
+                 "END FUNCTION\n"
+                 "PRINT f(, , 9); f(5); f(, 7)",
+                 " 129 523 173\n"));
+    CHECK(prints("CONST S = \"abc\"\n"
+                 "SUB p (x AS STRING = S)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p",
+                 "abc\n"));
+    CHECK(prints("DIM SHARED g AS INTEGER = 1\n"
+                 "SUB p (BYREF a AS INTEGER = g)\n"
+                 "  a = 50\n"
+                 "END SUB\n"
+                 "p\n"
+                 "PRINT g",
+                 " 50\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE SUB show (a AS INTEGER = 3)\n"
+                 "END TYPE\n"
+                 "SUB T.show (a AS INTEGER)\n"
+                 "  PRINT n + a\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.n = 1\n"
+                 "r.show\n"
+                 "r.show 5\n"
+                 "r.show()",
+                 " 4\n"
+                 " 6\n"
+                 " 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR (a AS INTEGER = 9)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T (a AS INTEGER)\n"
+                 "  n = a\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM r AS T\n"
+                 "PRINT r.n\n"
+                 "DIM u AS T = 2\n"
+                 "PRINT u.n\n"
+                 "DIM w AS T = T()\n"
+                 "PRINT w.n",
+                 " 9\n"
+                 " 2\n"
+                 " 9\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE OPERATOR LET (a AS INTEGER = 1)\n"
+                 "END TYPE\n"
+                 "OPERATOR T.LET (a AS INTEGER)\n"
+                 "  n = a\n"
+                 "END OPERATOR\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("SUB p OVERLOAD (a AS INTEGER, b AS STRING = \"z\")\n"
+                 "  PRINT \"is\"; a; b\n"
+                 "END SUB\n"
+                 "SUB p (a AS DOUBLE)\n"
+                 "  PRINT \"d\"; a\n"
+                 "END SUB\n"
+                 "p 1\n"
+                 "p 1.5",
+                 "is 1z\n"
+                 "d 1.5\n"));
+    CHECK(prints("SUB p OVERLOAD (a AS INTEGER = 1, b AS INTEGER = 2)\n"
+                 "  PRINT \"ii\"; a; b\n"
+                 "END SUB\n"
+                 "SUB p (a AS STRING, b AS STRING = \"q\")\n"
+                 "  PRINT \"ss\"; a; b\n"
+                 "END SUB\n"
+                 "p , 5\n"
+                 "p \"a\", ",
+                 "ii 1 5\n"
+                 "ssaq\n"));
+    CHECK(prints("SUB p (a AS INTEGER = 1, b AS INTEGER = 2)\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "p ,",
+                 " 1 2\n"));
+    CHECK(prints("SUB p (a AS INTEGER = 1, b AS INTEGER = 2)\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "p (, 5)",
+                 " 1 5\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE SUB show (a AS INTEGER = 3)\n"
+                 "END TYPE\n"
+                 "SUB T.show (a AS INTEGER = 4)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.show",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE STATIC SUB s (a AS INTEGER = 6)\n"
+                 "END TYPE\n"
+                 "SUB T.s (a AS INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "T.s\n"
+                 "T.s 1",
+                 " 6\n"
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  DECLARE SUB show (a AS INTEGER = k)\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 8\n"
+                 "SUB T.show (a AS INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.show",
+                 " 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE SUB show (a AS INTEGER = 3, b AS INTEGER = 4)\n"
+                 "END TYPE\n"
+                 "SUB T.show (a AS INTEGER, b AS INTEGER)\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.show , 9\n"
+                 "r.show(7, )",
+                 " 3 9\n"
+                 " 7 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  PRIVATE:\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  PUBLIC:\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE SUB show (a AS INTEGER = T.k)\n"
+                 "END TYPE\n"
+                 "DIM T.k AS INTEGER = 2\n"
+                 "SUB T.show (a AS INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.show",
+                 " 2\n"));
+    CHECK(prints("SUB p (a AS INTEGER, b AS STRING = \"x\" + \"y\")\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "p 1",
+                 " 1xy\n"));
+    CHECK(prints("LOCATE , 5\n"
+                 "PRINT \"x\"",
+                 "x\n"));
+    CHECK(prints("SUB p (BYREF a AS STRING = \"a\" + \"b\")\n"
+                 "  a += \"!\"\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 "ab!\n"
+                 "ab!\n"));
+    CHECK(prints("CONST K = 2\n"
+                 "SUB p (a AS INTEGER = K * K + 1)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p",
+                 " 5\n"));
+    CHECK(prints("DIM SHARED arr(3) AS INTEGER\n"
+                 "arr(2) = 7\n"
+                 "SUB p (a AS INTEGER = arr(2))\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p",
+                 " 7\n"));
+}
+
+/**
+ * ERASE: fixed arrays cleared, others freed, as fbc does.
+ */
+static void test_erase(void) {
+    CHECK(prints("DIM a(3) AS INTEGER\n"
+                 "a(1) = 5\n"
+                 "ERASE a\n"
+                 "PRINT a(1); UBOUND(a)",
+                 " 0 3\n"));
+    CHECK(prints("DIM a() AS INTEGER\n"
+                 "REDIM a(3)\n"
+                 "a(1) = 5\n"
+                 "ERASE a\n"
+                 "PRINT UBOUND(a); LBOUND(a)",
+                 "-1 0\n"));
+    CHECK(prints("DIM s(2) AS STRING\n"
+                 "s(0) = \"x\"\n"
+                 "ERASE s\n"
+                 "PRINT \"[\" + s(0) + \"]\"; UBOUND(s)",
+                 "[] 2\n"));
+    CHECK(prints("DIM a(2) AS INTEGER, b() AS DOUBLE\n"
+                 "REDIM b(1)\n"
+                 "a(0) = 1\n"
+                 "ERASE a, b\n"
+                 "PRINT a(0); UBOUND(b)",
+                 " 0-1\n"));
+    CHECK(prints("DIM a() AS INTEGER\n"
+                 "REDIM a(2)\n"
+                 "a(2) = 7\n"
+                 "ERASE a\n"
+                 "REDIM a(1 TO 3)\n"
+                 "PRINT a(2); LBOUND(a); UBOUND(a)",
+                 " 0 1 3\n"));
+    CHECK(prints("SUB p (a() AS INTEGER)\n"
+                 "  ERASE a\n"
+                 "END SUB\n"
+                 "DIM a() AS INTEGER\n"
+                 "REDIM a(4)\n"
+                 "p a()\n"
+                 "PRINT UBOUND(a)",
+                 "-1\n"));
+    CHECK(prints("SUB p (a() AS INTEGER)\n"
+                 "  ERASE a\n"
+                 "END SUB\n"
+                 "DIM a(4) AS INTEGER\n"
+                 "a(1) = 3\n"
+                 "p a()\n"
+                 "PRINT UBOUND(a); a(1)",
+                 " 4 0\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR ()\n"
+                 "  DECLARE DESTRUCTOR ()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T ()\n"
+                 "  n = 5\n"
+                 "  PRINT \"c\";\n"
+                 "END CONSTRUCTOR\n"
+                 "DESTRUCTOR T ()\n"
+                 "  PRINT \"d\";\n"
+                 "END DESTRUCTOR\n"
+                 "DIM a(1) AS T\n"
+                 "a(0).n = 1\n"
+                 "ERASE a\n"
+                 "PRINT\n"
+                 "PRINT a(0).n",
+                 "ccddcc\n"
+                 " 5\n"
+                 "dd"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE DESTRUCTOR ()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR T ()\n"
+                 "  PRINT \"d\";\n"
+                 "END DESTRUCTOR\n"
+                 "DIM a() AS T\n"
+                 "REDIM a(2)\n"
+                 "ERASE a\n"
+                 "PRINT\n"
+                 "PRINT UBOUND(a)",
+                 "ddd\n"
+                 "-1\n"));
+    CHECK(prints("DIM a() AS INTEGER\n"
+                 "ERASE a\n"
+                 "ERASE a\n"
+                 "PRINT UBOUND(a)",
+                 "-1\n"));
+    CHECK(prints("DIM a(1, 2) AS INTEGER\n"
+                 "a(1, 2) = 3\n"
+                 "ERASE a\n"
+                 "PRINT a(1, 2); UBOUND(a, 2)",
+                 " 0 2\n"));
+    CHECK(prints("DIM SHARED a() AS INTEGER\n"
+                 "SUB p\n"
+                 "  ERASE a\n"
+                 "END SUB\n"
+                 "REDIM a(3)\n"
+                 "p\n"
+                 "PRINT UBOUND(a)",
+                 "-1\n"));
+    CHECK(prints("SUB p\n"
+                 "  STATIC a(2) AS INTEGER\n"
+                 "  a(1) += 1\n"
+                 "  PRINT a(1);\n"
+                 "  ERASE a\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1 1"));
+    CHECK(prints("DIM a(3) AS INTEGER\n"
+                 "ERASE a\n"
+                 "a(3) = 2\n"
+                 "PRINT a(3)",
+                 " 2\n"));
+    CHECK(prints("REDIM a(2) AS INTEGER\n"
+                 "a(1) = 1\n"
+                 "ERASE a\n"
+                 "REDIM PRESERVE a(3)\n"
+                 "PRINT a(1); UBOUND(a)",
+                 " 0 3\n"));
+    CHECK(prints("TYPE V\n"
+                 "  x AS INTEGER\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM w(2) AS V\n"
+                 "w(1).x = 3\n"
+                 "w(1).s = \"q\"\n"
+                 "ERASE w\n"
+                 "PRINT w(1).x; \"[\" + w(1).s + \"]\"",
+                 " 0[]\n"));
+    CHECK(prints("TYPE V\n"
+                 "  a(3) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM w AS V\n"
+                 "w.a(1) = 4\n"
+                 "ERASE w.a\n"
+                 "PRINT w.a(1)",
+                 " 0\n"));
+    CHECK(prints("TYPE V\n"
+                 "  a(2) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM w(1) AS V\n"
+                 "w(1).a(2) = 5\n"
+                 "ERASE w(1).a\n"
+                 "PRINT w(1).a(2)",
+                 " 0\n"));
+    CHECK(prints("DIM n AS INTEGER = 3\n"
+                 "DIM a(n) AS INTEGER\n"
+                 "a(1) = 4\n"
+                 "ERASE a\n"
+                 "PRINT UBOUND(a); LBOUND(a)",
+                 "-1 0\n"));
+    CHECK(prints("CONST K = 3\n"
+                 "DIM a(1 TO K) AS INTEGER\n"
+                 "a(2) = 4\n"
+                 "ERASE a\n"
+                 "PRINT UBOUND(a); LBOUND(a); a(2)",
+                 " 3 1 0\n"));
+    CHECK(prints("SUB p\n"
+                 "  DIM n AS INTEGER = 2\n"
+                 "  DIM a(n) AS STRING\n"
+                 "  a(1) = \"x\"\n"
+                 "  ERASE a\n"
+                 "  PRINT UBOUND(a)\n"
+                 "END SUB\n"
+                 "p",
+                 "-1\n"));
+    CHECK(prints("DIM a(2) AS INTEGER\n"
+                 "SUB q (b() AS INTEGER)\n"
+                 "  PRINT UBOUND(b);\n"
+                 "END SUB\n"
+                 "ERASE a\n"
+                 "q a()\n"
+                 "PRINT",
+                 " 2\n"));
+    CHECK(prints("REDIM a(2) AS INTEGER\n"
+                 "ERASE a\n"
+                 "PRINT UBOUND(a, 2)",
+                 "-1\n"));
+}
+
+/**
  * WIDTH as a function and a statement, and PRINT # where no file can take it.
  */
 static void test_width(void) {
@@ -10598,4 +11127,7 @@ void test_interpreter(void) {
     test_width();
     test_print_using_mixed();
     test_print_screen();
+    test_optional();
+    test_optional_more();
+    test_erase();
 }

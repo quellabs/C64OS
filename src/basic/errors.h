@@ -248,7 +248,10 @@
     X(EXPECTED_PERIOD, "EXPECTED PERIOD ('.')", 0)                                                 \
     X(ARRAY_OUT_OF_BOUNDS, "ARRAY OUT-OF-BOUNDS", 0)                                               \
     X(EXPECTED_SEMICOLON, "EXPECTED ';'", 0)                                                       \
-    X(EXPECTED_FILE_NUMBER, "EXPECTED FILE NUMBER EXPRESSION", 0)
+    X(EXPECTED_FILE_NUMBER, "EXPECTED FILE NUMBER EXPRESSION", 0)                                  \
+    X(ILLEGAL_SPECIFICATION, "ILLEGAL SPECIFICATION", 0)                                           \
+    X(PARAMETER_NOT_OPTIONAL, "PARAMETER CANNOT BE OPTIONAL", 0)                                   \
+    X(LOCAL_REFERENCED, "LOCAL SYMBOLS CAN'T BE REFERENCED", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

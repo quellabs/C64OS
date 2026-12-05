@@ -93,6 +93,8 @@ enum {
                                     take the name */
     SYM_OVERLOADED    = 1 << 20, /* a SUB or FUNCTION of the program that others of its name
                                     may overload: the first written OVERLOAD, and those */
+    SYM_VAR_LENGTH    = 1 << 21, /* an array DIM sizes with bounds known only as it runs: as
+                                    FreeBASIC's, its bounds are not fixed */
 };
 
 struct symbol {
@@ -106,6 +108,7 @@ struct symbol {
     uint32_t          line;       /* where it is declared */
     const ast_node_t *node;       /* a SUB's or FUNCTION's node, a LABEL, a field's DECL,
                                      the DECL that declared a variable */
+    const ast_node_t *prototype;  /* a SUB's or FUNCTION's DECLARE, once it is defined */
     symbol_t         *labels;     /* a SUB's or FUNCTION's labels */
     symbol_t         *fields;     /* a TYPE's fields */
     symbol_t         *statics;    /* a TYPE's STATIC fields and CONSTs */
@@ -147,17 +150,19 @@ typedef struct {
     uint32_t  globals;
 } symbols_mark_t;
 
-void            symbols_init(symbols_t *table, ast_arena_t *arena);
-symbols_mark_t  symbols_mark(const symbols_t *table);
-void            symbols_rollback(symbols_t *table, symbols_mark_t mark);
-symbol_t       *symbols_find(symbol_t *list, const char *name, uint32_t length);
-symbol_t       *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
-                            symbol_kind_t kind);
-symbol_t       *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
-bool            symbols_is_place(const ast_node_t *node);
-bool            symbols_named(const symbol_t *sym, const char *name, uint32_t length);
-bool            symbols_is_method(const symbol_t *sym);
-const symbol_t *symbols_default_constructor(const symbol_t *type);
-uint32_t        symbols_base_level(const symbol_t *type, const symbol_t *base);
+void              symbols_init(symbols_t *table, ast_arena_t *arena);
+symbols_mark_t    symbols_mark(const symbols_t *table);
+void              symbols_rollback(symbols_t *table, symbols_mark_t mark);
+symbol_t         *symbols_find(symbol_t *list, const char *name, uint32_t length);
+symbol_t         *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
+                              symbol_kind_t kind);
+symbol_t         *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
+bool              symbols_is_place(const ast_node_t *node);
+bool              symbols_named(const symbol_t *sym, const char *name, uint32_t length);
+bool              symbols_is_method(const symbol_t *sym);
+const ast_node_t *symbols_parameter_default(const symbol_t *proc, uint32_t index);
+bool              symbols_arguments_fit(const symbol_t *proc, const ast_node_t *args);
+const symbol_t   *symbols_default_constructor(const symbol_t *type);
+uint32_t          symbols_base_level(const symbol_t *type, const symbol_t *base);
 
 #endif

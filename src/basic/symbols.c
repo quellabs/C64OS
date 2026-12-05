@@ -141,8 +141,52 @@ bool symbols_is_method(const symbol_t *sym) {
 }
 
 /**
- * A TYPE's constructor that takes no arguments, the one that makes its
- * records when nothing else is said (DIM r AS T).
+ * The value a call passes for a parameter it leaves out: the one its
+ * procedure's DECLARE gives, if it has one, as in fbc; else the one its
+ * definition gives.
+ *
+ * @param proc   the SUB or FUNCTION
+ * @param index  the parameter's place, from 0
+ * @return       the value, or NULL if the parameter has none and must be
+ *               given
+ */
+const ast_node_t *symbols_parameter_default(const symbol_t *proc, uint32_t index) {
+    const ast_node_t *param = (proc->prototype ? proc->prototype : proc->node)->a;
+    while (param && index--) {
+        param = param->next;
+    }
+    return param ? param->b : NULL;
+}
+
+/**
+ * Whether a call's arguments are as many as a procedure takes: no more
+ * than it has parameters, and each one left out, or past the last given,
+ * has a value to pass instead.
+ *
+ * @param proc  the SUB or FUNCTION
+ * @param args  the arguments, OMITTED for those left out
+ * @return      true if they are
+ */
+bool symbols_arguments_fit(const symbol_t *proc, const ast_node_t *args) {
+    uint32_t i = 0;
+    for (; args; args = args->next, i++) {
+        if (i >= proc->parameters
+            || (args->kind == AST_OMITTED && !symbols_parameter_default(proc, i))) {
+            return false;
+        }
+    }
+    for (; i < proc->parameters; i++) {
+        if (!symbols_parameter_default(proc, i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * A TYPE's constructor that may be called without arguments, the one that
+ * makes its records when nothing else is said (DIM r AS T): one without
+ * parameters, else one whose parameters all have values.
  *
  * @param type  the TYPE
  * @return      the constructor, or NULL if it has none such
@@ -150,6 +194,11 @@ bool symbols_is_method(const symbol_t *sym) {
 const symbol_t *symbols_default_constructor(const symbol_t *type) {
     for (const symbol_t *c = type->constructors; c; c = c->next) {
         if (c->parameters == 0) {
+            return c;
+        }
+    }
+    for (const symbol_t *c = type->constructors; c; c = c->next) {
+        if (symbols_arguments_fit(c, NULL)) {
             return c;
         }
     }

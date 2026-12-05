@@ -328,6 +328,7 @@ cell_t cell_clone(heap_t *heap, const cell_t *cell, uint32_t line) {
     } else if (cell->tag == CELL_ARRAY && cell->array) {
         const basic_array_t *a = cell->array;
         copy.array             = array_new(heap, a->dimensions, a->lower, a->upper, line);
+        copy.array->fixed      = a->fixed;
         for (uint64_t i = 0; i < a->count; i++) {
             copy.array->cells[i] = cell_clone(heap, &a->cells[i], line);
         }

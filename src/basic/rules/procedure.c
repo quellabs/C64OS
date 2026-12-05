@@ -186,6 +186,30 @@ static void operator_parameters(const ast_node_t *node, uint32_t *min, uint32_t 
 }
 
 /**
+ * Checks that the parameters fbc checks of an OPERATOR or PROPERTY have
+ * no value to pass when left out (PARAMETER CANNOT BE OPTIONAL): all of a
+ * PROPERTY's; an OPERATOR's operands, but of a member one only the first
+ * after its record, and none of LET's (hCheckOpOvlParams counts the
+ * record as the first parameter).
+ *
+ * @param p     the parser
+ * @param node  the DECLARE, SUB or FUNCTION, its parameters read
+ */
+static void expect_required(parser_t *p, const ast_node_t *node) {
+    uint32_t checked = UINT32_MAX;
+    if (node->flags & AST_SELF) {
+        checked = node->oper == TOK_LET ? 0 : 1;
+    } else if (node->flags & AST_OPERATOR) {
+        checked = 2;
+    }
+    for (const ast_node_t *param = node->a; param && checked--; param = param->next) {
+        if (param->b) {
+            parser_raise(p, BASIC_ERR_PARAMETER_NOT_OPTIONAL, node->line);
+        }
+    }
+}
+
+/**
  * Reads what follows an OPERATOR's parameters: the result type, which
  * makes it a FUNCTION; and checks the parameters' count. The self
  * versions, LET, FOR and STEP have none (EXPECTED END-OF-LINE); every
@@ -220,6 +244,7 @@ static void operator_tail(parser_t *p, ast_node_t *node) {
     if (node->oper == TOK_NEXT && node->op != TOK_INTEGER) {
         parser_raise(p, BASIC_ERR_INVALID_RESULT_TYPE, node->line);
     }
+    expect_required(p, node);
 }
 
 /**
@@ -301,6 +326,7 @@ static void property_tail(parser_t *p, ast_node_t *node, uint32_t line) {
     } else if (count < 1 || count > 2) {
         parser_raise(p, BASIC_ERR_PROPERTY_SET_PARAMETERS, line);
     }
+    expect_required(p, node);
 }
 
 /**

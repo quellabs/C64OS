@@ -10,11 +10,28 @@
 #include "lib/lib.h"
 
 /**
- * Reads arguments in parentheses: "(a, b)", or "()" for none. When the
- * program is parsed again for an error (REPARSE), the "(" at the cut is
- * not taken: fbc ends the operand before it, and whatever is read next
- * says what was expected there. A list the cut leaves short of arguments
- * has the error the analysis gave for it (cut_short).
+ * Reads one argument in parentheses, or notes that it was left out, as a
+ * call may leave out those that are optional: f(, 2). Elsewhere one left
+ * out is an error once the name is known (resolve_symbols).
+ *
+ * @param p  the parser
+ * @return   the expression, or OMITTED
+ */
+static ast_node_t *argument(parser_t *p) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    if (next == TOK_COMMA || next == TOK_PAREN_CLOSE) {
+        return parser_node(p, AST_OMITTED, lexer_line(&p->lx));
+    }
+    return rule_expression(p);
+}
+
+/**
+ * Reads arguments in parentheses: "(a, b)", or "()" for none; any may be
+ * left out, "(, b)". When the program is parsed again for an error
+ * (REPARSE), the "(" at the cut is not taken: fbc ends the operand before
+ * it, and whatever is read next says what was expected there. A list the
+ * cut leaves short of arguments has the error the analysis gave for it
+ * (cut_short).
  *
  * @param p      the parser
  * @param flags  gets AST_PARENS added if there are parentheses
@@ -39,7 +56,7 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
 
     if (!lexer_optional_match(&p->lx, TOK_PAREN_CLOSE, NULL)) {
         do {
-            ast_list_add(&list, rule_expression(p));
+            ast_list_add(&list, argument(p));
         } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
         t = lexer_peek(&p->lx);
         if (t.type != TOK_PAREN_CLOSE && p->errors->cut_short) {

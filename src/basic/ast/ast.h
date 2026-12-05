@@ -43,7 +43,7 @@
  *             gives the type; a: the value; b: for CINT<n> and CUINT<n>,
  *             n, until check_types gives the type
  *   IIF       a: the condition; b: the value if it holds; c: if not
- *   OMITTED   an argument left out, as in COLOR , 2
+ *   OMITTED   an argument left out, as in COLOR , 2 or p(, 2)
  *   IS        a: the record; c: the TYPE's name (a NAME), as written,
  *             or op its type's keyword (r IS Derived); symbol: the TYPE
  *   BASE      the record a member procedure was called for, seen as of
@@ -84,13 +84,15 @@
  *   COMMAND   op: the statement's keyword (TOK_CLS); a: the arguments
  *   DIM       a: the DECLs; flags SHARED, or STATIC for STATIC
  *   REDIM     a: the DECLs; flags PRESERVE
+ *   ERASE     a: the arrays (NAMEs or MEMBERs, without indexes)
  *   VAR       a: the DECLs, each with a value and no type
  *   CONST     a: the DECLs, each with a value
  *   DECL      text: the name; op: the type's keyword (TOK_DOUBLE),
  *             TOK_IDENTIFIER for a TYPE's name, or TOK_NONE if it comes
  *             from the value; a: the array's dimensions (RANGEs); b: the
  *             starting value; c: the TYPE's name (a NAME), for
- *             TOK_IDENTIFIER; d: in a DIM, the TYPE's NAME of
+ *             TOK_IDENTIFIER (for a parameter, b: the value a call that
+ *             leaves it out passes); d: in a DIM, the TYPE's NAME of
  *             Type.name, which defines its STATIC field; flags ARRAY (the
  *             dimensions may be empty: names()), BYREF, BYVAL
  *   RANGE     a: the lower bound (NULL: the default); b: the upper bound
@@ -196,6 +198,7 @@ typedef enum {
     AST_WIDTH,
     AST_ASSIGN,
     AST_SWAP,
+    AST_ERASE,
     AST_RESULT,
     AST_CALL,
     AST_INPUT,

@@ -531,6 +531,10 @@ static void test_procedures(void) {
     CHECK(tree_is("FUNCTION f AS STRING\nFUNCTION = \"X\"\nEXIT FUNCTION\nEND FUNCTION",
                   "(FUNCTION f () STRING {(RESULT \"X\") (EXIT FUNCTION)})"));
     CHECK(tree_is("SUB s\nRETURN\nEND SUB", "(SUB s () {(RETURN)})"));
+    CHECK(tree_is("SUB p (a AS INTEGER = 5, s AS STRING = \"x\")\nEND SUB\np , \"y\": p 1,",
+                  "(SUB p ((a INTEGER = 5) (s STRING = \"x\")) {}) (CALL p _ \"y\") (CALL p 1 _)"));
+    CHECK(tree_is("PRINT f(, 2); f(1, )", "(PRINT f(_, 2) ; f(1, _))"));
+    CHECK(tree_is("ERASE a, r.list", "(ERASE a r.list)"));
     CHECK(tree_is("again:\nGOTO again\nEND", "(LABEL again) (GOTO again) (END)"));
     CHECK(tree_is("  top: PRINT 1", "(LABEL top) (PRINT 1)"));
     CHECK(fails("SUB s\n", false, BASIC_ERR_EXPECTED_END_SUB, 1));

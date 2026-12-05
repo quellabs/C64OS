@@ -511,7 +511,8 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
      * making a record may run a FUNCTION (a field's starting value). */
     cell_t value = { .tag = CELL_ARRAY, .array = NULL };
     if (!preserve) {
-        value.array = array_make(in, &shape, record, decl->line);
+        value.array        = array_make(in, &shape, record, decl->line);
+        value.array->fixed = !(decl->symbol->flags & (SYM_DYNAMIC | SYM_VAR_LENGTH));
         if (decl->b) {
             fill_array(in, value.array, decl->b, decl->symbol);
         }
@@ -553,6 +554,34 @@ static void exec_redim(interp_t *in, const ast_node_t *node) {
         if (!decl->d) {
             objects_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
         }
+    }
+}
+
+/**
+ * Runs ERASE, as FreeBASIC's fb_ArrayClear and fb_ArrayErase do: an array
+ * whose bounds are fixed gets its elements back as they started, its
+ * records destroyed and made again; any other is freed, its records
+ * destroyed, and has no elements until REDIM sizes it again.
+ *
+ * @param in    the interpreter
+ * @param node  the ERASE
+ */
+static void exec_erase(interp_t *in, const ast_node_t *node) {
+    for (const ast_node_t *target = node->a; target; target = target->next) {
+        cell_t *cell = array_cell(in, target);
+        if (cell->tag != CELL_ARRAY || !cell->array) {
+            continue;
+        }
+        destroy_cell(in, cell, node->line);
+        basic_array_t *a = cell->array;
+        if (!a->fixed) {
+            cell_move(in->heap, cell, (cell_t){ .tag = CELL_ARRAY, .array = NULL });
+            continue;
+        }
+        for (uint64_t i = 0; i < a->count; i++) {
+            cell_clear(in->heap, &a->cells[i]);
+        }
+        make_elements(in, a, 0, target->symbol->record, node->line);
     }
 }
 
@@ -727,6 +756,9 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     case AST_SWAP:
         exec_swap(in, node);
+        break;
+    case AST_ERASE:
+        exec_erase(in, node);
         break;
     case AST_PRINT:
         exec_print(in, node);

@@ -192,11 +192,13 @@ ast_node_t *rule_expression_above_comparison(parser_t *p) {
 }
 
 /**
- * Reads expressions separated by commas, up to the statement's end; there
- * may be none.
+ * Reads a SUB call's arguments without parentheses: expressions separated
+ * by commas, up to the statement's end. There may be none, and any may be
+ * left out (p , 2), as an optional one may.
  *
  * @param p  the parser
- * @return   them, as a list (NULL if there are none)
+ * @return   them, as a list (NULL if there are none), OMITTED for those
+ *           left out
  */
 ast_node_t *rule_expression_list(parser_t *p) {
     ast_list_t list;
@@ -206,7 +208,9 @@ ast_node_t *rule_expression_list(parser_t *p) {
     }
 
     do {
-        ast_list_add(&list, rule_expression(p));
+        bool left_out = lexer_peek(&p->lx).type == TOK_COMMA || parser_at_statement_end(p);
+        ast_list_add(&list, left_out ? parser_node(p, AST_OMITTED, lexer_line(&p->lx))
+                                     : rule_expression(p));
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
 }
