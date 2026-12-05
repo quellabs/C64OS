@@ -288,6 +288,45 @@ const char *token_name(token_type_t type) {
 }
 
 /**
+ * Whether a keyword is one of SIXTYFOUR OS's own commands, which FreeBASIC
+ * does not have: a keyword at READY. only; in a program an ordinary name,
+ * the command being SixtyFour.name there (docs/basic.md, "The SixtyFour
+ * namespace").
+ *
+ * @param type  the token type
+ * @return      true for BORDER, CD, CLR, DRIVE, HELP, LOAD, SHOW, PEEK32 and
+ *              POKE32
+ */
+bool token_command_only(token_type_t type) {
+    switch (type) {
+    case TOK_BORDER:
+    case TOK_CD:
+    case TOK_CLR:
+    case TOK_DRIVE:
+    case TOK_HELP:
+    case TOK_LOAD:
+    case TOK_SHOW:
+    case TOK_PEEK32:
+    case TOK_POKE32:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * Whether a keyword is one of the functions FreeBASIC's file.bi declares:
+ * a keyword at READY. (FILECOPY, FILEEXISTS) and in a program after
+ * #INCLUDE "file.bi", else an ordinary name.
+ *
+ * @param type  the token type
+ * @return      true for FILECOPY and FILEEXISTS
+ */
+bool token_file_bi(token_type_t type) {
+    return type == TOK_FILECOPY || type == TOK_FILEEXISTS;
+}
+
+/**
  * Whether a keyword is a procedure of FreeBASIC's run-time library, which
  * it declares rather than reserves (rtl-*.bas): a name, which a field, a
  * member procedure, a TYPE or a label may have, and which a SUB or

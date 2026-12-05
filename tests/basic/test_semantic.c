@@ -97,6 +97,25 @@ static bool passes(const char *src) {
 }
 
 /**
+ * Whether a line at READY. raises the given error on the given line.
+ *
+ * @param src   the line
+ * @param code  the error expected
+ * @param line  the line expected
+ * @return      true if it does
+ */
+static bool ready_fails(const char *src, basic_error_code_t code, uint32_t line) {
+    ast_arena_init(&symbol_arena, symbol_memory, sizeof symbol_memory, &errors);
+    symbols_init(&symbols, &symbol_arena);
+    bool ok = !analyze_with(src, true) && errors.code == code && errors.line == line;
+    if (!ok) {
+        printf("  line: %s\n  wanted error %d line %u, got %d line %u\n", src, (int)code, line,
+               (int)errors.code, errors.line);
+    }
+    return ok;
+}
+
+/**
  * Whether a program raises the given error on the given line.
  *
  * @param src   the source text
@@ -621,11 +640,17 @@ static void test_builtins(void) {
     CHECK(fails("PRINT LEN(5)", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("PRINT INSTR(\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("PRINT INKEY(1)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
-    CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: POKE32 $1004, RGB(1, 2, 3): CLS"));
+    CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: SixtyFour.Poke32 $1004, RGB(1, 2, 3): CLS"));
     CHECK(fails("POKE 1", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
     CHECK(fails("POKE , 1", BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("BORDER \"RED\"", BASIC_ERR_TYPE_MISMATCH, 1));
-    CHECK(fails("LOAD 5", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(ready_fails("BORDER \"RED\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(ready_fails("LOAD 5", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("SixtyFour.Border \"RED\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("SixtyFour.Show 5", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM s AS STRING = SixtyFour.Peek32(1)", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(passes("DIM border AS INTEGER, load AS STRING, help AS DOUBLE\nborder = 1"));
+    CHECK(fails("KILL OLD.TXT", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("RUN \"OTHER.BAS\"", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
     CHECK(passes("DIM w AS DOUBLE, h AS DOUBLE\nSCREENINFO w, h"));
     CHECK(fails("SCREENINFO 1", BASIC_ERR_SYNTAX, 1));
     CHECK(passes("PSET (1, 2), 3: LINE -(4, 5), , B"));
@@ -1942,7 +1967,7 @@ static void test_example(void) {
                  "celebrate tries\n"
                  "END\n"
                  "SUB celebrate (n AS DOUBLE)\n"
-                 "    BORDER RGB(255, 0, 0)\n"
+                 "    SixtyFour.Border RGB(255, 0, 0)\n"
                  "    PRINT \"GOT IT IN\"; n; \" TRIES!\"\n"
                  "END SUB\n"));
 

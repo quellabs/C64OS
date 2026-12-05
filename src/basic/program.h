@@ -39,6 +39,7 @@ typedef struct {
     bool           native; /* a .PRG: files[0].name only */
     uint32_t       file_count;
     program_file_t files[PROGRAM_FILES_MAX];
+    bool           file_bi; /* a file read so far includes file.bi */
 } program_t;
 
 void program_init(program_t *pr, basic_io_t *io, char *area, uint64_t room, basic_error_t *errors);

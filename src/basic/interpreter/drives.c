@@ -543,7 +543,8 @@ static basic_string_t *next_match(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * The drive functions that give a string: CURDIR and DIR().
+ * The drive functions that give a string: CURDIR and SixtyFour.Cd() (the
+ * current directory), SixtyFour.Drive() (the drive's letter) and DIR().
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
@@ -552,6 +553,14 @@ static basic_string_t *next_match(interp_t *in, const ast_node_t *node) {
 basic_string_t *drive_function(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_DIR) {
         return next_match(in, node);
+    }
+    if (node->op == TOK_DRIVE) {
+        int64_t letter = in->io->drive_get(in->io);
+        if (letter < 0) {
+            kernal_error(in, letter, node->line);
+        }
+        char text = (char)letter;
+        return string_new(in->heap, &text, 1, node->line);
     }
     char    path[KERNAL_NAME_MAX + 1];
     int64_t length = in->io->getcwd(in->io, path, sizeof path);

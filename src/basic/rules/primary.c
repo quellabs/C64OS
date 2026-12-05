@@ -374,7 +374,11 @@ ast_node_t *rule_primary(parser_t *p) {
         return rule_members(p, rule_base(p));
     }
 
-    /* A name, with or without arguments, and any fields after it. */
+    /* A function of the SixtyFour namespace; a name, with or without
+     * arguments, and any fields after it. */
+    if (rule_at_sixtyfour(p)) {
+        return rule_sixtyfour_value(p);
+    }
     if (t.type == TOK_IDENTIFIER || t.type == TOK_DOT || t.type == TOK_THIS
         || parser_own_field(p, t)) {
         return rule_named(p);

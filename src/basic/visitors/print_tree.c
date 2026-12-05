@@ -543,7 +543,8 @@ static void put_open(writer_t *w, const ast_node_t *node) {
 
 /**
  * Writes the head of a statement that names something: (GOTO label),
- * (SHOW DRIVES), (INCLUDE "FILE"); RESTORE may name nothing.
+ * (SHOW DRIVES) or (SHOW "PCI"), (INCLUDE "FILE"); RESTORE may name
+ * nothing.
  *
  * @param w     the writer
  * @param node  the node
@@ -558,6 +559,10 @@ static void put_named(writer_t *w, const ast_node_t *node) {
         put(w, node->kind == AST_INCLUDE ? " \"" : " ");
         put_name(w, node);
         put(w, node->kind == AST_INCLUDE ? "\"" : "");
+    }
+    if (node->kind == AST_SHOW && node->a) {
+        put(w, " ");
+        put_expression(w, node->a); /* SixtyFour.Show's word */
     }
 }
 

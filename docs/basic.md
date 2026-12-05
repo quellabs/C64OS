@@ -56,8 +56,10 @@ program that crashes says how, as the kernel did:
 in memory.
 
 `LOAD`, `RUN`, `CLR` and `NEW` end the line they are on (what follows them
-does not run), and only work at `READY.`: in a program they are
-`?ILLEGAL FUNCTION CALL ERROR`. A program ends with its files closed, the
+does not run), and only work at `READY.`: a program is started with `LOAD`
+and `RUN` there, never by another program. In a program, `LOAD` and `CLR`
+are ordinary names (see "The SixtyFour namespace"), `NEW` is `?EXPECTED
+IDENTIFIER ERROR` and `RUN` `?ARGUMENT COUNT MISMATCH ERROR`. A program ends with its files closed, the
 screen back in text mode and the palette as it was.
 
 STOP, which is CTRL+ESC (the C64's RUN/STOP; PCs have no such key),
@@ -90,7 +92,7 @@ celebrate tries
 END
 
 SUB celebrate (n AS DOUBLE)
-    BORDER RGB(255, 0, 0)
+    SixtyFour.Border RGB(255, 0, 0)
     PRINT "GOT IT IN"; n; " TRIES!"
 END SUB
 ```
@@ -1017,7 +1019,7 @@ FreeBASIC's (the VGA's) and `PALETTE` changes it. In text mode the numbers
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
 | `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. Coordinates may be off the screen, up to ±65535 |
-| `BORDER colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own) |
+| `SixtyFour.Border colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own; `BORDER colour` at READY.) |
 | `SCREENINFO w, h, depth` | puts the graphics mode's width, height and depth into the variables named; any may be left out. 0 in text mode |
 
 | Function | Gives |
@@ -1044,7 +1046,7 @@ When a program ends, `READY.` comes back in text mode.
 | Statement / function | Does |
 |---|---|
 | `POKE addr, byte` / `PEEK(addr)` | writes / reads a byte |
-| `POKE32 addr, value` / `PEEK32(addr)` | writes / reads 32 bits |
+| `SixtyFour.Poke32 addr, value` / `SixtyFour.Peek32(addr)` | writes / reads 32 bits (`POKE32` and `PEEK32` at READY.) |
 
 Only the BASIC area and screen memory can be reached (as at today's
 `READY.`); anything else is `?ILLEGAL FUNCTION CALL ERROR`. BASIC keeps its
@@ -1087,28 +1089,29 @@ statements work on the selected drive.
 
 | Statement | Does |
 |---|---|
-| `DIR` / `DIR "*.BAS"` / `DIR "GAMES/"` | lists the current directory, or matching entries, or another directory; STOP (CTRL+ESC) stops it |
-| `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `CD` is the same statement, and `CD` alone prints the current directory |
-| `DRIVE "B"` / `DRIVE B` | selects a drive; `DRIVE` alone prints it. A bare letter is the drive, never a variable |
+| `SixtyFour.Dir` / `SixtyFour.Dir "*.BAS"` / `SixtyFour.Dir "GAMES/"` | lists the current directory, or matching entries, or another directory; STOP (CTRL+ESC) stops it. At READY. `DIR` does the same; in a program `DIR` is FreeBASIC's function (below) |
+| `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `SixtyFour.Cd` is the same, and `SixtyFour.Cd` alone prints the current directory (`CD` at READY.) |
+| `SixtyFour.Drive "B"` | selects a drive; `SixtyFour.Drive` alone prints it. At READY. `DRIVE "B"` or `DRIVE B`: a bare letter is the drive, never a variable |
 | `MKDIR "SAVES"` | makes a directory; the directory it goes in must exist |
 | `RMDIR "SAVES"` | removes an empty directory |
 | `KILL "OLD.TXT"` | deletes a file (not a directory: that is `RMDIR`) |
 | `NAME "A.TXT", "B.TXT"` | renames a file or directory; a path in another directory moves it there (`NAME "A.TXT", "GAMES/A.TXT"`) |
-| `FILECOPY "A.TXT", "B.TXT"` | copies a file; an existing `B.TXT` is replaced |
-| `LOAD "GUESS.BAS"` | loads a program, by its whole file name (see above) |
-| `RUN` | runs the loaded program |
-| `NEW` | removes the loaded program and forgets the prompt's variables |
-| `CLR` | forgets the prompt's variables, keeping the loaded program (as on the C64) |
+| `FILECOPY "A.TXT", "B.TXT"` | copies a file; an existing `B.TXT` is replaced. In a program after `#include "file.bi"`, as in FreeBASIC |
+| `LOAD "GUESS.BAS"` | loads a program, by its whole file name (see above); at READY. only |
+| `RUN` | runs the loaded program; at READY. only |
+| `NEW` | removes the loaded program and forgets the prompt's variables; at READY. only |
+| `CLR` | forgets the prompt's variables, keeping the loaded program (as on the C64); at READY. only |
 
-`CD`, `CHDIR`, `DIR`, `MKDIR`, `RMDIR`, `KILL`, `NAME` and
+At READY., `CD`, `CHDIR`, `DIR`, `MKDIR`, `RMDIR`, `KILL`, `NAME` and
 `FILECOPY` also take bare paths, as at the old prompt: `CD GAMES`,
 `CD ..`, `DIR *.TXT`, `KILL OLD.TXT`,
 `NAME A.TXT, B.TXT`. A single word with no quotes, spaces or parentheses
 is always the path, never a variable; write `KILL (file)` or
-`KILL file + ""` to use a variable, and quotes for a name with spaces.
+`KILL file + ""` to use a variable, and quotes for a name with spaces. A
+program takes paths as FreeBASIC does: strings (`KILL "OLD.TXT"`).
 
-`KILL`, `NAME`, `MKDIR`, `RMDIR` and `FILECOPY` are FreeBASIC's functions,
-and can be used either way, as in FreeBASIC:
+`KILL`, `NAME`, `MKDIR` and `RMDIR` are FreeBASIC's functions, and can be
+used either way, as in FreeBASIC:
 
 - as a **statement**, a failure stops the program with its error
   (`?FILE NOT FOUND ERROR IN CLEAN.BAS LINE 4`), as FreeBASIC does when
@@ -1120,6 +1123,10 @@ and can be used either way, as in FreeBASIC:
 IF KILL("OLD.TXT") <> 0 THEN PRINT "NOT DELETED, ERROR"; ERR
 ```
 
+`FILECOPY` is a statement at READY.; in a program it is file.bi's function,
+also when written as a statement: it never stops the program, and gives 0
+or, for any failure, 1 (`ILLEGAL FUNCTION CALL`), as FreeBASIC's does.
+
 New files and directories get short names: up to 8 characters, a dot and
 up to 3 more (`NOTES.TXT`, not `My notes.txt`); others are
 `?BAD FILE NAME ERROR`. Files with longer names can still be read,
@@ -1128,8 +1135,15 @@ renamed and deleted.
 | Function | Gives |
 |---|---|
 | `DIR("*.BAS")` then `DIR()` | the first matching file, then the next ones, in the order on the disk; `""` at the end. Directories, hidden and system files are left out |
-| `CURDIR` | the current directory, such as `/GAMES` |
-| `FILEEXISTS("NAME.TXT")` | true if the file exists |
+| `CURDIR` | the current directory, such as `/GAMES`; `SixtyFour.Cd()` gives the same |
+| `SixtyFour.Drive()` | the selected drive's letter, such as `A` |
+| `FILEEXISTS("NAME.TXT")` | true if the file exists (in a program after `#include "file.bi"`, as in FreeBASIC) |
+
+`#include "file.bi"` is built in, as FreeBASIC's header: it makes
+`FILECOPY` and `FILEEXISTS` known to the program from there on, with its
+constants (`fbFileModeBinary` and the others); without it they are
+ordinary names. Its other functions (`FILELEN`, `FILEATTR`, `FILEFLUSH`,
+`FILEDATETIME`, `FILESETEOF`) are not there yet.
 
 Reading and writing files:
 
@@ -1220,6 +1234,28 @@ statements:
 |---|---|
 | `HELP` | lists the statements and functions |
 | `SHOW DRIVES` / `SHOW PCI` / `SHOW USB` | lists the hardware (fixed words, not strings) |
+
+### The SixtyFour namespace
+
+A program reads names as FreeBASIC does: SIXTYFOUR OS's own commands
+(`BORDER`, `CD`, `CLR`, `DRIVE`, `HELP`, `LOAD`, `SHOW`, `PEEK32`,
+`POKE32`) are no keywords there, and may be variables or procedures
+(`DIM drive AS INTEGER`). What a program can use of them is in the
+`SixtyFour` namespace, with the values the command takes at READY., also
+in parentheses:
+
+| Member | Does |
+|---|---|
+| `SixtyFour.Dir ["*.BAS"]` | lists the directory, as `DIR` at READY. |
+| `SixtyFour.Drive ["B"]` / `SixtyFour.Drive()` | selects a drive, or prints it / gives its letter |
+| `SixtyFour.Cd ["GAMES"]` / `SixtyFour.Cd()` | changes directory, or prints it / gives it |
+| `SixtyFour.Border colour` | the border's colour |
+| `SixtyFour.Show "DRIVES"` | lists the hardware: `"DRIVES"`, `"PCI"` or `"USB"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
+| `SixtyFour.Poke32 addr, value` / `SixtyFour.Peek32(addr)` | writes / reads 32 bits |
+
+A name the namespace does not have is `?UNDEFINED SYMBOL ERROR`, and a
+statement used for a value (`x = SixtyFour.Border`) `?TYPE MISMATCH
+ERROR`. The namespace works at READY. too.
 
 Today's `PEEK ADDR` command becomes the function: `? PEEK($10000)`, and
 today's `RUN NAME` becomes `LOAD "NAME.PRG"` and `RUN`.
@@ -1464,12 +1500,16 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   (`-lang qb`), it is left out: no `LET`, no `CALL`, no `GOSUB`, no assigning
   a `FUNCTION`'s result to its name.
 - SIXTYFOUR OS's own additions are kept few, and never take away a FreeBASIC form:
-  `$` and `0x` hex next to `&H`, `CD` next to `CHDIR`, `BORDER`, `DRIVE`,
-  `SHOW`, `HELP`, `CLR`, and `LOAD`/`RUN`/`NEW` as described.
+  `$` and `0x` hex next to `&H`, the prompt's commands (`CD`, `BORDER`,
+  `DRIVE`, `SHOW`, `HELP`, `CLR`, `LOAD`, `RUN`, `NEW`), which a program
+  does not see, and the `SixtyFour` namespace, which is what a program
+  uses of them.
 - `TIMER` and `TIME` count from start-up until there is a real clock.
 
 ## Known differences from FreeBASIC
 
+- A program cannot start another: `RUN "OTHER.BAS"` is `?ARGUMENT COUNT
+  MISMATCH ERROR`. Programs are started with `LOAD` and `RUN` at READY.
 - Graphics modes are scaled into the screen rather than switching the
   monitor's resolution, and are never full screen without a border.
 - The old 2-, 4- and 16-colour modes (`SCREEN 1` to `12`) have the full

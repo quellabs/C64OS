@@ -30,5 +30,21 @@ ast_node_t *rule_include(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_INCLUDE, t.line);
     node->text       = p->lx.source + name.offset;
     node->length     = name.length;
+
+    /* FreeBASIC's file.bi declares its functions for what follows. */
+    if (rule_is_file_bi(node)) {
+        lexer_mode(&p->lx, p->lx.mode | LEXER_FILE_BI);
+    }
     return node;
+}
+
+/**
+ * Whether an #INCLUDE names FreeBASIC's file.bi, in either case, which is
+ * built in (program.c).
+ *
+ * @param include  the INCLUDE
+ * @return         true if it does
+ */
+bool rule_is_file_bi(const ast_node_t *include) {
+    return parser_same_name(include, "FILE.BI", 7);
 }

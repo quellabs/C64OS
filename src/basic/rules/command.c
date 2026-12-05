@@ -3,11 +3,13 @@
  * separated by commas, any of which may be left out ("COLOR , 2"). What
  * each takes and what it does is for the later passes; here they all read
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
- * PRINT) have rules of their own. DRIVE also takes a bare letter, as at
- * the kernel's prompt: DRIVE B is DRIVE "B". The commands that take paths
- * (CD, CHDIR, DIR, KILL, MKDIR, RMDIR, NAME, FILECOPY) take them
- * bare: CD GAMES is CD "GAMES", NAME A.TXT, B.TXT is NAME "A.TXT",
- * "B.TXT".
+ * PRINT) have rules of their own. At READY., DRIVE also takes a bare
+ * letter, as at the kernel's prompt: DRIVE B is DRIVE "B", and the
+ * commands that take paths (CD, CHDIR, DIR, KILL, MKDIR, RMDIR, NAME,
+ * FILECOPY) take them bare: CD GAMES is CD "GAMES", NAME A.TXT, B.TXT is
+ * NAME "A.TXT", "B.TXT". A program reads them as FreeBASIC does: DIR is
+ * its function, called and its value let go (AST_DISCARD), as is file.bi's
+ * FILECOPY; NEW is no statement, and RUN is no program's: programs start at READY.
  */
 #include "basic/builtins.h"
 #include "basic/rules/rules.h"
@@ -124,35 +126,35 @@ static bool group_ends_statement(parser_t *p) {
 }
 
 /**
- * Reads a command statement: its keyword and values.
+ * Reads a command's values, after its keyword (or SixtyFour.name): bare
+ * ones only at READY., and in parentheses for a run-time procedure or a
+ * member of the SixtyFour namespace.
  *
- * @param p  the parser
- * @return   its COMMAND node
+ * @param p     the parser
+ * @param node  the COMMAND, whose op is the command; gets the values as a
  */
-ast_node_t *rule_command(parser_t *p) {
-    token_t     t    = lexer_next(&p->lx);
-    ast_node_t *node = parser_node(p, AST_COMMAND, t.line);
-    node->op         = t.type;
+void rule_command_values(parser_t *p, ast_node_t *node) {
+    token_type_t type = node->op;
     if (parser_at_statement_end(p)) {
-        return node;
+        return;
     }
-    if (t.type == TOK_DRIVE && (node->a = drive_letter(p)) != NULL) {
-        return node;
+    if (type == TOK_DRIVE && p->prompt && (node->a = drive_letter(p)) != NULL) {
+        return;
     }
 
     /* A run-time procedure's call may hold its values in parentheses, as
      * any SUB's: CLS(), LOCATE(1, 2). */
-    bool parens = token_runtime(t.type) && lexer_peek(&p->lx).type == TOK_PAREN_OPEN
-                  && group_ends_statement(p);
+    bool parens = lexer_peek(&p->lx).type == TOK_PAREN_OPEN && group_ends_statement(p)
+                  && (token_runtime(type) || token_command_only(type) || type == TOK_DIR);
     if (parens) {
         lexer_next(&p->lx);
         if (lexer_optional_match(&p->lx, TOK_PAREN_CLOSE, NULL)) {
-            return node;
+            return;
         }
     }
 
-    /* Each value of a command that takes paths may be a bare one. */
-    bool       paths = takes_paths(t.type);
+    /* At READY., each value of a command that takes paths may be bare. */
+    bool       paths = p->prompt && takes_paths(type);
     ast_list_t list;
     ast_list_init(&list);
     do {
@@ -163,5 +165,29 @@ ast_node_t *rule_command(parser_t *p) {
     if (parens) {
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
     }
+}
+
+/**
+ * Reads a command statement: its keyword and values.
+ *
+ * @param p  the parser
+ * @return   its COMMAND node
+ */
+ast_node_t *rule_command(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_COMMAND, t.line);
+    node->op         = t.type;
+
+    /* A program has FreeBASIC's statements only (see the top). */
+    if (!p->prompt && t.type == TOK_NEW) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
+    }
+    if (!p->prompt && t.type == TOK_RUN) { /* no program starts another */
+        parser_raise(p, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, t.line);
+    }
+    if (!p->prompt && (t.type == TOK_DIR || t.type == TOK_FILECOPY)) {
+        node->flags |= AST_DISCARD;
+    }
+    rule_command_values(p, node);
     return node;
 }

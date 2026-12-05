@@ -249,6 +249,8 @@ token_type_t token_keyword(const char *text, uint32_t length);
 bool         token_reserved(token_type_t type);
 bool         token_operator(token_type_t type);
 bool         token_runtime(token_type_t type);
+bool         token_command_only(token_type_t type);
+bool         token_file_bi(token_type_t type);
 bool         token_overloaded(token_type_t type);
 const char  *token_name(token_type_t type);
 const char  *token_self_name(token_type_t type);

@@ -313,13 +313,41 @@ static void show_usb(interp_t *in, uint32_t line) {
 }
 
 /**
- * SHOW DRIVES, SHOW PCI or SHOW USB.
+ * The word SixtyFour.Show is given, as the program runs: DRIVES, PCI or
+ * USB, in either case; any other is ILLEGAL FUNCTION CALL.
  *
  * @param in    the interpreter
- * @param node  the SHOW: text the word
+ * @param word  the word's expression
+ * @return      its first letter, in capitals
+ */
+static char show_word(interp_t *in, const ast_node_t *word) {
+    static const char *const words[] = { "DRIVES", "PCI", "USB" };
+    basic_string_t          *s       = eval_string(in, word);
+    const char              *text    = string_text(s);
+    uint64_t                 length  = string_length(s);
+    char                     found   = 0;
+    for (uint32_t w = 0; w < 3 && !found; w++) {
+        uint64_t i = 0;
+        while (i < length && words[w][i] && wildcard_upper(text[i]) == words[w][i]) {
+            i++;
+        }
+        found = (i == length && words[w][i] == '\0') ? words[w][0] : 0;
+    }
+    string_release(in->heap, s);
+    if (!found) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, word->line);
+    }
+    return found;
+}
+
+/**
+ * SHOW DRIVES, SHOW PCI or SHOW USB; SixtyFour.Show "DRIVES" and the like.
+ *
+ * @param in    the interpreter
+ * @param node  the SHOW: text the word, or a its expression
  */
 void exec_show(interp_t *in, const ast_node_t *node) {
-    char first = wildcard_upper(node->text[0]);
+    char first = node->a ? show_word(in, node->a) : wildcard_upper(node->text[0]);
     if (first == 'D') {
         show_drives(in, node->line);
     } else if (first == 'P') {

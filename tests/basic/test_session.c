@@ -127,6 +127,10 @@ static void test_program_errors(void) {
     CHECK(gives("RUN", ""));
     CHECK(gives("PRINT LEN(INKEY)", " 0\n"));
 
+    /* #INCLUDE "file.bi" is built in: its functions and constants. */
+    CHECK(gives("LOAD \"FILEBI.BAS\"", ""));
+    CHECK(gives("RUN", "-1 32 3\n"));
+
     CHECK(gives("CLR: LOAD \"X\"", ""));
 }
 

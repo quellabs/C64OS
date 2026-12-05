@@ -18,6 +18,9 @@
 void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,
                  basic_error_t *errors) {
     lexer_init(&p->lx, source, length, errors);
+    if (!prompt) {
+        lexer_mode(&p->lx, 0);
+    }
     p->arena     = arena;
     p->errors    = errors;
     p->prompt    = prompt;
@@ -535,6 +538,9 @@ ast_node_t *parser_statement(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
     if (parser_own_field(p, t)) {
         return rule_assignment(p);
+    }
+    if (rule_at_sixtyfour(p)) {
+        return rule_sixtyfour_statement(p);
     }
     switch (t.type) {
     case TOK_IDENTIFIER:

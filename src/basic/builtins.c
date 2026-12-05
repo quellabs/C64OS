@@ -64,6 +64,8 @@ static const builtin_t builtins[] = {
 
     /* Files and drives. */
     { TOK_CURDIR,     S, 0, 0, "",    0                      },
+    { TOK_CD,         S, 0, 0, "",    0                      },
+    { TOK_DRIVE,      S, 0, 0, "",    0                      },
     { TOK_DIR,        S, 0, 1, "S",   0                      },
     { TOK_EOF,        D, 1, 1, "D",   0                      },
     { TOK_FILEEXISTS, D, 1, 1, "S",   0                      },

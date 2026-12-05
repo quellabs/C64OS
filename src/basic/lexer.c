@@ -409,6 +409,10 @@ static token_t scan_name(lexer_t *lx) {
 
     uint32_t     length = lx->state.pos - start;
     token_type_t type   = token_keyword(lx->source + start, length);
+    if ((token_command_only(type) && !(lx->mode & LEXER_COMMANDS))
+        || (token_file_bi(type) && !(lx->mode & (LEXER_COMMANDS | LEXER_FILE_BI)))) {
+        type = TOK_IDENTIFIER; /* a name in a program (lexer_mode) */
+    }
     if (type == TOK_REM) {
         skip_to_line_end(lx);
         return scan_token(lx);
@@ -574,8 +578,26 @@ void lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t fi
     lx->length      = length;
     lx->errors      = errors;
     lx->halt        = errors->halt && inside ? errors->halt : NULL;
+    lx->mode        = LEXER_COMMANDS;
     lx->state       = (lexer_state_t){ 0 };
     lx->state.line  = first_line;
+    lx->state.next  = scan_token(lx);
+    lx->state.after = scan_token(lx);
+}
+
+/**
+ * Sets which words are keywords besides FreeBASIC's: SIXTYFOUR OS's
+ * commands at READY. (LEXER_COMMANDS, as a lexer starts), and in a program
+ * the functions of file.bi once it is included (LEXER_FILE_BI). The two
+ * tokens already scanned ahead are scanned again.
+ *
+ * @param lx    the lexer
+ * @param mode  LEXER_COMMANDS and LEXER_FILE_BI
+ */
+void lexer_mode(lexer_t *lx, uint32_t mode) {
+    lx->mode        = mode;
+    lx->state.pos   = lx->state.next.offset;
+    lx->state.line  = lx->state.next.line;
     lx->state.next  = scan_token(lx);
     lx->state.after = scan_token(lx);
 }

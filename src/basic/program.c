@@ -3,6 +3,7 @@
  */
 #include "basic/program.h"
 #include "basic/parser.h"
+#include "basic/rules/rules.h"
 #include "lib/wildcard.h"
 
 /**
@@ -182,8 +183,30 @@ static ast_node_t *parse_file(program_t *pr, uint32_t index, ast_arena_t *arena)
     const program_file_t *f = &pr->files[index];
     parser_init(&p, f->text, f->length, false, arena, pr->errors);
     lexer_init_at(&p.lx, f->text, f->length, BASIC_LINE(index, 1), pr->errors);
-    return parser_parse(&p);
+    lexer_mode(&p.lx, pr->file_bi ? LEXER_FILE_BI : 0);
+    ast_node_t *statements = parser_parse(&p);
+
+    /* Once a file includes file.bi, the files read after it know its
+     * functions too. */
+    pr->file_bi = pr->file_bi || (p.lx.mode & LEXER_FILE_BI);
+    return statements;
 }
+
+/* FreeBASIC's file.bi, which is no file here: its constants, as it has
+ * them; its functions are built in, keywords once it is included
+ * (LEXER_FILE_BI). */
+static const char file_bi_text[] = "CONST fbFileAttrMode = 1\n"
+                                   "CONST fbFileAttrHandle = 2\n"
+                                   "CONST fbFileAttrEncoding = 3\n"
+                                   "CONST fbFileModeInput = 1\n"
+                                   "CONST fbFileModeOutput = 2\n"
+                                   "CONST fbFileModeRandom = 4\n"
+                                   "CONST fbFileModeAppend = 8\n"
+                                   "CONST fbFileModeBinary = 32\n"
+                                   "CONST fbFileEncodASCII = 0\n"
+                                   "CONST fbFileEncodUTF8 = 1\n"
+                                   "CONST fbFileEncodUTF16 = 2\n"
+                                   "CONST fbFileEncodUTF32 = 3\n";
 
 /**
  * Whether a file is already part of the program, by name, either case.
@@ -224,7 +247,12 @@ static ast_node_t *included(program_t *pr, const ast_node_t *include, ast_arena_
         return NULL;
     }
     uint32_t index = add_file(pr, include->text, include->length, include->line);
-    read_text(pr, index, include->line);
+    if (rule_is_file_bi(include)) {
+        pr->files[index].text   = file_bi_text;
+        pr->files[index].length = sizeof file_bi_text - 1;
+    } else {
+        read_text(pr, index, include->line);
+    }
     return parse_file(pr, index, arena);
 }
 
@@ -239,6 +267,7 @@ static ast_node_t *included(program_t *pr, const ast_node_t *include, ast_arena_
  */
 ast_node_t *program_parse(program_t *pr, ast_arena_t *arena) {
     pr->file_count   = 1;
+    pr->file_bi      = false;
     pr->used         = pr->files[0].length;
     ast_node_t *tree = parse_file(pr, 0, arena);
 

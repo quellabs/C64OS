@@ -257,6 +257,8 @@ enum {
     AST_ABSTRACT    = 1 << 13, /* a SUB, FUNCTION or DECLARE written ABSTRACT */
     AST_OVERRIDE    = 1 << 14, /* a DECLARE written ... OVERRIDE */
     AST_DONE        = 1 << 15, /* set by the interpreter: a STATIC DIM has run */
+    AST_DISCARD     = 1 << 15, /* a COMMAND that calls the function of its name, its value let
+                                  go (DIR in a program, SixtyFour.Peek32) */
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
     AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value */

@@ -51,6 +51,22 @@ static bool tree_is(const char *src, const char *tree) {
 }
 
 /**
+ * Whether a line at READY. parses to the given tree; prints both if not.
+ *
+ * @param src   the line
+ * @param tree  the tree expected, as print_tree writes it
+ * @return      true if it does
+ */
+static bool ready_tree_is(const char *src, const char *tree) {
+    bool ok = parse(src, true) && strcmp(text, tree) == 0;
+    if (!ok) {
+        printf("  line:   %s\n  wanted: %s\n  got:    %s (error %d line %u)\n", src, tree, text,
+               (int)errors.code, errors.line);
+    }
+    return ok;
+}
+
+/**
  * Whether parsing raises the given error on the given line.
  *
  * @param src     the source text
@@ -115,16 +131,33 @@ static void test_simple_statements(void) {
     CHECK(tree_is("? a; b, c;", "(PRINT a ; b , c ;)"));
     CHECK(tree_is("PRINT , x", "(PRINT , x)"));
     CHECK(tree_is("CLS: COLOR 14, 1: COLOR , 2", "(CLS) (COLOR 14 1) (COLOR _ 2)"));
-    CHECK(tree_is("POKE32 $1004, RGB(255, 0, 0)", "(POKE32 4100 RGB(255, 0, 0))"));
-    CHECK(tree_is("LOAD \"GUESS.BAS\": RUN", "(LOAD \"GUESS.BAS\") (RUN)"));
-    CHECK(tree_is("CD \"..\": DRIVE \"B\"", "(CD \"..\") (DRIVE \"B\")"));
-    CHECK(tree_is("DRIVE b: DRIVE disk", "(DRIVE \"b\") (DRIVE disk)"));
-    CHECK(tree_is("CD games/2024: CD ..: CD /", "(CD \"games/2024\") (CD \"..\") (CD \"/\")"));
-    CHECK(tree_is("DIR *.TXT ' text files", "(DIR \"*.TXT\")"));
-    CHECK(tree_is("NAME a.txt, games/b.txt: FILECOPY a.txt , \"B\" + x: KILL old.txt",
-                  "(NAME \"a.txt\" \"games/b.txt\") (FILECOPY \"a.txt\" (+ \"B\" x)) "
-                  "(KILL \"old.txt\")"));
-    CHECK(tree_is("MKDIR games: RMDIR (d)", "(MKDIR \"games\") (RMDIR d)"));
+    CHECK(ready_tree_is("POKE32 $1004, RGB(255, 0, 0)", "(POKE32 4100 RGB(255, 0, 0))"));
+    CHECK(ready_tree_is("LOAD \"GUESS.BAS\": RUN", "(LOAD \"GUESS.BAS\") (RUN)"));
+    CHECK(ready_tree_is("CD \"..\": DRIVE \"B\"", "(CD \"..\") (DRIVE \"B\")"));
+    CHECK(ready_tree_is("DRIVE b: DRIVE disk", "(DRIVE \"b\") (DRIVE disk)"));
+    CHECK(ready_tree_is("CD games/2024: CD ..: CD /",
+                        "(CD \"games/2024\") (CD \"..\") (CD \"/\")"));
+    CHECK(ready_tree_is("DIR *.TXT ' text files", "(DIR \"*.TXT\")"));
+    CHECK(ready_tree_is("NAME a.txt, games/b.txt: FILECOPY a.txt , \"B\" + x: KILL old.txt",
+                        "(NAME \"a.txt\" \"games/b.txt\") (FILECOPY \"a.txt\" (+ \"B\" x)) "
+                        "(KILL \"old.txt\")"));
+    CHECK(ready_tree_is("MKDIR games: RMDIR (d)", "(MKDIR \"games\") (RMDIR d)"));
+
+    /* A program has FreeBASIC's words only: SIXTYFOUR OS's commands are
+     * names there, paths are expressions, and the commands are members of
+     * the SixtyFour namespace. */
+    CHECK(tree_is("border = 1: drive = 2: show(3)",
+                  "(= border 1) (= drive 2) (CALL show 3)"));
+    CHECK(tree_is("CD x", "(CALL CD x)"));
+    CHECK(tree_is("DIR \"*.TXT\"", "(DIR \"*.TXT\")"));
+    CHECK(tree_is("SixtyFour.Poke32 $1004, 5: sixtyfour.BORDER(2): SIXTYFOUR.Drive",
+                  "(POKE32 4100 5) (BORDER 2) (DRIVE)"));
+    CHECK(tree_is("x = SixtyFour.Drive() + SixtyFour.Cd + HEX(SixtyFour.Peek32(4))",
+                  "(= x (+ (+ DRIVE() CD) HEX(PEEK32(4))))"));
+    CHECK(fails("NEW", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("RUN", false, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(fails("SixtyFour.Load \"X\"", false, BASIC_ERR_UNDEFINED_SYMBOL, 1));
+    CHECK(fails("x = SixtyFour.Border", false, BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(tree_is("e = KILL(\"A\") + NAME(a, b)", "(= e (+ KILL(\"A\") NAME(a, b)))"));
     CHECK(tree_is("WRITE #1, a, \"B\": WRITE", "(WRITE #1 a \"B\") (WRITE)"));
     CHECK(tree_is("INPUT a, b(1): INPUT \"NAME\"; n", "(INPUT a b(1)) (INPUT \"NAME\" ; n)"));
@@ -536,7 +569,7 @@ static void test_files_and_data(void) {
                   "DATA \"EASY\", 1, \"HARD\", -4, +2.5\nRESTORE",
                   "(RESTORE levels) (READ level speed(i)) (LABEL levels) "
                   "(DATA \"EASY\" 1 \"HARD\" -4 2.5) (RESTORE)"));
-    CHECK(tree_is("SHOW DRIVES: show pci: SHOW Usb", "(SHOW DRIVES) (SHOW pci) (SHOW Usb)"));
+    CHECK(ready_tree_is("SHOW DRIVES: show pci: SHOW Usb", "(SHOW DRIVES) (SHOW pci) (SHOW Usb)"));
     CHECK(tree_is("#INCLUDE \"UTILS.BAS\"\n#include once \"x.bas\"",
                   "(INCLUDE \"UTILS.BAS\") (INCLUDE \"x.bas\")"));
     CHECK(fails("OPEN \"X\" FOR RANDOM AS 1", false, BASIC_ERR_SYNTAX, 1));
@@ -544,7 +577,7 @@ static void test_files_and_data(void) {
     CHECK(fails("DATA x", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DATA -\"A\"", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("READ -1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
-    CHECK(fails("SHOW MEMORY", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("SHOW MEMORY", true, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("#INCLUDE UTILS", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("#INCLUDE twice \"x\"", false, BASIC_ERR_SYNTAX, 1));
 }
@@ -601,7 +634,7 @@ static void test_example(void) {
                   "END\n"
                   "\n"
                   "SUB celebrate (n AS DOUBLE)\n"
-                  "    BORDER RGB(255, 0, 0)\n"
+                  "    SixtyFour.Border RGB(255, 0, 0)\n"
                   "    PRINT \"GOT IT IN\"; n; \" TRIES!\"\n"
                   "END SUB\n",
                   "(CONST (TOP = 100)) (DIM (secret DOUBLE) (guess DOUBLE) (tries DOUBLE)) "

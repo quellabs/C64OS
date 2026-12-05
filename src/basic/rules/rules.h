@@ -103,6 +103,7 @@ ast_node_t *rule_read(parser_t *p);
 ast_node_t *rule_restore(parser_t *p);
 ast_node_t *rule_show(parser_t *p);
 ast_node_t *rule_include(parser_t *p);
+bool        rule_is_file_bi(const ast_node_t *include);
 ast_node_t *rule_assignment(parser_t *p);
 ast_node_t *rule_base_statement(parser_t *p);
 ast_node_t *rule_result(parser_t *p);
@@ -121,5 +122,9 @@ ast_node_t *rule_jump(parser_t *p);
 ast_node_t *rule_error(parser_t *p);
 bool        rule_is_command(token_type_t type);
 ast_node_t *rule_command(parser_t *p);
+void        rule_command_values(parser_t *p, ast_node_t *node);
+bool        rule_at_sixtyfour(const parser_t *p);
+ast_node_t *rule_sixtyfour_statement(parser_t *p);
+ast_node_t *rule_sixtyfour_value(parser_t *p);
 
 #endif

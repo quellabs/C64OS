@@ -37,12 +37,17 @@ typedef struct {
     token_t  after; /* the token after it */
 } lexer_state_t;
 
+/* Which words are keywords besides FreeBASIC's (lexer_mode). */
+#define LEXER_COMMANDS 1 /* SIXTYFOUR OS's commands, at READY. (token_command_only) */
+#define LEXER_FILE_BI  2 /* the functions file.bi declares (token_file_bi) */
+
 typedef struct {
     const char    *source;
     uint32_t       length;
     lexer_state_t  state;
     basic_error_t *errors; /* where errors are raised to */
     const char    *halt;   /* errors->halt if in this source: it ends there */
+    uint32_t       mode;   /* LEXER_COMMANDS and LEXER_FILE_BI */
 } lexer_t;
 
 void          lexer_init(lexer_t *lx, const char *source, uint32_t length, basic_error_t *errors);
@@ -56,6 +61,7 @@ token_t       lexer_match(lexer_t *lx, token_type_t type);
 bool          lexer_optional_match(lexer_t *lx, token_type_t type, token_t *out);
 uint32_t      lexer_line(const lexer_t *lx);
 bool          lexer_word(lexer_t *lx, uint32_t *start, uint32_t *length);
+void          lexer_mode(lexer_t *lx, uint32_t mode);
 lexer_state_t lexer_save(const lexer_t *lx);
 void          lexer_restore(lexer_t *lx, lexer_state_t state);
 long double   lexer_scale10(long double m, int e);

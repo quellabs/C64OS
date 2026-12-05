@@ -1785,7 +1785,7 @@ static void check_command(semantic_t *s, ast_node_t *node) {
         check_arguments(s, user, node->a);
         return;
     }
-    const builtin_t *sig = builtin_command(node->op);
+    const builtin_t *sig = (node->flags & AST_DISCARD) ? NULL : builtin_command(node->op);
     if (!sig) {
         sig        = builtin_function(node->op);
         node->type = sig->result; /* call_builtin's */
@@ -2089,6 +2089,11 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_CLOSE:
         expect_numbers(s, node->a);
+        break;
+    case AST_SHOW:
+        if (node->a) {
+            expect(s, node->a, TYPE_STRING); /* SixtyFour.Show's word */
+        }
         break;
     case AST_ON:
     case AST_ERROR:

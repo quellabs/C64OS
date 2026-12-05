@@ -8,6 +8,7 @@
 #include "test.h"
 #include "basic/interpreter/interpreter.h"
 #include "basic/parser.h"
+#include "basic/rules/rules.h"
 #include "basic/semantic.h"
 #include "machine.h"
 #include "drive.h"
@@ -56,6 +57,16 @@ static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parse
     errors.position  = NULL;
     if (errors.cut) {
         basic_raise(&errors, BASIC_ERR_SYNTAX, errors.line);
+    }
+
+    /* The loader takes #INCLUDE "file.bi" away (program.c); its constants
+     * are tested with a program on the drive (FILEBI.BAS). */
+    for (ast_node_t **link = &tree; *link;) {
+        if ((*link)->kind == AST_INCLUDE && rule_is_file_bi(*link)) {
+            *link = (*link)->next;
+        } else {
+            link = &(*link)->next;
+        }
     }
     semantic_analyze(s, tree);
     return tree;
@@ -1985,11 +1996,14 @@ static void test_machine(void) {
             false);
     CHECK(strcmp(machine_output(), "A 72 27 19 81|\n") == 0);
 
-    CHECK(prints("COLOR 14, 1: COLOR , &H123456: BORDER 2: CLS: LOCATE 3, 5: PRINT CSRLIN",
+    CHECK(prints("COLOR 14, 1: COLOR , &H123456: SixtyFour.Border 2: CLS: LOCATE 3, 5\n"
+                 "PRINT CSRLIN",
                  "<FFFF55/0000AA><FFFF55/123456><B00AA00><CLS> 3\n"));
-    CHECK(prints("POKE &H1000, 65: POKE32 &H1004, &H12345678\n"
-                 "PRINT PEEK(&H1000); HEX(PEEK32(&H1004)); PEEK(&H1004)",
+    CHECK(prints("POKE &H1000, 65: SixtyFour.Poke32(&H1004, &H12345678)\n"
+                 "PRINT PEEK(&H1000); HEX(SixtyFour.Peek32(&H1004)); PEEK(&H1004)",
                  " 6512345678 120\n"));
+    CHECK(strcmp(prompt_line("BORDER 3: POKE32 &H1004, 9: PRINT PEEK32(&H1004)"),
+                 "<B00AAAA> 9\n") == 0);
     CHECK(prints("SLEEP 100: PRINT TIMER > 0", "-1\n"));
     CHECK(stops("POKE 0, 1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(stops("POKE &H1000, 256", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
@@ -2112,7 +2126,7 @@ static void test_writing(void) {
     CHECK(strcmp(drive_file("GAMES/NEW.TXT"), " 7\n") == 0);
 
     /* An error that stops the program still writes out what was printed. */
-    CHECK(stops("OPEN \"E.TXT\" FOR OUTPUT AS #1\nPRINT #1, \"KEPT\"\nKILL NONE.TXT",
+    CHECK(stops("OPEN \"E.TXT\" FOR OUTPUT AS #1\nPRINT #1, \"KEPT\"\nKILL \"NONE.TXT\"",
                 BASIC_ERR_FILE_NOT_FOUND, 3));
     CHECK(strcmp(drive_file("E.TXT"), "KEPT\n") == 0);
 
@@ -2143,31 +2157,45 @@ static void test_writing(void) {
  * and their function forms with ERR.
  */
 static void test_manage(void) {
-    /* The statements, with bare paths. */
-    CHECK(prints("DIM t AS STRING\nMKDIR NEW\nFILECOPY README.TXT, NEW/COPY.TXT\n"
-                 "NAME NEW/COPY.TXT, NEW/C.TXT\n" SHOW_FILE("NEW/C.TXT")
-                 "KILL NEW/C.TXT\nRMDIR NEW\nPRINT FILEEXISTS(\"NEW\")",
+    /* The statements; FILECOPY and FILEEXISTS once file.bi is included. */
+    CHECK(prints("#include \"file.bi\"\nDIM t AS STRING\nMKDIR \"NEW\"\n"
+                 "FILECOPY \"README.TXT\", \"NEW/COPY.TXT\"\n"
+                 "NAME \"NEW/COPY.TXT\", \"NEW/C.TXT\"\n" SHOW_FILE("NEW/C.TXT")
+                 "KILL \"NEW/C.TXT\"\nRMDIR \"NEW\"\nPRINT FILEEXISTS(\"NEW\")",
                  "HELLO\nWORLD\n 0\n"));
     CHECK(!drive_has("NEW"));
-    CHECK(prints("DIM t AS STRING\nNAME GAMES, PLAY\n" SHOW_FILE("PLAY/MAZE.BAS"),
+    CHECK(prints("DIM t AS STRING\nNAME \"GAMES\", \"PLAY\"\n" SHOW_FILE("PLAY/MAZE.BAS"),
                  "DIM a(3) AS DOUBLE\nPRINT \"MAZE\"\na(5) = 1\n"));
-    CHECK(prints("DIM t AS STRING\nFILECOPY \"README.TXT\", \"SCORES.TXT\"\n" SHOW_FILE("SCORES.TXT"),
-                 "HELLO\nWORLD\n"));
+
+    /* At READY. they take bare paths. */
+    reset();
+    CHECK(strcmp(prompt_line("FILECOPY README.TXT, SCORES.TXT: MKDIR NEW"), "") == 0);
+    CHECK(strcmp(prompt_line("NAME NEW, OLD: RMDIR OLD: PRINT FILEEXISTS(\"SCORES.TXT\")"),
+                 "-1\n") == 0);
+    CHECK(strcmp(prompt_line("KILL SCORES.TXT: PRINT FILEEXISTS(\"SCORES.TXT\")"), " 0\n") == 0);
+    CHECK(!drive_has("OLD"));
 
     /* The statements stop the program when they fail. */
-    CHECK(stops("KILL NONE.TXT", BASIC_ERR_FILE_NOT_FOUND, 1));
-    CHECK(stops("KILL GAMES", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
-    CHECK(stops("RMDIR GAMES", BASIC_ERR_DIRECTORY_NOT_EMPTY, 1));
-    CHECK(stops("RMDIR README.TXT", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
-    CHECK(stops("CD GAMES\nRMDIR /GAMES", BASIC_ERR_DIRECTORY_IN_USE, 2));
-    CHECK(stops("CD GAMES\nNAME /GAMES, /G2", BASIC_ERR_DIRECTORY_IN_USE, 2));
-    CHECK(stops("MKDIR GAMES", BASIC_ERR_FILE_ALREADY_EXISTS, 1));
-    CHECK(stops("MKDIR TOOLONGNAME", BASIC_ERR_BAD_FILE_NAME, 1));
-    CHECK(stops("NAME README.TXT, SCORES.TXT", BASIC_ERR_FILE_ALREADY_EXISTS, 1));
-    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nKILL README.TXT", BASIC_ERR_FILE_ALREADY_OPEN,
-                2));
-    CHECK(stops("FILECOPY NONE.TXT, X.TXT", BASIC_ERR_FILE_NOT_FOUND, 1));
-    CHECK(stops_read_only("KILL README.TXT", BASIC_ERR_FILE_IS_READ_ONLY));
+    CHECK(stops("KILL \"NONE.TXT\"", BASIC_ERR_FILE_NOT_FOUND, 1));
+    CHECK(stops("KILL \"GAMES\"", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
+    CHECK(stops("RMDIR \"GAMES\"", BASIC_ERR_DIRECTORY_NOT_EMPTY, 1));
+    CHECK(stops("RMDIR \"README.TXT\"", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
+    CHECK(stops("CHDIR \"GAMES\"\nRMDIR \"/GAMES\"", BASIC_ERR_DIRECTORY_IN_USE, 2));
+    CHECK(stops("CHDIR \"GAMES\"\nNAME \"/GAMES\", \"/G2\"", BASIC_ERR_DIRECTORY_IN_USE, 2));
+    CHECK(stops("MKDIR \"GAMES\"", BASIC_ERR_FILE_ALREADY_EXISTS, 1));
+    CHECK(stops("MKDIR \"TOOLONGNAME\"", BASIC_ERR_BAD_FILE_NAME, 1));
+    CHECK(stops("NAME \"README.TXT\", \"SCORES.TXT\"", BASIC_ERR_FILE_ALREADY_EXISTS, 1));
+    CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nKILL \"README.TXT\"",
+                BASIC_ERR_FILE_ALREADY_OPEN, 2));
+    CHECK(strcmp(prompt_line("FILECOPY NONE.TXT, X.TXT"), "") == 0
+          && errors.code == BASIC_ERR_FILE_NOT_FOUND);
+
+    /* file.bi's FILECOPY is a function, as in FreeBASIC: every failure is
+     * 1, and its statement goes on. */
+    CHECK(prints("#include \"file.bi\"\nFILECOPY \"NONE.TXT\", \"X.TXT\"\nDIM e AS INTEGER = ERR\n"
+                 "PRINT e; FILECOPY(\"README.TXT\", \"NOWHERE/X.TXT\")",
+                 " 1 1\n"));
+    CHECK(stops_read_only("KILL \"README.TXT\"", BASIC_ERR_FILE_IS_READ_ONLY));
 
     /* The functions give the error's number and set ERR instead; PRINT, as
      * every write does in FreeBASIC, sets ERR to 0. */
@@ -2179,7 +2207,8 @@ static void test_manage(void) {
                  "DIM n AS INTEGER = NAME(\"README.TXT\", \"SCORES.TXT\")\nDIM e AS INTEGER = ERR\n"
                  "PRINT r; n; e",
                  " 1016 1013 1013\n"));
-    CHECK(prints("DIM t AS STRING\nIF FILECOPY(\"README.TXT\", \"R2.TXT\") = 0 THEN\n"
+    CHECK(prints("#include \"file.bi\"\nDIM t AS STRING\n"
+                 "IF FILECOPY(\"README.TXT\", \"R2.TXT\") = 0 THEN\n"
                  SHOW_FILE("R2.TXT") "END IF",
                  "HELLO\nWORLD\n"));
 }
@@ -2209,35 +2238,46 @@ static void test_drives(void) {
              dir_row("README.TXT", "12"));
     strcat(wanted, dir_row("SCORES.TXT", "27"));
     strcat(wanted, "2 FILES, 0 DIRECTORIES, 64 MB FREE\n");
-    CHECK(prints("DIR \"*.TXT\"", wanted));
+    CHECK(prints("SixtyFour.Dir \"*.TXT\"", wanted));
     CHECK(machine_open_handles() == 0);
 
     snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"SIXTYFOUR  \"<FFFFFF/000000> GAMES\n%s",
              dir_row("MAZE.BAS", "41"));
     strcat(wanted, "1 FILE, 0 DIRECTORIES, 64 MB FREE\n");
-    CHECK(prints("DIR \"games/\"", wanted));
-    CHECK(prints("CD \"GAMES\": CD: PRINT CURDIR: CHDIR \"..\": PRINT CURDIR",
-                 " CURRENT DIRECTORY: /GAMES\n/GAMES\n/\n"));
-    CHECK(prints("DRIVE: DRIVE \"a\"", " CURRENT DRIVE: A \"SIXTYFOUR\"\n"));
+    CHECK(prints("SixtyFour.Dir(\"games/\")", wanted));
+    CHECK(prints("SixtyFour.Cd \"GAMES\": SixtyFour.Cd: PRINT CURDIR; \" \"; SixtyFour.Cd()\n"
+                 "CHDIR \"..\": PRINT CURDIR",
+                 " CURRENT DIRECTORY: /GAMES\n/GAMES /GAMES\n/\n"));
+    CHECK(prints("SixtyFour.Drive: SixtyFour.Drive \"a\": PRINT SixtyFour.Drive()",
+                 " CURRENT DRIVE: A \"SIXTYFOUR\"\nA\n"));
+
+    /* In a program, DIR is FreeBASIC's function: called, nothing listed. */
+    CHECK(prints("DIR \"*.TXT\": PRINT DIR(); \"|\"", "SCORES.TXT|\n"));
     CHECK(prints("DIM f AS STRING = DIR(\"*.BAS\")\nDO WHILE f <> \"\"\n    PRINT f; \" \";\n"
                  "    f = DIR()\nLOOP",
-                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS OPENS.BAS WAIT.BAS "));
+                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS OPENS.BAS WAIT.BAS FILEBI.BAS "));
     CHECK(prints("PRINT DIR(\"NOWHERE/*\") = \"\"; DIR() = \"\"", "-1-1\n"));
-    CHECK(prints("PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
+    CHECK(prints("#include \"file.bi\"\n"
+                 "PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
                  "-1 0 0\n"));
 
     CHECK(stops("CHDIR \"NOWHERE\"", BASIC_ERR_PATH_NOT_FOUND, 1));
-    CHECK(stops("CD \"README.TXT\"", BASIC_ERR_PATH_NOT_FOUND, 1));
-    CHECK(stops("DRIVE \"B\"", BASIC_ERR_DRIVE_NOT_READY, 1));
-    CHECK(stops("DRIVE b", BASIC_ERR_DRIVE_NOT_READY, 1));
-    CHECK(prints("CD GAMES: PRINT CURDIR: CD ..: PRINT CURDIR", "/GAMES\n/\n"));
-    CHECK(prints("VAR a = 5: DRIVE a: PRINT a", " 5\n"));
-    CHECK(stops("DRIVE \"AB\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Cd \"README.TXT\"", BASIC_ERR_PATH_NOT_FOUND, 1));
+    CHECK(stops("SixtyFour.Drive \"B\"", BASIC_ERR_DRIVE_NOT_READY, 1));
+    CHECK(stops("SixtyFour.Drive \"AB\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("DIM drive AS INTEGER = 5, cd AS STRING = \"X\": PRINT drive; cd", " 5X\n"));
+
+    /* At READY., bare: a letter is the drive, never a variable. */
+    reset();
+    CHECK(strcmp(prompt_line("CD GAMES: PRINT CURDIR: CD ..: PRINT CURDIR"), "/GAMES\n/\n") == 0);
+    CHECK(strcmp(prompt_line("VAR a = 5: DRIVE a: PRINT a"), " 5\n") == 0);
+    CHECK(strcmp(prompt_line("DRIVE b"), "") == 0 && errors.code == BASIC_ERR_DRIVE_NOT_READY);
 
     /* ESC stops a listing, and the directory is closed. */
     reset();
     machine_add_key(KEY_STOP);
-    CHECK(!execute("PRINT 1\nDIR", false) && errors.code == BASIC_ERR_BREAK && errors.line == 2);
+    CHECK(!execute("PRINT 1\nSixtyFour.Dir", false) && errors.code == BASIC_ERR_BREAK
+          && errors.line == 2);
     CHECK(machine_open_handles() == 0);
 }
 
@@ -2245,15 +2285,16 @@ static void test_drives(void) {
  * Tests SHOW: the tables BASIC lays out from the KERNAL's device data.
  */
 static void test_show(void) {
-    CHECK(prints("SHOW DRIVES", " DRIVE  TYPE  SIZE      TABLE  LETTERS  MODEL\n"
+    CHECK(prints("SixtyFour.Show \"DRIVES\"", " DRIVE  TYPE  SIZE      TABLE  LETTERS  MODEL\n"
                                 " 0      NVME  64 MB     GPT    A        QEMU NVME\n"));
-    CHECK(prints("SHOW PCI", " ADDRESS  VENDOR          DEVICE  TYPE\n"
+    CHECK(prints("SixtyFour.Show(\"pci\")", " ADDRESS  VENDOR          DEVICE  TYPE\n"
                              " 00:1F.2  8086 INTEL      2922    MASS STORAGE\n"
                              " 01:00.0  1234            0001    CLASS 12.34.56\n"
                              " 2 DEVICES\n"));
-    CHECK(prints("show usb", " PORT     SPEED  ID         TYPE            NAME\n"
+    CHECK(strcmp(prompt_line("show usb"), " PORT     SPEED  ID         TYPE            NAME\n"
                              " 1-1      HIGH   0627:0001  HID             QEMU USB Tablet\n"
-                             " 1 DEVICE ON 1 CONTROLLER\n"));
+                             " 1 DEVICE ON 1 CONTROLLER\n") == 0);
+    CHECK(stops("DIM w AS STRING = \"MEMORY\"\nSixtyFour.Show w", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 2));
 }
 
 /**

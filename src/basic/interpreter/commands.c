@@ -125,7 +125,7 @@ static void randomize(interp_t *in, const ast_node_t *node) {
  * @param node  the COMMAND
  */
 void exec_command(interp_t *in, const ast_node_t *node) {
-    if (!builtin_command(node->op)) {
+    if ((node->flags & AST_DISCARD) || !builtin_command(node->op)) {
         cell_t value = call_builtin(in, node); /* left("A", 1): its value is not used */
         cell_clear(in->heap, &value);
         return;

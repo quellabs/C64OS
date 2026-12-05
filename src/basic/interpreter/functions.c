@@ -407,6 +407,8 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
     case TOK_TIME:
         return time_text(in, node);
     case TOK_CURDIR:
+    case TOK_CD:
+    case TOK_DRIVE:
     case TOK_DIR:
         return drive_function(in, node);
     default: /* UCASE, LCASE and the TRIMs */

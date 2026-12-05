@@ -160,12 +160,18 @@ void exec_manage_command(interp_t *in, const ast_node_t *node) {
 /**
  * KILL(), NAME(), MKDIR(), RMDIR() and FILECOPY() as functions: they never
  * stop the program for a failure, but give its number, and set ERR.
+ * FILECOPY's every failure is ILLEGAL FUNCTION CALL, as file.bi's in
+ * FreeBASIC (rtlib, fb_CrtFileCopy).
  *
  * @param in    the interpreter
- * @param node  the BUILTIN
+ * @param node  the BUILTIN, or a FILECOPY statement (its value let go)
  * @return      0 if it worked, else the error's number
  */
 double manage_function(interp_t *in, const ast_node_t *node) {
-    in->err = basic_error_number(manage(in, node));
+    basic_error_code_t code = manage(in, node);
+    if (code != BASIC_OK && node->op == TOK_FILECOPY) {
+        code = BASIC_ERR_ILLEGAL_FUNCTION_CALL;
+    }
+    in->err = basic_error_number(code);
     return in->err;
 }
