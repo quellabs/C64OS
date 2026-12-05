@@ -38,6 +38,24 @@ struct ast_visitor {
     void (*leave_block)(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list);
 };
 
+/* How select_overload chooses: OPTIONAL gives NULL when none fits,
+ * REQUIRED raises an error, BINARY is OPTIONAL for a binary OPERATOR. */
+typedef enum {
+    OVERLOAD_OPTIONAL,
+    OVERLOAD_REQUIRED,
+    OVERLOAD_BINARY,
+} overload_mode_t;
+
+/* fbc's scores for how well a value fits where a type is wanted
+ * (symb.bi, FB_OVLPROC_MATCH_SCORE), and fbc's place of a record's type
+ * among its types, which one of them takes away. */
+#define CONVERT_CONV   260
+#define CONVERT_CAST   520
+#define CONVERT_HALF   780
+#define CONVERT_TYPE   1040
+#define CONVERT_FULL   1300
+#define CONVERT_STRUCT 200
+
 void     ast_walk(ast_visitor_t *v, ast_node_t *list);
 uint32_t print_tree(const ast_node_t *list, char *out, uint32_t size);
 
@@ -51,14 +69,21 @@ void         validate_jumps(semantic_t *s, ast_node_t *program);
 void         check_types(semantic_t *s, ast_node_t *program);
 basic_type_t check_expression(semantic_t *s, ast_node_t *node);
 symbol_t    *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, ast_node_t *args,
-                             uint32_t line, bool required);
-void         property_get(semantic_t *s, ast_node_t *member, bool indexed);
-void         property_set(semantic_t *s, ast_node_t *member);
-void         property_call(semantic_t *s, const ast_node_t *call);
-symbol_t    *operator_global(semantic_t *s, token_type_t op, ast_node_t *args, uint32_t line);
-symbol_t    *operator_member(semantic_t *s, const symbol_t *type, token_type_t op, ast_node_t *args,
-                             uint32_t line);
-void         operator_call(semantic_t *s, ast_node_t *node, symbol_t *op, ast_node_t *args);
-void         operator_assign(semantic_t *s, ast_node_t *node, symbol_t *op);
+                             uint32_t line, overload_mode_t mode);
+token_type_t numeric_keyword(const ast_node_t *node);
+token_type_t value_keyword(const ast_node_t *node);
+int          convert_rank(token_type_t want, token_type_t type);
+int convert_score(token_type_t want, const symbol_t *record, token_type_t type, const symbol_t *of);
+symbol_t   *cast_find(const symbol_t *type, token_type_t want, const symbol_t *record);
+ast_node_t *cast_wrap(semantic_t *s, ast_node_t *node, symbol_t *cast);
+bool        cast_to(semantic_t *s, ast_node_t *node, token_type_t want, const symbol_t *record);
+void        property_get(semantic_t *s, ast_node_t *member, bool indexed);
+void        property_set(semantic_t *s, ast_node_t *member);
+void        property_call(semantic_t *s, const ast_node_t *call);
+symbol_t   *operator_global(semantic_t *s, token_type_t op, ast_node_t *args, uint32_t line);
+symbol_t   *operator_member(semantic_t *s, const symbol_t *type, token_type_t op, ast_node_t *args,
+                            uint32_t line);
+void        operator_call(semantic_t *s, ast_node_t *node, symbol_t *op, ast_node_t *args);
+void        operator_assign(semantic_t *s, ast_node_t *node, symbol_t *op);
 
 #endif

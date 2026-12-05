@@ -19,17 +19,19 @@
  * @param name  the OPERATOR's name
  * @param args  the arguments, checked
  * @param line  the line, for errors
- * @return      the OPERATOR, or NULL if none fits
+ * @return      the OPERATOR, or NULL if none fits; a binary one must
+ *              take one operand at least with its type
  */
 static symbol_t *choose(semantic_t *s, symbol_t *list, const char *name, ast_node_t *args,
                         uint32_t line) {
-    uint32_t length = 0;
+    overload_mode_t mode   = args && args->next ? OVERLOAD_BINARY : OVERLOAD_OPTIONAL;
+    uint32_t        length = 0;
     while (name[length]) {
         length++;
     }
     for (const symbol_t *sym = list; sym; sym = sym->next) {
         if ((sym->flags & SYM_OPERATOR) && symbols_named(sym, name, length)) {
-            return select_overload(s, list, sym, args, line, false);
+            return select_overload(s, list, sym, args, line, mode);
         }
     }
     return NULL;

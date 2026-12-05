@@ -148,7 +148,9 @@
     X(PARAMETER_NOT_PARENT,                                                                        \
       "INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS", 0)                   \
     X(CLONING_BYVAL,                                                                               \
-      "CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE", 0)
+      "CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE", 0) \
+    X(INVALID_ARRAY_INDEX, "INVALID ARRAY INDEX", 0)                                               \
+    X(MISSING_LET, "MISSING OVERLOADED OPERATOR: LET", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

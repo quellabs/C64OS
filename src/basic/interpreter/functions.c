@@ -420,6 +420,9 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
     case TOK_BIN:
         return radix_text(in, node);
     case TOK_STR:
+        if (node->a->type == TYPE_STRING) {
+            return eval_string(in, node->a); /* fbc's STR of a string is the string */
+        }
         return number_text(in, eval_number(in, node->a), node->line);
     case TOK_INKEY:
         return inkey(in, node);

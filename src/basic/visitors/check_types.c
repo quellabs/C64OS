@@ -17,12 +17,15 @@
  * A record (a value of a TYPE) only goes where a value is put or passed
  * as a whole: "=", an argument, a starting value, a FUNCTION's result;
  * there it must be of the same TYPE. Anywhere else, in operators, PRINT,
- * INPUT or a built-in, it is a TYPE MISMATCH, unless an OPERATOR takes
- * it: an operator, a sign or one of the functions fbc counts as
- * operators (ABS, LEN and the others) with a record among its operands
- * calls the OPERATOR that fits them, an assignment to a record its TYPE's
- * LET, a compound one its TYPE's self version (+=), or else is done as
- * the operator and "=": a += b as a = a + b (operator.c).
+ * INPUT or a built-in, it is an error, unless an OPERATOR takes it: an
+ * operator, a sign or one of the functions fbc counts as operators (ABS,
+ * LEN and the others) with a record among its operands calls the
+ * OPERATOR that fits them, an assignment to a record its TYPE's LET, a
+ * compound one its TYPE's self version (+=), or else is done as the
+ * operator and "=": a += b as a = a + b (operator.c). Where a number or
+ * a string is wanted, a CAST of the record's TYPE converts it (convert.c):
+ * to the type wanted, to the other operand's for an operator, else to the
+ * most precise number. The error where none does is fbc's for the place.
  */
 #include "basic/builtins.h"
 #include "basic/interpreter/number.h"
@@ -51,6 +54,34 @@ static void expect(semantic_t *s, ast_node_t *node, basic_type_t type) {
     if (check_expression(s, node) != type) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
+}
+
+/**
+ * Converts a record by a CAST of its TYPE where a number or string is
+ * wanted; with none that converts it so, it is an error.
+ *
+ * @param s      the analysis
+ * @param node   the value
+ * @param want   the type wanted, as for cast_find
+ * @param error  the error where none converts it
+ */
+static void convert(semantic_t *s, ast_node_t *node, token_type_t want, basic_error_code_t error) {
+    if (check_expression(s, node) == TYPE_RECORD && !cast_to(s, node, want, NULL)) {
+        semantic_raise(s, error, node->line);
+    }
+}
+
+/**
+ * The type as written of what a symbol holds, for a conversion to it.
+ *
+ * @param sym  the variable, array, field, parameter or FUNCTION
+ * @return     its keyword: TOK_STRING or a number's
+ */
+static token_type_t symbol_keyword(const symbol_t *sym) {
+    if (sym->declared != TOK_NONE) {
+        return sym->declared;
+    }
+    return sym->type == TYPE_STRING ? TOK_STRING : TOK_DOUBLE;
 }
 
 /**
@@ -204,8 +235,8 @@ static void construct_from(semantic_t *s, ast_node_t *node, const symbol_t *reco
     /* A constructor that takes the value alone, if there is one. */
     ast_node_t alone = *node;
     alone.next       = NULL;
-    symbol_t *ctor =
-        select_overload(s, record->constructors, record->constructors, &alone, node->line, false);
+    symbol_t *ctor   = select_overload(s, record->constructors, record->constructors, &alone,
+                                       node->line, OVERLOAD_OPTIONAL);
     if (ctor) {
         wrap_construct(s, node, ctor);
     }
@@ -224,8 +255,8 @@ static void construct_from(semantic_t *s, ast_node_t *node, const symbol_t *reco
 static basic_type_t constructor_type(semantic_t *s, ast_node_t *node) {
     const symbol_t *type = node->symbol;
     bool            copy = node->a && is_copy(s, node);
-    symbol_t       *ctor =
-        select_overload(s, type->constructors, type->constructors, node->a, node->line, !copy);
+    symbol_t *ctor = select_overload(s, type->constructors, type->constructors, node->a, node->line,
+                                     copy ? OVERLOAD_OPTIONAL : OVERLOAD_REQUIRED);
     if (!ctor) {
         node->flags |= AST_COPY;
         return TYPE_RECORD;
@@ -284,21 +315,23 @@ static basic_type_t record_type(semantic_t *s, ast_node_t *node) {
 
 /**
  * Checks a starting value that is no list: a record for a record, which a
- * number or string is not (INVALID DATA TYPES, as FreeBASIC says here),
- * else like any value put.
+ * number or string is not, and a record converts to a number or string
+ * only by a CAST (else INVALID DATA TYPES, as FreeBASIC says here); else
+ * like any value put.
  *
- * @param s       the analysis
- * @param value   the value
- * @param type    the type it must have
- * @param record  the TYPE it must have, for a record
+ * @param s      the analysis
+ * @param value  the value
+ * @param sym    the variable, array or field it starts
  */
-static void expect_start(semantic_t *s, ast_node_t *value, basic_type_t type,
-                         const symbol_t *record) {
-    if (type == TYPE_RECORD && value->kind != AST_RECORD
-        && check_expression(s, value) != TYPE_RECORD) {
+static void expect_start(semantic_t *s, ast_node_t *value, const symbol_t *sym) {
+    bool record = value->kind == AST_RECORD || check_expression(s, value) == TYPE_RECORD;
+    if (sym->type == TYPE_RECORD && !record) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, value->line);
     }
-    expect_like(s, value, type, record);
+    if (sym->type != TYPE_RECORD && value->kind != AST_RECORD) {
+        convert(s, value, symbol_keyword(sym), BASIC_ERR_INVALID_DATA_TYPES);
+    }
+    expect_like(s, value, sym->type, sym->record);
 }
 
 /**
@@ -332,7 +365,7 @@ static void check_dimension(semantic_t *s, ast_node_t *list, const symbol_t *arr
         } else if (value->kind == AST_LIST) {
             semantic_raise(s, BASIC_ERR_SYNTAX, value->line);
         } else {
-            expect_start(s, value, array->type, array->record);
+            expect_start(s, value, array);
         }
     }
 }
@@ -352,7 +385,7 @@ static void check_initializer(semantic_t *s, ast_node_t *value, const symbol_t *
         if (value->kind == AST_LIST) {
             semantic_raise(s, BASIC_ERR_EXPECTED_ARRAY, value->line);
         }
-        expect_start(s, value, sym->type, sym->record);
+        expect_start(s, value, sym);
         return;
     }
     if (sym->flags & SYM_DYNAMIC) {
@@ -377,13 +410,15 @@ static basic_type_t value_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
- * Checks that every expression of a list is a number.
+ * Checks that every expression of a list is a number: an array's indexes,
+ * where a record converts by a CAST of its TYPE (else INVALID ARRAY INDEX).
  *
  * @param s     the analysis
  * @param list  the expressions
  */
 static void expect_numbers(semantic_t *s, ast_node_t *list) {
     for (ast_node_t *n = list; n; n = n->next) {
+        convert(s, n, TOK_INTEGER, BASIC_ERR_INVALID_ARRAY_INDEX);
         expect(s, n, TYPE_DOUBLE);
     }
 }
@@ -432,6 +467,9 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
         const symbol_t *record = param->symbol->record;
         if (!(param->flags & AST_ARRAY)) {
             construct_from(s, arg, record, semantic_byref(param));
+            if (type != TYPE_RECORD && arg->kind != AST_RECORD) {
+                convert(s, arg, param->op, BASIC_ERR_TYPE_MISMATCH);
+            }
             expect_like(s, arg, type, record);
             continue;
         }
@@ -442,6 +480,57 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
         }
         arg->type = type;
     }
+}
+
+/**
+ * Converts a record given to a built-in by a CAST of its TYPE, raising
+ * the error fbc gives there when none does: the type its parameter has
+ * in fbc, a STRING or a whole number (for RND a DOUBLE; STRING's
+ * character a whole number, else a STRING). Some never take one.
+ *
+ * @param s        the analysis
+ * @param keyword  the built-in's keyword
+ * @param index    the argument's place in the signature
+ * @param arg      the argument, a record
+ * @param letter   its letter in the signature
+ */
+static void record_argument(semantic_t *s, token_type_t keyword, uint32_t index, ast_node_t *arg,
+                            char letter) {
+    token_type_t want = letter == 'S' ? TOK_STRING : TOK_INTEGER;
+    switch (keyword) {
+    case TOK_LEFT:
+    case TOK_RIGHT:
+    case TOK_VAL:
+        /* fbc's overloaded LEFT, RIGHT and VAL take a STRING's CAST only. */
+        if (index > 0 || !cast_to(s, arg, TOK_STRING, NULL)) {
+            semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, arg->line);
+        }
+        return;
+    case TOK_STR:
+        convert(s, arg, TOK_STRING, BASIC_ERR_INVALID_DATA_TYPES);
+        return;
+    case TOK_CHR:
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+    case TOK_HEX:
+    case TOK_OCT:
+    case TOK_BIN:
+        if (index == 0) {
+            semantic_raise(s, BASIC_ERR_AMBIGUOUS_OVERLOAD, arg->line);
+        }
+        break;
+    case TOK_POKE:
+    case TOK_POKE32:
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, arg->line);
+    case TOK_RND:
+        want = TOK_DOUBLE;
+        break;
+    default:
+        break;
+    }
+    if (letter == 'X' && cast_to(s, arg, TOK_INTEGER, NULL)) {
+        return;
+    }
+    convert(s, arg, letter == 'X' ? TOK_STRING : want, BASIC_ERR_TYPE_MISMATCH);
 }
 
 /**
@@ -500,7 +589,11 @@ static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args,
             }
             continue;
         }
-        check_letter(s, arg, sig->args[i + skip]);
+        char letter = sig->args[i + skip];
+        if (letter != 'A' && letter != 'V' && check_expression(s, arg) == TYPE_RECORD) {
+            record_argument(s, sig->keyword, i + skip, arg, letter);
+        }
+        check_letter(s, arg, letter);
     }
 }
 
@@ -540,7 +633,7 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
         semantic_raise(s, BASIC_ERR_EXPECTED_EQUAL, member->line); /* r.field as a statement */
     }
     member->symbol = select_overload(s, member->symbol->owner->methods, member->symbol, args,
-                                     member->line, true);
+                                     member->line, OVERLOAD_REQUIRED);
     if (member->symbol->node->kind == AST_DECLARE) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, member->line);
     }
@@ -557,6 +650,11 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
  */
 static basic_type_t member_type(semantic_t *s, ast_node_t *node) {
     check_expression(s, node->b);
+
+    /* A CAST's call, which a conversion chose. */
+    if ((node->symbol->flags & SYM_OPERATOR) && node->symbol->node->oper == TOK_CAST) {
+        return node->symbol->type;
+    }
 
     /* A member FUNCTION's result, or a PROPERTY's getter's; a SUB gives
      * none. */
@@ -600,7 +698,7 @@ static basic_type_t record_operation(semantic_t *s, ast_node_t *node, ast_node_t
 
 /**
  * The type of a sign's or NOT's result, checking its operand: a number,
- * or a record an OPERATOR takes.
+ * or a record an OPERATOR takes, or else its most precise CAST.
  *
  * @param s     the analysis
  * @param node  the UNARY
@@ -608,8 +706,12 @@ static basic_type_t record_operation(semantic_t *s, ast_node_t *node, ast_node_t
  */
 static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
     basic_type_t type = check_expression(s, node->a);
-    if (type == TYPE_RECORD) {
+    if (type == TYPE_RECORD && operator_global(s, node->op, node->a, node->line)) {
         return record_operation(s, node, node->a);
+    }
+    if (type == TYPE_RECORD) {
+        convert(s, node->a, TOK_NONE, BASIC_ERR_TYPE_MISMATCH);
+        type = check_expression(s, node->a);
     }
     if (type != TYPE_DOUBLE) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
@@ -620,7 +722,7 @@ static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
 /**
  * The type of a built-in function's result, checking its arguments; a
  * record given to one fbc counts as an operator calls the OPERATOR of its
- * name instead.
+ * name instead, or else is converted by its most precise CAST.
  *
  * @param s     the analysis
  * @param node  the BUILTIN
@@ -630,11 +732,42 @@ static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
     ast_node_t *arg = node->a;
     if (token_operator_function(node->op) && arg && !arg->next
         && check_expression(s, arg) == TYPE_RECORD) {
-        return record_operation(s, node, arg);
+        if (operator_global(s, node->op, arg, node->line) || node->op == TOK_LEN) {
+            return record_operation(s, node, arg);
+        }
+        convert(s, arg, TOK_NONE, BASIC_ERR_INVALID_DATA_TYPES);
     }
     const builtin_t *sig = builtin_function(node->op);
     check_builtin(s, sig, node->a, node->line);
     return sig->result;
+}
+
+/**
+ * Converts an operand that is a record by a CAST of its TYPE, as fbc does
+ * for an operator no OPERATOR takes (ast-node-bop.bas, hConvertUDT_l):
+ * for & to a STRING; else to the other operand's type, or to the most
+ * precise number. With none, it is a TYPE MISMATCH.
+ *
+ * @param s     the analysis
+ * @param node  the BINARY, its operands checked
+ */
+static void convert_operands(semantic_t *s, const ast_node_t *node) {
+    ast_node_t *operands[2] = { node->a, node->b };
+    bool        both        = node->a->type == TYPE_RECORD && node->b->type == TYPE_RECORD;
+    for (int i = 0; i < 2; i++) {
+        ast_node_t       *self  = operands[i];
+        const ast_node_t *other = operands[1 - i];
+        if (self->type != TYPE_RECORD) {
+            continue;
+        }
+        if (node->op == TOK_AMPERSAND) {
+            convert(s, self, TOK_STRING, BASIC_ERR_TYPE_MISMATCH);
+            continue;
+        }
+        if (both || !cast_to(s, self, value_keyword(other), NULL)) {
+            convert(s, self, TOK_NONE, BASIC_ERR_TYPE_MISMATCH);
+        }
+    }
 }
 
 /**
@@ -649,7 +782,13 @@ static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
     basic_type_t right = check_expression(s, node->b);
     if (left == TYPE_RECORD || right == TYPE_RECORD) {
         node->a->next = node->b;
-        return record_operation(s, node, node->a);
+        if (operator_global(s, node->op, node->a, node->line)) {
+            return record_operation(s, node, node->a);
+        }
+        node->a->next = NULL;
+        convert_operands(s, node);
+        left  = check_expression(s, node->a);
+        right = check_expression(s, node->b);
     }
 
     switch (node->op) {
@@ -862,6 +1001,29 @@ static bool assign_operator(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Converts a record put into a number or string by a CAST of its TYPE:
+ * for "=" to the target's type (else INVALID ASSIGNMENT); for a compound
+ * assignment as the operator's operand (TYPE MISMATCH).
+ *
+ * @param s       the analysis
+ * @param node    the ASSIGN
+ * @param target  the target's type, checked
+ */
+static void convert_value(semantic_t *s, ast_node_t *node, basic_type_t target) {
+    token_type_t want = target == TYPE_STRING ? TOK_STRING : numeric_keyword(node->a);
+    if (check_expression(s, node->b) != TYPE_RECORD) {
+        return;
+    }
+    if (node->op == TOK_EQUAL) {
+        convert(s, node->b, want, BASIC_ERR_INVALID_ASSIGNMENT);
+    } else if (node->op == TOK_AMPERSAND) {
+        convert(s, node->b, TOK_STRING, BASIC_ERR_TYPE_MISMATCH);
+    } else if (!cast_to(s, node->b, want, NULL)) {
+        convert(s, node->b, TOK_NONE, BASIC_ERR_TYPE_MISMATCH);
+    }
+}
+
+/**
  * Checks an assignment: = takes the target's type (for a record, its
  * TYPE), += numbers or strings, &= gives a string anything, the others
  * take numbers.
@@ -886,6 +1048,7 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         return;
     }
 
+    convert_value(s, node, target);
     basic_type_t value = value_type(s, node->b);
 
     bool ok;
@@ -931,7 +1094,8 @@ static void expect_constructible(semantic_t *s, const ast_node_t *node, const as
 
 /**
  * Checks PRINT, INPUT and READ: what PRINT shows may be any number or
- * string; INPUT and READ fill variables, LINE INPUT a string.
+ * string, or a record a STRING CAST converts (else INVALID DATA TYPES);
+ * INPUT and READ fill variables, LINE INPUT a string.
  *
  * @param s     the analysis
  * @param node  the statement
@@ -943,6 +1107,7 @@ static void check_io(semantic_t *s, ast_node_t *node) {
     if (node->kind == AST_PRINT) {
         for (ast_node_t *item = node->a; item; item = item->next) {
             if (item->kind != AST_SEPARATOR) {
+                convert(s, item, TOK_STRING, BASIC_ERR_INVALID_DATA_TYPES);
                 value_type(s, item);
             }
         }
@@ -952,6 +1117,9 @@ static void check_io(semantic_t *s, ast_node_t *node) {
     /* INPUT's variables are in b, READ's in a. */
     for (ast_node_t *t = node->kind == AST_INPUT ? node->b : node->a; t; t = t->next) {
         basic_type_t type = check_target(s, t);
+        if (type == TYPE_RECORD && node->kind == AST_INPUT) {
+            semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, t->line);
+        }
         if (type == TYPE_RECORD || ((node->flags & AST_LINE_INPUT) && type != TYPE_STRING)) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, t->line);
         }
@@ -973,10 +1141,14 @@ static void check_for(semantic_t *s, ast_node_t *node) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->a->line);
     }
 
-    expect(s, node->b, TYPE_DOUBLE);
-    expect(s, node->c, TYPE_DOUBLE);
-    if (node->d) {
-        expect(s, node->d, TYPE_DOUBLE);
+    /* A record converts by a CAST to the variable's type; fbc reports one
+     * that none converts as a missing LET. */
+    ast_node_t *range[3] = { node->b, node->c, node->d };
+    for (int i = 0; i < 3; i++) {
+        if (range[i]) {
+            convert(s, range[i], symbol_keyword(var), BASIC_ERR_MISSING_LET);
+            expect(s, range[i], TYPE_DOUBLE);
+        }
     }
 }
 
@@ -987,6 +1159,9 @@ static void check_for(semantic_t *s, ast_node_t *node) {
  * @param node  the SELECT
  */
 static void check_select(semantic_t *s, ast_node_t *node) {
+    if (check_expression(s, node->a) == TYPE_RECORD) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->a->line);
+    }
     basic_type_t type = value_type(s, node->a);
     for (ast_node_t *clause = node->body; clause; clause = clause->next) {
         for (ast_node_t *test = clause->a; test; test = test->next) {
@@ -1050,6 +1225,9 @@ static void check_call(checker_t *c, ast_node_t *node) {
             && node->a->kind != AST_CONSTRUCT && check_expression(c->s, node->a) != TYPE_RECORD) {
             semantic_raise(c->s, BASIC_ERR_INVALID_ASSIGNMENT, node->line); /* RETURN 1 */
         }
+        if (node->a && c->procedure->type != TYPE_RECORD && node->a->kind != AST_RECORD) {
+            convert(c->s, node->a, symbol_keyword(c->procedure), BASIC_ERR_INVALID_ASSIGNMENT);
+        }
         if (node->a) {
             expect_like(c->s, node->a, c->procedure->type, c->procedure->record);
         }
@@ -1068,8 +1246,10 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         for (ast_node_t *range = decl->a; range && range->b; range = range->next) {
             if (range->a) {
+                convert(s, range->a, TOK_INTEGER, BASIC_ERR_INVALID_DATA_TYPES);
                 expect(s, range->a, TYPE_DOUBLE);
             }
+            convert(s, range->b, TOK_INTEGER, BASIC_ERR_INVALID_DATA_TYPES);
             expect(s, range->b, TYPE_DOUBLE);
         }
         if (decl->d) {
@@ -1082,6 +1262,21 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         if (decl->b) {
             check_initializer(s, decl->b, decl->symbol, decl->a);
         }
+    }
+}
+
+/**
+ * Checks a condition: a number, or a record its most precise CAST
+ * converts (else NO MATCHING OVERLOADED FUNCTION); a string is INVALID
+ * DATA TYPES, as fbc says.
+ *
+ * @param s     the analysis
+ * @param node  the condition
+ */
+static void check_condition(semantic_t *s, ast_node_t *node) {
+    convert(s, node, TOK_NONE, BASIC_ERR_NO_MATCHING_OVERLOAD);
+    if (check_expression(s, node) != TYPE_DOUBLE) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
     }
 }
 
@@ -1126,7 +1321,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_WHILE:
     case AST_DO:
         if (node->a) {
-            expect(s, node->a, TYPE_DOUBLE);
+            check_condition(s, node->a);
         }
         break;
     case AST_FOR:

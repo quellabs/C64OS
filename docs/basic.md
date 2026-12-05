@@ -513,8 +513,8 @@ map(1).spot.x += 1
   called, as for overloaded procedures; one written with the same
   parameters twice is `?DUPLICATED DEFINITION ERROR`, whatever its
   result. `ANDALSO` and `ORELSE` cannot be overloaded, and `<>` is not
-  made of `=`. An operator no `OPERATOR` fits is `?TYPE MISMATCH ERROR`,
-  as before. As for any procedure, a record is passed `BYREF` unless
+  made of `=`. An operator no `OPERATOR` fits converts its record by a
+  `CAST` (below), else is `?TYPE MISMATCH ERROR` as before. As for any procedure, a record is passed `BYREF` unless
   `BYVAL` is written, and the operands are worked out the last first.
   `DECLARE OPERATOR` may come first, as for a `SUB`.
 - The member operators are the compound assignments (`OPERATOR Vec.+=`,
@@ -526,9 +526,28 @@ map(1).spot.x += 1
   += b` is `a = a + b`. They have no result type, and leave with
   `RETURN` or `EXIT OPERATOR`. `LET` cannot take a record of its own
   `TYPE` `BYVAL`.
-- Not yet: `CAST` and the `FOR`, `STEP` and `NEXT` operators, access
-  rules (`PRIVATE`), static members, inheritance, `UNION`, and
-  fixed-length strings.
+- `CAST` is a member operator without parameters that converts a record
+  to a number, a string or another record: `OPERATOR Vec.CAST () AS
+  STRING` makes `PRINT a` print what it gives. A `TYPE` may have one
+  `CAST` per result type. Where a record stands for a number or string,
+  as FreeBASIC does, its `CAST` to the type wanted is called: to the
+  variable's type for `n = a` or `DIM n AS LONG = a`, the parameter's for
+  an argument, the `FUNCTION`'s for `RETURN a`, a `STRING` for `PRINT`
+  and `WRITE`. Without one of that exact type, a `CAST` to another
+  number does for a number, the type closest to the one wanted (FreeBASIC's
+  ranking: a whole number for a whole number, at least as large, the
+  same sign); a `STRING` and a number never stand for each other. An
+  operator no `OPERATOR` takes converts the record to the other
+  operand's type (`a + 1` to an `INTEGER`, `"x" + a` to a `STRING`), or
+  else, as do a sign, `ABS` and the others and a condition (`IF a THEN`),
+  to its most precise number (`DOUBLE` before `ULONGINT`, ..., before
+  `BYTE`). Overloads are chosen through a `CAST` with FreeBASIC's scores,
+  oddities included: a `CAST` to exactly a numeric parameter's type does
+  not count as fitting it there. The error where no `CAST` does is
+  FreeBASIC's for the place (see Errors).
+- Not yet: the `FOR`, `STEP` and `NEXT` operators, access rules
+  (`PRIVATE`), static members, inheritance, `UNION`, and fixed-length
+  strings.
 
 ### Operators
 
@@ -862,7 +881,7 @@ DATA "EASY", 1, "NORMAL", 2, "HARD", 4
 |---|---|
 | Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1; `RANDOMIZE seed` restarts it) |
 | Strings | `LEN`, `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
-| Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`), `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
+| Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)` |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (hours:minutes:seconds since start-up, until there is a clock) |
 | System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none; see "Errors") |
 
@@ -904,7 +923,7 @@ keeps high numbers free for them). The numbers never change.
 | `EXPECTED IDENTIFIER` | `INPUT` or `READ` into a property or member `FUNCTION` (*before*) |
 | `EXPECTED ')'` | more than one index for a property that is set (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, or `.field` outside a `WITH` (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a variable used as an array, a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round; a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a variable used as an array, a `SUB` used as a value, a parameter of a definition that differs from its `DECLARE` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place (*before*); at `READY.` only with a different type |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments; a definition with another number of parameters than its `DECLARE` (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` or `RESTORE` to a missing label (*before*) |
@@ -917,12 +936,12 @@ keeps high numbers free for them). The numbers never change.
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array (*before*) |
-| `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses (*before*) |
-| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits, or none of a property's getters (or setters) (*before*) |
+| `INVALID DATA TYPES` | a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE` (*before*) |
+| `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's or constructor's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
 | `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1` (*before*) |
-| `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well (*before*) |
+| `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
 | `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
 | `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE` inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
@@ -931,7 +950,9 @@ keeps high numbers free for them). The numbers never change.
 | `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |
-| `INVALID ASSIGNMENT/CONVERSION` | a number or string put into a record, `r = 5`, unless a `LET` of its `TYPE` takes it; `RETURN 5` in a `FUNCTION` that gives a record (*before*) |
+| `INVALID ASSIGNMENT/CONVERSION` | a number or string put into a record, `r = 5`, unless a `LET` of its `TYPE` takes it; `RETURN 5` in a `FUNCTION` that gives a record; a record no `CAST` converts put into a number or string, or returned by a `FUNCTION` that gives one (*before*) |
+| `INVALID ARRAY INDEX` | a record no numeric `CAST` converts as an index (*before*) |
+| `MISSING OVERLOADED OPERATOR: LET` | a record no numeric `CAST` converts as a `FOR` loop's start, end or step (*before*) |
 | `EXPECTED 'END OPERATOR'` | an `OPERATOR` without its `END OPERATOR` (*before*) |
 | `EXPECTED OPERATOR` | `OPERATOR` followed by something that cannot be overloaded, such as `ANDALSO`; `FUNCTION = value` in an `OPERATOR` (*before*) |
 | `EXPECTED EXPLICIT RESULT TYPE` | an `OPERATOR` that must give a result written without `AS type` (*before*) |
@@ -1067,7 +1088,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `VIEW`/`WINDOW`, and extra pages.
 - `PRINT USING` formatting.
 - Sound.
-- The rest of objects: `CAST` and the `FOR` operators, access rules,
+- The rest of objects: the `FOR` operators, access rules,
   static members and inheritance (member procedures, constructors,
   destructors, properties and operators exist).
   Pointers are not planned.

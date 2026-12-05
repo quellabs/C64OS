@@ -111,8 +111,9 @@ static void write_values(interp_t *in, basic_file_t *f, const ast_node_t *node) 
             out(in, f, ",", 1, node->line);
         }
         if (item->type == TYPE_STRING) {
+            basic_string_t *text = eval_string(in, item); /* first: it may print */
             out(in, f, "\"", 1, node->line);
-            out_string(in, f, eval_string(in, item), node->line);
+            out_string(in, f, text, node->line);
             out(in, f, "\"", 1, node->line);
         } else {
             char     text[NUMBER_TEXT_MAX];

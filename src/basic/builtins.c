@@ -40,7 +40,7 @@ static const builtin_t builtins[] = {
     { TOK_RIGHT,      S, 2, 2, "SD",  0                      },
     { TOK_RTRIM,      S, 1, 1, "S",   0                      },
     { TOK_SPACE,      S, 1, 1, "D",   0                      },
-    { TOK_STR,        S, 1, 1, "D",   0                      },
+    { TOK_STR,        S, 1, 1, "X",   0                      },
     { TOK_STRING,     S, 2, 2, "DX",  0                      },
     { TOK_TRIM,       S, 1, 1, "S",   0                      },
     { TOK_UCASE,      S, 1, 1, "S",   0                      },

@@ -160,8 +160,8 @@ static void test_types(void) {
     CHECK(fails("PRINT NOT \"A\"", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(passes("PRINT \"A\" < \"B\", 1 < 2, (1 < 2) AND 3"));
     CHECK(fails("PRINT \"A\" < 1", BASIC_ERR_TYPE_MISMATCH, 1));
-    CHECK(fails("IF \"A\" THEN PRINT 1", BASIC_ERR_TYPE_MISMATCH, 1));
-    CHECK(fails("DO WHILE \"A\"\nLOOP", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("IF \"A\" THEN PRINT 1", BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("DO WHILE \"A\"\nLOOP", BASIC_ERR_INVALID_DATA_TYPES, 1));
     CHECK(fails("DIM s AS STRING\nFOR s = 1 TO 2\nNEXT", BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails("FOR i AS STRING = 1 TO 2: NEXT", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("FOR i AS INTEGER = 1 TO \"9\": NEXT", BASIC_ERR_TYPE_MISMATCH, 1));
@@ -565,10 +565,10 @@ static void test_records(void) {
 
     /* Whole records: only put or passed, and only as the same TYPE. */
     CHECK(fails(ROOM "DIM r AS Room, v AS Vec\nr = v", BASIC_ERR_TYPE_MISMATCH, 11));
-    CHECK(fails(ROOM "DIM r AS Room\nPRINT r", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nPRINT r", BASIC_ERR_INVALID_DATA_TYPES, 11));
     CHECK(fails(ROOM "DIM r AS Room\nIF r = r THEN PRINT 1", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM r AS Room\nr += r", BASIC_ERR_TYPE_MISMATCH, 11));
-    CHECK(fails(ROOM "DIM r AS Room\nINPUT r", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails(ROOM "DIM r AS Room\nINPUT r", BASIC_ERR_INVALID_DATA_TYPES, 11));
     CHECK(fails(ROOM "DIM r AS Room\nPRINT LEN(r)", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM r AS Room\nDIM v AS Vec = r", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM r AS Room\nCONST c = r", BASIC_ERR_TYPE_MISMATCH, 11));
@@ -686,6 +686,586 @@ static void test_declare(void) {
 
 /* A TYPE for the OPERATOR tests: their own lines start at 4. */
 #define OP_TYPE "TYPE V\n    x AS INTEGER\nEND TYPE\n"
+
+/**
+ * Checks records where a number or string is wanted: converted by a CAST
+ * of their TYPE, else the error fbc gives for the place.
+ */
+static void test_casts(void) {
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "DIM a(3) AS INTEGER\n"
+                "PRINT a(r)",
+                BASIC_ERR_INVALID_ARRAY_INDEX, 6));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "DIM a(3) AS INTEGER\n"
+                "PRINT a(k)",
+                BASIC_ERR_INVALID_ARRAY_INDEX, 11));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "SELECT CASE k\n"
+                "END SELECT",
+                BASIC_ERR_INVALID_DATA_TYPES, 15));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "TYPE M\n"
+                "    x AS INTEGER\n"
+                "    DECLARE SUB go (n AS INTEGER)\n"
+                "    DECLARE SUB go (s AS STRING)\n"
+                "END TYPE\n"
+                "SUB M.go (n AS INTEGER)\n"
+                "    PRINT \"go INTEGER\"\n"
+                "END SUB\n"
+                "SUB M.go (s AS STRING)\n"
+                "    PRINT \"go STRING\"\n"
+                "END SUB\n"
+                "DIM o AS M\n"
+                "o.go(k)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 22));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT ABS(k)",
+                BASIC_ERR_INVALID_DATA_TYPES, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "DIM s AS STRING\n"
+                "s = \"a\" & k",
+                BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "FOR i AS INTEGER = 1 TO k\n"
+                "NEXT",
+                BASIC_ERR_MISSING_LET, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "INPUT k",
+                BASIC_ERR_INVALID_DATA_TYPES, 15));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "POKE k, 1",
+                BASIC_ERR_INVALID_DATA_TYPES, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT \"2\" = k",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "TYPE M\n"
+                "    x AS INTEGER\n"
+                "    DECLARE SUB go (d AS DOUBLE)\n"
+                "    DECLARE SUB go (l AS LONG)\n"
+                "END TYPE\n"
+                "SUB M.go (d AS DOUBLE)\n"
+                "    PRINT \"go DOUBLE\"\n"
+                "END SUB\n"
+                "SUB M.go (l AS LONG)\n"
+                "    PRINT \"go LONG\"\n"
+                "END SUB\n"
+                "DIM o AS M\n"
+                "o.go(k)",
+                BASIC_ERR_AMBIGUOUS_OVERLOAD, 22));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "TYPE M\n"
+                "    x AS INTEGER\n"
+                "    DECLARE SUB go (s AS STRING)\n"
+                "END TYPE\n"
+                "SUB M.go (s AS STRING)\n"
+                "    PRINT \"go STRING\"\n"
+                "END SUB\n"
+                "DIM o AS M\n"
+                "o.go(k)",
+                BASIC_ERR_TYPE_MISMATCH, 18));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS DOUBLE\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS DOUBLE\n"
+                "    PRINT \"[D]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "TYPE M\n"
+                "    x AS INTEGER\n"
+                "    DECLARE SUB go (n AS INTEGER)\n"
+                "    DECLARE SUB go (l AS LONG)\n"
+                "END TYPE\n"
+                "SUB M.go (n AS INTEGER)\n"
+                "    PRINT \"go INTEGER\"\n"
+                "END SUB\n"
+                "SUB M.go (l AS LONG)\n"
+                "    PRINT \"go LONG\"\n"
+                "END SUB\n"
+                "DIM o AS M\n"
+                "o.go(k)",
+                BASIC_ERR_AMBIGUOUS_OVERLOAD, 22));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS DOUBLE\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "OPERATOR C.CAST () AS DOUBLE\n"
+                "    PRINT \"[D]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "TYPE M\n"
+                "    x AS INTEGER\n"
+                "    DECLARE SUB go (n AS INTEGER)\n"
+                "    DECLARE SUB go (d AS DOUBLE)\n"
+                "END TYPE\n"
+                "SUB M.go (n AS INTEGER)\n"
+                "    PRINT \"go INTEGER\"\n"
+                "END SUB\n"
+                "SUB M.go (d AS DOUBLE)\n"
+                "    PRINT \"go DOUBLE\"\n"
+                "END SUB\n"
+                "DIM o AS M\n"
+                "o.go(k)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 27));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "SUB f (s AS STRING)\n"
+                "END SUB\n"
+                "f(k)",
+                BASIC_ERR_TYPE_MISMATCH, 12));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT -k",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "PRINT -r",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "PRINT ABS(r)",
+                BASIC_ERR_INVALID_DATA_TYPES, 5));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "IF r THEN PRINT 1",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "DIM n AS INTEGER = r",
+                BASIC_ERR_INVALID_DATA_TYPES, 5));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "PRINT r + 1",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "PRINT r & \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT k + 1",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "IF k THEN PRINT 1",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "DIM n AS INTEGER\n"
+                "n += r",
+                BASIC_ERR_TYPE_MISMATCH, 6));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "DIM n AS INTEGER\n"
+                "n += k",
+                BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "DIM s AS STRING\n"
+                "s += k",
+                BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "SUB f (n AS INTEGER)\n"
+                "END SUB\n"
+                "f(r)",
+                BASIC_ERR_TYPE_MISMATCH, 7));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "DIM s AS STRING\n"
+                "s = k",
+                BASIC_ERR_INVALID_ASSIGNMENT, 11));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT LEFT(\"abc\", k)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT SPACE(k)",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "PRINT LEFT(r, 1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "WHILE r\n"
+                "WEND",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT MID(k, 1, 1)",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT INSTR(k, \"2\")",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT UCASE(k)",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT STR(k)",
+                BASIC_ERR_INVALID_DATA_TYPES, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT VAL(k)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT CHR(k)",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "PRINT HEX(k)",
+                BASIC_ERR_AMBIGUOUS_OVERLOAD, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "COLOR k",
+                BASIC_ERR_TYPE_MISMATCH, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "DIM a(k) AS INTEGER",
+                BASIC_ERR_INVALID_DATA_TYPES, 10));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "DIM n AS INTEGER\n"
+                "n = r",
+                BASIC_ERR_INVALID_ASSIGNMENT, 6));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "DIM s AS STRING = k",
+                BASIC_ERR_INVALID_DATA_TYPES, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS INTEGER\n"
+                "    PRINT \"[I]\";\n"
+                "    RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "DIM s AS STRING\n"
+                "s &= k",
+                BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM k AS C\n"
+                "FOR i AS INTEGER = k TO 3\n"
+                "NEXT",
+                BASIC_ERR_MISSING_LET, 10));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM SHARED k AS C\n"
+                "FUNCTION f () AS INTEGER\n"
+                "    RETURN k\n"
+                "END FUNCTION",
+                BASIC_ERR_INVALID_ASSIGNMENT, 11));
+    CHECK(fails("TYPE C\n"
+                "    x AS INTEGER\n"
+                "    DECLARE OPERATOR CAST () AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR C.CAST () AS STRING\n"
+                "    PRINT \"[S]\";\n"
+                "    RETURN \"2\"\n"
+                "END OPERATOR\n"
+                "DIM SHARED k AS C\n"
+                "FUNCTION f () AS INTEGER\n"
+                "    f = k\n"
+                "END FUNCTION",
+                BASIC_ERR_INVALID_ASSIGNMENT, 11));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "DO\n"
+                "LOOP UNTIL r",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 6));
+    CHECK(fails("TYPE V\n"
+                "    x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS V\n"
+                "PRINT r = r",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+}
 
 /**
  * Checks OPERATORs: where they may stand, their heads as fbc checks them,
@@ -950,6 +1530,7 @@ void test_semantic(void) {
     test_procedures();
     test_declare();
     test_operators();
+    test_casts();
     test_slots();
     test_placement();
     test_labels();
