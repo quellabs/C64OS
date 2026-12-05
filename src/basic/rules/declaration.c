@@ -917,7 +917,10 @@ static void type_body(parser_t *p, ast_node_t *node) {
 
     /* END TYPE, where fbc tells what is wrong with the whole. */
     token_t end = lexer_match(&p->lx, TOK_END);
-    lexer_match(&p->lx, TOK_TYPE);
+    if (lexer_peek(&p->lx).type != TOK_TYPE) {
+        parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, end.line); /* END IF, END */
+    }
+    lexer_next(&p->lx);
     node->number = end.line; /* where fbc reports what the TYPE lacks */
     if (!has_fields(list.first) && !node->d) {
         parser_raise(p, BASIC_ERR_EMPTY_TYPE, end.line);

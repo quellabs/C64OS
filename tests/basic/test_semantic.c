@@ -2073,7 +2073,7 @@ static void test_operators(void) {
     CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\n    RETURN\nEND OPERATOR",
                 BASIC_ERR_EXPECTED_EXPRESSION, 5));
     CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\nEND FUNCTION",
-                BASIC_ERR_SYNTAX, 5));
+                BASIC_ERR_EXPECTED_END_OPERATOR, 5));
     CHECK(fails(OP_TYPE "OPERATOR + (a AS V, b AS V) AS V\n    PRINT 1",
                 BASIC_ERR_EXPECTED_END_OPERATOR, 4));
     CHECK(fails(OP_TYPE "OPERATOR ANDALSO (a AS V, b AS V) AS V\nEND OPERATOR",

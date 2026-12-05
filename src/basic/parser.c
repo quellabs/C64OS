@@ -383,9 +383,64 @@ static basic_error_code_t unopened_error(block_end_t end) {
         return BASIC_ERR_END_WITH_WITHOUT_WITH;
     case BLOCK_END_SCOPE:
         return BASIC_ERR_END_SCOPE_WITHOUT_SCOPE;
+    case BLOCK_END_CASE:
+        return BASIC_ERR_CASE_WITHOUT_SELECT;
     default:
-        return BASIC_ERR_SYNTAX; /* CASE, END SUB and END FUNCTION out of place */
+        return BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE; /* END SUB, END OPERATOR ... */
     }
+}
+
+/**
+ * The error for a block that is not ended where its statements stop, as
+ * fbc says it: EXPECTED 'NEXT', EXPECTED 'END IF' and the others.
+ *
+ * @param ends  the block ends that end it (BLOCK_ENDS bits)
+ * @return      its error; 0 for the program itself, which none ends
+ */
+static basic_error_code_t expected_end(uint32_t ends) {
+    static const struct {
+        block_end_t        end;
+        basic_error_code_t error;
+    } blocks[] = {
+        { BLOCK_END_IF,          BASIC_ERR_EXPECTED_END_IF          },
+        { BLOCK_END_SELECT,      BASIC_ERR_EXPECTED_END_SELECT      },
+        { BLOCK_END_NEXT,        BASIC_ERR_EXPECTED_NEXT            },
+        { BLOCK_END_LOOP,        BASIC_ERR_EXPECTED_LOOP            },
+        { BLOCK_END_WEND,        BASIC_ERR_EXPECTED_WEND            },
+        { BLOCK_END_SUB,         BASIC_ERR_EXPECTED_END_SUB         },
+        { BLOCK_END_FUNCTION,    BASIC_ERR_EXPECTED_END_FUNCTION    },
+        { BLOCK_END_WITH,        BASIC_ERR_EXPECTED_END_WITH        },
+        { BLOCK_END_SCOPE,       BASIC_ERR_EXPECTED_END_SCOPE       },
+        { BLOCK_END_CONSTRUCTOR, BASIC_ERR_EXPECTED_END_CONSTRUCTOR },
+        { BLOCK_END_DESTRUCTOR,  BASIC_ERR_EXPECTED_END_DESTRUCTOR  },
+        { BLOCK_END_PROPERTY,    BASIC_ERR_EXPECTED_END_PROPERTY    },
+        { BLOCK_END_OPERATOR,    BASIC_ERR_EXPECTED_END_OPERATOR    },
+    };
+
+    for (uint32_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++) {
+        if (ends & BLOCK_ENDS(blocks[i].end)) {
+            return blocks[i].error;
+        }
+    }
+    return 0;
+}
+
+/**
+ * The error for a block end where it ends nothing: inside a block, that
+ * block's own end is expected (EXPECTED 'NEXT' for END IF in a FOR, as
+ * fbc says), but ELSE and CASE are without their IF and SELECT; in the
+ * program itself, it closes no open block (NEXT WITHOUT FOR).
+ *
+ * @param end   the block end
+ * @param ends  the ends of the block being read (BLOCK_ENDS bits)
+ * @return      the error
+ */
+basic_error_code_t parser_misplaced_end(block_end_t end, uint32_t ends) {
+    basic_error_code_t expected = expected_end(ends);
+    if (expected && end != BLOCK_END_ELSE && end != BLOCK_END_ELSEIF && end != BLOCK_END_CASE) {
+        return expected;
+    }
+    return unopened_error(end);
 }
 
 /**
@@ -435,7 +490,7 @@ static ast_node_t *block(parser_t *p, uint32_t ends) {
             return list.first;
         }
         if (end != BLOCK_END_NONE) {
-            parser_raise(p, unopened_error(end), t.line);
+            parser_raise(p, parser_misplaced_end(end, ends), t.line);
         }
 
         /* A label, or a statement, which must end at ":" or the line's end. */

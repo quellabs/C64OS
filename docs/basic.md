@@ -1878,8 +1878,10 @@ EXPRESSION ERROR` for an array.
 | `ILLEGAL NON-STATIC MEMBER ACCESS` | `Type.field` for a field of the `TYPE`'s base (*before*) |
 | `ACCESSING BASE UDT'S PRIVATE DEFAULT CONSTRUCTOR`, `ACCESSING BASE UDT'S PRIVATE DESTRUCTOR` | a `TYPE` whose base's constructor without arguments or destructor is `PRIVATE`, at its `END TYPE` (the destructor's: at its own destructor's `END DESTRUCTOR`, if it has one) (*before*) |
 | `MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR REQUIRES MANUAL INITIALIZATION)`, `MISSING UDT.CONSTRUCTOR(BYREF AS CONST UDT) IMPLEMENTATION (...)` | a `TYPE` whose base has constructors but none without arguments, without constructors of its own or with them (*before*) |
-| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE` | a block closed that was not opened (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open (*before*) |
+| `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `CASE WITHOUT SELECT`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE`, `END SUB OR FUNCTION WITHOUT SUB OR FUNCTION` | a block closed that was not opened, in the program itself (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE' OR 'END UNION'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open, or another block's end inside it (`END IF` in a `FOR` is `EXPECTED 'NEXT'`, as in fbc) (*before*) |
+| `STATEMENT IN BETWEEN SELECT AND FIRST CASE` | a statement after `SELECT CASE` before its first `CASE` (*before*) |
+| `ILLEGAL 'END'` | `END TYPE` outside a `TYPE` (*before*) |
 
 Errors while the program runs, with FreeBASIC's numbers:
 

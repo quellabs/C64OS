@@ -3402,6 +3402,280 @@ static void test_field_alignment(void) {
 }
 
 /**
+ * Tests the errors for a block end where it ends nothing: inside a block,
+ * that block's own end is expected, as fbc says. The errors come from
+ * fbc.
+ */
+static void test_misplaced_ends(void) {
+    CHECK(prints("IF 1 THEN PRINT 1: END IF",
+                 " 1\n"));
+    CHECK(prints("IF 1 THEN PRINT 1 ELSE PRINT 2: END IF",
+                 " 1\n"));
+
+    CHECK(stops("SUB p()\n"
+                "END FUNCTION",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_FUNCTION, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "OPERATOR t.CAST() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OPERATOR, 10));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "PROPERTY t.p AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_EXPECTED_END_PROPERTY, 10));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR t()\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_CONSTRUCTOR, 9));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR t()\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_EXPECTED_END_DESTRUCTOR, 9));
+    CHECK(stops("SUB p()\n"
+                "  IF 1 THEN\n"
+                "  END SUB",
+                BASIC_ERR_EXPECTED_END_IF, 3));
+    CHECK(stops("SUB p()\n"
+                "  FOR i AS INTEGER = 1 TO 2\n"
+                "  END SUB",
+                BASIC_ERR_EXPECTED_NEXT, 3));
+    CHECK(stops("IF 1 THEN\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "END SELECT",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("FOR i AS INTEGER = 1 TO 2\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_NEXT, 2));
+    CHECK(stops("DO\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_LOOP, 2));
+    CHECK(stops("WHILE 1\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_WEND, 2));
+    CHECK(stops("SELECT CASE 1\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_END_SELECT, 2));
+    CHECK(stops("SCOPE\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_END_SCOPE, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "END SCOPE",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "END WITH",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_TYPE, 3));
+    CHECK(stops("SUB p()\n"
+                "  SCOPE\n"
+                "  END SUB",
+                BASIC_ERR_EXPECTED_END_SCOPE, 3));
+    CHECK(stops("SUB p()\n"
+                "  SELECT CASE 1\n"
+                "  END SUB",
+                BASIC_ERR_EXPECTED_END_SELECT, 3));
+    CHECK(stops("SUB p()\n"
+                "END TYPE",
+                BASIC_ERR_ILLEGAL_END, 2));
+    CHECK(stops("SUB p()\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_END_FUNCTION, 2));
+    CHECK(stops("SUB p()\n"
+                "END SCOPE",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("SUB p()\n"
+                "END SELECT",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "OPERATOR t.CAST() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_END_OPERATOR, 10));
+    CHECK(stops("SUB p()\n"
+                "  IF 1 THEN\n"
+                "  END FUNCTION",
+                BASIC_ERR_EXPECTED_END_IF, 3));
+    CHECK(stops("END IF",
+                BASIC_ERR_END_IF_WITHOUT_IF, 1));
+    CHECK(stops("END SUB",
+                BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE, 1));
+    CHECK(stops("END FUNCTION",
+                BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE, 1));
+    CHECK(stops("SUB p()\n"
+                "  DO\n"
+                "  END SUB",
+                BASIC_ERR_EXPECTED_LOOP, 3));
+    CHECK(stops("SUB p()\n"
+                "  WHILE 1\n"
+                "  END SUB",
+                BASIC_ERR_EXPECTED_WEND, 3));
+    CHECK(stops("SUB p()\n"
+                "END OPERATOR",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("SUB p()\n"
+                "END PROPERTY",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("SUB p()\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("END TYPE",
+                BASIC_ERR_ILLEGAL_END, 1));
+    CHECK(stops("IF 1 THEN\n"
+                "END TYPE",
+                BASIC_ERR_ILLEGAL_END, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("FOR i AS INTEGER = 1 TO 2\n"
+                "LOOP",
+                BASIC_ERR_EXPECTED_NEXT, 2));
+    CHECK(stops("SUB p()\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("SELECT CASE 1\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_END_SELECT, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "CASE 1",
+                BASIC_ERR_CASE_WITHOUT_SELECT, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_END_TYPE, 3));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "NEXT",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "END",
+                BASIC_ERR_EXPECTED_END_TYPE, 3));
+    CHECK(stops("SUB p()\n"
+                "  IF 1 THEN\n"
+                "  ELSE\n"
+                "  END SUB",
+                BASIC_ERR_EXPECTED_END_IF, 4));
+    CHECK(stops("SELECT CASE 1\n"
+                "CASE 1\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_END_SELECT, 3));
+    CHECK(stops("SUB p()\n"
+                "WEND",
+                BASIC_ERR_EXPECTED_END_SUB, 2));
+    CHECK(stops("DO\n"
+                "WEND",
+                BASIC_ERR_EXPECTED_LOOP, 2));
+    CHECK(stops("WHILE 1\n"
+                "LOOP",
+                BASIC_ERR_EXPECTED_WEND, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "ELSE\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_IF, 3));
+    CHECK(stops("SUB p()\n"
+                "  IF 1 THEN PRINT 1 ELSE END SUB",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "  PRINT 1: END SUB",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("SUB p()\n"
+                "ELSE",
+                BASIC_ERR_ELSE_WITHOUT_IF, 2));
+    CHECK(stops("END WITH",
+                BASIC_ERR_END_WITH_WITHOUT_WITH, 1));
+    CHECK(stops("END SCOPE",
+                BASIC_ERR_END_SCOPE_WITHOUT_SCOPE, 1));
+    CHECK(stops("END SELECT",
+                BASIC_ERR_END_SELECT_WITHOUT_SELECT, 1));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB t.m()\n"
+                "END TYPE",
+                BASIC_ERR_ILLEGAL_END, 6));
+    CHECK(stops("FOR i AS INTEGER = 1 TO 2: IF i = 2 THEN NEXT",
+                BASIC_ERR_EXPECTED_END_IF, 1));
+    CHECK(stops("DO: IF 1 THEN LOOP",
+                BASIC_ERR_EXPECTED_END_IF, 1));
+    CHECK(stops("SUB p()\n"
+                "  IF 1 THEN END FUNCTION\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("IF 1 THEN ELSE END SELECT",
+                BASIC_ERR_EXPECTED_END_IF, 1));
+    CHECK(stops("SELECT CASE 1\n"
+                "PRINT 1\n"
+                "END SELECT",
+                BASIC_ERR_STATEMENT_BEFORE_CASE, 2));
+    CHECK(stops("SELECT CASE 1\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_END_SELECT, 2));
+    CHECK(stops("SELECT CASE 1\n"
+                "LOOP",
+                BASIC_ERR_EXPECTED_END_SELECT, 2));
+    CHECK(stops("SUB p()\n"
+                "  SELECT CASE 1\n"
+                "  END FUNCTION",
+                BASIC_ERR_EXPECTED_END_SELECT, 3));
+    CHECK(stops("END CONSTRUCTOR",
+                BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE, 1));
+    CHECK(stops("END OPERATOR",
+                BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE, 1));
+    CHECK(stops("END PROPERTY",
+                BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE, 1));
+    CHECK(stops("END DESTRUCTOR",
+                BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE, 1));
+    CHECK(stops("IF 1 THEN\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_EXPECTED_END_IF, 2));
+    CHECK(stops("IF 1 THEN CASE 1",
+                BASIC_ERR_CASE_WITHOUT_SELECT, 1));
+}
+
+/**
  * The text of one of DIR's rows.
  *
  * @param name  the name as shown
@@ -13657,6 +13931,7 @@ void test_interpreter(void) {
     test_clock_and_file_bi();
     test_procedure_attributes();
     test_field_alignment();
+    test_misplaced_ends();
     test_drives();
     test_show();
     test_graphics();

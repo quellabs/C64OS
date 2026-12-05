@@ -62,6 +62,25 @@ static ast_node_t *case_clause(parser_t *p) {
 }
 
 /**
+ * Checks what follows a SELECT CASE's line where no CASE does: END
+ * SELECT, or the end of the source, which parser_end_block reports.
+ * Another block end is EXPECTED 'END SELECT', anything else a STATEMENT
+ * IN BETWEEN SELECT AND FIRST CASE, as fbc says.
+ *
+ * @param p  the parser
+ */
+static void expect_case(parser_t *p) {
+    token_t     t   = lexer_peek(&p->lx);
+    block_end_t end = parser_block_end(p);
+    if (end == BLOCK_END_SELECT || t.type == TOK_SOURCE_END || lexer_halted(&p->lx)) {
+        return;
+    }
+    parser_raise(
+        p, end != BLOCK_END_NONE ? BASIC_ERR_EXPECTED_END_SELECT : BASIC_ERR_STATEMENT_BEFORE_CASE,
+        t.line);
+}
+
+/**
  * Reads a SELECT CASE, up to its END SELECT.
  *
  * @param p  the parser
@@ -83,6 +102,7 @@ ast_node_t *rule_select(parser_t *p) {
     while (parser_block_end(p) == BLOCK_END_CASE) {
         ast_list_add(&cases, case_clause(p));
     }
+    expect_case(p);
     node->body = cases.first;
     parser_end_block(p, BLOCK_END_SELECT, BASIC_ERR_EXPECTED_END_SELECT, node->line);
     return node;

@@ -57,6 +57,10 @@
     X(WEND_WITHOUT_WHILE, "WEND WITHOUT WHILE", 0)                                                 \
     X(EXPECTED_WEND, "EXPECTED 'WEND'", 0)                                                         \
     X(END_IF_WITHOUT_IF, "END IF WITHOUT IF", 0)                                                   \
+    X(CASE_WITHOUT_SELECT, "CASE WITHOUT SELECT", 0)                                               \
+    X(ILLEGAL_END, "ILLEGAL 'END'", 0)                                                             \
+    X(END_PROCEDURE_WITHOUT_PROCEDURE, "END SUB OR FUNCTION WITHOUT SUB OR FUNCTION", 0)           \
+    X(STATEMENT_BEFORE_CASE, "STATEMENT IN BETWEEN SELECT AND FIRST CASE", 0)                      \
     X(ELSE_WITHOUT_IF, "ELSE WITHOUT IF", 0)                                                       \
     X(EXPECTED_END_IF, "EXPECTED 'END IF'", 0)                                                     \
     X(END_SELECT_WITHOUT_SELECT, "END SELECT WITHOUT SELECT", 0)                                   \
@@ -100,7 +104,7 @@
     X(SIGNAL_QUIT, "\"QUIT REQUEST\" SIGNAL", 15)                                                  \
     X(RETURN_WITHOUT_GOSUB, "RETURN WITHOUT GOSUB", 16)                                            \
     X(NUMBERED, "", 0)                                                                             \
-    X(EXPECTED_END_TYPE, "EXPECTED 'END TYPE'", 0)                                                 \
+    X(EXPECTED_END_TYPE, "EXPECTED 'END TYPE' OR 'END UNION'", 0)                                  \
     X(ELEMENT_NOT_DEFINED, "ELEMENT NOT DEFINED", 0)                                               \
     X(RECURSIVE_TYPE, "RECURSIVE TYPE NOT ALLOWED", 0)                                             \
     X(EXPECTED_CONSTANT, "EXPECTED CONSTANT", 0)                                                   \

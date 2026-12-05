@@ -22,6 +22,15 @@ static ast_node_t *line_part(parser_t *p) {
         if (lexer_optional_match(&p->lx, TOK_COLON, NULL)) {
             continue;
         }
+        block_end_t end = parser_block_end(p);
+        if (end == BLOCK_END_IF) {
+            parser_end_block(p, end, BASIC_ERR_EXPECTED_END_IF, lexer_peek(&p->lx).line);
+            break; /* IF x THEN PRINT 1: END IF, as fbc allows */
+        }
+        if (end != BLOCK_END_NONE) {
+            parser_raise(p, parser_misplaced_end(end, BLOCK_ENDS(BLOCK_END_IF)),
+                         lexer_peek(&p->lx).line);
+        }
         p->depth++; /* inside the IF, as a block's statements are */
         ast_list_add(&list, parser_statement(p));
         p->depth--;
