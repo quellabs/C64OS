@@ -566,5 +566,12 @@ ast_node_t *rule_primary(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_BUILTIN, t.line);
     node->op         = t.type;
     node->a          = rule_arguments(p, &node->flags);
+
+    /* After one an OPERATOR may stand for, ABS(r).x, fbc's error depends
+     * on the operand's type (resolve_symbols); after any other it stops at
+     * the ".". */
+    if (token_operator_function(t.type) && lexer_peek(&p->lx).type == TOK_DOT) {
+        return rule_members(p, node);
+    }
     return node;
 }

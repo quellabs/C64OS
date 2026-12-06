@@ -824,7 +824,11 @@ map(1).spot.x += 1
   made of `=`. An operator no `OPERATOR` fits converts its record by a
   `CAST` (below), else is `?TYPE MISMATCH ERROR` as before. As for any procedure, a record is passed `BYREF` unless
   `BYVAL` is written, and the operands are worked out the last first.
-  `DECLARE OPERATOR` may come first, as for a `SUB`.
+  `DECLARE OPERATOR` may come first, as for a `SUB`. A record an
+  operator makes takes fields and member procedures, `(a + b).x`, `(-a).x`,
+  and `WITH a + b`; after a function an `OPERATOR` stands for, `ABS(a).x`,
+  it is `?INVALID DATA TYPES ERROR`, as in FreeBASIC, and after an
+  operation on numbers `?EXPECTED END-OF-LINE ERROR`.
 - The member operators are the compound assignments (`OPERATOR Vec.+=`,
   `OPERATOR Vec.MOD=`, one parameter each) and `LET`, which `a = value`
   calls when it fits the value. A record put into a record of its `TYPE`

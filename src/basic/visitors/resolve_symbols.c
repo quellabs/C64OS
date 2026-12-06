@@ -670,6 +670,8 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
     }
 }
 
+static void operated_record(resolver_t *r, ast_node_t *base, bool dot);
+
 /**
  * Starts a WITH block: its record, then a scope of its own with the
  * block's variable for the record. That has no name: ".field" in the block
@@ -681,6 +683,7 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
  */
 static void with_statement(resolver_t *r, ast_node_t *node) {
     ast_walk(&r->base, node->a);
+    operated_record(r, node->a, false); /* WITH a + b */
     semantic_expect_typed(r->s, node->a);
     const symbol_t *sym = node->a->symbol;
     if (!sym || !sym->record) {
@@ -1416,8 +1419,8 @@ static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
 /**
  * Raises fbc's error for a "." after something that holds no record: a
  * variable or an array's element is SYMBOL NOT A CLASS, ENUM, TYPE OR
- * UNION TYPE; after a field or a function's value fbc's parser stops at
- * the ".", EXPECTED END-OF-LINE.
+ * UNION TYPE; after a field, a function's value or an operation on
+ * numbers fbc's parser stops at the ".", EXPECTED END-OF-LINE.
  *
  * @param r     the pass
  * @param node  the MEMBER
@@ -1429,7 +1432,10 @@ __attribute__((noreturn)) static void not_a_record(resolver_t *r, const ast_node
         && (base->kind == SYM_VARIABLE || base->kind == SYM_ARRAY)) {
         semantic_raise(r->s, BASIC_ERR_NOT_A_TYPE, node->line);
     }
-    semantic_raise(r->s, base ? BASIC_ERR_EXPECTED_END_OF_LINE : BASIC_ERR_TYPE_MISMATCH,
+    bool operation = node->b->kind == AST_BINARY || node->b->kind == AST_UNARY
+                     || node->b->kind == AST_BUILTIN; /* (n + 1).x, ABS(n).x */
+    semantic_raise(r->s,
+                   base || operation ? BASIC_ERR_EXPECTED_END_OF_LINE : BASIC_ERR_TYPE_MISMATCH,
                    node->line);
 }
 
@@ -1470,6 +1476,28 @@ static void inner_enum_name(resolver_t *r, ast_node_t *node, symbol_t *inner, bo
 }
 
 /**
+ * Works out an operation whose record is used, (a + b).x or WITH a + b:
+ * one on records is the call of the OPERATOR that fits (check_types),
+ * whose result is the record. Its type is checked again with the rest.
+ * A built-in function before a "." is no record, as fbc reads it: one an
+ * OPERATOR of a record stands for (ABS(r).x) is INVALID DATA TYPES.
+ *
+ * @param r     the pass
+ * @param base  the operation, resolved
+ * @param dot   true before a "."
+ */
+static void operated_record(resolver_t *r, ast_node_t *base, bool dot) {
+    bool builtin = dot && base->kind == AST_BUILTIN;
+    if (base->kind != AST_BINARY && base->kind != AST_UNARY && !builtin) {
+        return;
+    }
+    check_expression(r->s, base);
+    if (builtin && base->kind == AST_NAME && (base->symbol->flags & SYM_OPERATOR)) {
+        semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, base->line);
+    }
+}
+
+/**
  * Resolves a record's field: to the field of the TYPE of what comes
  * before the ".": a variable, an array element, a field, a FUNCTION's
  * result or TYPE<name>(...), holding a record; or the TYPE's own STATIC
@@ -1485,6 +1513,7 @@ static void inner_enum_name(resolver_t *r, ast_node_t *node, symbol_t *inner, bo
  * @param qualifier  true if another MEMBER follows it (r->qualifier)
  */
 static void resolve_member(resolver_t *r, ast_node_t *node, bool qualifier) {
+    operated_record(r, node->b, true);
     const symbol_t *base = node->b->symbol;
     bool qualified = node->b->kind == AST_NAME && base && base->kind == SYM_TYPE; /* Type.name */
     if (node->b->kind == AST_NAME && base && base->kind == SYM_CONST) {
