@@ -108,10 +108,8 @@ END SUB
 - Comments: `'` or `REM` to the end of the line; `/'` ... `'/` around a block
   of lines.
 - `#INCLUDE "UTILS.BAS"` reads another file in at that point, so programs
-  can share code. A file is included only once, however often it is named.
-  `#INCLUDE` goes at the top level of a file, not inside a `SUB` or a block,
-  and only in programs: at `READY.` it is a `?SYNTAX ERROR`. An error in an
-  included file names that file: `?SYNTAX ERROR IN UTILS.BAS LINE 3`.
+  can share code (see [The preprocessor](#the-preprocessor)). An error in
+  an included file names that file: `?SYNTAX ERROR IN UTILS.BAS LINE 3`.
 
 ### Names
 
@@ -1782,6 +1780,85 @@ As in FreeBASIC:
 - `READ` past the last value gives a number `0` and a string `""`; it is
   no error.
 - `RESTORE label` goes to the first `DATA` after the label.
+
+## The preprocessor
+
+Before a program is checked, FreeBASIC's preprocessor reads it: lines
+starting with `#` are its directives, and the macros they define are
+replaced in the rest of the text. It works on programs only; at `READY.`
+a line starting with `#` is a `?SYNTAX ERROR`. A directive is a line of
+its own (after `:` it is `?EXPECTED END-OF-LINE ERROR`), and a `'` comment
+may end it.
+
+```basic
+#define LIMIT 10
+#define SQUARE(x) ((x) * (x))
+#macro SHOW(label, value)
+    PRINT label; ": ";
+    PRINT value
+#endmacro
+
+#ifdef DEBUG
+SHOW("limit", LIMIT)
+#endif
+PRINT SQUARE(LIMIT + 1)       ' 121
+```
+
+| Directive | Does |
+|---|---|
+| `#define NAME text` | `NAME` stands for the text from here on |
+| `#define NAME(a, b) text` | a macro with parameters: `(` right after the name; at the call a blank may come before it |
+| `#macro NAME(a, b)` ... `#endmacro` | a macro of several lines, each a statement of its own |
+| `#undef NAME` | forgets a macro |
+| `#ifdef NAME`, `#ifndef NAME` | the lines up to `#else`, `#elseif` or `#endif` count only if `NAME` is (not) defined |
+| `#if expr`, `#elseif expr`, `#else`, `#endif` | the lines count only if the expression is true |
+| `#include "FILE.BAS"` | reads the file in at that point; `#include once` skips a file already read |
+| `#pragma once` | in an included file: it is read only once |
+| `#print text` | shows the text when the program is read, before it runs |
+| `#error text` | stops with `?TEXT ERROR` |
+| `#assert expr` | stops with `?#ASSERT CONDITION FAILED ERROR` if the expression is false |
+| `#line n` | the next line is line `n + 1`, for errors and `__LINE__` |
+| `#lang "fb"` | accepted; another dialect is a `?SYNTAX ERROR` |
+| `#inclib`, `#libpath`, `#cmdline` | accepted and ignored: there is nothing to link |
+
+In a macro's text, `#a` turns the argument `a` into a string and `a##b`
+joins two pieces into one word. A last parameter written `rest...` takes
+all the arguments left, commas included. Arguments are expanded before
+they are put in, except next to `#` or `##`. A macro that uses itself is
+`?RECURSIVE DEFINE NOT ALLOWED ERROR`; calling one with the wrong number
+of arguments `?ARGUMENT COUNT MISMATCH ERROR`; defining one again with
+other text, or naming one after a keyword, `?DUPLICATED DEFINITION ERROR`.
+
+`#if` works out its expression as FreeBASIC does: whole numbers and
+floating point, strings, the operators down to `ANDALSO` and `ORELSE`,
+and `defined(NAME)`. A comparison gives -1 or 0. A name that is no macro
+stands for itself as a string in capitals, so `#if MODE = "FAST"` works
+after `#define MODE fast`. A string result counts as false; comparing a
+string with a number is `?TYPE MISMATCH ERROR`; calling a function
+`?EXPECTED CONSTANT ERROR`. An `#if` without its `#endif` is `?EXPECTED
+'#ENDIF' ERROR`, an `#else` or `#endif` without its `#if` `?ILLEGAL
+OUTSIDE A COMPOUND STATEMENT ERROR`.
+
+A file is included again each time it is named, as in FreeBASIC, unless
+`ONCE` or `#pragma once` says otherwise. `#include "file.bi"` is built in
+(see [Drives and files](#drives-and-files)).
+
+FreeBASIC's own macros are defined, with fbc 1.10.1's values:
+
+| Macro | Value |
+|---|---|
+| `__FB_VERSION__`, `__FB_VER_MAJOR__`, `__FB_VER_MINOR__`, `__FB_VER_PATCH__` | `"1.10.1"`, 1, 10, 1 |
+| `__FB_SIGNATURE__`, `__FB_BUILD_DATE__`, `__FB_BUILD_DATE_ISO__`, `__FB_BUILD_SHA1__` | fbc's |
+| `__FB_LANG__`, `__FB_BACKEND__`, `__FB_FPU__`, `__FB_FPMODE__` | `"fb"`, `"gcc"`, `"x87"`, `"precise"` |
+| `__FB_64BIT__`, `__FB_X86__`, `__FB_MAIN__` | defined, without a value |
+| `__FB_ERR__` | 799: every run-time check is on, as with fbc's `-exx` |
+| `__FB_OPTION_...__`, `__FB_OUT_EXE__`, `__FB_DEBUG__`, `__FB_MT__`, `__FB_GCC__` and the others | as fbc sets them for a program |
+| `__FILE__`, `__FILE_NQ__`, `__PATH__`, `__LINE__` | the file, its directory and the line, where they are written |
+| `__DATE__`, `__DATE_ISO__`, `__TIME__` | when the program is read: `"12-06-2026"`, `"2026-12-06"`, `"14:05:09"` |
+| `__FUNCTION__`, `__FUNCTION_NQ__` | the name of the procedure they are in, as FreeBASIC writes it (`"T.M"`, `"T.P.property.get"`, `"__FB_MAINPROC__"` outside any), as a string or as a name |
+
+The Windows macros (`__FB_WIN32__`, `__FB_PCOS__`) are not defined: a
+program sees that it is not running on Windows.
 
 ## Built-in functions
 

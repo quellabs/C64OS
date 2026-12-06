@@ -788,8 +788,10 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
     block_end_t        end = procedure_end(t.type, &unclosed);
     p->owner               = node->d ? parser_find_type(p, node->d) : NULL;
     p->procedure           = true;
+    p->routine             = node;
     node->body             = parser_body(p, BLOCK_ENDS(end));
     p->procedure           = false;
+    p->routine             = NULL;
     p->all_static          = false;
     p->owner               = NULL;
     node->number           = lexer_peek(&p->lx).line; /* where fbc reports what it lacks */

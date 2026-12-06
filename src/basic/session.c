@@ -54,6 +54,20 @@ static void put_number(session_t *s, uint64_t value, uint32_t radix, uint32_t di
 }
 
 /**
+ * Prints text in capitals.
+ *
+ * @param s       the session
+ * @param text    the text
+ * @param length  its length
+ */
+static void put_upper(session_t *s, const char *text, uint32_t length) {
+    for (uint32_t i = 0; i < length; i++) {
+        char upper = wildcard_upper(text[i]);
+        s->io->write(s->io, &upper, 1);
+    }
+}
+
+/**
  * Prints an error, as ?DIVISION BY ZERO ERROR, and in a program where:
  * ?SYNTAX ERROR IN GUESS.BAS LINE 12. STOP (CTRL+ESC) prints ?BREAK, and
  * ERROR n for a number no error has ?ERROR n.
@@ -68,6 +82,10 @@ static void report(session_t *s, bool program) {
         int32_t number = s->errors.number;
         put(s, number < 0 ? "?ERROR -" : "?ERROR ");
         put_number(s, number < 0 ? -(uint64_t)number : (uint64_t)number, 10, 1);
+    } else if (code == BASIC_ERR_USER_ERROR) {
+        put(s, "?");
+        put_upper(s, s->errors.text, s->errors.text_length);
+        put(s, s->errors.text_length > 0 ? " ERROR" : "ERROR");
     } else {
         put(s, "?");
         put(s, basic_error_message(code));
@@ -75,11 +93,13 @@ static void report(session_t *s, bool program) {
     }
 
     if (program && line != 0) {
-        put(s, " IN ");
-        for (const char *c = program_file_name(&s->program, line); *c; c++) {
-            char upper = wildcard_upper(*c);
-            s->io->write(s->io, &upper, 1);
+        const char *name   = program_file_name(&s->program, line);
+        uint32_t    length = 0;
+        while (name[length]) {
+            length++;
         }
+        put(s, " IN ");
+        put_upper(s, name, length);
         put(s, " LINE ");
         put_number(s, BASIC_LINE_NUMBER(line), 10, 1);
     }

@@ -602,14 +602,15 @@ static void put_open(writer_t *w, const ast_node_t *node) {
  */
 static void put_named(writer_t *w, const ast_node_t *node) {
     static const char *const heads[] = {
-        [AST_GOTO] = "GOTO", [AST_LABEL] = "LABEL",     [AST_RESTORE] = "RESTORE",
-        [AST_SHOW] = "SHOW", [AST_INCLUDE] = "INCLUDE",
+        [AST_GOTO]    = "GOTO",
+        [AST_LABEL]   = "LABEL",
+        [AST_RESTORE] = "RESTORE",
+        [AST_SHOW]    = "SHOW",
     };
     put_head(w, heads[node->kind]);
     if (node->length > 0) {
-        put(w, node->kind == AST_INCLUDE ? " \"" : " ");
+        put(w, " ");
         put_name(w, node);
-        put(w, node->kind == AST_INCLUDE ? "\"" : "");
     }
     if (node->kind == AST_SHOW && node->a) {
         put(w, " ");
@@ -672,7 +673,6 @@ static void put_simple(writer_t *w, const ast_node_t *node) {
     case AST_LABEL:
     case AST_RESTORE:
     case AST_SHOW:
-    case AST_INCLUDE:
         put_named(w, node);
         break;
     default:

@@ -110,15 +110,128 @@ ast_node_t *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *befo
 }
 
 /**
+ * Adds text to a name being put together, in capitals, or in small
+ * letters, or as it is.
+ *
+ * @param name    the name so far
+ * @param n       its length; moved on
+ * @param text    the text
+ * @param length  its length
+ * @param letters 'U' for capitals, 'L' for small letters, else as it is
+ */
+static void append(char *name, uint32_t *n, const char *text, uint32_t length, char letters) {
+    for (uint32_t i = 0; i < length && *n < BASIC_NAME_MAX * 2 + 32; i++) {
+        char c = text[i];
+        if (letters == 'U' && c >= 'a' && c <= 'z') {
+            c = (char)(c - 'a' + 'A');
+        } else if (letters == 'L' && c >= 'A' && c <= 'Z') {
+            c = (char)(c - 'A' + 'a');
+        }
+        name[(*n)++] = c;
+    }
+}
+
+/**
+ * Adds the name of a word, a NUL-terminated text, as it is.
+ *
+ * @param name   the name so far
+ * @param n      its length; moved on
+ * @param word   the word
+ * @param letters 'U', 'L' or as it is (append)
+ */
+static void append_word(char *name, uint32_t *n, const char *word, char letters) {
+    uint32_t length = 0;
+    while (word[length]) {
+        length++;
+    }
+    append(name, n, word, length, letters);
+}
+
+/**
+ * The name fbc gives the procedure being read, for __FUNCTION__: its
+ * name in capitals, after its TYPE's for a member (T.M); "constructor",
+ * "destructor", "operator." and the operator, NAME.property.get or
+ * .set; __FB_MAINPROC__ outside any.
+ *
+ * @param p     the parser
+ * @param name  gets the name
+ * @return      its length
+ */
+static uint32_t routine_name(const parser_t *p, char *name) {
+    const ast_node_t *r = p->routine;
+    uint32_t          n = 0;
+    if (!r) {
+        append_word(name, &n, "__FB_MAINPROC__", ' ');
+        return n;
+    }
+    if (r->d) {
+        append(name, &n, r->d->text, r->d->length, 'U');
+        append_word(name, &n, ".", ' ');
+    }
+    if (r->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR)) {
+        append_word(name, &n, r->flags & AST_CONSTRUCTOR ? "constructor" : "destructor", ' ');
+    } else if (r->flags & AST_OPERATOR) {
+        const char *op = r->flags & AST_SELF ? token_self_name(r->oper) : NULL;
+        op             = op ? op : token_name(r->oper); /* LET, CAST and the like */
+        append_word(name, &n, "operator.", ' ');
+        append_word(name, &n, op, 'L');
+    } else {
+        append(name, &n, r->text, r->length, 'U');
+        if (r->flags & AST_PROPERTY) {
+            append_word(name, &n, r->kind == AST_FUNCTION ? ".property.get" : ".property.set", ' ');
+        }
+    }
+    return n;
+}
+
+/**
+ * Reads __FUNCTION__ or __FUNCTION_NQ__, which the preprocessor leaves
+ * (intrinsic.c): the name of the procedure it is in, as a string or as
+ * a name, as fbc puts it in its place.
+ *
+ * @param p     the parser
+ * @param kind  AST_STRING for __FUNCTION__, AST_NAME for __FUNCTION_NQ__
+ * @return      its node
+ */
+static ast_node_t *function_name(parser_t *p, ast_kind_t kind) {
+    token_t     t = lexer_next(&p->lx);
+    char        name[BASIC_NAME_MAX * 2 + 32];
+    uint32_t    n    = routine_name(p, name);
+    char       *text = ast_alloc(p->arena, n + 1, t.line);
+    ast_node_t *node = parser_node(p, kind, t.line);
+    memcpy(text, name, n);
+    node->text   = text;
+    node->length = n;
+    return node;
+}
+
+/**
+ * Whether a token is the given word, written in any letters.
+ *
+ * @param p       the parser
+ * @param t       the token
+ * @param word    the word, in capitals
+ * @param length  its length
+ * @return        true if it is
+ */
+static bool at_word(const parser_t *p, token_t t, const char *word, uint32_t length) {
+    ast_node_t name = { .text = p->lx.source + t.offset, .length = t.length };
+    return t.type == TOK_IDENTIFIER && parser_same_name(&name, word, length);
+}
+
+/**
  * Reads a name a statement or an operand starts with: an identifier,
- * THIS, the record a member procedure was called for, or a keyword that
- * names one of its fields (parser_own_field).
+ * THIS, the record a member procedure was called for, a keyword that
+ * names one of its fields (parser_own_field), or __FUNCTION_NQ__.
  *
  * @param p  the parser
  * @return   its NAME
  */
 ast_node_t *rule_reference(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
+    if (at_word(p, t, "__FUNCTION_NQ__", 15)) {
+        return function_name(p, AST_NAME);
+    }
     if (t.type != TOK_THIS && !parser_own_field(p, t)) {
         return parser_name(p, AST_NAME);
     }
@@ -384,6 +497,9 @@ ast_node_t *rule_primary(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
     if (lexer_halted(&p->lx)) {
         return halted_operand(p);
+    }
+    if (at_word(p, t, "__FUNCTION__", 12)) {
+        return function_name(p, AST_STRING);
     }
 
     /* A literal, or an expression in parentheses. */

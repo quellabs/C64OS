@@ -1,13 +1,14 @@
 /*
  * The program in memory (docs/basic.md, "The prompt and programs"): what
  * LOAD loads and RUN runs. A BASIC program (.BAS) is kept as its text,
- * unchecked, until RUN parses it, reading in the files it #INCLUDEs on the
- * way; a native program (.PRG) is kept as its name, for the KERNAL to load
- * and run.
+ * unchecked, until RUN preprocesses it (preprocessor.h), reading in the
+ * files it #INCLUDEs on the way, and parses the text that gives; a native
+ * program (.PRG) is kept as its name, for the KERNAL to load and run.
  *
- * The texts are kept in an area of the BASIC area, one after the other:
- * the program's own file first, then each file it includes, each read
- * once however often it is named. A line number in the program's tree
+ * The texts are kept in an area of the BASIC area: the program's own file
+ * first, then the preprocessor's text, and at the area's top each file
+ * the program includes, read once however often it is named. A line
+ * number in the program's tree
  * says which of these files it is in (BASIC_LINE), so that an error can
  * name the file: "?SYNTAX ERROR IN UTILS.BAS LINE 3".
  */
@@ -39,7 +40,6 @@ typedef struct {
     bool           native; /* a .PRG: files[0].name only */
     uint32_t       file_count;
     program_file_t files[PROGRAM_FILES_MAX];
-    bool           file_bi; /* a file read so far includes file.bi */
 } program_t;
 
 void program_init(program_t *pr, basic_io_t *io, char *area, uint64_t room, basic_error_t *errors);

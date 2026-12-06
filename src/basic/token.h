@@ -113,7 +113,6 @@
     X(IIF, "IIF")                   \
     X(IMP, "IMP")                   \
     X(IMPLEMENTS, "IMPLEMENTS")     \
-    X(INCLUDE, "INCLUDE")           \
     X(INKEY, "INKEY")               \
     X(INPUT, "INPUT")               \
     X(INSTR, "INSTR")               \
@@ -254,7 +253,7 @@ typedef enum {
     TOK_PAREN_CLOSE,
     TOK_BRACE_OPEN, /* {1, 2}: an array's starting values */
     TOK_BRACE_CLOSE,
-    TOK_HASH, /* #1 (a file number), #INCLUDE */
+    TOK_HASH, /* #1 (a file number) */
     TOK_DOT,  /* a record's field: room.name */
     TOK_PLUS,
     TOK_MINUS,

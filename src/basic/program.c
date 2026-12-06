@@ -3,7 +3,7 @@
  */
 #include "basic/program.h"
 #include "basic/parser.h"
-#include "basic/rules/rules.h"
+#include "basic/preprocessor/preprocessor.h"
 #include "lib/wildcard.h"
 
 /**
@@ -41,12 +41,11 @@ void program_clear(program_t *pr) {
  * @param pr      the program
  * @param name    its name, NUL-terminated or as long as length
  * @param length  its length, at most KERNAL_NAME_MAX
- * @param line    the line naming it, for errors
- * @return        its place in files
+ * @return        its place in files, or -1 if there are too many
  */
-static uint32_t add_file(program_t *pr, const char *name, uint32_t length, uint32_t line) {
+static int add_file(program_t *pr, const char *name, uint32_t length) {
     if (pr->file_count == PROGRAM_FILES_MAX) {
-        basic_raise(pr->errors, BASIC_ERR_TOO_MANY_FILES, line);
+        return -1;
     }
     program_file_t *f = &pr->files[pr->file_count];
     for (uint32_t i = 0; i < length; i++) {
@@ -55,7 +54,7 @@ static uint32_t add_file(program_t *pr, const char *name, uint32_t length, uint3
     f->name[length] = '\0';
     f->text         = NULL;
     f->length       = 0;
-    return pr->file_count++;
+    return (int)pr->file_count++;
 }
 
 /**
@@ -83,39 +82,42 @@ static int64_t read_all(program_t *pr, int64_t handle, uint64_t size, char *text
 }
 
 /**
- * Reads a file of the program's text into the text area.
+ * The size of a file of the program's text.
  *
- * @param pr     the program
- * @param index  which of its files
- * @param line   the line naming it, for errors
+ * @param pr    the program
+ * @param name  its name
+ * @param size  gets its size
+ * @return      0, or a KERNAL_ERR_* code
  */
-static void read_text(program_t *pr, uint32_t index, uint32_t line) {
-    program_file_t    *f = &pr->files[index];
+static int64_t text_size(program_t *pr, const char *name, uint64_t *size) {
     kernal_file_info_t info;
-    int64_t            r = pr->io->stat(pr->io, f->name, &info);
+    int64_t            r = pr->io->stat(pr->io, name, &info);
     if (r == 0 && (info.attributes & KERNAL_ATTR_DIRECTORY)) {
         r = KERNAL_ERR_IS_DIRECTORY;
     }
-    if (r < 0) {
-        basic_raise(pr->errors, basic_kernal_error(r), line);
-    }
-    if (info.size > pr->room - pr->used || info.size > UINT32_MAX) {
-        basic_raise(pr->errors, BASIC_ERR_OUT_OF_MEMORY, line);
-    }
+    *size = info.size;
+    return r;
+}
 
-    /* The whole file, after the texts already read. */
-    char   *text   = pr->area + pr->used;
-    int64_t handle = pr->io->open(pr->io, f->name, KERNAL_MODE_READ);
-    r              = handle < 0 ? handle : read_all(pr, handle, info.size, text);
+/**
+ * Reads a file of the program's text, whose size is known.
+ *
+ * @param pr     the program
+ * @param index  which of its files
+ * @param text   where it goes
+ * @param size   its size
+ * @return       0, or a KERNAL_ERR_* code
+ */
+static int64_t read_text(program_t *pr, uint32_t index, char *text, uint64_t size) {
+    program_file_t *f      = &pr->files[index];
+    int64_t         handle = pr->io->open(pr->io, f->name, KERNAL_MODE_READ);
+    int64_t         r      = handle < 0 ? handle : read_all(pr, handle, size, text);
     if (handle >= 0) {
         pr->io->close(pr->io, handle);
     }
-    if (r < 0) {
-        basic_raise(pr->errors, basic_kernal_error(r), line);
-    }
     f->text   = text;
-    f->length = (uint32_t)info.size;
-    pr->used += info.size;
+    f->length = (uint32_t)size;
+    return r;
 }
 
 /**
@@ -138,6 +140,24 @@ static bool is_native(const char *name) {
 }
 
 /**
+ * Reads a BASIC program's own file to the start of the text area.
+ *
+ * @param pr  the program, its file noted
+ */
+static void load_text(program_t *pr) {
+    uint64_t size;
+    int64_t  r = text_size(pr, pr->files[0].name, &size);
+    if (r == 0 && (size > pr->room || size > UINT32_MAX)) {
+        basic_raise(pr->errors, BASIC_ERR_OUT_OF_MEMORY, 0);
+    }
+    r = r < 0 ? r : read_text(pr, 0, pr->area, size);
+    if (r < 0) {
+        basic_raise(pr->errors, basic_kernal_error(r), 0);
+    }
+    pr->used = size;
+}
+
+/**
  * LOAD: puts a program in memory in place of the one there. A BASIC
  * program's text is read as it is, unchecked; a native program must only
  * exist. If it fails, no program is left.
@@ -151,16 +171,13 @@ void program_load(program_t *pr, const char *name) {
     while (name[length]) {
         length++;
     }
-    add_file(pr, name, length, 0);
+    add_file(pr, name, length);
 
     if (!is_native(name)) {
-        read_text(pr, 0, 0);
+        load_text(pr);
     } else {
-        kernal_file_info_t info;
-        int64_t            r = pr->io->stat(pr->io, name, &info);
-        if (r == 0 && (info.attributes & KERNAL_ATTR_DIRECTORY)) {
-            r = KERNAL_ERR_IS_DIRECTORY;
-        }
+        uint64_t size;
+        int64_t  r = text_size(pr, name, &size);
         if (r < 0) {
             program_clear(pr);
             basic_raise(pr->errors, basic_kernal_error(r), 0);
@@ -171,52 +188,14 @@ void program_load(program_t *pr, const char *name) {
 }
 
 /**
- * Parses one file of the program, its lines numbered for that file.
- *
- * @param pr     the program
- * @param index  which of its files
- * @param arena  where the tree goes
- * @return       its statements
- */
-static ast_node_t *parse_file(program_t *pr, uint32_t index, ast_arena_t *arena) {
-    static parser_t       p;
-    const program_file_t *f = &pr->files[index];
-    parser_init(&p, f->text, f->length, false, arena, pr->errors);
-    lexer_init_at(&p.lx, f->text, f->length, BASIC_LINE(index, 1), pr->errors);
-    lexer_mode(&p.lx, pr->file_bi ? LEXER_FILE_BI : 0);
-    ast_node_t *statements = parser_parse(&p);
-
-    /* Once a file includes file.bi, the files read after it know its
-     * functions too. */
-    pr->file_bi = pr->file_bi || (p.lx.mode & LEXER_FILE_BI);
-    return statements;
-}
-
-/* FreeBASIC's file.bi, which is no file here: its constants, as it has
- * them; its functions are built in, keywords once it is included
- * (LEXER_FILE_BI). */
-static const char file_bi_text[] = "CONST fbFileAttrMode = 1\n"
-                                   "CONST fbFileAttrHandle = 2\n"
-                                   "CONST fbFileAttrEncoding = 3\n"
-                                   "CONST fbFileModeInput = 1\n"
-                                   "CONST fbFileModeOutput = 2\n"
-                                   "CONST fbFileModeRandom = 4\n"
-                                   "CONST fbFileModeAppend = 8\n"
-                                   "CONST fbFileModeBinary = 32\n"
-                                   "CONST fbFileEncodASCII = 0\n"
-                                   "CONST fbFileEncodUTF8 = 1\n"
-                                   "CONST fbFileEncodUTF16 = 2\n"
-                                   "CONST fbFileEncodUTF32 = 3\n";
-
-/**
- * Whether a file is already part of the program, by name, either case.
+ * The place of a file of the program, by name, either case.
  *
  * @param pr      the program
  * @param name    the name
  * @param length  its length
- * @return        true if it is
+ * @return        its place in files, or -1 if it is not one of them
  */
-static bool has_file(const program_t *pr, const char *name, uint32_t length) {
+static int find_file(const program_t *pr, const char *name, uint32_t length) {
     for (uint32_t i = 0; i < pr->file_count; i++) {
         const char *other = pr->files[i].name;
         uint32_t    n     = 0;
@@ -224,75 +203,110 @@ static bool has_file(const program_t *pr, const char *name, uint32_t length) {
             n++;
         }
         if (n == length && other[n] == '\0') {
-            return true;
+            return (int)i;
         }
     }
-    return false;
+    return -1;
 }
 
 /**
- * The statements an #INCLUDE stands for: those of the file it names, read
- * and parsed; none if the file is part of the program already.
+ * Whether a name is FreeBASIC's file.bi, in either case.
  *
- * @param pr       the program
- * @param include  the INCLUDE
- * @param arena    where the tree goes
- * @return         the statements, or NULL
+ * @param name    the name
+ * @param length  its length
+ * @return        true if it is
  */
-static ast_node_t *included(program_t *pr, const ast_node_t *include, ast_arena_t *arena) {
-    if (include->length > KERNAL_NAME_MAX) {
-        basic_raise(pr->errors, BASIC_ERR_FILE_NOT_FOUND, include->line);
+static bool is_file_bi(const char *name, uint32_t length) {
+    const char *file_bi = "FILE.BI";
+    for (uint32_t i = 0; i < length; i++) {
+        if (file_bi[i] == '\0' || wildcard_upper(name[i]) != file_bi[i]) {
+            return false;
+        }
     }
-    if (has_file(pr, include->text, include->length)) {
-        return NULL;
-    }
-    uint32_t index = add_file(pr, include->text, include->length, include->line);
-    if (rule_is_file_bi(include)) {
-        pr->files[index].text   = file_bi_text;
-        pr->files[index].length = sizeof file_bi_text - 1;
-    } else {
-        read_text(pr, index, include->line);
-    }
-    return parse_file(pr, index, arena);
+    return length == 7;
 }
 
 /**
- * RUN's first step: parses the program, each #INCLUDE at the top level of
- * a file replaced by the statements of the file it names (whose own
- * #INCLUDEs are replaced in turn).
+ * Reads the text of a file an #INCLUDE names, at the top of the
+ * preprocessor's free room; file.bi's is built in.
+ *
+ * @param pp       the preprocessor
+ * @param pr       the program
+ * @param index    the file's place, its name noted
+ * @param line     the #INCLUDE's line
+ * @param file_bi  true for file.bi
+ */
+static void include_text(preprocessor_t *pp, program_t *pr, uint32_t index, uint32_t line,
+                         bool file_bi) {
+    program_file_t *f = &pr->files[index];
+    if (file_bi) {
+        f->text   = pp_file_bi_text;
+        f->length = pp_file_bi_length;
+        return;
+    }
+    uint64_t size;
+    int64_t  r = text_size(pr, f->name, &size);
+    if (r == 0 && size > UINT32_MAX) {
+        pp_raise(pp, BASIC_ERR_OUT_OF_MEMORY, line);
+    }
+    r = r < 0 ? r : read_text(pr, index, pp_reserve(pp, size, line), size);
+    if (r < 0) {
+        pp_raise(pp, basic_kernal_error(r), line);
+    }
+}
+
+/**
+ * Finds a file an #INCLUDE names, for the preprocessor: its text is read
+ * once, however often it is named.
+ *
+ * @param pp      the preprocessor; its owner is the program
+ * @param name    the file's name
+ * @param length  its length
+ * @param line    the #INCLUDE's line
+ * @param source  gets the file
+ */
+static void include_file(preprocessor_t *pp, const char *name, uint32_t length, uint32_t line,
+                         pp_source_t *source) {
+    program_t *pr = pp->owner;
+    if (length > KERNAL_NAME_MAX) {
+        pp_raise(pp, BASIC_ERR_FILE_NOT_FOUND, line);
+    }
+    int index = find_file(pr, name, length);
+    if (index < 0) {
+        index = add_file(pr, name, length);
+        if (index < 0) {
+            pp_raise(pp, BASIC_ERR_TOO_MANY_FILES, line);
+        }
+        include_text(pp, pr, (uint32_t)index, line, is_file_bi(name, length));
+    }
+    const program_file_t *f = &pr->files[index];
+    *source =
+        (pp_source_t){ f->text, f->length, (uint32_t)index, f->name, is_file_bi(name, length) };
+}
+
+/**
+ * RUN's first step: preprocesses the program, the files it #INCLUDEs read
+ * in their places, and parses the text that gives.
  *
  * @param pr     the program: loaded, and BASIC
  * @param arena  where the tree goes
  * @return       the program's statements
  */
 ast_node_t *program_parse(program_t *pr, ast_arena_t *arena) {
-    pr->file_count   = 1;
-    pr->file_bi      = false;
-    pr->used         = pr->files[0].length;
-    ast_node_t *tree = parse_file(pr, 0, arena);
+    static preprocessor_t pp;
+    static parser_t       p;
+    pr->file_count = 1;
+    pr->used       = pr->files[0].length;
 
-    /* Splice each file in where it is named, and go on from its first
-     * statement, so that its own #INCLUDEs are seen too. */
-    ast_node_t **link = &tree;
-    while (*link) {
-        ast_node_t *node = *link;
-        if (node->kind != AST_INCLUDE) {
-            link = &node->next;
-            continue;
-        }
-        ast_node_t *statements = included(pr, node, arena);
-        ast_node_t *tail       = statements;
-        while (tail && tail->next) {
-            tail = tail->next;
-        }
-        if (tail) {
-            tail->next = node->next;
-            *link      = statements;
-        } else {
-            *link = node->next;
-        }
-    }
-    return tree;
+    /* The text, after the program's own. */
+    pp_init(&pp, pr->errors, pr->io, pr->area + pr->used, pr->room - pr->used);
+    pp.include              = include_file;
+    pp.owner                = pr;
+    const program_file_t *f = &pr->files[0];
+    pp_program(&pp, &(pp_source_t){ f->text, f->length, 0, f->name, false });
+
+    parser_init(&p, pp.out, (uint32_t)pp.used, false, arena, pr->errors);
+    return parser_parse(&p);
 }
 
 /**

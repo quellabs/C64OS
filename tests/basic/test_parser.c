@@ -629,8 +629,6 @@ static void test_files_and_data(void) {
                   "(RESTORE levels) (READ level speed(i)) (LABEL levels) "
                   "(DATA \"EASY\" 1 \"HARD\" (- 4) (+ 2.5)) (RESTORE)"));
     CHECK(ready_tree_is("SHOW DRIVES: show pci: SHOW Usb", "(SHOW DRIVES) (SHOW pci) (SHOW Usb)"));
-    CHECK(tree_is("#INCLUDE \"UTILS.BAS\"\n#include once \"x.bas\"",
-                  "(INCLUDE \"UTILS.BAS\") (INCLUDE \"x.bas\")"));
     CHECK(fails("OPEN \"X\" FOR RANDOM AS 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("OPEN \"X\" AS 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("DATA k * 2, \"a\" + \"b\"", "(DATA (* k 2) (+ \"a\" \"b\"))"));
@@ -640,8 +638,7 @@ static void test_files_and_data(void) {
     CHECK(fails("DATA 1,", false, BASIC_ERR_EXPECTED_EXPRESSION, 1));
     CHECK(fails("READ -1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
     CHECK(fails("SHOW MEMORY", true, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("#INCLUDE UTILS", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("#INCLUDE twice \"x\"", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT 1: #INCLUDE \"x\"", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
 }
 
 /**

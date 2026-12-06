@@ -8,7 +8,7 @@
 #include "test.h"
 #include "basic/interpreter/interpreter.h"
 #include "basic/parser.h"
-#include "basic/rules/rules.h"
+#include "basic/preprocessor/preprocessor.h"
 #include "basic/semantic.h"
 #include "machine.h"
 #include "drive.h"
@@ -38,7 +38,8 @@ static void reset(void) {
 
 /**
  * Parses and analyses a source text, as the session does (check_line):
- * after REPARSE only parsed, to the cut.
+ * after REPARSE only parsed, to the cut. A program goes through the
+ * preprocessor first, as program.c does; it serves file.bi itself.
  *
  * @param src     the source text
  * @param prompt  true for a line at READY.
@@ -49,24 +50,24 @@ static void reset(void) {
  */
 static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parser_t *p,
                          semantic_t *s) {
-    errors.position = NULL;
+    static preprocessor_t pp;
+    static char           text[64 * 1024];
+    uint32_t              length = (uint32_t)strlen(src);
+    errors.position              = NULL;
+    if (!prompt) {
+        pp_init(&pp, &errors, &machine_io, text, sizeof text);
+        pp_program(&pp, &(pp_source_t){ src, length, 0, "TEST.BAS", false });
+        src    = pp.out;
+        length = (uint32_t)pp.used;
+    }
+
     ast_arena_init(arena, tree_memory, sizeof tree_memory, &errors);
-    parser_init(p, src, (uint32_t)strlen(src), prompt, arena, &errors);
+    parser_init(p, src, length, prompt, arena, &errors);
     semantic_init(s, &symbols, arena, prompt, &errors);
     ast_node_t *tree = parser_parse(p);
     errors.position  = NULL;
     if (errors.cut) {
         basic_raise(&errors, BASIC_ERR_SYNTAX, errors.line);
-    }
-
-    /* The loader takes #INCLUDE "file.bi" away (program.c); its constants
-     * are tested with a program on the drive (FILEBI.BAS). */
-    for (ast_node_t **link = &tree; *link;) {
-        if ((*link)->kind == AST_INCLUDE && rule_is_file_bi(*link)) {
-            *link = (*link)->next;
-        } else {
-            link = &(*link)->next;
-        }
     }
     semantic_analyze(s, tree);
     return tree;
@@ -5212,6 +5213,171 @@ static void test_suffixes(void) {
     CHECK(prints("CONST s% = \"x\"\n"
                  "PRINT s",
                  "x\n"));
+}
+
+/**
+ * The preprocessor's #define: macros with and without parameters, "#"
+ * and "##", variadic ones, #undef, and macros made of others.
+ */
+static void test_pp_define(void) {
+    CHECK(prints("#define N 3\n"
+                 "#define TWICE(x) ((x) * 2)\n"
+                 "PRINT TWICE(N + 1)",
+                 " 8\n"));
+    CHECK(prints("#define S(a) #a\n"
+                 "#define J(a, b) a##b\n"
+                 "DIM xy AS INTEGER = 4\n"
+                 "PRINT S( q \"r\" ); J( x , y )",
+                 "q \"r\" 4\n"));
+    CHECK(prints("#define F(a, b...) b\n"
+                 "#define L __LINE__\n"
+                 "PRINT F(1, 2; 3); L\n"
+                 "PRINT L",
+                 " 2 3 3\n"
+                 " 4\n"));
+    CHECK(prints("#define A 1\n"
+                 "#define A 1\n"
+                 "#undef A\n"
+                 "#ifndef A\n"
+                 "PRINT \"gone\"\n"
+                 "#endif",
+                 "gone\n"));
+    CHECK(prints("#define A B + 1\n"
+                 "#define B 2\n"
+                 "PRINT A",
+                 " 3\n"));
+    CHECK(stops("#define A 1\n"
+                "#define A 2",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define PRINT 1", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("#define A A + 1\n"
+                "PRINT A",
+                BASIC_ERR_RECURSIVE_DEFINE, 2));
+    CHECK(stops("#define F(x) x\n"
+                "PRINT F(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+}
+
+/**
+ * The preprocessor's #macro, whose statements end at each line, and
+ * __FUNCTION__ and __FUNCTION_NQ__, the procedure they are in.
+ */
+static void test_pp_macro(void) {
+    CHECK(prints("#macro SHOW(a, b)\n"
+                 "    PRINT a\n"
+                 "    PRINT b\n"
+                 "#endmacro\n"
+                 "SHOW(1, \"two\")\n"
+                 "PRINT __LINE__",
+                 " 1\n"
+                 "two\n"
+                 " 6\n"));
+    CHECK(stops("#macro M\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_ENDMACRO, 2));
+    CHECK(stops("#endmacro", BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("TYPE T\n"
+                 "    x AS INTEGER\n"
+                 "    DECLARE SUB m()\n"
+                 "    DECLARE PROPERTY p AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB T.m()\n"
+                 "    PRINT __FUNCTION__\n"
+                 "END SUB\n"
+                 "PROPERTY T.p AS INTEGER\n"
+                 "    PRINT __FUNCTION__\n"
+                 "    RETURN 1\n"
+                 "END PROPERTY\n"
+                 "SUB lower()\n"
+                 "    PRINT __FUNCTION__; LEN(__FUNCTION__)\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.m\n"
+                 "PRINT r.p\n"
+                 "lower\n"
+                 "PRINT __FUNCTION__",
+                 "T.M\n"
+                 "T.P.property.get\n"
+                 " 1\n"
+                 "LOWER 5\n"
+                 "__FB_MAINPROC__\n"));
+}
+
+/**
+ * The preprocessor's #if family: expressions as fbc works them out,
+ * defined(), and the errors in them.
+ */
+static void test_pp_conditions(void) {
+    CHECK(prints("#define V 3\n"
+                 "#if V * 2 = 6 ANDALSO defined(V)\n"
+                 "PRINT \"a\"\n"
+                 "#elseif V\n"
+                 "PRINT \"b\"\n"
+                 "#else\n"
+                 "PRINT \"c\"\n"
+                 "#endif\n"
+                 "#if -2 ^ 2 = -4 AND NOT 1 = 2 AND 7 \\ 2 = 3\n"
+                 "PRINT \"d\"\n"
+                 "#endif\n"
+                 "#if \"abc\" = \"abc\"\n"
+                 "PRINT \"e\"\n"
+                 "#endif",
+                 "a\n"
+                 "d\n"
+                 "e\n"));
+    CHECK(prints("#ifdef __FB_64BIT__\n"
+                 "#ifndef __FB_WIN32__\n"
+                 "PRINT __FB_VERSION__; \" \"; __FB_LANG__\n"
+                 "#endif\n"
+                 "#endif",
+                 "1.10.1 fb\n"));
+    CHECK(stops("#if \"a\" = 1\n"
+                "#endif",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(stops("#if 1 \\ 0\n"
+                "#endif",
+                BASIC_ERR_DIVISION_BY_ZERO, 1));
+    CHECK(stops("#if\n"
+                "#endif",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("#if 1 2\n"
+                "#endif",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("#if f(1)\n"
+                "#endif",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+}
+
+/**
+ * The preprocessor's other directives and the errors of misplaced ones.
+ */
+static void test_pp_directives(void) {
+    CHECK(prints("#pragma once\n"
+                 "#lang \"fb\"\n"
+                 "#line 100\n"
+                 "PRINT __LINE__\n"
+                 "#assert 1 = 1\n"
+                 "PRINT 2",
+                 " 101\n"
+                 " 2\n"));
+    CHECK(stops("PRINT 1\n"
+                "#endif",
+                BASIC_ERR_ILLEGAL_OUTSIDE_COMPOUND, 2));
+    CHECK(stops("#if 1\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_PP_ENDIF, 2));
+    CHECK(stops("#if 1\n"
+                "#else\n"
+                "#else\n"
+                "#endif",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(stops("#assert 1 = 2", BASIC_ERR_ASSERT_FAILED, 1));
+    CHECK(stops("PRINT 1\n"
+                "#error stop here",
+                BASIC_ERR_USER_ERROR, 2));
+    CHECK(stops("#nothing", BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("#lang \"qb\"", BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("PRINT 1: #define A", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
 }
 
 /**
@@ -18919,6 +19085,10 @@ void test_interpreter(void) {
     test_enums_in_types();
     test_suffixes();
     test_suffixes_more();
+    test_pp_define();
+    test_pp_macro();
+    test_pp_conditions();
+    test_pp_directives();
     test_const_qualifier();
     test_const_qualifier_more();
     test_field_alignment();

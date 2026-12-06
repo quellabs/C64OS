@@ -3,6 +3,7 @@
  * themselves are read by the rules in rules/.
  */
 #include "basic/parser.h"
+#include "basic/preprocessor/preprocessor.h"
 #include "basic/rules/rules.h"
 
 /**
@@ -26,6 +27,7 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     p->prompt     = prompt;
     p->depth      = 0;
     p->procedure  = false;
+    p->routine    = NULL;
     p->all_static = false;
     p->types      = NULL;
     p->owner      = NULL;
@@ -289,17 +291,47 @@ void parser_top_level(parser_t *p, uint32_t line) {
 }
 
 /**
- * Whether the next token is the first on its line, as a label must be.
+ * Where a preprocessor mark that ends just before a place starts: "\x1F"
+ * then "B", or "L", digits and ";" (preprocessor.h).
+ *
+ * @param text  the source
+ * @param i     the place
+ * @return      the mark's start; i if no mark ends there
+ */
+static uint32_t mark_start(const char *text, uint32_t i) {
+    uint32_t j = i;
+    if (j >= 2 && text[j - 1] == 'B' && text[j - 2] == PP_MARK) {
+        return j - 2;
+    }
+    if (j == 0 || text[j - 1] != ';') {
+        return i;
+    }
+    j--;
+    while (j > 0 && text[j - 1] >= '0' && text[j - 1] <= '9') {
+        j--;
+    }
+    return j >= 2 && text[j - 1] == 'L' && text[j - 2] == PP_MARK ? j - 2 : i;
+}
+
+/**
+ * Whether the next token is the first on its line, as a label must be:
+ * only blanks and preprocessor marks come before it, after a line end or
+ * a macro's statement end.
  *
  * @param p  the parser
- * @return   true if only blanks come before it on its line
+ * @return   true if it is
  */
 static bool at_line_start(const parser_t *p) {
-    uint32_t i = lexer_peek(&p->lx).offset;
-    while (i > 0 && (p->lx.source[i - 1] == ' ' || p->lx.source[i - 1] == '\t')) {
-        i--;
+    const char *text = p->lx.source;
+    uint32_t    i    = lexer_peek(&p->lx).offset;
+    for (uint32_t before = i + 1; before != i;) {
+        before = i;
+        while (i > 0 && (text[i - 1] == ' ' || text[i - 1] == '\t')) {
+            i--;
+        }
+        i = mark_start(text, i);
     }
-    return i == 0 || p->lx.source[i - 1] == '\n';
+    return i == 0 || text[i - 1] == '\n' || text[i - 1] == PP_NEWLINE;
 }
 
 /**
@@ -642,7 +674,9 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_SHOW:
         return rule_show(p);
     case TOK_HASH:
-        return rule_include(p);
+        /* The preprocessor reads a directive first on its line. */
+        parser_raise(p, p->prompt ? BASIC_ERR_SYNTAX : BASIC_ERR_EXPECTED_END_OF_LINE,
+                     lexer_line(&p->lx));
     case TOK_STATIC:
         if (rule_is_procedure(lexer_lookahead(&p->lx))) {
             return rule_static_procedure(p);

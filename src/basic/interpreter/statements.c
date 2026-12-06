@@ -1062,10 +1062,7 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     case AST_BASE_INIT:
         break; /* the constructor made the base's part first (record_prologue) */
-    case AST_INCLUDE:
-        /* The loader replaces those at the top level of a program's files. */
-        interp_raise(in, BASIC_ERR_SYNTAX, node->line);
-    default: /* LABEL, DATA, SUB, FUNCTION: nothing to do here */
+    default:   /* LABEL, DATA, SUB, FUNCTION: nothing to do here */
         break;
     }
 }

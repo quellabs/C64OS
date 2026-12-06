@@ -285,6 +285,18 @@ as bugs.
   keeps its old value.
 - **Issue:** none filed.
 
+### A directive without its name
+
+- **fbc:** `#define`, `#ifdef` or `#ifndef` with nothing after it reports
+  its error on the next line, and names what is there: `#define` then
+  `PRINT 1` is "(2) error 14: Expected identifier, found 'PRINT'", and
+  `#ifdef` then `#endif` is "(2) error 3: Expected End-of-Line, found
+  '#'". The preprocessor reads the next token before it sees that the
+  line has ended.
+- **Expected:** the error on the directive's own line.
+- **BASIC:** `?EXPECTED IDENTIFIER ERROR` on the directive's line.
+- **Issue:** none filed (no issue or pull request found).
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

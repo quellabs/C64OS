@@ -38,6 +38,7 @@ typedef struct {
     bool              prompt;     /* a line typed at READY. */
     uint32_t          depth;      /* blocks open around the statement being read */
     bool              procedure;  /* reading a SUB's, FUNCTION's or the like's statements */
+    const ast_node_t *routine;    /* that SUB or FUNCTION, for __FUNCTION__; NULL: none */
     bool              all_static; /* reading those of one written ... STATIC: its variables are */
     parser_type_t    *types;      /* the TYPEs read so far */
     const ast_node_t *owner;      /* the TYPE of the member procedure being read, or NULL */

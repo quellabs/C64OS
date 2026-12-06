@@ -157,18 +157,22 @@ bool semantic_again(basic_error_t *e) {
 /**
  * Ends the checks after an error. The parser failing again on the source
  * stopped at a parse error (where it cannot stand in for what is missing)
- * leaves that parse error standing.
+ * leaves that parse error standing; but a parse error before where the
+ * preprocessor found one is reported, as fbc reads a program once.
  *
  * @param e  the error
  */
 void semantic_done(basic_error_t *e) {
-    if (e->halt && e->position && !e->cut) {
+    bool before =
+        e->preprocessed && e->halt == e->preprocessed && e->position && e->position < e->halt;
+    if (e->halt && e->position && !e->cut && !before) {
         e->code = e->halt_code;
         e->line = e->halt_line;
     }
-    e->position = NULL;
-    e->halt     = NULL;
-    e->cut      = NULL;
+    e->position     = NULL;
+    e->preprocessed = NULL;
+    e->halt         = NULL;
+    e->cut          = NULL;
 }
 
 /**

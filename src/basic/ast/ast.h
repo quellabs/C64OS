@@ -146,7 +146,6 @@
  *   READ      a: the variables (NAMEs)
  *   RESTORE   text: the label, if any
  *   SHOW      text: what to show (DRIVES, PCI or USB)
- *   INCLUDE   text: the file's name
  *   SUB       text: the name; a: the parameters (DECLs); body; d: for a
  *             member procedure (SUB Vec.show), the TYPE's name (a NAME);
  *             b: a STRING, its calling convention in op (TOK_CDECL,
@@ -262,7 +261,6 @@ typedef enum {
     AST_READ,
     AST_RESTORE,
     AST_SHOW,
-    AST_INCLUDE,
     AST_TYPE,
     AST_ENUM,
     AST_WITH,

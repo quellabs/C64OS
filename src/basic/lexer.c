@@ -1,5 +1,6 @@
 #include "basic/lexer.h"
 #include "basic/numeric.h"
+#include "basic/preprocessor/preprocessor.h"
 #include <float.h>
 #include <stddef.h>
 
@@ -119,9 +120,36 @@ static token_t make_error(const lexer_t *lx, basic_error_code_t error, uint32_t 
  * @param lx  the lexer
  */
 static void skip_to_line_end(lexer_t *lx) {
-    while (lx->state.pos < lx->length && lx->source[lx->state.pos] != '\n') {
+    while (lx->state.pos < lx->length && lx->source[lx->state.pos] != '\n'
+           && lx->source[lx->state.pos] != PP_NEWLINE) {
         lx->state.pos++;
     }
+}
+
+/**
+ * Reads a mark the preprocessor left in the text (preprocessor.h): "L",
+ * the next line's number and ";", or "B", after which file.bi's functions
+ * are keywords.
+ *
+ * @param lx  the lexer, at the mark
+ */
+static void skip_mark(lexer_t *lx) {
+    lx->state.pos++;
+    if (char_at(lx, 0) == 'B') {
+        lx->mode |= LEXER_FILE_BI;
+        lx->state.pos++;
+        return;
+    }
+
+    /* "L", the number, ";". */
+    uint32_t line = 0;
+    lx->state.pos++;
+    while (char_at(lx, 0) >= '0' && char_at(lx, 0) <= '9') {
+        line = line * 10 + (uint32_t)(char_at(lx, 0) - '0');
+        lx->state.pos++;
+    }
+    lx->state.pos++;
+    lx->state.line = line;
 }
 
 /**
@@ -195,6 +223,8 @@ static basic_error_code_t skip_blanks(lexer_t *lx) {
             }
         } else if (c == '\'') {
             skip_to_line_end(lx);
+        } else if (c == PP_MARK) {
+            skip_mark(lx);
         } else if (c == '_' && !is_name_char(d)) {
             if (!skip_continuation(lx)) {
                 return BASIC_ERR_SYNTAX;
@@ -481,7 +511,7 @@ static token_t scan_string(lexer_t *lx) {
 
     for (;;) {
         char c = char_at(lx, 0);
-        if (c == '\0' || c == '\n' || c == '\r') {
+        if (c == '\0' || c == '\n' || c == '\r' || c == PP_NEWLINE) {
             return make_error(lx, BASIC_ERR_SYNTAX, start - 1, line);
         }
         if (c == '"' && char_at(lx, 1) != '"') {
@@ -663,10 +693,11 @@ static token_t scan_token(lexer_t *lx) {
         return scan_string(lx);
     }
 
-    /* A newline, or an operator or punctuation. */
+    /* A newline (a #MACRO's lines are on one: PP_NEWLINE), or an operator
+     * or punctuation. */
     lx->state.pos++;
-    if (c == '\n') {
-        lx->state.line++;
+    if (c == '\n' || c == PP_NEWLINE) {
+        lx->state.line += c == '\n';
         return make_token(lx, TOK_NEWLINE, start, line);
     }
     token_type_t type = symbol(lx, c);
@@ -721,8 +752,10 @@ void lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t fi
  * @param mode  LEXER_COMMANDS and LEXER_FILE_BI
  */
 void lexer_mode(lexer_t *lx, uint32_t mode) {
+    /* A string's text starts after its opening quote. */
+    bool string     = lx->state.next.type == TOK_STRING_LITERAL;
     lx->mode        = mode;
-    lx->state.pos   = lx->state.next.offset;
+    lx->state.pos   = lx->state.next.offset - string;
     lx->state.line  = lx->state.next.line;
     lx->state.next  = scan_token(lx);
     lx->state.after = scan_token(lx);

@@ -276,7 +276,14 @@
     X(OVERRIDE_NOT_CONST, "OVERRIDE IS NOT A CONST MEMBER LIKE THE OVERRIDDEN METHOD", 0)          \
     X(OVERRIDE_CONST, "OVERRIDE IS A CONST MEMBER, BUT THE OVERRIDDEN METHOD IS NOT", 0)           \
     X(REFERENCE_NOT_INITIALIZED, "REFERENCE NOT INITIALIZED", 0)                                   \
-    X(ARRAY_OF_REFERENCES, "ARRAY OF REFERENCES - NOT SUPPORTED YET", 0)
+    X(ARRAY_OF_REFERENCES, "ARRAY OF REFERENCES - NOT SUPPORTED YET", 0)                           \
+    X(ILLEGAL_OUTSIDE_COMPOUND, "ILLEGAL OUTSIDE A COMPOUND STATEMENT", 0)                         \
+    X(RECURSIVE_DEFINE, "RECURSIVE DEFINE NOT ALLOWED", 0)                                         \
+    X(RECURSION_TOO_DEEP, "RECURSION LEVEL TOO DEEP", 0)                                           \
+    X(EXPECTED_PP_ENDIF, "EXPECTED '#ENDIF'", 0)                                                   \
+    X(EXPECTED_ENDMACRO, "EXPECTED 'ENDMACRO'", 0)                                                 \
+    X(ASSERT_FAILED, "#ASSERT CONDITION FAILED", 0)                                                \
+    X(USER_ERROR, "", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 
@@ -303,12 +310,17 @@ typedef struct {
      * again on the source up to there (halt), and the parse error
      * (halt_code, halt_line) stands if they find nothing (semantic_again). */
     const char        *position;
+    const char        *preprocessed; /* the position of the preprocessor's error */
     const char        *halt;
     basic_error_code_t halt_code;
     uint32_t           halt_line;
 
     /* NUMBERED: the number of an error that has no code (ERROR 12345). */
     int32_t number;
+
+    /* USER_ERROR: #ERROR's text, its message. */
+    const char *text;
+    uint32_t    text_length;
 
     /* While a program has an error handler (ON ERROR GOTO), basic_raise
      * hands it the error first: it does not come back if it takes it. */
