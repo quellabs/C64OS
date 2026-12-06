@@ -365,8 +365,8 @@ static void test_arrays(void) {
     /* REDIM sizes arrays declared without bounds, or declares new ones. */
     CHECK(passes("DIM n() AS STRING\nREDIM n(5)\nREDIM PRESERVE n(20)\nn(1) = \"A\""));
     CHECK(passes("REDIM b(5) AS DOUBLE\nb(0) = 1"));
-    CHECK(fails("DIM a(3) AS DOUBLE\nREDIM a(5)", BASIC_ERR_DUPLICATED_DEFINITION, 2));
-    CHECK(fails("REDIM c(5)", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(fails("DIM a(3) AS DOUBLE\nREDIM a(5)", BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(fails("REDIM c(5)", BASIC_ERR_DEFAULT_TYPES, 1));
     CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5)\nREDIM n(2, 2)", BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS,
                 3));
     CHECK(fails("DIM n() AS DOUBLE\nREDIM n(5) AS STRING", BASIC_ERR_DUPLICATED_DEFINITION, 2));
@@ -761,9 +761,9 @@ static void test_records(void) {
                      "fill x.list(): PRINT UBOUND(m(1).list); LBOUND(x.vs, 2)\n"
                      "DIM d(ANY) AS DOUBLE\nREDIM d(3)\nWITH x\n    REDIM .list(2)\nEND WITH"));
     CHECK(fails("TYPE T\n    a(3) AS DOUBLE\nEND TYPE\nDIM x AS T\nREDIM x.a(5)",
-                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 5));
     CHECK(fails("TYPE T\n    a AS DOUBLE\nEND TYPE\nDIM x AS T\nREDIM x.a(5)",
-                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 5));
     CHECK(fails("TYPE T\n    a(ANY) AS DOUBLE\nEND TYPE\nDIM x AS T\nREDIM x.a(1, 2)",
                 BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 5));
     CHECK(fails("TYPE T\n    a(ANY) AS DOUBLE\nEND TYPE\nDIM x AS T\nREDIM x.a(2) AS STRING",

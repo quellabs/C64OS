@@ -672,6 +672,24 @@ static bool fold_conversion(token_type_t type, double x, double *value) {
 }
 
 /**
+ * Whether an array's bounds are known before the program runs: else it is
+ * sized as it runs, and its bounds are not fixed (SYM_VAR_LENGTH).
+ *
+ * @param range  its first dimension's bounds, resolved
+ * @return       true if they are
+ */
+bool semantic_known_bounds(const ast_node_t *range) {
+    double value;
+    for (; range; range = range->next) {
+        if ((range->a && !semantic_fold(range->a, &value)) || !range->b
+            || !semantic_fold(range->b, &value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Works out a number before the program runs, where it can be: numbers,
  * CONSTs known so, and the arithmetic of them. An array with starting
  * values needs its bounds known so, as in FreeBASIC.

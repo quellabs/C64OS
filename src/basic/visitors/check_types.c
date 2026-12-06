@@ -2751,24 +2751,6 @@ static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast
 }
 
 /**
- * Whether an array's bounds are known before the program runs: else it is
- * sized as it runs, and its bounds are not fixed (SYM_VAR_LENGTH).
- *
- * @param range  its first dimension's bounds, resolved
- * @return       true if they are
- */
-static bool known_bounds(const ast_node_t *range) {
-    double value;
-    for (; range; range = range->next) {
-        if ((range->a && !semantic_fold(range->a, &value)) || !range->b
-            || !semantic_fold(range->b, &value)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/**
  * Checks a TYPE's FIELD = n: a number known before the program runs, as
  * fbc wants it (EXPECTED CONSTANT); FIELD = 1.5 and FIELD = 3 are, though
  * they pack nothing.
@@ -2814,7 +2796,7 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
             expect_static_start(s, decl, decl->b);
         }
         if (node->kind == AST_DIM && decl->a && decl->symbol && decl->symbol->kind == SYM_ARRAY
-            && !known_bounds(decl->a)) {
+            && !semantic_known_bounds(decl->a)) {
             decl->symbol->flags |= SYM_VAR_LENGTH;
         }
         if (decl->symbol && decl->symbol->node == decl) {

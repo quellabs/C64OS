@@ -2826,6 +2826,125 @@ static void test_clock_and_file_bi(void) {
 }
 
 /**
+ * Tests REDIM of what it cannot size again, as in fbc: an array DIM gave
+ * bounds known before the program runs (EXPECTED VAR-LEN ARRAY), a name
+ * that is no array or not seen (DEFAULT TYPES) and a field that is no
+ * array sized later; and an array DIM sized with bounds known only as it
+ * runs, which REDIM may size again, as fbc makes it dynamic.
+ */
+static void test_redim_fixed(void) {
+    CHECK(stops("DIM a(1) AS INTEGER\n"
+                "REDIM a(3)",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(stops("DIM a AS INTEGER\n"
+                "REDIM a(3)",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(stops("CONST c = 1\n"
+                "REDIM c(3)",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(stops("DIM a(1) AS INTEGER\n"
+                "REDIM a(3) AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DIM a(1) AS INTEGER\n"
+                "REDIM PRESERVE a(3)",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(stops("REDIM zz(3)",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("SUB q()\n"
+                "END SUB\n"
+                "REDIM q(3)",
+                BASIC_ERR_DEFAULT_TYPES, 3));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "REDIM f(3)",
+                BASIC_ERR_DEFAULT_TYPES, 4));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "REDIM t(3)",
+                BASIC_ERR_DEFAULT_TYPES, 4));
+    CHECK(stops("DIM s AS STRING\n"
+                "REDIM s(3)",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(stops("DIM a(1) AS INTEGER\n"
+                "SUB p()\n"
+                "  REDIM a(3)\n"
+                "END SUB",
+                BASIC_ERR_DEFAULT_TYPES, 3));
+    CHECK(stops("DIM SHARED a(1) AS INTEGER\n"
+                "SUB p()\n"
+                "  REDIM a(3)\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 3));
+    CHECK(stops("DIM a(1) AS INTEGER\n"
+                "REDIM a(3), b(2)",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(stops("DIM a(1) AS INTEGER\n"
+                "REDIM b(2) AS INTEGER, a(3)",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(stops("DIM a(1 TO 2) AS STRING\n"
+                "REDIM a(5)",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(stops("DIM a AS INTEGER\n"
+                "REDIM a(3) AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DIM a(1) AS INTEGER\n"
+                "DIM b() AS INTEGER\n"
+                "REDIM b(2), a(3)",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 3));
+    CHECK(stops("TYPE t\n"
+                "  x(1) AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS t\n"
+                "REDIM r.x(3)",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 5));
+    CHECK(prints("DIM n AS INTEGER = 5\n"
+                 "DIM a(n) AS INTEGER\n"
+                 "REDIM a(3)\n"
+                 "PRINT UBOUND(a)",
+                 " 3\n"));
+    CHECK(stops("TYPE t\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS t\n"
+                "REDIM r.y(3)",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 5));
+    CHECK(stops("TYPE t\n"
+                "  x(1) AS INTEGER\n"
+                "END TYPE\n"
+                "DIM r AS t\n"
+                "REDIM r.x(3) AS INTEGER",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 5));
+    CHECK(prints("DIM n AS INTEGER = 5\n"
+                 "DIM a(n) AS STRING\n"
+                 "a(5) = \"x\"\n"
+                 "REDIM PRESERVE a(7)\n"
+                 "PRINT UBOUND(a); a(5); LEN(a(7))",
+                 " 7x 0\n"));
+    CHECK(prints("DIM n AS INTEGER = 1\n"
+                 "DIM a(n, n) AS INTEGER\n"
+                 "REDIM a(2, 3)\n"
+                 "PRINT UBOUND(a, 2)",
+                 " 3\n"));
+    CHECK(prints("DIM n AS INTEGER = 1\n"
+                 "DIM a(n) AS INTEGER\n"
+                 "REDIM a(2) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 2\n"));
+    CHECK(stops("DIM n AS INTEGER = 1\n"
+                "DIM a(n) AS INTEGER\n"
+                "REDIM a(2, 2)",
+                BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 3));
+    CHECK(prints("DIM n AS INTEGER = 1\n"
+                 "DIM a(n) AS INTEGER\n"
+                 "ERASE a\n"
+                 "REDIM a(4)\n"
+                 "PRINT UBOUND(a)",
+                 " 4\n"));
+}
+
+/**
  * Tests the CONST qualifier, as in fbc: what is declared AS CONST type
  * (variables, arrays, parameters, fields, results) may be read but not
  * changed (CANNOT MODIFY A CONSTANT, and INVALID ASSIGNMENT where it is
@@ -16005,6 +16124,7 @@ void test_interpreter(void) {
     test_manage();
     test_clock_and_file_bi();
     test_procedure_attributes();
+    test_redim_fixed();
     test_const_qualifier();
     test_const_qualifier_more();
     test_field_alignment();

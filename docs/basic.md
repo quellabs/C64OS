@@ -392,7 +392,15 @@ stands only where `DIM SHARED` does: in the main program, outside any
 block. `REDIM` of an existing array may repeat its type, but not give
 another (`?DUPLICATED DEFINITION ERROR`, also for `INTEGER` and
 `LONGINT`). A name without dimensions is `?EXPECTED ARRAY ERROR` (a
-field's `?EXPECTED VAR-LEN ARRAY ERROR`), as in fbc. An index outside the bounds is
+field's `?EXPECTED VAR-LEN ARRAY ERROR`), as in fbc. `REDIM` sizes again
+only an array sized later: one of `DIM a()`, a `REDIM`'s, an array
+parameter, or one `DIM` sized with bounds known only as the program runs
+(`DIM a(n)`), which FreeBASIC makes dynamic too. An array whose bounds
+are numbers or `CONST`s is `?EXPECTED VAR-LEN ARRAY ERROR` (`?DUPLICATED
+DEFINITION ERROR` when the `REDIM` gives a type), and so is a field that
+is no array sized later; a `REDIM` without a type of a name that is no
+array, or of one not declared, is `?DEFAULT TYPES ...`, as it would
+declare an array of the default type. An index outside the bounds is
 `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
 `UBOUND(a)` and `LBOUND(a)` give the bounds (`UBOUND(a, 2)` for the second
 dimension). As in FreeBASIC, `UBOUND(a, 0)` is the number of dimensions
@@ -1876,7 +1884,7 @@ EXPRESSION ERROR` for an array.
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array; a name without dimensions in a `REDIM`, or a field in a `REDIM SHARED` (*before*) |
-| `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`) (*before*) |
+| `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`); a `REDIM` of an array whose bounds are numbers or `CONST`s, without a type, or of a field that is no array sized later (*before*) |
 | `SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE` | a `.` after a variable or array element that holds no record (`s.x` for a `STRING s`); after a field or a `FUNCTION`'s value it is `EXPECTED END-OF-LINE`, as in fbc (*before*) |
 | `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE` (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
@@ -1891,7 +1899,7 @@ EXPRESSION ERROR` for an array.
 | `CONSTRUCTOR HAS NO PUBLIC ACCESS`, `THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS`, `DESTRUCTOR HAS NO PUBLIC ACCESS` | a record made or destroyed outside its `TYPE`'s member procedures by a `PRIVATE` constructor or destructor (*before*) |
 | `EXPECTED ':'` | `PRIVATE`, `PUBLIC` or `PROTECTED` in a `TYPE` without `:` after it (*before*) |
 | `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor; a member `FUNCTION` that is set, `r.f = 1` (*before*) |
-| `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
+| `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a `REDIM` without a type of a name that is no array or not declared; `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |

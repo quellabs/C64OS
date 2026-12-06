@@ -410,6 +410,51 @@ static bool same_type(resolver_t *r, const ast_node_t *decl, const symbol_t *sym
 }
 
 /**
+ * Whether REDIM may size an array again: one sized later (DIM a(), a
+ * REDIM's, an array parameter) or one DIM sized with bounds known only as
+ * it runs, which FreeBASIC makes dynamic too.
+ *
+ * @param sym  the array
+ * @return     true if it may
+ */
+static bool resizable(const symbol_t *sym) {
+    if (sym->flags & SYM_DYNAMIC) {
+        return true;
+    }
+    return sym->node && sym->node->kind == AST_DECL && !sym->node->d
+           && !semantic_known_bounds(sym->node->a);
+}
+
+/**
+ * Checks the array a REDIM names, as fbc's hVarDecl does: without a type
+ * it must be an array REDIM may size again (EXPECTED VAR-LEN ARRAY), and
+ * a name that is no array or no variable seen here is DEFAULT TYPES, as
+ * it would declare one of the default type; with a type, anything else
+ * of its name is DUPLICATED DEFINITION, as is another type.
+ *
+ * @param r     the pass
+ * @param decl  the DECL
+ * @param sym   what its name names, or NULL
+ */
+static void expect_resizable(resolver_t *r, const ast_node_t *decl, const symbol_t *sym) {
+    bool typed = decl->op != TOK_NONE;
+    if (!typed && (!sym || sym->kind != SYM_ARRAY)) {
+        semantic_raise(r->s, BASIC_ERR_DEFAULT_TYPES, decl->line);
+    }
+    if (!sym) {
+        return;
+    }
+    if (sym->kind != SYM_ARRAY || !resizable(sym)) {
+        semantic_raise(r->s,
+                       typed ? BASIC_ERR_DUPLICATED_DEFINITION : BASIC_ERR_EXPECTED_VAR_LEN_ARRAY,
+                       decl->line);
+    }
+    if (typed && !same_type(r, decl, sym)) {
+        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+    }
+}
+
+/**
  * Resolves one name of a REDIM: an existing array sized later (names()),
  * or a new one if REDIM gives its type, as FreeBASIC allows: SHARED
  * after REDIM SHARED, which procedures see; STATIC in a procedure written
@@ -425,13 +470,11 @@ static void redim_name(resolver_t *r, ast_node_t *decl, uint32_t flags) {
     if (count == 0) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, decl->line);
     }
+    expect_resizable(r, decl, sym);
 
-    /* A new array, or an existing one sized later, with the same type and
-     * number of dimensions as before. */
+    /* A new array, or an existing one sized again, with the same number
+     * of dimensions as before. */
     if (!sym) {
-        if (decl->op == TOK_NONE) {
-            semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, decl->line);
-        }
         if (decl->flags & AST_READONLY) {
             semantic_raise(r->s, BASIC_ERR_EXPECTED_INITIALIZER, decl->line); /* never filled */
         }
@@ -439,10 +482,6 @@ static void redim_name(resolver_t *r, ast_node_t *decl, uint32_t flags) {
         sym       = declare_typed(r, decl, SYM_ARRAY,
                                   SYM_DYNAMIC | ((flags & AST_SHARED) ? SYM_SHARED : 0)
                                       | (kept ? SYM_STATIC : 0));
-    } else if (sym->kind != SYM_ARRAY || !(sym->flags & SYM_DYNAMIC)) {
-        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
-    } else if (decl->op != TOK_NONE && !same_type(r, decl, sym)) {
-        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
     } else if (sym->dimensions != 0 && sym->dimensions != count) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
     }
@@ -461,7 +500,7 @@ static void redim_field(resolver_t *r, ast_node_t *decl) {
     ast_walk(&r->base, decl->d);
     symbol_t *field = decl->d->symbol;
     if (field->kind != SYM_ARRAY || !(field->flags & SYM_DYNAMIC)) {
-        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, decl->line); /* fbc's hVarDecl */
     }
     if (!symbols_is_place(decl->d)) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, decl->line);
