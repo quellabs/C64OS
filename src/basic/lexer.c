@@ -498,9 +498,25 @@ static token_t scan_string(lexer_t *lx) {
 }
 
 /**
- * Scans a name or keyword, with an optional "$" after it, which fbc takes
- * after any name (left$ is LEFT, a$ is a). REM makes the rest of the line
- * a comment.
+ * Whether a type suffix follows a name here: %, &, !, # (but not ##) or $,
+ * as fbc reads one after any name or keyword (lex.bas, hReadIdentifier).
+ *
+ * @param lx  the lexer, just after the name
+ * @return    true if one does
+ */
+static bool at_suffix(const lexer_t *lx) {
+    char c = char_at(lx, 0);
+    if (c == '#') {
+        return char_at(lx, 1) != '#';
+    }
+    return c == '%' || c == '&' || c == '!' || c == '$';
+}
+
+/**
+ * Scans a name or keyword, with an optional type suffix after it (%, &, !,
+ * # or $), which fbc takes after any name and then, in its -lang fb,
+ * passes over: left$ is LEFT, a% is a, PRINT# is PRINT. REM makes the rest
+ * of the line a comment.
  *
  * @param lx  the lexer, at the first letter
  * @return    a keyword token, a TOK_IDENTIFIER, or a TOK_BAD (SYNTAX) for a
@@ -523,15 +539,15 @@ static token_t scan_name(lexer_t *lx) {
         return scan_token(lx);
     }
 
-    /* The "$" is not part of the name. */
-    bool dollar = char_at(lx, 0) == '$';
-    lx->state.pos += dollar;
+    /* The suffix is not part of the name. */
+    bool suffixed = at_suffix(lx);
+    lx->state.pos += suffixed;
     if (length > BASIC_NAME_MAX) {
         return make_error(lx, BASIC_ERR_SYNTAX, start, line);
     }
-    token_t t = make_token(lx, type, start, line);
-    t.length  = length;
-    t.dollar  = dollar;
+    token_t t  = make_token(lx, type, start, line);
+    t.length   = length;
+    t.suffixed = suffixed;
     return t;
 }
 

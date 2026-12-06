@@ -282,15 +282,15 @@ typedef enum {
  * set); for an identifier, the name as written. */
 typedef struct {
     token_type_t type;
-    uint32_t     line;   /* the program line it is on, from 1 */
-    uint32_t     offset; /* where its text starts in the source */
-    uint32_t     length; /* how long its text is */
-    double       number; /* TOK_NUMBER: the value */
-    int64_t      whole;  /* TOK_NUMBER of a whole-number type: the value exactly */
-    token_type_t kind;   /* TOK_NUMBER: its type, TOK_INTEGER and the others (numeric.h) */
-    uint32_t     error;  /* TOK_BAD: a basic_error_code_t */
-    bool         dollar; /* a name written with "$" */
-    bool         quotes; /* TOK_STRING_LITERAL: it holds doubled quotes */
+    uint32_t     line;     /* the program line it is on, from 1 */
+    uint32_t     offset;   /* where its text starts in the source */
+    uint32_t     length;   /* how long its text is */
+    double       number;   /* TOK_NUMBER: the value */
+    int64_t      whole;    /* TOK_NUMBER of a whole-number type: the value exactly */
+    token_type_t kind;     /* TOK_NUMBER: its type, TOK_INTEGER and the others (numeric.h) */
+    uint32_t     error;    /* TOK_BAD: a basic_error_code_t */
+    bool         suffixed; /* a name written with a type suffix: %, &, !, # or $ */
+    bool         quotes;   /* TOK_STRING_LITERAL: it holds doubled quotes */
 } token_t;
 
 token_type_t token_keyword(const char *text, uint32_t length);

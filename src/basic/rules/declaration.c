@@ -282,7 +282,7 @@ static bool indexes_follow(parser_t *p) {
  */
 static ast_node_t *declared_name(parser_t *p) {
     token_t t        = lexer_peek(&p->lx);
-    bool    suffixed = token_runtime(t.type) && t.dollar && lexer_lookahead(&p->lx) == TOK_EQUAL;
+    bool    suffixed = token_runtime(t.type) && t.suffixed && lexer_lookahead(&p->lx) == TOK_EQUAL;
     if (t.type >= TOK_KEYWORD_FIRST && !suffixed) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
     }
@@ -426,7 +426,7 @@ static void mark_reference(parser_t *p, ast_node_t *decl) {
  */
 static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bool readonly,
                             bool field, bool byref) {
-    if (field && lexer_peek(&p->lx).dollar) {
+    if (field && lexer_peek(&p->lx).suffixed) {
         parser_raise(p, BASIC_ERR_SYNTAX, lexer_line(&p->lx)); /* a$ AS INTEGER */
     }
     ast_node_t *decl = field ? parser_field_name(p, AST_DECL) : declared_name(p);
@@ -720,6 +720,7 @@ static void expect_passable(parser_t *p, const ast_node_t *decl) {
 /**
  * Reads one parameter: [BYREF | BYVAL] name [()] AS type [= value]. An
  * array is always passed BYREF, and takes neither word (as in FreeBASIC).
+ * One without AS is DEFAULT TYPES OR SUFFIXES ..., as fbc says.
  *
  * @param p  the parser
  * @return   its DECL node
@@ -743,7 +744,12 @@ static ast_node_t *parameter(parser_t *p) {
         }
         decl->flags |= AST_ARRAY;
     }
-    lexer_match(&p->lx, TOK_AS);
+
+    /* Without AS, a type would come from the name: not in fbc's -lang fb. */
+    if (lexer_peek(&p->lx).type != TOK_AS) {
+        parser_raise(p, BASIC_ERR_DEFAULT_TYPES, decl->line);
+    }
+    lexer_next(&p->lx);
     if (!rule_starts_type(lexer_peek(&p->lx).type)) {
         parser_raise(p, BASIC_ERR_ILLEGAL_SPECIFICATION, decl->line); /* f(a AS TO) */
     }

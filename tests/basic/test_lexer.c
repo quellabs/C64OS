@@ -167,7 +167,7 @@ static void test_radix(void) {
     CHECK(number_is("&HFFFFFFFFFFFFFFFF", -1.0));
     CHECK(error_is("&H1FFFFFFFFFFFFFFFF", BASIC_ERR_OVERFLOW));
     CHECK(error_is("$", BASIC_ERR_SYNTAX));
-    CHECK(lexes_to("a&h", TOK_IDENTIFIER, TOK_AMPERSAND, TOK_IDENTIFIER, TOK_SOURCE_END));
+    CHECK(lexes_to("a&h", TOK_IDENTIFIER, TOK_IDENTIFIER, TOK_SOURCE_END)); /* a&, as fbc */
     CHECK(lexes_to("a & \"x\"", TOK_IDENTIFIER, TOK_AMPERSAND, TOK_STRING_LITERAL, TOK_SOURCE_END));
     CHECK(lexes_to("0.5", TOK_NUMBER, TOK_SOURCE_END));
 }
@@ -261,18 +261,25 @@ static void test_operators(void) {
 }
 
 /**
- * Names: "$" after any name, which it is not part of (as in fbc), and the
- * length limit.
+ * Names: a type suffix after any name, which it is not part of (as in
+ * fbc), and the length limit.
  */
 static void test_names(void) {
     token_t t = first("LEFT$(s, 1)");
-    CHECK(t.type == TOK_LEFT && t.dollar && t.length == 4);
-    CHECK(first("LEFT(s, 1)").type == TOK_LEFT && !first("LEFT(s, 1)").dollar);
+    CHECK(t.type == TOK_LEFT && t.suffixed && t.length == 4);
+    CHECK(first("LEFT(s, 1)").type == TOK_LEFT && !first("LEFT(s, 1)").suffixed);
     CHECK(first("chr$(34)").type == TOK_CHR);
     t = first("score$ = 1");
-    CHECK(t.type == TOK_IDENTIFIER && t.dollar && t.length == 5);
+    CHECK(t.type == TOK_IDENTIFIER && t.suffixed && t.length == 5);
     t = first("PRINT$ 1");
-    CHECK(t.type == TOK_PRINT && t.dollar && t.length == 5);
+    CHECK(t.type == TOK_PRINT && t.suffixed && t.length == 5);
+
+    /* %, &, !, # and $ are suffixes; ## is not. */
+    t = first("a% = 1");
+    CHECK(t.type == TOK_IDENTIFIER && t.suffixed && t.length == 1);
+    CHECK(lexes_to("a& b!", TOK_IDENTIFIER, TOK_IDENTIFIER, TOK_SOURCE_END));
+    CHECK(lexes_to("PRINT#1", TOK_PRINT, TOK_NUMBER, TOK_SOURCE_END));
+    CHECK(first("a##").length == 1 && !first("a##").suffixed);
 
     /* 40 characters are fine, 41 are too many. */
     CHECK(first("abcdefghijabcdefghijabcdefghijabcdefghij").type == TOK_IDENTIFIER);

@@ -95,7 +95,7 @@ ast_node_t *parser_node(parser_t *p, ast_kind_t kind, uint32_t line) {
 token_t parser_name_token(parser_t *p) {
     rule_expect_no_macro(p);
     token_t t = lexer_peek(&p->lx);
-    if (token_runtime(t.type) && t.dollar) {
+    if (token_runtime(t.type) && t.suffixed) {
         parser_raise(p, BASIC_ERR_DEFAULT_TYPES, t.line);
     }
     if (token_runtime(t.type)) {
@@ -113,7 +113,7 @@ token_t parser_name_token(parser_t *p) {
  */
 void parser_expect_free_name(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
-    if ((token_runtime(t.type) && !t.dollar) || (t.type >= TOK_KEYWORD_FIRST && t.dollar)) {
+    if ((token_runtime(t.type) && !t.suffixed) || (t.type >= TOK_KEYWORD_FIRST && t.suffixed)) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
     }
 }
@@ -145,7 +145,7 @@ ast_node_t *parser_name(parser_t *p, ast_kind_t kind) {
  */
 ast_node_t *parser_field_name(parser_t *p, ast_kind_t kind) {
     token_t t = lexer_peek(&p->lx);
-    if (t.type >= TOK_KEYWORD_FIRST && t.dollar) {
+    if (t.type >= TOK_KEYWORD_FIRST && t.suffixed) {
         parser_raise(p, BASIC_ERR_SYNTAX, t.line); /* left$ AS INTEGER */
     }
     if (t.type < TOK_KEYWORD_FIRST || token_operator(t.type)) {
@@ -191,7 +191,7 @@ const ast_node_t *parser_find_type(const parser_t *p, const ast_node_t *name) {
  * @return   true if it names such a field
  */
 bool parser_own_field(const parser_t *p, token_t t) {
-    if (t.type < TOK_KEYWORD_FIRST || t.dollar) {
+    if (t.type < TOK_KEYWORD_FIRST || t.suffixed) {
         return false;
     }
     for (const ast_node_t *type = p->owner; type;

@@ -21,12 +21,14 @@
  * procedure, whose TYPE's name then goes to d. One of file.bi's functions,
  * once it is included, has a DECLARE there it does not match, as fbc says.
  *
- * @param p     the parser
- * @param kind  AST_SUB or AST_FUNCTION
- * @return      the node
+ * @param p        the parser
+ * @param keyword  SUB, FUNCTION or PROPERTY: a FUNCTION's node is a
+ *                 FUNCTION, any other's a SUB
+ * @return         the node
  */
-static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
-    token_t t = lexer_peek(&p->lx);
+static ast_node_t *procedure_name(parser_t *p, token_type_t keyword) {
+    ast_kind_t kind = keyword == TOK_FUNCTION ? AST_FUNCTION : AST_SUB;
+    token_t    t    = lexer_peek(&p->lx);
     if (token_file_bi(t.type)) {
         parser_raise(p, BASIC_ERR_RETURN_TYPE_MISMATCH, t.line); /* SUB filelen */
     }
@@ -38,6 +40,8 @@ static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
     owner->text       = node->text;
     owner->length     = node->length;
 
+    /* A member's name takes no suffix either (SUB T.m%). */
+    rule_expect_unsuffixed(p, keyword);
     token_t name = parser_name_token(p);
     node->text   = p->lx.source + name.offset;
     node->length = name.length;
@@ -471,7 +475,7 @@ static uint32_t override_attribute(parser_t *p) {
  */
 void rule_expect_unsuffixed(parser_t *p, token_type_t keyword) {
     token_t name = lexer_peek(&p->lx);
-    if (!name.dollar || (keyword != TOK_SUB && keyword != TOK_FUNCTION)) {
+    if (!name.suffixed || (keyword != TOK_SUB && keyword != TOK_FUNCTION)) {
         return;
     }
     if (keyword == TOK_SUB) {
@@ -756,7 +760,7 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
         node = operator_head(p, t);
     } else {
         rule_expect_unsuffixed(p, t.type);
-        node       = procedure_name(p, t.type == TOK_FUNCTION ? AST_FUNCTION : AST_SUB);
+        node       = procedure_name(p, t.type);
         node->line = t.line;
         procedure_attributes(p, node);
         node->a = rule_parameters(p);

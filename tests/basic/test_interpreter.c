@@ -4995,6 +4995,341 @@ static void test_enums_overloads(void) {
 }
 
 /**
+ * Type suffixes (%, &, !, # and $) after names and keywords, which fbc's
+ * -lang fb reads and passes over; a declaration with one and no AS type is
+ * DEFAULT TYPES OR SUFFIXES ... (outputs and errors from fbc).
+ */
+static void test_suffixes(void) {
+    CHECK(stops("a% = 3\n"
+                "PRINT a%",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("DIM a% = 3\n"
+                "PRINT a%; a",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(prints("DIM a AS INTEGER = 3\n"
+                 "PRINT a%",
+                 " 3\n"));
+    CHECK(stops("DIM x! = 1.5\n"
+                "PRINT x!",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DIM x# = 1.5\n"
+                "PRINT x#",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DIM x& = 7\n"
+                "PRINT x&",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DIM s$ = \"hi\"\n"
+                "PRINT s$; s",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(prints("CONST k% = 3\n"
+                 "PRINT k%; k",
+                 " 3 3\n"));
+    CHECK(prints("DIM a AS STRING\n"
+                 "PRINT a%",
+                 "\n"));
+    CHECK(prints("DIM a% AS INTEGER",
+                 ""));
+    CHECK(stops("FUNCTION f%(x AS INTEGER)\n"
+                "  RETURN x * 2\n"
+                "END FUNCTION\n"
+                "PRINT f%(3); f(4)",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("FUNCTION f$()\n"
+                "  f$ = \"x\"\n"
+                "END FUNCTION\n"
+                "PRINT f$()",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("SUB p(a%)\n"
+                "  PRINT a%\n"
+                "END SUB\n"
+                "p 5",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DIM a% = 1\n"
+                "DIM a! = 2\n"
+                "PRINT a%; a!",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(prints("ENUM E\n"
+                 "  a%\n"
+                 "END ENUM\n"
+                 "PRINT a%",
+                 " 0\n"));
+    CHECK(stops("DIM a%(3)\n"
+                "a%(1) = 5\n"
+                "PRINT a%(1); a(1)",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DIM a&& = 5",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("x = 3\n"
+                "PRINT x",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("TYPE T\n"
+                "  a% \n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(prints("DIM a AS UBYTE = 3\n"
+                 "PRINT a%",
+                 "3\n"));
+    CHECK(prints("CONST k% AS INTEGER = 3\n"
+                 "PRINT k",
+                 " 3\n"));
+    CHECK(prints("DIM a AS SINGLE = 2\n"
+                 "PRINT a!; a#",
+                 " 2 2\n"));
+    CHECK(prints("DIM a AS LONG = 2\n"
+                 "PRINT a&",
+                 " 2\n"));
+    CHECK(stops("FOR i% = 1 TO 2\n"
+                "PRINT i%\n"
+                "NEXT",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("DIM a AS INTEGER = 1\n"
+                 "IF% a = 1 THEN% PRINT% \"y\"",
+                 "y\n"));
+    CHECK(stops("DIM a AS STRING = \"x\"\n"
+                "DIM b AS STRING = \"y\"\n"
+                "PRINT a&b",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(stops("DIM a AS STRING = \"x\"\n"
+                "PRINT a& \"z\"",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM a AS INTEGER = 1\n"
+                "PRINT a&h10",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(prints("PRINT left%(\"abc\", 1)",
+                 "a\n"));
+    CHECK(prints("PRINT left$(\"abc\", 1)",
+                 "a\n"));
+    CHECK(prints("PRINT chr!(65)",
+                 "A\n"));
+    CHECK(prints("PRINT len#(\"abc\")",
+                 " 3\n"));
+    CHECK(prints("DIM a% AS STRING = \"q\"\n"
+                 "PRINT a%",
+                 "q\n"));
+    CHECK(stops("SUB p%()\n"
+                "END SUB",
+                BASIC_ERR_INVALID_CHARACTER, 1));
+    CHECK(stops("TYPE T\n"
+                "  a% AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.a% = 4\n"
+                 "PRINT t.a%",
+                 " 4\n"));
+    CHECK(prints("SUB p(a% AS INTEGER)\n"
+                 "  PRINT a%\n"
+                 "END SUB\n"
+                 "p 5",
+                 " 5\n"));
+    CHECK(stops("FUNCTION f%() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("FUNCTION f() AS INTEGER\n"
+                 "  RETURN 1\n"
+                 "END FUNCTION\n"
+                 "PRINT f%(); f#",
+                 " 1 1\n"));
+    CHECK(prints("SUB p()\n"
+                 "  PRINT \"p\"\n"
+                 "END SUB\n"
+                 "p%\n"
+                 "p!()",
+                 "p\n"
+                 "p\n"));
+    CHECK(stops("DIM a AS INTEGER = 1\n"
+                "PRINT a##",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(prints("DIM a# AS DOUBLE = 1.5\n"
+                 "PRINT a",
+                 " 1.5\n"));
+    CHECK(stops("DIM left% = 1",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DIM left% AS INTEGER = 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("GOTO x%\n"
+                 "x%:\n"
+                 "PRINT \"l\"",
+                 "l\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "FOR i% = 1 TO 2\n"
+                 "NEXT i!\n"
+                 "PRINT i",
+                 " 3\n"));
+    CHECK(prints("CONST k! = 2.5\n"
+                 "PRINT k",
+                 " 2.5\n"));
+    CHECK(prints("ENUM E%\n"
+                 "  a\n"
+                 "END ENUM",
+                 ""));
+    CHECK(prints("TYPE T%\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE",
+                 ""));
+    CHECK(prints("DIM a AS INTEGER% = 3\n"
+                 "PRINT a",
+                 " 3\n"));
+    CHECK(prints("REDIM a%(3) AS INTEGER\n"
+                 "a(1) = 2\n"
+                 "PRINT a%(1)",
+                 " 2\n"));
+    CHECK(prints("VAR a% = 3\n"
+                 "PRINT a",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t%.a = 4\n"
+                 "PRINT t.a",
+                 " 4\n"));
+    CHECK(prints("DIM a AS INTEGER = 2\n"
+                 "PRINT a#",
+                 " 2\n"));
+    CHECK(prints("DIM a AS INTEGER = 2\n"
+                 "PRINT a!",
+                 " 2\n"));
+    CHECK(prints("DIM SHARED a% AS INTEGER = 3\n"
+                 "PRINT a",
+                 " 3\n"));
+    CHECK(prints("DIM AS INTEGER a% = 3\n"
+                 "PRINT a",
+                 " 3\n"));
+    CHECK(prints("DIM a AS INTEGER = 1, b AS INTEGER = 2\n"
+                 "SWAP a%, b&\n"
+                 "PRINT a; b",
+                 " 2 1\n"));
+    CHECK(prints("PRINT mid%(\"abc\", 2)",
+                 "bc\n"));
+    CHECK(prints("CONST s$ = \"x\"\n"
+                 "PRINT s",
+                 "x\n"));
+    CHECK(prints("CONST s% = \"x\"\n"
+                 "PRINT s",
+                 "x\n"));
+}
+
+/**
+ * More type suffixes: on parameters (any parameter without AS is DEFAULT
+ * TYPES OR SUFFIXES ...), member procedures, fields, ENUMs and statements.
+ */
+static void test_suffixes_more(void) {
+    CHECK(stops("SUB p(a)\n"
+                "END SUB",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("SUB p(a%)\n"
+                "END SUB",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("SUB p(BYVAL a%)\n"
+                "END SUB",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DECLARE SUB p(a%)",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("SUB p(a$, b AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("SUB p(a%())\n"
+                "END SUB",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("FUNCTION f(a) AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("TYPE T\n"
+                "  DECLARE SUB m(a%)\n"
+                "END TYPE",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB T.m%()\n"
+                "  PRINT this.a%; a!\n"
+                "END SUB\n"
+                "DIM t AS T\n"
+                "t.a = 2\n"
+                "t.m%\n"
+                "WITH t\n"
+                "  PRINT .a#\n"
+                "END WITH",
+                BASIC_ERR_INVALID_CHARACTER, 5));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT E.b%; E%.b",
+                 " 1 1\n"));
+    CHECK(stops("TYPE T\n"
+                "  CONST k AS INTEGER = 4\n"
+                "END TYPE\n"
+                "PRINT T.k%; T!.k",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(prints("DIM a(2) AS INTEGER\n"
+                 "a(1) = 3\n"
+                 "PRINT UBOUND(a%); a&(1)",
+                 " 2 3\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "PRINT LEN(s!); s$",
+                 " 3abc\n"));
+    CHECK(prints("FUNCTION f(x AS INTEGER) AS INTEGER\n"
+                 "  f% = x + 1\n"
+                 "END FUNCTION\n"
+                 "PRINT f(1)",
+                 " 2\n"));
+    CHECK(prints("FUNCTION f(x AS INTEGER) AS INTEGER\n"
+                 "  RETURN% x + 1\n"
+                 "END FUNCTION\n"
+                 "PRINT f(1)",
+                 " 2\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DO% WHILE i < 2\n"
+                 "  i += 1\n"
+                 "LOOP%\n"
+                 "PRINT i",
+                 " 2\n"));
+    CHECK(prints("DIM a AS INTEGER = 5\n"
+                 "SELECT CASE% a\n"
+                 "CASE% 5\n"
+                 "  PRINT \"five\"\n"
+                 "END% SELECT%",
+                 "five\n"));
+    CHECK(prints("PRINT 1: END% 0",
+                 " 1\n"));
+    CHECK(prints("DIM a AS INTEGER = 5\n"
+                 "PRINT a; :PRINT \"x\"",
+                 " 5x\n"));
+    CHECK(prints("DIM a AS INTEGER = 5\n"
+                 "PRINT a!;a#",
+                 " 5 5\n"));
+    CHECK(prints("DIM a AS DOUBLE = 2\n"
+                 "a# += 1\n"
+                 "a! *= 2\n"
+                 "PRINT a",
+                 " 6\n"));
+    CHECK(prints("SUB q(BYREF x AS INTEGER)\n"
+                 "  x = 9\n"
+                 "END SUB\n"
+                 "DIM a AS INTEGER\n"
+                 "q a%\n"
+                 "PRINT a",
+                 " 9\n"));
+    CHECK(prints("DIM a AS INTEGER = 5\n"
+                 "PRINT -a%",
+                 "-5\n"));
+    CHECK(prints("DIM a% AS INTEGER, b& AS LONG\n"
+                 "PRINT a; b",
+                 " 0 0\n"));
+    CHECK(prints("DIM AS STRING s$, t%\n"
+                 "PRINT \"[\"; s; t; \"]\"",
+                 "[]\n"));
+}
+
+/**
  * ENUMs inside a TYPE: Type.Enum, Type.name, record.name, and their names
  * alone inside the TYPE and its member procedures (probes against fbc).
  */
@@ -18582,6 +18917,8 @@ void test_interpreter(void) {
     test_enums_shared_names();
     test_enums_overloads();
     test_enums_in_types();
+    test_suffixes();
+    test_suffixes_more();
     test_const_qualifier();
     test_const_qualifier_more();
     test_field_alignment();

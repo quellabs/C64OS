@@ -141,13 +141,22 @@ STRING)`, `hex(255)` the built-in), as are those that overload it in turn
 `?DUPLICATED DEFINITION ERROR`. Like any `SUB`, those that are statements
 may hold their values in parentheses: `CLS()`, `LOCATE(1, 2)`.
 
-Any name may be written with `$` after it, as FreeBASIC allows: `LEFT$` is
-`LEFT`, `CHR$` is `CHR`, and `a$` is the variable `a`, whatever its type.
-The `$` gives no type: `DIM a$` without `AS` is `?DEFAULT TYPES OR
-SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB ERROR`, a
-`SUB` named with `$` is `?INVALID CHARACTER ERROR` and a field `?SYNTAX
-ERROR`, as in fbc. Next to each other, string literals are one: `"a" "b"`
-is `"ab"`.
+Any name or keyword may be written with a type suffix after it, `%`,
+`&`, `!`, `#` or `$`, which FreeBASIC reads and then passes over:
+`LEFT$` is `LEFT`, `CHR$` is `CHR`, `a%` and `a!` are the variable `a`,
+whatever its type, and `IF% a THEN%` is `IF a THEN`. Only `##` is no
+suffix. So `PRINT#1, x` is `PRINT 1, x`, to the screen: a file number
+needs a space before its `#` (`PRINT #1, x`), as in fbc. Next to a name,
+`&` is a suffix too: `a&b` is `a&` and then `b` (`?EXPECTED END-OF-LINE
+ERROR`); `a & b` joins.
+
+A suffix gives no type: `DIM a%` or `DIM a$` without `AS` is `?DEFAULT
+TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB
+ERROR`, and so is a parameter without `AS`, with a suffix or not (`SUB
+p(a%)`, `SUB p(a)`). With `AS` the suffix may be any: `DIM a% AS STRING`
+is a `STRING`. A `SUB` named with a suffix is `?INVALID CHARACTER ERROR`
+(`SUB T.m%` too) and a field `?SYNTAX ERROR`, as in fbc. Next to each
+other, string literals are one: `"a" "b"` is `"ab"`.
 
 ### Types
 
@@ -2014,7 +2023,7 @@ EXPRESSION ERROR` for an array.
 | `CONSTRUCTOR HAS NO PUBLIC ACCESS`, `THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS`, `DESTRUCTOR HAS NO PUBLIC ACCESS` | a record made or destroyed outside its `TYPE`'s member procedures by a `PRIVATE` constructor or destructor (*before*) |
 | `EXPECTED ':'` | `PRIVATE`, `PUBLIC` or `PROTECTED` in a `TYPE` without `:` after it (*before*) |
 | `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor; a member `FUNCTION` that is set, `r.f = 1` (*before*) |
-| `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a `REDIM` without a type of a name that is no array or not declared; `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
+| `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a `DIM` of a name with a suffix and no `AS` (`DIM a% = 1`); a parameter without `AS`; a `REDIM` without a type of a name that is no array or not declared; `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |
