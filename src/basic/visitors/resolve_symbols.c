@@ -181,6 +181,9 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     sym->declared      = decl->op;
     sym->flags         = flags;
     sym->node          = decl;
+    if (decl->kind == AST_DECL && (decl->flags & AST_READONLY)) {
+        sym->flags |= SYM_READONLY; /* AS CONST type */
+    }
     give_slot(r, sym);
     decl->symbol = sym;
     return sym;
@@ -293,7 +296,8 @@ static void resolve_length(resolver_t *r, const ast_node_t *typed) {
 
 /**
  * Resolves DIM and STATIC: each name's bounds and starting value, then
- * the name itself.
+ * the name itself. One declared AS CONST type must have a starting value
+ * (EXPECTED INITIALIZER), as nothing may give it one later.
  *
  * @param r     the pass
  * @param node  the DIM
@@ -306,6 +310,9 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
         if (decl->d) {
             define_static(r, decl);
             continue;
+        }
+        if ((decl->flags & AST_READONLY) && !decl->b) {
+            semantic_raise(r->s, BASIC_ERR_EXPECTED_INITIALIZER, decl->line);
         }
 
         bool     array = decl->flags & AST_ARRAY;
@@ -369,9 +376,13 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
                                 record, flags);
 
         /* A number without a type written is of its value's type, as in
-         * fbc: VAR n = 5 is an INTEGER. */
+         * fbc: VAR n = 5 is an INTEGER. A VAR of a CONST value is CONST
+         * too, as the type it takes is the value's whole type. */
         if (type == TYPE_DOUBLE && decl->op == TOK_NONE) {
             sym->declared = numeric_keyword(decl->b);
+        }
+        if (node->kind == AST_VAR && semantic_readonly(decl->b)) {
+            sym->flags |= SYM_READONLY;
         }
         if (node->kind == AST_CONST) {
             fold_constant(sym, decl);
@@ -420,6 +431,9 @@ static void redim_name(resolver_t *r, ast_node_t *decl, uint32_t flags) {
     if (!sym) {
         if (decl->op == TOK_NONE) {
             semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, decl->line);
+        }
+        if (decl->flags & AST_READONLY) {
+            semantic_raise(r->s, BASIC_ERR_EXPECTED_INITIALIZER, decl->line); /* never filled */
         }
         bool kept = (flags & AST_STATIC) && r->procedure;
         sym       = declare_typed(r, decl, SYM_ARRAY,
@@ -490,6 +504,23 @@ static ast_node_t *for_record(resolver_t *r, ast_node_t *value, const char *name
 }
 
 /**
+ * Checks that a FOR loop's counter may change, as fbc does: one it
+ * declares AS CONST type CANNOT MODIFY A CONSTANT; a CONST variable it
+ * counts with is no scalar counter (EXPECTED SCALAR COUNTER).
+ *
+ * @param r        the pass
+ * @param counter  the counter, a DECL or NAME, resolved
+ */
+static void expect_changing_counter(resolver_t *r, const ast_node_t *counter) {
+    if (counter->kind == AST_DECL && (counter->flags & AST_READONLY)) {
+        semantic_raise(r->s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, counter->line);
+    }
+    if (counter->kind == AST_NAME && semantic_readonly(counter)) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_SCALAR_COUNTER, counter->line);
+    }
+}
+
+/**
  * Resolves a FOR loop's head: its range, then its variable, which a FOR
  * that declares it keeps in a scope of the loop's own.
  *
@@ -506,6 +537,7 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
     } else {
         ast_walk(&r->base, node->a);
     }
+    expect_changing_counter(r, node->a);
     if (node->a->kind == AST_MEMBER) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->a->line); /* a field */
         return;
@@ -527,7 +559,8 @@ static void for_statement(resolver_t *r, ast_node_t *node) {
 /**
  * Starts a WITH block: its record, then a scope of its own with the
  * block's variable for the record. That has no name: ".field" in the block
- * is a field of it (rule_with_record), of the innermost WITH's.
+ * is a field of it (rule_with_record), of the innermost WITH's. It is
+ * CONST if the record is.
  *
  * @param r     the pass
  * @param node  the WITH
@@ -540,7 +573,8 @@ static void with_statement(resolver_t *r, ast_node_t *node) {
         semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* WITH n, as fbc */
     }
     push(r, false, node->line);
-    declare(r, node, SYM_VARIABLE, TYPE_RECORD, sym->record, 0);
+    declare(r, node, SYM_VARIABLE, TYPE_RECORD, sym->record,
+            semantic_readonly(node->a) ? SYM_READONLY : 0); /* WITH a CONST record */
 }
 
 /**
@@ -643,7 +677,8 @@ static void parameter_defaults(resolver_t *r, const ast_node_t *node, const symb
 /**
  * Starts a SUB or FUNCTION: its scope, with its parameters, which take
  * the first slots of its frame; a member procedure's first is THIS, a
- * reference to the record it was called for, unless it is STATIC.
+ * reference to the record it was called for, unless it is STATIC (CONST
+ * in a CONST member procedure).
  *
  * @param r     the pass
  * @param node  the SUB or FUNCTION
@@ -654,8 +689,9 @@ static void procedure(resolver_t *r, ast_node_t *node) {
     r->s->within = node->symbol->owner;
     push(r, true, node->line);
     if (has_this(r)) {
+        uint32_t readonly = (r->procedure->flags & SYM_CONST_SELF) ? SYM_READONLY : 0;
         declare(r, this_node(r, AST_DECL, node->line), SYM_VARIABLE, TYPE_RECORD,
-                r->procedure->owner, SYM_PARAMETER | SYM_BYREF);
+                r->procedure->owner, SYM_PARAMETER | SYM_BYREF | readonly);
     }
 
     for (ast_node_t *param = node->a; param; param = param->next) {

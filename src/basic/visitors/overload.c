@@ -155,6 +155,34 @@ static int record_score(semantic_t *s, const ast_node_t *arg, const symbol_t *re
 }
 
 /**
+ * The score of an argument of its parameter's very type, as CONST changes
+ * it in fbc (hCheckOvlParam, symbCheckConstAssignTopLevel): where one is
+ * CONST and the other not, a BYREF parameter that is not CONST takes no
+ * CONST argument, else the fit is less than a full one; a BYVAL
+ * parameter takes either, the CONST one a little better.
+ *
+ * @param arg    the argument, checked
+ * @param param  the parameter's DECL
+ * @param score  its score as for a full fit (less for a base TYPE's)
+ * @return       the score, or -1 if it does not fit
+ */
+static int readonly_score(const ast_node_t *arg, const ast_node_t *param, int score) {
+    bool have  = semantic_readonly(arg);
+    bool want  = param->flags & AST_READONLY;
+    bool byref = semantic_byref(param);
+    if (have == want) {
+        return score;
+    }
+    if (byref && have) {
+        return -1;
+    }
+    if (score > CONVERT_TYPE) {
+        score -= CONVERT_CONV; /* fbc: OvlMatchScore(FB_DATATYPES, 0) */
+    }
+    return byref ? score : score + CONVERT_LEVEL * (want ? 2 : 1);
+}
+
+/**
  * How well an argument fits a parameter.
  *
  * @param s      the analysis
@@ -196,10 +224,12 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
         return -1;
     }
     if (level) {
-        return CONVERT_FULL - CONVERT_LEVEL * (int)level;
+        return readonly_score(arg, param, CONVERT_FULL - CONVERT_LEVEL * (int)level);
     }
-    return type == TYPE_DOUBLE ? convert_score(param->op, NULL, numeric_keyword(arg), NULL)
-                               : CONVERT_FULL;
+    if (type == TYPE_DOUBLE && numeric_keyword(arg) != param->op) {
+        return convert_score(param->op, NULL, numeric_keyword(arg), NULL);
+    }
+    return readonly_score(arg, param, CONVERT_FULL);
 }
 
 /**

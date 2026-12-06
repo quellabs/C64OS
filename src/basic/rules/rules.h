@@ -94,8 +94,8 @@ ast_node_t  *rule_type_name(parser_t *p, ast_kind_t kind);
 ast_node_t  *rule_colour_macro(parser_t *p);
 
 /* Declarations (declaration.c). */
-token_type_t rule_type(parser_t *p, ast_node_t **name);
-void         rule_set_type(ast_node_t *node, token_type_t type, ast_node_t *name);
+token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly);
+void         rule_set_type(ast_node_t *node, token_type_t type, ast_node_t *name, bool readonly);
 void         rule_typed(parser_t *p, ast_node_t *node);
 void         rule_result_type(parser_t *p, ast_node_t *node);
 ast_node_t  *rule_dim(parser_t *p);
@@ -138,6 +138,7 @@ ast_node_t *rule_select(parser_t *p);
 ast_node_t *rule_procedure(parser_t *p);
 ast_node_t *rule_static_procedure(parser_t *p);
 ast_node_t *rule_virtual_procedure(parser_t *p);
+bool        rule_is_const_procedure(parser_t *p);
 bool        rule_is_procedure(token_type_t type);
 ast_node_t *rule_jump(parser_t *p);
 ast_node_t *rule_error(parser_t *p);

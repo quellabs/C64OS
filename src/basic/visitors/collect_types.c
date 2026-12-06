@@ -150,6 +150,7 @@ static void add_fields(semantic_t *s, symbol_t *type) {
         bool dynamic      = array && (!decl->a || !decl->a->b || (decl->flags & AST_REDIM_FIELD));
         field->flags      = dynamic ? SYM_DYNAMIC : 0;
         field->flags |= access_flags(decl) | (own ? SYM_STATIC_MEMBER : 0);
+        field->flags |= (decl->flags & AST_READONLY) ? SYM_READONLY : 0;
         field->owner = type;
         field->slot  = own ? s->symbols->globals++ : type->frame++;
         field->node  = decl;
@@ -252,7 +253,9 @@ static const symbol_t *overridden(semantic_t *s, const symbol_t *type, const sym
 
 /**
  * Links a TYPE's member procedure to the VIRTUAL one of a base it
- * overrides, if any, checking that it gives the same result.
+ * overrides, if any, checking that it gives the same result (CONST or
+ * not alike), and that both are CONST member procedures or neither, as
+ * fbc does (symbCalcOverrideMatch).
  *
  * @param s     the analysis
  * @param type  the TYPE
@@ -263,8 +266,15 @@ static void link_override(semantic_t *s, const symbol_t *type, symbol_t *m,
                           const ast_node_t *decl) {
     const symbol_t *over = overridden(s, type, m);
     if (over && (over->flags & SYM_VIRTUAL)) {
-        if (over->declared != m->declared || over->record != m->record) {
+        if (over->declared != m->declared || over->record != m->record
+            || (over->flags & SYM_READONLY) != (m->flags & SYM_READONLY)) {
             semantic_raise(s, BASIC_ERR_OVERRIDE_RESULT_DIFFERS, decl->line);
+        }
+        if ((over->flags & SYM_CONST_SELF) != (m->flags & SYM_CONST_SELF)) {
+            semantic_raise(s,
+                           (over->flags & SYM_CONST_SELF) ? BASIC_ERR_OVERRIDE_NOT_CONST
+                                                          : BASIC_ERR_OVERRIDE_CONST,
+                           decl->line);
         }
         m->overrides = over;
     }
@@ -303,6 +313,8 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     m->flags |= (decl->flags & AST_STATIC) ? SYM_STATIC_MEMBER : 0;
     m->flags |= (decl->flags & (AST_VIRTUAL | AST_ABSTRACT)) ? SYM_VIRTUAL : 0; /* both dispatch */
     m->flags |= (decl->flags & AST_ABSTRACT) ? SYM_ABSTRACT : 0;
+    m->flags |= (decl->flags & AST_CONST_SELF) ? SYM_CONST_SELF : 0;
+    m->flags |= (decl->flags & AST_READONLY) ? SYM_READONLY : 0;
     decl->symbol = m;
     if (decl->flags & AST_CONSTRUCTOR) {
         m->flags |= SYM_CONSTRUCTOR;
@@ -470,7 +482,30 @@ static const ast_node_t *unalias(const aliases_t *a, const ast_node_t *typed) {
 }
 
 /**
- * Gives a node that has a type what an alias in it stands for.
+ * Whether a type as written is CONST: written so, or an alias written so,
+ * or one of an alias written so, and so on (TYPE Fixed AS CONST INTEGER).
+ *
+ * @param a      the walk
+ * @param typed  the DECL, FUNCTION or other with the type
+ * @return       true if it is
+ */
+static bool readonly_type(const aliases_t *a, const ast_node_t *typed) {
+    for (uint32_t depth = 0; depth <= a->count; depth++) {
+        if (typed->flags & AST_READONLY) {
+            return true;
+        }
+        const symbol_t *sym = typed->op == TOK_IDENTIFIER ? semantic_type(a->s, typed->c) : NULL;
+        if (!sym || sym->node->op == TOK_NONE) {
+            return false;
+        }
+        typed = sym->node;
+    }
+    return false;
+}
+
+/**
+ * Gives a node that has a type what an alias in it stands for, CONST
+ * included.
  *
  * @param v     the walk
  * @param node  the node
@@ -480,8 +515,12 @@ static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
     if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD
         || node->kind == AST_DECLARE || node->kind == AST_IS || node->kind == AST_CONVERT) {
         const ast_node_t *typed = unalias((aliases_t *)v, node);
-        node->op                = typed->op;
-        node->c                 = typed->c;
+        if (node->kind != AST_RECORD && node->kind != AST_IS
+            && readonly_type((aliases_t *)v, node)) {
+            node->flags |= AST_READONLY;
+        }
+        node->op = typed->op;
+        node->c  = typed->c;
         if (typed != node) {
             node->flags = (node->flags & ~AST_ZSTRING) | (typed->flags & AST_ZSTRING);
         }

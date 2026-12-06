@@ -395,11 +395,14 @@ static uint32_t virtual_attribute(parser_t *p, bool rtti) {
 }
 
 /**
- * Checks VIRTUAL or ABSTRACT against the procedure it is written on: no
- * constructor may be either, no destructor ABSTRACT, as in FreeBASIC.
+ * Checks VIRTUAL, ABSTRACT and CONST against the procedure they are
+ * written on, as in FreeBASIC (hDisallowVirtualCtor and the others): no
+ * constructor may be VIRTUAL or ABSTRACT, no destructor ABSTRACT; neither
+ * is CONST, as each must change its record (CONST USED ON CONSTRUCTOR
+ * (NOT NEEDED) and the like).
  *
  * @param p      the parser
- * @param flags  AST_VIRTUAL and AST_ABSTRACT as written
+ * @param flags  AST_VIRTUAL, AST_ABSTRACT and AST_CONST_SELF as written
  * @param t      the procedure's keyword
  */
 static void expect_virtual_allowed(parser_t *p, uint32_t flags, token_t t) {
@@ -410,6 +413,11 @@ static void expect_virtual_allowed(parser_t *p, uint32_t flags, token_t t) {
     }
     if (abstract && t.type == TOK_DESTRUCTOR) {
         parser_raise(p, BASIC_ERR_ABSTRACT_DESTRUCTOR, t.line);
+    }
+    if ((flags & AST_CONST_SELF) && (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR)) {
+        parser_raise(
+            p, t.type == TOK_CONSTRUCTOR ? BASIC_ERR_CONST_CONSTRUCTOR : BASIC_ERR_CONST_DESTRUCTOR,
+            t.line);
     }
 }
 
@@ -494,8 +502,10 @@ static ast_node_t *named_declaration(parser_t *p, token_t t) {
  * procedure, defined later as SUB Type.name, or DECLARE CONSTRUCTOR or
  * DESTRUCTOR. A member SUB or FUNCTION may be STATIC (flag STATIC): it
  * has no THIS. A PROPERTY, constructor or destructor cannot be (MEMBER
- * CANNOT BE STATIC). One that is not STATIC may be VIRTUAL or ABSTRACT,
- * and be followed by OVERRIDE.
+ * CANNOT BE STATIC). One that is not STATIC may be CONST (flag
+ * CONST_SELF: its THIS is CONST), then VIRTUAL or ABSTRACT, in that
+ * order (fbc's cMethodAttributes: SYNTAX for any other), and be followed
+ * by OVERRIDE.
  *
  * @param p       the parser
  * @param member  true in a TYPE
@@ -505,8 +515,10 @@ static ast_node_t *named_declaration(parser_t *p, token_t t) {
 static ast_node_t *declaration(parser_t *p, bool member, bool rtti) {
     lexer_match(&p->lx, TOK_DECLARE);
     bool     is_static = member && lexer_optional_match(&p->lx, TOK_STATIC, NULL);
+    bool     is_const  = member && !is_static && lexer_optional_match(&p->lx, TOK_CONST, NULL);
     uint32_t flags     = member && !is_static ? virtual_attribute(p, rtti) : 0;
     token_t  t         = lexer_peek(&p->lx);
+    flags |= is_const ? AST_CONST_SELF : 0;
     if (t.type != TOK_SUB && t.type != TOK_FUNCTION && t.type != TOK_CONSTRUCTOR
         && t.type != TOK_DESTRUCTOR && t.type != TOK_PROPERTY && t.type != TOK_OPERATOR) {
         parser_unexpected(p);
@@ -683,21 +695,24 @@ static block_end_t procedure_end(token_type_t type, basic_error_code_t *error) {
 }
 
 /**
- * Checks that a procedure written STATIC, VIRTUAL or ABSTRACT is a member
- * procedure (STATIC USED ON NON-MEMBER PROCEDURE and the like), and
- * which one VIRTUAL or ABSTRACT may be written on.
+ * Checks that a procedure written STATIC, CONST, VIRTUAL or ABSTRACT is a
+ * member procedure (STATIC USED ON NON-MEMBER PROCEDURE and the like, in
+ * fbc's order), and which one VIRTUAL, ABSTRACT or CONST may be written
+ * on.
  *
  * @param p       the parser
  * @param node    the SUB or FUNCTION, its head read
- * @param prefix  AST_STATIC, AST_VIRTUAL and AST_ABSTRACT as written
+ * @param prefix  AST_STATIC, AST_CONST_SELF, AST_VIRTUAL and AST_ABSTRACT
+ *                as written
  * @param t       its keyword
  */
 static void expect_member(parser_t *p, const ast_node_t *node, uint32_t prefix, token_t t) {
     if (prefix && !node->d) {
         parser_raise(p,
-                     (prefix & AST_STATIC)     ? BASIC_ERR_STATIC_NON_MEMBER
-                     : (prefix & AST_ABSTRACT) ? BASIC_ERR_ABSTRACT_NON_MEMBER
-                                               : BASIC_ERR_VIRTUAL_NON_MEMBER,
+                     (prefix & AST_STATIC)       ? BASIC_ERR_STATIC_NON_MEMBER
+                     : (prefix & AST_CONST_SELF) ? BASIC_ERR_CONST_NON_MEMBER
+                     : (prefix & AST_ABSTRACT)   ? BASIC_ERR_ABSTRACT_NON_MEMBER
+                                                 : BASIC_ERR_VIRTUAL_NON_MEMBER,
                      t.line);
     }
     expect_virtual_allowed(p, prefix, t);
@@ -787,16 +802,34 @@ ast_node_t *rule_static_procedure(parser_t *p) {
 
 /**
  * Reads VIRTUAL SUB Type.name ... END SUB, or another member procedure
- * after VIRTUAL or ABSTRACT: one its TYPE declares so (checked by
- * collect_procedures).
+ * after VIRTUAL or ABSTRACT, maybe after CONST: one its TYPE declares so
+ * (checked by collect_procedures).
  *
  * @param p  the parser
  * @return   its SUB or FUNCTION node
  */
 ast_node_t *rule_virtual_procedure(parser_t *p) {
-    token_t t = lexer_next(&p->lx);
+    uint32_t prefix = lexer_optional_match(&p->lx, TOK_CONST, NULL) ? AST_CONST_SELF : 0;
+    token_t  t      = lexer_peek(&p->lx);
+    if (t.type == TOK_VIRTUAL || t.type == TOK_ABSTRACT) {
+        lexer_next(&p->lx);
+        prefix |= t.type == TOK_ABSTRACT ? AST_VIRTUAL | AST_ABSTRACT : AST_VIRTUAL;
+    }
     if (!rule_is_procedure(lexer_peek(&p->lx).type)) {
         parser_unexpected(p);
     }
-    return procedure(p, t.type == TOK_ABSTRACT ? AST_VIRTUAL | AST_ABSTRACT : AST_VIRTUAL);
+    return procedure(p, prefix);
+}
+
+/**
+ * Whether a CONST starts a procedure rather than declaring constants:
+ * when SUB, FUNCTION or another procedure's keyword, or VIRTUAL or
+ * ABSTRACT, follows it (fbc's cDeclaration).
+ *
+ * @param p  the parser, at CONST
+ * @return   true if it does
+ */
+bool rule_is_const_procedure(parser_t *p) {
+    token_type_t next = lexer_lookahead(&p->lx);
+    return rule_is_procedure(next) || next == TOK_VIRTUAL || next == TOK_ABSTRACT;
 }

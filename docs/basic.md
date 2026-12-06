@@ -288,6 +288,28 @@ NEXT                                    ' for this loop only
 A `CONST` has its value from where it stands on, also where a `GOTO`
 jumps past it, as FreeBASIC knows it before the program runs.
 
+A variable, array, parameter, field or `FUNCTION` result may be declared
+`AS CONST type`, as in FreeBASIC: it is read as any other, but nothing may
+change it. `DIM limit AS CONST INTEGER = 10` needs its starting value
+(`?EXPECTED INITIALIZER ERROR` without; so does `REDIM ... AS CONST
+type`), and `limit = 11`, `limit += 1`, `SWAP`, `INPUT`, `LINE INPUT`,
+`MID`, `LSET`, `ERASE` and a `FOR i AS CONST INTEGER` loop are `?CANNOT
+MODIFY A CONSTANT ERROR`, as is a field of a `CONST` record (`r.x = 1`),
+also in `WITH r`; `READ limit` and passing it `BYREF` to a parameter that
+is not `CONST` are `?INVALID ASSIGNMENT/CONVERSION ERROR`, and counting
+with it in a `FOR` loop `?EXPECTED SCALAR COUNTER ERROR`. `SUB p(BYREF n
+AS CONST INTEGER)` takes any `INTEGER`, a `CONST` one too, and promises
+not to change it. A field `AS CONST type` needs no starting value, and a
+whole record with one may still be assigned. `VAR b = limit` makes `b`
+`CONST` too, and so does a `FUNCTION f() AS CONST INTEGER` or
+`CAST(CONST INTEGER, x)`; the result of an operation never is (fbc keeps
+its left operand's, a bug not copied: docs/freebasic-bugs.md). A type
+alias may be `CONST`: `TYPE Fixed AS CONST INTEGER`. A definition's
+parameters and result must be `CONST` where its `DECLARE`'s are, and
+only there (`?TYPE MISMATCH ERROR`, `?RETURN TYPE HERE DOES NOT MATCH
+DECLARE PROTOTYPE ERROR`). Overloads may differ in a `BYREF` parameter's
+`CONST`: a `CONST` argument takes the `CONST` one, any other the other.
+
 A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
 one declared in the main program belongs to the main program, and to
 procedures only if declared `DIM SHARED`. As in FreeBASIC, a variable
@@ -922,6 +944,25 @@ map(1).spot.x += 1
   (`?THIS OPERATOR CANNOT BE STATIC ERROR`). A `CONST` cannot be changed
   (`?CANNOT MODIFY A CONSTANT ERROR`) and may size a field array or an
   array outside (`DIM a(Counter.limit)`).
+
+  A member procedure declared `CONST` (`DECLARE CONST SUB show ()`, also
+  `CONST FUNCTION`, `PROPERTY` and `OPERATOR`) does not change its
+  record: its `THIS` is `CONST`, so `x = 1` there is `?CANNOT MODIFY A
+  CONSTANT ERROR`. A `CONST` record (`DIM r AS CONST Point = (1, 2)`, a
+  `BYREF p AS CONST Point` parameter, `THIS` in a `CONST` member
+  procedure) may only call `CONST` ones, getters and `CAST`s included
+  (`?CONST UDT CANNOT INVOKE NON-CONST METHOD ERROR`). The definition may
+  repeat `CONST` (`CONST SUB Point.show ()`), but not say it where the
+  `DECLARE` does not (`?CONST USED HERE, BUT NOT THE IN THE DECLARE
+  STATEMENT ERROR`). `CONST` comes before `VIRTUAL` or `ABSTRACT` and
+  never with `STATIC` (`?SYNTAX ERROR`); it is not for constructors,
+  destructors (`?CONST USED ON CONSTRUCTOR (NOT NEEDED) ERROR` and so on)
+  or procedures outside a `TYPE` (`?CONST USED ON NON-MEMBER PROCEDURE
+  ERROR`). An override is `CONST` where the procedure it overrides is
+  (`?OVERRIDE IS NOT A CONST MEMBER LIKE THE OVERRIDDEN METHOD ERROR`,
+  `?OVERRIDE IS A CONST MEMBER, BUT THE OVERRIDDEN METHOD IS NOT
+  ERROR`). Two member procedures that differ only in `CONST` are
+  `?DUPLICATED DEFINITION ERROR`.
 
   `REDIM a(1 TO 3) AS INTEGER` declares a field that is a dynamic array,
   sized so at first; `REDIM r.a(5)` resizes it later. The access rules hold
@@ -1809,7 +1850,7 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
 | `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
-| `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...`, `FOR .n = ...`, a member procedure's own field; a function called there (`FOR CINT(n) = ...`, `FOR LEN(s) = ...`); a string variable (`FOR s = ...`) (*before*) |
+| `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...`, `FOR .n = ...`, a member procedure's own field; a function called there (`FOR CINT(n) = ...`, `FOR LEN(s) = ...`); a string variable (`FOR s = ...`); a variable declared `AS CONST type` (*before*) |
 | `EXPECTED RELATIONAL OPERATOR ( =, >, <, <>, <=, >= )` | anything else after `CASE IS`, `=>` too (*before*) |
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
@@ -1819,7 +1860,13 @@ EXPRESSION ERROR` for an array.
 | `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type; in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
-| `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`; `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
+| `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
+| `EXPECTED INITIALIZER` | a `DIM`, `STATIC` or `REDIM` of something `AS CONST type` without a starting value (*before*) |
+| `CONST UDT CANNOT INVOKE NON-CONST METHOD` | a member procedure, getter, setter or `CAST` that is not `CONST` called for a `CONST` record (*before*) |
+| `CONST USED HERE, BUT NOT THE IN THE DECLARE STATEMENT` | a definition that says `CONST` where its `DECLARE` does not (*before*) |
+| `CONST USED ON NON-MEMBER PROCEDURE` | `CONST SUB`, `CONST FUNCTION` or `CONST OPERATOR` outside a `TYPE` (*before*) |
+| `CONST USED ON CONSTRUCTOR (NOT NEEDED)`, `CONST USED ON DESTRUCTOR (NOT NEEDED)` | a constructor or destructor declared or written `CONST` (*before*) |
+| `OVERRIDE IS NOT A CONST MEMBER LIKE THE OVERRIDDEN METHOD`, `OVERRIDE IS A CONST MEMBER, BUT THE OVERRIDDEN METHOD IS NOT` | an override that is `CONST` where the procedure it overrides is not, or the other way round (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
 | `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program") (*before*) |
@@ -1838,7 +1885,7 @@ EXPRESSION ERROR` for an array.
 | `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1` (*before*) |
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's or `OVERLOAD` procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
-| `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared, or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
+| `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared (`CONST` or not included), or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
 | `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, `DATA`, `DIM SHARED` or `REDIM SHARED`, inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
 | `ILLEGAL MEMBER ACCESS` | a `PRIVATE` or `PROTECTED` member used outside its `TYPE`'s member procedures (*before*) |
 | `CONSTRUCTOR HAS NO PUBLIC ACCESS`, `THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS`, `DESTRUCTOR HAS NO PUBLIC ACCESS` | a record made or destroyed outside its `TYPE`'s member procedures by a `PRIVATE` constructor or destructor (*before*) |
@@ -1848,7 +1895,7 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |
-| `INVALID ASSIGNMENT/CONVERSION` | a string put into a number with `=`, or a number into a string (`n = "a"`, `RETURN "a"` in a numeric `FUNCTION`); a number or string put into a record, `r = 5`, unless a `LET` of its `TYPE` takes it; `RETURN 5` in a `FUNCTION` that gives a record; a record no `CAST` converts put into a number or string, or returned by a `FUNCTION` that gives one (*before*) |
+| `INVALID ASSIGNMENT/CONVERSION` | a string put into a number with `=`, or a number into a string (`n = "a"`, `RETURN "a"` in a numeric `FUNCTION`); a number or string put into a record, `r = 5`, unless a `LET` of its `TYPE` takes it; `RETURN 5` in a `FUNCTION` that gives a record; a record no `CAST` converts put into a number or string, or returned by a `FUNCTION` that gives one; something `AS CONST type` passed `BYREF` to a parameter that is not `CONST`, or filled by `READ` (*before*) |
 | `INVALID ARRAY INDEX` | a record no numeric `CAST` converts as an index (*before*) |
 | `MISSING OVERLOADED OPERATOR: LET` | a string, or a record no numeric `CAST` converts, as a `FOR` loop's start, end or step (*before*) |
 | `MISSING OVERLOADED OPERATOR: FOR`, `... STEP`, `... NEXT`, and each `(WITH STEP)` or `(WITHOUT STEP)` | a record `FOR` loop whose `TYPE` lacks the operator, or its version with or without the step (*before*) |

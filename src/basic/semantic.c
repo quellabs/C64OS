@@ -313,10 +313,23 @@ bool semantic_whole_number(token_type_t type) {
 }
 
 /**
+ * Whether a parameter is passed BYREF and is no array (an array is passed
+ * by its descriptor, as fbc calls it).
+ *
+ * @param param  the parameter's DECL
+ * @return       true if it is
+ */
+static bool byref_scalar(const ast_node_t *param) {
+    return semantic_byref(param) && !(param->flags & AST_ARRAY);
+}
+
+/**
  * Whether two lists of parameters leave a call nothing to choose between
  * them by, as fbc judges overloads (symb-proc.bas, hAddOvlProc): as many,
  * each of the same type, an array where the other is one. How they are
- * passed does not count. Two procedures of one name must differ in this.
+ * passed does not count, nor CONST, but between two BYREF ones (BYREF a
+ * AS CONST INTEGER takes what BYREF a AS INTEGER does not). Two
+ * procedures of one name must differ in this.
  *
  * @param s  the analysis
  * @param a  the one list (DECLs)
@@ -329,14 +342,18 @@ bool semantic_same_signature(semantic_t *s, const ast_node_t *a, const ast_node_
             || (a->flags & AST_ARRAY) != (b->flags & AST_ARRAY)) {
             return false;
         }
+        if (byref_scalar(a) && byref_scalar(b)
+            && (a->flags & AST_READONLY) != (b->flags & AST_READONLY)) {
+            return false;
+        }
     }
     return !a && !b;
 }
 
 /**
  * Whether two lists of parameters take the same arguments: as many, each
- * of the same type, passed the same way. A definition must match its
- * DECLARE in this.
+ * of the same type, CONST or not alike, passed the same way. A definition
+ * must match its DECLARE in this.
  *
  * @param s  the analysis
  * @param a  the one list (DECLs)
@@ -348,11 +365,61 @@ bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node
         return false;
     }
     for (; a && b; a = a->next, b = b->next) {
-        if (semantic_byref(a) != semantic_byref(b)) {
+        if (semantic_byref(a) != semantic_byref(b)
+            || (a->flags & AST_READONLY) != (b->flags & AST_READONLY)) {
             return false;
         }
     }
     return true;
+}
+
+/**
+ * Whether an expression's value is CONST, as fbc's type says (typeIsConst):
+ * a variable, array, parameter or field declared AS CONST type, THIS in a
+ * CONST member procedure, any field of a record that is CONST, a WITH
+ * block's record if it is, the result of a FUNCTION declared AS CONST
+ * type, and CAST(CONST type, x). Such a value may be read, never changed.
+ * An operation's result is not, though fbc gives one the CONST of its
+ * left operand (docs/freebasic-bugs.md).
+ *
+ * @param node  the expression, resolved
+ * @return      true if it is
+ */
+bool semantic_readonly(const ast_node_t *node) {
+    const symbol_t *sym = node->symbol;
+    switch (node->kind) {
+    case AST_NAME:
+    case AST_BASE:
+        return sym && (sym->flags & SYM_READONLY);
+    case AST_MEMBER:
+        if (!sym || (sym->flags & SYM_READONLY)) {
+            return sym != NULL;
+        }
+        return !symbols_is_method(sym) && node->b && semantic_readonly(node->b);
+    case AST_CONVERT:
+        return node->flags & AST_READONLY;
+    default:
+        return false;
+    }
+}
+
+/**
+ * Checks that a member procedure may be called for a record: one that is
+ * CONST only a CONST member procedure may be called for (CONST UDT CANNOT
+ * INVOKE NON-CONST METHOD, as fbc says), as any other may change it. A
+ * STATIC one has no record.
+ *
+ * @param s       the analysis
+ * @param method  the member procedure, chosen among its overloads
+ * @param record  what it is called for: the record, or the TYPE's name
+ * @param line    the call's line
+ */
+void semantic_expect_const_self(semantic_t *s, const symbol_t *method, const ast_node_t *record,
+                                uint32_t line) {
+    if (record && !(method->flags & (SYM_STATIC_MEMBER | SYM_CONST_SELF))
+        && semantic_readonly(record)) {
+        semantic_raise(s, BASIC_ERR_NON_CONST_METHOD, line);
+    }
 }
 
 /**

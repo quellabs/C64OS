@@ -126,13 +126,25 @@ static void expect_same_convention(semantic_t *s, const ast_node_t *declared,
 }
 
 /**
+ * Whether a procedure's definition gives a result CONST as its DECLARE
+ * does, or neither does.
+ *
+ * @param sym   the procedure, as declared
+ * @param node  its definition
+ * @return      true if they agree
+ */
+static bool same_readonly(const symbol_t *sym, const ast_node_t *node) {
+    return ((sym->flags & SYM_READONLY) != 0) == ((node->flags & AST_READONLY) != 0);
+}
+
+/**
  * Whether a TYPE's member procedure is the one a definition is the body
  * of: of its name and parameters, and for a PROPERTY of its kind, getter
  * or setter (a constructor or destructor: of its parameters). A PROPERTY
  * defined as another kind of member procedure, or the other way round, is
  * DUPLICATED DEFINITION, as is a second definition; one with another
- * result type, or a FUNCTION for a SUB, RETURN TYPE HERE DOES NOT MATCH
- * DECLARE PROTOTYPE.
+ * result type (CONST or not included), or a FUNCTION for a SUB, RETURN
+ * TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE.
  *
  * @param s        the analysis
  * @param m        the member procedure
@@ -162,7 +174,7 @@ static bool defines(semantic_t *s, const symbol_t *m, const ast_node_t *node, bo
     }
     expect_same_alias(s, m->node, node);
     if (m->kind != kind || m->declared != node->op
-        || (!special && m->record != semantic_record(s, node))) {
+        || (!special && m->record != semantic_record(s, node)) || !same_readonly(m, node)) {
         semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
     }
     expect_same_convention(s, m->node, node);
@@ -263,6 +275,8 @@ static void take_definition(symbol_t *sym, ast_node_t *node) {
  * Finds the member procedure a definition (SUB Type.name) is the body of.
  * One written STATIC must be declared STATIC (STATIC USED HERE, BUT NOT
  * ... IN THE DECLARE STATEMENT); one declared STATIC need not say so.
+ * CONST likewise: CONST SUB Type.name only for one declared CONST, which
+ * stays CONST without it.
  *
  * @param s     the analysis
  * @param node  the SUB or FUNCTION, its TYPE's name in d
@@ -283,6 +297,9 @@ static void add_member(semantic_t *s, ast_node_t *node) {
         if ((node->flags & AST_STATIC) && !(m->flags & SYM_STATIC_MEMBER)) {
             semantic_raise(s, BASIC_ERR_STATIC_NOT_IN_DECLARE, node->line);
         }
+        if ((node->flags & AST_CONST_SELF) && !(m->flags & SYM_CONST_SELF)) {
+            semantic_raise(s, BASIC_ERR_CONST_SELF_NOT_IN_DECLARE, node->line);
+        }
         expect_virtual_as_declared(s, m, node);
         take_definition(m, node);
         expect_base_destructor(s, type, node);
@@ -293,8 +310,8 @@ static void add_member(semantic_t *s, ast_node_t *node) {
 
 /**
  * Checks a definition against the DECLARE of its SUB or FUNCTION, in
- * fbc's order: the ALIAS, the kind and result type, the calling
- * convention, the parameters' count, each parameter.
+ * fbc's order: the ALIAS, the kind and result type (CONST or not too),
+ * the calling convention, the parameters' count, each parameter.
  *
  * @param s     the analysis
  * @param sym   the SUB or FUNCTION, as declared
@@ -303,7 +320,8 @@ static void add_member(semantic_t *s, ast_node_t *node) {
 static void match_declare(semantic_t *s, const symbol_t *sym, const ast_node_t *node) {
     symbol_kind_t kind = node->kind == AST_SUB ? SYM_SUB : SYM_FUNCTION;
     expect_same_alias(s, sym->node, node);
-    if (sym->kind != kind || sym->declared != node->op || sym->record != semantic_record(s, node)) {
+    if (sym->kind != kind || sym->declared != node->op || sym->record != semantic_record(s, node)
+        || !same_readonly(sym, node)) {
         semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
     }
     expect_same_convention(s, sym->node, node);
@@ -349,7 +367,7 @@ static void enter_procedure(semantic_t *s, ast_node_t *node, uint32_t flags) {
     sym->declared      = node->op;
     sym->type          = kind == SYM_FUNCTION ? semantic_keyword_type(node->op) : TYPE_NONE;
     sym->record        = semantic_record(s, node);
-    sym->flags         = flags;
+    sym->flags         = flags | ((node->flags & AST_READONLY) ? SYM_READONLY : 0);
     node->symbol       = sym;
 }
 

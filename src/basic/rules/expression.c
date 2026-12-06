@@ -138,7 +138,8 @@ static ast_node_t *is_operand(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_IS, op.line);
     node->a          = left;
     if (lexer_optional_match(&p->lx, TOK_ZSTRING, NULL)) {
-        rule_set_type(node, TOK_ZSTRING, NULL); /* no length needed: fbc checks the record first */
+        rule_set_type(node, TOK_ZSTRING, NULL,
+                      false); /* no length needed: fbc checks the record first */
         return node;
     }
     rule_typed(p, node);

@@ -289,6 +289,8 @@ enum {
     AST_LOCAL       = 1 << 5, /* an ON LOCAL ERROR */
     AST_TEST_AT_END = 1 << 10,
     AST_CASE_ELSE   = 1 << 11,
+    AST_CONST_SELF  = 1 << 11, /* a SUB, FUNCTION or DECLARE written CONST SUB: its THIS is
+                                  CONST */
     AST_LINE_INPUT  = 1 << 12,
     AST_BOX         = 1 << 13,
     AST_STAY        = 1 << 13, /* an INPUT written INPUT; or LINE INPUT; a WRITE whose
@@ -314,6 +316,8 @@ enum {
     AST_OPERATOR    = 1 << 23, /* a SUB, FUNCTION or DECLARE that is an OPERATOR */
     AST_SELF        = 1 << 24, /* an OPERATOR that changes its record: +=, LET, CAST, FOR */
     AST_RECORD_FOR  = 1 << 25, /* a FOR loop whose variable is a record (check_types) */
+    AST_READONLY    = 1 << 25, /* a DECL, FUNCTION, DECLARE, alias TYPE or CONVERT whose type
+                                  is written AS CONST type: what has it may not be changed */
     AST_PRIVATE     = 1 << 26, /* a field's DECL or a member's DECLARE after PRIVATE: */
     AST_PROTECTED   = 1 << 27, /* a field's DECL or a member's DECLARE after PROTECTED: */
     AST_REDIM_FIELD = 1 << 28, /* a field's DECL written with REDIM: sized later, first so */

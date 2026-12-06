@@ -2826,6 +2826,1216 @@ static void test_clock_and_file_bi(void) {
 }
 
 /**
+ * Tests the CONST qualifier, as in fbc: what is declared AS CONST type
+ * (variables, arrays, parameters, fields, results) may be read but not
+ * changed (CANNOT MODIFY A CONSTANT, and INVALID ASSIGNMENT where it is
+ * passed BYREF to what is not CONST); a DIM of one needs a starting
+ * value; a CONST member procedure's THIS is CONST, and a CONST record
+ * calls only CONST ones. The outputs and errors come from fbc.
+ */
+static void test_const_qualifier(void) {
+    CHECK(prints("DIM a AS CONST INTEGER = 5\n"
+                 "PRINT a",
+                 " 5\n"));
+    CHECK(stops("DIM a AS CONST INTEGER = 5\n"
+                "a = 6",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DIM a AS CONST INTEGER",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(stops("TYPE u\n"
+                "  x AS CONST INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS u\n"
+                "v.x = 1",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 5));
+    CHECK(prints("FUNCTION f() AS CONST INTEGER\n"
+                 "  RETURN 1\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 " 1\n"));
+    CHECK(stops("SUB q(BYREF a AS INTEGER)\n"
+                "END SUB\n"
+                "SUB p(BYREF a AS CONST INTEGER)\n"
+                "  q a\n"
+                "END SUB",
+                BASIC_ERR_INVALID_ASSIGNMENT, 4));
+    CHECK(prints("SUB q(BYVAL a AS INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "SUB p(BYREF a AS CONST INTEGER)\n"
+                 "  q a\n"
+                 "END SUB\n"
+                 "p 3",
+                 " 3\n"));
+    CHECK(stops("SUB p(BYREF a AS CONST INTEGER)\n"
+                "  a += 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(prints("SUB p(a AS CONST INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "DIM k AS INTEGER = 2\n"
+                 "p k",
+                 " 2\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB setx()\n"
+                 "  DECLARE CONST SUB show()\n"
+                 "END TYPE\n"
+                 "SUB t.setx()\n"
+                 "  x = 1\n"
+                 "END SUB\n"
+                 "CONST SUB t.show()\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "SUB p(BYREF v AS CONST t)\n"
+                 "  v.show\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "p a",
+                 " 0\n"));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB setx()\n"
+                "  DECLARE CONST SUB show()\n"
+                "END TYPE\n"
+                "SUB t.setx()\n"
+                "  x = 1\n"
+                "END SUB\n"
+                "CONST SUB t.show()\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "SUB p(BYREF v AS CONST t)\n"
+                "  v.setx\n"
+                "END SUB",
+                BASIC_ERR_NON_CONST_METHOD, 13));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB setx()\n"
+                "  DECLARE CONST SUB show()\n"
+                "END TYPE\n"
+                "SUB t.setx()\n"
+                "  x = 1\n"
+                "END SUB\n"
+                "CONST SUB t.show()\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "DIM a AS CONST t\n"
+                "a.show",
+                BASIC_ERR_EXPECTED_INITIALIZER, 12));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB setx()\n"
+                "  DECLARE CONST SUB show()\n"
+                "END TYPE\n"
+                "SUB t.setx()\n"
+                "  x = 1\n"
+                "END SUB\n"
+                "CONST SUB t.show()\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "DIM a AS CONST t\n"
+                "a.setx",
+                BASIC_ERR_EXPECTED_INITIALIZER, 12));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB setx()\n"
+                "  DECLARE CONST SUB show()\n"
+                "END TYPE\n"
+                "SUB t.setx()\n"
+                "  x = 1\n"
+                "END SUB\n"
+                "CONST SUB t.show()\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "DIM a AS CONST t\n"
+                "a.x = 3",
+                BASIC_ERR_EXPECTED_INITIALIZER, 12));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST SUB c()\n"
+                "END TYPE\n"
+                "CONST SUB t.c()\n"
+                "  THIS.x = 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST SUB c()\n"
+                 "END TYPE\n"
+                 "CONST SUB t.c()\n"
+                 "  DIM y AS INTEGER = x\n"
+                 "  y = 4\n"
+                 "  PRINT y\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "a.c",
+                 " 4\n"));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB c()\n"
+                "END TYPE\n"
+                "CONST SUB t.c()\n"
+                "END SUB",
+                BASIC_ERR_CONST_SELF_NOT_IN_DECLARE, 5));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST STATIC SUB c()\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE STATIC CONST SUB c()\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST CONSTRUCTOR()\n"
+                "END TYPE",
+                BASIC_ERR_CONST_CONSTRUCTOR, 3));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST VIRTUAL SUB c()\n"
+                "END TYPE",
+                BASIC_ERR_VIRTUAL_WITHOUT_RTTI, 3));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST PROPERTY p AS INTEGER\n"
+                 "END TYPE\n"
+                 "CONST PROPERTY t.p AS INTEGER\n"
+                 "  RETURN x\n"
+                 "END PROPERTY\n"
+                 "DIM a AS t\n"
+                 "PRINT a.p",
+                 " 0\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST OPERATOR CAST() AS INTEGER\n"
+                 "END TYPE\n"
+                 "CONST OPERATOR t.CAST() AS INTEGER\n"
+                 "  RETURN 2\n"
+                 "END OPERATOR\n"
+                 "DIM a AS t\n"
+                 "PRINT CINT(a)",
+                 " 2\n"));
+    CHECK(prints("SUB p(a AS CONST STRING)\n"
+                 "  PRINT LEN(a)\n"
+                 "END SUB\n"
+                 "p \"abc\"",
+                 " 3\n"));
+    CHECK(stops("SUB p(a() AS CONST INTEGER)\n"
+                "  a(0) = 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("SUB p(BYREF a AS CONST INTEGER)\n"
+                "  SWAP a, a\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("SUB p(BYREF a AS CONST INTEGER)\n"
+                "  FOR a = 1 TO 2\n"
+                "  NEXT\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_SCALAR_COUNTER, 2));
+    CHECK(stops("SUB p(BYREF a AS CONST INTEGER)\n"
+                "  INPUT a\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("SUB p(BYREF a AS CONST STRING)\n"
+                "  MID(a, 1, 1) = \"x\"\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DECLARE SUB p(BYREF a AS CONST INTEGER)\n"
+                "SUB p(BYREF a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(prints("SUB p OVERLOAD (BYREF a AS CONST INTEGER)\n"
+                 "  PRINT \"c\"\n"
+                 "END SUB\n"
+                 "SUB p(BYREF a AS INTEGER)\n"
+                 "  PRINT \"m\"\n"
+                 "END SUB\n"
+                 "DIM k AS INTEGER\n"
+                 "p k",
+                 "m\n"));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB setx()\n"
+                "  DECLARE CONST SUB show()\n"
+                "END TYPE\n"
+                "SUB t.setx()\n"
+                "  x = 1\n"
+                "END SUB\n"
+                "CONST SUB t.show()\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "TYPE w\n"
+                "  v AS t\n"
+                "END TYPE\n"
+                "SUB p(BYREF z AS CONST w)\n"
+                "  z.v.x = 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 16));
+    CHECK(prints("DIM a(2) AS CONST INTEGER = {1, 2, 3}\n"
+                 "PRINT a(1)",
+                 " 2\n"));
+    CHECK(stops("DIM a(2) AS CONST INTEGER = {1, 2, 3}\n"
+                "a(1) = 5",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DIM a(2) AS CONST INTEGER",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(stops("DIM a() AS CONST INTEGER",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(stops("DIM a(2) AS CONST INTEGER = {1, 2, 3}\n"
+                "ERASE a",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DIM a AS CONST INTEGER = 1\n"
+                "READ a\n"
+                "DATA 5",
+                BASIC_ERR_INVALID_ASSIGNMENT, 2));
+    CHECK(stops("DIM s AS CONST STRING = \"x\"\n"
+                "LINE INPUT s",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DIM s AS CONST STRING = \"abc\"\n"
+                "LSET s = \"x\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DIM s AS CONST STRING = \"abc\"\n"
+                "OPEN \"f.txt\" FOR INPUT AS #1\n"
+                "INPUT #1, s",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM a AS CONST INTEGER = 1\n"
+                "DIM b AS INTEGER\n"
+                "SWAP b, a",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM s AS CONST STRING = \"x\"\n"
+                "s = \"y\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DIM s AS CONST STRING = \"x\"\n"
+                "s += \"y\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(prints("DIM AS CONST INTEGER a = 1, b = 2\n"
+                 "PRINT a + b",
+                 " 3\n"));
+    CHECK(stops("DIM AS CONST INTEGER a = 1, b = 2\n"
+                "b = 3",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DIM a AS CONST INTEGER = 1\n"
+                "VAR b = a\n"
+                "b = 4\n"
+                "PRINT b",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(prints("DIM a AS CONST INTEGER = 1\n"
+                 "DIM b AS INTEGER = a\n"
+                 "b = 4\n"
+                 "PRINT a; b",
+                 " 1 4\n"));
+    CHECK(prints("DIM s AS CONST STRING * 3 = \"abc\"\n"
+                 "PRINT s",
+                 "abc\n"));
+    CHECK(stops("DIM s AS CONST STRING * 3 = \"abc\"\n"
+                "s = \"x\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM a AS CONST u = (1, 2)\n"
+                 "PRINT a.x; a.y",
+                 " 1 2\n"));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM a AS CONST u = (1, 2)\n"
+                "DIM b AS u\n"
+                "a = b",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 7));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM a AS CONST u = (1, 2)\n"
+                "WITH a\n"
+                "  .x = 1\n"
+                "END WITH",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 7));
+    CHECK(stops("TYPE w\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR w()\n"
+                "  x = 3\n"
+                "END CONSTRUCTOR\n"
+                "DIM a AS CONST w\n"
+                "PRINT a.x",
+                BASIC_ERR_EXPECTED_INITIALIZER, 8));
+    CHECK(prints("TYPE w\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR(n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR w(n AS INTEGER)\n"
+                 "  x = n\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM a AS CONST w = w(4)\n"
+                 "PRINT a.x",
+                 " 4\n"));
+    CHECK(prints("STATIC a AS CONST INTEGER = 1\n"
+                 "PRINT a",
+                 " 1\n"));
+    CHECK(stops("SUB p()\n"
+                "  STATIC a AS CONST INTEGER\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_INITIALIZER, 2));
+    CHECK(stops("DIM SHARED a AS CONST INTEGER = 1\n"
+                "SUB p()\n"
+                "  a = 2\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(prints("TYPE v\n"
+                 "  x AS CONST INTEGER = 3\n"
+                 "END TYPE\n"
+                 "DIM r AS v\n"
+                 "PRINT r.x",
+                 " 3\n"));
+    CHECK(prints("TYPE v\n"
+                 "  x AS CONST INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS v\n"
+                 "DIM q AS v\n"
+                 "r = q\n"
+                 "PRINT r.x",
+                 " 0\n"));
+    CHECK(prints("SUB p(a() AS CONST INTEGER)\n"
+                 "  PRINT a(0)\n"
+                 "END SUB\n"
+                 "DIM b(1) AS INTEGER\n"
+                 "b(0) = 7\n"
+                 "p b()",
+                 " 7\n"));
+    CHECK(stops("SUB p(a() AS INTEGER)\n"
+                "  PRINT a(0)\n"
+                "END SUB\n"
+                "DIM b(1) AS CONST INTEGER = {1, 2}\n"
+                "p b()",
+                BASIC_ERR_INVALID_ASSIGNMENT, 5));
+    CHECK(prints("FUNCTION f() AS CONST STRING\n"
+                 "  RETURN \"hi\"\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 "hi\n"));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "FUNCTION f() AS CONST u\n"
+                "  DIM r AS u\n"
+                "  RETURN r\n"
+                "END FUNCTION\n"
+                "f().x = 1",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 9));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB setx()\n"
+                "  DECLARE CONST SUB show()\n"
+                "END TYPE\n"
+                "SUB t.setx()\n"
+                "  x = 1\n"
+                "END SUB\n"
+                "CONST SUB t.show()\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "FUNCTION f() AS CONST t\n"
+                "  DIM r AS t\n"
+                "  RETURN r\n"
+                "END FUNCTION\n"
+                "f().setx",
+                BASIC_ERR_NON_CONST_METHOD, 16));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB setx()\n"
+                 "  DECLARE CONST SUB show()\n"
+                 "END TYPE\n"
+                 "SUB t.setx()\n"
+                 "  x = 1\n"
+                 "END SUB\n"
+                 "CONST SUB t.show()\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "FUNCTION f() AS CONST t\n"
+                 "  DIM r AS t\n"
+                 "  RETURN r\n"
+                 "END FUNCTION\n"
+                 "f().show",
+                 " 0\n"));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB setx()\n"
+                "  DECLARE CONST SUB c()\n"
+                "END TYPE\n"
+                "SUB t.setx()\n"
+                "END SUB\n"
+                "CONST SUB t.c()\n"
+                "  setx\n"
+                "END SUB",
+                BASIC_ERR_NON_CONST_METHOD, 9));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST SUB d()\n"
+                 "  DECLARE CONST SUB c()\n"
+                 "END TYPE\n"
+                 "CONST SUB t.d()\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "CONST SUB t.c()\n"
+                 "  d\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "a.c",
+                 "d\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST FUNCTION f() AS INTEGER\n"
+                 "END TYPE\n"
+                 "CONST FUNCTION t.f() AS INTEGER\n"
+                 "  RETURN x + 1\n"
+                 "END FUNCTION\n"
+                 "DIM a AS t\n"
+                 "PRINT a.f()",
+                 " 1\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST SUB c()\n"
+                 "END TYPE\n"
+                 "SUB t.c()\n"
+                 "END SUB",
+                 ""));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST DESTRUCTOR()\n"
+                "END TYPE",
+                BASIC_ERR_CONST_DESTRUCTOR, 3));
+    CHECK(stops("CONST SUB p()\n"
+                "END SUB",
+                BASIC_ERR_CONST_NON_MEMBER, 1));
+    CHECK(stops("DECLARE CONST SUB p()",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("CONST FUNCTION f() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_CONST_NON_MEMBER, 1));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST OPERATOR LET(n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONST OPERATOR t.LET(n AS INTEGER)\n"
+                 "END OPERATOR",
+                 ""));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "CONST OPERATOR +(a AS t, b AS t) AS INTEGER\n"
+                "  RETURN 1\n"
+                "END OPERATOR",
+                BASIC_ERR_CONST_NON_MEMBER, 4));
+    CHECK(prints("SUB p OVERLOAD (BYREF a AS CONST INTEGER)\n"
+                 "  PRINT \"c\"\n"
+                 "END SUB\n"
+                 "SUB p(BYREF a AS INTEGER)\n"
+                 "  PRINT \"m\"\n"
+                 "END SUB\n"
+                 "DIM k AS CONST INTEGER = 1\n"
+                 "p k\n"
+                 "p 5",
+                 "c\n"
+                 "m\n"));
+    CHECK(stops("SUB p OVERLOAD (BYVAL a AS CONST INTEGER)\n"
+                "END SUB\n"
+                "SUB p(BYVAL a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB f()\n"
+                "  DECLARE CONST SUB f()\n"
+                "END TYPE\n"
+                "SUB t.f()\n"
+                "  PRINT \"m\"\n"
+                "END SUB\n"
+                "CONST SUB t.f()\n"
+                "  PRINT \"c\"\n"
+                "END SUB\n"
+                "DIM a AS t\n"
+                "a.f\n"
+                "DIM b AS CONST t = t()\n"
+                "b.f",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DECLARE FUNCTION f() AS CONST INTEGER\n"
+                "FUNCTION f() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(stops("DECLARE FUNCTION f() AS INTEGER\n"
+                "FUNCTION f() AS CONST INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(stops("SUB p(BYVAL a AS CONST INTEGER)\n"
+                "  a = 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(prints("SUB p(a AS CONST INTEGER = 4)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p",
+                 " 4\n"));
+    CHECK(stops("SUB p(a AS CONST STRING)\n"
+                "  a = \"x\"\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("SUB p(BYREF x AS INTEGER)\n"
+                "END SUB\n"
+                "DIM a AS CONST INTEGER = 5\n"
+                "p a",
+                BASIC_ERR_INVALID_ASSIGNMENT, 4));
+    CHECK(prints("SUB p(x AS INTEGER)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "DIM a AS CONST INTEGER = 5\n"
+                 "p a",
+                 " 5\n"));
+    CHECK(stops("SUB p(x AS STRING)\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "DIM a AS CONST STRING = \"s\"\n"
+                "p a",
+                BASIC_ERR_INVALID_ASSIGNMENT, 5));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "SUB p(r AS u)\n"
+                "  PRINT r.x\n"
+                "END SUB\n"
+                "DIM a AS CONST u = (1, 2)\n"
+                "p a",
+                BASIC_ERR_INVALID_ASSIGNMENT, 9));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p(BYVAL r AS u)\n"
+                 "  PRINT r.x\n"
+                 "END SUB\n"
+                 "DIM a AS CONST u = (1, 2)\n"
+                 "p a",
+                 " 1\n"));
+    CHECK(prints("PRINT CAST(CONST INTEGER, 5)",
+                 " 5\n"));
+    CHECK(prints("TYPE k AS CONST INTEGER\n"
+                 "DIM x AS k = 1\n"
+                 "PRINT x",
+                 " 1\n"));
+    CHECK(stops("TYPE k AS CONST INTEGER\n"
+                "DIM x AS k = 1\n"
+                "x = 2",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM a AS CONST CONST INTEGER = 1\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DIM a(2) AS CONST INTEGER = {1, 2, 3}\n"
+                "FOR a(1) = 1 TO 2\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_SCALAR_COUNTER, 2));
+    CHECK(stops("FOR i AS CONST INTEGER = 1 TO 3\n"
+                "  PRINT i\n"
+                "NEXT",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 1));
+    CHECK(stops("TYPE v\n"
+                "  x AS CONST INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB v.s()\n"
+                "  x = 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST SUB c()\n"
+                "END TYPE\n"
+                "CONST SUB t.c()\n"
+                "  WITH THIS\n"
+                "    .x = 1\n"
+                "  END WITH\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 7));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB setx()\n"
+                "  DECLARE CONST SUB show()\n"
+                "END TYPE\n"
+                "SUB t.setx()\n"
+                "  x = 1\n"
+                "END SUB\n"
+                "CONST SUB t.show()\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "CONST SUB t.c2()\n"
+                "END SUB",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 12));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE STATIC SUB s()\n"
+                 "  DECLARE CONST SUB c()\n"
+                 "END TYPE\n"
+                 "STATIC SUB t.s()\n"
+                 "  PRINT \"s\"\n"
+                 "END SUB\n"
+                 "CONST SUB t.c()\n"
+                 "  s\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "a.c",
+                 "s\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST SUB c()\n"
+                 "END TYPE\n"
+                 "CONST SUB t.c()\n"
+                 "  DIM y AS t = THIS\n"
+                 "  y.x = 5\n"
+                 "  PRINT y.x\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "a.c",
+                 " 5\n"));
+    CHECK(prints("DIM a AS CONST INTEGER = 5\n"
+                 "DIM arr(a) AS INTEGER\n"
+                 "PRINT UBOUND(arr)",
+                 " 5\n"));
+    CHECK(stops("SUB p(BYREF a AS CONST INTEGER)\n"
+                "  LINE INPUT a\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("TYPE t EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL SUB f()\n"
+                "END TYPE\n"
+                "SUB t.f()\n"
+                "END SUB\n"
+                "TYPE d EXTENDS t\n"
+                "  DECLARE CONST SUB f() OVERRIDE\n"
+                "END TYPE\n"
+                "CONST SUB d.f()\n"
+                "END SUB",
+                BASIC_ERR_OVERRIDE_CONST, 7));
+    CHECK(stops("TYPE t EXTENDS OBJECT\n"
+                "  DECLARE CONST VIRTUAL SUB f()\n"
+                "END TYPE\n"
+                "CONST SUB t.f()\n"
+                "END SUB\n"
+                "TYPE d EXTENDS t\n"
+                "  DECLARE SUB f() OVERRIDE\n"
+                "END TYPE\n"
+                "SUB d.f()\n"
+                "END SUB",
+                BASIC_ERR_OVERRIDE_NOT_CONST, 7));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST SUB c()\n"
+                "END TYPE\n"
+                "CONST SUB t.c()\n"
+                "  THIS = THIS\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(stops("TYPE t\n"
+                "  DECLARE CONST STATIC SUB c()\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST PROPERTY p(n AS INTEGER)\n"
+                "END TYPE\n"
+                "CONST PROPERTY t.p(n AS INTEGER)\n"
+                "  x = n\n"
+                "END PROPERTY",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR t()\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_CONST_CONSTRUCTOR, 3));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONST CONSTRUCTOR t()\n"
+                "END CONSTRUCTOR",
+                BASIC_ERR_CONST_CONSTRUCTOR, 5));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST SUB c()\n"
+                "END TYPE\n"
+                "CONST SUB t.c()\n"
+                "  x += 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(stops("TYPE t\n"
+                "  x(2) AS INTEGER\n"
+                "  DECLARE CONST SUB c()\n"
+                "END TYPE\n"
+                "CONST SUB t.c()\n"
+                "  x(1) = 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(prints("DIM a AS CONST INTEGER = 2\n"
+                 "DIM b AS CONST INTEGER = a * 3\n"
+                 "PRINT b",
+                 " 6\n"));
+    CHECK(stops("DIM a AS CONST INTEGER = 2\n"
+                "CONST c = a",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("DIM a AS CONST BOOLEAN = TRUE\n"
+                 "PRINT a",
+                 "true\n"));
+    CHECK(prints("DIM a AS CONST INTEGER = 2.7\n"
+                 "PRINT a",
+                 " 3\n"));
+}
+
+/**
+ * Tests more of the CONST qualifier, as in fbc: properties, operators and
+ * CASTs on CONST records, DECLAREs that differ by CONST, overloads chosen
+ * by it, VAR of a CONST value. An operation's result is not CONST here,
+ * where fbc keeps its left operand's (docs/freebasic-bugs.md). The
+ * outputs and errors come from fbc.
+ */
+static void test_const_qualifier_more(void) {
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "  DECLARE PROPERTY p AS INTEGER\n"
+                "END TYPE\n"
+                "PROPERTY t.p AS INTEGER\n"
+                "  RETURN 1\n"
+                "END PROPERTY\n"
+                "DIM a AS CONST t = (1, 2)\n"
+                "PRINT a.p",
+                BASIC_ERR_NON_CONST_METHOD, 10));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "  DECLARE PROPERTY p(n AS INTEGER)\n"
+                "END TYPE\n"
+                "PROPERTY t.p(n AS INTEGER)\n"
+                "END PROPERTY\n"
+                "DIM a AS CONST t = (1, 2)\n"
+                "a.p = 1",
+                BASIC_ERR_NON_CONST_METHOD, 9));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "  DECLARE OPERATOR +=(n AS INTEGER)\n"
+                "END TYPE\n"
+                "OPERATOR t.+=(n AS INTEGER)\n"
+                "END OPERATOR\n"
+                "DIM a AS CONST t = (1, 2)\n"
+                "a += 1",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 9));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "  DECLARE OPERATOR CAST() AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR t.CAST() AS INTEGER\n"
+                "  RETURN 2\n"
+                "END OPERATOR\n"
+                "DIM a AS CONST t = (1, 2)\n"
+                "PRINT CINT(a)",
+                BASIC_ERR_NON_CONST_METHOD, 10));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR +(BYREF a AS t, BYREF b AS t) AS INTEGER\n"
+                "  RETURN 1\n"
+                "END OPERATOR\n"
+                "DIM a AS CONST t = (1, 2)\n"
+                "PRINT a + a",
+                BASIC_ERR_TYPE_MISMATCH, 9));
+    CHECK(stops("TYPE k AS CONST INTEGER\n"
+                "DIM x AS k",
+                BASIC_ERR_EXPECTED_INITIALIZER, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONST SUB c()\n"
+                "END TYPE\n"
+                "SUB t.c()\n"
+                "  x = 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST PROPERTY p AS INTEGER\n"
+                 "  DECLARE PROPERTY p(n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONST PROPERTY t.p AS INTEGER\n"
+                 "  RETURN x\n"
+                 "END PROPERTY\n"
+                 "PROPERTY t.p(n AS INTEGER)\n"
+                 "  x = n\n"
+                 "END PROPERTY\n"
+                 "DIM a AS t\n"
+                 "a.p = 3\n"
+                 "PRINT a.p",
+                 " 3\n"));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "  DECLARE OPERATOR FOR()\n"
+                "  DECLARE OPERATOR NEXT(BYREF e AS t) AS INTEGER\n"
+                "  DECLARE OPERATOR STEP()\n"
+                "END TYPE\n"
+                "OPERATOR t.FOR()\n"
+                "END OPERATOR\n"
+                "OPERATOR t.NEXT(BYREF e AS t) AS INTEGER\n"
+                "  RETURN 0\n"
+                "END OPERATOR\n"
+                "OPERATOR t.STEP()\n"
+                "END OPERATOR\n"
+                "DIM e AS t\n"
+                "FOR i AS CONST t = e TO e\n"
+                "NEXT",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 16));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST SUB c()\n"
+                 "END TYPE\n"
+                 "CONST SUB t.c()\n"
+                 "  PRINT THIS.x\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "a.x = 9\n"
+                 "a.c",
+                 " 9\n"));
+    CHECK(prints("SUB p(BYREF a AS CONST INTEGER)\n"
+                 "END SUB\n"
+                 "DIM k AS INTEGER = 1\n"
+                 "p k\n"
+                 "p 3\n"
+                 "p k + 1",
+                 ""));
+    CHECK(prints("SUB p(BYREF a AS CONST STRING)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p \"x\" + \"y\"",
+                 "xy\n"));
+    CHECK(stops("DECLARE SUB p(BYREF a AS INTEGER)\n"
+                "SUB p(BYREF a AS CONST INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DECLARE SUB p(BYVAL a AS CONST INTEGER)\n"
+                "SUB p(BYVAL a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DECLARE SUB p(a AS CONST STRING)\n"
+                "SUB p(a AS STRING)\n"
+                "END SUB",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s(BYREF a AS CONST INTEGER)\n"
+                "END TYPE\n"
+                "SUB t.s(BYREF a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 5));
+    CHECK(stops("DIM a AS CONST INTEGER = 1\n"
+                "DIM a AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DIM a AS CONST INTEGER = 1\n"
+                "INPUT a",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(prints("TYPE u\n"
+                 "  x AS CONST INTEGER = 1\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS u\n"
+                 "r.y = 3\n"
+                 "PRINT r.x; r.y",
+                 " 1 3\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS CONST STRING\n"
+                 "END TYPE\n"
+                 "DIM r AS u\n"
+                 "PRINT LEN(r.x)",
+                 " 0\n"));
+    CHECK(stops("REDIM a(2) AS CONST INTEGER",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(stops("DIM a() AS CONST INTEGER = {1}",
+                BASIC_ERR_VAR_LEN_ARRAY_INITIALIZED, 1));
+    CHECK(stops("DIM a AS CONST INTEGER = 1\n"
+                "MID(a, 1) = \"x\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("SUB p(BYREF a AS CONST INTEGER)\n"
+                "  a = 2\n"
+                "END SUB\n"
+                "SUB q(BYREF a AS CONST INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  DECLARE SUB s()\n"
+                "END TYPE\n"
+                "SUB t.s()\n"
+                "END SUB\n"
+                "TYPE w\n"
+                "  v AS t\n"
+                "  DECLARE CONST SUB c()\n"
+                "END TYPE\n"
+                "CONST SUB w.c()\n"
+                "  v.s\n"
+                "END SUB",
+                BASIC_ERR_NON_CONST_METHOD, 12));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST SUB c()\n"
+                 "END TYPE\n"
+                 "CONST SUB t.c()\n"
+                 "  DIM z AS INTEGER\n"
+                 "  z = x\n"
+                 "  PRINT z\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "a.c",
+                 " 0\n"));
+    CHECK(prints("DIM a AS CONST INTEGER = 4\n"
+                 "DIM b AS INTEGER\n"
+                 "b += a\n"
+                 "PRINT b",
+                 " 4\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p(BYREF v AS CONST t)\n"
+                 "  WITH v\n"
+                 "    PRINT .x\n"
+                 "  END WITH\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "p a",
+                 " 0\n"));
+    CHECK(stops("SUB p(BYREF a AS CONST INTEGER)\n"
+                "  DIM b AS INTEGER\n"
+                "  SWAP b, a\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM AS CONST INTEGER a",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(prints("DIM a AS CONST INTEGER = 1, b AS INTEGER\n"
+                 "b = 2\n"
+                 "PRINT a; b",
+                 " 1 2\n"));
+    CHECK(prints("FUNCTION f(BYREF a AS CONST INTEGER) AS INTEGER\n"
+                 "  RETURN a * 2\n"
+                 "END FUNCTION\n"
+                 "DIM k AS INTEGER = 4\n"
+                 "PRINT f(k)",
+                 " 8\n"));
+    CHECK(stops("SUB p(BYREF a AS CONST INTEGER)\n"
+                "  a += 1\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONST SUB c()\n"
+                 "  DECLARE CONST SUB c(n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONST SUB t.c()\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB\n"
+                 "CONST SUB t.c(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "a.c\n"
+                 "a.c 2",
+                 "a\n"
+                 " 2\n"));
+    CHECK(stops("FUNCTION f() AS CONST INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "SUB p(BYREF x AS INTEGER)\n"
+                "END SUB\n"
+                "p f()",
+                BASIC_ERR_INVALID_ASSIGNMENT, 6));
+    CHECK(stops("FUNCTION f() AS CONST INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "VAR b = f()\n"
+                "b = 2",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 5));
+    CHECK(stops("VAR b = CAST(CONST INTEGER, 5)\n"
+                "b = 2\n"
+                "PRINT b",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(prints("SUB p OVERLOAD (BYREF a AS INTEGER)\n"
+                 "  PRINT \"m\"\n"
+                 "END SUB\n"
+                 "SUB p(BYVAL a AS LONG)\n"
+                 "  PRINT \"l\"\n"
+                 "END SUB\n"
+                 "DIM k AS CONST INTEGER = 1\n"
+                 "p k",
+                 "l\n"));
+    CHECK(prints("SUB p OVERLOAD (BYVAL a AS INTEGER)\n"
+                 "  PRINT \"i\"\n"
+                 "END SUB\n"
+                 "SUB p(BYVAL a AS LONG)\n"
+                 "  PRINT \"l\"\n"
+                 "END SUB\n"
+                 "DIM k AS CONST INTEGER = 1\n"
+                 "p k",
+                 "i\n"));
+    CHECK(stops("SUB p OVERLOAD (BYREF a AS INTEGER)\n"
+                "  PRINT \"m\"\n"
+                "END SUB\n"
+                "SUB p(BYREF a AS STRING)\n"
+                "  PRINT \"s\"\n"
+                "END SUB\n"
+                "DIM k AS CONST INTEGER = 1\n"
+                "p k",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 8));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p(BYREF v AS CONST t)\n"
+                 "  DIM w AS t = v\n"
+                 "  w.x = 3\n"
+                 "  PRINT w.x\n"
+                 "END SUB\n"
+                 "DIM a AS t\n"
+                 "p a",
+                 " 3\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE CONSTRUCTOR(BYREF o AS t)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR t()\n"
+                 "END CONSTRUCTOR\n"
+                 "CONSTRUCTOR t(BYREF o AS t)\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM a AS CONST t = t()\n"
+                 "DIM b AS t = a",
+                 ""));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE OPERATOR LET(BYREF o AS t)\n"
+                 "END TYPE\n"
+                 "OPERATOR t.LET(BYREF o AS t)\n"
+                 "END OPERATOR\n"
+                 "DIM a AS CONST t = (1)\n"
+                 "DIM b AS t\n"
+                 "b = a",
+                 ""));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM a AS CONST t = (1, 2)\n"
+                 "DIM b AS t\n"
+                 "b = a\n"
+                 "PRINT b.x",
+                 " 1\n"));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "SUB p(BYREF v AS CONST t)\n"
+                "  SWAP v.x, v.y\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(stops("DIM a AS CONST INTEGER = 1\n"
+                "DIM s AS STRING = \"a\"\n"
+                "SWAP a, s",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("TYPE t\n"
+                "  x AS INTEGER\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM a(1) AS CONST t = {(1, 2), (3, 4)}\n"
+                "PRINT a(1).y\n"
+                "a(0).x = 1",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 7));
+    CHECK(prints("SUB p(BYREF a AS CONST INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "DIM b(1) AS CONST INTEGER = {4, 5}\n"
+                 "p b(1)",
+                 " 5\n"));
+    CHECK(stops("SUB p(a() AS CONST INTEGER)\n"
+                "  PRINT UBOUND(a)\n"
+                "  ERASE a\n"
+                "END SUB",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(prints("DIM a AS CONST STRING = \"x\"\n"
+                 "PRINT a & \"y\"; LEN(a)",
+                 "xy 1\n"));
+    CHECK(prints("DIM a AS CONST INTEGER = 3\n"
+                 "SELECT CASE a\n"
+                 "CASE 3\n"
+                 "  PRINT \"t\"\n"
+                 "END SELECT",
+                 "t\n"));
+    CHECK(prints("SUB p(BYREF x AS INTEGER)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "DIM a AS CONST INTEGER = 1\n"
+                 "DIM n AS INTEGER = 2\n"
+                 "p n + a",
+                 " 3\n"));
+    CHECK(stops("SUB p(BYREF x AS INTEGER)\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "DIM a AS CONST INTEGER = 1\n"
+                "DIM n AS INTEGER = 2\n"
+                "p (a)",
+                BASIC_ERR_INVALID_ASSIGNMENT, 6));
+    CHECK(stops("SUB p(BYREF x AS INTEGER)\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "DIM a AS CONST INTEGER = 1\n"
+                "DIM n AS INTEGER = 2\n"
+                "p CAST(CONST INTEGER, n)",
+                BASIC_ERR_INVALID_ASSIGNMENT, 6));
+    CHECK(stops("DIM s AS CONST STRING = \"s\"\n"
+                "VAR t = s\n"
+                "t = \"x\"",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM a AS CONST u = (1)\n"
+                "VAR b = a\n"
+                "b.x = 2",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 6));
+    CHECK(prints("DIM a AS CONST INTEGER = 1\n"
+                 "DIM n AS INTEGER = 2\n"
+                 "VAR b = a + n\n"
+                 "b = 4\n"
+                 "PRINT b",
+                 " 4\n"));
+    CHECK(prints("SUB p(BYREF x AS INTEGER)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "DIM a AS CONST INTEGER = 1\n"
+                 "DIM n AS INTEGER = 2\n"
+                 "p a + n\n"
+                 "p -a",
+                 " 3\n"
+                 "-1\n"));
+}
+
+/**
  * Tests what may follow a procedure's name and parameters, as in fbc:
  * STATIC (its variables keep their values from call to call), ALIAS and
  * the calling conventions, which must match the DECLARE's; and the
@@ -14795,6 +16005,8 @@ void test_interpreter(void) {
     test_manage();
     test_clock_and_file_bi();
     test_procedure_attributes();
+    test_const_qualifier();
+    test_const_qualifier_more();
     test_field_alignment();
     test_misplaced_ends();
     test_record_conversions();

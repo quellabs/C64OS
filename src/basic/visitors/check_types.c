@@ -789,6 +789,23 @@ static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_
 }
 
 /**
+ * Checks that a CONST value is not passed BYREF to a parameter that is
+ * not CONST, through which it could be changed (INVALID ASSIGNMENT, as
+ * fbc says). An array is always passed so.
+ *
+ * @param s      the analysis
+ * @param arg    the argument, checked
+ * @param param  the parameter's DECL
+ */
+static void expect_changeable_argument(semantic_t *s, const ast_node_t *arg,
+                                       const ast_node_t *param) {
+    bool byref = semantic_byref(param) || (param->flags & AST_ARRAY);
+    if (byref && !(param->flags & AST_READONLY) && semantic_readonly(arg)) {
+        semantic_raise(s, BASIC_ERR_INVALID_ASSIGNMENT, arg->line);
+    }
+}
+
+/**
  * Converts a record given to a record parameter of another, unrelated
  * TYPE by a CAST of its own TYPE to the parameter's, as fbc does when no
  * constructor takes it (hCheckCastOvlEx).
@@ -835,6 +852,7 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
             if (type == TYPE_DOUBLE) {
                 expect_byref_number(s, arg, param);
             }
+            expect_changeable_argument(s, arg, param);
             continue;
         }
 
@@ -846,6 +864,7 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
         fixed_expect_array(s, param->symbol, arg);
+        expect_changeable_argument(s, arg, param);
         arg->type = type;
     }
 }
@@ -1173,6 +1192,7 @@ static bool type_qualified(const ast_node_t *member) {
  * that is ABSTRACT cannot be called on BASE (NON-VIRTUAL CALL TO ABSTRACT
  * METHOD), and one that is declared but never defined cannot be called
  * (UNDEFINED REFERENCE), unless ABSTRACT: the record's TYPE overrides it.
+ * A CONST record only calls CONST ones (semantic_expect_const_self).
  *
  * @param s       the analysis
  * @param member  the MEMBER that names it, resolved
@@ -1194,6 +1214,7 @@ static void check_method(semantic_t *s, ast_node_t *member, ast_node_t *args) {
     if (member->symbol->node->kind == AST_DECLARE && !(member->symbol->flags & SYM_ABSTRACT)) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, member->line);
     }
+    semantic_expect_const_self(s, member->symbol, member->b, member->line);
     check_arguments(s, member->symbol, args);
 }
 
@@ -1609,7 +1630,8 @@ static bool converts_nothing(const ast_node_t *node) {
  * reads it. A number cannot become a string (TYPE
  * MISMATCH). A record converts to its own TYPE or by its CAST
  * (convert_record). A conversion that converts nothing becomes its value
- * (converts_nothing).
+ * (converts_nothing), but one to a CONST type, whose value is CONST
+ * (semantic_readonly).
  *
  * @param s     the analysis
  * @param node  the CONVERT, resolved
@@ -1640,7 +1662,7 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
 
-    if (converts_nothing(node)) {
+    if (converts_nothing(node) && !(node->flags & AST_READONLY)) {
         ast_node_t *next = node->next;
         *node            = *node->a;
         node->next       = next;
@@ -1853,8 +1875,9 @@ static bool converted_assign(semantic_t *s, ast_node_t *node) {
  * @param s     the analysis
  * @param node  the target, a NAME or MEMBER
  * @return      its type; anything else raises an error: CANNOT MODIFY A
- *              CONSTANT for a CONST, ARRAY ACCESS, INDEX EXPECTED for a
- *              whole array, EXPECTED IDENTIFIER for a member procedure,
+ *              CONSTANT for a CONST, or for what is declared AS CONST
+ *              type (semantic_readonly), ARRAY ACCESS, INDEX EXPECTED for
+ *              a whole array, EXPECTED IDENTIFIER for a member procedure,
  *              SYNTAX for the rest (such as a FUNCTION). A field of a
  *              record that is no variable's (r.f().x) may be one: it is
  *              changed, and then destroyed, as in FreeBASIC.
@@ -1864,13 +1887,17 @@ static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
         if (symbols_is_method(node->symbol)) {
             semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line);
         }
+        if (semantic_readonly(node)) {
+            semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+        }
         expect_no_setter(s, node->b);
         node->type = member_type(s, node);
         return node->type;
     }
 
-    const symbol_t *sym = node->kind == AST_NAME ? node->symbol : NULL;
-    if (sym && sym->kind == SYM_CONST) {
+    const symbol_t *sym      = node->kind == AST_NAME ? node->symbol : NULL;
+    bool            variable = sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY);
+    if ((sym && sym->kind == SYM_CONST) || (variable && semantic_readonly(node))) {
         semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
     }
     if (sym && sym->kind == SYM_ARRAY) {
@@ -2111,7 +2138,9 @@ static void expect_variable(semantic_t *s, const ast_node_t *t) {
  * a string or a string CONST (READ: CANNOT MODIFY A CONSTANT, where fbc's
  * program crashes writing into it). Other values, such as a FUNCTION's,
  * fbc fills too: they are worked out, and the value let go. A conversion
- * may stand for a variable (expect_converted_variable).
+ * may stand for a variable (expect_converted_variable). What is declared
+ * AS CONST type INPUT CANNOT MODIFY, and READ is INVALID ASSIGNMENT for:
+ * fbc passes it to its fb_DataRead functions, which take it BYREF.
  *
  * @param s     the analysis
  * @param node  the statement
@@ -2134,6 +2163,9 @@ static basic_type_t filled_type(semantic_t *s, const ast_node_t *node, ast_node_
     /* A variable, element or field is filled; anything else let go. */
     bool place = (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY))
                  || (t->kind == AST_MEMBER && !symbols_is_method(t->symbol));
+    if (place && node->kind == AST_READ && semantic_readonly(t)) {
+        semantic_raise(s, BASIC_ERR_INVALID_ASSIGNMENT, t->line);
+    }
     return place ? check_target(s, t) : check_expression(s, t);
 }
 
@@ -2893,8 +2925,9 @@ static void check_condition(semantic_t *s, ast_node_t *node) {
  * Checks one of SWAP's operands, which must be a variable, an array's
  * element or a field, as fbc says: CANNOT MODIFY A CONSTANT for a string,
  * NO MATCHING OVERLOADED FUNCTION for a property, INVALID DATA TYPES for
- * anything else; a whole array as expect_indexed says. A conversion may
- * stand for one (expect_converted_variable).
+ * anything else; a whole array as expect_indexed says; CANNOT MODIFY A
+ * CONSTANT for what is declared AS CONST type. A conversion may stand for
+ * one (expect_converted_variable).
  *
  * @param s     the analysis
  * @param node  the operand
@@ -2918,12 +2951,16 @@ static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
     if (!((node->kind == AST_NAME && variable) || field)) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
     }
+    if (semantic_readonly(node)) {
+        semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+    }
     return check_expression(s, node);
 }
 
 /**
- * Checks the MID statement as fbc does: a constant string cannot be
- * changed (CANNOT MODIFY A CONSTANT); then, part by part, the string and
+ * Checks the MID statement as fbc does: a constant string, or anything
+ * declared AS CONST type, cannot be changed (CANNOT MODIFY A CONSTANT);
+ * then, part by part, the string and
  * the text are strings and where from and how many numbers (TYPE
  * MISMATCH). A STRING * n is changed, and read as text, in all its n
  * characters, as fbc hands it to fb_StrAssignMid.
@@ -2932,7 +2969,7 @@ static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
  * @param node  the MID
  */
 static void check_mid(semantic_t *s, ast_node_t *node) {
-    if (semantic_constant(node->a)) {
+    if (semantic_constant(node->a) || semantic_readonly(node->a)) {
         semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
     }
     expect(s, node->a, TYPE_STRING);
@@ -2961,8 +2998,9 @@ static bool lset_named(const ast_node_t *node) {
 /**
  * Checks LSET's or RSET's target, with fbc's errors: a whole array is
  * ARRAY ACCESS, INDEX EXPECTED; anything but a string or record (and a
- * record for RSET) INVALID DATA TYPES; a constant string CANNOT MODIFY A
- * CONSTANT; what has no symbol EXPECTED IDENTIFIER.
+ * record for RSET) INVALID DATA TYPES; a constant string, or one declared
+ * AS CONST type, CANNOT MODIFY A CONSTANT; what has no symbol EXPECTED
+ * IDENTIFIER.
  *
  * @param s     the analysis
  * @param node  the LSET
@@ -2978,7 +3016,7 @@ static basic_type_t lset_target(semantic_t *s, ast_node_t *node) {
         || (type == TYPE_RECORD && node->op == TOK_RSET)) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
     }
-    if (semantic_constant(target)) {
+    if (semantic_constant(target) || semantic_readonly(target)) {
         semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
     }
     if (!lset_named(target)) {
@@ -3018,7 +3056,8 @@ static void check_lset(semantic_t *s, ast_node_t *node) {
  * Checks ERASE's arrays, with fbc's errors: an array with indexes is a
  * TYPE MISMATCH (fbc passes the element where the array is wanted), a
  * CONST or any other value INVALID DATA TYPES, a variable, field or
- * FUNCTION EXPECTED ARRAY.
+ * FUNCTION EXPECTED ARRAY, an array declared AS CONST type CANNOT MODIFY
+ * A CONSTANT.
  *
  * @param s     the analysis
  * @param node  the ERASE
@@ -3031,6 +3070,9 @@ static void check_erase(semantic_t *s, const ast_node_t *node) {
         }
         if (target->symbol->kind != SYM_ARRAY) {
             semantic_raise(s, BASIC_ERR_EXPECTED_ARRAY, target->line);
+        }
+        if (semantic_readonly(target)) {
+            semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, target->line);
         }
         if (target->a) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, target->line);

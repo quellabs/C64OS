@@ -213,6 +213,26 @@ as bugs.
 - **BASIC:** NO MATCHING OVERLOADED FUNCTION in both cases.
 - **Issue:** none filed.
 
+### An operation on a CONST value is CONST
+
+- **fbc:** the result of an operator keeps the `CONST` of its left
+  operand's type, and an `IIF` the `CONST` of either value
+  (ast-node-bop.bas, hConvOperand; ast-node-iif.bas merges the `CONST`
+  bits). That is meant for what a pointer points to (`CONST BYTE PTR`),
+  but a `CONST` of the value itself is kept too. With `DIM a AS CONST
+  INTEGER = 1` and `DIM n AS INTEGER`, `VAR b = a + n` makes `b`
+  `CONST`, so `b = 2` is `?CANNOT MODIFY A CONSTANT ERROR`, and `p a +
+  n` for `SUB p(BYREF x AS INTEGER)` is `?INVALID ASSIGNMENT/CONVERSION
+  ERROR`; so with `-a`, `a / 2` and `IIF(n, a, n)`. But `n + a` and `a *
+  2.5` (where `a` is converted first) are ordinary values.
+- **Expected:** an operation gives a new value, which is not `CONST`
+  whatever its operands are; only `a` itself (or a `FUNCTION`'s `CONST`
+  result, or `CAST(CONST INTEGER, x)`) has a `CONST` type to pass on.
+- **BASIC:** `VAR b = a + n` makes an ordinary variable, and `p a + n`
+  passes a copy; `VAR b = a` makes a `CONST` one, and `p a` is INVALID
+  ASSIGNMENT/CONVERSION, as in fbc.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

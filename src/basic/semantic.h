@@ -80,6 +80,9 @@ bool semantic_byref(const ast_node_t *param);
 bool semantic_whole_number(token_type_t type);
 bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
 bool semantic_same_signature(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
+bool semantic_readonly(const ast_node_t *node);
+void semantic_expect_const_self(semantic_t *s, const symbol_t *method, const ast_node_t *record,
+                                uint32_t line);
 void semantic_access(semantic_t *s, const symbol_t *member, basic_error_code_t code, uint32_t line);
 bool semantic_constructed(const symbol_t *type);
 bool semantic_initialized(const symbol_t *type);

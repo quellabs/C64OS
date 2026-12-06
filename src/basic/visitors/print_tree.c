@@ -269,12 +269,15 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
 
 /**
  * Writes a type: its keyword, the name of a TYPE, or STRING * n and
- * ZSTRING * n with n's expression.
+ * ZSTRING * n with n's expression, after CONST if it was written.
  *
  * @param w     the writer
  * @param node  the DECL or FUNCTION it belongs to
  */
 static void put_type_name(writer_t *w, const ast_node_t *node) {
+    if (node->flags & AST_READONLY) {
+        put(w, "CONST ");
+    }
     if (node->op == TOK_IDENTIFIER) {
         put_name(w, node->c);
         return;
@@ -436,6 +439,7 @@ static void put_select(writer_t *w, const ast_node_t *node) {
 static void put_procedure_head(writer_t *w, const ast_node_t *node, bool sub) {
     bool special = node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR);
     put_head(w, node->kind == AST_DECLARE ? "DECLARE " : "");
+    put(w, (node->flags & AST_CONST_SELF) ? "CONST " : "");
     put(w, (node->flags & AST_CONSTRUCTOR)  ? "CONSTRUCTOR"
            : (node->flags & AST_DESTRUCTOR) ? "DESTRUCTOR"
            : (node->flags & AST_PROPERTY)   ? "PROPERTY "

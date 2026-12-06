@@ -655,7 +655,7 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_VAR:
         return rule_var(p);
     case TOK_CONST:
-        return rule_const(p);
+        return rule_is_const_procedure(p) ? rule_virtual_procedure(p) : rule_const(p);
     case TOK_TYPE:
         return rule_type_declaration(p);
     case TOK_IF:

@@ -265,7 +265,8 @@ symbol_t *cast_find(const symbol_t *type, token_type_t want, const symbol_t *rec
 /**
  * A MEMBER that calls a record's CAST, on the record. A PRIVATE one is
  * ILLEGAL MEMBER ACCESS outside its TYPE's member procedures; one declared
- * and never defined cannot be called (UNDEFINED REFERENCE).
+ * and never defined cannot be called (UNDEFINED REFERENCE); a CONST record
+ * only takes a CONST one (semantic_expect_const_self).
  *
  * @param s     the analysis
  * @param node  the record, checked; left as it is
@@ -277,6 +278,7 @@ ast_node_t *cast_wrap(semantic_t *s, ast_node_t *node, symbol_t *cast) {
     if (cast->node->kind == AST_DECLARE) {
         semantic_raise(s, BASIC_ERR_UNDEFINED_REFERENCE, node->line);
     }
+    semantic_expect_const_self(s, cast, node, node->line);
     ast_node_t *member = ast_new(s->arena, AST_MEMBER, node->line);
     member->text       = cast->name;
     member->length     = cast->length;

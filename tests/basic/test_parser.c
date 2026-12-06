@@ -193,6 +193,16 @@ static void test_declarations(void) {
     CHECK(tree_is("DIM s AS STRING * 5 = \"ab\", z AS ZSTRING * (n + 1)",
                   "(DIM (s STRING * 5 = \"ab\") (z ZSTRING * (+ n 1)))"));
     CHECK(tree_is("DIM AS STRING * 2 * 3 a", "(DIM (a STRING * (* 2 3)))"));
+    CHECK(tree_is("DIM AS CONST INTEGER a = 1, b = 2",
+                  "(DIM (a CONST INTEGER = 1) (b CONST INTEGER = 2))"));
+    CHECK(tree_is("SUB p(BYREF a AS CONST STRING)\nEND SUB",
+                  "(SUB p ((BYREF a CONST STRING)) {})"));
+    CHECK(tree_is("TYPE t\n  x AS CONST INTEGER\n  DECLARE CONST SUB s()\nEND TYPE\n"
+                  "CONST SUB t.s()\nEND SUB",
+                  "(TYPE t {(x CONST INTEGER)} {(DECLARE CONST SUB s ())}) (CONST SUB t.s () {})"));
+    CHECK(fails("DIM a AS CONST CONST INTEGER = 1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("CONST SUB p()\nEND SUB", false, BASIC_ERR_CONST_NON_MEMBER, 1));
+    CHECK(fails("DECLARE CONST SUB p()", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DIM n AS INTEGER * 3", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DIM z AS ZSTRING", false, BASIC_ERR_EXPECTED_POINTER, 1));
     CHECK(tree_is("DIM scores(10) AS DOUBLE", "(DIM (scores(10) DOUBLE))"));

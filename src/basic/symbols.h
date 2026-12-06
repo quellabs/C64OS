@@ -104,6 +104,10 @@ enum {
     SYM_VAR_LENGTH    = 1 << 21, /* an array DIM sizes with bounds known only as it runs: as
                                     FreeBASIC's, its bounds are not fixed */
     SYM_ZSTRING       = 1 << 22, /* a ZSTRING * n: its width counts the NUL that ends it */
+    SYM_READONLY      = 1 << 23, /* a variable, array, parameter or field declared AS CONST
+                                    type, which nothing may change; a FUNCTION whose result is */
+    SYM_CONST_SELF    = 1 << 24, /* a member procedure declared CONST: its THIS is CONST, and a
+                                    CONST record may call it */
 };
 
 struct symbol {

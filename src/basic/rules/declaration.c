@@ -29,14 +29,14 @@ static bool is_type_keyword(token_type_t type) {
 }
 
 /**
- * Whether a token may start a type: a type's keyword or a TYPE's name
- * (rule_is_type_name).
+ * Whether a token may start a type: CONST, a type's keyword or a TYPE's
+ * name (rule_is_type_name).
  *
  * @param type  the token type
  * @return      true if it may
  */
 bool rule_starts_type(token_type_t type) {
-    return is_type_keyword(type) || rule_is_type_name(type);
+    return type == TOK_CONST || is_type_keyword(type) || rule_is_type_name(type);
 }
 
 /**
@@ -62,17 +62,23 @@ static ast_node_t *fixed_length(parser_t *p) {
 
 /**
  * Takes a type's name: a keyword, or where name is given also the name of
- * a TYPE ... END TYPE. STRING and ZSTRING may have a length, * n, which
- * name gets; a ZSTRING must (EXPECTED POINTER, as fbc says: it has no
- * pointers), and no other type may (SYNTAX).
+ * a TYPE ... END TYPE, either maybe after CONST, which says that what has
+ * the type may not be changed (once only: a second CONST is no type's
+ * name, EXPECTED IDENTIFIER as fbc says). STRING and ZSTRING may have a
+ * length, * n, which name gets; a ZSTRING must (EXPECTED POINTER, as fbc
+ * says: it has no pointers), and no other type may (SYNTAX).
  *
- * @param p     the parser
- * @param name  gets the TYPE's NAME node, or the length's expression;
- *              NULL where only keywords may stand
- * @return      its keyword, such as TOK_DOUBLE, or TOK_IDENTIFIER for a
- *              TYPE; raises SYNTAX if no type is next
+ * @param p         the parser
+ * @param name      gets the TYPE's NAME node, or the length's expression;
+ *                  NULL where only keywords may stand
+ * @param readonly  gets whether CONST was written; NULL where it may not be
+ * @return          its keyword, such as TOK_DOUBLE, or TOK_IDENTIFIER for
+ *                  a TYPE; raises SYNTAX if no type is next
  */
-token_type_t rule_type(parser_t *p, ast_node_t **name) {
+token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
+    if (readonly) {
+        *readonly = lexer_optional_match(&p->lx, TOK_CONST, NULL);
+    }
     token_type_t next = lexer_peek(&p->lx).type;
     token_t      t;
     if (name && rule_is_type_name(next)) {
@@ -136,17 +142,22 @@ ast_node_t *rule_type_name(parser_t *p, ast_kind_t kind) {
 
 /**
  * Gives a node its type: op its keyword, a ZSTRING's TOK_STRING with
- * AST_ZSTRING; c the TYPE's name, or a STRING * n's length.
+ * AST_ZSTRING; c the TYPE's name, or a STRING * n's length; AST_READONLY
+ * for one written CONST.
  *
- * @param node  the DECL, FUNCTION, alias TYPE or other that has a type
- * @param type  the keyword rule_type read
- * @param name  what rule_type gave name, or NULL
+ * @param node      the DECL, FUNCTION, alias TYPE or other that has a type
+ * @param type      the keyword rule_type read
+ * @param name      what rule_type gave name, or NULL
+ * @param readonly  true if CONST was written
  */
-void rule_set_type(ast_node_t *node, token_type_t type, ast_node_t *name) {
+void rule_set_type(ast_node_t *node, token_type_t type, ast_node_t *name, bool readonly) {
     node->op = type == TOK_ZSTRING ? TOK_STRING : type;
     node->c  = name;
     if (type == TOK_ZSTRING) {
         node->flags |= AST_ZSTRING;
+    }
+    if (readonly) {
+        node->flags |= AST_READONLY;
     }
 }
 
@@ -157,9 +168,10 @@ void rule_set_type(ast_node_t *node, token_type_t type, ast_node_t *name) {
  * @param node  the DECL, FUNCTION, alias TYPE or other that has a type
  */
 void rule_typed(parser_t *p, ast_node_t *node) {
-    ast_node_t  *name = NULL;
-    token_type_t type = rule_type(p, &name);
-    rule_set_type(node, type, name);
+    ast_node_t  *name     = NULL;
+    bool         readonly = false;
+    token_type_t type     = rule_type(p, &name, &readonly);
+    rule_set_type(node, type, name, readonly);
 }
 
 /**
@@ -330,13 +342,15 @@ static void qualify(parser_t *p, ast_node_t *decl) {
  * Reads one name of a DIM or STATIC, with its dimensions, its type unless
  * the statement gave it, and its starting value if any (rule_initializer).
  *
- * @param p      the parser
- * @param type   the type given by "DIM AS type", or TOK_NONE
- * @param name   that type's NAME, for a TYPE's name
- * @param field  true for a TYPE's field, which may be named as a keyword
- * @return       its DECL node
+ * @param p         the parser
+ * @param type      the type given by "DIM AS type", or TOK_NONE
+ * @param name      that type's NAME, for a TYPE's name
+ * @param readonly  true if "DIM AS CONST type" gave it
+ * @param field     true for a TYPE's field, which may be named as a keyword
+ * @return          its DECL node
  */
-static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bool field) {
+static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bool readonly,
+                            bool field) {
     if (field && lexer_peek(&p->lx).dollar) {
         parser_raise(p, BASIC_ERR_SYNTAX, lexer_line(&p->lx)); /* a$ AS INTEGER */
     }
@@ -353,9 +367,9 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bo
     }
     if (type == TOK_NONE) {
         lexer_match(&p->lx, TOK_AS);
-        type = rule_type(p, &name);
+        type = rule_type(p, &name, &readonly);
     }
-    rule_set_type(decl, type, name);
+    rule_set_type(decl, type, name, readonly);
     if (lexer_optional_match(&p->lx, TOK_EQUAL, NULL)) {
         decl->b = rule_initializer(p);
     }
@@ -363,7 +377,8 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bo
 }
 
 /* Reads one name of a list of them (dim_name, redim_name). */
-typedef ast_node_t *(*name_rule_t)(parser_t *p, token_type_t type, ast_node_t *name, bool flag);
+typedef ast_node_t *(*name_rule_t)(parser_t *p, token_type_t type, ast_node_t *name, bool readonly,
+                                   bool flag);
 
 /**
  * Reads the names of a DIM, REDIM or TYPE's field statement, in either
@@ -376,16 +391,17 @@ typedef ast_node_t *(*name_rule_t)(parser_t *p, token_type_t type, ast_node_t *n
  * @return      their DECLs, as a list
  */
 static ast_node_t *names(parser_t *p, name_rule_t rule, bool flag) {
-    token_type_t type = TOK_NONE;
-    ast_node_t  *name = NULL;
+    token_type_t type     = TOK_NONE;
+    ast_node_t  *name     = NULL;
+    bool         readonly = false;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-        type = rule_type(p, &name);
+        type = rule_type(p, &name, &readonly);
     }
 
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_list_add(&list, rule(p, type, name, flag));
+        ast_list_add(&list, rule(p, type, name, readonly, flag));
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
 }
@@ -426,13 +442,15 @@ ast_node_t *rule_dim(parser_t *p) {
  * "REDIM AS type" gave (type not TOK_NONE), else its own "AS type", which
  * REDIM SHARED needs (fbc: DEFAULT TYPES).
  *
- * @param p       the parser
- * @param type    the type given by "REDIM AS type", or TOK_NONE
- * @param name    that type's NAME, for a TYPE's name
- * @param shared  true for REDIM SHARED
- * @return        its DECL node
+ * @param p         the parser
+ * @param type      the type given by "REDIM AS type", or TOK_NONE
+ * @param name      that type's NAME, for a TYPE's name
+ * @param readonly  true if "REDIM AS CONST type" gave it
+ * @param shared    true for REDIM SHARED
+ * @return          its DECL node
  */
-static ast_node_t *redim_name(parser_t *p, token_type_t type, ast_node_t *name, bool shared) {
+static ast_node_t *redim_name(parser_t *p, token_type_t type, ast_node_t *name, bool readonly,
+                              bool shared) {
     if (parser_at_statement_end(p)) {
         parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, lexer_line(&p->lx)); /* REDIM alone */
     }
@@ -453,7 +471,7 @@ static ast_node_t *redim_name(parser_t *p, token_type_t type, ast_node_t *name, 
     }
 
     if (type != TOK_NONE) {
-        rule_set_type(decl, type, name);
+        rule_set_type(decl, type, name, readonly);
     } else if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         rule_typed(p, decl);
     } else if (shared) {
@@ -771,15 +789,16 @@ static void note_type(parser_t *p, const ast_node_t *node) {
  * @return      a TYPE node for each name, chained through next
  */
 static ast_node_t *aliases(parser_t *p, uint32_t line) {
-    ast_node_t  *name = NULL;
-    token_type_t type = rule_type(p, &name);
+    ast_node_t  *name     = NULL;
+    bool         readonly = false;
+    token_type_t type     = rule_type(p, &name, &readonly);
 
     ast_list_t list;
     ast_list_init(&list);
     do {
         ast_node_t *node = rule_type_name(p, AST_TYPE);
         node->line       = line;
-        rule_set_type(node, type, name);
+        rule_set_type(node, type, name, readonly);
         ast_list_add(&list, node);
         note_type(p, node);
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
@@ -861,7 +880,7 @@ static bool has_rtti(const parser_t *p, const ast_node_t *type) {
 static ast_node_t *base_type(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
     if (t.type != TOK_IDENTIFIER) {
-        rule_type(p, NULL);
+        rule_type(p, NULL, NULL);
         parser_raise(p, BASIC_ERR_EXPECTED_CLASS_TYPE, t.line);
     }
     ast_node_t       *name = parser_name(p, AST_NAME);
