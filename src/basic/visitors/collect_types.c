@@ -48,6 +48,10 @@
  * ...). A field of a TYPE with ABSTRACT procedures nothing overrides is
  * UDT HAS UNIMPLEMENTED ABSTRACT METHODS.
  *
+ * An ENUM is entered as a TYPE is, its name to the TYPEs' (symbols.h),
+ * and a type that names it becomes INTEGER, which keeps the ENUM's NAME
+ * (semantic_enum), as an alias would.
+ *
  * A TYPE in a block or a procedure is seen only there, as in FreeBASIC:
  * resolve_symbols enters a block's TYPEs as it opens the block
  * (collect_block_types), each with the checks above. Such a TYPE cannot
@@ -68,20 +72,30 @@ typedef struct {
 } aliases_t;
 
 /**
- * Enters a TYPE in the scope it stands in.
+ * Enters a TYPE or an ENUM in the scope it stands in. An ENUM is a TYPE
+ * that its NAME (c) names, without records; one without a name is
+ * entered so that no name finds it. Its elements are entered where it
+ * stands (resolve_symbols).
  *
  * @param s     the analysis
  * @param list  the scope's symbols
- * @param node  the TYPE
+ * @param node  the TYPE or ENUM
  */
 static void add_type(semantic_t *s, symbol_t **list, ast_node_t *node) {
-    if (semantic_type(s, node)) {
+    bool enumeration = node->kind == AST_ENUM;
+    if ((!enumeration || node->length > 0) && semantic_type(s, node)) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
     symbol_t *sym = symbols_add(s->symbols->arena, list, node, SYM_TYPE);
     sym->node     = node;
-    sym->record   = sym; /* what a record made on the spot is a record of */
     node->symbol  = sym;
+    if (enumeration) {
+        sym->flags      = SYM_ENUM;
+        sym->declared   = TOK_INTEGER;
+        node->c->symbol = sym;
+    } else {
+        sym->record = sym; /* what a record made on the spot is a record of */
+    }
 }
 
 /**
@@ -460,7 +474,8 @@ static bool holds(const symbol_t *type, const symbol_t *inner, uint32_t depth) {
 
 /**
  * What a type as written stands for: itself, unless it names an alias,
- * which is followed to a keyword or a TYPE with fields.
+ * which is followed to a keyword or a TYPE with fields. An ENUM stands
+ * for INTEGER, with its NAME (semantic_enum).
  *
  * @param a      the walk
  * @param typed  the DECL, FUNCTION, RECORD or alias TYPE with the type
@@ -564,7 +579,7 @@ static void replace_aliases(semantic_t *s, ast_node_t *program, uint32_t count) 
 static uint32_t collect(semantic_t *s, symbol_t **list, ast_node_t *program) {
     uint32_t count = 0;
     for (ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE) {
+        if (node->kind == AST_TYPE || node->kind == AST_ENUM) {
             add_type(s, list, node);
             count++;
         }

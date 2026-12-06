@@ -1306,15 +1306,17 @@ static void expect_boolean_operator(semantic_t *s, const ast_node_t *node) {
 
 /**
  * The type of a sign's or NOT's result, checking its operand: a number,
- * or a record an OPERATOR takes, or else its most precise CAST.
+ * or a record or ENUM an OPERATOR takes (a record without one, its most
+ * precise CAST).
  *
  * @param s     the analysis
  * @param node  the UNARY
  * @return      its type
  */
 static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
-    basic_type_t type = check_expression(s, node->a);
-    if (type == TYPE_RECORD && operator_global(s, node->op, node->a, node->line)) {
+    basic_type_t type      = check_expression(s, node->a);
+    bool         overloads = type == TYPE_RECORD || (type == TYPE_DOUBLE && enum_of(node->a));
+    if (overloads && operator_global(s, node->op, node->a, node->line)) {
         return record_operation(s, node, node->a);
     }
     if (type == TYPE_RECORD) {
@@ -1438,21 +1440,28 @@ static void expect_divisor(semantic_t *s, token_type_t op, const ast_node_t *div
 }
 
 /**
- * The type of an operator's result, checking its operands.
+ * The type of an operator's result, checking its operands: the call of
+ * the OPERATOR that fits them, where a record or an ENUM is among them
+ * and one does, as in fbc (ast-node-bop.bas).
  *
  * @param s     the analysis
  * @param node  the BINARY
  * @return      its type
  */
 static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
-    basic_type_t left  = check_expression(s, node->a);
-    basic_type_t right = check_expression(s, node->b);
-    if (left == TYPE_RECORD || right == TYPE_RECORD) {
+    basic_type_t left    = check_expression(s, node->a);
+    basic_type_t right   = check_expression(s, node->b);
+    bool         records = left == TYPE_RECORD || right == TYPE_RECORD;
+    bool         enums =
+        left == TYPE_DOUBLE && right == TYPE_DOUBLE && (enum_of(node->a) || enum_of(node->b));
+    if (records || enums) {
         node->a->next = node->b;
         if (operator_global(s, node->op, node->a, node->line)) {
             return record_operation(s, node, node->a);
         }
         node->a->next = NULL;
+    }
+    if (records) {
         convert_operands(s, node);
         left  = check_expression(s, node->a);
         right = check_expression(s, node->b);
@@ -1671,7 +1680,8 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
 
-    if (converts_nothing(node) && !(node->flags & AST_READONLY)) {
+    if (converts_nothing(node) && !(node->flags & AST_READONLY)
+        && semantic_enum(node) == enum_of(node->a)) {
         ast_node_t *next = node->next;
         *node            = *node->a;
         node->next       = next;

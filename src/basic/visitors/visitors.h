@@ -75,8 +75,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node);
 symbol_t    *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, ast_node_t *args,
                              uint32_t line, overload_mode_t mode);
 token_type_t numeric_keyword(const ast_node_t *node);
-token_type_t value_keyword(const ast_node_t *node);
-int          convert_rank(token_type_t want, token_type_t type);
+const symbol_t *enum_of(const ast_node_t *node);
+token_type_t    value_keyword(const ast_node_t *node);
+int             convert_rank(token_type_t want, token_type_t type);
 int convert_score(token_type_t want, const symbol_t *record, token_type_t type, const symbol_t *of);
 symbol_t   *cast_find(const symbol_t *type, token_type_t want, const symbol_t *record);
 ast_node_t *cast_wrap(semantic_t *s, ast_node_t *node, symbol_t *cast);

@@ -50,9 +50,11 @@ typedef struct {
 
 /* What declares a name, for semantic_expect_free_name. */
 typedef enum {
-    SEMANTIC_NAME_OTHER,     /* a CONST, a parameter, a label */
+    SEMANTIC_NAME_OTHER,     /* a CONST */
     SEMANTIC_NAME_DIM,       /* a variable or array */
     SEMANTIC_NAME_PROCEDURE, /* a SUB or FUNCTION */
+    SEMANTIC_NAME_PARAMETER, /* a parameter */
+    SEMANTIC_NAME_LABEL,     /* a label */
 } semantic_name_t;
 
 void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool prompt,
@@ -74,6 +76,7 @@ bool                           semantic_fold(const ast_node_t *node, double *val
 bool                           semantic_known_bounds(const ast_node_t *range);
 bool                           semantic_constant(const ast_node_t *node);
 const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);
+const symbol_t                *semantic_enum(const ast_node_t *typed);
 symbol_t                      *semantic_type(semantic_t *s, const ast_node_t *name);
 void semantic_expect_free_name(semantic_t *s, const ast_node_t *named, semantic_name_t how);
 void semantic_expect_typed(semantic_t *s, const ast_node_t *node);

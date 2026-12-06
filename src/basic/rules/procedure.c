@@ -54,19 +54,35 @@ static ast_node_t *procedure_name(parser_t *p, ast_kind_t kind) {
  * @param node  the SUB, FUNCTION or DECLARE, whose b it fills in
  */
 static void alias_attribute(parser_t *p, ast_node_t *node) {
-    if (!lexer_optional_match(&p->lx, TOK_ALIAS, NULL)) {
-        return;
+    token_t name;
+    if (rule_alias(p, &name)) {
+        node->b->text   = p->lx.source + name.offset;
+        node->b->length = name.length;
     }
-    token_t name = lexer_peek(&p->lx);
-    if (name.type != TOK_STRING_LITERAL) {
-        parser_raise(p, BASIC_ERR_SYNTAX, name.line);
+}
+
+/**
+ * Reads ALIAS "name", if it is there, as fbc does (cAliasAttribute): the
+ * name must be a string (SYNTAX), and not empty (ALIAS NAME STRING IS
+ * EMPTY).
+ *
+ * @param p     the parser
+ * @param name  gets the string's token
+ * @return      false if no ALIAS is next
+ */
+bool rule_alias(parser_t *p, token_t *name) {
+    if (!lexer_optional_match(&p->lx, TOK_ALIAS, NULL)) {
+        return false;
+    }
+    *name = lexer_peek(&p->lx);
+    if (name->type != TOK_STRING_LITERAL) {
+        parser_raise(p, BASIC_ERR_SYNTAX, name->line);
     }
     lexer_next(&p->lx);
-    if (name.length == 0) {
-        parser_raise(p, BASIC_ERR_EMPTY_ALIAS, name.line);
+    if (name->length == 0) {
+        parser_raise(p, BASIC_ERR_EMPTY_ALIAS, name->line);
     }
-    node->b->text   = p->lx.source + name.offset;
-    node->b->length = name.length;
+    return true;
 }
 
 /**

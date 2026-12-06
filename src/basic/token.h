@@ -80,6 +80,7 @@
     X(ELSE, "ELSE")                 \
     X(ELSEIF, "ELSEIF")             \
     X(END, "END")                   \
+    X(ENUM, "ENUM")                 \
     X(EOF, "EOF")                   \
     X(EQV, "EQV")                   \
     X(ERASE, "ERASE")               \

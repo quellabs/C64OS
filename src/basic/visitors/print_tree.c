@@ -782,6 +782,12 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     case AST_TYPE:
         put_type(w, node);
         break;
+    case AST_ENUM:
+        put_head(w, (node->flags & AST_EXPLICIT) ? "ENUM EXPLICIT " : "ENUM ");
+        put_name(w, node);
+        put_block(w, node->a);
+        put(w, ")");
+        break;
     default:
         if (node->kind <= AST_OMITTED) {
             put_expression(w, node);

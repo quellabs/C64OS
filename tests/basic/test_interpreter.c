@@ -3778,6 +3778,1223 @@ static void test_references_orphaned(void) {
 }
 
 /**
+ * Tests ENUM ... END ENUM: elements and their values, variables of an
+ * ENUM, EXPLICIT, and the errors fbc gives for them (fbc 1.10.1).
+ */
+static void test_enums(void) {
+    CHECK(prints("ENUM Colour\n"
+                 "  red\n"
+                 "  green = 5\n"
+                 "  blue\n"
+                 "END ENUM\n"
+                 "PRINT red; green; blue; Colour.blue",
+                 " 0 5 6 6\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a, b = 10, c\n"
+                 "  d\n"
+                 "END ENUM\n"
+                 "PRINT a; b; c; d",
+                 " 0 10 11 12\n"));
+    CHECK(prints("ENUM E : a : b : END ENUM\n"
+                 "PRINT a; b",
+                 " 0 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DIM x AS E = b\n"
+                 "PRINT x\n"
+                 "x = 7\n"
+                 "PRINT x\n"
+                 "x = a\n"
+                 "PRINT x",
+                 " 1\n"
+                 " 7\n"
+                 " 0\n"));
+    CHECK(stops("ENUM E EXPLICIT\n"
+                "  a\n"
+                "  b\n"
+                "END ENUM\n"
+                "PRINT E.b\n"
+                "PRINT a",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 6));
+    CHECK(prints("ENUM\n"
+                 "  a = 3\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT a; b",
+                 " 3 4\n"));
+    CHECK(stops("ENUM E\n"
+                "END ENUM\n"
+                "PRINT 1",
+                BASIC_ERR_EMPTY_TYPE, 2));
+    CHECK(stops("DIM n AS INTEGER = 3\n"
+                "ENUM E\n"
+                "  a = n\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
+    CHECK(prints("ENUM E\n"
+                 "  a = 2.5\n"
+                 "  b = 3.5\n"
+                 "  c = -2.5\n"
+                 "  d = 1.7\n"
+                 "END ENUM\n"
+                 "PRINT a; b; c; d",
+                 " 2 4-2 2\n"));
+    CHECK(stops("ENUM E\n"
+                "  a = \"x\"\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "  a\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(prints("DIM a AS INTEGER\n"
+                 "ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 " 0\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "DIM a AS INTEGER\n"
+                 "PRINT a",
+                 " 0\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "ENUM F\n"
+                "  a = 4\n"
+                "END ENUM\n"
+                "PRINT E.a; F.a\n"
+                "PRINT a",
+                BASIC_ERR_AMBIGUOUS_SYMBOL, 8));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DIM x AS E = a\n"
+                 "x += 1\n"
+                 "PRINT x; x + 1; x * 2.5; -x\n"
+                 "PRINT a + b",
+                 " 4 5 10-4\n"
+                 " 7\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "  c\n"
+                 "END ENUM\n"
+                 "DIM x AS E\n"
+                 "FOR x = a TO c\n"
+                 "  PRINT x;\n"
+                 "NEXT",
+                 " 0 1 2"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DIM x AS E = b\n"
+                 "SELECT CASE x\n"
+                 "CASE a: PRINT \"a\"\n"
+                 "CASE b: PRINT \"b\"\n"
+                 "END SELECT",
+                 "b\n"));
+    CHECK(prints("SUB p\n"
+                 "  ENUM E\n"
+                 "    a = 9\n"
+                 "  END ENUM\n"
+                 "  PRINT a; E.a\n"
+                 "END SUB\n"
+                 "p",
+                 " 9 9\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "SUB p(x AS E)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p b\n"
+                 "p 5\n"
+                 "DIM i AS INTEGER = 1\n"
+                 "p i",
+                 " 1\n"
+                 " 5\n"
+                 " 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "FUNCTION f() AS E\n"
+                 "  RETURN b\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 " 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "SUB p OVERLOAD(x AS E)\n"
+                 "  PRINT \"E\"\n"
+                 "END SUB\n"
+                 "SUB p(x AS INTEGER)\n"
+                 "  PRINT \"I\"\n"
+                 "END SUB\n"
+                 "p a\n"
+                 "p 1\n"
+                 "DIM y AS E = b\n"
+                 "p y",
+                 "E\n"
+                 "I\n"
+                 "E\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "SUB p OVERLOAD(x AS LONG)\n"
+                 "  PRINT \"L\"\n"
+                 "END SUB\n"
+                 "SUB p(x AS DOUBLE)\n"
+                 "  PRINT \"D\"\n"
+                 "END SUB\n"
+                 "p a",
+                 "L\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = &h7FFFFFFF\n"
+                 "  b\n"
+                 "  c = 9223372036854775807\n"
+                 "END ENUM\n"
+                 "PRINT a; b; c",
+                 " 2147483647 2147483648 9223372036854775807\n"));
+    CHECK(prints("CONST k = 4\n"
+                 "ENUM E\n"
+                 "  a = -1\n"
+                 "  b\n"
+                 "  c = k * 2\n"
+                 "  d = c + b\n"
+                 "END ENUM\n"
+                 "PRINT a; b; c; d",
+                 "-1 0 8 8\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "TYPE T\n"
+                 "  x AS E\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.x = b\n"
+                 "PRINT t.x",
+                 " 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DIM v(2) AS E\n"
+                 "v(1) = b\n"
+                 "PRINT v(0); v(1)",
+                 " 0 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "ENUM F\n"
+                 "  b = 3\n"
+                 "END ENUM\n"
+                 "DIM x AS E = b\n"
+                 "PRINT x",
+                 " 3\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "DIM E AS INTEGER = 5\n"
+                "PRINT E",
+                BASIC_ERR_EXPECTED_PERIOD, 4));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "a = 5\n"
+                "PRINT a",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 4));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(stops("END ENUM\n"
+                "PRINT 1",
+                BASIC_ERR_ILLEGAL_END, 1));
+    CHECK(prints("ENUM E\n"
+                 "  print\n"
+                 "END ENUM\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("ENUM print\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 " 0\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 2\n"
+                 "  b = a * 3\n"
+                 "END ENUM\n"
+                 "PRINT b",
+                 " 6\n"));
+    CHECK(prints("ENUM E EXPLICIT\n"
+                 "  a = 2\n"
+                 "  b = a * 3\n"
+                 "END ENUM\n"
+                 "PRINT E.b",
+                 " 6\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 7\n"
+                 "END ENUM\n"
+                 "DIM x AS E = a\n"
+                 "PRINT \"v\" & x; STR(x); LEN(STR(a))",
+                 "v77 1\n"));
+    CHECK(stops("SELECT CASE 1\n"
+                "ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "CASE 1\n"
+                "END SELECT",
+                BASIC_ERR_STATEMENT_BEFORE_CASE, 2));
+    CHECK(prints("DIM E AS INTEGER\n"
+                 "ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 " 0\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "ENUM E\n"
+                "  b\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("TYPE E\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "ENUM E\n"
+                "  b\n"
+                "END ENUM\n"
+                "PRINT b",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+}
+
+/**
+ * Tests ENUMs further: elements named as keywords, ALIAS, BYREF
+ * parameters of an ENUM, CAST to one, aliases, blocks, and two ENUMs
+ * whose elements share a name (fbc 1.10.1).
+ */
+static void test_enums_names(void) {
+    CHECK(stops("SUB p\n"
+                "  ENUM E\n"
+                "    print\n"
+                "  END ENUM\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(stops("ENUM E\n"
+                "  do\n"
+                "END ENUM\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("ENUM E\n"
+                "  print = 4\n"
+                "  cls\n"
+                "END ENUM\n"
+                "PRINT E.print; E.cls; cls",
+                BASIC_ERR_SYNTAX, 5));
+    CHECK(prints("ENUM E ALIAS \"x\"\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 " 0\n"));
+    CHECK(stops("ENUM E\n"
+                "  a =\n"
+                "  b\n"
+                "END ENUM\n"
+                "PRINT b",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("ENUM E\n"
+                "  a b\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("ENUM E x\n"
+                "  a\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "SUB p(BYREF i AS INTEGER)\n"
+                 "  i = 5\n"
+                 "END SUB\n"
+                 "DIM x AS E\n"
+                 "p x\n"
+                 "PRINT x",
+                 " 5\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "SUB p(BYREF i AS E)\n"
+                 "  i = 5\n"
+                 "END SUB\n"
+                 "DIM x AS INTEGER\n"
+                 "p x\n"
+                 "PRINT x",
+                 " 5\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "DIM x AS E = CAST(E, 3)\n"
+                 "PRINT x; CAST(E, 2.5)",
+                 " 3 2\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "DIM x AS E = 2.7\n"
+                 "PRINT x\n"
+                 "x = 2.5\n"
+                 "PRINT x",
+                 " 3\n"
+                 " 2\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "DIM x AS E\n"
+                "x = \"5\"\n"
+                "PRINT x",
+                BASIC_ERR_INVALID_ASSIGNMENT, 5));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "TYPE T AS E\n"
+                 "DIM x AS T = b\n"
+                 "PRINT x",
+                 " 1\n"));
+    CHECK(stops("IF 1 THEN\n"
+                "  ENUM E\n"
+                "    a = 7\n"
+                "  END ENUM\n"
+                "  PRINT a\n"
+                "END IF\n"
+                "PRINT a",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 7));
+    CHECK(prints("DIM E AS INTEGER = 9\n"
+                 "ENUM E\n"
+                 "  a = 2\n"
+                 "END ENUM\n"
+                 "PRINT E; E.a",
+                 " 9 2\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "PRINT E",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "PRINT E.a()",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 4));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "SUB p\n"
+                 "  DIM a AS STRING = \"s\"\n"
+                 "  PRINT a; E.a\n"
+                 "END SUB\n"
+                 "p\n"
+                 "PRINT a",
+                 "s 3\n"
+                 " 3\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "CONST k = E.a * 2\n"
+                 "PRINT k",
+                 " 6\n"));
+    CHECK(stops("PRINT a\n"
+                "ENUM E\n"
+                "  a = 3\n"
+                "END ENUM",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DIM SHARED g AS E = b\n"
+                 "REDIM v(1) AS E\n"
+                 "v(1) = b\n"
+                 "SUB p\n"
+                 "  STATIC s AS E\n"
+                 "  s += 1\n"
+                 "  PRINT g; s;\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p\n"
+                 "PRINT v(1)",
+                 " 1 1 1 2 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 1\n"
+                 "  b = 2\n"
+                 "  c = 4\n"
+                 "END ENUM\n"
+                 "DIM x AS E = a OR c\n"
+                 "PRINT x; x AND c; NOT x; x \\ 2; x MOD 3; x SHL 2",
+                 " 5 4-6 2 2 20\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = -9223372036854775807 - 1\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT a; b",
+                 "-9223372036854775808-9223372036854775807\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 9223372036854775807\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT a; b",
+                 " 9223372036854775807-9223372036854775808\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "SUB p(s AS STRING)\n"
+                "  PRINT s\n"
+                "END SUB\n"
+                "p a",
+                BASIC_ERR_TYPE_MISMATCH, 7));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "ENUM F\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT a = b",
+                 "-1\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "DIM x AS E\n"
+                "PRINT x.a",
+                BASIC_ERR_NOT_A_TYPE, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "ENUM E\n"
+                "  T = 5\n"
+                "END ENUM\n"
+                "DIM r AS T\n"
+                "PRINT T",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 8));
+    CHECK(stops("ENUM E\n"
+                "  E = 5\n"
+                "END ENUM\n"
+                "PRINT E",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(stops("SUB a\n"
+                "END SUB\n"
+                "ENUM E\n"
+                "  a = 5\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_SYNTAX, 6));
+    CHECK(prints("CONST a = 1\n"
+                 "ENUM E\n"
+                 "  a = 5\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 " 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 5\n"
+                 "END ENUM\n"
+                 "CONST a = 1\n"
+                 "PRINT a; E.a",
+                 " 1 5\n"));
+    CHECK(prints("SUB E\n"
+                 "END SUB\n"
+                 "ENUM E\n"
+                 "  a = 5\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 " 5\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "ENUM F\n"
+                "  b\n"
+                "END ENUM\n"
+                "SUB p OVERLOAD(x AS E)\n"
+                "  PRINT \"E\"\n"
+                "END SUB\n"
+                "SUB p(x AS F)\n"
+                "  PRINT \"F\"\n"
+                "END SUB\n"
+                "p a\n"
+                "p b\n"
+                "p 1",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 15));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT IIF(1, a, b); IIF(0, a, 2.5)",
+                 " 0 2.5\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = &b101\n"
+                 "  b = &o17\n"
+                 "  c = ASC(\"A\")\n"
+                 "END ENUM\n"
+                 "PRINT a; b; c",
+                 " 5 15 65\n"));
+}
+
+/**
+ * Tests the names an ENUM takes and lends: names declared below it, a
+ * shared variable over a SUB's element, OPERATORs on an ENUM, VAR of an
+ * element, values from other ENUMs, and big values (fbc 1.10.1).
+ */
+static void test_enums_scopes(void) {
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "CONST E = 5\n"
+                "PRINT E",
+                BASIC_ERR_EXPECTED_PERIOD, 4));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "SUB E\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_PERIOD, 4));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "FUNCTION E() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_PERIOD, 4));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "E:\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "SUB p(BYREF i AS E)\n"
+                "  i = 5\n"
+                "END SUB\n"
+                "DIM x AS LONG\n"
+                "p x\n"
+                "PRINT x",
+                BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "ENUM F\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "SUB p(BYREF i AS E)\n"
+                 "  i = 5\n"
+                 "END SUB\n"
+                 "DIM x AS F\n"
+                 "p x\n"
+                 "PRINT x",
+                 " 5\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "OPERATOR + (x AS E, y AS E) AS E\n"
+                 "  RETURN 7\n"
+                 "END OPERATOR\n"
+                 "PRINT a + b; a - b",
+                 " 7-1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "SUB p OVERLOAD(x AS E)\n"
+                 "  PRINT \"E\"\n"
+                 "END SUB\n"
+                 "SUB p(x AS INTEGER)\n"
+                 "  PRINT \"I\"\n"
+                 "END SUB\n"
+                 "VAR v = a\n"
+                 "p v\n"
+                 "p IIF(1, a, a)\n"
+                 "p CAST(E, 1)\n"
+                 "p a + 0",
+                 "E\n"
+                 "E\n"
+                 "E\n"
+                 "I\n"));
+    CHECK(stops("PRINT E.a\n"
+                "ENUM E\n"
+                "  a\n"
+                "END ENUM",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "PRINT E.zz",
+                BASIC_ERR_UNDEFINED_SYMBOL, 4));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "TYPE T\n"
+                 "  f AS E\n"
+                 "END TYPE\n"
+                 "SUB p OVERLOAD(x AS E)\n"
+                 "  PRINT \"E\"\n"
+                 "END SUB\n"
+                 "SUB p(x AS INTEGER)\n"
+                 "  PRINT \"I\"\n"
+                 "END SUB\n"
+                 "FUNCTION g() AS E\n"
+                 "  RETURN a\n"
+                 "END FUNCTION\n"
+                 "DIM r AS T\n"
+                 "p g()\n"
+                 "p r.f",
+                 "E\n"
+                 "E\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "  c\n"
+                 "END ENUM\n"
+                 "DIM x AS E = b\n"
+                 "SELECT CASE x\n"
+                 "CASE E.a TO E.b\n"
+                 "  PRINT \"ab\"\n"
+                 "CASE ELSE\n"
+                 "  PRINT \"else\"\n"
+                 "END SELECT",
+                 "ab\n"));
+    CHECK(stops("ENUM E\n"
+                "  a = 1\n"
+                "END ENUM\n"
+                "SUB s\n"
+                "  ENUM E\n"
+                "    a = 2\n"
+                "  END ENUM\n"
+                "  DIM x AS E = a\n"
+                "  PRINT x; E.a\n"
+                "END SUB\n"
+                "s\n"
+                "PRINT a; E.a",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(prints("ENUM E EXPLICIT\n"
+                 "  a = 1\n"
+                 "END ENUM\n"
+                 "ENUM F\n"
+                 "  a = 2\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 " 2\n"));
+    CHECK(prints("DIM SHARED a AS INTEGER = 4\n"
+                 "SUB s\n"
+                 "  ENUM E\n"
+                 "    a = 9\n"
+                 "  END ENUM\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "s",
+                 " 4\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 5\n"
+                 "END ENUM\n"
+                 "ENUM F\n"
+                 "  b = a + 1\n"
+                 "  c = E.a * 2\n"
+                 "END ENUM\n"
+                 "PRINT b; c",
+                 " 6 10\n"));
+    CHECK(stops("ENUM E\n"
+                "  a = b\n"
+                "  b\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(prints("ENUM E\n"
+                 "  a$\n"
+                 "END ENUM\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "FOR a = 1 TO 2\n"
+                "NEXT",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(prints("ENUM E\n"
+                 "  a = 4\n"
+                 "END ENUM\n"
+                 "SUB p(BYREF i AS INTEGER)\n"
+                 "  i += 1\n"
+                 "  PRINT i\n"
+                 "END SUB\n"
+                 "p a\n"
+                 "PRINT a",
+                 " 5\n"
+                 " 4\n"));
+    CHECK(prints("ENUM E ' comment\n"
+                 "  a ' x\n"
+                 "  REM y\n"
+                 "  b = 3 ' z\n"
+                 "\n"
+                 "  c\n"
+                 "END ENUM\n"
+                 "PRINT a; b; c",
+                 " 0 3 4\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM x\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(prints("ENUM E\n"
+                 "  a = 1e20\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 "-9223372036854775808\n"));
+    CHECK(prints("SCOPE\n"
+                 "  ENUM E\n"
+                 "    a = 3\n"
+                 "  END ENUM\n"
+                 "  DIM x AS E = a\n"
+                 "  PRINT x\n"
+                 "END SCOPE",
+                 " 3\n"));
+    CHECK(stops("SUB p\n"
+                "  ENUM E\n"
+                "    a = 3\n"
+                "  END ENUM\n"
+                "END SUB\n"
+                "SUB q\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "q",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 7));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "SUB q\n"
+                 "  DIM x AS E = E.a\n"
+                 "  PRINT a; x\n"
+                 "END SUB\n"
+                 "q",
+                 " 3 3\n"));
+    CHECK(prints("ENUM E\n"
+                 "  E = 5\n"
+                 "END ENUM\n"
+                 "PRINT E.E",
+                 " 5\n"));
+    CHECK(prints("ENUM E EXPLICIT\n"
+                 "  a = 1\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DIM x AS E = E.b\n"
+                 "PRINT x",
+                 " 2\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 5\n"
+                 "  b = -3\n"
+                 "  c\n"
+                 "END ENUM\n"
+                 "PRINT a; b; c",
+                 " 5-3-2\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 5\n"
+                 "END ENUM\n"
+                 "DIM a AS STRING = \"s\"\n"
+                 "PRINT a; E.a",
+                 "s 5\n"));
+    CHECK(prints("CONST k = 2\n"
+                 "ENUM E\n"
+                 "  a = k\n"
+                 "  b = k + a\n"
+                 "END ENUM\n"
+                 "PRINT a; b",
+                 " 2 4\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = TRUE\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT a; b",
+                 "-1 0\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = (1 < 2)\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT a; b",
+                 "-1 0\n"));
+    CHECK(prints("ENUM EXPLICIT\n"
+                 "  a = 1\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 " 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = &hFFFFFFFFFFFFFFFF\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "PRINT a; b",
+                 "-1 0\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 18446744073709551615\n"
+                 "END ENUM\n"
+                 "PRINT a",
+                 "-1\n"));
+    CHECK(stops("TYPE E AS INTEGER\n"
+                "ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+}
+
+/**
+ * Tests the names an ENUM keeps to itself below it: a parameter may have
+ * it, a variable, FOR counter or VAR not (fbc 1.10.1).
+ */
+static void test_enums_shared_names(void) {
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "SUB p(E AS INTEGER)\n"
+                 "  PRINT E\n"
+                 "END SUB\n"
+                 "p 3",
+                 " 3\n"));
+    CHECK(stops("TYPE T\n"
+                "  CONST c = 1\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "T:\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "SUB p\n"
+                "  DIM E AS INTEGER = 4\n"
+                "  PRINT E\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_EXPECTED_PERIOD, 5));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "FOR E AS INTEGER = 1 TO 2\n"
+                "NEXT\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_PERIOD, 4));
+    CHECK(stops("ENUM E\n"
+                "  a = 1\n"
+                "END ENUM\n"
+                "VAR E = 3\n"
+                "PRINT E",
+                BASIC_ERR_EXPECTED_PERIOD, 4));
+}
+
+/**
+ * Tests ENUMs among overloads and OPERATORs, as array parameters, in
+ * bounds, lengths and defaults, and an EXPLICIT ENUM naming its own
+ * elements (fbc 1.10.1).
+ */
+static void test_enums_overloads(void) {
+    CHECK(prints("ENUM E\n"
+                 "  a = 2\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "OPERATOR - (x AS E) AS E\n"
+                 "  RETURN b\n"
+                 "END OPERATOR\n"
+                 "OPERATOR = (x AS E, y AS E) AS INTEGER\n"
+                 "  RETURN 42\n"
+                 "END OPERATOR\n"
+                 "PRINT -a; a = b; a <> b",
+                 " 3 42-1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 2\n"
+                 "END ENUM\n"
+                 "OPERATOR + (x AS E, y AS INTEGER) AS INTEGER\n"
+                 "  RETURN 100 + y\n"
+                 "END OPERATOR\n"
+                 "PRINT a + 1; 1 + a; a + 1.5",
+                 " 101 3 102\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 2\n"
+                 "END ENUM\n"
+                 "SUB p OVERLOAD(x AS LONG)\n"
+                 "  PRINT \"L\"\n"
+                 "END SUB\n"
+                 "SUB p(x AS LONGINT)\n"
+                 "  PRINT \"LL\"\n"
+                 "END SUB\n"
+                 "SUB p(x AS UINTEGER)\n"
+                 "  PRINT \"U\"\n"
+                 "END SUB\n"
+                 "p a",
+                 "LL\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 300\n"
+                 "END ENUM\n"
+                 "SUB p(x AS BYTE)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "SUB q(x AS BOOLEAN)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p a\n"
+                 "q a",
+                 " 44\n"
+                 "true\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "SUB p OVERLOAD(x() AS E)\n"
+                 "  PRINT \"E\"\n"
+                 "END SUB\n"
+                 "SUB p(x() AS INTEGER)\n"
+                 "  PRINT \"I\"\n"
+                 "END SUB\n"
+                 "DIM u(1) AS E\n"
+                 "DIM v(1) AS INTEGER\n"
+                 "p u()\n"
+                 "p v()",
+                 "E\n"
+                 "I\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "SUB p(x() AS E)\n"
+                 "  PRINT \"E\"\n"
+                 "END SUB\n"
+                 "DIM v(1) AS INTEGER\n"
+                 "p v()",
+                 "E\n"));
+    CHECK(stops("ENUM E\n"
+                "  a\n"
+                "END ENUM\n"
+                "DECLARE SUB p(x AS E)\n"
+                "SUB p(x AS INTEGER)\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "p 1",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DECLARE FUNCTION f() AS E\n"
+                 "FUNCTION f() AS E\n"
+                 "  RETURN b\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 " 1\n"));
+    CHECK(stops("IF 1 THEN\n"
+                "  ENUM E\n"
+                "    print\n"
+                "  END ENUM\n"
+                "END IF",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(stops("ENUM\n"
+                "  a = 1\n"
+                "END ENUM\n"
+                "ENUM\n"
+                "  a = 2\n"
+                "END ENUM\n"
+                "PRINT a",
+                BASIC_ERR_AMBIGUOUS_SYMBOL, 7));
+    CHECK(prints("ENUM E\n"
+                 "  a = 1\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "TYPE T\n"
+                 "  v(E.b) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "PRINT UBOUND(r.v)",
+                 " 2\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 1\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DIM v(b) AS INTEGER = {1, 2, 3}\n"
+                 "PRINT v(2)",
+                 " 3\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 1\n"
+                 "END ENUM\n"
+                 "CONST k AS E = 5\n"
+                 "PRINT k",
+                 " 5\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "DIM s AS STRING * a = \"abcdef\"\n"
+                 "PRINT s",
+                 "abc\n"));
+    CHECK(prints("ENUM E EXPLICIT\n"
+                 "  a = 1\n"
+                 "  b = E.a + 1\n"
+                 "END ENUM\n"
+                 "PRINT E.b",
+                 " 2\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "SUB p(x AS E = E.b)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p",
+                 " 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "SUB p OVERLOAD(x AS E)\n"
+                 "  PRINT \"E\"\n"
+                 "END SUB\n"
+                 "SUB p(x AS INTEGER)\n"
+                 "  PRINT \"I\"\n"
+                 "END SUB\n"
+                 "p IIF(1 = 1, a, 1)",
+                 "E\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "DIM x AS E = a\n"
+                 "DIM i AS INTEGER = 9\n"
+                 "SWAP x, i\n"
+                 "PRINT x; i",
+                 " 9 3\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "END ENUM\n"
+                 "DIM x AS E\n"
+                 "READ x\n"
+                 "PRINT x\n"
+                 "DATA 7",
+                 " 7\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "TYPE T\n"
+                 "  x AS E = E.b\n"
+                 "END TYPE\n"
+                 "SUB p\n"
+                 "  STATIC s AS E = E.b\n"
+                 "  PRINT s;\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "p\n"
+                 "PRINT r.x",
+                 " 1 1\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "END ENUM\n"
+                 "DIM x AS E\n"
+                 "PRINT -a; LEN(x)",
+                 "-3 8\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 3\n"
+                 "  b\n"
+                 "END ENUM\n"
+                 "DIM x AS E = b\n"
+                 "SELECT CASE x\n"
+                 "CASE IS > a\n"
+                 "  PRINT \"gt\"\n"
+                 "END SELECT",
+                 "gt\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a\n"
+                 "  b\n"
+                 "  c\n"
+                 "  d\n"
+                 "END ENUM\n"
+                 "DIM x AS E\n"
+                 "FOR x = d TO a STEP -1\n"
+                 "  PRINT x;\n"
+                 "NEXT",
+                 " 3 2 1 0"));
+    CHECK(prints("ENUM Color\n"
+                 "  red\n"
+                 "END ENUM\n"
+                 "DIM c AS Color = red\n"
+                 "DIM d AS COLOR = c\n"
+                 "PRINT d",
+                 " 0\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 9223372036854775807\n"
+                 "  b = a + 1\n"
+                 "END ENUM\n"
+                 "PRINT b",
+                 "-9223372036854775808\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 1.5\n"
+                 "  b\n"
+                 "  c = 2.5\n"
+                 "  d\n"
+                 "END ENUM\n"
+                 "PRINT a; b; c; d",
+                 " 2 3 2 3\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 2\n"
+                 "END ENUM\n"
+                 "OPERATOR + (x AS E, y AS E) AS E\n"
+                 "  RETURN 9\n"
+                 "END OPERATOR\n"
+                 "PRINT a + 1",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  ENUM K\n"
+                 "    p = 4\n"
+                 "  END ENUM\n"
+                 "  PRINT p + x\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.x = 1\n"
+                 "r.s",
+                 " 5\n"));
+    CHECK(prints("ENUM E\n"
+                 "  x = 7\n"
+                 "END ENUM\n"
+                 "TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  PRINT x; E.x\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.x = 1\n"
+                 "r.s",
+                 " 1 7\n"));
+    CHECK(prints("ENUM E\n"
+                 "  a = 1\n"
+                 "END ENUM\n"
+                 "PRINT a & a",
+                 "11\n"));
+}
+
+/**
  * Tests REDIM of what it cannot size again, as in fbc: an array DIM gave
  * bounds known before the program runs (EXPECTED VAR-LEN ARRAY), a name
  * that is no array or not seen (DEFAULT TYPES) and a field that is no
@@ -17081,6 +18298,11 @@ void test_interpreter(void) {
     test_references_more();
     test_references_kept();
     test_references_orphaned();
+    test_enums();
+    test_enums_names();
+    test_enums_scopes();
+    test_enums_shared_names();
+    test_enums_overloads();
     test_const_qualifier();
     test_const_qualifier_more();
     test_field_alignment();

@@ -49,6 +49,12 @@
  * programs do (CONST TRUE = -1), but no other name may be declared so,
  * but for a TYPE's.
  *
+ * An ENUM is a TYPE too, a name for INTEGER that overloads tell apart
+ * from it (semantic_enum): its elements are CONSTs, in its list of
+ * STATIC members, and seen as ENUM.name. As in FreeBASIC, an ENUM not
+ * written EXPLICIT also lets its elements be named alone, where no symbol
+ * of the name is seen (resolve_symbols, imported).
+ *
  * TYPEs have names of their own, as in FreeBASIC: a variable, CONST,
  * procedure or label may share a TYPE's name (DIM r AS R), and a TYPE
  * may be named as one (TYPE true). A TYPE with member procedures, STATIC
@@ -93,7 +99,8 @@ enum {
     SYM_PRIVATE       = 1 << 12, /* a TYPE's member after PRIVATE: */
     SYM_PROTECTED     = 1 << 13, /* a TYPE's member after PROTECTED: */
     SYM_STATIC_MEMBER = 1 << 14, /* a TYPE's STATIC field or member procedure, or its CONST */
-    SYM_DEFINED       = 1 << 15, /* a STATIC field that DIM Type.name defines */
+    SYM_DEFINED       = 1 << 15, /* a STATIC field that DIM Type.name defines; an ENUM whose
+                                    elements resolve_symbols has reached */
     SYM_VIRTUAL       = 1 << 16, /* a member procedure declared VIRTUAL or ABSTRACT */
     SYM_ABSTRACT      = 1 << 17, /* a member procedure declared ABSTRACT: no body */
     SYM_RTTI          = 1 << 18, /* a TYPE whose records know their TYPE: OBJECT, or one
@@ -111,6 +118,7 @@ enum {
                                     CONST record may call it */
     SYM_MAIN_STATIC   = 1 << 25, /* a STATIC variable of the main program: kept as a SHARED one
                                     is, but the main program's own */
+    SYM_ENUM          = 1 << 26, /* an ENUM: a TYPE whose CONSTs are its elements */
 };
 
 struct symbol {

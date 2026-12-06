@@ -334,8 +334,8 @@ static void match_declare(semantic_t *s, const symbol_t *sym, const ast_node_t *
 }
 
 /**
- * Checks that an OPERATOR that is no member takes a record: as its one
- * operand, or as either of two.
+ * Checks that an OPERATOR that is no member takes a record or an ENUM:
+ * as its one operand, or as either of two.
  *
  * @param s     the analysis
  * @param node  the OPERATOR
@@ -343,7 +343,8 @@ static void match_declare(semantic_t *s, const symbol_t *sym, const ast_node_t *
 static void expect_record_parameter(semantic_t *s, const ast_node_t *node) {
     const ast_node_t *first  = node->a;
     const ast_node_t *second = first ? first->next : NULL;
-    if ((first && semantic_record(s, first)) || (second && semantic_record(s, second))) {
+    if ((first && (semantic_record(s, first) || semantic_enum(first)))
+        || (second && (semantic_record(s, second) || semantic_enum(second)))) {
         return;
     }
     semantic_raise(s, BASIC_ERR_NEED_UDT_PARAMETER, node->line);

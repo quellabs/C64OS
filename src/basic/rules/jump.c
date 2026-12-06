@@ -199,8 +199,9 @@ ast_node_t *rule_jump(parser_t *p) {
     }
     default: {
         /* END [code]: the program's exit code, as in FreeBASIC. END TYPE
-         * outside a TYPE is ILLEGAL 'END'. */
-        if (lexer_peek(&p->lx).type == TOK_TYPE) {
+         * outside a TYPE is ILLEGAL 'END', and END ENUM outside an ENUM. */
+        token_type_t next = lexer_peek(&p->lx).type;
+        if (next == TOK_TYPE || next == TOK_ENUM) {
             parser_raise(p, BASIC_ERR_ILLEGAL_END, t.line);
         }
         ast_node_t *node = parser_node(p, AST_END, t.line);

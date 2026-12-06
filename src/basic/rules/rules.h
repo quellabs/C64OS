@@ -104,6 +104,8 @@ ast_node_t  *rule_var(parser_t *p);
 ast_node_t  *rule_const(parser_t *p);
 ast_node_t  *rule_parameters(parser_t *p);
 ast_node_t  *rule_type_declaration(parser_t *p);
+ast_node_t  *rule_enum(parser_t *p);
+bool         rule_alias(parser_t *p, token_t *name);
 
 /* Statements, one rule each. */
 ast_node_t *rule_print(parser_t *p);

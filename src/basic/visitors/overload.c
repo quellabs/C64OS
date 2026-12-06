@@ -63,6 +63,31 @@ token_type_t numeric_keyword(const ast_node_t *node) {
 }
 
 /**
+ * The ENUM an expression's value is of, as FreeBASIC types it: a
+ * variable's, array's, parameter's, field's or element's declared so, a
+ * FUNCTION's result, a conversion to one, or IIF's when both its values
+ * are of it. An operation on one gives an INTEGER (ast-node-bop.bas).
+ *
+ * @param node  the expression, checked
+ * @return      the ENUM, or NULL for any other value
+ */
+const symbol_t *enum_of(const ast_node_t *node) {
+    switch (node->kind) {
+    case AST_NAME:
+    case AST_MEMBER:
+        return node->symbol && node->symbol->node ? semantic_enum(node->symbol->node) : NULL;
+    case AST_CONVERT:
+        return semantic_enum(node);
+    case AST_IIF: {
+        const symbol_t *e = enum_of(node->b);
+        return e == enum_of(node->c) ? e : NULL;
+    }
+    default:
+        return NULL;
+    }
+}
+
+/**
  * Whether an argument is a whole array: a name or array field without
  * indexes.
  *
@@ -183,6 +208,24 @@ static int readonly_score(const ast_node_t *arg, const ast_node_t *param, int sc
 }
 
 /**
+ * How well a number fits a parameter where either is of an ENUM, as fbc
+ * scores it (symb-proc.bas, hCheckOvlParam and hCalcTypesDiff): an ENUM
+ * parameter takes only its own ENUM, fully; another number parameter
+ * takes an ENUM as the INTEGER it stands for, though not fully.
+ *
+ * @param arg    the argument, a number, checked
+ * @param param  the parameter's DECL, of a number
+ * @return       the score; -1 if it does not fit
+ */
+static int enum_score(const ast_node_t *arg, const ast_node_t *param) {
+    const symbol_t *want = semantic_enum(param);
+    if (want) {
+        return enum_of(arg) == want ? readonly_score(arg, param, CONVERT_FULL) : -1;
+    }
+    return CONVERT_HALF - 10 * convert_rank(TOK_INTEGER, param->op);
+}
+
+/**
  * How well an argument fits a parameter.
  *
  * @param s      the analysis
@@ -199,7 +242,8 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     basic_type_t    want   = semantic_keyword_type(param->op);
     const symbol_t *record = semantic_record(s, param);
     if (param->flags & AST_ARRAY) {
-        bool same = whole_array(arg) && arg->symbol->type == want && arg->symbol->record == record;
+        bool same = whole_array(arg) && arg->symbol->type == want && arg->symbol->record == record
+                    && enum_of(arg) == semantic_enum(param);
         return same ? CONVERT_FULL : -1;
     }
     if (arg->kind == AST_RECORD && !arg->symbol) {
@@ -225,6 +269,9 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     }
     if (level) {
         return readonly_score(arg, param, CONVERT_FULL - CONVERT_LEVEL * (int)level);
+    }
+    if (type == TYPE_DOUBLE && (semantic_enum(param) || enum_of(arg))) {
+        return enum_score(arg, param);
     }
     if (type == TYPE_DOUBLE && numeric_keyword(arg) != param->op) {
         return convert_score(param->op, NULL, numeric_keyword(arg), NULL);

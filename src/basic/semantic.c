@@ -208,6 +208,21 @@ const symbol_t *semantic_record(semantic_t *s, const ast_node_t *typed) {
 }
 
 /**
+ * The ENUM a type as written names, directly or through an alias: it
+ * stands for INTEGER then, and keeps the ENUM's NAME (collect_types).
+ *
+ * @param typed  the DECL, FUNCTION, DECLARE or CONVERT with the type
+ * @return       the ENUM, or NULL for any other type
+ */
+const symbol_t *semantic_enum(const ast_node_t *typed) {
+    const ast_node_t *name = typed->op == TOK_INTEGER ? typed->c : NULL;
+    if (!name || name->kind != AST_NAME || !name->symbol) {
+        return NULL;
+    }
+    return (name->symbol->flags & SYM_ENUM) && name->symbol->kind == SYM_TYPE ? name->symbol : NULL;
+}
+
+/**
  * The TYPE a name stands for where it is used, past any variable, CONST
  * or procedure that shares its name (symbols_find_kind): one of the block
  * being resolved or a block around it (s->scope), else the program's.
@@ -262,24 +277,26 @@ static void expect_free_member_name(semantic_t *s, const ast_node_t *named) {
  * name to itself (symbols_unique), with fbc's error: DUPLICATED
  * DEFINITION, or EXPECTED PERIOD ('.') where fbc takes the name for the
  * TYPE's, as the start of Type.name (a SUB's or FUNCTION's name, or a
- * DIM's where the TYPE has STATIC fields). In a member procedure the
+ * DIM's where the TYPE has STATIC fields; any name of an ENUM's, but for
+ * a parameter's or a label's, which fbc lets have it). In a member procedure the
  * TYPEs do not count, its TYPE's members do (expect_free_member_name).
  *
  * @param s     the analysis
  * @param named  the node that declares the name
- * @param how   SEMANTIC_NAME_OTHER, SEMANTIC_NAME_DIM or
- *              SEMANTIC_NAME_PROCEDURE
+ * @param how   what declares it (semantic_name_t)
  */
 void semantic_expect_free_name(semantic_t *s, const ast_node_t *named, semantic_name_t how) {
     if (s->within) {
         expect_free_member_name(s, named);
         return;
     }
-    const symbol_t *type = semantic_type(s, named);
-    if (!type || !symbols_unique(type) || type->line > named->line) {
+    const symbol_t *type        = semantic_type(s, named);
+    bool            enumeration = type && (type->flags & SYM_ENUM);
+    if (!type || !symbols_unique(type) || type->line > named->line
+        || (enumeration && (how == SEMANTIC_NAME_PARAMETER || how == SEMANTIC_NAME_LABEL))) {
         return;
     }
-    bool prefix = how == SEMANTIC_NAME_PROCEDURE;
+    bool prefix = how == SEMANTIC_NAME_PROCEDURE || enumeration;
     for (const symbol_t *f = type->statics; f && how == SEMANTIC_NAME_DIM; f = f->next) {
         prefix = prefix || f->kind != SYM_CONST;
     }
@@ -339,6 +356,7 @@ static bool byref_scalar(const ast_node_t *param) {
 bool semantic_same_signature(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
     for (; a && b; a = a->next, b = b->next) {
         if (a->op != b->op || semantic_record(s, a) != semantic_record(s, b)
+            || semantic_enum(a) != semantic_enum(b)
             || (a->flags & AST_ARRAY) != (b->flags & AST_ARRAY)) {
             return false;
         }

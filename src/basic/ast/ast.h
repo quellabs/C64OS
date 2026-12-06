@@ -180,6 +180,13 @@
  *             the line of its END TYPE. An alias
  *             (TYPE Score AS INTEGER) has no fields, and its type as a
  *             DECL has it, in op and c (op is TOK_NONE for a TYPE)
+ *   ENUM      text: the name (length 0 for none); op: TOK_INTEGER and c:
+ *             a NAME of the name, whose symbol is the ENUM, as for a type
+ *             that names it once aliases are replaced; a: the elements,
+ *             DECLs of op and c as the ENUM's, each with its value in b
+ *             (for one written without, the last value written plus
+ *             how many elements on, or that count alone: rule_enum);
+ *             flags EXPLICIT; number: the line of its END ENUM
  *   SCOPE     body: a block with a scope of its own (SCOPE ... END SCOPE)
  *   WITH      a: the record; body; text of length 0: the name of the
  *             block's variable for the record, which ".field" uses (a
@@ -254,6 +261,7 @@ typedef enum {
     AST_SHOW,
     AST_INCLUDE,
     AST_TYPE,
+    AST_ENUM,
     AST_WITH,
     AST_SCOPE,
     AST_IS,
@@ -285,6 +293,7 @@ enum {
                                  member procedure's DECLARE, SUB or FUNCTION */
     AST_PRESERVE    = 1 << 7,
     AST_OVERLOAD    = 1 << 7, /* a SUB, FUNCTION or DECLARE written name OVERLOAD */
+    AST_EXPLICIT    = 1 << 7, /* an ENUM written EXPLICIT: its elements only by its name */
     AST_SINGLE_LINE = 1 << 8,
     AST_ELSEIF      = 1 << 9,
     AST_INTO        = 1 << 9, /* a GOTO to a label in a block not around it (validate_jumps) */

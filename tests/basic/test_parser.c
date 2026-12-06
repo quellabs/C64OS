@@ -255,6 +255,8 @@ static void test_records(void) {
                   "(TYPE Vec {(x DOUBLE) (y INTEGER)})"));
     CHECK(tree_is("TYPE Room: title AS STRING: exits(1 TO 4) AS INTEGER: spot AS Vec: END TYPE",
                   "(TYPE Room {(title STRING) (exits(1 TO 4) INTEGER) (spot Vec)})"));
+    CHECK(tree_is("ENUM E EXPLICIT\n    a, b = 5\n    c\nEND ENUM",
+                  "(ENUM EXPLICIT E {(a INTEGER = 0) (b INTEGER = 5) (c INTEGER = (+ b 1))})"));
     CHECK(tree_is("DIM r AS Room, map(20) AS Room: DIM AS Vec a, b",
                   "(DIM (r Room) (map(20) Room)) (DIM (a Vec) (b Vec))"));
     CHECK(tree_is("REDIM rooms(5) AS Room", "(REDIM (rooms(5) Room))"));
@@ -334,6 +336,7 @@ static void test_records(void) {
     CHECK(tree_is("IF 1 THEN\nTYPE P\n    x AS DOUBLE\nEND TYPE\nEND IF",
                   "(IF 1 {(TYPE P {(x DOUBLE)})})"));
     CHECK(fails("TYPE P: x AS DOUBLE: END TYPE", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
+    CHECK(fails("ENUM E: a: END ENUM", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
     CHECK(tree_is("r.x", "(CALL r.x)"));
     CHECK(fails("r. = 1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
 }

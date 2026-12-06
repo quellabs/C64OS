@@ -1103,6 +1103,63 @@ map(1).spot.x += 1
 - Not yet: `UNION`, fixed-length strings, `FIELD =` alignment, and
   `IMPLEMENTS` (interfaces, which FreeBASIC does not have yet either).
 
+### Enumerations
+
+`ENUM` names a set of whole numbers, as in FreeBASIC:
+
+```
+ENUM Colour
+    red                                 ' 0
+    green = 5
+    blue                                ' 6
+END ENUM
+
+DIM c AS Colour = blue
+PRINT c; Colour.green; red              '  6  5  0
+```
+
+- Each element is a `CONST` of the `ENUM`, an `INTEGER`: one written
+  without a value is one more than the element above it, the first 0.
+  Several may share a line, separated by commas (`a, b = 10, c`). A value
+  must be a number known before the program runs (`?EXPECTED CONSTANT
+  ERROR`, a string too); a number with a fraction is rounded to even
+  (`2.5` is 2), and the count goes on from there.
+- An element is named `Enum.name`, or `name` alone where nothing else has
+  the name: any variable, `CONST`, procedure or `TYPE` of the name hides
+  it, wherever declared. Two `ENUM`s with an element of the name leave it
+  to `Enum.name` (`?AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION
+  REQUIRED ERROR`, where it is used). `ENUM name EXPLICIT` lends no names:
+  its elements are only `Enum.name`. Inside the `ENUM`, the elements
+  above a value are named alone, `EXPLICIT` or not.
+- An `ENUM` is a type: `DIM c AS Colour`, parameters, `FUNCTION` results,
+  fields, arrays, `CAST(Colour, 2)` and `TYPE Shade AS Colour` take it.
+  Its values are `INTEGER`s; anything that a number goes into goes into
+  one (`c = 7`, `c = 2.7` is 3), and arithmetic on one gives an
+  `INTEGER`. `VAR v = red` is of the `ENUM`. A `BYREF` parameter of an
+  `ENUM` takes an `INTEGER` variable, or one of another `ENUM`, as one of
+  `INTEGER` takes it.
+- Among overloads, an `ENUM` parameter takes only a value of its `ENUM`
+  (not even an `INTEGER`), and another number parameter takes the `ENUM`
+  as an `INTEGER`, less well than an `INTEGER` itself; `SUB p (x AS
+  Colour)` and `SUB p (x AS INTEGER)` are two overloads. An `OPERATOR`
+  that is no member may take an `ENUM` instead of a record; it is called
+  when it fits, else the operator works on the numbers.
+- The `ENUM`'s name is its own below it, as a `TYPE`'s with `STATIC`
+  members is: `DIM`, `CONST`, `VAR`, a `SUB`, a `FUNCTION` or a `FOR`
+  counter of the name is `?EXPECTED PERIOD ('.') ERROR`; a parameter or
+  label may have it. An `ENUM` without a name only lends its elements'
+  names. `ALIAS "name"` after the name changes nothing here.
+- An `ENUM` may stand in a block or a procedure, seen only there, as a
+  `TYPE` may, but not between `SELECT CASE` and its first `CASE`, and not
+  at READY. Its elements are seen from where it stands on; the `ENUM` as
+  a type, as a `TYPE`, also above it. An element may be named as a
+  keyword FreeBASIC does not reserve (`print`), but not in a block or a
+  procedure (`?DUPLICATED DEFINITION ERROR`); only `Enum.name` names it.
+- An `ENUM` without elements is `?AN ENUM, TYPE OR UNION CANNOT BE EMPTY
+  ERROR`; one not ended `?EXPECTED 'END ENUM' ERROR`; `END ENUM` outside
+  one `?ILLEGAL 'END' ERROR`.
+- Not yet: an `ENUM` inside a `TYPE`.
+
 ### Operators
 
 From highest to lowest precedence:
@@ -1926,7 +1983,7 @@ EXPRESSION ERROR` for an array.
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
 | `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*) |
-| `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields (*before*) |
+| `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields, an `ENUM` without elements (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
@@ -1938,7 +1995,8 @@ EXPRESSION ERROR` for an array.
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
-| `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1` (*before*) |
+| `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1`; `Enum.name` for a name the `ENUM` does not have (*before*) |
+| `AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION REQUIRED` | a name alone that two `ENUM`s lend (*before*) |
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's or `OVERLOAD` procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
 | `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared (`CONST` or not included), or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
@@ -1979,7 +2037,7 @@ EXPRESSION ERROR` for an array.
 | `NOT EXTENDING A TYPE/UNION (A TYPE/UNION CAN ONLY EXTEND OTHER TYPES/UNIONS)` | `EXTENDS` followed by a keyword's type, or an alias of one (*before*) |
 | `ILLEGAL OUTSIDE A CLASS, TYPE OR UNION METHOD` | `BASE` outside a member procedure that has `this` (*before*) |
 | `CLASS, TYPE OR UNION NOT DERIVED` | `BASE` in a `TYPE` without a base, or more `BASE`s than it has (*before*) |
-| `EXPECTED PERIOD ('.')` | `BASE` not followed by `.`; a `SUB` or `FUNCTION` named as a `TYPE` with member procedures written above it, or a `DIM` of the name of one with `STATIC` fields (*before*) |
+| `EXPECTED PERIOD ('.')` | `BASE` not followed by `.`; a `SUB` or `FUNCTION` named as a `TYPE` with member procedures written above it, or a `DIM` of the name of one with `STATIC` fields; any name but a parameter's or a label's that an `ENUM` written above has (*before*) |
 | `OBJECTS WITH DEFAULT [CON\|DE]STRUCTORS OR METHODS ARE ONLY ALLOWED IN THE MODULE LEVEL` | a `TYPE` in a block or procedure with member procedures, or one that needs a constructor or destructor (*before*) |
 | `STATIC MEMBER VARIABLE IN NESTED UDT (ONLY ALLOWED IN TOPLEVEL UDTS)` | a `STATIC` field in a `TYPE` in a block or procedure (*before*) |
 | `ARRAY OUT-OF-BOUNDS` | a constant index outside the constant bounds of an array that is not dynamic (`DIM a(2)`: `a(5)`), as fbc finds it when it checks bounds (*before*) |
@@ -1998,9 +2056,9 @@ EXPRESSION ERROR` for an array.
 | `ACCESSING BASE UDT'S PRIVATE DEFAULT CONSTRUCTOR`, `ACCESSING BASE UDT'S PRIVATE DESTRUCTOR` | a `TYPE` whose base's constructor without arguments or destructor is `PRIVATE`, at its `END TYPE` (the destructor's: at its own destructor's `END DESTRUCTOR`, if it has one) (*before*) |
 | `MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR REQUIRES MANUAL INITIALIZATION)`, `MISSING UDT.CONSTRUCTOR(BYREF AS CONST UDT) IMPLEMENTATION (...)` | a `TYPE` whose base has constructors but none without arguments, without constructors of its own or with them (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `CASE WITHOUT SELECT`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE`, `END SUB OR FUNCTION WITHOUT SUB OR FUNCTION` | a block closed that was not opened, in the program itself (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE' OR 'END UNION'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open, or another block's end inside it (`END IF` in a `FOR` is `EXPECTED 'NEXT'`, as in fbc) (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE' OR 'END UNION'`, `EXPECTED 'END ENUM'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open, or another block's end inside it (`END IF` in a `FOR` is `EXPECTED 'NEXT'`, as in fbc) (*before*) |
 | `STATEMENT IN BETWEEN SELECT AND FIRST CASE` | a statement after `SELECT CASE` before its first `CASE` (*before*) |
-| `ILLEGAL 'END'` | `END TYPE` outside a `TYPE` (*before*) |
+| `ILLEGAL 'END'` | `END TYPE` outside a `TYPE`, `END ENUM` outside an `ENUM` (*before*) |
 
 Errors while the program runs, with FreeBASIC's numbers:
 

@@ -138,6 +138,20 @@ static symbol_t *take_over(resolver_t *r, symbol_t *sym, ast_node_t *decl, basic
 }
 
 /**
+ * What declares a name, for semantic_expect_free_name.
+ *
+ * @param kind   what the name is
+ * @param flags  its symbol's flags
+ * @return       a CONST's, a parameter's, or a variable's or array's
+ */
+static semantic_name_t name_kind(symbol_kind_t kind, uint32_t flags) {
+    if (kind == SYM_CONST) {
+        return SEMANTIC_NAME_OTHER;
+    }
+    return (flags & SYM_PARAMETER) ? SEMANTIC_NAME_PARAMETER : SEMANTIC_NAME_DIM;
+}
+
+/**
  * Declares a name in the current scope.
  *
  * @param r      the pass
@@ -154,8 +168,7 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     bool      main     = r->scope == &r->s->symbols->main;
     symbol_t *existing = symbols_find_kind(r->scope->symbols, decl->text, decl->length, false);
     symbol_t *literal  = literal_name(r, decl, kind);
-    bool      dim      = kind != SYM_CONST && !(flags & SYM_PARAMETER);
-    semantic_expect_free_name(r->s, decl, dim ? SEMANTIC_NAME_DIM : SEMANTIC_NAME_OTHER);
+    semantic_expect_free_name(r->s, decl, name_kind(kind, flags));
     if (decl->kind == AST_DECL && (decl->flags & AST_BYREF)) {
         flags |= SYM_BYREF; /* a BYREF parameter, or a reference */
     }
@@ -394,6 +407,11 @@ static void valued_statement(resolver_t *r, const ast_node_t *node) {
          * too, as the type it takes is the value's whole type. */
         if (type == TYPE_DOUBLE && decl->op == TOK_NONE) {
             sym->declared = numeric_keyword(decl->b);
+        }
+        const symbol_t *of = node->kind == AST_VAR ? enum_of(decl->b) : NULL;
+        if (of) {
+            decl->op = TOK_INTEGER; /* of the value's ENUM, as fbc's VAR is */
+            decl->c  = of->node->c;
         }
         if (node->kind == AST_VAR && semantic_readonly(decl->b)) {
             sym->flags |= SYM_READONLY;
@@ -1111,14 +1129,49 @@ static void expect_count(const resolver_t *r, const symbol_t *sym, const ast_nod
 }
 
 /**
+ * The element of an ENUM that a name stands for where no symbol has the
+ * name, as FreeBASIC imports the elements of an ENUM not written EXPLICIT
+ * into the scope it stands in (symb.bas, hsymbLookupNS): of one written
+ * above, in this block or one around it. Two ENUMs that have it leave it
+ * to their names (AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION
+ * REQUIRED).
+ *
+ * @param r     the pass
+ * @param node  the NAME
+ * @return      the element, or NULL if no ENUM has one of the name
+ */
+static symbol_t *imported(const resolver_t *r, const ast_node_t *node) {
+    symbol_t *found = NULL;
+    for (const scope_t *at = r->scope; at; at = at->outer) {
+        for (const symbol_t *t = at->symbols; t; t = t->next) {
+            if (t->kind != SYM_TYPE
+                || (t->flags & (SYM_ENUM | SYM_DEFINED)) != (SYM_ENUM | SYM_DEFINED)
+                || (t->node->flags & AST_EXPLICIT)) {
+                continue;
+            }
+            symbol_t *element = symbols_find(t->statics, node->text, node->length);
+            if (element && found) {
+                semantic_raise(r->s, BASIC_ERR_AMBIGUOUS_SYMBOL, node->line);
+            }
+            found = element ? element : found;
+        }
+    }
+    return found;
+}
+
+/**
  * Resolves a name used in an expression or as a target: a variable, an
- * array element, a whole array, or a FUNCTION's call.
+ * array element, a whole array, or a FUNCTION's call; or, where no symbol
+ * has the name, an ENUM's element (imported).
  *
  * @param r     the pass
  * @param node  the NAME
  */
 static void resolve_name(resolver_t *r, ast_node_t *node) {
     symbol_t *sym = symbols_lookup(r->scope, node->text, node->length);
+    if (!sym && !runtime_name(node)) {
+        sym = imported(r, node);
+    }
     if (!sym && runtime_name(node)) {
         semantic_raise(r->s, BASIC_ERR_RESULT_OUTSIDE_FUNCTION, node->line); /* left = 1 */
     }
@@ -1277,6 +1330,22 @@ __attribute__((noreturn)) static void not_a_record(resolver_t *r, const ast_node
 }
 
 /**
+ * The error for a member a TYPE does not have, as fbc says it: ELEMENT
+ * NOT DEFINED after a record, VARIABLE NOT DECLARED after a TYPE's name,
+ * UNDEFINED SYMBOL after an ENUM's.
+ *
+ * @param type       the TYPE
+ * @param qualified  true after its name (Type.name), false after a record
+ * @return           the error
+ */
+static basic_error_code_t missing_member(const symbol_t *type, bool qualified) {
+    if (!qualified) {
+        return BASIC_ERR_ELEMENT_NOT_DEFINED;
+    }
+    return (type->flags & SYM_ENUM) ? BASIC_ERR_UNDEFINED_SYMBOL : BASIC_ERR_VARIABLE_NOT_DECLARED;
+}
+
+/**
  * Resolves a record's field: to the field of the TYPE of what comes
  * before the ".": a variable, an array element, a field, a FUNCTION's
  * result or TYPE<name>(...), holding a record; or the TYPE's own STATIC
@@ -1303,9 +1372,7 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
     symbol_t       *field  = find_member(type, node);
     bool            method = field && symbols_is_method(field);
     if (!field) {
-        semantic_raise_early(
-            r->s, qualified ? BASIC_ERR_VARIABLE_NOT_DECLARED : BASIC_ERR_ELEMENT_NOT_DEFINED,
-            node->line);
+        semantic_raise_early(r->s, missing_member(type, qualified), node->line);
     }
     if (qualified && !method && !(field->flags & SYM_STATIC_MEMBER)) {
         semantic_raise(r->s,
@@ -1359,11 +1426,14 @@ static bool type_name(resolver_t *r, ast_node_t *base) {
     if (own_member(r, base)) {
         return false; /* a field or the like hides the TYPE */
     }
-    symbol_t *sym = symbols_lookup(r->scope, base->text, base->length);
-    if (!sym) {
-        sym = semantic_type(r->s, base);
+    /* A name that holds no record leaves it to an ENUM of the name, once
+     * its elements are reached. */
+    symbol_t *sym   = symbols_lookup(r->scope, base->text, base->length);
+    symbol_t *named = semantic_type(r->s, base);
+    if (!sym || (named && (named->flags & SYM_ENUM) && !sym->record)) {
+        sym = named;
     }
-    if (!sym || sym->kind != SYM_TYPE) {
+    if (!sym || sym->kind != SYM_TYPE || ((sym->flags & SYM_ENUM) && !(sym->flags & SYM_DEFINED))) {
         return false;
     }
     base->symbol = sym;
@@ -1427,6 +1497,56 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
         parameter_defaults(r, member, node->symbol);
     }
     r->s->within = within;
+}
+
+/**
+ * Declares an ENUM's element, its value resolved, in the scope opened for
+ * its elements: a CONST of the ENUM, an INTEGER, and one of its STATIC
+ * members, which ENUM.name finds. The value must be a number known before
+ * the program runs (EXPECTED CONSTANT, for a string too, as fbc says);
+ * an element of the name already there is DUPLICATED DEFINITION.
+ *
+ * @param r     the pass
+ * @param type  the ENUM
+ * @param decl  the element's DECL
+ */
+static void enum_element(resolver_t *r, symbol_t *type, ast_node_t *decl) {
+    ast_walk(&r->base, decl->b);
+    if (check_expression(r->s, decl->b) != TYPE_DOUBLE || !semantic_constant(decl->b)) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_CONSTANT, decl->line);
+    }
+    if (symbols_find(r->scope->symbols, decl->text, decl->length)) {
+        semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+    }
+    symbol_t *sym = symbols_add(r->s->symbols->arena, &r->scope->symbols, decl, SYM_CONST);
+    sym->type     = TYPE_DOUBLE;
+    sym->declared = TOK_INTEGER;
+    sym->flags    = SYM_STATIC_MEMBER;
+    sym->owner    = type;
+    sym->node     = decl;
+    decl->symbol  = sym;
+    type->statics = r->scope->symbols; /* ENUM.name finds it from here on */
+    fold_constant(sym, decl);
+}
+
+/**
+ * Resolves an ENUM where it stands: its elements, in order, in a scope of
+ * their own, as fbc opens the ENUM's namespace for them, so a value sees
+ * the elements above it first. From here on the elements are its STATIC
+ * members, ENUM.name even in a value below them, and named alone where
+ * nothing else has the name (imported).
+ *
+ * @param r     the pass
+ * @param node  the ENUM
+ */
+static void enum_statement(resolver_t *r, const ast_node_t *node) {
+    symbol_t *type = node->symbol;
+    type->flags |= SYM_DEFINED;
+    push(r, false, node->line);
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        enum_element(r, type, decl);
+    }
+    pop(r);
 }
 
 /**
@@ -1816,6 +1936,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         return false;
     case AST_TYPE:
         type_statement(r, node);
+        return false;
+    case AST_ENUM:
+        enum_statement(r, node);
         return false;
     case AST_DECLARE:
         parameter_defaults(r, node, NULL); /* the rest is its definition's to resolve */
