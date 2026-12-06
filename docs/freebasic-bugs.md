@@ -8,8 +8,10 @@ Some odd behaviour of fbc is documented and so is no bug: BASIC follows
 it. Such cases are at the end, so they are not taken for bugs again.
 
 Each entry says what fbc does, what it should do, what BASIC does, and
-the fbc issue, if there is one. The open issues are at
-<https://github.com/freebasic/fbc/issues>.
+the fbc issue or pull request, if there is one. The open issues are at
+<https://github.com/freebasic/fbc/issues>, the pull requests (fixes made
+after 1.10.1 among them) at <https://github.com/freebasic/fbc/pulls>;
+all entries were last checked against both on 2026-12-06.
 
 ## Not copied
 
@@ -174,7 +176,9 @@ as bugs.
 - **Expected:** the elements read and stored as the array's own; an
   array of another n is TYPE MISMATCH, as for an array of another type.
 - **BASIC:** works as expected.
-- **Issue:** none filed.
+- **Issue:** none filed on GitHub. Pull request
+  [#158](https://github.com/freebasic/fbc/pull/158) set out to fix it
+  (sourceforge bug 650), but was closed without being merged.
 
 ### DIM of an alias of ZSTRING
 
