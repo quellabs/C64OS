@@ -257,6 +257,8 @@ static void test_records(void) {
                   "(TYPE Room {(title STRING) (exits(1 TO 4) INTEGER) (spot Vec)})"));
     CHECK(tree_is("ENUM E EXPLICIT\n    a, b = 5\n    c\nEND ENUM",
                   "(ENUM EXPLICIT E {(a INTEGER = 0) (b INTEGER = 5) (c INTEGER = (+ b 1))})"));
+    CHECK(tree_is("TYPE T: ENUM K: p: END ENUM: x AS K: END TYPE: DIM y AS T.K",
+                  "(TYPE T {(x K)} (ENUM K {(p INTEGER = 0)})) (DIM (y T.K))"));
     CHECK(tree_is("DIM r AS Room, map(20) AS Room: DIM AS Vec a, b",
                   "(DIM (r Room) (map(20) Room)) (DIM (a Vec) (b Vec))"));
     CHECK(tree_is("REDIM rooms(5) AS Room", "(REDIM (rooms(5) Room))"));

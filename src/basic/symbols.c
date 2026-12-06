@@ -142,7 +142,7 @@ symbol_t *symbols_find_kind(symbol_t *list, const char *name, uint32_t length, b
 /**
  * Whether a TYPE's name is its own, so no other symbol written below it
  * may have it: one with member procedures, STATIC fields or CONSTs, or a
- * base, or an ENUM, as FreeBASIC's (symbCanDuplicate; hBeginNesting in
+ * base or ENUMs, or an ENUM, as FreeBASIC's (symbCanDuplicate; hBeginNesting in
  * parser-decl-struct.bas makes such a TYPE "unique").
  *
  * @param type  the TYPE
@@ -150,7 +150,7 @@ symbol_t *symbols_find_kind(symbol_t *list, const char *name, uint32_t length, b
  */
 bool symbols_unique(const symbol_t *type) {
     return type->methods || type->constructors || type->destructor || type->statics || type->base
-           || (type->flags & (SYM_RTTI | SYM_ENUM));
+           || type->enums || (type->flags & (SYM_RTTI | SYM_ENUM));
 }
 
 /**

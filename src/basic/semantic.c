@@ -223,15 +223,44 @@ const symbol_t *semantic_enum(const ast_node_t *typed) {
 }
 
 /**
+ * The ENUM of a name inside a TYPE, or inside a base it extends, and so
+ * on.
+ *
+ * @param type  the TYPE
+ * @param name  the node with the name
+ * @return      the ENUM, or NULL if none has the name
+ */
+symbol_t *semantic_inner_enum(const symbol_t *type, const ast_node_t *name) {
+    for (const symbol_t *t = type; t; t = t->base) {
+        for (symbol_t *e = t->enums; e; e = e->next) {
+            if (symbols_named(e, name->text, name->length)) {
+                return e;
+            }
+        }
+    }
+    return NULL;
+}
+
+/**
  * The TYPE a name stands for where it is used, past any variable, CONST
- * or procedure that shares its name (symbols_find_kind): one of the block
- * being resolved or a block around it (s->scope), else the program's.
+ * or procedure that shares its name (symbols_find_kind): Type.Enum's
+ * ENUM inside its TYPE; inside a TYPE or its member procedure
+ * (s->within), one of its ENUMs; else one of the block being resolved or
+ * a block around it (s->scope), else the program's.
  *
  * @param s     the analysis
  * @param name  the NAME
  * @return      the TYPE, or NULL if there is none of that name
  */
 symbol_t *semantic_type(semantic_t *s, const ast_node_t *name) {
+    if (name->kind == AST_NAME && name->b) {
+        const symbol_t *outer = semantic_type(s, name->b);
+        return outer ? semantic_inner_enum(outer, name) : NULL;
+    }
+    symbol_t *inner = s->within ? semantic_inner_enum(s->within, name) : NULL;
+    if (inner) {
+        return inner;
+    }
     for (const scope_t *scope = s->scope; scope; scope = scope->outer) {
         symbol_t *sym = symbols_find_kind(scope->symbols, name->text, name->length, true);
         if (sym) {

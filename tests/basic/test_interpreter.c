@@ -4995,6 +4995,284 @@ static void test_enums_overloads(void) {
 }
 
 /**
+ * ENUMs inside a TYPE: Type.Enum, Type.name, record.name, and their names
+ * alone inside the TYPE and its member procedures (probes against fbc).
+ */
+static void test_enums_in_types(void) {
+    CHECK(stops("TYPE T\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "    q\n"
+                "  END ENUM\n"
+                "  x AS K\n"
+                "END TYPE\n"
+                "PRINT q",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 8));
+    CHECK(stops("TYPE T\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "    q\n"
+                "  END ENUM\n"
+                "  x AS K\n"
+                "END TYPE\n"
+                "DIM y AS K\n"
+                "PRINT y",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 8));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "    q\n"
+                 "  END ENUM\n"
+                 "  x AS K\n"
+                 "END TYPE\n"
+                 "DIM y AS T.K = T.q\n"
+                 "PRINT y; T.K.p",
+                 " 3 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "    q\n"
+                 "  END ENUM\n"
+                 "  x AS K\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "  PRINT q; K.p; T.q\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.s",
+                 " 3 2 3\n"));
+    CHECK(stops("TYPE T\n"
+                "  ENUM K EXPLICIT\n"
+                "    p = 2\n"
+                "    q\n"
+                "  END ENUM\n"
+                "  x AS K\n"
+                "END TYPE\n"
+                "PRINT T.K.q\n"
+                "PRINT T.q",
+                BASIC_ERR_UNDEFINED_SYMBOL, 9));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT T.p",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    x = 2\n"
+                 "  END ENUM\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS K\n"
+                 "END TYPE\n"
+                 "SUB s OVERLOAD(v AS T.K)\n"
+                 "  PRINT \"K\"\n"
+                 "END SUB\n"
+                 "SUB s(v AS INTEGER)\n"
+                 "  PRINT \"I\"\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "s r.x\n"
+                 "s T.p",
+                 "K\n"
+                 "K\n"));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "    q\n"
+                 "  END ENUM\n"
+                 "  x AS K = q\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "PRINT r.x",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS K\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "PRINT r.p",
+                 " 2\n"));
+    CHECK(stops("TYPE T\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "  END ENUM\n"
+                "END TYPE\n"
+                "PRINT T.p",
+                BASIC_ERR_EMPTY_TYPE, 5));
+    CHECK(stops("TYPE T\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "  END ENUM\n"
+                "  x AS K\n"
+                "END TYPE\n"
+                "PRINT T.K",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 7));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS K\n"
+                 "  DECLARE SUB s(v AS K)\n"
+                 "END TYPE\n"
+                 "SUB T.s(v AS K)\n"
+                 "  PRINT v\n"
+                 "END SUB\n"
+                 "DIM r AS T\n"
+                 "r.s(T.p)",
+                 " 2\n"));
+    CHECK(stops("TYPE B EXTENDS OBJECT\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "  END ENUM\n"
+                "  x AS K\n"
+                "END TYPE\n"
+                "TYPE D EXTENDS B\n"
+                "  y AS K\n"
+                "END TYPE\n"
+                "DIM d AS D\n"
+                "PRINT D.p; d.p",
+                BASIC_ERR_DUPLICATED_DEFINITION, 10));
+    CHECK(prints("ENUM K\n"
+                 "  z = 9\n"
+                 "END ENUM\n"
+                 "TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS K\n"
+                 "END TYPE\n"
+                 "DIM g AS K = z\n"
+                 "PRINT g; T.p",
+                 " 9 2\n"));
+    CHECK(stops("TYPE T\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "  END ENUM\n"
+                "  ENUM K\n"
+                "    q = 2\n"
+                "  END ENUM\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(stops("TYPE T\n"
+                "  ENUM x\n"
+                "    p = 2\n"
+                "  END ENUM\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(prints("TYPE T\n"
+                 "  CONST p = 1\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT T.p",
+                 " 1\n"));
+    CHECK(stops("TYPE T\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "  END ENUM\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT T.K.zz",
+                BASIC_ERR_UNDEFINED_SYMBOL, 7));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM y AS T.K = CAST(T.K, 5)\n"
+                 "PRINT y",
+                 " 5\n"));
+    CHECK(stops("TYPE T\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "  END ENUM\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT T.zz",
+                BASIC_ERR_UNDEFINED_SYMBOL, 7));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  ENUM L\n"
+                 "    p = 3\n"
+                 "  END ENUM\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT T.p",
+                 " 2\n"));
+    CHECK(prints("SUB s\n"
+                 "  TYPE T\n"
+                 "    ENUM K\n"
+                 "      p = 2\n"
+                 "    END ENUM\n"
+                 "    x AS K\n"
+                 "  END TYPE\n"
+                 "  DIM r AS T\n"
+                 "  PRINT T.p; r.x\n"
+                 "END SUB\n"
+                 "s",
+                 " 2 0\n"));
+    CHECK(prints("TYPE T\n"
+                 "  CONST c = 5\n"
+                 "  ENUM K\n"
+                 "    p = c + 1\n"
+                 "  END ENUM\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT T.p",
+                 " 6\n"));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "FUNCTION f() AS T.K\n"
+                 "  RETURN T.p\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  ENUM K\n"
+                 "    p = 2\n"
+                 "  END ENUM\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "PRINT r.K.p",
+                 " 2\n"));
+    CHECK(stops("TYPE T\n"
+                "  ENUM K\n"
+                "    p = 2\n"
+                "  END ENUM\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM T AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+}
+
+/**
  * Tests REDIM of what it cannot size again, as in fbc: an array DIM gave
  * bounds known before the program runs (EXPECTED VAR-LEN ARRAY), a name
  * that is no array or not seen (DEFAULT TYPES) and a field that is no
@@ -18303,6 +18581,7 @@ void test_interpreter(void) {
     test_enums_scopes();
     test_enums_shared_names();
     test_enums_overloads();
+    test_enums_in_types();
     test_const_qualifier();
     test_const_qualifier_more();
     test_field_alignment();

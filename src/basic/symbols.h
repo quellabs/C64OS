@@ -53,7 +53,11 @@
  * from it (semantic_enum): its elements are CONSTs, in its list of
  * STATIC members, and seen as ENUM.name. As in FreeBASIC, an ENUM not
  * written EXPLICIT also lets its elements be named alone, where no symbol
- * of the name is seen (resolve_symbols, imported).
+ * of the name is seen (resolve_symbols, imported). An ENUM inside a TYPE
+ * is the TYPE's (Type.Enum, or Enum in the TYPE and its member
+ * procedures), and so are its elements, if not EXPLICIT: Type.name,
+ * record.name, or name in the TYPE and its member procedures, after the
+ * TYPE's own members.
  *
  * TYPEs have names of their own, as in FreeBASIC: a variable, CONST,
  * procedure or label may share a TYPE's name (DIM r AS R), and a TYPE
@@ -139,6 +143,7 @@ struct symbol {
     symbol_t         *methods;    /* a TYPE's member procedures */
     symbol_t         *constructors; /* a TYPE's constructors */
     symbol_t         *destructor;   /* a TYPE's destructor, or NULL */
+    symbol_t         *enums;        /* a TYPE's ENUMs, in order */
     const symbol_t   *owner;        /* a member procedure's or a field's TYPE */
     const symbol_t   *base;         /* the TYPE a TYPE extends, or NULL */
     const symbol_t   *overrides;    /* the VIRTUAL member procedure of a base one overrides */

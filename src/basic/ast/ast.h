@@ -18,7 +18,9 @@
  *             doubled quotes)
  *   NAME      text; a: the arguments or indexes, flags PARENS if written
  *             with parentheses (a variable, an array element or a call:
- *             which one is for the semantic analysis to tell)
+ *             which one is for the semantic analysis to tell); as a
+ *             type's name, b: the NAME of the TYPE it is inside, for
+ *             Type.Enum
  *   BUILTIN   op: the function's keyword (TOK_LEFT); a: the arguments
  *   UNARY     op: TOK_MINUS, TOK_PLUS or TOK_NOT; a: the operand
  *   BINARY    op: the operator's token; a, b: the operands
@@ -173,7 +175,8 @@
  *             one named as a keyword, with its STATIC fields (flags
  *             STATIC), REDIM fields (flags REDIM_FIELD) and CONSTs (flags
  *             CONSTANT); b: the member procedures
- *             (DECLAREs, flags STATIC for a STATIC one); a field sized
+ *             (DECLAREs, flags STATIC for a STATIC one); c: its ENUMs;
+ *             a field sized
  *             later has a RANGE without bounds for each ANY; d: the
  *             base's name (a NAME) of TYPE name EXTENDS base; body: n of
  *             FIELD = n, if it is written; number:

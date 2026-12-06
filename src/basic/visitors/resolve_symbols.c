@@ -48,6 +48,7 @@ typedef struct {
     const ast_node_t  *assigned; /* an assignment's target */
     const ast_node_t  *inputs;   /* INPUT's or READ's targets, a list */
     basic_error_code_t cut_short;
+    bool qualifier; /* the MEMBER about to be resolved has another after it: Type.Enum.name */
 } resolver_t;
 
 /**
@@ -821,8 +822,32 @@ static symbol_t *find_method(symbol_t *methods, const ast_node_t *node) {
 }
 
 /**
+ * Finds what an ENUM inside a TYPE gives the TYPE of a name: the ENUM
+ * itself, or else an element of the first not written EXPLICIT that has
+ * one of the name, as fbc looks in the TYPE's imports in order.
+ *
+ * @param type  the TYPE
+ * @param node  the node with the name
+ * @return      the ENUM or element, or NULL if none has the name
+ */
+static symbol_t *inner_member(const symbol_t *type, const ast_node_t *node) {
+    symbol_t *inner = semantic_inner_enum(type, node);
+    if (inner) {
+        return inner;
+    }
+    for (const symbol_t *e = type->enums; e; e = e->next) {
+        symbol_t *element = symbols_find(e->statics, node->text, node->length);
+        if (element && !(e->node->flags & AST_EXPLICIT)) {
+            return element;
+        }
+    }
+    return NULL;
+}
+
+/**
  * Finds a member of a TYPE by its name: a field, STATIC field, CONST or
- * member procedure of its own, else of its base, and so on; the nearest
+ * member procedure of its own, else one of its ENUMs or their elements
+ * (inner_member), else of its base, and so on; the nearest
  * TYPE that has one of the name has it (a field of a TYPE hides a member
  * procedure of its base, and the other way round).
  *
@@ -838,6 +863,9 @@ static symbol_t *find_member(const symbol_t *type, const ast_node_t *node) {
         }
         if (!sym) {
             sym = find_method(t->methods, node);
+        }
+        if (!sym) {
+            sym = inner_member(t, node);
         }
         if (sym) {
             return sym;
@@ -1332,7 +1360,7 @@ __attribute__((noreturn)) static void not_a_record(resolver_t *r, const ast_node
 /**
  * The error for a member a TYPE does not have, as fbc says it: ELEMENT
  * NOT DEFINED after a record, VARIABLE NOT DECLARED after a TYPE's name,
- * UNDEFINED SYMBOL after an ENUM's.
+ * UNDEFINED SYMBOL after an ENUM's, or a TYPE's that has ENUMs.
  *
  * @param type       the TYPE
  * @param qualified  true after its name (Type.name), false after a record
@@ -1342,7 +1370,27 @@ static basic_error_code_t missing_member(const symbol_t *type, bool qualified) {
     if (!qualified) {
         return BASIC_ERR_ELEMENT_NOT_DEFINED;
     }
-    return (type->flags & SYM_ENUM) ? BASIC_ERR_UNDEFINED_SYMBOL : BASIC_ERR_VARIABLE_NOT_DECLARED;
+    return (type->flags & SYM_ENUM) || type->enums ? BASIC_ERR_UNDEFINED_SYMBOL
+                                                   : BASIC_ERR_VARIABLE_NOT_DECLARED;
+}
+
+/**
+ * Resolves Type.Enum, an ENUM inside a TYPE: a name, as the TYPE's, only
+ * where a member of the ENUM follows (VARIABLE NOT DECLARED else, as fbc
+ * says).
+ *
+ * @param r          the pass
+ * @param node       the MEMBER, which becomes the ENUM's NAME
+ * @param inner      the ENUM
+ * @param qualifier  true if another MEMBER follows it
+ */
+static void inner_enum_name(resolver_t *r, ast_node_t *node, symbol_t *inner, bool qualifier) {
+    if (!qualifier) {
+        semantic_raise(r->s, BASIC_ERR_VARIABLE_NOT_DECLARED, node->line);
+    }
+    node->kind   = AST_NAME;
+    node->b      = NULL;
+    node->symbol = inner;
 }
 
 /**
@@ -1357,9 +1405,10 @@ static basic_error_code_t missing_member(const symbol_t *type, bool qualified) {
  * procedure's access is checked once chosen among its overloads.
  *
  * @param r     the pass
- * @param node  the MEMBER, its record and indexes resolved
+ * @param node       the MEMBER, its record and indexes resolved
+ * @param qualifier  true if another MEMBER follows it (r->qualifier)
  */
-static void resolve_member(resolver_t *r, ast_node_t *node) {
+static void resolve_member(resolver_t *r, ast_node_t *node, bool qualifier) {
     const symbol_t *base = node->b->symbol;
     bool qualified = node->b->kind == AST_NAME && base && base->kind == SYM_TYPE; /* Type.name */
     if (node->b->kind == AST_NAME && base && base->kind == SYM_CONST) {
@@ -1373,6 +1422,10 @@ static void resolve_member(resolver_t *r, ast_node_t *node) {
     bool            method = field && symbols_is_method(field);
     if (!field) {
         semantic_raise_early(r->s, missing_member(type, qualified), node->line);
+    }
+    if (field->kind == SYM_TYPE) {
+        inner_enum_name(r, node, field, qualifier);
+        return;
     }
     if (qualified && !method && !(field->flags & SYM_STATIC_MEMBER)) {
         semantic_raise(r->s,
@@ -1423,7 +1476,12 @@ static bool type_name(resolver_t *r, ast_node_t *base) {
     if (base->symbol) {
         return base->symbol->kind == SYM_TYPE;
     }
-    if (own_member(r, base)) {
+    symbol_t *member = own_member(r, base);
+    if (member && member->kind == SYM_TYPE) {
+        base->symbol = member; /* an ENUM of the TYPE: Enum.name */
+        return true;
+    }
+    if (member) {
         return false; /* a field or the like hides the TYPE */
     }
     /* A name that holds no record leaves it to an ENUM of the name, once
@@ -1456,47 +1514,6 @@ static void expect_constant(semantic_t *s, const ast_node_t *list) {
         expect_constant(s, n->a);
         expect_constant(s, n->b);
     }
-}
-
-/**
- * Resolves a TYPE where it stands: its CONSTs, which get their types, the
- * bounds of its array fields and the fields' starting values. The TYPE
- * and its fields were entered by collect_types. The values are worked out
- * whenever a record is made, wherever that is, so they see what a SUB
- * would see: SUBs, FUNCTIONs, CONSTs and DIM SHARED variables, and the
- * TYPE's own STATIC fields and CONSTs. So do the values its member
- * procedures' parameters pass when left out (parameter_defaults).
- *
- * @param r     the pass
- * @param node  the TYPE
- */
-static void type_statement(resolver_t *r, const ast_node_t *node) {
-    const symbol_t *within = r->s->within;
-    r->s->within           = node->symbol;
-    ast_walk(&r->base, node->body); /* FIELD = n */
-    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
-        if (decl->flags & AST_CONSTANT) {
-            ast_walk(&r->base, decl->b);
-            decl->symbol->type = valued_type(r, decl, true);
-            fold_constant(decl->symbol, decl);
-        } else {
-            ast_walk(&r->base, decl->a);
-            expect_constant(r->s, decl->a);
-            resolve_length(r, decl);
-        }
-    }
-
-    push(r, true, node->line);
-    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
-        if (!(decl->flags & AST_CONSTANT)) {
-            ast_walk(&r->base, decl->b);
-        }
-    }
-    pop(r);
-    for (const ast_node_t *member = node->b; member; member = member->next) {
-        parameter_defaults(r, member, node->symbol);
-    }
-    r->s->within = within;
 }
 
 /**
@@ -1547,6 +1564,51 @@ static void enum_statement(resolver_t *r, const ast_node_t *node) {
         enum_element(r, type, decl);
     }
     pop(r);
+}
+
+/**
+ * Resolves a TYPE where it stands: its ENUMs, its CONSTs, which get their types, the
+ * bounds of its array fields and the fields' starting values. The TYPE
+ * and its fields were entered by collect_types. The values are worked out
+ * whenever a record is made, wherever that is, so they see what a SUB
+ * would see: SUBs, FUNCTIONs, CONSTs and DIM SHARED variables, and the
+ * TYPE's own STATIC fields and CONSTs. So do the values its member
+ * procedures' parameters pass when left out (parameter_defaults).
+ *
+ * @param r     the pass
+ * @param node  the TYPE
+ */
+static void type_statement(resolver_t *r, const ast_node_t *node) {
+    const symbol_t *within = r->s->within;
+    r->s->within           = node->symbol;
+    for (const ast_node_t *inner = node->op == TOK_NONE ? node->c : NULL; inner;
+         inner                   = inner->next) {
+        enum_statement(r, inner);
+    }
+    ast_walk(&r->base, node->body); /* FIELD = n */
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        if (decl->flags & AST_CONSTANT) {
+            ast_walk(&r->base, decl->b);
+            decl->symbol->type = valued_type(r, decl, true);
+            fold_constant(decl->symbol, decl);
+        } else {
+            ast_walk(&r->base, decl->a);
+            expect_constant(r->s, decl->a);
+            resolve_length(r, decl);
+        }
+    }
+
+    push(r, true, node->line);
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        if (!(decl->flags & AST_CONSTANT)) {
+            ast_walk(&r->base, decl->b);
+        }
+    }
+    pop(r);
+    for (const ast_node_t *member = node->b; member; member = member->next) {
+        parameter_defaults(r, member, node->symbol);
+    }
+    r->s->within = within;
 }
 
 /**
@@ -1973,15 +2035,19 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         resolve_name(r, node);
         name_arguments(r, node);
         return false;
-    case AST_MEMBER:
+    case AST_MEMBER: {
+        bool qualifier = r->qualifier;
+        r->qualifier   = false;
         if (node->b->kind == AST_BASE) {
             resolve_base(r, node->b);
         } else if (!type_name(r, node->b)) {
+            r->qualifier = node->b->kind == AST_MEMBER; /* taken by it at once */
             ast_walk(v, node->b);
         }
-        resolve_member(r, node);
+        resolve_member(r, node, qualifier);
         resolve_arguments(r, node->a, 0, 0);
         return false;
+    }
     case AST_RECORD:
         if (node->op != TOK_NONE && node->op != TOK_IDENTIFIER) {
             semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH,
@@ -2096,7 +2162,7 @@ static void leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *l
 void resolve_symbols(semantic_t *s, ast_node_t *program) {
     resolver_t r = {
         { enter, leave, enter_block, leave_block },
-        s, &s->symbols->main, NULL, NULL, NULL, 0
+        s, &s->symbols->main, NULL, NULL, NULL, 0, false
     };
     ast_walk(&r.base, program);
 }

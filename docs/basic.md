@@ -1158,7 +1158,16 @@ PRINT c; Colour.green; red              '  6  5  0
 - An `ENUM` without elements is `?AN ENUM, TYPE OR UNION CANNOT BE EMPTY
   ERROR`; one not ended `?EXPECTED 'END ENUM' ERROR`; `END ENUM` outside
   one `?ILLEGAL 'END' ERROR`.
-- Not yet: an `ENUM` inside a `TYPE`.
+- An `ENUM` may stand inside a `TYPE`, among its fields; it is the
+  `TYPE`'s, and so are its elements: `Type.Enum` is the type (`DIM s AS
+  Shape.Kind`), `Type.Enum.name` and, unless the `ENUM` is `EXPLICIT`,
+  `Type.name` and `record.name` an element (`?UNDEFINED SYMBOL ERROR` for
+  a name the `TYPE` does not have). Inside the `TYPE` and its member
+  procedures, and those of a `TYPE` extending it, the `ENUM` and its
+  elements are named alone, after the `TYPE`'s own members; outside, not.
+  A field may share an element's name, but not the `ENUM`'s (`?DUPLICATED
+  DEFINITION ERROR`), and an `ENUM` alone is no field: a `TYPE` with
+  nothing else is empty.
 
 ### Operators
 
@@ -1995,7 +2004,7 @@ EXPRESSION ERROR` for an array.
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
-| `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1`; `Enum.name` for a name the `ENUM` does not have (*before*) |
+| `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1`; `Enum.name` for a name the `ENUM` does not have, `Type.name` for one a `TYPE` with `ENUM`s does not have (*before*) |
 | `AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION REQUIRED` | a name alone that two `ENUM`s lend (*before*) |
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's or `OVERLOAD` procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |

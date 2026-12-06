@@ -279,6 +279,10 @@ static void put_type_name(writer_t *w, const ast_node_t *node) {
         put(w, "CONST ");
     }
     if (node->op == TOK_IDENTIFIER) {
+        if (node->c->b) {
+            put_name(w, node->c->b); /* Type.Enum */
+            put(w, ".");
+        }
         put_name(w, node->c);
         return;
     }
@@ -480,7 +484,20 @@ static void put_procedure(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes a TYPE: (TYPE name {fields} {member procedures}).
+ * Writes an ENUM: (ENUM name {elements}), (ENUM EXPLICIT name {elements}).
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_enum(writer_t *w, const ast_node_t *node) {
+    put_head(w, (node->flags & AST_EXPLICIT) ? "ENUM EXPLICIT " : "ENUM ");
+    put_name(w, node);
+    put_block(w, node->a);
+    put(w, ")");
+}
+
+/**
+ * Writes a TYPE: (TYPE name {fields} {member procedures} ENUMs).
  *
  * @param w     the writer
  * @param node  the node
@@ -496,6 +513,11 @@ static void put_type(writer_t *w, const ast_node_t *node) {
     }
     if (node->b) {
         put_block(w, node->b);
+    }
+    for (const ast_node_t *inner = node->op == TOK_NONE ? node->c : NULL; inner;
+         inner                   = inner->next) {
+        put(w, " ");
+        put_enum(w, inner);
     }
     put(w, ")");
 }
@@ -783,10 +805,7 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         put_type(w, node);
         break;
     case AST_ENUM:
-        put_head(w, (node->flags & AST_EXPLICIT) ? "ENUM EXPLICIT " : "ENUM ");
-        put_name(w, node);
-        put_block(w, node->a);
-        put(w, ")");
+        put_enum(w, node);
         break;
     default:
         if (node->kind <= AST_OMITTED) {

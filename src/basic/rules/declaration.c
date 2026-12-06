@@ -61,6 +61,24 @@ static ast_node_t *fixed_length(parser_t *p) {
 }
 
 /**
+ * Takes the name of a TYPE, or of an ENUM inside one, Type.Enum: its
+ * NAME, with the NAME of the TYPE it is inside, if any, in b.
+ *
+ * @param p  the parser
+ * @return   the NAME
+ */
+static ast_node_t *qualified_type_name(parser_t *p) {
+    ast_node_t *name = rule_type_name(p, AST_NAME);
+    while (lexer_peek(&p->lx).type == TOK_DOT && rule_is_type_name(lexer_lookahead(&p->lx))) {
+        lexer_next(&p->lx);
+        ast_node_t *inner = rule_type_name(p, AST_NAME);
+        inner->b          = name;
+        name              = inner;
+    }
+    return name;
+}
+
+/**
  * Takes a type's name: a keyword, or where name is given also the name of
  * a TYPE ... END TYPE, either maybe after CONST, which says that what has
  * the type may not be changed (once only: a second CONST is no type's
@@ -83,7 +101,7 @@ token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
     token_type_t next = lexer_peek(&p->lx).type;
     token_t      t;
     if (name && rule_is_type_name(next)) {
-        *name = rule_type_name(p, AST_NAME); /* TYPE left: no word FreeBASIC reserves */
+        *name = qualified_type_name(p); /* TYPE left: no word FreeBASIC reserves */
         t     = (token_t){ .type = TOK_IDENTIFIER, .line = (*name)->line };
     } else {
         t = lexer_next(&p->lx);
@@ -995,20 +1013,22 @@ static ast_node_t *base_type(parser_t *p) {
 
 /**
  * Reads a TYPE's fields and member procedures, up to and with END TYPE,
- * with its STATIC fields, REDIM fields and CONSTs among the fields. A
+ * with its STATIC fields, REDIM fields and CONSTs among the fields, and
+ * its ENUMs apart. A
  * TYPE has at least one field, or a base it extends; one named as a
  * keyword proper (END) only if it has no member procedures, as in
  * FreeBASIC.
  *
  * @param p     the parser
- * @param node  the TYPE, which gets the fields in a, the procedures in b;
- *              its base's name in d if it has one
+ * @param node  the TYPE, which gets the fields in a, the procedures in b,
+ *              the ENUMs in c; its base's name in d if it has one
  */
 static void type_body(parser_t *p, ast_node_t *node) {
     bool       rtti = has_rtti(p, node);
-    ast_list_t list, methods;
+    ast_list_t list, methods, enums;
     ast_list_init(&list);
     ast_list_init(&methods);
+    ast_list_init(&enums);
     uint32_t flags = 0; /* PUBLIC until said otherwise */
     for (;;) {
         parser_skip_separators(p);
@@ -1026,6 +1046,8 @@ static void type_body(parser_t *p, ast_node_t *node) {
             ast_list_add(&list, mark(redim_fields(p), flags));
         } else if (next == TOK_CONST) {
             ast_list_add(&list, mark(type_constants(p), flags));
+        } else if (next == TOK_ENUM) {
+            ast_list_add(&enums, rule_enum(p));
         } else if (fields_end(p)) {
             break;
         } else {
@@ -1050,6 +1072,7 @@ static void type_body(parser_t *p, ast_node_t *node) {
     }
     node->a = list.first;
     node->b = methods.first;
+    node->c = enums.first;
 }
 
 /**

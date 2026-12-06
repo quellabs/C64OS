@@ -72,29 +72,57 @@ typedef struct {
 } aliases_t;
 
 /**
- * Enters a TYPE or an ENUM in the scope it stands in. An ENUM is a TYPE
- * that its NAME (c) names, without records; one without a name is
- * entered so that no name finds it. Its elements are entered where it
- * stands (resolve_symbols).
+ * Enters a TYPE or an ENUM in a list. An ENUM is a TYPE that its NAME (c)
+ * names, without records; one without a name is entered so that no name
+ * finds it. Its elements are entered where it stands (resolve_symbols).
+ *
+ * @param s     the analysis
+ * @param list  the list
+ * @param node  the TYPE or ENUM
+ */
+static void enter_type(semantic_t *s, symbol_t **list, ast_node_t *node) {
+    symbol_t *sym = symbols_add(s->symbols->arena, list, node, SYM_TYPE);
+    sym->node     = node;
+    node->symbol  = sym;
+    if (node->kind == AST_ENUM) {
+        sym->flags      = SYM_ENUM;
+        sym->declared   = TOK_INTEGER;
+        node->c->symbol = sym;
+    } else {
+        sym->record = sym; /* what a record made on the spot is a record of */
+    }
+}
+
+/**
+ * Enters a TYPE or an ENUM in the scope it stands in; one named as a TYPE
+ * seen there is DUPLICATED DEFINITION.
  *
  * @param s     the analysis
  * @param list  the scope's symbols
  * @param node  the TYPE or ENUM
  */
 static void add_type(semantic_t *s, symbol_t **list, ast_node_t *node) {
-    bool enumeration = node->kind == AST_ENUM;
-    if ((!enumeration || node->length > 0) && semantic_type(s, node)) {
+    if ((node->kind != AST_ENUM || node->length > 0) && semantic_type(s, node)) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
-    symbol_t *sym = symbols_add(s->symbols->arena, list, node, SYM_TYPE);
-    sym->node     = node;
-    node->symbol  = sym;
-    if (enumeration) {
-        sym->flags      = SYM_ENUM;
-        sym->declared   = TOK_INTEGER;
-        node->c->symbol = sym;
-    } else {
-        sym->record = sym; /* what a record made on the spot is a record of */
+    enter_type(s, list, node);
+}
+
+/**
+ * Enters the ENUMs inside a TYPE in its list of them, in order; two of a
+ * name are DUPLICATED DEFINITION.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE
+ */
+static void add_inner_enums(semantic_t *s, symbol_t *type) {
+    symbol_t **tail = &type->enums;
+    for (ast_node_t *node = type->node->c; node; node = node->next) {
+        if (node->length > 0 && symbols_find(type->enums, node->text, node->length)) {
+            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
+        }
+        enter_type(s, tail, node);
+        tail = &(*tail)->next;
     }
 }
 
@@ -117,8 +145,7 @@ static void link_base(semantic_t *s, symbol_t *type) {
     if (!base || base->node->op != TOK_NONE) {
         semantic_raise(s, BASIC_ERR_EXPECTED_CLASS_TYPE, type->line);
     }
-    type->base  = base;
-    type->frame = base->frame;
+    type->base = base;
     type->flags |= base->flags & SYM_RTTI;
 }
 
@@ -142,9 +169,11 @@ static uint32_t access_flags(const ast_node_t *decl) {
  * @param type  the TYPE's symbol
  */
 static void add_fields(semantic_t *s, symbol_t *type) {
+    type->frame = type->base ? type->base->frame : 0; /* the base's fields come first */
     for (ast_node_t *decl = type->node->a; decl; decl = decl->next) {
         if (symbols_find(type->fields, decl->text, decl->length)
-            || symbols_find(type->statics, decl->text, decl->length)) {
+            || symbols_find(type->statics, decl->text, decl->length)
+            || symbols_find(type->enums, decl->text, decl->length)) {
             semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
         }
 
@@ -518,15 +547,48 @@ static bool readonly_type(const aliases_t *a, const ast_node_t *typed) {
     return false;
 }
 
+static bool replace_alias(ast_visitor_t *v, ast_node_t *node);
+
+/**
+ * Replaces the aliases of a TYPE or a member procedure, and in it, where
+ * the TYPE's ENUMs are seen by their names alone (semantic_type).
+ *
+ * @param v      the walk
+ * @param node   the TYPE, or the member SUB or FUNCTION
+ * @param owner  the TYPE
+ */
+static void within_owner(ast_visitor_t *v, ast_node_t *node, const symbol_t *owner) {
+    semantic_t     *s      = ((aliases_t *)v)->s;
+    const symbol_t *within = s->within;
+    s->within              = owner;
+    replace_alias(v, node);
+    ast_walk(v, node->a);
+    ast_walk(v, node->b);
+    ast_walk(v, node->c);
+    ast_walk(v, node->d);
+    ast_walk(v, node->body);
+    s->within = within;
+}
+
 /**
  * Gives a node that has a type what an alias in it stands for, CONST
- * included.
+ * included. Inside a TYPE or a member procedure, the TYPE's ENUMs are
+ * seen (within_owner).
  *
  * @param v     the walk
  * @param node  the node
  * @return      true: go on into its operands
  */
 static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
+    semantic_t     *s     = ((aliases_t *)v)->s;
+    const symbol_t *owner = node->kind == AST_TYPE && node->op == TOK_NONE ? node->symbol
+                            : (node->kind == AST_SUB || node->kind == AST_FUNCTION) && node->d
+                                ? semantic_type(s, node->d)
+                                : NULL;
+    if (owner && owner != s->within) {
+        within_owner(v, node, owner);
+        return false;
+    }
     if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD
         || node->kind == AST_DECLARE || node->kind == AST_IS || node->kind == AST_CONVERT) {
         const ast_node_t *typed = unalias((aliases_t *)v, node);
@@ -587,11 +649,16 @@ static uint32_t collect(semantic_t *s, symbol_t **list, ast_node_t *program) {
     if (count == 0) {
         return 0;
     }
+    for (const ast_node_t *node = program; node; node = node->next) {
+        if (node->kind == AST_TYPE && node->op == TOK_NONE) {
+            add_inner_enums(s, node->symbol);
+            link_base(s, node->symbol); /* before aliases: the base's ENUMs are seen */
+        }
+    }
     replace_aliases(s, program, count);
 
     for (const ast_node_t *node = program; node; node = node->next) {
         if (node->kind == AST_TYPE && node->op == TOK_NONE) {
-            link_base(s, node->symbol);
             add_fields(s, node->symbol);
             add_methods(s, node->symbol);
         }
