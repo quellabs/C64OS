@@ -1476,11 +1476,11 @@ static void inner_enum_name(resolver_t *r, ast_node_t *node, symbol_t *inner, bo
 }
 
 /**
- * Works out an operation whose record is used, (a + b).x or WITH a + b:
- * one on records is the call of the OPERATOR that fits (check_types),
- * whose result is the record. Its type is checked again with the rest.
- * A built-in function before a "." is no record, as fbc reads it: one an
- * OPERATOR of a record stands for (ABS(r).x) is INVALID DATA TYPES.
+ * Works out an operation whose record is used, (a + b).x, ABS(a).x or
+ * WITH a + b: one on records is the call of the OPERATOR that fits
+ * (check_types), whose result is the record. Its type is checked again
+ * with the rest. (fbc ends ABS(a) before the ".", a bug that is not
+ * copied: docs/freebasic-bugs.md.)
  *
  * @param r     the pass
  * @param base  the operation, resolved
@@ -1488,12 +1488,8 @@ static void inner_enum_name(resolver_t *r, ast_node_t *node, symbol_t *inner, bo
  */
 static void operated_record(resolver_t *r, ast_node_t *base, bool dot) {
     bool builtin = dot && base->kind == AST_BUILTIN;
-    if (base->kind != AST_BINARY && base->kind != AST_UNARY && !builtin) {
-        return;
-    }
-    check_expression(r->s, base);
-    if (builtin && base->kind == AST_NAME && (base->symbol->flags & SYM_OPERATOR)) {
-        semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, base->line);
+    if (base->kind == AST_BINARY || base->kind == AST_UNARY || builtin) {
+        check_expression(r->s, base);
     }
 }
 

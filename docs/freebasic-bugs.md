@@ -297,6 +297,21 @@ as bugs.
 - **BASIC:** `?EXPECTED IDENTIFIER ERROR` on the directive's line.
 - **Issue:** none filed (no issue or pull request found).
 
+### A field after ABS, SGN or another math function an OPERATOR overloads
+
+- **fbc:** `ABS(r).x`, where an `OPERATOR ABS` makes a record, does not
+  read the field: the parser ends the function at its `)`
+  (parser-quirk-math.bas, hMathOp), so `PRINT ABS(r).x` tries to print
+  the record (`Invalid data types`, at the `.`). The same record takes a
+  field after an operator, `(-r).x` or `(a + b).x`, and after `IIF` and
+  `TYPE`, whose results fbc passes to cStrIdxOrMemberDeref (parser-quirk.bas);
+  the math functions' results are not.
+- **Expected:** a field of the record the `OPERATOR` makes, as after
+  `(-r)`.
+- **BASIC:** reads the field: `ABS(r).x` is the `x` of `ABS(r)`. After
+  one on a number, `ABS(n).x` is `?EXPECTED END-OF-LINE ERROR`, as in fbc.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:
