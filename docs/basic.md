@@ -345,6 +345,16 @@ REFERENCED ERROR`). A reference makes and destroys nothing: what it
 refers to is destroyed with its own variable. Making it refer to
 something else (`@r = @other`) needs pointers, which are not here yet.
 
+A reference, or a `BYREF` parameter, to a record's field goes on
+referring to it when the record is assigned (`v = w`, `v = f()`,
+`v = TYPE(7)`) or swapped (`SWAP v, w`). The record is copied into the
+one already there, as FreeBASIC copies its bytes over the old ones, so
+`r` then sees the field's new value. One to an element of a dynamic
+array that `REDIM`, `REDIM PRESERVE` or `ERASE` then frees or moves is
+undefined in FreeBASIC: it points to memory given back. Here it keeps
+the value it had, in a place of its own, shared by every reference to
+that element, and the array is no longer changed through it.
+
 A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
 one declared in the main program belongs to the main program, and to
 procedures only if declared `DIM SHARED`. As in FreeBASIC, a variable

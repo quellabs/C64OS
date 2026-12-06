@@ -537,6 +537,7 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
     cell_t *cell = redim_cell(in, decl);
     if (preserve && cell->array) {
         cut_elements(in, cell->array, &shape, decl->line);
+        references_detach(in, cell, false, decl->line); /* its cells move */
         uint64_t kept = cell->array->count;
         value.array   = array_resize(in->heap, cell->array, &shape, decl->line);
         cell->array   = NULL;
@@ -597,7 +598,9 @@ static void exec_redim(interp_t *in, const ast_node_t *node) {
             continue;
         }
         if (!preserve) {
-            destroy_cell(in, redim_cell(in, decl), decl->line);
+            cell_t *cell = redim_cell(in, decl);
+            destroy_cell(in, cell, decl->line);
+            references_detach(in, cell, true, decl->line);
         }
         size_array(in, decl, preserve);
         if (!decl->d) {
@@ -607,10 +610,32 @@ static void exec_redim(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Gives a fixed array's elements back as they started, in place, as
+ * FreeBASIC clears its memory: numbers 0, strings "", and records made
+ * again into the records there (fill_cell), so that what refers into them
+ * still does.
+ *
+ * @param in      the interpreter
+ * @param a       the array, its records destroyed
+ * @param record  the elements' TYPE; NULL for an array of no records
+ * @param line    the program line, for errors
+ */
+static void clear_elements(interp_t *in, basic_array_t *a, const symbol_t *record, uint32_t line) {
+    for (uint64_t i = 0; i < a->count; i++) {
+        if (record) {
+            fill_cell(in, &a->cells[i], record_make(in, record, line), line);
+        } else {
+            cell_clear(in->heap, &a->cells[i]);
+        }
+    }
+}
+
+/**
  * Runs ERASE, as FreeBASIC's fb_ArrayClear and fb_ArrayErase do: an array
  * whose bounds are fixed gets its elements back as they started, its
- * records destroyed and made again; any other is freed, its records
- * destroyed, and has no elements until REDIM sizes it again.
+ * records destroyed and made again where they are; any other is freed,
+ * its records destroyed, and has no elements until REDIM sizes it again
+ * (references into it go to orphans: references.c).
  *
  * @param in    the interpreter
  * @param node  the ERASE
@@ -624,13 +649,11 @@ static void exec_erase(interp_t *in, const ast_node_t *node) {
         destroy_cell(in, cell, node->line);
         basic_array_t *a = cell->array;
         if (!a->fixed) {
+            references_detach(in, cell, true, node->line);
             cell_move(in->heap, cell, (cell_t){ .tag = CELL_ARRAY, .array = NULL });
             continue;
         }
-        for (uint64_t i = 0; i < a->count; i++) {
-            cell_clear(in->heap, &a->cells[i]);
-        }
-        make_elements(in, a, 0, target->symbol->record, node->line);
+        clear_elements(in, a, target->symbol->record, node->line);
     }
 }
 
@@ -644,8 +667,13 @@ static void exec_erase(interp_t *in, const ast_node_t *node) {
  * @param decl  the reference's DECL
  */
 static void bind_reference(interp_t *in, const ast_node_t *decl) {
-    cell_t *target               = reference(in, decl->b);
-    *slot_cell(in, decl->symbol) = (cell_t){ .tag = CELL_REF, .ref = target };
+    cell_t *target = reference(in, decl->b);
+    cell_t *slot   = slot_cell(in, decl->symbol);
+    cell_t  was    = *slot;
+    *slot          = (cell_t){ .tag = CELL_REF, .ref = target };
+    if (was.tag == CELL_REF && in->orphans.count > 0) {
+        orphans_release(in, was.ref, NULL); /* one it referred to before */
+    }
 }
 
 /**
@@ -657,6 +685,9 @@ static void bind_reference(interp_t *in, const ast_node_t *decl) {
  */
 static void dim_start(interp_t *in, const ast_node_t *decl) {
     const symbol_t *sym = decl->symbol;
+    if (sym->kind == SYM_ARRAY) {
+        references_detach(in, variable_cell(in, sym), true, decl->line); /* run again */
+    }
     if (sym->kind == SYM_ARRAY && !(sym->flags & SYM_DYNAMIC)) {
         size_array(in, decl, false);
     } else if (sym->kind == SYM_ARRAY) {
@@ -821,9 +852,7 @@ static void exec_swap(interp_t *in, const ast_node_t *node) {
         store(in, node->b->symbol, b, was, node->line);
         return;
     }
-    cell_t was = *a;
-    *a         = *b;
-    *b         = was;
+    swap_cells(in, a, b, node->a->symbol->record, node->line);
 }
 
 /**

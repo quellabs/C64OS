@@ -3579,6 +3579,205 @@ static void test_references_more(void) {
 }
 
 /**
+ * Tests that what refers into a record goes on doing so as the record
+ * changes, as in fbc, which copies a record's bytes over the other's: a
+ * reference or BYREF parameter to a field when the record is assigned,
+ * swapped or given a FUNCTION's result or a TYPE(...).
+ */
+static void test_references_kept(void) {
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "DIM w AS u\n"
+                 "w.s = \"w\"\n"
+                 "DIM BYREF r AS STRING = v.s\n"
+                 "v = w\n"
+                 "r = \"zzz\"\n"
+                 "PRINT v.s; w.s",
+                 "zzzw\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM SHARED v AS u\n"
+                 "DIM SHARED w AS u\n"
+                 "SUB p(BYREF s AS STRING)\n"
+                 "  v = w\n"
+                 "  s = \"zzz\"\n"
+                 "END SUB\n"
+                 "p v.s\n"
+                 "PRINT v.s",
+                 "zzz\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM a(2) AS u\n"
+                 "DIM w AS u\n"
+                 "w.x = 1\n"
+                 "DIM BYREF r AS INTEGER = a(1).x\n"
+                 "a(1) = w\n"
+                 "r = 5\n"
+                 "PRINT a(1).x; w.x",
+                 " 5 1\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "DIM w AS u\n"
+                 "w.x = 9\n"
+                 "DIM BYREF r AS INTEGER = v.x\n"
+                 "SWAP v, w\n"
+                 "r = 5\n"
+                 "PRINT v.x; w.x",
+                 " 5 0\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "FUNCTION f() AS u\n"
+                 "  DIM t AS u\n"
+                 "  t.x = 4\n"
+                 "  RETURN t\n"
+                 "END FUNCTION\n"
+                 "DIM v AS u\n"
+                 "DIM BYREF r AS INTEGER = v.x\n"
+                 "v = f()\n"
+                 "r += 1\n"
+                 "PRINT v.x",
+                 " 5\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "DIM BYREF r AS INTEGER = v.x\n"
+                 "v = TYPE(7)\n"
+                 "r += 1\n"
+                 "PRINT v.x",
+                 " 8\n"));
+    CHECK(prints("TYPE u\n"
+                 "  a(2) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "DIM w AS u\n"
+                 "DIM BYREF r AS INTEGER = v.a(1)\n"
+                 "v = w\n"
+                 "r = 6\n"
+                 "PRINT v.a(1)",
+                 " 6\n"));
+}
+
+/**
+ * Tests references into a dynamic array that REDIM, REDIM PRESERVE or
+ * ERASE gives back. fbc leaves them pointing to memory given back (its
+ * behaviour is undefined); here each goes on with a cell of its own,
+ * shared by every reference to that element, and the heap is never
+ * written once given back.
+ */
+static void test_references_orphaned(void) {
+    CHECK(prints("DIM SHARED a() AS INTEGER\n"
+                 "REDIM a(3)\n"
+                 "SUB p(BYREF x AS INTEGER)\n"
+                 "  REDIM a(1000)\n"
+                 "  x = 5\n"
+                 "  DIM s AS STRING = STRING(5000, \"z\")\n"
+                 "  PRINT LEN(s); x\n"
+                 "END SUB\n"
+                 "p a(2)\n"
+                 "PRINT \"ok\"; a(2)",
+                 " 5000 5\n"
+                 "ok 0\n"));
+    CHECK(prints("DIM a() AS STRING\n"
+                 "REDIM a(3)\n"
+                 "a(2) = \"abc\"\n"
+                 "DIM BYREF r AS STRING = a(2)\n"
+                 "ERASE a\n"
+                 "DIM t AS STRING = STRING(50, \"q\")\n"
+                 "PRINT r\n"
+                 "r = \"zzz\"\n"
+                 "PRINT LEN(t); r",
+                 "abc\n"
+                 " 50zzz\n"));
+    CHECK(prints("DIM a() AS INTEGER\n"
+                 "REDIM a(3)\n"
+                 "a(1) = 7\n"
+                 "DIM BYREF r AS INTEGER = a(1)\n"
+                 "REDIM PRESERVE a(1000)\n"
+                 "r = 9\n"
+                 "PRINT r; a(1)",
+                 " 9 7\n"));
+    CHECK(prints("TYPE t\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM a() AS t\n"
+                 "REDIM a(2)\n"
+                 "a(1).s = \"hi\"\n"
+                 "DIM BYREF r AS STRING = a(1).s\n"
+                 "REDIM a(5)\n"
+                 "r = r + \"!\"\n"
+                 "PRINT r; \"[\"; a(1).s; \"]\"",
+                 "hi![]\n"));
+    CHECK(prints("DIM SHARED a() AS STRING\n"
+                 "REDIM a(2)\n"
+                 "a(0) = \"x\"\n"
+                 "SUB q(BYREF s AS STRING)\n"
+                 "  ERASE a\n"
+                 "  s = s + \"y\"\n"
+                 "  PRINT s\n"
+                 "END SUB\n"
+                 "SUB p(BYREF s AS STRING)\n"
+                 "  q s\n"
+                 "  s = s + \"z\"\n"
+                 "  PRINT s\n"
+                 "END SUB\n"
+                 "p a(0)\n"
+                 "PRINT UBOUND(a)",
+                 "xy\n"
+                 "xyz\n"
+                 "-1\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM a() AS INTEGER\n"
+                 "again:\n"
+                 "REDIM a(2)\n"
+                 "a(1) = i\n"
+                 "DIM BYREF r AS INTEGER = a(1)\n"
+                 "i += 1\n"
+                 "IF i < 3 THEN GOTO again\n"
+                 "r = 42\n"
+                 "PRINT r; a(1)",
+                 " 42 42\n"));
+    CHECK(prints("DIM SHARED a() AS INTEGER\n"
+                 "REDIM a(2)\n"
+                 "SUB p(BYREF x AS INTEGER)\n"
+                 "  ERASE a\n"
+                 "  ERROR 5\n"
+                 "END SUB\n"
+                 "ON ERROR GOTO h\n"
+                 "p a(1)\n"
+                 "PRINT \"no\"\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"caught\"; ERR\n"
+                 "END",
+                 "caught 0\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS t\n"
+                 "DIM i AS INTEGER\n"
+                 "again:\n"
+                 "DIM w AS t\n"
+                 "w.x = i\n"
+                 "DIM BYREF r AS INTEGER = w.x\n"
+                 "i += 1\n"
+                 "IF i < 3 THEN GOTO again\n"
+                 "r += 10\n"
+                 "PRINT r; w.x",
+                 " 12 12\n"));
+}
+
+/**
  * Tests REDIM of what it cannot size again, as in fbc: an array DIM gave
  * bounds known before the program runs (EXPECTED VAR-LEN ARRAY), a name
  * that is no array or not seen (DEFAULT TYPES) and a field that is no
@@ -16880,6 +17079,8 @@ void test_interpreter(void) {
     test_redim_fixed();
     test_references();
     test_references_more();
+    test_references_kept();
+    test_references_orphaned();
     test_const_qualifier();
     test_const_qualifier_more();
     test_field_alignment();

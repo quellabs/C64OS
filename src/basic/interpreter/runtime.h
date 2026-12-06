@@ -8,6 +8,8 @@
  *                  elements, putting values into them;
  *   record.c       records: making them, their fields' cells, WITH;
  *   objects.c      destroying records: variables, parameters, temporaries;
+ *   references.c   keeping references sound: records filled in place,
+ *                  references out of arrays given back;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
  *   print.c        PRINT and INPUT, on the screen and from files;
@@ -107,6 +109,7 @@ void   fill_array(interp_t *in, basic_array_t *a, const ast_node_t *list, const 
 flow_t exec_with(interp_t *in, const ast_node_t *node);
 
 /* objects.c */
+void    list_add(interp_t *in, cell_list_t *list, cell_t *cell, uint32_t line);
 void    destroy_cell(interp_t *in, cell_t *cell, uint32_t line);
 void    objects_add(interp_t *in, cell_t *cell, const symbol_t *sym, uint32_t line);
 void    objects_destroy(interp_t *in, uint32_t mark);
@@ -117,6 +120,14 @@ cell_t *temporary(interp_t *in, cell_t value, uint32_t line);
 void    temporaries_destroy(interp_t *in, uint32_t mark, uint32_t line);
 cell_t  settle(interp_t *in, const ast_node_t *from, cell_t value);
 cell_t  settle_start(interp_t *in, const ast_node_t *from, cell_t value);
+
+/* references.c */
+void references_detach(interp_t *in, const cell_t *owner, bool deep, uint32_t line);
+void fill_cell(interp_t *in, cell_t *dst, cell_t value, uint32_t line);
+void swap_cells(interp_t *in, cell_t *a, cell_t *b, const symbol_t *type, uint32_t line);
+void orphans_release(interp_t *in, cell_t *target, const cell_t *skip);
+void orphans_free(interp_t *in);
+bool references_alive(const interp_t *in, const cell_t *target);
 
 /* functions.c */
 int64_t      to_integer(interp_t *in, double x, uint32_t line);

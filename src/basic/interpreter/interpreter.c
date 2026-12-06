@@ -146,6 +146,23 @@ static void mark_globals(cell_t *cells, uint32_t count) {
 }
 
 /**
+ * Marks the orphans references were moved to (references.c), and the
+ * list of them, as still in use.
+ *
+ * @param list  the orphans
+ */
+static void mark_orphans(cell_list_t *list) {
+    if (!list->cells) {
+        return;
+    }
+    heap_mark(list->cells);
+    for (uint32_t i = 0; i < list->count; i++) {
+        heap_mark(list->cells[i]);
+        mark_cell(list->cells[i]);
+    }
+}
+
+/**
  * Cleans up after an error or an END inside calls: keeps what the global
  * cells hold, and frees everything else in the heap (the frames of the
  * calls, the values being worked on, the list of DATA statements).
@@ -164,14 +181,17 @@ void interp_recover(interp_t *in) {
     in->temporaries = (cell_list_t){ 0 };
     in->statics     = (cell_list_t){ 0 };
 
-    /* A WITH the error left leaves a reference in its global slot. */
+    /* A reference in a global slot (a WITH's the error left too) goes if
+     * what it refers to was in a call's frame; the orphans stay. */
     for (uint32_t i = 0; in->globals && i < in->global_count; i++) {
-        if (in->globals[i].tag == CELL_REF) {
+        if (in->globals[i].tag == CELL_REF && !references_alive(in, in->globals[i].ref)) {
             in->globals[i] = cell_number(0);
         }
     }
     mark_globals(in->globals, in->global_count);
     mark_globals(in->outer_globals, in->outer_count);
+    mark_orphans(&in->orphans);
+    mark_orphans(&in->outer_orphans);
     heap_sweep(in->heap);
 
     /* A directory or file DIR or TYPE was reading when stopped. */
@@ -193,6 +213,7 @@ void interp_clear(interp_t *in) {
     for (uint32_t i = 0; i < in->global_count; i++) {
         cell_clear(in->heap, &in->globals[i]);
     }
+    orphans_free(in);
     heap_free(in->heap, in->globals);
     in->globals      = NULL;
     in->global_count = 0;
@@ -208,8 +229,10 @@ void interp_clear(interp_t *in) {
 void interp_enter_program(interp_t *in) {
     in->outer_globals = in->globals;
     in->outer_count   = in->global_count;
+    in->outer_orphans = in->orphans;
     in->globals       = NULL;
     in->global_count  = 0;
+    in->orphans       = (cell_list_t){ 0 };
     in->in_program    = true;
     in->key_count     = 0;
     in->err           = 0;
@@ -230,8 +253,10 @@ void interp_leave_program(interp_t *in) {
     interp_clear(in);
     in->globals       = in->outer_globals;
     in->global_count  = in->outer_count;
+    in->orphans       = in->outer_orphans;
     in->outer_globals = NULL;
     in->outer_count   = 0;
+    in->outer_orphans = (cell_list_t){ 0 };
     in->in_program    = false;
     in->key_count     = 0;
     interp_close_files(in);
@@ -360,7 +385,8 @@ static void pass_arguments(interp_t *in, const symbol_t *proc, const ast_node_t 
 
 /**
  * Gives back a frame's cells once its call is over; the references in it
- * (BYREF parameters, THIS) are not its own.
+ * (BYREF parameters, THIS) are not its own, but an orphan one refers to
+ * goes if nothing else refers to it.
  *
  * @param in     the interpreter
  * @param cells  the cells
@@ -370,6 +396,8 @@ void frame_free(interp_t *in, cell_t *cells, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         if (cells[i].tag != CELL_REF) {
             cell_clear(in->heap, &cells[i]);
+        } else if (in->orphans.count > 0) {
+            orphans_release(in, cells[i].ref, cells);
         }
     }
     heap_free(in->heap, cells);

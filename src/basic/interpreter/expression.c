@@ -145,12 +145,13 @@ cell_t *index_array(interp_t *in, basic_array_t *a, const int64_t *index, uint32
  * @param type   the TYPE wanted
  * @param dst    the cell
  * @param value  the record, which the cell takes over
+ * @param line   the program line, for errors
  */
-static void slice(interp_t *in, const symbol_t *type, cell_t *dst, cell_t value) {
+static void slice(interp_t *in, const symbol_t *type, cell_t *dst, cell_t value, uint32_t line) {
     basic_record_t *from = value.record;
     if (dst->tag == CELL_RECORD) {
         for (uint32_t i = 0; i < type->frame; i++) {
-            cell_move(in->heap, &dst->record->cells[i], from->cells[i]);
+            fill_cell(in, &dst->record->cells[i], from->cells[i], line);
             from->cells[i] = cell_number(0);
         }
         cell_clear(in->heap, &value);
@@ -253,7 +254,11 @@ void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_
                  && (value.record->type != sym->record
                      || (dst->tag == CELL_RECORD && dst->record->type != sym->record));
     if (sym->type == TYPE_RECORD && sym->record && other) {
-        slice(in, sym->record, dst, value);
+        slice(in, sym->record, dst, value, line);
+        return;
+    }
+    if (sym->type == TYPE_RECORD) {
+        fill_cell(in, dst, value, line); /* in place: what refers into it still does */
         return;
     }
     cell_move(in->heap, dst, value);

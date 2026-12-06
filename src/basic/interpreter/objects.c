@@ -30,7 +30,7 @@
  * @param cell  the cell
  * @param line  the program line, for OUT OF MEMORY
  */
-static void list_add(interp_t *in, cell_list_t *list, cell_t *cell, uint32_t line) {
+void list_add(interp_t *in, cell_list_t *list, cell_t *cell, uint32_t line) {
     if (list->count == list->room) {
         uint32_t bigger = list->room ? list->room * 2 : 32;
         cell_t **grown  = heap_alloc(in->heap, bigger * sizeof(cell_t *), line);

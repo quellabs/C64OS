@@ -265,6 +265,22 @@ as bugs.
   `LEN(z)` of a `STRING * 4` is 4.
 - **Issue:** none filed.
 
+### A reference into an array that REDIM or ERASE frees
+
+- **fbc:** a reference or `BYREF` parameter to an element of a dynamic
+  array keeps pointing to it when `REDIM`, `REDIM PRESERVE` or `ERASE`
+  frees or moves the array's memory. A write through it then goes into
+  memory given back, which may hold something else by then, such as a
+  string made afterwards. fbc gives no error, and the result is undefined.
+- **Expected:** a write through a reference never changes memory that
+  no longer belongs to what it referred to.
+- **BASIC:** the reference keeps the value the element had, in a place
+  of its own. Every reference to that element shares that place. The
+  array is no longer changed through it: after `DIM BYREF r AS INTEGER
+  = a(1)`, `REDIM PRESERVE a(1000)` and `r = 9`, `r` is 9 and `a(1)`
+  keeps its old value.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

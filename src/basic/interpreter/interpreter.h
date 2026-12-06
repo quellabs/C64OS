@@ -160,13 +160,15 @@ typedef struct {
     uint32_t           outer_count;
     interp_request_t   request;
     char               request_name[KERNAL_NAME_MAX + 1];
-    int32_t            err;         /* ERR: the number of the last error, 0 if none */
-    uint32_t           erl;         /* ERL: the line of the last error ON ERROR took */
-    handler_t          handler;     /* ON ERROR GOTO's */
-    catch_t            main_catch;  /* the main program's */
-    cell_list_t        objects;     /* to destroy as their blocks end (objects.c) */
-    cell_list_t        temporaries; /* to destroy as their statements end */
-    cell_list_t        statics;     /* STATIC records, to destroy as the program ends */
+    int32_t            err;           /* ERR: the number of the last error, 0 if none */
+    uint32_t           erl;           /* ERL: the line of the last error ON ERROR took */
+    handler_t          handler;       /* ON ERROR GOTO's */
+    catch_t            main_catch;    /* the main program's */
+    cell_list_t        objects;       /* to destroy as their blocks end (objects.c) */
+    cell_list_t        temporaries;   /* to destroy as their statements end */
+    cell_list_t        statics;       /* STATIC records, to destroy as the program ends */
+    cell_list_t        orphans;       /* cells references were moved to (references.c) */
+    cell_list_t        outer_orphans; /* the prompt's, while a program runs */
 } interp_t;
 
 void    interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors);
