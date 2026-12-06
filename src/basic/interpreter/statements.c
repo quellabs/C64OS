@@ -635,6 +635,20 @@ static void exec_erase(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Makes a reference (DIM BYREF, VAR BYREF) refer to the cell its starting
+ * value names, as it is when the declaration runs: its slot holds the
+ * reference, which variable_cell follows. What it refers to is not its
+ * own: nothing is destroyed with it.
+ *
+ * @param in    the interpreter
+ * @param decl  the reference's DECL
+ */
+static void bind_reference(interp_t *in, const ast_node_t *decl) {
+    cell_t *target               = reference(in, decl->b);
+    *slot_cell(in, decl->symbol) = (cell_t){ .tag = CELL_REF, .ref = target };
+}
+
+/**
  * Gives one name of a DIM its starting value: 0, "", a new record, the
  * value written, or a new array.
  *
@@ -676,6 +690,10 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
         if (sym->flags & SYM_STATIC_MEMBER) {
             continue; /* made as the program started (statics_define) */
         }
+        if (decl->flags & AST_BYREF) {
+            bind_reference(in, decl);
+            continue;
+        }
         dim_start(in, decl);
         if (node->flags & AST_STATIC) {
             statics_add(in, variable_cell(in, sym), sym, decl->line);
@@ -713,6 +731,10 @@ void statics_define(interp_t *in, const ast_node_t *program) {
 static void exec_valued(interp_t *in, const ast_node_t *node) {
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         if (first_time_only(decl->symbol, decl)) {
+            continue;
+        }
+        if (decl->flags & AST_BYREF) {
+            bind_reference(in, decl);
             continue;
         }
         cell_t value = settle_start(in, decl->b, eval(in, decl->b));

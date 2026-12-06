@@ -203,6 +203,24 @@ static void test_declarations(void) {
     CHECK(fails("DIM a AS CONST CONST INTEGER = 1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
     CHECK(fails("CONST SUB p()\nEND SUB", false, BASIC_ERR_CONST_NON_MEMBER, 1));
     CHECK(fails("DECLARE CONST SUB p()", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(tree_is("DIM BYREF r AS INTEGER = i", "(DIM (BYREF r INTEGER = i))"));
+    CHECK(tree_is("DIM BYREF AS STRING a = s, b = t",
+                  "(DIM (BYREF a STRING = s) (BYREF b STRING = t))"));
+    CHECK(tree_is("DIM a AS INTEGER, BYREF r AS INTEGER = a(1)",
+                  "(DIM (a INTEGER) (BYREF r INTEGER = a(1)))"));
+    CHECK(tree_is("DIM SHARED BYREF z AS ZSTRING = (s)", "(DIM SHARED (BYREF z ZSTRING = s))"));
+    CHECK(tree_is("VAR BYREF r = v.x, s = 2", "(VAR (BYREF r = v.x) (s = 2))"));
+    CHECK(fails("DIM BYREF r(2) AS INTEGER = i", false, BASIC_ERR_ARRAY_OF_REFERENCES, 1));
+    CHECK(fails("REDIM BYREF r(2) AS INTEGER", false, BASIC_ERR_ARRAY_OF_REFERENCES, 1));
+    CHECK(fails("DIM BYREF r AS INTEGER = i + 1", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(fails("DIM BYREF r AS INTEGER = -i", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM BYREF r AS INTEGER =", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(fails("DIM BYREF r AS STRING * 4 = s", false, BASIC_ERR_BYREF_FIXED_STRING, 1));
+    CHECK(fails("DIM BYREF r AS ANY = i", false, BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("DIM BYREF BYREF r AS INTEGER = i", false, BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM BYREF AS INTEGER r = i, BYREF q = i", false,
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM z AS ZSTRING", false, BASIC_ERR_EXPECTED_POINTER, 1));
     CHECK(fails("DIM n AS INTEGER * 3", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("DIM z AS ZSTRING", false, BASIC_ERR_EXPECTED_POINTER, 1));
     CHECK(tree_is("DIM scores(10) AS DOUBLE", "(DIM (scores(10) DOUBLE))"));

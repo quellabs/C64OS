@@ -310,6 +310,41 @@ only there (`?TYPE MISMATCH ERROR`, `?RETURN TYPE HERE DOES NOT MATCH
 DECLARE PROTOTYPE ERROR`). Overloads may differ in a `BYREF` parameter's
 `CONST`: a `CONST` argument takes the `CONST` one, any other the other.
 
+A **reference** is a second name for a variable, as in FreeBASIC:
+`DIM BYREF r AS INTEGER = a(2)` makes `r` stand for `a(2)`, so that
+`r = 7` changes `a(2)` and `PRINT r` shows it. It refers to a variable,
+an array's element or a field, written as it is or in parentheses, and
+to the one it named when its `DIM` ran (a `DIM BYREF` in a loop refers
+to the next one each time round). `DIM BYREF AS INTEGER r = i, q = j`
+makes several, `DIM a AS INTEGER, BYREF r AS INTEGER = a` one of a
+list, `VAR BYREF r = x` one of `x`'s type, `STATIC BYREF` one that keeps
+referring to what it referred to first, and `DIM SHARED BYREF` one that
+procedures see. Its type is that of what it refers to: a number may also
+be a whole number or `BOOLEAN` of the same size of either sign, as for a
+`BYREF` parameter (`DIM BYREF r AS INTEGER = u`, `u` a `UINTEGER`, reads
+`u`'s value as an `INTEGER`); a record one of a `TYPE` that extends the
+reference's, which sees only the base's fields, though a `VIRTUAL`
+member procedure called on it is the record's own. A `ZSTRING`
+reference, without a length, refers to a `ZSTRING * n`. Anything else,
+a value that is no variable (`5`, `f()`, a `CONST`) or a `CONST`
+variable for a reference that is not `CONST` is `?INVALID DATA TYPES
+ERROR`; `DIM BYREF r AS INTEGER` with nothing to refer to is
+`?REFERENCE NOT INITIALIZED ERROR`; `r + 1` after the `=` is `?EXPECTED
+END-OF-LINE ERROR`, as only a variable is read there; a reference
+cannot be an array (`?ARRAY OF REFERENCES - NOT SUPPORTED YET ERROR`,
+also for `REDIM BYREF`) nor a `STRING * n` or `ZSTRING * n`
+(`?FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED) ERROR`),
+cannot be a `FOR` loop's counter (`?EXPECTED SCALAR COUNTER ERROR`, as
+a `BYREF` parameter cannot), and a `TYPE` cannot have one as a field
+(`?SYNTAX ERROR`). A `SHARED` or `STATIC` reference refers to something
+whose place is known before the program runs: a `SHARED` or `STATIC`
+variable, or an element of such an array of fixed bounds at constant
+indexes (`?EXPECTED CONSTANT ERROR` for anything else; a `SHARED` one
+to a `STATIC` variable of the main program `?LOCAL SYMBOLS CAN'T BE
+REFERENCED ERROR`). A reference makes and destroys nothing: what it
+refers to is destroyed with its own variable. Making it refer to
+something else (`@r = @other`) needs pointers, which are not here yet.
+
 A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
 one declared in the main program belongs to the main program, and to
 procedures only if declared `DIM SHARED`. As in FreeBASIC, a variable
@@ -1216,9 +1251,10 @@ PRINT max(3, 7)
 - **Numbers are passed by value**: a `SUB` cannot change the caller's
   variable, unless the parameter is marked `BYREF`:
   `SUB trade (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. A variable given to
-  a `BYREF` number parameter is of its type, or a whole number of its size
-  (a `LONGINT` or `UINTEGER` for an `INTEGER`); any other is `?TYPE
-  MISMATCH ERROR`, as in fbc, even in parentheses. **Strings and records
+  a `BYREF` number parameter is of its type, or a whole number or
+  `BOOLEAN` of its size (a `LONGINT` or `UINTEGER` for an `INTEGER`, a
+  `BYTE` for a `BOOLEAN`); any other is `?TYPE MISMATCH ERROR`, as in
+  fbc, even in parentheses. **Strings and records
   are passed by reference**, unless the parameter is marked `BYVAL`. Arrays
   are always passed by reference, and take neither word:
   `SUB total (list() AS DOUBLE)`.
@@ -1840,15 +1876,17 @@ EXPRESSION ERROR` for an array.
 |---|---|
 | `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
-| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`) (*before*) |
+| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`); a sign or nothing where a reference's variable goes (`DIM BYREF r AS INTEGER = -i`) (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
 | `EXPECTED ';'` | anything but `;` after `SPC(n)`, `TAB(n)` or `USING`'s format, or between `USING`'s values (*before*) |
 | `EXPECTED FILE NUMBER EXPRESSION` | `#` without a number after it (`WIDTH #`) (*before*) |
 | `ILLEGAL SPECIFICATION` | a value for an array parameter to pass when left out, other than `= ANY`; a `BYVAL` parameter of `STRING * n` or `ZSTRING * n`, an array parameter of `STRING * n`, or a parameter of a `TYPE` alias of one; a parameter whose type is no type (`SUB f(a AS TO)`, `SUB f(a AS Nope)`) (*before*) |
-| `FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED)` | a parameter of `STRING * n` or `ZSTRING * n`, but `BYVAL` or an array (*before*) |
+| `FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED)` | a parameter of `STRING * n` or `ZSTRING * n`, but `BYVAL` or an array; a reference of one (*before*) |
 | `FIXED-LEN STRINGS CANNOT BE RETURNED FROM FUNCTIONS` | a `FUNCTION`, `PROPERTY` or `OPERATOR` that gives a `STRING * n` or `ZSTRING * n` (*before*) |
 | `PARAMETER CANNOT BE OPTIONAL` | a value to pass when left out for a `PROPERTY`'s parameter or an `OPERATOR`'s operand (*before*) |
-| `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value (*before*) |
+| `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value; a `STATIC` variable of the main program for a `DIM SHARED BYREF` (*before*) |
+| `REFERENCE NOT INITIALIZED` | a `DIM BYREF` or `STATIC BYREF` without `= variable` (*before*) |
+| `ARRAY OF REFERENCES - NOT SUPPORTED YET` | dimensions after a reference's name, `DIM BYREF r(2) ...`, `REDIM BYREF r(2)` (*before*) |
 | `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of); `ZSTRING` without a length (*before*) |
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
@@ -1858,14 +1896,14 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
 | `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
-| `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...`, `FOR .n = ...`, a member procedure's own field; a function called there (`FOR CINT(n) = ...`, `FOR LEN(s) = ...`); a string variable (`FOR s = ...`); a variable declared `AS CONST type` (*before*) |
+| `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...`, `FOR .n = ...`, a member procedure's own field; a function called there (`FOR CINT(n) = ...`, `FOR LEN(s) = ...`); a string variable (`FOR s = ...`); a variable declared `AS CONST type`; a reference or a `BYREF` parameter (*before*) |
 | `EXPECTED RELATIONAL OPERATOR ( =, >, <, <>, <=, >= )` | anything else after `CASE IS`, `=>` too (*before*) |
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type; in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed) |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
@@ -1877,7 +1915,7 @@ EXPRESSION ERROR` for an array.
 | `OVERRIDE IS NOT A CONST MEMBER LIKE THE OVERRIDDEN METHOD`, `OVERRIDE IS A CONST MEMBER, BUT THE OVERRIDDEN METHOD IS NOT` | an override that is `CONST` where the procedure it overrides is not, or the other way round (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
-| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program") (*before*) |
+| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*) |
 | `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
@@ -1886,7 +1924,7 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array; a name without dimensions in a `REDIM`, or a field in a `REDIM SHARED` (*before*) |
 | `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`); a `REDIM` of an array whose bounds are numbers or `CONST`s, without a type, or of a field that is no array sized later (*before*) |
 | `SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE` | a `.` after a variable or array element that holds no record (`s.x` for a `STRING s`); after a field or a `FUNCTION`'s value it is `EXPECTED END-OF-LINE`, as in fbc (*before*) |
-| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE` (*before*) |
+| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE`; what a reference refers to, if no variable, element or field of its type, or a `CONST` one for a reference that is not `CONST`; `ANY` as a reference's type (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |

@@ -140,8 +140,8 @@ static void leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *l
  * Whether a statement declares a variable fbc gives a constructor (its
  * VarHasCtor): a STRING, an array, or a record of a TYPE with a
  * constructor (semantic_constructed). A STATIC or SHARED one, made before
- * the program starts, and a REDIM of an array declared before, declare
- * none such.
+ * the program starts, a REDIM of an array declared before, and a
+ * reference, which makes nothing, declare none such.
  *
  * @param node  the statement
  * @return      true if it does
@@ -153,7 +153,7 @@ static bool declares_constructed(const ast_node_t *node) {
     }
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
         const symbol_t *sym = decl->symbol;
-        if (!sym || sym->node != decl) {
+        if (!sym || sym->node != decl || (decl->flags & AST_BYREF)) {
             continue;
         }
         if (sym->kind == SYM_ARRAY || sym->type == TYPE_STRING

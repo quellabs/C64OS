@@ -102,7 +102,9 @@
  *             TOK_STRING) (for a parameter, b: the value a call that
  *             leaves it out passes); d: in a DIM, the TYPE's NAME of
  *             Type.name, which defines its STATIC field; flags ARRAY (the
- *             dimensions may be empty: names()), BYREF, BYVAL
+ *             dimensions may be empty: names()), BYREF, BYVAL (in a
+ *             DIM or VAR, BYREF for a reference: b is what it refers to;
+ *             a ZSTRING one may have no length)
  *   RANGE     a: the lower bound (NULL: the default); b: the upper bound
  *   ON        ON ERROR GOTO: a NULL; b: the handler's GOTO, NULL for
  *             GOTO 0; flags LOCAL for ON LOCAL ERROR. ON n GOTO: a: n;

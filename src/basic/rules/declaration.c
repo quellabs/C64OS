@@ -66,7 +66,8 @@ static ast_node_t *fixed_length(parser_t *p) {
  * the type may not be changed (once only: a second CONST is no type's
  * name, EXPECTED IDENTIFIER as fbc says). STRING and ZSTRING may have a
  * length, * n, which name gets; a ZSTRING must (EXPECTED POINTER, as fbc
- * says: it has no pointers), and no other type may (SYNTAX).
+ * says: it has no pointers) unless a reference has it, and no other type
+ * may (SYNTAX).
  *
  * @param p         the parser
  * @param name      gets the TYPE's NAME node, or the length's expression;
@@ -102,7 +103,7 @@ token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
         if (name) {
             *name = length;
         }
-    } else if (t.type == TOK_ZSTRING) {
+    } else if (t.type == TOK_ZSTRING && !p->reference) {
         parser_raise(p, BASIC_ERR_EXPECTED_POINTER, t.line);
     }
     return t.type;
@@ -339,24 +340,83 @@ static void qualify(parser_t *p, ast_node_t *decl) {
 }
 
 /**
+ * Reads a reference's type, as fbc's hSymbolType does for one: a ZSTRING
+ * needs no length, ANY is no type (INVALID DATA TYPES).
+ *
+ * @param p         the parser
+ * @param name      gets the TYPE's NAME node, or the length's expression
+ * @param readonly  gets whether CONST was written
+ * @return          its keyword
+ */
+static token_type_t reference_type(parser_t *p, ast_node_t **name, bool *readonly) {
+    if (lexer_peek(&p->lx).type == TOK_ANY) {
+        parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, lexer_line(&p->lx));
+    }
+    p->reference      = true;
+    token_type_t type = rule_type(p, name, readonly);
+    p->reference      = false;
+    return type;
+}
+
+/**
+ * Reads what a reference refers to, as fbc's cVarOrDeref: a variable, an
+ * element or a field, maybe in parentheses, read as an expression's
+ * operand, so that an operator after it ends the statement (EXPECTED
+ * END-OF-LINE); a sign, or nothing, is EXPECTED IDENTIFIER. check_types
+ * checks that it is a variable of the reference's type.
+ *
+ * @param p  the parser
+ * @return   its node
+ */
+static ast_node_t *referred(parser_t *p) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    if (parser_at_statement_end(p) || next == TOK_MINUS || next == TOK_PLUS || next == TOK_NOT
+        || next == TOK_COMMA) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, lexer_line(&p->lx));
+    }
+    return rule_primary(p);
+}
+
+/**
+ * Gives a reference's DECL its mark and checks its type: no STRING * n or
+ * ZSTRING * n, which fbc cannot refer to (FIXED-LENGTH STRING COMBINED
+ * WITH BYREF).
+ *
+ * @param p     the parser
+ * @param decl  the DECL, typed
+ */
+static void mark_reference(parser_t *p, ast_node_t *decl) {
+    decl->flags |= AST_BYREF;
+    if (decl->op == TOK_STRING && decl->c) {
+        parser_raise(p, BASIC_ERR_BYREF_FIXED_STRING, decl->line);
+    }
+}
+
+/**
  * Reads one name of a DIM or STATIC, with its dimensions, its type unless
- * the statement gave it, and its starting value if any (rule_initializer).
+ * the statement gave it, and its starting value if any (rule_initializer);
+ * for a reference (DIM BYREF), what it refers to, and no dimensions
+ * (ARRAY OF REFERENCES - NOT SUPPORTED YET, as fbc says).
  *
  * @param p         the parser
  * @param type      the type given by "DIM AS type", or TOK_NONE
  * @param name      that type's NAME, for a TYPE's name
  * @param readonly  true if "DIM AS CONST type" gave it
  * @param field     true for a TYPE's field, which may be named as a keyword
+ * @param byref     true for a reference
  * @return          its DECL node
  */
 static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bool readonly,
-                            bool field) {
+                            bool field, bool byref) {
     if (field && lexer_peek(&p->lx).dollar) {
         parser_raise(p, BASIC_ERR_SYNTAX, lexer_line(&p->lx)); /* a$ AS INTEGER */
     }
     ast_node_t *decl = field ? parser_field_name(p, AST_DECL) : declared_name(p);
     if (!field && lexer_peek(&p->lx).type == TOK_DOT) {
         qualify(p, decl);
+    }
+    if (byref && lexer_peek(&p->lx).type == TOK_PAREN_OPEN) {
+        parser_raise(p, BASIC_ERR_ARRAY_OF_REFERENCES, decl->line);
     }
     dimensions(p, decl);
 
@@ -367,41 +427,71 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bo
     }
     if (type == TOK_NONE) {
         lexer_match(&p->lx, TOK_AS);
-        type = rule_type(p, &name, &readonly);
+        type = byref ? reference_type(p, &name, &readonly) : rule_type(p, &name, &readonly);
     }
     rule_set_type(decl, type, name, readonly);
+    if (byref) {
+        mark_reference(p, decl);
+    }
     if (lexer_optional_match(&p->lx, TOK_EQUAL, NULL)) {
-        decl->b = rule_initializer(p);
+        decl->b = byref ? referred(p) : rule_initializer(p);
     }
     return decl;
 }
 
 /* Reads one name of a list of them (dim_name, redim_name). */
 typedef ast_node_t *(*name_rule_t)(parser_t *p, token_type_t type, ast_node_t *name, bool readonly,
-                                   bool flag);
+                                   bool flag, bool byref);
+
+/**
+ * Reads the BYREF that may start a name of a DIM's or REDIM's list after
+ * the first: one that the statement's BYREF made a reference already, or
+ * a second BYREF, is DUPLICATED DEFINITION, as fbc says.
+ *
+ * @param p      the parser
+ * @param byref  true if the name is a reference already
+ * @return       true if it is one
+ */
+static bool name_byref(parser_t *p, bool byref) {
+    if (lexer_peek(&p->lx).type != TOK_BYREF) {
+        return byref;
+    }
+    if (byref) {
+        parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, lexer_line(&p->lx));
+    }
+    lexer_next(&p->lx);
+    return true;
+}
 
 /**
  * Reads the names of a DIM, REDIM or TYPE's field statement, in either
- * form: "a AS DOUBLE, b AS STRING" or "AS DOUBLE a, b".
+ * form: "a AS DOUBLE, b AS STRING" or "AS DOUBLE a, b". Where references
+ * may be declared, BYREF makes one, as in fbc: "BYREF AS type a, b" all
+ * the names, "BYREF a AS type" only that one, as BYREF before another.
  *
  * @param p     the parser
  * @param rule  the rule that reads one name
  * @param flag  what the rule is told: for a DIM's, true for a TYPE's
  *              fields; for a REDIM's, true for REDIM SHARED
+ * @param refs  true where BYREF may be written (not in a TYPE)
  * @return      their DECLs, as a list
  */
-static ast_node_t *names(parser_t *p, name_rule_t rule, bool flag) {
+static ast_node_t *names(parser_t *p, name_rule_t rule, bool flag, bool refs) {
     token_type_t type     = TOK_NONE;
     ast_node_t  *name     = NULL;
     bool         readonly = false;
+    bool         byref    = refs && lexer_optional_match(&p->lx, TOK_BYREF, NULL);
+    bool         all      = byref && lexer_peek(&p->lx).type == TOK_AS;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-        type = rule_type(p, &name, &readonly);
+        type = all ? reference_type(p, &name, &readonly) : rule_type(p, &name, &readonly);
     }
 
     ast_list_t list;
     ast_list_init(&list);
     do {
-        ast_list_add(&list, rule(p, type, name, readonly, flag));
+        byref = refs ? name_byref(p, byref) : false;
+        ast_list_add(&list, rule(p, type, name, readonly, flag, byref));
+        byref = all;
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     return list.first;
 }
@@ -414,7 +504,7 @@ static ast_node_t *names(parser_t *p, name_rule_t rule, bool flag) {
  * @return       their DECLs, as a list
  */
 static ast_node_t *dim_names(parser_t *p, bool field) {
-    return names(p, dim_name, field);
+    return names(p, dim_name, field, !field);
 }
 
 /**
@@ -440,21 +530,26 @@ ast_node_t *rule_dim(parser_t *p) {
 /**
  * Reads one name of a REDIM with its dimensions, and its type: the one
  * "REDIM AS type" gave (type not TOK_NONE), else its own "AS type", which
- * REDIM SHARED needs (fbc: DEFAULT TYPES).
+ * REDIM SHARED needs (fbc: DEFAULT TYPES). A reference cannot have
+ * dimensions (ARRAY OF REFERENCES - NOT SUPPORTED YET, as fbc says).
  *
  * @param p         the parser
  * @param type      the type given by "REDIM AS type", or TOK_NONE
  * @param name      that type's NAME, for a TYPE's name
  * @param readonly  true if "REDIM AS CONST type" gave it
  * @param shared    true for REDIM SHARED
+ * @param byref     true if written BYREF
  * @return          its DECL node
  */
 static ast_node_t *redim_name(parser_t *p, token_type_t type, ast_node_t *name, bool readonly,
-                              bool shared) {
+                              bool shared, bool byref) {
     if (parser_at_statement_end(p)) {
         parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, lexer_line(&p->lx)); /* REDIM alone */
     }
     ast_node_t *decl = redim_target(p);
+    if (byref) {
+        parser_raise(p, BASIC_ERR_ARRAY_OF_REFERENCES, decl->line);
+    }
 
     /* Only an array is sized, as fbc says: a name needs its dimensions,
      * and REDIM SHARED makes a variable, not a field. */
@@ -499,12 +594,14 @@ ast_node_t *rule_redim(parser_t *p) {
     }
     node->flags |= p->all_static ? AST_STATIC : 0; /* the array it may declare is */
 
-    node->a = names(p, redim_name, node->flags & AST_SHARED);
+    node->a = names(p, redim_name, node->flags & AST_SHARED, true);
     return node;
 }
 
 /**
  * Reads VAR or CONST: names, each with a value; CONST's may have a type.
+ * A VAR's name written BYREF is a reference to the variable its value
+ * names, of that variable's type.
  *
  * @param p     the parser
  * @param kind  AST_VAR or AST_CONST
@@ -518,6 +615,7 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
     ast_list_t list;
     ast_list_init(&list);
     do {
+        bool byref = kind == AST_VAR && lexer_optional_match(&p->lx, TOK_BYREF, NULL);
         parser_expect_free_name(p);
         ast_node_t *decl = kind == AST_VAR ? declared_name(p) : parser_name(p, AST_DECL);
         if (kind == AST_CONST && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
@@ -527,7 +625,8 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
             }
         }
         lexer_match(&p->lx, TOK_EQUAL);
-        decl->b = rule_expression(p);
+        decl->b = byref ? referred(p) : rule_expression(p);
+        decl->flags |= byref ? AST_BYREF : 0; /* VAR BYREF: a reference */
         ast_list_add(&list, decl);
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     node->a = list.first;

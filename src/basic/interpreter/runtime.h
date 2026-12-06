@@ -53,6 +53,7 @@ void   interp_sleep(interp_t *in, int64_t ms, uint32_t line);
 const ast_node_t *argument(const ast_node_t *node, uint32_t i);
 const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i);
 void              frame_free(interp_t *in, cell_t *cells, uint32_t count);
+cell_t           *reference(interp_t *in, const ast_node_t *arg);
 
 /* handler.c */
 __attribute__((noreturn)) void interp_throw(interp_t *in, int32_t number, uint32_t line);

@@ -156,6 +156,9 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     symbol_t *literal  = literal_name(r, decl, kind);
     bool      dim      = kind != SYM_CONST && !(flags & SYM_PARAMETER);
     semantic_expect_free_name(r->s, decl, dim ? SEMANTIC_NAME_DIM : SEMANTIC_NAME_OTHER);
+    if (decl->kind == AST_DECL && (decl->flags & AST_BYREF)) {
+        flags |= SYM_BYREF; /* a BYREF parameter, or a reference */
+    }
     if (literal) {
         return take_over(r, literal, decl, type, record, flags);
     }
@@ -163,7 +166,7 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     /* Twice in one scope is an error, but for re-running a line at READY. */
     if (existing) {
         if (!r->s->prompt || !main || existing->kind != kind || existing->type != type
-            || existing->record != record) {
+            || existing->record != record || ((existing->flags ^ flags) & SYM_BYREF)) {
             semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
         }
         existing->declared = decl->op;
@@ -296,8 +299,11 @@ static void resolve_length(resolver_t *r, const ast_node_t *typed) {
 
 /**
  * Resolves DIM and STATIC: each name's bounds and starting value, then
- * the name itself. One declared AS CONST type must have a starting value
- * (EXPECTED INITIALIZER), as nothing may give it one later.
+ * the name itself, so that a starting value cannot name it (VARIABLE NOT
+ * DECLARED; fbc reads the variable before it has a value, a bug not
+ * copied). One declared AS CONST type must have a starting value
+ * (EXPECTED INITIALIZER), and a reference what it refers to (REFERENCE
+ * NOT INITIALIZED), as nothing may give them one later.
  *
  * @param r     the pass
  * @param node  the DIM
@@ -311,17 +317,25 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
             define_static(r, decl);
             continue;
         }
-        if ((decl->flags & AST_READONLY) && !decl->b) {
+        bool byref = decl->flags & AST_BYREF;
+        if ((decl->flags & AST_READONLY) && !decl->b && !byref) {
             semantic_raise(r->s, BASIC_ERR_EXPECTED_INITIALIZER, decl->line);
         }
 
         bool     array = decl->flags & AST_ARRAY;
         uint32_t flags = (node->flags & AST_SHARED) ? SYM_SHARED : 0;
         flags |= ((node->flags & AST_STATIC) && r->procedure) ? SYM_STATIC : 0;
+        flags |= ((node->flags & AST_STATIC) && !r->procedure) ? SYM_MAIN_STATIC : 0;
         flags |= (array && (!decl->a || !decl->a->b)) ? SYM_DYNAMIC : 0;
 
         symbol_t *sym   = declare_typed(r, decl, array ? SYM_ARRAY : SYM_VARIABLE, flags);
         sym->dimensions = ast_list_count(decl->a);
+
+        /* A reference always refers to something, as fbc checks once it
+         * has declared it. */
+        if (byref && !decl->b) {
+            semantic_raise(r->s, BASIC_ERR_REFERENCE_NOT_INITIALIZED, decl->line);
+        }
     }
 }
 
@@ -545,7 +559,8 @@ static ast_node_t *for_record(resolver_t *r, ast_node_t *value, const char *name
 /**
  * Checks that a FOR loop's counter may change, as fbc does: one it
  * declares AS CONST type CANNOT MODIFY A CONSTANT; a CONST variable it
- * counts with is no scalar counter (EXPECTED SCALAR COUNTER).
+ * counts with, or a reference (a BYREF parameter too), is no scalar
+ * counter (EXPECTED SCALAR COUNTER).
  *
  * @param r        the pass
  * @param counter  the counter, a DECL or NAME, resolved
@@ -554,7 +569,10 @@ static void expect_changing_counter(resolver_t *r, const ast_node_t *counter) {
     if (counter->kind == AST_DECL && (counter->flags & AST_READONLY)) {
         semantic_raise(r->s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, counter->line);
     }
-    if (counter->kind == AST_NAME && semantic_readonly(counter)) {
+    if (counter->kind != AST_NAME || !counter->symbol) {
+        return;
+    }
+    if (semantic_readonly(counter) || (counter->symbol->flags & SYM_BYREF)) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_SCALAR_COUNTER, counter->line);
     }
 }

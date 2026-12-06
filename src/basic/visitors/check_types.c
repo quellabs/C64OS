@@ -761,11 +761,26 @@ static void expect_indexed(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
+ * Whether a number variable may stand for one of another type, BYREF, as
+ * fbc's typeCalcMatch allows it: of the same type, or a whole number or
+ * BOOLEAN of the same size, of either sign (INTEGER for LONGINT, BYTE for
+ * BOOLEAN).
+ *
+ * @param want  the type wanted: the parameter's or the reference's
+ * @param have  the variable's
+ * @return      true if it may
+ */
+static bool byref_number_fits(token_type_t want, token_type_t have) {
+    if (want == have) {
+        return true;
+    }
+    return numeric_whole(want) && numeric_whole(have) && numeric_bits(want) == numeric_bits(have);
+}
+
+/**
  * Checks a variable given to a BYREF number parameter, which it stands
- * for: of the parameter's type, or a whole number of its size of either
- * sign (INTEGER for LONGINT); any other, a BOOLEAN for a BYTE too, is a
- * TYPE MISMATCH, as in fbc. A value that is no variable is passed as a
- * copy.
+ * for (byref_number_fits); any other is a TYPE MISMATCH, as in fbc. A
+ * value that is no variable is passed as a copy.
  *
  * @param s      the analysis
  * @param arg    the argument, a number
@@ -777,13 +792,7 @@ static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_
         return;
     }
     token_type_t want = param->op == TOK_NONE ? TOK_DOUBLE : param->op;
-    token_type_t have = numeric_keyword(arg);
-    bool         fits = want == have;
-    if (!fits && want != TOK_BOOLEAN && have != TOK_BOOLEAN) {
-        fits =
-            numeric_whole(want) && numeric_whole(have) && numeric_bits(want) == numeric_bits(have);
-    }
-    if (!fits) {
+    if (!byref_number_fits(want, numeric_keyword(arg))) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
     }
 }
@@ -2751,6 +2760,117 @@ static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast
 }
 
 /**
+ * Whether a reference may refer to what its starting value names, as
+ * fbc's hCheckAndBuildByrefInitializer allows: a variable, an array's
+ * element or a field, not a FUNCTION's result or any other value.
+ *
+ * @param target  the starting value, checked
+ * @return        true if it may
+ */
+static bool referable(const ast_node_t *target) {
+    const symbol_t *sym = target->symbol;
+    if (target->kind == AST_MEMBER) {
+        return symbols_is_place(target) && sym
+               && (sym->kind == SYM_VARIABLE || (sym->kind == SYM_ARRAY && target->a));
+    }
+    if (target->kind != AST_NAME || !sym) {
+        return false;
+    }
+    return sym->kind == SYM_VARIABLE || (sym->kind == SYM_ARRAY && target->a);
+}
+
+/**
+ * Whether a reference's type takes what it refers to, as fbc's
+ * typeCalcMatch does BYREF: a number as a BYREF parameter takes it
+ * (byref_number_fits), a STRING only a STRING, a ZSTRING only a ZSTRING *
+ * n, a record one of its TYPE or of one that extends it. VAR BYREF takes
+ * the type of what it refers to.
+ *
+ * @param decl    the reference's DECL
+ * @param target  what it refers to, checked
+ * @return        true if it does
+ */
+static bool reference_fits(const ast_node_t *decl, const ast_node_t *target) {
+    const symbol_t *sym  = decl->symbol;
+    const symbol_t *have = target->symbol;
+    if (decl->op == TOK_NONE) {
+        return true;
+    }
+    if (sym->type != target->type) {
+        return false;
+    }
+    if (sym->type == TYPE_RECORD) {
+        return related(have->record, sym->record);
+    }
+    if (sym->type == TYPE_STRING) {
+        bool zstring = (have->flags & SYM_ZSTRING) != 0;
+        return (decl->flags & AST_ZSTRING) ? zstring : !zstring && !have->width;
+    }
+    return byref_number_fits(sym->declared, numeric_keyword(target));
+}
+
+/**
+ * Checks what a SHARED or STATIC reference refers to: something whose
+ * place is known before the program runs, as fbc wants a global's
+ * starting value (hValidateGlobalVarInit): a SHARED or STATIC variable,
+ * or an element of such an array of fixed bounds at indexes known before
+ * it runs (EXPECTED CONSTANT); a SHARED one may not refer to a STATIC
+ * variable of the main program, its own (LOCAL SYMBOLS CAN'T BE
+ * REFERENCED).
+ *
+ * @param s       the analysis
+ * @param node    the DIM
+ * @param decl    the reference's DECL
+ */
+static void expect_static_reference(semantic_t *s, const ast_node_t *node, const ast_node_t *decl) {
+    const ast_node_t *target = decl->b;
+    const symbol_t   *sym    = target->symbol;
+    double            index;
+    bool fixed = target->kind == AST_NAME && !(sym->flags & (SYM_DYNAMIC | SYM_VAR_LENGTH));
+    for (const ast_node_t *n = target->a; fixed && n; n = n->next) {
+        fixed = semantic_fold(n, &index);
+    }
+    if (!fixed || !(sym->flags & (SYM_SHARED | SYM_STATIC | SYM_MAIN_STATIC))) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, decl->line);
+    }
+    if ((node->flags & AST_SHARED) && (sym->flags & SYM_MAIN_STATIC)) {
+        semantic_raise(s, BASIC_ERR_LOCAL_REFERENCED, decl->line);
+    }
+}
+
+/**
+ * Checks a reference (DIM BYREF, VAR BYREF): what it refers to is a
+ * variable of its type that it may change, as fbc says (INVALID DATA
+ * TYPES; for a CONST one the reference must be CONST too), and for a
+ * SHARED or STATIC one known before the program runs. A ZSTRING one takes
+ * the length of the ZSTRING * n it refers to, and so does a VAR BYREF of
+ * a STRING * n, so that what is put in fits, as fbc does not check.
+ *
+ * @param s     the analysis
+ * @param node  the DIM or VAR
+ * @param decl  the reference's DECL
+ */
+static void check_reference(semantic_t *s, const ast_node_t *node, const ast_node_t *decl) {
+    ast_node_t *target = decl->b;
+    symbol_t   *sym    = decl->symbol;
+    if (!target) {
+        return;
+    }
+    check_expression(s, target);
+    if (!referable(target) || !reference_fits(decl, target)
+        || (semantic_readonly(target) && !(sym->flags & SYM_READONLY))) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, decl->line);
+    }
+    if (node->flags & (AST_SHARED | AST_STATIC)) {
+        expect_static_reference(s, node, decl);
+    }
+    if (sym->type == TYPE_STRING && target->symbol->width) {
+        sym->width = target->symbol->width;
+        sym->flags |= target->symbol->flags & SYM_ZSTRING;
+    }
+}
+
+/**
  * Checks a TYPE's FIELD = n: a number known before the program runs, as
  * fbc wants it (EXPECTED CONSTANT); FIELD = 1.5 and FIELD = 3 are, though
  * they pack nothing.
@@ -2778,6 +2898,10 @@ static void expect_alignment(semantic_t *s, const ast_node_t *node) {
  */
 static void check_declaration(semantic_t *s, const ast_node_t *node) {
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        if (decl->flags & AST_BYREF) {
+            check_reference(s, node, decl);
+            continue;
+        }
         for (ast_node_t *range = decl->a; range && range->b; range = range->next) {
             if (range->a) {
                 convert(s, range->a, TOK_INTEGER, BASIC_ERR_INVALID_DATA_TYPES);

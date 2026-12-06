@@ -80,7 +80,8 @@ enum {
     SYM_STATIC        = 1 << 1, /* STATIC: a procedure's, in a global slot */
     SYM_LOCAL         = 1 << 2, /* its slot is in the procedure's frame */
     SYM_PARAMETER     = 1 << 3,
-    SYM_BYREF         = 1 << 4,  /* a parameter that changes the caller's variable */
+    SYM_BYREF         = 1 << 4,  /* a parameter that changes the caller's variable; a reference
+                                    (DIM BYREF): a variable that stands for another */
     SYM_DYNAMIC       = 1 << 5,  /* an array sized by REDIM: names() */
     SYM_FOLDED        = 1 << 6,  /* a CONST whose number is known before running: value */
     SYM_CONSTRUCTOR   = 1 << 7,  /* a TYPE's constructor */
@@ -108,6 +109,8 @@ enum {
                                     type, which nothing may change; a FUNCTION whose result is */
     SYM_CONST_SELF    = 1 << 24, /* a member procedure declared CONST: its THIS is CONST, and a
                                     CONST record may call it */
+    SYM_MAIN_STATIC   = 1 << 25, /* a STATIC variable of the main program: kept as a SHARED one
+                                    is, but the main program's own */
 };
 
 struct symbol {

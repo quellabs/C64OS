@@ -233,6 +233,38 @@ as bugs.
   ASSIGNMENT/CONVERSION, as in fbc.
 - **Issue:** none filed.
 
+### A starting value that names the variable it starts
+
+- **fbc:** `DIM i AS INTEGER = i` compiles: fbc declares `i` before it
+  reads the starting value (parser-decl-var.bas: hAddVar, then hVarInit),
+  so `i` starts as whatever its memory held (`PRINT i` showed 16; gcc
+  only warns that `i` is used uninitialized). `DIM BYREF r AS INTEGER =
+  r` compiles too, and makes `r` refer to wherever its uninitialized
+  pointer points. fbc's own `VAR` reads the value first, "so that the var
+  itself can't be used in the initializer", and `VAR i = i` is `?VARIABLE
+  NOT DECLARED ERROR`.
+- **Expected:** a declaration's starting value cannot name what it
+  declares, as `VAR` makes sure.
+- **BASIC:** `?VARIABLE NOT DECLARED ERROR` for `DIM` and `STATIC` too,
+  as for `VAR`, with or without `BYREF`.
+- **Issue:** none filed.
+
+### Text put into a ZSTRING reference does not fit what it refers to
+
+- **fbc:** a `ZSTRING` reference (`DIM BYREF z AS ZSTRING = zs`, `zs` a
+  `ZSTRING * 4`, or `VAR BYREF z = zs`) has no length of its own, so
+  `z = "abcdefghijkl"` writes all twelve characters and the NUL from
+  `zs` on, past its four bytes, over whatever follows; `PRINT zs` then
+  shows them all. And `LEN(z)` of a `VAR BYREF z` of a `STRING * 4` is
+  -1, as fbc loses the reference's length.
+- **Expected:** a reference stands for its variable, and what is put in
+  fits that variable, as `zs = "abcdefghijkl"` fits it (to `"abc"`);
+  `LEN(z)` is `LEN(zs)`.
+- **BASIC:** the reference takes the length of the `ZSTRING * n` or
+  `STRING * n` it refers to: `z = "abcdefghijkl"` makes `zs` `"abc"`, and
+  `LEN(z)` of a `STRING * 4` is 4.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

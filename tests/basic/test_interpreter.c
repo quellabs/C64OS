@@ -2590,6 +2590,11 @@ static void test_prompt(void) {
     CHECK(strcmp(prompt_line("CLR: PRINT \"NOT HERE\""), "") == 0);
     prompt_line("PRINT a");
     CHECK(errors.code == BASIC_ERR_VARIABLE_NOT_DECLARED);
+    CHECK(strcmp(prompt_line("DIM i AS INTEGER = 1: DIM BYREF r AS INTEGER = i"), "") == 0);
+    CHECK(strcmp(prompt_line("r = 5: PRINT i"), " 5\n") == 0);
+    CHECK(strcmp(prompt_line("DIM BYREF r AS INTEGER = i: PRINT r"), " 5\n") == 0);
+    prompt_line("DIM r AS INTEGER");
+    CHECK(errors.code == BASIC_ERR_DUPLICATED_DEFINITION);
     interp_clear(&interp);
     CHECK(heap_empty());
 }
@@ -2823,6 +2828,754 @@ static void test_clock_and_file_bi(void) {
     CHECK(stops("#include \"file.bi\"\nSUB filelen\nEND SUB", BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
     CHECK(stops("#include \"file.bi\"\nPRINT FILEATTR()", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
     CHECK(stops("#include \"file.bi\"\nPRINT FILEATTR(, 1)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+}
+
+/**
+ * Tests references, as in fbc: DIM BYREF, STATIC BYREF and VAR BYREF, in
+ * their forms; what they may refer to and of which types; and that
+ * changing one changes what it refers to.
+ */
+static void test_references(void) {
+    CHECK(prints("DIM i AS INTEGER = 12\n"
+                 "DIM BYREF AS INTEGER ri = i\n"
+                 "ri = 78\n"
+                 "PRINT i; ri\n"
+                 "i = 5\n"
+                 "PRINT ri",
+                 " 78 78\n"
+                 " 5\n"));
+    CHECK(prints("DIM i AS INTEGER = 12\n"
+                 "DIM BYREF ri AS INTEGER = i\n"
+                 "ri += 1\n"
+                 "PRINT i",
+                 " 13\n"));
+    CHECK(prints("DIM i AS INTEGER = 12\n"
+                 "VAR BYREF ri = i\n"
+                 "ri = 3\n"
+                 "PRINT i",
+                 " 3\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF ri AS INTEGER",
+                BASIC_ERR_REFERENCE_NOT_INITIALIZED, 2));
+    CHECK(stops("DIM BYREF ri AS INTEGER = 5\n"
+                "PRINT ri",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(stops("DIM i AS INTEGER = 1\n"
+                "DIM BYREF ri AS INTEGER = i + 1\n"
+                "PRINT ri",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF ri AS LONG = i",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF ri AS DOUBLE = i",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF ri AS STRING = i",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(prints("DIM t AS STRING = \"ab\"\n"
+                 "DIM BYREF s AS STRING = t\n"
+                 "s &= \"x\"\n"
+                 "PRINT t",
+                 "abx\n"));
+    CHECK(prints("DIM a(3) AS INTEGER\n"
+                 "DIM BYREF r AS INTEGER = a(2)\n"
+                 "a(2) = 5\n"
+                 "PRINT r\n"
+                 "r = 7\n"
+                 "PRINT a(2)",
+                 " 5\n"
+                 " 7\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "DIM BYREF r AS INTEGER = v.x\n"
+                 "r = 4\n"
+                 "PRINT v.x",
+                 " 4\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "DIM BYREF r AS u = v\n"
+                 "r.x = 3\n"
+                 "PRINT v.x",
+                 " 3\n"));
+    CHECK(prints("TYPE b EXTENDS OBJECT\n"
+                 "  DECLARE VIRTUAL SUB hi()\n"
+                 "END TYPE\n"
+                 "SUB b.hi()\n"
+                 "  PRINT \"b\"\n"
+                 "END SUB\n"
+                 "TYPE d EXTENDS b\n"
+                 "  DECLARE SUB hi() OVERRIDE\n"
+                 "END TYPE\n"
+                 "SUB d.hi()\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "DIM x AS d\n"
+                 "DIM BYREF r AS b = x\n"
+                 "r.hi",
+                 "d\n"));
+    CHECK(stops("TYPE b\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE d EXTENDS b\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS b\n"
+                "DIM BYREF r AS d = x",
+                BASIC_ERR_INVALID_DATA_TYPES, 8));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r(2) AS INTEGER = i",
+                BASIC_ERR_ARRAY_OF_REFERENCES, 2));
+    CHECK(prints("DIM SHARED i AS INTEGER = 1\n"
+                 "DIM SHARED BYREF r AS INTEGER = i\n"
+                 "SUB p()\n"
+                 "  r = 9\n"
+                 "END SUB\n"
+                 "p\n"
+                 "PRINT i",
+                 " 9\n"));
+    CHECK(stops("DIM i AS INTEGER = 1\n"
+                "DIM SHARED BYREF r AS INTEGER = i\n"
+                "SUB p()\n"
+                "  r = 9\n"
+                "END SUB\n"
+                "p\n"
+                "PRINT i",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("DIM SHARED i AS INTEGER = 1\n"
+                 "SUB p()\n"
+                 "  STATIC BYREF r AS INTEGER = i\n"
+                 "  r += 1\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p\n"
+                 "PRINT i",
+                 " 3\n"));
+    CHECK(stops("SUB p()\n"
+                "  DIM j AS INTEGER\n"
+                "  STATIC BYREF r AS INTEGER = j\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
+    CHECK(prints("SUB p(BYREF x AS INTEGER)\n"
+                 "  DIM BYREF r AS INTEGER = x\n"
+                 "  r = 5\n"
+                 "END SUB\n"
+                 "DIM n AS INTEGER\n"
+                 "p n\n"
+                 "PRINT n",
+                 " 5\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS CONST INTEGER = i\n"
+                "r = 2",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM i AS CONST INTEGER = 1\n"
+                "DIM BYREF r AS INTEGER = i",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(prints("DIM i AS CONST INTEGER = 1\n"
+                 "DIM BYREF r AS CONST INTEGER = i\n"
+                 "PRINT r",
+                 " 1\n"));
+    CHECK(stops("DIM i AS CONST INTEGER = 1\n"
+                "VAR BYREF r = i\n"
+                "r = 3",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "DIM BYREF r2 AS INTEGER = r\n"
+                 "r2 = 9\n"
+                 "PRINT i",
+                 " 9\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM j AS INTEGER\n"
+                 "DIM BYREF AS INTEGER a = i, b = j\n"
+                 "a = 1\n"
+                 "b = 2\n"
+                 "PRINT i; j",
+                 " 1 2\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM BYREF a AS INTEGER = i, b AS INTEGER = 2\n"
+                 "a = 1\n"
+                 "b = 3\n"
+                 "PRINT i; b",
+                 " 1 3\n"));
+    CHECK(stops("VAR BYREF r = 5\n"
+                "PRINT r",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "  RETURN 3\n"
+                "END FUNCTION\n"
+                "DIM BYREF r AS INTEGER = f()\n"
+                "PRINT r",
+                BASIC_ERR_INVALID_DATA_TYPES, 4));
+    CHECK(prints("DIM i AS INTEGER = 1\n"
+                 "DIM j AS INTEGER = 2\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "SWAP r, j\n"
+                 "PRINT i; j",
+                 " 2 1\n"));
+    CHECK(prints("SUB p(BYREF x AS INTEGER)\n"
+                 "  x = 8\n"
+                 "END SUB\n"
+                 "DIM i AS INTEGER\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "p r\n"
+                 "PRINT i",
+                 " 8\n"));
+    CHECK(stops("TYPE t\n"
+                "  BYREF x AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("TYPE t\n"
+                "  DIM BYREF x AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(prints("DIM a(3) AS INTEGER\n"
+                 "FOR k AS INTEGER = 1 TO 3\n"
+                 "  DIM BYREF r AS INTEGER = a(k)\n"
+                 "  r = k * 10\n"
+                 "NEXT\n"
+                 "PRINT a(1); a(2); a(3)",
+                 " 10 20 30\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF i AS INTEGER = i",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("DIM zs AS ZSTRING * 8 = \"hey\"\n"
+                 "DIM BYREF z AS ZSTRING = zs\n"
+                 "z = \"yo\"\n"
+                 "PRINT zs",
+                 "yo\n"));
+    CHECK(stops("DIM fs AS STRING * 4 = \"ab\"\n"
+                "DIM BYREF z AS STRING = fs",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM fs AS STRING * 4 = \"ab\"\n"
+                "DIM BYREF z AS STRING * 4 = fs\n"
+                "z = \"xyz\"\n"
+                "PRINT fs; \"|\"",
+                BASIC_ERR_BYREF_FIXED_STRING, 2));
+    CHECK(stops("CONST k = 5\n"
+                "DIM BYREF r AS INTEGER = k",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r = i",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "VAR BYREF r = i, BYREF s = i\n"
+                 "r = 1\n"
+                 "PRINT s",
+                 " 1\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "VAR r = i, BYREF s = i\n"
+                 "s = 1\n"
+                 "PRINT i; r",
+                 " 1 0\n"));
+    CHECK(stops("REDIM BYREF r(2) AS INTEGER",
+                BASIC_ERR_ARRAY_OF_REFERENCES, 1));
+    CHECK(prints("TYPE t\n"
+                 "  s AS STRING\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR t()\n"
+                 "  PRINT \"bye \"; s\n"
+                 "END DESTRUCTOR\n"
+                 "SCOPE\n"
+                 "  DIM v AS t\n"
+                 "  v.s = \"a\"\n"
+                 "  SCOPE\n"
+                 "    DIM BYREF r AS t = v\n"
+                 "    r.s = \"b\"\n"
+                 "  END SCOPE\n"
+                 "  PRINT \"out\"\n"
+                 "END SCOPE",
+                 "out\n"
+                 "bye b\n"));
+    CHECK(stops("DIM a(2) AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = a",
+                BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
+    CHECK(stops("DIM a(2) AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = a()",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("SUB p()\n"
+                "END SUB\n"
+                "DIM BYREF r AS INTEGER = p",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM BYREF r AS INTEGER = (i)\n"
+                 "r = 4\n"
+                 "PRINT i",
+                 " 4\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "DIM BYREF r AS u = v\n"
+                 "WITH r\n"
+                 "  .x = 6\n"
+                 "END WITH\n"
+                 "PRINT v.x",
+                 " 6\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = i\n"
+                "FOR r = 1 TO 3\n"
+                "NEXT\n"
+                "PRINT i",
+                BASIC_ERR_EXPECTED_SCALAR_COUNTER, 3));
+    CHECK(prints("DIM s AS STRING = \"hello\"\n"
+                 "DIM BYREF r AS STRING = s\n"
+                 "MID(r, 1) = \"J\"\n"
+                 "PRINT s",
+                 "Jello\n"));
+    CHECK(stops("DIM BYREF AS INTEGER r",
+                BASIC_ERR_REFERENCE_NOT_INITIALIZED, 1));
+    CHECK(stops("DIM SHARED BYREF AS INTEGER r = 1",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(prints("DIM i AS LONGINT\n"
+                 "DIM BYREF r AS INTEGER = i",
+                 ""));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS ANY = i",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "SUB p()\n"
+                "  DIM BYREF r AS INTEGER = i\n"
+                "END SUB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(stops("DIM i AS BOOLEAN\n"
+                "DIM BYREF r AS INTEGER = i",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+}
+
+/**
+ * Tests more of references, as in fbc: what a reference refers to
+ * written in other ways, SHARED and STATIC ones, ZSTRING and record
+ * ones, the BYREF number types; and the fbc bugs not copied (see
+ * docs/freebasic-bugs.md): a starting value that names what it
+ * declares, text that does not fit what a reference refers to.
+ */
+static void test_references_more(void) {
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = -i",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("DIM BYREF r AS STRING = \"abc\"",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER =",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM BYREF r AS INTEGER = i, s AS INTEGER",
+                 ""));
+    CHECK(prints("DIM i AS INTEGER = 4\n"
+                 "DIM BYREF r AS INTEGER = ((i))\n"
+                 "PRINT r",
+                 " 4\n"));
+    CHECK(stops("DIM i AS INTEGER = 4\n"
+                "DIM BYREF r AS INTEGER = i.x",
+                BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(stops("DIM i AS INTEGER = 1\n"
+                "DIM BYREF r AS INTEGER = i * 2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM i AS INTEGER = 1\n"
+                "DIM BYREF r AS INTEGER = i = 2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("VAR BYREF i = i",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("DIM SHARED a(3) AS INTEGER\n"
+                 "DIM SHARED BYREF r AS INTEGER = a(2)\n"
+                 "a(2) = 6\n"
+                 "PRINT r",
+                 " 6\n"));
+    CHECK(stops("DIM SHARED a(3) AS INTEGER\n"
+                "DIM SHARED n AS INTEGER = 1\n"
+                "DIM SHARED BYREF r AS INTEGER = a(n)",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
+    CHECK(stops("DIM SHARED a() AS INTEGER\n"
+                "REDIM a(3)\n"
+                "DIM SHARED BYREF r AS INTEGER = a(2)",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM SHARED v AS u\n"
+                "DIM SHARED BYREF r AS INTEGER = v.x\n"
+                "v.x = 2\n"
+                "PRINT r",
+                BASIC_ERR_EXPECTED_CONSTANT, 5));
+    CHECK(prints("DIM SHARED s AS STRING\n"
+                 "DIM SHARED BYREF r AS STRING = s\n"
+                 "s = \"q\"\n"
+                 "PRINT r",
+                 "q\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "STATIC BYREF r AS INTEGER = i",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("SUB p()\n"
+                 "  STATIC j AS INTEGER = 1\n"
+                 "  STATIC BYREF r AS INTEGER = j\n"
+                 "  r += 1\n"
+                 "  PRINT j\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 2\n"
+                 " 3\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "SUB p(BYREF x AS INTEGER)\n"
+                "  STATIC BYREF r AS INTEGER = x\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "DIM BYREF z AS ZSTRING = s",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM zs AS ZSTRING * 8 = \"hey\"\n"
+                "DIM BYREF z AS STRING = zs",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM zs AS ZSTRING * 8 = \"hey\"\n"
+                "DIM BYREF z AS ZSTRING * 8 = zs",
+                BASIC_ERR_BYREF_FIXED_STRING, 2));
+    CHECK(prints("DIM zs AS ZSTRING * 8 = \"hey\"\n"
+                 "DIM BYREF z AS ZSTRING = zs\n"
+                 "PRINT LEN(z); z",
+                 " 3hey\n"));
+    CHECK(prints("DIM i AS UINTEGER\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "r = -1\n"
+                 "PRINT i",
+                 "18446744073709551615\n"));
+    CHECK(stops("DIM i AS LONG\n"
+                "DIM BYREF r AS INTEGER = i",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(prints("DIM i AS ULONG = 5\n"
+                 "DIM BYREF r AS LONG = i\n"
+                 "PRINT r",
+                 " 5\n"));
+    CHECK(stops("DIM i AS SINGLE\n"
+                "DIM BYREF r AS DOUBLE = i",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(prints("DIM i AS BYTE\n"
+                 "DIM BYREF r AS BOOLEAN = i",
+                 ""));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE w\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS u\n"
+                "DIM BYREF r AS w = v",
+                BASIC_ERR_INVALID_DATA_TYPES, 8));
+    CHECK(prints("TYPE b\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE d EXTENDS b\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS d\n"
+                 "DIM BYREF r AS b = x\n"
+                 "r.x = 4\n"
+                 "PRINT x.x",
+                 " 4\n"));
+    CHECK(stops("TYPE b\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE d EXTENDS b\n"
+                "  y AS INTEGER\n"
+                "END TYPE\n"
+                "DIM x AS d\n"
+                "DIM BYREF r AS b = x\n"
+                "r.y = 4",
+                BASIC_ERR_ELEMENT_NOT_DEFINED, 9));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB u.s()\n"
+                 "  DIM BYREF me AS u = THIS\n"
+                 "  me.x = 7\n"
+                 "END SUB\n"
+                 "DIM v AS u\n"
+                 "v.s\n"
+                 "PRINT v.x",
+                 " 7\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "PRINT r\n"
+                "DIM BYREF r AS INTEGER = i",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = i\n"
+                "DIM BYREF r AS INTEGER = i",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = i\n"
+                "DIM r AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(prints("DIM i AS INTEGER = 1\n"
+                 "SCOPE\n"
+                 "  DIM BYREF r AS INTEGER = i\n"
+                 "  r = 2\n"
+                 "END SCOPE\n"
+                 "PRINT i",
+                 " 2\n"));
+    CHECK(prints("DIM i AS INTEGER = 1\n"
+                 "IF i = 1 THEN\n"
+                 "  DIM BYREF r AS INTEGER = i\n"
+                 "  r = 5\n"
+                 "END IF\n"
+                 "PRINT i",
+                 " 5\n"));
+    CHECK(prints("DIM SHARED i AS INTEGER\n"
+                 "DIM SHARED BYREF r AS INTEGER = i\n"
+                 "DIM SHARED BYREF q AS INTEGER = r\n"
+                 "q = 3\n"
+                 "PRINT i",
+                 " 3\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = i\n"
+                "DIM SHARED BYREF q AS INTEGER = r",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
+    CHECK(prints("FUNCTION f(BYVAL x AS INTEGER) AS INTEGER\n"
+                 "  RETURN x + 1\n"
+                 "END FUNCTION\n"
+                 "DIM i AS INTEGER = 2\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "PRINT f(r)",
+                 " 3\n"));
+    CHECK(prints("DIM i AS INTEGER = 2\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "PRINT r + r * 2; -r; STR(r)",
+                 " 6-22\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF AS INTEGER r = i, BYREF q = i",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM BYREF AS CONST INTEGER r = i\n"
+                 "PRINT r",
+                 " 0\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM a AS INTEGER, BYREF r AS INTEGER = i\n"
+                 "r = 5\n"
+                 "PRINT i",
+                 " 5\n"));
+    CHECK(stops("DIM BYREF BYREF r AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = i\n"
+                "ERASE r",
+                BASIC_ERR_EXPECTED_ARRAY, 3));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = i\n"
+                "PRINT UBOUND(r)",
+                BASIC_ERR_EXPECTED_ARRAY, 3));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = i\n"
+                "REDIM r(3)",
+                BASIC_ERR_DEFAULT_TYPES, 3));
+    CHECK(prints("SUB p(BYREF b AS BOOLEAN)\n"
+                 "END SUB\n"
+                 "DIM x AS BYTE\n"
+                 "p x",
+                 ""));
+    CHECK(prints("DIM x AS BOOLEAN\n"
+                 "DIM BYREF r AS BYTE = x",
+                 ""));
+    CHECK(prints("DIM x AS UBYTE\n"
+                 "DIM BYREF r AS BOOLEAN = x",
+                 ""));
+    CHECK(prints("DIM x AS BYTE = 1\n"
+                 "DIM BYREF r AS BOOLEAN = x\n"
+                 "PRINT r",
+                 "true\n"));
+    CHECK(prints("SUB p(BYREF b AS BYTE)\n"
+                 "END SUB\n"
+                 "DIM x AS BOOLEAN\n"
+                 "p x",
+                 ""));
+    CHECK(stops("DIM x AS SHORT\n"
+                "DIM BYREF r AS BOOLEAN = x",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("SUB p(BYREF x AS INTEGER)\n"
+                "  FOR x = 1 TO 3\n"
+                "  NEXT\n"
+                "END SUB\n"
+                "DIM n AS INTEGER\n"
+                "p n\n"
+                "PRINT n",
+                BASIC_ERR_EXPECTED_SCALAR_COUNTER, 2));
+    CHECK(prints("DIM zs AS ZSTRING * 4\n"
+                 "zs = \"abcdefghijkl\"\n"
+                 "PRINT zs",
+                 "abc\n"));
+    CHECK(prints("DIM zs AS ZSTRING * 8 = \"hey\"\n"
+                 "VAR BYREF z = zs\n"
+                 "z = \"yo\"\n"
+                 "PRINT zs",
+                 "yo\n"));
+    CHECK(prints("DIM fs AS STRING * 4 = \"ab\"\n"
+                 "VAR BYREF z = fs",
+                 ""));
+    CHECK(prints("SUB p()\n"
+                 "  DIM s AS STRING\n"
+                 "  GOTO l\n"
+                 "  DIM BYREF r AS STRING = s\n"
+                 "l:\n"
+                 "END SUB",
+                 ""));
+    CHECK(prints("TYPE u\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "SUB p()\n"
+                 "  DIM v AS u\n"
+                 "  GOTO l\n"
+                 "  DIM BYREF r AS u = v\n"
+                 "l:\n"
+                 "END SUB",
+                 ""));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "VAR BYREF r = f()",
+                BASIC_ERR_INVALID_DATA_TYPES, 4));
+    CHECK(prints("SUB p()\n"
+                 "  STATIC a(3) AS INTEGER\n"
+                 "  STATIC BYREF r AS INTEGER = a(1)\n"
+                 "  r += 1\n"
+                 "  PRINT a(1)\n"
+                 "END SUB\n"
+                 "p\n"
+                 "p",
+                 " 1\n"
+                 " 2\n"));
+    CHECK(prints("CONST k = 2\n"
+                 "DIM SHARED a(3) AS INTEGER\n"
+                 "DIM SHARED BYREF r AS INTEGER = a(k)\n"
+                 "DIM SHARED BYREF q AS INTEGER = a(1 + 1)\n"
+                 "r = 4\n"
+                 "PRINT q",
+                 " 4\n"));
+    CHECK(stops("STATIC i AS INTEGER\n"
+                "DIM SHARED BYREF r AS INTEGER = i\n"
+                "r = 4\n"
+                "PRINT i",
+                BASIC_ERR_LOCAL_REFERENCED, 2));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB p(BYREF v AS u)\n"
+                 "  DIM BYREF r AS INTEGER = v.x\n"
+                 "  r = 3\n"
+                 "END SUB\n"
+                 "DIM w AS u\n"
+                 "p w\n"
+                 "PRINT w.x",
+                 " 3\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "WITH v\n"
+                 "  DIM BYREF r AS INTEGER = .x\n"
+                 "  r = 3\n"
+                 "END WITH\n"
+                 "PRINT v.x",
+                 " 3\n"));
+    CHECK(stops("TYPE u\n"
+                "  x AS CONST INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS u\n"
+                "DIM BYREF r AS INTEGER = v.x",
+                BASIC_ERR_INVALID_DATA_TYPES, 5));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM v AS CONST u = (1)\n"
+                "DIM BYREF r AS INTEGER = v.x",
+                BASIC_ERR_INVALID_DATA_TYPES, 5));
+    CHECK(prints("TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM a(2) AS u\n"
+                 "DIM BYREF r AS u = a(1)\n"
+                 "r.x = 8\n"
+                 "PRINT a(1).x",
+                 " 8\n"));
+    CHECK(prints("TYPE u\n"
+                 "  x(2) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS u\n"
+                 "DIM BYREF r AS INTEGER = v.x(1)\n"
+                 "r = 6\n"
+                 "PRINT v.x(1)",
+                 " 6\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS CONST INTEGER = i\n"
+                "DIM BYREF q AS INTEGER = r",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(prints("DIM i AS UINTEGER\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "i = 5\n"
+                 "r = -1\n"
+                 "PRINT r; i > 0",
+                 "-1-1\n"));
+    CHECK(prints("SUB p()\n"
+                 "  DIM a() AS INTEGER\n"
+                 "  REDIM a(3)\n"
+                 "  DIM BYREF r AS INTEGER = a(2)\n"
+                 "  r = 9\n"
+                 "  PRINT a(2)\n"
+                 "END SUB\n"
+                 "p",
+                 " 9\n"));
+    CHECK(stops("TYPE t\n"
+                "  BYREF x AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "VAR BYREF r AS INTEGER = i",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "DIM BYREF r AS INTEGER = i\n"
+                "r.x = 1",
+                BASIC_ERR_NOT_A_TYPE, 3));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM BYREF r AS INTEGER => i\n"
+                 "r = 2\n"
+                 "PRINT i",
+                 " 2\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "PRINT LEN(r)",
+                 " 8\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "DIM BYREF q AS INTEGER = i\n"
+                 "q = 2\n"
+                 "PRINT r",
+                 " 2\n"));
+    CHECK(prints("DIM i AS INTEGER = 3\n"
+                 "DIM BYREF r AS INTEGER = i\n"
+                 "SUB show(BYVAL n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "show r\n"
+                 "r *= 2\n"
+                 "show i",
+                 " 3\n"
+                 " 6\n"));
+    CHECK(stops("DIM BYREF r AS INTEGER = r", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("DIM i AS INTEGER = i", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("SUB p()\n  DIM BYREF r AS INTEGER = r\nEND SUB", BASIC_ERR_VARIABLE_NOT_DECLARED,
+                2));
+    CHECK(prints("DIM zs AS ZSTRING * 4\nDIM after AS ZSTRING * 8 = \"ok\"\n"
+                 "DIM BYREF z AS ZSTRING = zs\nz = \"abcdefghijkl\"\nPRINT zs; \"|\"; after",
+                 "abc|ok\n"));
+    CHECK(prints("DIM zs AS ZSTRING * 8 = \"hey\"\nVAR BYREF z = zs\nz = \"abcdefghijkl\"\n"
+                 "PRINT zs; LEN(zs)",
+                 "abcdefg 7\n"));
+    CHECK(prints("DIM fs AS STRING * 4 = \"ab\"\nVAR BYREF z = fs\nz = \"xyzwv\"\n"
+                 "PRINT fs; \"|\"; LEN(z)",
+                 "xyzw| 4\n"));
 }
 
 /**
@@ -16125,6 +16878,8 @@ void test_interpreter(void) {
     test_clock_and_file_bi();
     test_procedure_attributes();
     test_redim_fixed();
+    test_references();
+    test_references_more();
     test_const_qualifier();
     test_const_qualifier_more();
     test_field_alignment();
