@@ -314,16 +314,24 @@ ast_node_t *rule_string(parser_t *p) {
 
 /**
  * Reads the start of ".field" inside a WITH block: the "." stands for the
- * block's record, held in a variable without a name (rule_with).
+ * block's record, held in a variable without a name (rule_with). Outside
+ * one, and written "..name" anywhere, it stands for the program itself:
+ * the name is the one declared there, not a namespace's (resolve_symbols),
+ * as fbc reads it (its hGlobalId).
  *
  * @param p  the parser
- * @return   a NAME of length 0, the fields to follow it
+ * @return   a NAME of length 0, the fields to follow it; its op TOK_DOT
+ *           for ".."
  */
 ast_node_t *rule_with_record(parser_t *p) {
     token_t     dot  = lexer_peek(&p->lx);
     ast_node_t *node = parser_node(p, AST_NAME, dot.line);
     node->text       = p->lx.source + dot.offset;
     node->length     = 0;
+    if (lexer_lookahead(&p->lx) == TOK_DOT) {
+        lexer_next(&p->lx);
+        node->op = TOK_DOT;
+    }
     return node;
 }
 

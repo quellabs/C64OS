@@ -134,6 +134,7 @@ bool token_reserved(token_type_t type) {
     case TOK_LONG:
     case TOK_LONGINT:
     case TOK_LOOP:
+    case TOK_NAMESPACE:
     case TOK_NEXT:
     case TOK_OVERLOAD:
     case TOK_PASCAL:

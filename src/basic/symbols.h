@@ -82,6 +82,7 @@ typedef enum {
     SYM_FUNCTION,
     SYM_LABEL,
     SYM_TYPE,
+    SYM_NAMESPACE,
 } symbol_kind_t;
 
 /* Symbol flags. */
@@ -155,15 +156,27 @@ struct symbol {
                                        0 for any other */
     uint32_t          length;
     char              name[BASIC_NAME_MAX + 1];
-    symbol_t         *next; /* the next symbol of its scope */
+    struct scope     *members; /* a NAMESPACE's: what is declared in it */
+    struct scope     *home;    /* the NAMESPACE's scope a SUB, FUNCTION or TYPE is declared
+                                  in; NULL for the main program's */
+    symbol_t         *next;    /* the next symbol of its scope */
 };
 
-typedef struct scope scope_t;
+typedef struct scope  scope_t;
+typedef struct import import_t;
+
+/* A namespace USING lets a scope name the members of. */
+struct import {
+    const symbol_t *space;
+    import_t       *next;
+};
 
 struct scope {
-    scope_t  *outer;
-    symbol_t *symbols;
-    bool      procedure; /* a SUB's or FUNCTION's own scope */
+    scope_t        *outer;
+    symbol_t       *symbols;
+    bool            procedure; /* a SUB's or FUNCTION's own scope */
+    import_t       *imports;   /* the namespaces USING names here */
+    const symbol_t *space;     /* the NAMESPACE whose members these are, or NULL */
 };
 
 /* The main program's symbols. */
@@ -178,21 +191,26 @@ typedef struct {
 typedef struct {
     size_t    used;
     symbol_t *first;
+    import_t *imports;
     uint32_t  globals;
 } symbols_mark_t;
 
-void              symbols_init(symbols_t *table, ast_arena_t *arena);
-symbols_mark_t    symbols_mark(const symbols_t *table);
-void              symbols_rollback(symbols_t *table, symbols_mark_t mark);
-symbol_t         *symbols_find(symbol_t *list, const char *name, uint32_t length);
-symbol_t         *symbols_find_kind(symbol_t *list, const char *name, uint32_t length, bool type);
-bool              symbols_unique(const symbol_t *type);
-symbol_t         *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
-                              symbol_kind_t kind);
-symbol_t         *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
-bool              symbols_is_place(const ast_node_t *node);
-bool              symbols_named(const symbol_t *sym, const char *name, uint32_t length);
-bool              symbols_is_method(const symbol_t *sym);
+void           symbols_init(symbols_t *table, ast_arena_t *arena);
+symbols_mark_t symbols_mark(const symbols_t *table);
+void           symbols_rollback(symbols_t *table, symbols_mark_t mark);
+symbol_t      *symbols_find(symbol_t *list, const char *name, uint32_t length);
+symbol_t      *symbols_find_kind(symbol_t *list, const char *name, uint32_t length, bool type);
+bool           symbols_unique(const symbol_t *type);
+symbol_t      *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *named,
+                           symbol_kind_t kind);
+symbol_t      *symbols_lookup(const scope_t *scope, const char *name, uint32_t length);
+symbol_t      *symbols_lookup_here(const scope_t *scope, const char *name, uint32_t length);
+symbol_t      *symbols_imported(const scope_t *scope, const char *name, uint32_t length, bool type,
+                                bool *ambiguous);
+symbol_t      *symbols_member(const scope_t *scope, const char *name, uint32_t length);
+bool           symbols_is_place(const ast_node_t *node);
+bool           symbols_named(const symbol_t *sym, const char *name, uint32_t length);
+bool           symbols_is_method(const symbol_t *sym);
 const ast_node_t *symbols_parameter_default(const symbol_t *proc, uint32_t index);
 bool              symbols_arguments_fit(const symbol_t *proc, const ast_node_t *args);
 const symbol_t   *symbols_default_constructor(const symbol_t *type);

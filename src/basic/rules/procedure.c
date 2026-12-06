@@ -17,8 +17,26 @@
 #include "basic/rules/rules.h"
 
 /**
+ * Makes the NAME of what a procedure's name is inside, from the name read
+ * so far: a TYPE's or a namespace's, inside the one before it, if any.
+ *
+ * @param p      the parser
+ * @param named  the node with the name read so far
+ * @param outer  the NAME of what that is inside, or NULL
+ * @return       the NAME, with outer in b
+ */
+static ast_node_t *qualifier(parser_t *p, const ast_node_t *named, ast_node_t *outer) {
+    ast_node_t *name = parser_node(p, AST_NAME, named->line);
+    name->text       = named->text;
+    name->length     = named->length;
+    name->b          = outer;
+    return name;
+}
+
+/**
  * Reads the name of a SUB or FUNCTION: its own, or Type.name for a member
- * procedure, whose TYPE's name then goes to d. One of file.bi's functions,
+ * procedure, whose TYPE's name then goes to d; Space.name for one of a
+ * namespace's, or Space.Type.name, where d has the namespace's NAME in b. One of file.bi's functions,
  * once it is included, has a DECLARE there it does not match, as fbc says.
  *
  * @param p        the parser
@@ -33,19 +51,15 @@ static ast_node_t *procedure_name(parser_t *p, token_type_t keyword) {
         parser_raise(p, BASIC_ERR_RETURN_TYPE_MISMATCH, t.line); /* SUB filelen */
     }
     ast_node_t *node = parser_name(p, kind);
-    if (!lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
-        return node;
-    }
-    ast_node_t *owner = parser_node(p, AST_NAME, node->line);
-    owner->text       = node->text;
-    owner->length     = node->length;
+    while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
+        node->d = qualifier(p, node, node->d);
 
-    /* A member's name takes no suffix either (SUB T.m%). */
-    rule_expect_unsuffixed(p, keyword);
-    token_t name = parser_name_token(p);
-    node->text   = p->lx.source + name.offset;
-    node->length = name.length;
-    node->d      = owner;
+        /* A member's name takes no suffix either (SUB T.m%). */
+        rule_expect_unsuffixed(p, keyword);
+        token_t name = parser_name_token(p);
+        node->text   = p->lx.source + name.offset;
+        node->length = name.length;
+    }
     return node;
 }
 
@@ -652,8 +666,10 @@ ast_node_t *rule_linkage(parser_t *p) {
  */
 static ast_node_t *operator_head(parser_t *p, token_t t) {
     ast_node_t *node = parser_node(p, AST_SUB, t.line);
-    if (lexer_peek(&p->lx).type == TOK_IDENTIFIER) {
-        node->d = parser_name(p, AST_NAME);
+    while (lexer_peek(&p->lx).type == TOK_IDENTIFIER) {
+        ast_node_t *name = parser_name(p, AST_NAME);
+        name->b          = node->d; /* Space.Type.+= */
+        node->d          = name;
         lexer_match(&p->lx, TOK_DOT);
     }
     operator_name(p, node, node->d != NULL);
@@ -673,12 +689,18 @@ static ast_node_t *operator_head(parser_t *p, token_t t) {
  * @return   its SUB node
  */
 static ast_node_t *special_head(parser_t *p, token_t t) {
-    ast_node_t *node = parser_name(p, AST_SUB);
-    node->line       = t.line;
-    node->flags      = t.type == TOK_CONSTRUCTOR ? AST_CONSTRUCTOR : AST_DESTRUCTOR;
-    node->d          = parser_node(p, AST_NAME, t.line);
-    node->d->text    = node->text;
-    node->d->length  = node->length;
+    ast_node_t *node  = parser_name(p, AST_SUB);
+    ast_node_t *outer = NULL;
+    while (lexer_peek(&p->lx).type == TOK_DOT && lexer_lookahead(&p->lx) == TOK_IDENTIFIER) {
+        lexer_next(&p->lx);
+        outer        = qualifier(p, node, outer); /* CONSTRUCTOR Space.Type */
+        token_t name = parser_name_token(p);
+        node->text   = p->lx.source + name.offset;
+        node->length = name.length;
+    }
+    node->line  = t.line;
+    node->flags = t.type == TOK_CONSTRUCTOR ? AST_CONSTRUCTOR : AST_DESTRUCTOR;
+    node->d     = qualifier(p, node, outer);
     special_parameters(p, node, t);
     return node;
 }

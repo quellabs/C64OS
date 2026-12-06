@@ -341,20 +341,26 @@ static ast_node_t *redim_target(parser_t *p) {
 
 /**
  * Reads the rest of Type.name in a DIM, which defines a TYPE's STATIC
- * field: the DECL takes the field's name, and the TYPE's NAME in d.
+ * field, or Space.Type.name for a namespace's TYPE: the DECL takes the
+ * field's name, and the TYPE's NAME in d, with the namespace's in its b.
  *
  * @param p     the parser, at the "."
  * @param decl  the DECL, named after the TYPE so far
  */
 static void qualify(parser_t *p, ast_node_t *decl) {
-    lexer_match(&p->lx, TOK_DOT);
-    ast_node_t *type       = parser_node(p, AST_NAME, decl->line);
-    type->text             = decl->text;
-    type->length           = decl->length;
-    const ast_node_t *name = parser_name(p, AST_NAME);
-    decl->text             = name->text;
-    decl->length           = name->length;
-    decl->d                = type;
+    ast_node_t *type = NULL;
+    while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
+        ast_node_t *outer = type;
+        type              = parser_node(p, AST_NAME, decl->line);
+        type->text        = decl->text;
+        type->length      = decl->length;
+        type->b           = outer;
+
+        const ast_node_t *name = parser_name(p, AST_NAME);
+        decl->text             = name->text;
+        decl->length           = name->length;
+    }
+    decl->d = type;
 }
 
 /**

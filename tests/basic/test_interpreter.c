@@ -15,7 +15,7 @@
 #include "shared/keys.h"
 
 /* What a program runs with. */
-static uint8_t       tree_memory[256 * 1024];
+static uint8_t       tree_memory[512 * 1024]; /* KEEPER.BAS takes 257 KiB */
 static uint8_t       symbol_memory[64 * 1024];
 static uint8_t       heap_memory[1024 * 1024] __attribute__((aligned(16)));
 static basic_error_t errors;
@@ -17957,6 +17957,986 @@ static void test_type_names(void) {
 }
 
 /**
+ * NAMESPACE ... END NAMESPACE, with fbc's results: members written
+ * Space.name, reached from the namespace's own procedures alone; only
+ * declarations inside; reopened, nested and dotted namespaces; and the
+ * errors for names that clash with a namespace's.
+ */
+static void test_namespaces(void) {
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM x AS INTEGER = 5\n"
+                 "  CONST c = 3\n"
+                 "  SUB p()\n"
+                 "    PRINT \"p\"\n"
+                 "  END SUB\n"
+                 "  FUNCTION f(n AS INTEGER) AS INTEGER\n"
+                 "    RETURN n * 2\n"
+                 "  END FUNCTION\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.x, A.c\n"
+                 "A.p\n"
+                 "A.p()\n"
+                 "PRINT A.f(4)",
+                 " 5             3\n"
+                 "p\n"
+                 "p\n"
+                 " 8\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  PRINT \"x\"\n"
+                "END NAMESPACE",
+                BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, 2));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM x AS INTEGER = 5\n"
+                 "  SUB p()\n"
+                 "    PRINT x\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p",
+                 " 5\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM SHARED x AS INTEGER = 5\n"
+                 "  SUB p()\n"
+                 "    PRINT x\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p",
+                 " 5\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  ENUM E\n"
+                 "    red, green\n"
+                 "  END ENUM\n"
+                 "END NAMESPACE\n"
+                 "DIM t AS A.T\n"
+                 "t.v = 3\n"
+                 "DIM e AS A.E = A.green\n"
+                 "PRINT t.v, e, A.E.red",
+                 " 3             1             0\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM x AS INTEGER = 1\n"
+                 "END NAMESPACE\n"
+                 "NAMESPACE A\n"
+                 "  DIM y AS INTEGER = 2\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.x, A.y",
+                 " 1             2\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  NAMESPACE B\n"
+                 "    CONST c = 7\n"
+                 "  END NAMESPACE\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.B.c",
+                 " 7\n"));
+    CHECK(prints("NAMESPACE A.B\n"
+                 "  CONST c = 7\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.B.c",
+                 " 7\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST c = 7\n"
+                 "END NAMESPACE\n"
+                 "USING A\n"
+                 "PRINT c",
+                 " 7\n"));
+    CHECK(stops("USING Nope",
+                BASIC_ERR_UNDEFINED_SYMBOL, 1));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "USING x",
+                BASIC_ERR_UNDEFINED_SYMBOL, 2));
+    CHECK(prints("DIM SHARED g AS INTEGER = 4\n"
+                 "NAMESPACE A\n"
+                 "  SUB p()\n"
+                 "    PRINT g\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p",
+                 " 4\n"));
+    CHECK(prints("CONST c = 1\n"
+                 "NAMESPACE A\n"
+                 "  CONST c = 2\n"
+                 "  SUB p()\n"
+                 "    PRINT c\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p\n"
+                 "PRINT c",
+                 " 2\n"
+                 " 1\n"));
+    CHECK(prints("CONST c = 1\n"
+                 "NAMESPACE A\n"
+                 "  CONST c = 2\n"
+                 "  SUB p()\n"
+                 "    PRINT c, ..c\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p",
+                 " 2             1\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DECLARE SUB p()\n"
+                 "END NAMESPACE\n"
+                 "SUB A.p()\n"
+                 "  PRINT \"ap\"\n"
+                 "END SUB\n"
+                 "A.p",
+                 "ap\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "SUB A.p()\n"
+                "  PRINT \"ap\"\n"
+                "END SUB",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 3));
+    CHECK(stops("SUB p()\n"
+                "  NAMESPACE A\n"
+                "  END NAMESPACE\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "  NAMESPACE A\n"
+                "  END NAMESPACE\n"
+                "END IF",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(stops("NAMESPACE\n"
+                "  CONST c = 5\n"
+                "END NAMESPACE\n"
+                "PRINT c",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(stops("DIM A AS INTEGER\n"
+                "NAMESPACE A\n"
+                "END NAMESPACE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "DIM A AS INTEGER",
+                BASIC_ERR_EXPECTED_PERIOD, 3));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "PRINT A.x",
+                BASIC_ERR_UNDEFINED_SYMBOL, 3));
+    CHECK(stops("END NAMESPACE",
+                BASIC_ERR_END_NAMESPACE_WITHOUT_NAMESPACE, 1));
+    CHECK(stops("NAMESPACE A\n"
+                "l:\n"
+                "END NAMESPACE",
+                BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, 2));
+    CHECK(stops("NAMESPACE A\n"
+                "DATA 1\n"
+                "END NAMESPACE",
+                BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, 2));
+    CHECK(stops("NAMESPACE A\n"
+                "DIM x AS INTEGER\n"
+                "x = 5\n"
+                "END NAMESPACE",
+                BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, 3));
+    /* SIXTYFOUR OS calls a procedure written below (fbc: VARIABLE NOT
+     * DECLARED), in a namespace as anywhere; a missing END NAMESPACE is
+     * reported where the block starts, as for every block. */
+    CHECK(prints("NAMESPACE A\n"
+                 "  SUB q()\n"
+                 "    p\n"
+                 "  END SUB\n"
+                 "  SUB p()\n"
+                 "    PRINT \"a\"\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.q",
+                 "a\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  CONST c = 1",
+                BASIC_ERR_EXPECTED_END_NAMESPACE, 1));
+}
+
+/**
+ * What a namespace may hold, with fbc's results: variables made before
+ * the program starts (their starting values constant), CONSTs, TYPEs,
+ * ENUMs and procedures, a namespace's member hiding the program's, and
+ * procedures defined outside, SUB Space.name, after a DECLARE inside.
+ */
+static void test_namespaces_members(void) {
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM x AS INTEGER = 5\n"
+                 "END NAMESPACE\n"
+                 "SUB q()\n"
+                 "  PRINT A.x\n"
+                 "END SUB\n"
+                 "q",
+                 " 5\n"));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "  PRINT \"f\"\n"
+                "  RETURN 3\n"
+                "END FUNCTION\n"
+                "PRINT \"start\"\n"
+                "NAMESPACE A\n"
+                "  DIM x AS INTEGER = f()\n"
+                "END NAMESPACE\n"
+                "PRINT A.x",
+                BASIC_ERR_EXPECTED_CONSTANT, 7));
+    CHECK(stops("GOTO s\n"
+                "NAMESPACE A\n"
+                "  DIM x AS INTEGER = 5\n"
+                "  DIM t AS STRING = \"hi\"\n"
+                "END NAMESPACE\n"
+                "s:\n"
+                "PRINT A.x; A.t",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 4));
+    CHECK(stops("NAMESPACE A\n"
+                "  DIM s AS STRING = \"hi\"\n"
+                "  DIM arr(3) AS INTEGER = {1, 2, 3, 4}\n"
+                "  DIM d() AS INTEGER\n"
+                "END NAMESPACE\n"
+                "REDIM A.d(5)\n"
+                "A.arr(2) = 9\n"
+                "PRINT A.s, A.arr(2), UBOUND(A.d)",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 2));
+    CHECK(stops("NAMESPACE A\n"
+                "  DIM d() AS INTEGER\n"
+                "  REDIM d(3)\n"
+                "END NAMESPACE",
+                BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, 3));
+    CHECK(prints("NAMESPACE A\n"
+                 "  VAR v = 5\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.v",
+                 " 5\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  STATIC v AS INTEGER = 5\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.v",
+                 " 5\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST c = 7\n"
+                 "END NAMESPACE\n"
+                 "NAMESPACE B\n"
+                 "  USING A\n"
+                 "  CONST d = c + 1\n"
+                 "END NAMESPACE\n"
+                 "PRINT B.d",
+                 " 8\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  CONST c = 7\n"
+                "END NAMESPACE\n"
+                "SUB p()\n"
+                "  USING A\n"
+                "  PRINT c\n"
+                "END SUB\n"
+                "p\n"
+                "PRINT c",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 9));
+    CHECK(prints("CONST c = 1\n"
+                 "NAMESPACE A\n"
+                 "  CONST c = 7\n"
+                 "END NAMESPACE\n"
+                 "USING A\n"
+                 "PRINT c",
+                 " 1\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  CONST c = 7\n"
+                "END NAMESPACE\n"
+                "NAMESPACE B\n"
+                "  CONST c = 8\n"
+                "END NAMESPACE\n"
+                "USING A, B\n"
+                "PRINT c",
+                BASIC_ERR_AMBIGUOUS_SYMBOL, 8));
+    CHECK(stops("NAMESPACE A\n"
+                "  CONST A = 7\n"
+                "END NAMESPACE\n"
+                "PRINT A.A",
+                BASIC_ERR_EXPECTED_PERIOD, 2));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST c = 7\n"
+                 "  CONST d = A.c + 1\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.d",
+                 " 8\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST c = 7\n"
+                 "  NAMESPACE B\n"
+                 "    CONST d = c + 1\n"
+                 "  END NAMESPACE\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.B.d",
+                 " 8\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST c = 1\n"
+                 "  NAMESPACE A\n"
+                 "    CONST c = 2\n"
+                 "  END NAMESPACE\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.c, A.A.c",
+                 " 1             2\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "    DECLARE SUB m()\n"
+                 "  END TYPE\n"
+                 "  SUB T.m()\n"
+                 "    PRINT \"m\"; v\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "DIM t AS A.T\n"
+                 "t.v = 4\n"
+                 "t.m",
+                 "m 4\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "    DECLARE SUB m()\n"
+                 "  END TYPE\n"
+                 "END NAMESPACE\n"
+                 "SUB A.T.m()\n"
+                 "  PRINT \"m\"; v\n"
+                 "END SUB\n"
+                 "DIM t AS A.T\n"
+                 "t.m",
+                 "m 0\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  SUB p(a AS INTEGER, b AS INTEGER)\n"
+                 "    PRINT a + b\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p 1, 2",
+                 " 3\n"));
+    CHECK(prints("SUB p()\n"
+                 "  PRINT \"g\"\n"
+                 "END SUB\n"
+                 "NAMESPACE A\n"
+                 "  SUB p()\n"
+                 "    PRINT \"a\"\n"
+                 "  END SUB\n"
+                 "  SUB q()\n"
+                 "    p\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.q\n"
+                 "p",
+                 "a\n"
+                 "g\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "  END TYPE\n"
+                 "END NAMESPACE\n"
+                 "SUB q(t AS A.T)\n"
+                 "  PRINT t.v\n"
+                 "END SUB\n"
+                 "DIM t AS A.T\n"
+                 "t.v = 6\n"
+                 "q t",
+                 " 6\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM x AS INTEGER\n"
+                 "END NAMESPACE\n"
+                 "A.x = 5\n"
+                 "A.x += 1\n"
+                 "PRINT A.x",
+                 " 6\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "PRINT A",
+                BASIC_ERR_EXPECTED_PERIOD, 3));
+    CHECK(prints("NAMESPACE A ALIAS \"zz\"\n"
+                 "  CONST c = 1\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.c",
+                 " 1\n"));
+    CHECK(stops("NAMESPACE print\n"
+                "END NAMESPACE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("NAMESPACE A : CONST c = 1 : END NAMESPACE\n"
+                 "PRINT A.c",
+                 " 1\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "    DECLARE CONSTRUCTOR(n AS INTEGER)\n"
+                 "  END TYPE\n"
+                 "  CONSTRUCTOR T(n AS INTEGER)\n"
+                 "    v = n\n"
+                 "  END CONSTRUCTOR\n"
+                 "END NAMESPACE\n"
+                 "DIM t AS A.T = A.T(5)\n"
+                 "PRINT t.v",
+                 " 5\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM t AS T\n"
+                 "END NAMESPACE\n"
+                 "WITH A.t\n"
+                 "  .v = 3\n"
+                 "END WITH\n"
+                 "PRINT A.t.v",
+                 " 3\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  SUB p()\n"
+                 "    PRINT \"p\"\n"
+                 "  END SUB\n"
+                 "  SUB q()\n"
+                 "    A.p\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.q",
+                 "p\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM x AS INTEGER = 5\n"
+                 "END NAMESPACE\n"
+                 "USING A\n"
+                 "SUB q()\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "q",
+                 " 5\n"));
+}
+
+/**
+ * USING, with fbc's results: a namespace's members named alone where it
+ * stands and in what is inside it, a SUB's or a namespace's own only for
+ * as long as it lasts; the program's names and local ones first, two
+ * namespaces' of one name ambiguous.
+ */
+static void test_namespaces_using(void) {
+    CHECK(stops("NAMESPACE A\n"
+                "  CONST c = 7\n"
+                "END NAMESPACE\n"
+                "NAMESPACE B\n"
+                "  USING A\n"
+                "END NAMESPACE\n"
+                "PRINT c",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 7));
+    CHECK(prints("CONST c = 1\n"
+                 "NAMESPACE A\n"
+                 "  CONST c = 7\n"
+                 "END NAMESPACE\n"
+                 "NAMESPACE B\n"
+                 "  USING A\n"
+                 "  CONST d = c\n"
+                 "END NAMESPACE\n"
+                 "PRINT B.d",
+                 " 1\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  CONST c = 7\n"
+                "END NAMESPACE\n"
+                "SCOPE\n"
+                "  USING A\n"
+                "  PRINT c\n"
+                "END SCOPE\n"
+                "PRINT c",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 8));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST c = 7\n"
+                 "  DECLARE SUB p()\n"
+                 "END NAMESPACE\n"
+                 "SUB A.p()\n"
+                 "  PRINT c\n"
+                 "END SUB\n"
+                 "A.p",
+                 " 7\n"));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "  RETURN 3\n"
+                "END FUNCTION\n"
+                "NAMESPACE A\n"
+                "  VAR v = f()\n"
+                "END NAMESPACE",
+                BASIC_ERR_EXPECTED_CONSTANT, 5));
+    CHECK(stops("NAMESPACE A\n"
+                "  VAR v = \"x\"\n"
+                "END NAMESPACE",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 2));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST c = 7\n"
+                 "END NAMESPACE\n"
+                 "USING A\n"
+                 "SUB p()\n"
+                 "  DIM c AS INTEGER = 2\n"
+                 "  PRINT c\n"
+                 "END SUB\n"
+                 "p",
+                 " 2\n"));
+    CHECK(stops("USING A\n"
+                "NAMESPACE A\n"
+                "  CONST c = 7\n"
+                "END NAMESPACE",
+                BASIC_ERR_UNDEFINED_SYMBOL, 1));
+    CHECK(prints("NAMESPACE A\n"
+                 "  NAMESPACE B\n"
+                 "    CONST c = 7\n"
+                 "  END NAMESPACE\n"
+                 "END NAMESPACE\n"
+                 "USING A.B\n"
+                 "PRINT c",
+                 " 7\n"));
+    CHECK(prints("TYPE T\n"
+                 "  g AS INTEGER\n"
+                 "END TYPE\n"
+                 "NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM t AS T\n"
+                 "END NAMESPACE\n"
+                 "A.t.v = 3\n"
+                 "PRINT A.t.v",
+                 " 3\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "    STATIC s AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  DIM T.s AS INTEGER = 4\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.T.s",
+                 " 4\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  ENUM E\n"
+                "    red, green\n"
+                "  END ENUM\n"
+                "END NAMESPACE\n"
+                "PRINT red",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 6));
+    CHECK(stops("SUB p(s AS STRING)\n"
+                "  PRINT \"g\"; s\n"
+                "END SUB\n"
+                "NAMESPACE A\n"
+                "  SUB p(n AS INTEGER)\n"
+                "    PRINT \"a\"; n\n"
+                "  END SUB\n"
+                "  SUB q()\n"
+                "    p(\"x\")\n"
+                "  END SUB\n"
+                "END NAMESPACE\n"
+                "A.q",
+                BASIC_ERR_TYPE_MISMATCH, 9));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  OPERATOR + (a AS T, b AS T) AS T\n"
+                 "    DIM r AS T\n"
+                 "    r.v = a.v + b.v\n"
+                 "    RETURN r\n"
+                 "  END OPERATOR\n"
+                 "END NAMESPACE\n"
+                 "DIM x AS A.T, y AS A.T\n"
+                 "x.v = 1 : y.v = 2\n"
+                 "DIM z AS A.T = x + y : PRINT z.v",
+                 " 3\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  FUNCTION f() AS INTEGER\n"
+                 "    RETURN 9\n"
+                 "  END FUNCTION\n"
+                 "END NAMESPACE\n"
+                 "DIM x AS INTEGER = A.f\n"
+                 "PRINT x",
+                 " 9\n"));
+    CHECK(stops("PRINT Q.x",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "TYPE A\n"
+                "  v AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_PERIOD, 3));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "SUB A()\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_PERIOD, 3));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "SUB p()\n"
+                "  DIM A AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_PERIOD, 4));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "SUB p(A AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(stops("NAMESPACE A\n"
+                "END NAMESPACE\n"
+                "CONST A = 1",
+                BASIC_ERR_EXPECTED_PERIOD, 3));
+    CHECK(stops("TYPE A\n"
+                "  v AS INTEGER\n"
+                "END TYPE\n"
+                "NAMESPACE A\n"
+                "END NAMESPACE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("SUB A()\n"
+                "END SUB\n"
+                "NAMESPACE A\n"
+                "END NAMESPACE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(prints("DIM SHARED x AS INTEGER = 1\n"
+                 "NAMESPACE A\n"
+                 "  DIM x AS INTEGER = 2\n"
+                 "  SUB p()\n"
+                 "    x = 5\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p\n"
+                 "PRINT x, A.x",
+                 " 1             5\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  SUB p()\n"
+                "  END SUB\n"
+                "END NAMESPACE\n"
+                "PRINT A.p",
+                BASIC_ERR_SYNTAX, 5));
+    CHECK(stops("TYPE T\n"
+                "  v AS INTEGER\n"
+                "END TYPE\n"
+                "USING T",
+                BASIC_ERR_UNDEFINED_SYMBOL, 4));
+    CHECK(stops("USING",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DECLARE SUB A.p()\n"
+                "NAMESPACE A\n"
+                "  SUB p()\n"
+                "  END SUB\n"
+                "END NAMESPACE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("NAMESPACE A\n"
+                 "  NAMESPACE B\n"
+                 "    DECLARE SUB p()\n"
+                 "  END NAMESPACE\n"
+                 "END NAMESPACE\n"
+                 "SUB A.B.p()\n"
+                 "  PRINT \"abp\"\n"
+                 "END SUB\n"
+                 "A.B.p",
+                 "abp\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DECLARE SUB p()\n"
+                 "END NAMESPACE\n"
+                 "NAMESPACE A\n"
+                 "  SUB p()\n"
+                 "    PRINT \"p\"\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p",
+                 "p\n"));
+}
+
+/**
+ * More namespaces, with fbc's results: ..name and .name outside a WITH
+ * for the program's own (SHARED) names, REDIM and UBOUND of a namespace's
+ * array, a namespace's TYPEs with constructors, member procedures and
+ * STATIC fields defined outside it, VAR, overloads, FOR and SWAP on a
+ * namespace's variable, and OPERATORs of a namespace's.
+ */
+static void test_namespaces_more(void) {
+    /* A program's own SixtyFour namespace, as fbc runs it. */
+    CHECK(prints("NAMESPACE SixtyFour\n"
+                 "  CONST c = 1\n"
+                 "  SUB Border(n AS INTEGER)\n"
+                 "    PRINT \"mine\"; n\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "PRINT SixtyFour.c\n"
+                 "SixtyFour.Border 3",
+                 " 1\n"
+                 "mine 3\n"));
+    CHECK(prints("CONST c = 1\n"
+                 "NAMESPACE A\n"
+                 "  CONST c = 2\n"
+                 "  SUB p()\n"
+                 "    PRINT c; ..c; .c\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p",
+                 " 2 1 1\n"));
+    CHECK(stops("TYPE R\n"
+                "  c AS INTEGER\n"
+                "END TYPE\n"
+                "DIM c AS INTEGER = 5\n"
+                "DIM r AS R\n"
+                "r.c = 7\n"
+                "WITH r\n"
+                "  PRINT .c; ..c\n"
+                "END WITH",
+                BASIC_ERR_UNDEFINED_SYMBOL, 8));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM d() AS INTEGER\n"
+                 "END NAMESPACE\n"
+                 "REDIM A.d(5)\n"
+                 "A.d(3) = 4\n"
+                 "PRINT UBOUND(A.d), A.d(3)",
+                 " 5             4\n"));
+    CHECK(stops("NAMESPACE integer\n"
+                "END NAMESPACE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("NAMESPACE A\n"
+                "  CONST c = 3\n"
+                "END NAMESPACE\n"
+                "SUB p()\n"
+                "  USING A\n"
+                "  PRINT c\n"
+                "END SUB\n"
+                "p\n"
+                "PRINT c",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 9));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "    DECLARE CONSTRUCTOR(n AS INTEGER)\n"
+                 "  END TYPE\n"
+                 "  CONSTRUCTOR T(n AS INTEGER)\n"
+                 "    v = n * 2\n"
+                 "  END CONSTRUCTOR\n"
+                 "END NAMESPACE\n"
+                 "DIM x AS A.T = A.T(4)\n"
+                 "PRINT x.v",
+                 " 8\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "    DECLARE CONSTRUCTOR(n AS INTEGER)\n"
+                 "  END TYPE\n"
+                 "END NAMESPACE\n"
+                 "CONSTRUCTOR A.T(n AS INTEGER)\n"
+                 "  v = n + 1\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM x AS A.T = A.T(4)\n"
+                 "PRINT x.v",
+                 " 5\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST k = 10\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "    DECLARE SUB show()\n"
+                 "  END TYPE\n"
+                 "END NAMESPACE\n"
+                 "SUB A.T.show()\n"
+                 "  PRINT v + k\n"
+                 "END SUB\n"
+                 "DIM x AS A.T\n"
+                 "x.v = 1\n"
+                 "x.show",
+                 " 11\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "    STATIC s AS INTEGER\n"
+                 "  END TYPE\n"
+                 "END NAMESPACE\n"
+                 "DIM A.T.s AS INTEGER = 6\n"
+                 "PRINT A.T.s",
+                 " 6\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  VAR n = 5\n"
+                "  VAR s = \"x\"\n"
+                "END NAMESPACE\n"
+                "PRINT A.n; A.s",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 3));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM s AS STRING\n"
+                 "  SUB setit()\n"
+                 "    s = \"hello\"\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.setit\n"
+                 "PRINT A.s",
+                 "hello\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  SUB p OVERLOAD (n AS INTEGER)\n"
+                 "    PRINT \"int\"; n\n"
+                 "  END SUB\n"
+                 "  SUB p OVERLOAD (s AS STRING)\n"
+                 "    PRINT \"str \"; s\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p 3\n"
+                 "A.p \"x\"\n"
+                 "USING A\n"
+                 "p 4",
+                 "int 3\n"
+                 "str x\n"
+                 "int 4\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  NAMESPACE B\n"
+                 "    FUNCTION f(n AS INTEGER) AS INTEGER\n"
+                 "      RETURN n * 3\n"
+                 "    END FUNCTION\n"
+                 "  END NAMESPACE\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.B.f(2)\n"
+                 "USING A.B\n"
+                 "PRINT f(3)",
+                 " 6\n"
+                 " 9\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  ENUM E\n"
+                 "    red\n"
+                 "    green\n"
+                 "  END ENUM\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.E.green; A.green\n"
+                 "DIM e AS A.E = A.E.red\n"
+                 "PRINT e",
+                 " 1 1\n"
+                 " 0\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  CONST n = 4\n"
+                 "END NAMESPACE\n"
+                 "DIM x(A.n) AS INTEGER\n"
+                 "PRINT UBOUND(x)",
+                 " 4\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM i AS INTEGER\n"
+                 "END NAMESPACE\n"
+                 "DIM y AS INTEGER = 9\n"
+                 "FOR A.i = 1 TO 3\n"
+                 "  PRINT A.i;\n"
+                 "NEXT\n"
+                 "PRINT\n"
+                 "SWAP A.i, y\n"
+                 "PRINT A.i; y",
+                 " 1 2 3\n"
+                 " 9 4\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  FUNCTION f() AS INTEGER\n"
+                 "    RETURN 7\n"
+                 "  END FUNCTION\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.f; A.f()",
+                 " 7 7\n"));
+    CHECK(stops("SUB p()\n"
+                "  PRINT ..q\n"
+                "END SUB",
+                BASIC_ERR_UNDEFINED_SYMBOL, 2));
+    CHECK(prints("DIM SHARED x AS INTEGER = 1\n"
+                 "SUB p()\n"
+                 "  DIM x AS INTEGER = 2\n"
+                 "  PRINT x; ..x\n"
+                 "END SUB\n"
+                 "p",
+                 " 2 1\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  FUNCTION fact(n AS INTEGER) AS INTEGER\n"
+                 "    IF n <= 1 THEN RETURN 1\n"
+                 "    RETURN n * fact(n - 1)\n"
+                 "  END FUNCTION\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.fact(5)",
+                 " 120\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM x AS INTEGER = 3\n"
+                 "  SUB p()\n"
+                 "    DIM x AS INTEGER = 4\n"
+                 "    PRINT x\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p\n"
+                 "PRINT A.x",
+                 " 4\n"
+                 " 3\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  OPERATOR + (a AS T, b AS T) AS T\n"
+                 "    DIM r AS T\n"
+                 "    r.v = a.v + b.v\n"
+                 "    RETURN r\n"
+                 "  END OPERATOR\n"
+                 "END NAMESPACE\n"
+                 "DIM x AS A.T, y AS A.T\n"
+                 "x.v = 1 : y.v = 2\n"
+                 "DIM z AS A.T = x + y\n"
+                 "PRINT z.v",
+                 " 3\n"));
+    CHECK(prints("SUB p()\n"
+                 "  PRINT \"g\"\n"
+                 "END SUB\n"
+                 "NAMESPACE A\n"
+                 "  SUB p()\n"
+                 "    PRINT \"a\"\n"
+                 "    ..p\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "A.p",
+                 "a\n"
+                 "g\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  CONST c = 1\n"
+                "END NAMESPACE\n"
+                "NAMESPACE B\n"
+                "  CONST c = 2\n"
+                "END NAMESPACE\n"
+                "USING A, B\n"
+                "PRINT c",
+                BASIC_ERR_AMBIGUOUS_SYMBOL, 8));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM x AS INTEGER\n"
+                 "END NAMESPACE\n"
+                 "A.x = 4\n"
+                 "A.x += 1\n"
+                 "PRINT A.x",
+                 " 5\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM arr(2) AS INTEGER = {5, 6, 7}\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.arr(1); UBOUND(A.arr)",
+                 " 6 2\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "  END TYPE\n"
+                 "  SUB p(x AS T)\n"
+                 "    PRINT x.v\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "DIM x AS A.T\n"
+                 "x.v = 8\n"
+                 "A.p x",
+                 " 8\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DECLARE SUB p()\n"
+                 "END NAMESPACE\n"
+                 "NAMESPACE A\n"
+                 "  CONST c = 5\n"
+                 "END NAMESPACE\n"
+                 "SUB A.p()\n"
+                 "  PRINT c\n"
+                 "END SUB\n"
+                 "A.p",
+                 " 5\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  NAMESPACE B\n"
+                "    DIM x AS INTEGER = 1\n"
+                "  END NAMESPACE\n"
+                "END NAMESPACE\n"
+                "PRINT A.x",
+                BASIC_ERR_UNDEFINED_SYMBOL, 6));
+    CHECK(stops("DIM n AS INTEGER = 3\n"
+                "NAMESPACE A\n"
+                "  DIM arr(n) AS INTEGER\n"
+                "END NAMESPACE",
+                BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, 3));
+    CHECK(stops("PRINT .x",
+                BASIC_ERR_UNDEFINED_SYMBOL, 1));
+    CHECK(stops("PRINT ..x",
+                BASIC_ERR_UNDEFINED_SYMBOL, 1));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "PRINT .x",
+                BASIC_ERR_UNDEFINED_SYMBOL, 2));
+    CHECK(prints("DIM SHARED x AS INTEGER = 3\n"
+                 "PRINT .x; ..x",
+                 " 3 3\n"));
+    CHECK(stops("SUB p()\n"
+                "PRINT .q\n"
+                "END SUB",
+                BASIC_ERR_UNDEFINED_SYMBOL, 2));
+    CHECK(prints("CONST c = 2\n"
+                 "PRINT .c",
+                 " 2\n"));
+}
+
+/**
  * Corners of FreeBASIC, with fbc's results: RGB and RGBA as fbc's macros
  * (with the alpha byte), a name and ":" that calls a SUB declared above,
  * UBOUND and LBOUND of a dimension that is not there, TYPE(...) taking
@@ -19113,4 +20093,8 @@ void test_interpreter(void) {
     test_lset();
     test_type_names();
     test_fbc_corners();
+    test_namespaces();
+    test_namespaces_members();
+    test_namespaces_using();
+    test_namespaces_more();
 }

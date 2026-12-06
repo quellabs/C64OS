@@ -39,9 +39,11 @@ static void expect_counter_name(parser_t *p) {
 }
 
 /**
- * Reads the loop variable: a DECL if FOR declares it, else a NAME. A
- * run-time procedure's name is neither (for FOR name AS type DUPLICATED
- * DEFINITION), as fbc says.
+ * Reads the loop variable: a DECL if FOR declares it, else a NAME, or a
+ * namespace's variable, Space.name: the MEMBERs, which resolve_symbols
+ * makes the NAME (a field is EXPECTED SCALAR COUNTER there). A run-time
+ * procedure's name is none (for FOR name AS type DUPLICATED DEFINITION),
+ * as fbc says.
  *
  * @param p  the parser
  * @return   its node
@@ -49,12 +51,18 @@ static void expect_counter_name(parser_t *p) {
 static ast_node_t *variable(parser_t *p) {
     expect_counter_name(p);
     parser_expect_free_name(p);
-    ast_node_t  *node   = parser_name(p, AST_NAME);
+    ast_node_t *node = parser_name(p, AST_NAME);
+    while (lexer_peek(&p->lx).type == TOK_DOT && lexer_lookahead(&p->lx) == TOK_IDENTIFIER) {
+        lexer_next(&p->lx);
+        ast_node_t *member = parser_name(p, AST_MEMBER);
+        member->b          = node;
+        node               = member;
+    }
     token_type_t follow = lexer_peek(&p->lx).type;
     if (follow == TOK_PAREN_OPEN || follow == TOK_DOT) {
         parser_raise(p, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->line); /* FOR a(1), FOR r.n */
     }
-    if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+    if (node->kind == AST_NAME && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         node->kind = AST_DECL;
         rule_typed(p, node);
     }

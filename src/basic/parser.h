@@ -35,10 +35,13 @@ typedef struct {
     lexer_t           lx;
     ast_arena_t      *arena;
     basic_error_t    *errors;
-    bool              prompt;     /* a line typed at READY. */
-    uint32_t          depth;      /* blocks open around the statement being read */
-    bool              procedure;  /* reading a SUB's, FUNCTION's or the like's statements */
-    const ast_node_t *routine;    /* that SUB or FUNCTION, for __FUNCTION__; NULL: none */
+    bool              prompt;        /* a line typed at READY. */
+    uint32_t          depth;         /* blocks open around the statement being read */
+    uint32_t          spaces;        /* NAMESPACEs open around it (they are no blocks) */
+    bool              own_sixtyfour; /* the program has a NAMESPACE SixtyFour of its own:
+                                        SixtyFour.name is its (rule_at_sixtyfour) */
+    bool              procedure;     /* reading a SUB's, FUNCTION's or the like's statements */
+    const ast_node_t *routine;       /* that SUB or FUNCTION, for __FUNCTION__; NULL: none */
     bool              all_static; /* reading those of one written ... STATIC: its variables are */
     parser_type_t    *types;      /* the TYPEs read so far */
     const ast_node_t *owner;      /* the TYPE of the member procedure being read, or NULL */

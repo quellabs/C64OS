@@ -44,9 +44,11 @@
  * gives a record of a TYPE with ABSTRACT member procedures nothing
  * overrides (UDT HAS UNIMPLEMENTED ABSTRACT METHODS).
  *
- * SUBs, FUNCTIONs and DECLAREs stand only in the program itself (the
- * parser and validate_placement see to that), so this pass needs no walk:
- * the top-level list is all there is.
+ * SUBs, FUNCTIONs and DECLAREs stand only in the program itself or in a
+ * NAMESPACE (the parser and validate_placement see to that), so this pass
+ * needs no walk: the top-level list and the namespaces' are all there is.
+ * One in a namespace is entered in the namespace's scope; a definition
+ * outside it, SUB Space.name, must have a DECLARE in it.
  */
 #include "basic/visitors/visitors.h"
 
@@ -351,18 +353,21 @@ static void expect_record_parameter(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
- * Makes a symbol for a SUB or FUNCTION, or its DECLARE, in the main
- * program's scope. The symbol keeps the node, for its parameters and
- * labels.
+ * Makes a symbol for a SUB or FUNCTION, or its DECLARE, in the scope it is
+ * declared in: the main program's, or a namespace's, which is then its
+ * home (its body sees the namespace's members). The symbol keeps the node,
+ * for its parameters and labels.
  *
  * @param s      the analysis
+ * @param scope  the scope
  * @param node   the SUB, FUNCTION or DECLARE
  * @param flags  SYM_OVERLOADED for one that others of its name overload,
  *               SYM_OPERATOR for an OPERATOR
  */
-static void enter_procedure(semantic_t *s, ast_node_t *node, uint32_t flags) {
+static void enter_procedure(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t flags) {
     symbol_kind_t kind = node->op == TOK_NONE ? SYM_SUB : SYM_FUNCTION;
-    symbol_t     *sym  = symbols_add(s->symbols->arena, &s->symbols->main.symbols, node, kind);
+    symbol_t     *sym  = symbols_add(s->symbols->arena, &scope->symbols, node, kind);
+    sym->home          = scope->space ? scope : NULL;
     sym->node          = node;
     sym->parameters    = ast_list_count(node->a);
     sym->declared      = node->op;
@@ -381,11 +386,12 @@ static void enter_procedure(semantic_t *s, ast_node_t *node, uint32_t flags) {
  * DEFINITION, as in fbc, unless it is the definition of a DECLARE.
  *
  * @param s      the analysis
+ * @param scope  the scope it is declared in
  * @param node   the SUB, FUNCTION or DECLARE
  * @param flags  SYM_OVERLOADED, or SYM_OPERATOR for an OPERATOR
  */
-static void add_overload(semantic_t *s, ast_node_t *node, uint32_t flags) {
-    for (symbol_t *sym = s->symbols->main.symbols; sym; sym = sym->next) {
+static void add_overload(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t flags) {
+    for (symbol_t *sym = scope->symbols; sym; sym = sym->next) {
         if ((sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION)
             || (sym->flags & SYM_OPERATOR) != (flags & SYM_OPERATOR)
             || !symbols_named(sym, node->text, node->length)
@@ -399,7 +405,25 @@ static void add_overload(semantic_t *s, ast_node_t *node, uint32_t flags) {
         take_definition(sym, node);
         return;
     }
-    enter_procedure(s, node, flags);
+    enter_procedure(s, scope, node, flags);
+}
+
+/**
+ * Finds the SUB or FUNCTION a list has of a name, past a namespace of the
+ * name (which resolve_symbols checks), or anything else it has of it.
+ *
+ * @param list  the scope's symbols
+ * @param node  the node with the name
+ * @return      the symbol, or NULL if there is none
+ */
+static symbol_t *find_named(symbol_t *list, const ast_node_t *node) {
+    for (symbol_t *sym = list; sym; sym = sym->next) {
+        if (sym->kind != SYM_TYPE && sym->kind != SYM_NAMESPACE
+            && symbols_named(sym, node->text, node->length)) {
+            return sym;
+        }
+    }
+    return NULL;
 }
 
 /**
@@ -419,10 +443,11 @@ static void add_procedure(semantic_t *s, ast_node_t *node) {
 
     /* One more of a name written OVERLOAD, or the body of a DECLARE. */
     semantic_expect_free_name(s, node, SEMANTIC_NAME_PROCEDURE);
-    symbol_t *sym  = symbols_find_kind(s->symbols->main.symbols, node->text, node->length, false);
-    bool      proc = sym && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION);
+    scope_t  *scope = semantic_scope(s);
+    symbol_t *sym   = find_named(scope->symbols, node);
+    bool      proc  = sym && (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION);
     if (proc && (sym->flags & SYM_OVERLOADED)) {
-        add_overload(s, node, SYM_OVERLOADED);
+        add_overload(s, scope, node, SYM_OVERLOADED);
         return;
     }
     if (proc && node->kind != AST_DECLARE && sym->node->kind == AST_DECLARE) {
@@ -433,7 +458,111 @@ static void add_procedure(semantic_t *s, ast_node_t *node) {
     if (sym) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
-    enter_procedure(s, node, (node->flags & AST_OVERLOAD) ? SYM_OVERLOADED : 0);
+    enter_procedure(s, scope, node, (node->flags & AST_OVERLOAD) ? SYM_OVERLOADED : 0);
+}
+
+/**
+ * Makes a definition outside its namespace, SUB Space.name, the body of
+ * the SUB or FUNCTION the namespace declares (DECLARE SUB name), of its
+ * name and, among overloads, its parameters. One the namespace does not
+ * declare is DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS, as fbc
+ * says; one defined already, DUPLICATED DEFINITION.
+ *
+ * @param s      the analysis
+ * @param space  the namespace
+ * @param node   the SUB or FUNCTION
+ */
+static void add_outside(semantic_t *s, const symbol_t *space, ast_node_t *node) {
+    for (symbol_t *sym = space->members->symbols; sym; sym = sym->next) {
+        if ((sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION) || (sym->flags & SYM_OPERATOR)
+            || !symbols_named(sym, node->text, node->length)) {
+            continue;
+        }
+        if ((sym->flags & SYM_OVERLOADED) && !semantic_same_signature(s, sym->node->a, node->a)) {
+            continue;
+        }
+        if (sym->node->kind != AST_DECLARE) {
+            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
+        }
+        match_declare(s, sym, node);
+        take_definition(sym, node);
+        return;
+    }
+    semantic_raise(s, BASIC_ERR_DECLARATION_OUTSIDE_CLASS, node->line);
+}
+
+/**
+ * The namespace a definition outside it names, SUB Space.name: one that is
+ * no TYPE's member procedure, constructor, destructor, PROPERTY or
+ * OPERATOR.
+ *
+ * @param s     the analysis
+ * @param node  the SUB, FUNCTION or DECLARE
+ * @return      the namespace, or NULL if it names none
+ */
+static const symbol_t *outside_of(semantic_t *s, const ast_node_t *node) {
+    uint32_t special = AST_CONSTRUCTOR | AST_DESTRUCTOR | AST_PROPERTY | AST_OPERATOR;
+    if (!node->d || (node->flags & special) || node->kind == AST_DECLARE) {
+        return NULL;
+    }
+    return semantic_namespace(s, node->d);
+}
+
+/**
+ * Enters a SUB, FUNCTION or DECLARE, or makes a definition the body of
+ * the one it defines, looking from where it is declared: a definition
+ * outside its namespace (SUB Space.name, SUB Space.Type.name) sees the
+ * namespace's TYPEs in its parameters, as one inside does.
+ *
+ * @param s     the analysis
+ * @param node  the SUB, FUNCTION or DECLARE
+ */
+static void collect_procedure(semantic_t *s, ast_node_t *node) {
+    const scope_t  *was   = s->scope;
+    const symbol_t *space = outside_of(s, node);
+    const symbol_t *owner = node->d && !space ? semantic_type(s, node->d) : NULL;
+    if (space || (owner && owner->home)) {
+        s->scope = space ? space->members : owner->home;
+    }
+
+    expect_parameter_types(s, node);
+    if (!(node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR))) {
+        expect_concrete_records(s, node);
+    }
+    if (space) {
+        add_outside(s, space, node);
+    } else if (node->d || (node->flags & AST_PROPERTY)) {
+        add_member(s, node);
+    } else if (node->flags & AST_OPERATOR) {
+        /* An OPERATOR of a namespace's is found from anywhere, by its
+         * operands, as the program's are. */
+        expect_record_parameter(s, node);
+        add_overload(s, &s->symbols->main, node, SYM_OPERATOR);
+    } else {
+        add_procedure(s, node);
+    }
+    s->scope = was;
+}
+
+/**
+ * Collects the procedures of a list of statements, then of the NAMESPACEs
+ * in it, each in its namespace's scope.
+ *
+ * @param s        the analysis
+ * @param program  the statements
+ */
+static void collect_list(semantic_t *s, ast_node_t *program) {
+    for (ast_node_t *node = program; node; node = node->next) {
+        if (node->kind == AST_NAMESPACE) {
+            const scope_t *was = s->scope;
+            s->scope           = node->symbol->members;
+            collect_list(s, node->body);
+            s->scope = was;
+        } else if (node->kind == AST_SUB || node->kind == AST_FUNCTION
+                   || node->kind == AST_DECLARE) {
+            collect_procedure(s, node);
+        }
+    }
 }
 
 /**
@@ -443,21 +572,5 @@ static void add_procedure(semantic_t *s, ast_node_t *node) {
  * @param program  the program's statements
  */
 void collect_procedures(semantic_t *s, ast_node_t *program) {
-    for (ast_node_t *node = program; node; node = node->next) {
-        if (node->kind != AST_SUB && node->kind != AST_FUNCTION && node->kind != AST_DECLARE) {
-            continue;
-        }
-        expect_parameter_types(s, node);
-        if (!(node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR))) {
-            expect_concrete_records(s, node);
-        }
-        if (node->d || (node->flags & AST_PROPERTY)) {
-            add_member(s, node);
-        } else if (node->flags & AST_OPERATOR) {
-            expect_record_parameter(s, node);
-            add_overload(s, node, SYM_OPERATOR);
-        } else {
-            add_procedure(s, node);
-        }
-    }
+    collect_list(s, program);
 }

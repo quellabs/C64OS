@@ -194,6 +194,20 @@ static void put_name(writer_t *w, const ast_node_t *node) {
 }
 
 /**
+ * Writes a NAME with what it is inside, each before a ".": Space.Type.
+ *
+ * @param w     the writer
+ * @param node  the NAME, with the NAME it is inside in b, if any
+ */
+static void put_qualified(writer_t *w, const ast_node_t *node) {
+    if (node->b) {
+        put_qualified(w, node->b);
+        put(w, ".");
+    }
+    put_name(w, node);
+}
+
+/**
  * Writes an expression node.
  *
  * @param w     the writer
@@ -279,11 +293,7 @@ static void put_type_name(writer_t *w, const ast_node_t *node) {
         put(w, "CONST ");
     }
     if (node->op == TOK_IDENTIFIER) {
-        if (node->c->b) {
-            put_name(w, node->c->b); /* Type.Enum */
-            put(w, ".");
-        }
-        put_name(w, node->c);
+        put_qualified(w, node->c); /* Type.Enum, Space.Type */
         return;
     }
     put(w, (node->flags & AST_ZSTRING) ? "ZSTRING" : token_name(node->op));
@@ -453,7 +463,7 @@ static void put_procedure_head(writer_t *w, const ast_node_t *node, bool sub) {
     if (special) {
         put(w, node->kind == AST_DECLARE ? "" : " ");
     } else if (node->d) {
-        put_name(w, node->d);
+        put_qualified(w, node->d);
         put(w, ".");
     }
     if (!special || node->kind != AST_DECLARE) {
@@ -493,6 +503,29 @@ static void put_enum(writer_t *w, const ast_node_t *node) {
     put_head(w, (node->flags & AST_EXPLICIT) ? "ENUM EXPLICIT " : "ENUM ");
     put_name(w, node);
     put_block(w, node->a);
+    put(w, ")");
+}
+
+/**
+ * Writes a NAMESPACE: (NAMESPACE name {statements}), or USING:
+ * (USING names).
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_namespace(writer_t *w, const ast_node_t *node) {
+    if (node->kind == AST_USING) {
+        put_head(w, "USING");
+        for (const ast_node_t *name = node->a; name; name = name->next) {
+            put(w, " ");
+            put_qualified(w, name);
+        }
+        put(w, ")");
+        return;
+    }
+    put_head(w, "NAMESPACE ");
+    put_name(w, node);
+    put_block(w, node->body);
     put(w, ")");
 }
 
@@ -806,6 +839,10 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         break;
     case AST_ENUM:
         put_enum(w, node);
+        break;
+    case AST_NAMESPACE:
+    case AST_USING:
+        put_namespace(w, node);
         break;
     default:
         if (node->kind <= AST_OMITTED) {

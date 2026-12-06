@@ -1439,6 +1439,86 @@ PRINT max(3, 7)
   procedure or a block it is `?ILLEGAL INSIDE FUNCTIONS ERROR` or
   `?ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`.
 
+## Namespaces
+
+`NAMESPACE name ... END NAMESPACE` gathers declarations under a name, as
+in FreeBASIC:
+
+```
+NAMESPACE Shapes
+    CONST sides = 4
+    DIM count AS INTEGER
+    TYPE Box
+        w AS INTEGER
+    END TYPE
+    SUB add(b AS Box)
+        count += 1                      ' its own members, named alone
+    END SUB
+END NAMESPACE
+
+DIM b AS Shapes.Box
+Shapes.add b
+PRINT Shapes.count; Shapes.sides       '  1  4
+```
+
+- Outside it a member is `Space.name`: a variable, array, `CONST`,
+  `TYPE` (`DIM b AS Space.Box`, `Space.Box(1)` for its constructor),
+  `ENUM` (`Space.Enum.name`, and `Space.name` for an element of one not
+  `EXPLICIT`), `SUB` or `FUNCTION` (`Space.add b`, `Space.f(2)`). Inside
+  it, and in its procedures, members are named alone; one hides anything
+  of the name outside. A name the namespace does not have is `?UNDEFINED
+  SYMBOL ERROR`; a namespace's name alone, without a `.` after it,
+  `?EXPECTED PERIOD ('.') ERROR`.
+- A namespace holds only declarations: `DIM`, `STATIC`, `VAR`, `CONST`,
+  `TYPE`, `ENUM`, procedures, `DECLARE`, `USING` and other namespaces.
+  Anything that runs, a label or `DATA` is `?ILLEGAL INSIDE A NAMESPACE
+  BLOCK ERROR`. Its variables are made before the program starts, as
+  `STATIC` ones are, and seen in every procedure, as `SHARED` ones are: a
+  starting value must be known by then (`?EXPECTED CONSTANT ERROR`; a
+  `STRING` may have none, `?VAR-LEN STRINGS CANNOT BE INITIALIZED
+  ERROR`), and an array sized as the program runs is `?ILLEGAL INSIDE A
+  NAMESPACE BLOCK ERROR`. `REDIM Space.list(n)` sizes a namespace's
+  dynamic array from outside.
+- A namespace stands in the program itself or in another namespace, not
+  in a procedure (`?ILLEGAL INSIDE FUNCTIONS ERROR`), a block (`?ILLEGAL
+  INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`) or at READY. A
+  second `NAMESPACE` of the same name adds to the first. `NAMESPACE A.B`
+  is a namespace `B` inside `A`, named `A.B.name`. One without a name
+  keeps its members to itself. `ALIAS "name"` after the name changes
+  nothing here. Not ended, it is `?EXPECTED 'END NAMESPACE' ERROR`, where
+  it starts; `END NAMESPACE` alone `?END NAMESPACE WITHOUT NAMESPACE
+  ERROR`.
+- A namespace's name is its own: anything named so above it is
+  `?DUPLICATED DEFINITION ERROR` at the `NAMESPACE`, and a `DIM`, `CONST`,
+  `TYPE` or procedure below it `?EXPECTED PERIOD ('.') ERROR`, as is a
+  member named as its own namespace. A parameter of the name is
+  `?DUPLICATED DEFINITION ERROR`, but not in the namespace's own
+  procedures. The name may be a keyword FreeBASIC does not reserve
+  (`print`) only inside another namespace.
+- A procedure the namespace declares (`DECLARE SUB p`) may be written
+  outside it, `SUB Space.p`, and sees the namespace's members; one it does
+  not declare is `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS
+  ERROR`. A `TYPE`'s member procedures, constructors and `STATIC` fields
+  may be written outside the namespace too: `SUB Space.Box.show`,
+  `CONSTRUCTOR Space.Box`, `DIM Space.Box.total AS INTEGER`. An `OPERATOR`
+  of a namespace's is found from anywhere, by its operands.
+- `USING Space [, Other]` lets the namespaces' members be named alone
+  where it stands and in what is inside that: in the program itself from
+  there on, in a `SUB` or block only there, in a namespace only in it. A
+  name declared in the scope or around it comes first, a local variable
+  too; two namespaces `USING` names with a member of the name leave it to
+  `Space.name` (`?AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION
+  REQUIRED ERROR`, where it is used). A name that is no namespace, or one
+  opened only below, is `?UNDEFINED SYMBOL ERROR`.
+- `..name` is the program's own `name`, past a namespace's member or a
+  `WITH` field of the name; so is `.name` outside a `WITH`. It reaches
+  `CONST`s, procedures, `TYPE`s and `SHARED` variables: a variable of the
+  program's that is not `SHARED` is `?UNDEFINED SYMBOL ERROR`, as in
+  FreeBASIC, which keeps those in the program's own code.
+- A program's own `NAMESPACE SixtyFour` takes that name from the system's
+  (see "The SixtyFour namespace"): from there on `SixtyFour.name` is the
+  program's.
+
 ## The screen
 
 Text and graphics work on the screen memory described in
@@ -2090,8 +2170,10 @@ EXPRESSION ERROR` for an array.
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
-| `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1`; `Enum.name` for a name the `ENUM` does not have, `Type.name` for one a `TYPE` with `ENUM`s does not have (*before*) |
-| `AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION REQUIRED` | a name alone that two `ENUM`s lend (*before*) |
+| `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1`; `Enum.name` for a name the `ENUM` does not have, `Type.name` for one a `TYPE` with `ENUM`s does not have; `Space.name` for one a namespace does not have, `..name` for one the program does not have (or a variable it does not share); `USING` a name that is no namespace (*before*) |
+| `ILLEGAL INSIDE A NAMESPACE BLOCK` | a statement that runs, a label, `DATA`, or an array sized as the program runs, inside a `NAMESPACE` (*before*) |
+| `END NAMESPACE WITHOUT NAMESPACE` | `END NAMESPACE` outside a `NAMESPACE` (*before*) |
+| `AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION REQUIRED` | a name alone that two `ENUM`s lend, or two namespaces `USING` names (*before*) |
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's or `OVERLOAD` procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
 | `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared (`CONST` or not included), or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
@@ -2132,7 +2214,7 @@ EXPRESSION ERROR` for an array.
 | `NOT EXTENDING A TYPE/UNION (A TYPE/UNION CAN ONLY EXTEND OTHER TYPES/UNIONS)` | `EXTENDS` followed by a keyword's type, or an alias of one (*before*) |
 | `ILLEGAL OUTSIDE A CLASS, TYPE OR UNION METHOD` | `BASE` outside a member procedure that has `this` (*before*) |
 | `CLASS, TYPE OR UNION NOT DERIVED` | `BASE` in a `TYPE` without a base, or more `BASE`s than it has (*before*) |
-| `EXPECTED PERIOD ('.')` | `BASE` not followed by `.`; a `SUB` or `FUNCTION` named as a `TYPE` with member procedures written above it, or a `DIM` of the name of one with `STATIC` fields; any name but a parameter's or a label's that an `ENUM` written above has (*before*) |
+| `EXPECTED PERIOD ('.')` | `BASE` not followed by `.`; a namespace's name without `.` after it, or anything but a parameter or label named as a namespace written above; a `SUB` or `FUNCTION` named as a `TYPE` with member procedures written above it, or a `DIM` of the name of one with `STATIC` fields; any name but a parameter's or a label's that an `ENUM` written above has (*before*) |
 | `OBJECTS WITH DEFAULT [CON\|DE]STRUCTORS OR METHODS ARE ONLY ALLOWED IN THE MODULE LEVEL` | a `TYPE` in a block or procedure with member procedures, or one that needs a constructor or destructor (*before*) |
 | `STATIC MEMBER VARIABLE IN NESTED UDT (ONLY ALLOWED IN TOPLEVEL UDTS)` | a `STATIC` field in a `TYPE` in a block or procedure (*before*) |
 | `ARRAY OUT-OF-BOUNDS` | a constant index outside the constant bounds of an array that is not dynamic (`DIM a(2)`: `a(5)`), as fbc finds it when it checks bounds (*before*) |
@@ -2151,7 +2233,7 @@ EXPRESSION ERROR` for an array.
 | `ACCESSING BASE UDT'S PRIVATE DEFAULT CONSTRUCTOR`, `ACCESSING BASE UDT'S PRIVATE DESTRUCTOR` | a `TYPE` whose base's constructor without arguments or destructor is `PRIVATE`, at its `END TYPE` (the destructor's: at its own destructor's `END DESTRUCTOR`, if it has one) (*before*) |
 | `MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR REQUIRES MANUAL INITIALIZATION)`, `MISSING UDT.CONSTRUCTOR(BYREF AS CONST UDT) IMPLEMENTATION (...)` | a `TYPE` whose base has constructors but none without arguments, without constructors of its own or with them (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `CASE WITHOUT SELECT`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE`, `END SUB OR FUNCTION WITHOUT SUB OR FUNCTION` | a block closed that was not opened, in the program itself (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE' OR 'END UNION'`, `EXPECTED 'END ENUM'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'` | a block left open, or another block's end inside it (`END IF` in a `FOR` is `EXPECTED 'NEXT'`, as in fbc) (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE' OR 'END UNION'`, `EXPECTED 'END ENUM'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'`, `EXPECTED 'END NAMESPACE'` | a block left open, or another block's end inside it (`END IF` in a `FOR` is `EXPECTED 'NEXT'`, as in fbc) (*before*) |
 | `STATEMENT IN BETWEEN SELECT AND FIRST CASE` | a statement after `SELECT CASE` before its first `CASE` (*before*) |
 | `ILLEGAL 'END'` | `END TYPE` outside a `TYPE`, `END ENUM` outside an `ENUM` (*before*) |
 

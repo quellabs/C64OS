@@ -48,7 +48,9 @@ typedef struct {
     const ast_node_t  *assigned; /* an assignment's target */
     const ast_node_t  *inputs;   /* INPUT's or READ's targets, a list */
     basic_error_code_t cut_short;
-    bool qualifier; /* the MEMBER about to be resolved has another after it: Type.Enum.name */
+    bool     qualifier; /* the MEMBER about to be resolved has another after it: Type.Enum.name */
+    scope_t *outside;   /* the scope a procedure is written in, while it is resolved from its
+                         namespace's (SUB Space.name) */
 } resolver_t;
 
 /**
@@ -60,7 +62,7 @@ typedef struct {
  */
 static void push(resolver_t *r, bool procedure, uint32_t line) {
     scope_t *scope = ast_alloc(r->s->arena, sizeof(scope_t), line);
-    *scope         = (scope_t){ r->scope, NULL, procedure };
+    *scope         = (scope_t){ .outer = r->scope, .procedure = procedure };
     r->scope       = scope;
     r->s->scope    = scope;
 }
@@ -169,6 +171,9 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     bool      main     = r->scope == &r->s->symbols->main;
     symbol_t *existing = symbols_find_kind(r->scope->symbols, decl->text, decl->length, false);
     symbol_t *literal  = literal_name(r, decl, kind);
+    if (existing && existing->kind == SYM_NAMESPACE) {
+        existing = NULL; /* a namespace below: namespace_statement's to find */
+    }
     semantic_expect_free_name(r->s, decl, name_kind(kind, flags));
     if (decl->kind == AST_DECL && (decl->flags & AST_BYREF)) {
         flags |= SYM_BYREF; /* a BYREF parameter, or a reference */
@@ -279,7 +284,7 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
     if (r->procedure && r->procedure->owner) {
         semantic_raise(r->s, BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, decl->line);
     }
-    if (r->scope != &r->s->symbols->main) {
+    if (r->scope != &r->s->symbols->main && !r->scope->space) {
         semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
     }
     const symbol_t *type = semantic_type(r->s, decl->d);
@@ -312,6 +317,28 @@ static void resolve_length(resolver_t *r, const ast_node_t *typed) {
 }
 
 /**
+ * Checks a DIM, STATIC or VAR in a namespace, whose variables are made
+ * before the program starts, as fbc makes them (in its data, not by code):
+ * SHARED, seen in procedures, and STATIC, so a starting value must be
+ * known by then (check_types). An array sized as the program runs needs
+ * code, ILLEGAL INSIDE A NAMESPACE BLOCK, as fbc says.
+ *
+ * @param r     the pass
+ * @param node  the DIM or VAR
+ */
+static void namespace_dim(resolver_t *r, ast_node_t *node) {
+    if (!r->scope->space) {
+        return;
+    }
+    for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+        if (decl->a && decl->a->b && !semantic_known_bounds(decl->a)) {
+            semantic_raise(r->s, BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, decl->line);
+        }
+    }
+    node->flags |= AST_SHARED | AST_STATIC;
+}
+
+/**
  * Resolves DIM and STATIC: each name's bounds and starting value, then
  * the name itself, so that a starting value cannot name it (VARIABLE NOT
  * DECLARED; fbc reads the variable before it has a value, a bug not
@@ -322,7 +349,8 @@ static void resolve_length(resolver_t *r, const ast_node_t *typed) {
  * @param r     the pass
  * @param node  the DIM
  */
-static void dim_statement(resolver_t *r, const ast_node_t *node) {
+static void dim_statement(resolver_t *r, ast_node_t *node) {
+    namespace_dim(r, node);
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         ast_walk(&r->base, decl->a);
         ast_walk(&r->base, decl->b);
@@ -340,6 +368,7 @@ static void dim_statement(resolver_t *r, const ast_node_t *node) {
         uint32_t flags = (node->flags & AST_SHARED) ? SYM_SHARED : 0;
         flags |= ((node->flags & AST_STATIC) && r->procedure) ? SYM_STATIC : 0;
         flags |= ((node->flags & AST_STATIC) && !r->procedure) ? SYM_MAIN_STATIC : 0;
+        flags = r->scope->space ? SYM_SHARED : flags; /* a namespace's (namespace_dim) */
         flags |= (array && (!decl->a || !decl->a->b)) ? SYM_DYNAMIC : 0;
 
         symbol_t *sym   = declare_typed(r, decl, array ? SYM_ARRAY : SYM_VARIABLE, flags);
@@ -394,12 +423,16 @@ static void fold_constant(symbol_t *sym, const ast_node_t *decl) {
  * @param r     the pass
  * @param node  the VAR or CONST
  */
-static void valued_statement(resolver_t *r, const ast_node_t *node) {
+static void valued_statement(resolver_t *r, ast_node_t *node) {
+    if (node->kind == AST_VAR) {
+        namespace_dim(r, node);
+    }
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         ast_walk(&r->base, decl->b);
         basic_type_t    type   = valued_type(r, decl, node->kind == AST_CONST);
         const symbol_t *record = type == TYPE_RECORD ? decl->b->symbol->record : NULL;
         uint32_t        flags  = (node->flags & AST_STATIC) && r->procedure ? SYM_STATIC : 0;
+        flags |= r->scope->space && node->kind == AST_VAR ? SYM_SHARED : 0;
         symbol_t *sym = declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type,
                                 record, flags);
 
@@ -524,7 +557,9 @@ static void redim_name(resolver_t *r, ast_node_t *decl, uint32_t flags) {
 
 /**
  * Resolves a REDIM of a record's array field, "REDIM r.list(5)": a field
- * sized later (ANY) of a variable's, an element's or a field's record.
+ * sized later (ANY) of a variable's, an element's or a field's record; or
+ * of a namespace's array, "REDIM Space.list(5)", which is then sized as
+ * any other.
  *
  * @param r     the pass
  * @param decl  the DECL, its MEMBER in d
@@ -549,6 +584,9 @@ static void redim_field(resolver_t *r, ast_node_t *decl) {
     }
     field->dimensions = count; /* a STATIC field names() takes them now */
     decl->symbol      = field;
+    if (decl->d->kind == AST_NAME) {
+        decl->d = NULL; /* a namespace's array, REDIM Space.name: no field */
+    }
 }
 
 /**
@@ -754,12 +792,20 @@ static void parameter_defaults(resolver_t *r, const ast_node_t *node, const symb
  * Starts a SUB or FUNCTION: its scope, with its parameters, which take
  * the first slots of its frame; a member procedure's first is THIS, a
  * reference to the record it was called for, unless it is STATIC (CONST
- * in a CONST member procedure).
+ * in a CONST member procedure). A namespace's procedure, or its TYPE's,
+ * has its scope inside the namespace's, wherever it is written.
  *
  * @param r     the pass
  * @param node  the SUB or FUNCTION
  */
 static void procedure(resolver_t *r, ast_node_t *node) {
+    const symbol_t *owner = node->symbol->owner;
+    scope_t        *home  = owner ? owner->home : node->symbol->home;
+    r->outside            = r->scope;
+    if (home) {
+        r->scope    = home; /* SUB Space.name sees the namespace's members */
+        r->s->scope = home;
+    }
     parameter_defaults(r, node, node->symbol->owner);
     r->procedure = node->symbol;
     r->s->within = node->symbol->owner;
@@ -1078,7 +1124,8 @@ static symbol_t *overload_function(const resolver_t *r, symbol_t *sym) {
     if (sym->kind != SYM_SUB || !(sym->flags & SYM_OVERLOADED)) {
         return sym;
     }
-    for (symbol_t *m = r->s->symbols->main.symbols; m; m = m->next) {
+    for (symbol_t *m = sym->home ? sym->home->symbols : r->s->symbols->main.symbols; m;
+         m           = m->next) {
         if (m->kind == SYM_FUNCTION && (m->flags & SYM_OVERLOADED)
             && symbols_named(m, sym->name, sym->length)) {
             return m;
@@ -1188,15 +1235,44 @@ static symbol_t *imported(const resolver_t *r, const ast_node_t *node) {
 }
 
 /**
+ * Finds what a name stands for where it is used (symbols_lookup): where
+ * only namespaces USING names have it, two of them with one of the name
+ * leave it to their names (AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE
+ * RESOLUTION REQUIRED, as fbc says).
+ *
+ * @param r     the pass
+ * @param node  the node with the name
+ * @return      the symbol, or NULL if the name is not declared there
+ */
+static symbol_t *lookup(resolver_t *r, const ast_node_t *node) {
+    symbol_t *sym       = symbols_lookup_here(r->scope, node->text, node->length);
+    bool      ambiguous = false;
+    if (!sym) {
+        sym = symbols_imported(r->scope, node->text, node->length, false, &ambiguous);
+    }
+    if (!sym) {
+        sym = symbols_imported(r->scope, node->text, node->length, true, &ambiguous);
+    }
+    if (sym && ambiguous) {
+        semantic_raise(r->s, BASIC_ERR_AMBIGUOUS_SYMBOL, node->line);
+    }
+    return sym;
+}
+
+/**
  * Resolves a name used in an expression or as a target: a variable, an
  * array element, a whole array, or a FUNCTION's call; or, where no symbol
- * has the name, an ENUM's element (imported).
+ * has the name, an ENUM's element (imported). A namespace's name alone is
+ * EXPECTED PERIOD ('.'), as fbc reads the start of Space.name.
  *
  * @param r     the pass
  * @param node  the NAME
  */
 static void resolve_name(resolver_t *r, ast_node_t *node) {
-    symbol_t *sym = symbols_lookup(r->scope, node->text, node->length);
+    symbol_t *sym = lookup(r, node);
+    if (sym && sym->kind == SYM_NAMESPACE) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_PERIOD, node->line); /* no "." after it */
+    }
     if (!sym && !runtime_name(node)) {
         sym = imported(r, node);
     }
@@ -1819,6 +1895,8 @@ __attribute__((noreturn)) static void variable_statement(resolver_t *r, const as
     semantic_raise_early(r->s, BASIC_ERR_EXPECTED_EQUAL, node->line);
 }
 
+static void call_symbol(resolver_t *r, ast_node_t *node, symbol_t *sym);
+
 /**
  * Resolves a statement that calls a SUB (or a FUNCTION, whose value is
  * then not used). One of a run-time FUNCTION's name, which the program
@@ -1828,11 +1906,26 @@ __attribute__((noreturn)) static void variable_statement(resolver_t *r, const as
  * @param node  the CALL
  */
 static void resolve_call(resolver_t *r, ast_node_t *node) {
-    symbol_t *sym = symbols_lookup(r->scope, node->text, node->length);
+    symbol_t *sym = lookup(r, node);
     if (!sym && runtime_name(node)) {
         node->kind = AST_COMMAND; /* left("A", 1): a run-time FUNCTION's value not used */
         node->op   = runtime_name(node);
         return;
+    }
+    call_symbol(r, node, sym);
+}
+
+/**
+ * Checks a statement that calls what a name stands for: a SUB, or a
+ * FUNCTION whose value is then not used; anything else is fbc's error.
+ *
+ * @param r     the pass
+ * @param node  the CALL
+ * @param sym   what its name stands for, or NULL for nothing
+ */
+static void call_symbol(resolver_t *r, ast_node_t *node, symbol_t *sym) {
+    if (sym && sym->kind == SYM_NAMESPACE) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_PERIOD, node->line);
     }
     if (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY || sym->kind == SYM_CONST)) {
         variable_statement(r, node, sym);
@@ -1958,6 +2051,174 @@ static void builtin_arguments(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * The scope of the namespace what comes before a "." names, without
+ * resolving it: a name no member of the TYPE being resolved hides, of a
+ * namespace seen here, or Outer.Inner, a namespace's inside another
+ * (Space.name); or the main program's for "..", and for "." outside any
+ * WITH (rule_with_record).
+ *
+ * @param r     the pass
+ * @param node  what comes before the "."
+ * @return      the scope, or NULL if it names none
+ */
+static scope_t *space_path(resolver_t *r, const ast_node_t *node) {
+    if (node->a || (node->flags & AST_PARENS)) {
+        return NULL;
+    }
+    if (node->kind == AST_MEMBER) {
+        const scope_t  *outer = space_path(r, node->b);
+        const symbol_t *inner = outer ? symbols_member(outer, node->text, node->length) : NULL;
+        return inner && inner->kind == SYM_NAMESPACE ? inner->members : NULL;
+    }
+    if (node->kind == AST_NAME && node->length == 0) {
+        bool with = symbols_lookup_here(r->scope, node->text, 0);
+        return node->op == TOK_DOT || !with ? &r->s->symbols->main : NULL;
+    }
+    if (node->kind != AST_NAME || own_member(r, node)) {
+        return NULL;
+    }
+    const symbol_t *sym = lookup(r, node);
+    return sym && sym->kind == SYM_NAMESPACE ? sym->members : NULL;
+}
+
+/**
+ * Makes Space.Type(arguments), a namespace's TYPE's constructor called,
+ * the RECORD it makes, as Type(arguments) is.
+ *
+ * @param r     the pass
+ * @param node  the MEMBER, made a NAME, which becomes the RECORD
+ * @param type  the TYPE
+ */
+static void space_record(resolver_t *r, ast_node_t *node, symbol_t *type) {
+    ast_node_t *name = ast_new(r->s->arena, AST_NAME, node->line);
+    name->text       = node->text;
+    name->length     = node->length;
+    name->symbol     = type;
+    node->kind       = AST_RECORD;
+    node->op         = TOK_IDENTIFIER;
+    node->c          = name;
+}
+
+/**
+ * Makes a member of a namespace written Space.name its NAME, the symbol
+ * found (UNDEFINED SYMBOL for none, as fbc says; so also for a variable
+ * of the program's not SHARED, ..name, which fbc keeps in its main
+ * procedure); a namespace or
+ * TYPE (or ENUM) only where another "." follows (EXPECTED PERIOD ('.')
+ * after a namespace, VARIABLE NOT DECLARED after a TYPE), but a TYPE's
+ * constructor call, Space.Type(arguments), which becomes the record it
+ * makes, as Type(arguments) does.
+ *
+ * @param r          the pass
+ * @param node       the MEMBER
+ * @param space      the namespace's scope (the main program's for ..name)
+ * @param qualifier  true if another MEMBER follows it
+ * @return           true if it became a RECORD, to resolve as one
+ */
+static bool space_member(resolver_t *r, ast_node_t *node, const scope_t *space, bool qualifier) {
+    symbol_t *sym = symbols_member(space, node->text, node->length);
+    bool      local =
+        sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY) && !(sym->flags & SYM_SHARED);
+    if (!sym || local) {
+        semantic_raise_early(r->s, BASIC_ERR_UNDEFINED_SYMBOL, node->line);
+    }
+    node->kind = AST_NAME;
+    node->b    = NULL;
+    if (sym->kind == SYM_TYPE && !qualifier && (node->flags & AST_PARENS)
+        && semantic_initialized(sym)) {
+        space_record(r, node, sym);
+        return true;
+    }
+    if (sym->kind == SYM_TYPE || sym->kind == SYM_NAMESPACE) {
+        if (!qualifier) {
+            semantic_raise(r->s,
+                           sym->kind == SYM_NAMESPACE ? BASIC_ERR_EXPECTED_PERIOD
+                                                      : BASIC_ERR_VARIABLE_NOT_DECLARED,
+                           node->line);
+        }
+        node->symbol = sym;
+        return false;
+    }
+    use_name(r, node, overload_function(r, sym));
+    name_arguments(r, node);
+    return false;
+}
+
+/**
+ * Resolves a statement that calls a namespace's SUB or FUNCTION,
+ * Space.name [arguments]: it becomes a CALL of it, as if named alone.
+ *
+ * @param r     the pass
+ * @param node  the CALL, its MEMBER in b
+ * @return      true if it was one
+ */
+static bool space_call(resolver_t *r, ast_node_t *node) {
+    const ast_node_t *member = node->b;
+    const scope_t    *space  = member->kind == AST_MEMBER ? space_path(r, member->b) : NULL;
+    if (!space) {
+        return false;
+    }
+    symbol_t *sym = symbols_member(space, member->text, member->length);
+    if (!sym) {
+        semantic_raise_early(r->s, BASIC_ERR_UNDEFINED_SYMBOL, node->line);
+    }
+    node->text   = member->text;
+    node->length = member->length;
+    node->b      = NULL;
+    call_symbol(r, node, sym);
+    resolve_arguments(r, node->a, node->symbol->parameters, BASIC_ERR_ARGUMENT_COUNT_MISMATCH);
+    return true;
+}
+
+/**
+ * Checks a NAMESPACE where it stands: a name the scope it is in has for
+ * anything else declared above it, a TYPE or a procedure included, is
+ * DUPLICATED DEFINITION, as fbc says (anything below it is EXPECTED
+ * PERIOD ('.'): semantic_expect_free_name).
+ *
+ * @param r     the pass
+ * @param node  the NAMESPACE
+ */
+static void namespace_statement(resolver_t *r, const ast_node_t *node) {
+    for (const symbol_t *sym = r->scope->symbols; sym && node->length > 0; sym = sym->next) {
+        if (sym->kind != SYM_NAMESPACE && symbols_named(sym, node->text, node->length)) {
+            semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
+        }
+    }
+}
+
+/**
+ * Resolves USING: each namespace it names (UNDEFINED SYMBOL for a name
+ * that is none, or one opened only below, as fbc says) lets the scope it stands in, and every one
+ * inside that, name the namespace's members alone (symbols_lookup).
+ *
+ * @param r     the pass
+ * @param node  the USING
+ */
+static void using_statement(resolver_t *r, const ast_node_t *node) {
+    for (const ast_node_t *name = node->a; name; name = name->next) {
+        const symbol_t *space = semantic_namespace(r->s, name);
+        if (!space || space->line > name->line) {
+            semantic_raise(r->s, BASIC_ERR_UNDEFINED_SYMBOL, name->line);
+        }
+        bool already = false;
+        for (const import_t *i = r->scope->imports; i; i = i->next) {
+            already = already || i->space == space;
+        }
+        if (already) {
+            continue;
+        }
+
+        /* The main program's lives as long as its symbols do. */
+        ast_arena_t *arena  = r->scope == &r->s->symbols->main ? r->s->symbols->arena : r->s->arena;
+        import_t    *import = ast_alloc(arena, sizeof(import_t), name->line);
+        import->space       = space;
+        import->next        = r->scope->imports;
+        r->scope->imports   = import;
+    }
+}
+
+/**
  * Resolves a node as the walk reaches it. Declarations are resolved here
  * whole, their parts included.
  *
@@ -2002,6 +2263,12 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_ENUM:
         enum_statement(r, node);
         return false;
+    case AST_NAMESPACE:
+        namespace_statement(r, node);
+        return false;
+    case AST_USING:
+        using_statement(r, node);
+        return false;
     case AST_DECLARE:
         parameter_defaults(r, node, NULL); /* the rest is its definition's to resolve */
         return false;
@@ -2036,8 +2303,12 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         name_arguments(r, node);
         return false;
     case AST_MEMBER: {
-        bool qualifier = r->qualifier;
-        r->qualifier   = false;
+        bool           qualifier = r->qualifier;
+        const scope_t *space     = space_path(r, node->b);
+        r->qualifier             = false;
+        if (space) {
+            return space_member(r, node, space, qualifier) ? enter(v, node) : false;
+        }
         if (node->b->kind == AST_BASE) {
             resolve_base(r, node->b);
         } else if (!type_name(r, node->b)) {
@@ -2064,6 +2335,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             node->b->text   = node->text;
             node->b->length = node->length;
             node->b->b      = owner_node(r, node->line);
+        }
+        if (node->b && space_call(r, node)) {
+            return false;
         }
         if (node->b) {
             ast_walk(v, node->a);
@@ -2116,6 +2390,8 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
     if (node->kind == AST_SUB || node->kind == AST_FUNCTION) {
         validate_procedure_jumps(r->s, (ast_node_t *)node);
         pop(r);
+        r->scope     = r->outside;
+        r->s->scope  = r->scope == &r->s->symbols->main ? NULL : r->scope;
         r->procedure = NULL;
         r->s->within = NULL;
     } else if (node->kind == AST_FOR || node->kind == AST_WITH) {
@@ -2125,7 +2401,8 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
 
 /**
  * Opens a block's scope, with the TYPEs that stand in it. A procedure's
- * body shares the scope its parameters are in.
+ * body shares the scope its parameters are in; a NAMESPACE's statements
+ * are in the namespace's scope.
  *
  * @param v      the pass
  * @param owner  the statement the block belongs to
@@ -2133,6 +2410,11 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
  */
 static void enter_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
     resolver_t *r = (resolver_t *)v;
+    if (owner->kind == AST_NAMESPACE) {
+        r->scope    = owner->symbol->members; /* its TYPEs are collected already */
+        r->s->scope = r->scope;
+        return;
+    }
     if (owner->kind != AST_SUB && owner->kind != AST_FUNCTION) {
         push(r, false, owner->line);
     }
@@ -2149,7 +2431,7 @@ static void enter_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *l
 static void leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
     (void)list;
     if (owner->kind != AST_SUB && owner->kind != AST_FUNCTION) {
-        pop((resolver_t *)v);
+        pop((resolver_t *)v); /* a NAMESPACE's goes back to the scope it is in */
     }
 }
 
@@ -2162,7 +2444,14 @@ static void leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *l
 void resolve_symbols(semantic_t *s, ast_node_t *program) {
     resolver_t r = {
         { enter, leave, enter_block, leave_block },
-        s, &s->symbols->main, NULL, NULL, NULL, 0, false
+        s,
+        &s->symbols->main,
+        NULL,
+        NULL,
+        NULL,
+        0,
+        false,
+        NULL
     };
     ast_walk(&r.base, program);
 }

@@ -283,7 +283,10 @@
     X(EXPECTED_PP_ENDIF, "EXPECTED '#ENDIF'", 0)                                                   \
     X(EXPECTED_ENDMACRO, "EXPECTED 'ENDMACRO'", 0)                                                 \
     X(ASSERT_FAILED, "#ASSERT CONDITION FAILED", 0)                                                \
-    X(USER_ERROR, "", 0)
+    X(USER_ERROR, "", 0)                                                                           \
+    X(EXPECTED_END_NAMESPACE, "EXPECTED 'END NAMESPACE'", 0)                                       \
+    X(END_NAMESPACE_WITHOUT_NAMESPACE, "END NAMESPACE WITHOUT NAMESPACE", 0)                       \
+    X(ILLEGAL_INSIDE_NAMESPACE, "ILLEGAL INSIDE A NAMESPACE BLOCK", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

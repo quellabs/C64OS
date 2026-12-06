@@ -141,6 +141,7 @@
     X(MKDIR, "MKDIR")               \
     X(MOD, "MOD")                   \
     X(NAME, "NAME")                 \
+    X(NAMESPACE, "NAMESPACE")       \
     X(NEW, "NEW")                   \
     X(NEXT, "NEXT")                 \
     X(NOT, "NOT")                   \

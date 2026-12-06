@@ -40,6 +40,7 @@ static bool has_body(ast_kind_t kind) {
     case AST_CASE:
     case AST_SUB:
     case AST_FUNCTION:
+    case AST_NAMESPACE:
         return true;
     default:
         return false;

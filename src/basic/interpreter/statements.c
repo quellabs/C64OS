@@ -735,15 +735,66 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
 }
 
 /**
- * Makes the TYPEs' STATIC fields that DIM Type.name defines, before the
- * program's first statement runs, as FreeBASIC makes them; they are
- * destroyed when it ends, with the STATIC variables.
+ * Gives a variable VAR declares its starting value, or binds a reference
+ * VAR declares to what it refers to.
+ *
+ * @param in    the interpreter
+ * @param decl  the DECL, its value in b
+ * @return      true for a variable, false for a reference
+ */
+static bool start_valued(interp_t *in, const ast_node_t *decl) {
+    if (decl->flags & AST_BYREF) {
+        bind_reference(in, decl);
+        return false;
+    }
+    cell_t value = settle_start(in, decl->b, eval(in, decl->b));
+    store(in, decl->symbol, variable_cell(in, decl->symbol), value, decl->line);
+    return true;
+}
+
+/**
+ * Makes the variables a NAMESPACE declares, and those of the namespaces
+ * in it, in order (namespaces_define).
+ *
+ * @param in    the interpreter
+ * @param node  the NAMESPACE
+ */
+static void namespace_define(interp_t *in, const ast_node_t *node) {
+    for (const ast_node_t *stmt = node->body; stmt; stmt = stmt->next) {
+        if (stmt->kind == AST_NAMESPACE) {
+            namespace_define(in, stmt);
+        }
+        for (const ast_node_t *decl = stmt->a; stmt->kind == AST_DIM && decl; decl = decl->next) {
+            if (decl->flags & AST_BYREF) {
+                bind_reference(in, decl);
+                continue;
+            }
+            dim_start(in, decl);
+            statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+        }
+        for (const ast_node_t *decl = stmt->a; stmt->kind == AST_VAR && decl; decl = decl->next) {
+            if (start_valued(in, decl)) {
+                statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+            }
+        }
+    }
+}
+
+/**
+ * Makes the TYPEs' STATIC fields that DIM Type.name defines, and the
+ * variables of the namespaces, before the program's first statement runs,
+ * as FreeBASIC makes them (their starting values are known by then); they
+ * are destroyed when it ends, with the STATIC variables. Where a NAMESPACE
+ * stands, nothing is left to run.
  *
  * @param in       the interpreter
  * @param program  the program's statements
  */
 void statics_define(interp_t *in, const ast_node_t *program) {
     for (const ast_node_t *node = program; node; node = node->next) {
+        if (node->kind == AST_NAMESPACE) {
+            namespace_define(in, node);
+        }
         for (const ast_node_t *decl = node->a; node->kind == AST_DIM && decl; decl = decl->next) {
             if (decl->symbol->flags & SYM_STATIC_MEMBER) {
                 dim_start(in, decl);
@@ -764,13 +815,9 @@ static void exec_valued(interp_t *in, const ast_node_t *node) {
         if (first_time_only(decl->symbol, decl)) {
             continue;
         }
-        if (decl->flags & AST_BYREF) {
-            bind_reference(in, decl);
-            continue;
+        if (start_valued(in, decl)) {
+            keep_declared(in, decl);
         }
-        cell_t value = settle_start(in, decl->b, eval(in, decl->b));
-        store(in, decl->symbol, variable_cell(in, decl->symbol), value, decl->line);
-        keep_declared(in, decl);
     }
 }
 

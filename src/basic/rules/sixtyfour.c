@@ -19,14 +19,17 @@
 #include "basic/rules/rules.h"
 
 /**
- * Whether the parser is at SixtyFour followed by ".".
+ * Whether the parser is at SixtyFour followed by ".", the system's
+ * namespace: not once the program has opened a NAMESPACE SixtyFour of its
+ * own, whose members the name then reaches, as in FreeBASIC, which has no
+ * such namespace.
  *
  * @param p  the parser
  * @return   true if it is
  */
 bool rule_at_sixtyfour(const parser_t *p) {
     token_t t = lexer_peek(&p->lx);
-    if (t.type != TOK_IDENTIFIER || lexer_lookahead(&p->lx) != TOK_DOT) {
+    if (p->own_sixtyfour || t.type != TOK_IDENTIFIER || lexer_lookahead(&p->lx) != TOK_DOT) {
         return false;
     }
     ast_node_t name = { .text = p->lx.source + t.offset, .length = t.length };

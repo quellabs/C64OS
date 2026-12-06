@@ -19,8 +19,10 @@
  *   NAME      text; a: the arguments or indexes, flags PARENS if written
  *             with parentheses (a variable, an array element or a call:
  *             which one is for the semantic analysis to tell); as a
- *             type's name, b: the NAME of the TYPE it is inside, for
- *             Type.Enum
+ *             type's name, b: the NAME of the TYPE or namespace it is
+ *             inside, for Type.Enum, Space.Type; length 0 for the record
+ *             of the innermost WITH (".field"), or, outside one or with
+ *             op TOK_DOT (written ".."), the program itself: "..name"
  *   BUILTIN   op: the function's keyword (TOK_LEFT); a: the arguments
  *   UNARY     op: TOK_MINUS, TOK_PLUS or TOK_NOT; a: the operand
  *   BINARY    op: the operator's token; a, b: the operands
@@ -103,7 +105,8 @@
  *             (flags ZSTRING for ZSTRING * n, which also has op
  *             TOK_STRING) (for a parameter, b: the value a call that
  *             leaves it out passes); d: in a DIM, the TYPE's NAME of
- *             Type.name, which defines its STATIC field; flags ARRAY (the
+ *             Type.name or Space.Type.name, which defines its STATIC
+ *             field; flags ARRAY (the
  *             dimensions may be empty: names()), BYREF, BYVAL (in a
  *             DIM or VAR, BYREF for a reference: b is what it refers to;
  *             a ZSTRING one may have no length)
@@ -147,7 +150,10 @@
  *   RESTORE   text: the label, if any
  *   SHOW      text: what to show (DRIVES, PCI or USB)
  *   SUB       text: the name; a: the parameters (DECLs); body; d: for a
- *             member procedure (SUB Vec.show), the TYPE's name (a NAME);
+ *             member procedure (SUB Vec.show), the TYPE's name (a NAME),
+ *             or for one of a namespace's defined outside it (SUB
+ *             Space.show), the namespace's, with the NAME of the one it
+ *             is inside in b (SUB Space.Vec.show);
  *             b: a STRING, its calling convention in op (TOK_CDECL,
  *             TOK_STDCALL, TOK_PASCAL; TOK_NONE if none is written) and
  *             its ALIAS in text (length 0 without one).
@@ -190,6 +196,12 @@
  *             how many elements on, or that count alone: rule_enum);
  *             flags EXPLICIT; number: the line of its END ENUM
  *   SCOPE     body: a block with a scope of its own (SCOPE ... END SCOPE)
+ *   NAMESPACE text: the name (length 0 for one without); body: its
+ *             declarations; number: the line of its END NAMESPACE.
+ *             NAMESPACE A.B is a NAMESPACE A holding a NAMESPACE B, both
+ *             ended by its END NAMESPACE; symbol: the namespace
+ *   USING     a: the namespaces, NAMEs, each with the NAME of the one it
+ *             is inside in b (USING A.B)
  *   WITH      a: the record; body; text of length 0: the name of the
  *             block's variable for the record, which ".field" uses (a
  *             NAME of length 0 before the MEMBER)
@@ -268,6 +280,8 @@ typedef enum {
     AST_IS,
     AST_BASE,
     AST_BASE_INIT,
+    AST_NAMESPACE,
+    AST_USING,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). TYPE_DOUBLE stands for

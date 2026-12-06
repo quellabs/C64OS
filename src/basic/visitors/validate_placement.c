@@ -252,7 +252,8 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
 }
 
 /**
- * Counts a block opening.
+ * Counts a block opening. A NAMESPACE's statements are in no block: they
+ * stand as in the program itself.
  *
  * @param v      the pass
  * @param owner  the statement it belongs to
@@ -260,8 +261,9 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
  */
 static void enter_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
     (void)list;
-    (void)owner;
-    ((placement_t *)v)->blocks++;
+    if (owner->kind != AST_NAMESPACE) {
+        ((placement_t *)v)->blocks++;
+    }
 }
 
 /**
@@ -273,8 +275,9 @@ static void enter_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *l
  */
 static void leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
     (void)list;
-    (void)owner;
-    ((placement_t *)v)->blocks--;
+    if (owner->kind != AST_NAMESPACE) {
+        ((placement_t *)v)->blocks--;
+    }
 }
 
 /**

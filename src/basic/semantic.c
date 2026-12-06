@@ -246,18 +246,54 @@ symbol_t *semantic_inner_enum(const symbol_t *type, const ast_node_t *name) {
 }
 
 /**
- * The TYPE a name stands for where it is used, past any variable, CONST
- * or procedure that shares its name (symbols_find_kind): Type.Enum's
- * ENUM inside its TYPE; inside a TYPE or its member procedure
- * (s->within), one of its ENUMs; else one of the block being resolved or
- * a block around it (s->scope), else the program's.
+ * The scope the analysis is in: the block, procedure or namespace being
+ * resolved (s->scope), else the main program's.
+ *
+ * @param s  the analysis
+ * @return   the scope
+ */
+scope_t *semantic_scope(const semantic_t *s) {
+    return s->scope ? (scope_t *)s->scope : &s->symbols->main;
+}
+
+/**
+ * The namespace a name stands for where it is used: Outer.Inner's inside
+ * its outer namespace, else one seen in the scope the analysis is in
+ * (semantic_scope) or among the namespaces USING names there.
+ *
+ * @param s     the analysis
+ * @param name  the NAME, with the NAME of the namespace it is inside in b
+ * @return      the namespace, or NULL if the name is none
+ */
+symbol_t *semantic_namespace(semantic_t *s, const ast_node_t *name) {
+    symbol_t *sym;
+    if (name->kind != AST_NAME) {
+        return NULL;
+    }
+    if (name->b) {
+        const symbol_t *outer = semantic_namespace(s, name->b);
+        sym = outer ? symbols_find_kind(outer->members->symbols, name->text, name->length, false)
+                    : NULL;
+    } else {
+        sym = symbols_lookup(semantic_scope(s), name->text, name->length);
+    }
+    return sym && sym->kind == SYM_NAMESPACE ? sym : NULL;
+}
+
+/**
+ * Finds the TYPE a name stands for (semantic_type).
  *
  * @param s     the analysis
  * @param name  the NAME
  * @return      the TYPE, or NULL if there is none of that name
  */
-symbol_t *semantic_type(semantic_t *s, const ast_node_t *name) {
+static symbol_t *find_type(semantic_t *s, const ast_node_t *name) {
+    bool ambiguous;
     if (name->kind == AST_NAME && name->b) {
+        const symbol_t *space = semantic_namespace(s, name->b);
+        if (space) {
+            return symbols_find_kind(space->members->symbols, name->text, name->length, true);
+        }
         const symbol_t *outer = semantic_type(s, name->b);
         return outer ? semantic_inner_enum(outer, name) : NULL;
     }
@@ -265,13 +301,39 @@ symbol_t *semantic_type(semantic_t *s, const ast_node_t *name) {
     if (inner) {
         return inner;
     }
-    for (const scope_t *scope = s->scope; scope; scope = scope->outer) {
+    for (const scope_t *scope = semantic_scope(s); scope; scope = scope->outer) {
         symbol_t *sym = symbols_find_kind(scope->symbols, name->text, name->length, true);
         if (sym) {
             return sym;
         }
     }
-    return symbols_find_kind(s->symbols->main.symbols, name->text, name->length, true);
+    return symbols_imported(semantic_scope(s), name->text, name->length, true, &ambiguous);
+}
+
+/**
+ * The TYPE a name stands for where it is used, past any variable, CONST
+ * or procedure that shares its name (symbols_find_kind): Type.Enum's
+ * ENUM inside its TYPE, Space.Type's in its namespace; inside a TYPE or
+ * its member procedure (s->within), one of its ENUMs; else one of the
+ * block, procedure or namespace being resolved or one around it
+ * (semantic_scope), else one of a namespace USING names there. A NAME
+ * keeps the TYPE it was found to stand for, where it is written: a later
+ * pass, wherever it looks from (a call of a namespace's procedure), finds
+ * the same.
+ *
+ * @param s     the analysis
+ * @param name  the NAME
+ * @return      the TYPE, or NULL if there is none of that name
+ */
+symbol_t *semantic_type(semantic_t *s, const ast_node_t *name) {
+    if (name->kind == AST_NAME && name->symbol && name->symbol->kind == SYM_TYPE) {
+        return name->symbol;
+    }
+    symbol_t *sym = find_type(s, name);
+    if (sym && name->kind == AST_NAME) {
+        ((ast_node_t *)name)->symbol = sym;
+    }
+    return sym;
 }
 
 /**
@@ -306,6 +368,37 @@ static void expect_free_member_name(semantic_t *s, const ast_node_t *named) {
 }
 
 /**
+ * Checks a name declared below a namespace of the same name seen where it
+ * is declared, as fbc does: it takes the name for the namespace's, the
+ * start of Space.name, so EXPECTED PERIOD ('.'); for a parameter,
+ * DUPLICATED DEFINITION, but only for a namespace in the scope its
+ * procedure is declared in (a namespace's SUB may have a parameter named
+ * as the namespace). A label may have the name.
+ *
+ * @param s      the analysis
+ * @param named  the node that declares the name
+ * @param how    what declares it (semantic_name_t)
+ */
+void semantic_expect_no_namespace(semantic_t *s, const ast_node_t *named, semantic_name_t how) {
+    scope_t *scope = semantic_scope(s);
+    scope_t *home  = scope;
+    while (home->outer && !home->space) {
+        home = home->outer; /* the namespace, or the program, the procedure is declared in */
+    }
+    const symbol_t *sym = how == SEMANTIC_NAME_PARAMETER
+                              ? symbols_find_kind(home->symbols, named->text, named->length, false)
+                              : symbols_lookup(scope, named->text, named->length);
+    if (!sym || sym->kind != SYM_NAMESPACE || sym->line > named->line
+        || how == SEMANTIC_NAME_LABEL) {
+        return;
+    }
+    semantic_raise(s,
+                   how == SEMANTIC_NAME_PARAMETER ? BASIC_ERR_DUPLICATED_DEFINITION
+                                                  : BASIC_ERR_EXPECTED_PERIOD,
+                   named->line);
+}
+
+/**
  * Checks a name declared below a TYPE of the same name that keeps its
  * name to itself (symbols_unique), with fbc's error: DUPLICATED
  * DEFINITION, or EXPECTED PERIOD ('.') where fbc takes the name for the
@@ -319,6 +412,7 @@ static void expect_free_member_name(semantic_t *s, const ast_node_t *named) {
  * @param how   what declares it (semantic_name_t)
  */
 void semantic_expect_free_name(semantic_t *s, const ast_node_t *named, semantic_name_t how) {
+    semantic_expect_no_namespace(s, named, how);
     if (s->within) {
         expect_free_member_name(s, named);
         return;

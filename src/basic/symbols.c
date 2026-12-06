@@ -41,7 +41,7 @@ static void predefine_boolean(symbols_t *table, const char *name, int64_t value)
  */
 void symbols_init(symbols_t *table, ast_arena_t *arena) {
     table->arena   = arena;
-    table->main    = (scope_t){ NULL, NULL, false };
+    table->main    = (scope_t){ .outer = NULL };
     table->globals = 0;
 
     /* OBJECT, the TYPE others extend for their records to know their TYPE:
@@ -67,7 +67,8 @@ void symbols_init(symbols_t *table, ast_arena_t *arena) {
  * @return       the mark, for symbols_rollback
  */
 symbols_mark_t symbols_mark(const symbols_t *table) {
-    return (symbols_mark_t){ table->arena->used, table->main.symbols, table->globals };
+    return (symbols_mark_t){ table->arena->used, table->main.symbols, table->main.imports,
+                             table->globals };
 }
 
 /**
@@ -79,6 +80,7 @@ symbols_mark_t symbols_mark(const symbols_t *table) {
 void symbols_rollback(symbols_t *table, symbols_mark_t mark) {
     table->arena->used  = mark.used;
     table->main.symbols = mark.first;
+    table->main.imports = mark.imports;
     table->globals      = mark.globals;
 }
 
@@ -290,11 +292,12 @@ symbol_t *symbols_add(ast_arena_t *arena, symbol_t **list, const ast_node_t *nam
  * Whether a symbol of the main program is seen inside a SUB or FUNCTION.
  *
  * @param s  the symbol
- * @return   true for SUBs, FUNCTIONs, CONSTs and DIM SHARED variables
+ * @return   true for SUBs, FUNCTIONs, CONSTs, namespaces and DIM SHARED
+ *           variables (a namespace's are all SHARED)
  */
 static bool seen_inside(const symbol_t *s) {
     return s->kind == SYM_SUB || s->kind == SYM_FUNCTION || s->kind == SYM_CONST
-           || (s->flags & SYM_SHARED);
+           || s->kind == SYM_NAMESPACE || (s->flags & SYM_SHARED);
 }
 
 /**
@@ -319,7 +322,9 @@ bool symbols_is_place(const ast_node_t *node) {
 
 /**
  * Finds what a name stands for where it is used: in the innermost scope
- * that has it, going outwards. A TYPE is found only where no scope has
+ * that has it, going outwards (a namespace's scope among them, inside it);
+ * else a member of a namespace USING names, as fbc looks in those last
+ * (symb.bas, hsymbLookupNS). A TYPE is found only where no scope has
  * anything else of its name (TYPE true leaves TRUE as it was).
  *
  * @param scope   the scope it is used in
@@ -328,6 +333,79 @@ bool symbols_is_place(const ast_node_t *node) {
  * @return        the symbol, or NULL if the name is not declared there
  */
 symbol_t *symbols_lookup(const scope_t *scope, const char *name, uint32_t length) {
+    bool      ambiguous;
+    symbol_t *sym = symbols_lookup_here(scope, name, length);
+    if (!sym) {
+        sym = symbols_imported(scope, name, length, false, &ambiguous);
+    }
+    if (!sym) {
+        sym = symbols_imported(scope, name, length, true, &ambiguous);
+    }
+    return sym;
+}
+
+/**
+ * Finds a member of a namespace, or of the program itself (..name): one
+ * declared in it, past its TYPEs, else a TYPE, else an element of one of
+ * its ENUMs not written EXPLICIT, which fbc imports into the namespace.
+ *
+ * @param scope   the namespace's scope, or the main program's
+ * @param name    the name
+ * @param length  its length
+ * @return        the member, or NULL if it has none of the name
+ */
+symbol_t *symbols_member(const scope_t *scope, const char *name, uint32_t length) {
+    symbol_t *list = scope->symbols;
+    symbol_t *sym  = symbols_find_kind(list, name, length, false);
+    if (!sym) {
+        sym = symbols_find_kind(list, name, length, true);
+    }
+    for (const symbol_t *t = list; t && !sym; t = t->next) {
+        if (t->kind == SYM_TYPE && (t->flags & SYM_ENUM) && !(t->node->flags & AST_EXPLICIT)) {
+            sym = symbols_find(t->statics, name, length);
+        }
+    }
+    return sym;
+}
+
+/**
+ * Finds a name among the members of the namespaces USING names in a scope
+ * or one around it. Two namespaces with a member of the name leave it to
+ * their names, as fbc says (AMBIGUOUS SYMBOL ACCESS ...).
+ *
+ * @param scope      the scope it is used in
+ * @param name       the name
+ * @param length     its length
+ * @param type       true to look for a TYPE, false for anything else
+ * @param ambiguous  gets whether two namespaces have one
+ * @return           the first found, or NULL if none has one
+ */
+symbol_t *symbols_imported(const scope_t *scope, const char *name, uint32_t length, bool type,
+                           bool *ambiguous) {
+    symbol_t *found = NULL;
+    *ambiguous      = false;
+    for (const scope_t *at = scope; at; at = at->outer) {
+        for (const import_t *i = at->imports; i; i = i->next) {
+            symbol_t *sym = symbols_find_kind(i->space->members->symbols, name, length, type);
+            if (sym && found && sym != found) {
+                *ambiguous = true;
+            }
+            found = found ? found : sym;
+        }
+    }
+    return found;
+}
+
+/**
+ * Finds what a name stands for in a scope or one around it, as
+ * symbols_lookup does, but not among the namespaces USING names.
+ *
+ * @param scope   the scope it is used in
+ * @param name    the name
+ * @param length  its length
+ * @return        the symbol, or NULL if the name is not declared there
+ */
+symbol_t *symbols_lookup_here(const scope_t *scope, const char *name, uint32_t length) {
     bool inside = false; /* past a SUB's or FUNCTION's own scope */
 
     for (const scope_t *at = scope; at; at = at->outer) {

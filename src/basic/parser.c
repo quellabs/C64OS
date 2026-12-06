@@ -22,16 +22,18 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     if (!prompt) {
         lexer_mode(&p->lx, 0);
     }
-    p->arena      = arena;
-    p->errors     = errors;
-    p->prompt     = prompt;
-    p->depth      = 0;
-    p->procedure  = false;
-    p->routine    = NULL;
-    p->all_static = false;
-    p->types      = NULL;
-    p->owner      = NULL;
-    p->next       = NULL;
+    p->arena         = arena;
+    p->errors        = errors;
+    p->prompt        = prompt;
+    p->depth         = 0;
+    p->spaces        = 0;
+    p->own_sixtyfour = false;
+    p->procedure     = false;
+    p->routine       = NULL;
+    p->all_static    = false;
+    p->types         = NULL;
+    p->owner         = NULL;
+    p->next          = NULL;
 }
 
 /**
@@ -385,6 +387,8 @@ block_end_t parser_block_end(const parser_t *p) {
         return BLOCK_END_PROPERTY;
     case TOK_OPERATOR:
         return BLOCK_END_OPERATOR;
+    case TOK_NAMESPACE:
+        return BLOCK_END_NAMESPACE;
     default:
         return BLOCK_END_NONE;
     }
@@ -417,6 +421,8 @@ static basic_error_code_t unopened_error(block_end_t end) {
         return BASIC_ERR_END_SCOPE_WITHOUT_SCOPE;
     case BLOCK_END_CASE:
         return BASIC_ERR_CASE_WITHOUT_SELECT;
+    case BLOCK_END_NAMESPACE:
+        return BASIC_ERR_END_NAMESPACE_WITHOUT_NAMESPACE;
     default:
         return BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE; /* END SUB, END OPERATOR ... */
     }
@@ -447,6 +453,7 @@ static basic_error_code_t expected_end(uint32_t ends) {
         { BLOCK_END_DESTRUCTOR,  BASIC_ERR_EXPECTED_END_DESTRUCTOR  },
         { BLOCK_END_PROPERTY,    BASIC_ERR_EXPECTED_END_PROPERTY    },
         { BLOCK_END_OPERATOR,    BASIC_ERR_EXPECTED_END_OPERATOR    },
+        { BLOCK_END_NAMESPACE,   BASIC_ERR_EXPECTED_END_NAMESPACE   },
     };
 
     for (uint32_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++) {
@@ -527,6 +534,9 @@ static ast_node_t *block(parser_t *p, uint32_t ends) {
 
         /* A label, or a statement, which must end at ":" or the line's end. */
         ast_node_t *node = label(p);
+        if (node && parser_in_namespace(p)) {
+            parser_raise(p, BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, node->line);
+        }
         if (!node) {
             node = parser_statement(p);
             if (lexer_peek(&p->lx).type == TOK_ELSE || !parser_at_statement_end(p)) {
@@ -568,6 +578,65 @@ ast_node_t *parser_statements(parser_t *p, uint32_t ends) {
     ast_node_t *body = block(p, ends);
     p->depth--;
     return body;
+}
+
+/**
+ * Reads the statements of a NAMESPACE, up to its END NAMESPACE. They
+ * stand as in the program itself, outside any block: a SUB or TYPE may
+ * be among them.
+ *
+ * @param p  the parser
+ * @return   the statements, as a list
+ */
+ast_node_t *parser_namespace_body(parser_t *p) {
+    return block(p, BLOCK_ENDS(BLOCK_END_NAMESPACE));
+}
+
+/**
+ * Whether the statement being read stands directly in a NAMESPACE, not in
+ * a procedure inside it.
+ *
+ * @param p  the parser
+ * @return   true if it does
+ */
+bool parser_in_namespace(const parser_t *p) {
+    return p->spaces > 0 && p->depth == 0;
+}
+
+/**
+ * Whether a statement may stand directly in a NAMESPACE, as fbc allows
+ * (cCompStmtIsAllowed): declarations of variables, CONSTs, TYPEs, ENUMs,
+ * procedures and namespaces, and USING; nothing that runs.
+ *
+ * @param p  the parser, at the statement's first token
+ * @return   true if it may
+ */
+static bool declares(const parser_t *p) {
+    switch (lexer_peek(&p->lx).type) {
+    case TOK_DIM:
+    case TOK_STATIC:
+    case TOK_VAR:
+    case TOK_CONST:
+    case TOK_TYPE:
+    case TOK_ENUM:
+    case TOK_SUB:
+    case TOK_FUNCTION:
+    case TOK_PROPERTY:
+    case TOK_CONSTRUCTOR:
+    case TOK_DESTRUCTOR:
+    case TOK_OPERATOR:
+    case TOK_VIRTUAL:
+    case TOK_ABSTRACT:
+    case TOK_DECLARE:
+    case TOK_PRIVATE:
+    case TOK_PUBLIC:
+    case TOK_NAMESPACE:
+    case TOK_USING:
+    case TOK_HASH:
+        return true;
+    default:
+        return false;
+    }
 }
 
 /**
@@ -626,6 +695,9 @@ token_type_t parser_after_group(parser_t *p) {
  */
 ast_node_t *parser_statement(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
+    if (parser_in_namespace(p) && !declares(p)) {
+        parser_raise(p, BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, t.line);
+    }
     if (parser_own_field(p, t)) {
         return rule_assignment(p);
     }
@@ -710,6 +782,10 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_with(p);
     case TOK_SCOPE:
         return rule_scope(p);
+    case TOK_NAMESPACE:
+        return rule_namespace(p);
+    case TOK_USING:
+        return rule_using(p);
     case TOK_DOT:
         return rule_assignment(p);
     case TOK_SELECT:

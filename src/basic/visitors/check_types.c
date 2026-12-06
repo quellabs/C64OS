@@ -1119,15 +1119,17 @@ static bool user_overload_fits(semantic_t *s, const symbol_t *proc, ast_node_t *
 /**
  * Chooses, for a call of a SUB or FUNCTION that others of its name
  * overload (SUB name OVERLOAD), the one that fits the arguments best, as
- * for a member procedure (select_overload).
+ * for a member procedure (select_overload): among those of its scope, the
+ * main program's or its namespace's.
  *
  * @param s     the analysis
  * @param node  the NAME or CALL, resolved to one of them
  */
 static void choose_procedure(semantic_t *s, ast_node_t *node) {
-    if (node->symbol->flags & SYM_OVERLOADED) {
-        node->symbol = select_overload(s, s->symbols->main.symbols, node->symbol, node->a,
-                                       node->line, OVERLOAD_REQUIRED);
+    const symbol_t *sym = node->symbol;
+    if (sym->flags & SYM_OVERLOADED) {
+        node->symbol = select_overload(s, sym->home ? sym->home->symbols : s->symbols->main.symbols,
+                                       sym, node->a, node->line, OVERLOAD_REQUIRED);
     }
 }
 
@@ -1145,7 +1147,8 @@ static const symbol_t *user_overload(semantic_t *s, const symbol_t *user, ast_no
     if (!user || !(user->flags & SYM_OVERLOADED)) {
         return user && user_overload_fits(s, user, args) ? user : NULL;
     }
-    for (const symbol_t *m = s->symbols->main.symbols; m; m = m->next) {
+    for (const symbol_t *m = user->home ? user->home->symbols : s->symbols->main.symbols; m;
+         m                 = m->next) {
         if ((m->flags & SYM_OVERLOADED) && symbols_named(m, user->name, user->length)
             && user_overload_fits(s, m, args)) {
             return m;

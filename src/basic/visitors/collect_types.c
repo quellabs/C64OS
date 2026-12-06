@@ -83,6 +83,7 @@ typedef struct {
 static void enter_type(semantic_t *s, symbol_t **list, ast_node_t *node) {
     symbol_t *sym = symbols_add(s->symbols->arena, list, node, SYM_TYPE);
     sym->node     = node;
+    sym->home     = s->scope && s->scope->space ? (scope_t *)s->scope : NULL;
     node->symbol  = sym;
     if (node->kind == AST_ENUM) {
         sym->flags      = SYM_ENUM;
@@ -95,17 +96,26 @@ static void enter_type(semantic_t *s, symbol_t **list, ast_node_t *node) {
 
 /**
  * Enters a TYPE or an ENUM in the scope it stands in; one named as a TYPE
- * seen there is DUPLICATED DEFINITION.
+ * seen there is DUPLICATED DEFINITION. In a namespace only its own TYPEs
+ * count: one there may hide one outside. One named as a namespace seen
+ * there is EXPECTED PERIOD ('.'), as fbc says (semantic_expect_free_name).
  *
- * @param s     the analysis
- * @param list  the scope's symbols
- * @param node  the TYPE or ENUM
+ * @param s      the analysis
+ * @param scope  the scope
+ * @param node   the TYPE or ENUM
  */
-static void add_type(semantic_t *s, symbol_t **list, ast_node_t *node) {
-    if ((node->kind != AST_ENUM || node->length > 0) && semantic_type(s, node)) {
+static void add_type(semantic_t *s, scope_t *scope, ast_node_t *node) {
+    bool named = node->kind != AST_ENUM || node->length > 0;
+    if (named) {
+        semantic_expect_no_namespace(s, node, SEMANTIC_NAME_OTHER);
+    }
+    const symbol_t *seen = scope->space
+                               ? symbols_find_kind(scope->symbols, node->text, node->length, true)
+                               : semantic_type(s, node);
+    if (named && seen) {
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
-    enter_type(s, list, node);
+    enter_type(s, &scope->symbols, node);
 }
 
 /**
@@ -550,6 +560,56 @@ static bool readonly_type(const aliases_t *a, const ast_node_t *typed) {
 static bool replace_alias(ast_visitor_t *v, ast_node_t *node);
 
 /**
+ * Replaces the aliases of a procedure of a namespace, or of a TYPE's in
+ * one, defined outside it (SUB Space.name), as seen from in the
+ * namespace.
+ *
+ * @param v      the walk
+ * @param node   the SUB or FUNCTION
+ * @param scope  the namespace's scope
+ */
+static void in_namespace(ast_visitor_t *v, ast_node_t *node, const scope_t *scope) {
+    semantic_t    *s   = ((aliases_t *)v)->s;
+    const scope_t *was = s->scope;
+    s->scope           = scope;
+    ast_node_t *next   = node->next;
+    node->next         = NULL;
+    ast_walk(v, node); /* with next cut off: only this one */
+    node->next = next;
+    s->scope   = was;
+}
+
+/**
+ * Looks from inside a NAMESPACE's scope while its statements are walked.
+ *
+ * @param v      the walk
+ * @param owner  the statement the block belongs to
+ * @param list   its statements
+ */
+static void alias_enter_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
+    (void)list;
+    if (owner->kind == AST_NAMESPACE) {
+        ((aliases_t *)v)->s->scope = owner->symbol->members;
+    }
+}
+
+/**
+ * Looks from outside a NAMESPACE again once its statements are walked.
+ *
+ * @param v      the walk
+ * @param owner  the statement the block belongs to
+ * @param list   its statements
+ */
+static void alias_leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_node_t *list) {
+    (void)list;
+    if (owner->kind == AST_NAMESPACE) {
+        semantic_t    *s     = ((aliases_t *)v)->s;
+        const scope_t *outer = owner->symbol->members->outer;
+        s->scope             = outer == &s->symbols->main ? NULL : outer;
+    }
+}
+
+/**
  * Replaces the aliases of a TYPE or a member procedure, and in it, where
  * the TYPE's ENUMs are seen by their names alone (semantic_type).
  *
@@ -571,22 +631,47 @@ static void within_owner(ast_visitor_t *v, ast_node_t *node, const symbol_t *own
 }
 
 /**
+ * Walks a TYPE, or a procedure defined outside its namespace or TYPE
+ * (SUB Space.name, SUB Type.name), from where it belongs, if the walk is
+ * not there: its namespace's scope, then inside its TYPE (within_owner).
+ *
+ * @param v     the walk
+ * @param node  the node
+ * @return      true if it walked the node so
+ */
+static bool walk_from_home(ast_visitor_t *v, ast_node_t *node) {
+    semantic_t     *s     = ((aliases_t *)v)->s;
+    bool            proc  = (node->kind == AST_SUB || node->kind == AST_FUNCTION) && node->d;
+    const symbol_t *space = proc ? semantic_namespace(s, node->d) : NULL;
+    const symbol_t *owner = node->kind == AST_TYPE && node->op == TOK_NONE ? node->symbol
+                            : proc && !space ? semantic_type(s, node->d)
+                                             : NULL;
+    if (space && space->members != s->scope) {
+        in_namespace(v, node, space->members);
+        return true;
+    }
+    if (owner && owner->home && owner->home != s->scope) {
+        in_namespace(v, node, owner->home);
+        return true;
+    }
+    if (owner && owner != s->within) {
+        within_owner(v, node, owner);
+        return true;
+    }
+    return false;
+}
+
+/**
  * Gives a node that has a type what an alias in it stands for, CONST
  * included. Inside a TYPE or a member procedure, the TYPE's ENUMs are
- * seen (within_owner).
+ * seen (walk_from_home).
  *
  * @param v     the walk
  * @param node  the node
  * @return      true: go on into its operands
  */
 static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
-    semantic_t     *s     = ((aliases_t *)v)->s;
-    const symbol_t *owner = node->kind == AST_TYPE && node->op == TOK_NONE ? node->symbol
-                            : (node->kind == AST_SUB || node->kind == AST_FUNCTION) && node->d
-                                ? semantic_type(s, node->d)
-                                : NULL;
-    if (owner && owner != s->within) {
-        within_owner(v, node, owner);
+    if (walk_from_home(v, node)) {
         return false;
     }
     if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD
@@ -606,8 +691,8 @@ static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
 }
 
 /**
- * Replaces the aliases everywhere a type is written, after checking that
- * each stands for a type.
+ * Replaces the aliases everywhere a type is written, each looked up where
+ * it is written (in a namespace, from there).
  *
  * @param s        the analysis
  * @param program  the program's statements
@@ -615,15 +700,143 @@ static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
  */
 static void replace_aliases(semantic_t *s, ast_node_t *program, uint32_t count) {
     aliases_t a = {
-        { replace_alias, NULL, NULL, NULL },
+        { replace_alias, NULL, alias_enter_block, alias_leave_block },
         s, count
     };
-    for (const ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE && node->op != TOK_NONE) {
-            semantic_record(s, unalias(&a, node));
+    ast_walk(&a.base, program);
+}
+
+/* A step of collect, on one statement of a scope's. */
+typedef void (*step_t)(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count);
+
+/**
+ * Runs a step of collect on each statement of a list, then of every
+ * NAMESPACE in it, and so on, each looked at from its own scope.
+ *
+ * @param s        the analysis
+ * @param scope    the list's scope
+ * @param program  the statements
+ * @param step     the step
+ * @param count    how many TYPEs there are, which the step may count
+ */
+static void each_space(semantic_t *s, scope_t *scope, ast_node_t *program, step_t step,
+                       uint32_t *count) {
+    const scope_t *was = s->scope;
+    s->scope           = scope == &s->symbols->main ? NULL : scope;
+    for (ast_node_t *node = program; node; node = node->next) {
+        step(s, scope, node, count);
+    }
+    for (ast_node_t *node = program; node; node = node->next) {
+        if (node->kind == AST_NAMESPACE) {
+            each_space(s, node->symbol->members, node->body, step, count);
         }
     }
-    ast_walk(&a.base, program);
+    s->scope = was;
+}
+
+/**
+ * Enters the name of a TYPE or ENUM, counting it.
+ *
+ * @param s      the analysis
+ * @param scope  its scope
+ * @param node   the statement
+ * @param count  the count, increased
+ */
+static void enter_types(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count) {
+    if (node->kind == AST_TYPE || node->kind == AST_ENUM) {
+        add_type(s, scope, node);
+        (*count)++;
+    }
+}
+
+/**
+ * Gives a TYPE its ENUMs and base.
+ *
+ * @param s      the analysis
+ * @param scope  its scope
+ * @param node   the statement
+ * @param count  how many TYPEs there are
+ */
+static void link_types(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count) {
+    (void)scope;
+    (void)count;
+    if (node->kind == AST_TYPE && node->op == TOK_NONE) {
+        add_inner_enums(s, node->symbol);
+        link_base(s, node->symbol); /* before aliases: the base's ENUMs are seen */
+    }
+}
+
+/**
+ * Checks that an alias stands for a type, worked out from where it is
+ * written.
+ *
+ * @param s      the analysis
+ * @param scope  its scope
+ * @param node   the statement
+ * @param count  how many TYPEs there are: no chain of aliases is longer
+ */
+static void check_aliases(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count) {
+    (void)scope;
+    aliases_t a = {
+        { replace_alias, NULL, NULL, NULL },
+        s, *count
+    };
+    if (node->kind == AST_TYPE && node->op != TOK_NONE) {
+        semantic_record(s, unalias(&a, node));
+    }
+}
+
+/**
+ * Enters a TYPE's fields and member procedures.
+ *
+ * @param s      the analysis
+ * @param scope  its scope
+ * @param node   the statement
+ * @param count  how many TYPEs there are
+ */
+static void add_members(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count) {
+    (void)scope;
+    (void)count;
+    if (node->kind == AST_TYPE && node->op == TOK_NONE) {
+        add_fields(s, node->symbol);
+        add_methods(s, node->symbol);
+    }
+}
+
+/**
+ * Checks that a TYPE does not hold itself.
+ *
+ * @param s      the analysis
+ * @param scope  its scope
+ * @param node   the statement
+ * @param count  how many TYPEs there are
+ */
+static void expect_finite(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count) {
+    (void)scope;
+    if (node->kind == AST_TYPE && holds(node->symbol, node->symbol, *count)) {
+        semantic_raise(s, BASIC_ERR_RECURSIVE_TYPE, node->line);
+    }
+}
+
+/**
+ * Checks what a TYPE's records need, and notes whether it has a
+ * destructor to run.
+ *
+ * @param s      the analysis
+ * @param scope  its scope
+ * @param node   the statement
+ * @param count  how many TYPEs there are
+ */
+static void complete_types(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count) {
+    (void)scope;
+    (void)count;
+    if (node->kind == AST_TYPE && node->op == TOK_NONE) {
+        expect_field_records(s, node->symbol);
+        if (node->symbol->base) {
+            expect_base_records(s, node->symbol);
+        }
+        node->symbol->flags |= destructs(node->symbol) ? SYM_DESTRUCTS : 0;
+    }
 }
 
 /**
@@ -631,64 +844,68 @@ static void replace_aliases(semantic_t *s, ast_node_t *program, uint32_t count) 
  * first every TYPE's name, so fields may name TYPEs written below them,
  * then the aliases, then each TYPE's base, fields and member procedures,
  * in order (a base is written above), then the check that no TYPE holds
- * itself, then what its records need.
+ * itself, then what its records need. Each step runs on the NAMESPACEs in
+ * the list too, each from its own scope (each_space).
  *
  * @param s        the analysis
- * @param list     the scope's symbols
+ * @param scope    the scope
  * @param program  the statements
  * @return         how many TYPEs they have
  */
-static uint32_t collect(semantic_t *s, symbol_t **list, ast_node_t *program) {
+static uint32_t collect(semantic_t *s, scope_t *scope, ast_node_t *program) {
     uint32_t count = 0;
-    for (ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE || node->kind == AST_ENUM) {
-            add_type(s, list, node);
-            count++;
-        }
-    }
+    each_space(s, scope, program, enter_types, &count);
     if (count == 0) {
         return 0;
     }
-    for (const ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE && node->op == TOK_NONE) {
-            add_inner_enums(s, node->symbol);
-            link_base(s, node->symbol); /* before aliases: the base's ENUMs are seen */
-        }
-    }
+    each_space(s, scope, program, link_types, &count);
+    each_space(s, scope, program, check_aliases, &count);
     replace_aliases(s, program, count);
-
-    for (const ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE && node->op == TOK_NONE) {
-            add_fields(s, node->symbol);
-            add_methods(s, node->symbol);
-        }
-    }
-    for (const ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE && holds(node->symbol, node->symbol, count)) {
-            semantic_raise(s, BASIC_ERR_RECURSIVE_TYPE, node->line);
-        }
-    }
-    for (const ast_node_t *node = program; node; node = node->next) {
-        if (node->kind == AST_TYPE && node->op == TOK_NONE) {
-            expect_field_records(s, node->symbol);
-            if (node->symbol->base) {
-                expect_base_records(s, node->symbol);
-            }
-            node->symbol->flags |= destructs(node->symbol) ? SYM_DESTRUCTS : 0;
-        }
-    }
+    each_space(s, scope, program, add_members, &count);
+    each_space(s, scope, program, expect_finite, &count);
+    each_space(s, scope, program, complete_types, &count);
     return count;
 }
 
 /**
- * Runs the pass: enters the TYPEs of the program itself in the main
- * program's scope.
+ * Enters the namespaces of a list of statements in its scope, and theirs
+ * in theirs: a namespace's name the first time, with a scope for its
+ * members inside the list's; again, the same namespace, whose members
+ * are added to. One without a name is a new one every time, which no name
+ * finds. What else is declared with a namespace's name is resolve_symbols'
+ * to find.
+ *
+ * @param s        the analysis
+ * @param scope    the list's scope
+ * @param program  the statements
+ */
+static void enter_namespaces(semantic_t *s, scope_t *scope, ast_node_t *program) {
+    for (ast_node_t *node = program; node; node = node->next) {
+        if (node->kind != AST_NAMESPACE) {
+            continue;
+        }
+        symbol_t *sym = symbols_find_kind(scope->symbols, node->text, node->length, false);
+        if (!sym || sym->kind != SYM_NAMESPACE || node->length == 0) {
+            sym           = symbols_add(s->symbols->arena, &scope->symbols, node, SYM_NAMESPACE);
+            sym->node     = node;
+            sym->members  = ast_alloc(s->symbols->arena, sizeof(scope_t), node->line);
+            *sym->members = (scope_t){ .outer = scope, .space = sym };
+        }
+        node->symbol = sym;
+        enter_namespaces(s, sym->members, node->body);
+    }
+}
+
+/**
+ * Runs the pass: enters the namespaces of the program, then its TYPEs, in
+ * the main program's scope and the namespaces'.
  *
  * @param s        the analysis
  * @param program  the program's statements
  */
 void collect_types(semantic_t *s, ast_node_t *program) {
-    collect(s, &s->symbols->main.symbols, program);
+    enter_namespaces(s, &s->symbols->main, program);
+    collect(s, &s->symbols->main, program);
 }
 
 /**
@@ -740,7 +957,7 @@ static void expect_plain_type(semantic_t *s, const symbol_t *type) {
  * @param statements  its statements
  */
 void collect_block_types(semantic_t *s, scope_t *scope, ast_node_t *statements) {
-    if (collect(s, &scope->symbols, statements) == 0) {
+    if (collect(s, scope, statements) == 0) {
         return;
     }
     for (const ast_node_t *node = statements; node; node = node->next) {

@@ -739,7 +739,7 @@ static void test_records(void) {
                       "    .title = \"A\"\n    WITH .spot\n        .x = 1\n    END WITH\n"
                       "    PRINT .title\nEND WITH\nWITH f()\n    PRINT .title\nEND WITH\n"
                       "WITH TYPE<Vec>(1, 2)\n    PRINT .x\nEND WITH"));
-    CHECK(fails(VEC "PRINT .x", BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+    CHECK(fails(VEC "PRINT .x", BASIC_ERR_UNDEFINED_SYMBOL, 5)); /* no WITH: the program's x */
 
     /* Aliases: another name for a type, written before or after it. */
     CHECK(passes(VEC "TYPE Score AS INTEGER\nTYPE Place AS Spot\nTYPE Spot AS Vec\n"
