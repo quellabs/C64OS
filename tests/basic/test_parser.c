@@ -340,6 +340,7 @@ static void test_records(void) {
     CHECK(fails("TYPE P: x AS DOUBLE: END TYPE", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
     CHECK(fails("ENUM E: a: END ENUM", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
     CHECK(fails("NAMESPACE A: END NAMESPACE", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
+    CHECK(fails("EXTERN \"C\": END EXTERN", true, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, 1));
     CHECK(tree_is("r.x", "(CALL r.x)"));
     CHECK(fails("r. = 1", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
 }

@@ -701,6 +701,26 @@ static void dim_start(interp_t *in, const ast_node_t *decl) {
 }
 
 /**
+ * Whether a name of a DIM is made as the program starts (statics_define),
+ * not where the DIM stands: a TYPE's STATIC field (DIM Type.name), or a
+ * SHARED variable of a program, which fbc makes before the program runs
+ * (its starting value is known by then: check_types), unless it is an
+ * array whose bounds are known only where it stands.
+ *
+ * @param in    the interpreter
+ * @param node  the DIM
+ * @param decl  the name's DECL
+ * @return      true if it is made as the program starts
+ */
+static bool made_at_start(const interp_t *in, const ast_node_t *node, const ast_node_t *decl) {
+    const symbol_t *sym = decl->symbol;
+    if (sym->flags & SYM_STATIC_MEMBER) {
+        return true;
+    }
+    return in->in_program && (node->flags & AST_SHARED) && !(sym->flags & SYM_VAR_LENGTH);
+}
+
+/**
  * Runs DIM or STATIC: every name starts again at its starting value, 0,
  * "", a new record, or as a new array. A STATIC variable starts only the
  * first time. A DIM's records are destroyed when its block ends.
@@ -718,8 +738,8 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
 
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
         const symbol_t *sym = decl->symbol;
-        if (sym->flags & SYM_STATIC_MEMBER) {
-            continue; /* made as the program started (statics_define) */
+        if (made_at_start(in, node, decl)) {
+            continue;
         }
         if (decl->flags & AST_BYREF) {
             bind_reference(in, decl);
@@ -753,6 +773,23 @@ static bool start_valued(interp_t *in, const ast_node_t *decl) {
 }
 
 /**
+ * Makes a variable DIM declares that is there before the program runs:
+ * binds a reference, or gives a variable its starting value, destroyed
+ * when the program ends.
+ *
+ * @param in    the interpreter
+ * @param decl  its DECL
+ */
+static void static_dim(interp_t *in, const ast_node_t *decl) {
+    if (decl->flags & AST_BYREF) {
+        bind_reference(in, decl);
+        return;
+    }
+    dim_start(in, decl);
+    statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+}
+
+/**
  * Makes the variables a NAMESPACE declares, and those of the namespaces
  * in it, in order (namespaces_define).
  *
@@ -765,12 +802,7 @@ static void namespace_define(interp_t *in, const ast_node_t *node) {
             namespace_define(in, stmt);
         }
         for (const ast_node_t *decl = stmt->a; stmt->kind == AST_DIM && decl; decl = decl->next) {
-            if (decl->flags & AST_BYREF) {
-                bind_reference(in, decl);
-                continue;
-            }
-            dim_start(in, decl);
-            statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+            static_dim(in, decl);
         }
         for (const ast_node_t *decl = stmt->a; stmt->kind == AST_VAR && decl; decl = decl->next) {
             if (start_valued(in, decl)) {
@@ -781,11 +813,12 @@ static void namespace_define(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Makes the TYPEs' STATIC fields that DIM Type.name defines, and the
- * variables of the namespaces, before the program's first statement runs,
- * as FreeBASIC makes them (their starting values are known by then); they
- * are destroyed when it ends, with the STATIC variables. Where a NAMESPACE
- * stands, nothing is left to run.
+ * Makes the TYPEs' STATIC fields that DIM Type.name defines, the SHARED
+ * variables and the variables of the namespaces, before the program's
+ * first statement runs, as FreeBASIC makes them (their starting values
+ * are known by then); they are destroyed when it ends, with the STATIC
+ * variables. Where a NAMESPACE or such a DIM stands, nothing is left to
+ * run.
  *
  * @param in       the interpreter
  * @param program  the program's statements
@@ -796,9 +829,8 @@ void statics_define(interp_t *in, const ast_node_t *program) {
             namespace_define(in, node);
         }
         for (const ast_node_t *decl = node->a; node->kind == AST_DIM && decl; decl = decl->next) {
-            if (decl->symbol->flags & SYM_STATIC_MEMBER) {
-                dim_start(in, decl);
-                statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+            if (made_at_start(in, node, decl)) {
+                static_dim(in, decl);
             }
         }
     }

@@ -158,7 +158,10 @@
  *             TOK_STDCALL, TOK_PASCAL; TOK_NONE if none is written) and
  *             its ALIAS in text (length 0 without one).
  *             A CONSTRUCTOR or DESTRUCTOR is a SUB with flags CONSTRUCTOR
- *             or DESTRUCTOR, named after its TYPE (text and d). A
+ *             or DESTRUCTOR, named after its TYPE (text and d). A SUB
+ *             written name() CONSTRUCTOR or DESTRUCTOR [priority] has
+ *             flags STARTUP or SHUTDOWN, and whole the priority (0
+ *             without one). A
  *             PROPERTY is a SUB (setter) or, with a result type, a
  *             FUNCTION (getter), with flags PROPERTY
  *   FUNCTION  text: the name; a: the parameters; op: the result's type,
@@ -311,8 +314,10 @@ enum {
     AST_EXPLICIT    = 1 << 7, /* an ENUM written EXPLICIT: its elements only by its name */
     AST_SINGLE_LINE = 1 << 8,
     AST_ELSEIF      = 1 << 9,
-    AST_INTO        = 1 << 9, /* a GOTO to a label in a block not around it (validate_jumps) */
-    AST_LOCAL       = 1 << 5, /* an ON LOCAL ERROR */
+    AST_INTO        = 1 << 9,  /* a GOTO to a label in a block not around it (validate_jumps) */
+    AST_STARTUP     = 1 << 9,  /* a SUB written name() CONSTRUCTOR: runs before the program */
+    AST_SHUTDOWN    = 1 << 10, /* a SUB written name() DESTRUCTOR: runs after it */
+    AST_LOCAL       = 1 << 5,  /* an ON LOCAL ERROR */
     AST_TEST_AT_END = 1 << 10,
     AST_CASE_ELSE   = 1 << 11,
     AST_CONST_SELF  = 1 << 11, /* a SUB, FUNCTION or DECLARE written CONST SUB: its THIS is

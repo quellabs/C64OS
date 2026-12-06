@@ -64,31 +64,38 @@ static void reserve_globals(interp_t *in, uint32_t count) {
 }
 
 /**
- * Runs a program, or a line typed at READY.
+ * Passes on an error that stopped a program to whoever runs it, once the
+ * program's destructors (SUB name() DESTRUCTOR) have run, as fbc runs them
+ * before it shows the error. One a destructor raises stands instead. STOP
+ * (BREAK) stops the program without them.
  *
- * @param in       the interpreter
- * @param program  its statements, checked by the semantic analysis
- * @param globals  how many global cells it uses (symbols_t.globals)
+ * @param in     the interpreter
+ * @param outer  where errors went before the program ran
  */
-void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
-    reserve_globals(in, globals);
-    in->frame   = NULL;
-    in->depth   = 0;
-    in->request = REQUEST_NONE;
-    data_init(in, program);
-
-    /* END may come from inside calls, leaving their frames behind. */
-    if (basic_setjmp(&in->end) != 0) {
+__attribute__((noreturn)) static void stopped(interp_t *in, const basic_jump_t *outer) {
+    basic_error_t *e = in->errors;
+    e->jump          = *outer;
+    if (in->shutdown && e->code != BASIC_ERR_BREAK) {
+        basic_error_code_t code   = e->code;
+        uint32_t           line   = e->line;
+        int32_t            number = e->number;
         interp_recover(in);
-        return;
+        interp_shutdown(in);
+        e->code   = code;
+        e->line   = line;
+        e->number = number;
     }
-    /* The TYPEs' STATIC fields first. A program's variables are destroyed
-     * when it ends; those of a line typed at READY. live on. Its error
-     * handler (ON ERROR) goes with it. */
-    interp_set_handler(in, (handler_t){ NULL, NULL });
-    statics_define(in, program);
-    interp_guard(in, &in->main_catch, program, in->in_program);
-    interp_set_handler(in, (handler_t){ NULL, NULL });
+    basic_longjmp(&e->jump, 1);
+}
+
+/**
+ * Ends a program, or a line typed at READY, that ran to its end: a
+ * program's variables are destroyed, those of a line live on; what files
+ * have waiting goes to the drive now, failing being an error.
+ *
+ * @param in  the interpreter
+ */
+static void finish(interp_t *in) {
     if (in->in_program) {
         statics_destroy(in);
     } else {
@@ -99,11 +106,50 @@ void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
     in->data       = NULL;
     in->data_count = 0;
 
-    /* What files have waiting goes to the drive now; failing is an error. */
     int64_t r = interp_flush_files(in);
     if (r < 0) {
         kernal_error(in, r, 0);
     }
+}
+
+/**
+ * Runs a program, or a line typed at READY.
+ *
+ * @param in       the interpreter
+ * @param program  its statements, checked by the semantic analysis
+ * @param globals  how many global cells it uses (symbols_t.globals)
+ */
+void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
+    reserve_globals(in, globals);
+    in->frame    = NULL;
+    in->depth    = 0;
+    in->request  = REQUEST_NONE;
+    in->shutdown = NULL;
+    data_init(in, program);
+
+    /* END may come from inside calls, leaving their frames behind; so may
+     * an error. The destructors run after either. */
+    basic_jump_t outer = in->errors->jump;
+    if (basic_setjmp(&in->errors->jump) != 0) {
+        stopped(in, &outer);
+    }
+    if (basic_setjmp(&in->end) != 0) {
+        in->errors->jump = outer;
+        interp_recover(in);
+        interp_shutdown(in);
+        return;
+    }
+    /* The static variables first, then the constructors (SUB name()
+     * CONSTRUCTOR); the destructors after the last statement, before the
+     * variables are destroyed. Its error handler (ON ERROR) goes with it. */
+    interp_set_handler(in, (handler_t){ NULL, NULL });
+    statics_define(in, program);
+    interp_startup(in, program);
+    interp_guard(in, &in->main_catch, program, in->in_program);
+    interp_set_handler(in, (handler_t){ NULL, NULL });
+    interp_shutdown(in);
+    in->errors->jump = outer;
+    finish(in);
 }
 
 /**

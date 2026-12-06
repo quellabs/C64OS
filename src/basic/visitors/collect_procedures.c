@@ -278,7 +278,8 @@ static void take_definition(symbol_t *sym, ast_node_t *node) {
  * One written STATIC must be declared STATIC (STATIC USED HERE, BUT NOT
  * ... IN THE DECLARE STATEMENT); one declared STATIC need not say so.
  * CONST likewise: CONST SUB Type.name only for one declared CONST, which
- * stays CONST without it.
+ * stays CONST without it. One that runs before or after the program (SUB
+ * Type.name() CONSTRUCTOR) must be STATIC: it has no record.
  *
  * @param s     the analysis
  * @param node  the SUB or FUNCTION, its TYPE's name in d
@@ -295,6 +296,9 @@ static void add_member(semantic_t *s, ast_node_t *node) {
     for (symbol_t *m = list; m; m = m->next) {
         if (!defines(s, m, node, special)) {
             continue;
+        }
+        if ((node->flags & (AST_STARTUP | AST_SHUTDOWN)) && !(m->flags & SYM_STATIC_MEMBER)) {
+            semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
         }
         if ((node->flags & AST_STATIC) && !(m->flags & SYM_STATIC_MEMBER)) {
             semantic_raise(s, BASIC_ERR_STATIC_NOT_IN_DECLARE, node->line);

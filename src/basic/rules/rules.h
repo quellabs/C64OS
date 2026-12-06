@@ -32,6 +32,7 @@ typedef enum {
     BLOCK_END_PROPERTY,
     BLOCK_END_OPERATOR,
     BLOCK_END_NAMESPACE,
+    BLOCK_END_EXTERN,
 } block_end_t;
 
 #define BLOCK_ENDS(end) (1u << (end))
@@ -49,8 +50,8 @@ ast_node_t        *parser_statement(parser_t *p);
 ast_node_t        *parser_body(parser_t *p, uint32_t ends);
 basic_error_code_t parser_misplaced_end(block_end_t end, uint32_t ends);
 ast_node_t        *parser_statements(parser_t *p, uint32_t ends);
-ast_node_t        *parser_namespace_body(parser_t *p);
-bool               parser_in_namespace(const parser_t *p);
+ast_node_t        *parser_declarations_body(parser_t *p, block_end_t end, basic_error_code_t error);
+basic_error_code_t parser_declarations_only(const parser_t *p);
 block_end_t        parser_block_end(const parser_t *p);
 void parser_end_block(parser_t *p, block_end_t end, basic_error_code_t unclosed, uint32_t line);
 bool parser_at_statement_end(const parser_t *p);
@@ -139,6 +140,7 @@ ast_node_t *rule_with(parser_t *p);
 ast_node_t *rule_scope(parser_t *p);
 ast_node_t *rule_namespace(parser_t *p);
 ast_node_t *rule_using(parser_t *p);
+ast_node_t *rule_extern(parser_t *p);
 ast_node_t *rule_select(parser_t *p);
 ast_node_t *rule_procedure(parser_t *p);
 ast_node_t *rule_static_procedure(parser_t *p);

@@ -27,6 +27,7 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     p->prompt        = prompt;
     p->depth         = 0;
     p->spaces        = 0;
+    p->declarations  = 0;
     p->own_sixtyfour = false;
     p->procedure     = false;
     p->routine       = NULL;
@@ -389,6 +390,8 @@ block_end_t parser_block_end(const parser_t *p) {
         return BLOCK_END_OPERATOR;
     case TOK_NAMESPACE:
         return BLOCK_END_NAMESPACE;
+    case TOK_EXTERN:
+        return BLOCK_END_EXTERN;
     default:
         return BLOCK_END_NONE;
     }
@@ -423,6 +426,8 @@ static basic_error_code_t unopened_error(block_end_t end) {
         return BASIC_ERR_CASE_WITHOUT_SELECT;
     case BLOCK_END_NAMESPACE:
         return BASIC_ERR_END_NAMESPACE_WITHOUT_NAMESPACE;
+    case BLOCK_END_EXTERN:
+        return BASIC_ERR_END_EXTERN_WITHOUT_EXTERN;
     default:
         return BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE; /* END SUB, END OPERATOR ... */
     }
@@ -454,6 +459,7 @@ static basic_error_code_t expected_end(uint32_t ends) {
         { BLOCK_END_PROPERTY,    BASIC_ERR_EXPECTED_END_PROPERTY    },
         { BLOCK_END_OPERATOR,    BASIC_ERR_EXPECTED_END_OPERATOR    },
         { BLOCK_END_NAMESPACE,   BASIC_ERR_EXPECTED_END_NAMESPACE   },
+        { BLOCK_END_EXTERN,      BASIC_ERR_EXPECTED_END_EXTERN      },
     };
 
     for (uint32_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++) {
@@ -534,8 +540,8 @@ static ast_node_t *block(parser_t *p, uint32_t ends) {
 
         /* A label, or a statement, which must end at ":" or the line's end. */
         ast_node_t *node = label(p);
-        if (node && parser_in_namespace(p)) {
-            parser_raise(p, BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, node->line);
+        if (node && parser_declarations_only(p)) {
+            parser_raise(p, parser_declarations_only(p), node->line);
         }
         if (!node) {
             node = parser_statement(p);
@@ -581,32 +587,40 @@ ast_node_t *parser_statements(parser_t *p, uint32_t ends) {
 }
 
 /**
- * Reads the statements of a NAMESPACE, up to its END NAMESPACE. They
- * stand as in the program itself, outside any block: a SUB or TYPE may
- * be among them.
+ * Reads the statements of a NAMESPACE or an EXTERN block, up to its END
+ * NAMESPACE or END EXTERN. They stand as in the program itself, outside
+ * any block: a SUB or TYPE may be among them, but nothing that runs.
  *
- * @param p  the parser
- * @return   the statements, as a list
+ * @param p      the parser
+ * @param end    the end that ends it
+ * @param error  the error for a statement that runs there
+ * @return       the statements, as a list
  */
-ast_node_t *parser_namespace_body(parser_t *p) {
-    return block(p, BLOCK_ENDS(BLOCK_END_NAMESPACE));
+ast_node_t *parser_declarations_body(parser_t *p, block_end_t end, basic_error_code_t error) {
+    basic_error_code_t outer = p->declarations;
+    p->declarations          = error;
+    ast_node_t *body         = block(p, BLOCK_ENDS(end));
+    p->declarations          = outer;
+    return body;
 }
 
 /**
- * Whether the statement being read stands directly in a NAMESPACE, not in
- * a procedure inside it.
+ * Whether the statement being read stands directly in a NAMESPACE or an
+ * EXTERN block, not in a procedure inside it, and if so the error for one
+ * that runs.
  *
  * @param p  the parser
- * @return   true if it does
+ * @return   that error, as the innermost block says it; 0 elsewhere
  */
-bool parser_in_namespace(const parser_t *p) {
-    return p->spaces > 0 && p->depth == 0;
+basic_error_code_t parser_declarations_only(const parser_t *p) {
+    return p->depth == 0 ? p->declarations : 0;
 }
 
 /**
- * Whether a statement may stand directly in a NAMESPACE, as fbc allows
- * (cCompStmtIsAllowed): declarations of variables, CONSTs, TYPEs, ENUMs,
- * procedures and namespaces, and USING; nothing that runs.
+ * Whether a statement may stand directly in a NAMESPACE or an EXTERN
+ * block, as fbc allows (cCompStmtIsAllowed): declarations of variables,
+ * CONSTs, TYPEs, ENUMs, procedures and namespaces, EXTERN blocks, and
+ * USING; nothing that runs.
  *
  * @param p  the parser, at the statement's first token
  * @return   true if it may
@@ -631,6 +645,7 @@ static bool declares(const parser_t *p) {
     case TOK_PRIVATE:
     case TOK_PUBLIC:
     case TOK_NAMESPACE:
+    case TOK_EXTERN:
     case TOK_USING:
     case TOK_HASH:
         return true;
@@ -695,8 +710,8 @@ token_type_t parser_after_group(parser_t *p) {
  */
 ast_node_t *parser_statement(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
-    if (parser_in_namespace(p) && !declares(p)) {
-        parser_raise(p, BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, t.line);
+    if (parser_declarations_only(p) && !declares(p)) {
+        parser_raise(p, parser_declarations_only(p), t.line);
     }
     if (parser_own_field(p, t)) {
         return rule_assignment(p);
@@ -784,6 +799,8 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_scope(p);
     case TOK_NAMESPACE:
         return rule_namespace(p);
+    case TOK_EXTERN:
+        return rule_extern(p);
     case TOK_USING:
         return rule_using(p);
     case TOK_DOT:

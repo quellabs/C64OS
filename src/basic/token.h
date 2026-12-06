@@ -91,6 +91,7 @@
     X(EXP, "EXP")                   \
     X(EXPORT, "EXPORT")             \
     X(EXTENDS, "EXTENDS")           \
+    X(EXTERN, "EXTERN")             \
     X(FIELD, "FIELD")               \
     X(FILEATTR, "FILEATTR")         \
     X(FILECOPY, "FILECOPY")         \
@@ -125,6 +126,7 @@
     X(LEFT, "LEFT")                 \
     X(LEN, "LEN")                   \
     X(LET, "LET")                   \
+    X(LIB, "LIB")                   \
     X(LINE, "LINE")                 \
     X(LOAD, "LOAD")                 \
     X(LOCAL, "LOCAL")               \

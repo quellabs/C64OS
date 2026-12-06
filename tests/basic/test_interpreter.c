@@ -20353,6 +20353,863 @@ static void test_print_screen(void) {
 }
 
 /**
+ * SUBs written name() CONSTRUCTOR or DESTRUCTOR, which run before and
+ * after the program in fbc's order: by priority, the last written first
+ * among equals, the destructors the other way round; after END and after
+ * an error too, but none once a constructor stops the program; and fbc's
+ * errors for where the attribute may not stand.
+ */
+static void test_module_constructors(void) {
+    CHECK(prints("SUB init() CONSTRUCTOR\n"
+                 "  PRINT \"init\"\n"
+                 "END SUB\n"
+                 "SUB done() DESTRUCTOR\n"
+                 "  PRINT \"done\"\n"
+                 "END SUB\n"
+                 "PRINT \"main\"",
+                 "init\n"
+                 "main\n"
+                 "done\n"));
+    CHECK(prints("SUB a() CONSTRUCTOR 200\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB\n"
+                 "SUB b() CONSTRUCTOR 101\n"
+                 "  PRINT \"b\"\n"
+                 "END SUB\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT \"c\"\n"
+                 "END SUB\n"
+                 "SUB d() DESTRUCTOR 200\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "SUB e() DESTRUCTOR 101\n"
+                 "  PRINT \"e\"\n"
+                 "END SUB\n"
+                 "PRINT \"main\"",
+                 "b\n"
+                 "a\n"
+                 "c\n"
+                 "main\n"
+                 "d\n"
+                 "e\n"));
+    CHECK(prints("SUB a() CONSTRUCTOR\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB\n"
+                 "SUB b() CONSTRUCTOR\n"
+                 "  PRINT \"b\"\n"
+                 "END SUB\n"
+                 "SUB x() DESTRUCTOR\n"
+                 "  PRINT \"x\"\n"
+                 "END SUB\n"
+                 "SUB y() DESTRUCTOR\n"
+                 "  PRINT \"y\"\n"
+                 "END SUB\n"
+                 "PRINT \"main\"",
+                 "b\n"
+                 "a\n"
+                 "main\n"
+                 "x\n"
+                 "y\n"));
+    CHECK(stops("SUB a(n AS INTEGER) CONSTRUCTOR\n"
+                "END SUB",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("FUNCTION f() AS INTEGER CONSTRUCTOR\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("SUB a() CONSTRUCTOR 50\n"
+                "END SUB",
+                BASIC_ERR_INVALID_PRIORITY, 1));
+    CHECK(stops("SUB a() CONSTRUCTOR 65536\n"
+                "END SUB",
+                BASIC_ERR_INVALID_PRIORITY, 1));
+    CHECK(prints("DIM SHARED n AS INTEGER = 5\n"
+                 "SUB a() CONSTRUCTOR\n"
+                 "  PRINT n\n"
+                 "  n = 7\n"
+                 "END SUB\n"
+                 "PRINT n",
+                 " 5\n"
+                 " 7\n"));
+    CHECK(prints("SUB d() DESTRUCTOR\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "PRINT \"m\"\n"
+                 "END\n"
+                 "PRINT \"x\"",
+                 "m\n"
+                 "d\n"));
+    CHECK(stops("DECLARE SUB a() CONSTRUCTOR\n"
+                "SUB a() CONSTRUCTOR\n"
+                "  PRINT \"a\"\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("SUB a() CONSTRUCTOR\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB\n"
+                 "a",
+                 "a\n"
+                 "a\n"));
+    CHECK(stops("SUB a() STATIC CONSTRUCTOR\n"
+                "  PRINT \"a\"\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("NAMESPACE N\n"
+                 "  SUB a() CONSTRUCTOR\n"
+                 "    PRINT \"a\"\n"
+                 "  END SUB\n"
+                 "END NAMESPACE\n"
+                 "PRINT \"m\"",
+                 "a\n"
+                 "m\n"));
+    CHECK(stops("CONST p = 300\n"
+                "SUB a() CONSTRUCTOR p\n"
+                "  PRINT \"a\"\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(prints("SUB a OVERLOAD () CONSTRUCTOR\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB",
+                 "a\n"));
+    CHECK(prints("SUB a() CONSTRUCTOR\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB\n"
+                 "DIM n AS INTEGER = 5\n"
+                 "PRINT n",
+                 "a\n"
+                 " 5\n"));
+    CHECK(prints("SUB d() DESTRUCTOR\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "END 3",
+                 "d\n"));
+    CHECK(prints("SUB d1() DESTRUCTOR 200\n"
+                 "  PRINT \"d1\"\n"
+                 "END SUB\n"
+                 "SUB d2() DESTRUCTOR\n"
+                 "  PRINT \"d2\"\n"
+                 "END SUB\n"
+                 "SUB d3() DESTRUCTOR 101\n"
+                 "  PRINT \"d3\"\n"
+                 "END SUB\n"
+                 "SUB d4() DESTRUCTOR\n"
+                 "  PRINT \"d4\"\n"
+                 "END SUB\n"
+                 "SUB c1() CONSTRUCTOR\n"
+                 "  PRINT \"c1\"\n"
+                 "END SUB\n"
+                 "SUB c2() CONSTRUCTOR 300\n"
+                 "  PRINT \"c2\"\n"
+                 "END SUB\n"
+                 "SUB c3() CONSTRUCTOR\n"
+                 "  PRINT \"c3\"\n"
+                 "END SUB\n"
+                 "SUB c4() CONSTRUCTOR 300\n"
+                 "  PRINT \"c4\"\n"
+                 "END SUB\n"
+                 "PRINT \"m\"",
+                 "c4\n"
+                 "c2\n"
+                 "c3\n"
+                 "c1\n"
+                 "m\n"
+                 "d2\n"
+                 "d4\n"
+                 "d1\n"
+                 "d3\n"));
+    CHECK(prints("SUB a() CONSTRUCTOR STATIC\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB",
+                 "a\n"));
+    CHECK(stops("SUB a() EXPORT CONSTRUCTOR\n"
+                "  PRINT \"a\"\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("SUB a() CONSTRUCTOR EXPORT\n"
+                "  PRINT \"a\"\n"
+                "END SUB",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("SUB a() CONSTRUCTOR DESTRUCTOR\n"
+                "  PRINT \"a\"\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("SUB a() CONSTRUCTOR 65535\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB\n"
+                 "SUB b() DESTRUCTOR 101\n"
+                 "  PRINT \"b\"\n"
+                 "END SUB",
+                 "a\n"
+                 "b\n"));
+    CHECK(prints("SUB a() CONSTRUCTOR &h100\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB",
+                 "a\n"));
+    CHECK(stops("SUB a() CONSTRUCTOR 150.5\n"
+                "  PRINT \"a\"\n"
+                "END SUB",
+                BASIC_ERR_INVALID_PRIORITY, 1));
+    CHECK(stops("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE SUB m()\n"
+                "END TYPE\n"
+                "SUB T.m() CONSTRUCTOR\n"
+                "END SUB",
+                BASIC_ERR_SYNTAX, 5));
+    CHECK(prints("SUB a CONSTRUCTOR\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB",
+                 "a\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER\n"
+                 "SUB d() DESTRUCTOR\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "n = 4",
+                 " 4\n"));
+    CHECK(prints("SUB a() CONSTRUCTOR 150\n"
+                 "  PRINT \"a\"\n"
+                 "END SUB\n"
+                 "SUB b() CONSTRUCTOR 150\n"
+                 "  PRINT \"b\"\n"
+                 "END SUB",
+                 "b\n"
+                 "a\n"));
+    CHECK(prints("SUB d() DESTRUCTOR\n"
+                 "  PRINT \"d\"\n"
+                 "  END 4\n"
+                 "END SUB\n"
+                 "SUB e() DESTRUCTOR\n"
+                 "  PRINT \"e\"\n"
+                 "END SUB\n"
+                 "PRINT \"m\"",
+                 "m\n"
+                 "d\n"));
+    CHECK(prints("SUB c() CONSTRUCTOR\n"
+                 "  PRINT \"c\"\n"
+                 "  END\n"
+                 "END SUB\n"
+                 "PRINT \"m\"",
+                 "c\n"));
+    CHECK(prints("SUB c() CONSTRUCTOR\n"
+                 "  PRINT \"c\"\n"
+                 "  END\n"
+                 "END SUB\n"
+                 "SUB d() DESTRUCTOR\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "PRINT \"m\"",
+                 "c\n"));
+    CHECK(stops("SUB d() DESTRUCTOR\n"
+                "  PRINT \"d\"\n"
+                "END SUB\n"
+                "DIM a(2) AS INTEGER\n"
+                "DIM i AS INTEGER = 5\n"
+                "PRINT \"m\"\n"
+                "a(i) = 1",
+                BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 7));
+    CHECK(strcmp(machine_output(), "m\nd\n") == 0);
+    CHECK(stops("SUB c() CONSTRUCTOR\n"
+                "  DIM a(2) AS INTEGER\n"
+                "  DIM i AS INTEGER = 5\n"
+                "  a(i) = 1\n"
+                "END SUB\n"
+                "SUB d() DESTRUCTOR\n"
+                "  PRINT \"d\"\n"
+                "END SUB\n"
+                "PRINT \"m\"",
+                BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 4));
+    CHECK(strcmp(machine_output(), "") == 0);
+    CHECK(stops("SUB c() CONSTRUCTOR\n"
+                "  PRINT \"c\"\n"
+                "  ERROR 5\n"
+                "END SUB\n"
+                "SUB d() DESTRUCTOR\n"
+                "  PRINT \"d\"\n"
+                "END SUB\n"
+                "PRINT \"m\"",
+                BASIC_ERR_ILLEGAL_RESUME, 3));
+    CHECK(strcmp(machine_output(), "c\n") == 0);
+    CHECK(stops("SUB d() DESTRUCTOR\n"
+                "  PRINT \"d\"\n"
+                "  ERROR 5\n"
+                "END SUB\n"
+                "SUB e() DESTRUCTOR\n"
+                "  PRINT \"e\"\n"
+                "END SUB\n"
+                "PRINT \"m\"",
+                BASIC_ERR_ILLEGAL_RESUME, 3));
+    CHECK(strcmp(machine_output(), "m\nd\n") == 0);
+    CHECK(stops("SUB d() DESTRUCTOR\n"
+                "  PRINT \"d\"\n"
+                "END SUB\n"
+                "PRINT \"m\"\n"
+                "ERROR 5",
+                BASIC_ERR_ILLEGAL_RESUME, 5));
+    CHECK(strcmp(machine_output(), "m\nd\n") == 0);
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE STATIC SUB m()\n"
+                 "END TYPE\n"
+                 "SUB T.m() CONSTRUCTOR\n"
+                 "  PRINT \"m\"\n"
+                 "END SUB\n"
+                 "SUB d() DESTRUCTOR\n"
+                 "  DIM n AS INTEGER\n"
+                 "  ON ERROR GOTO handler\n"
+                 "  n = 1 \\ n\n"
+                 "  PRINT \"x\"\n"
+                 "  EXIT SUB\n"
+                 "handler:\n"
+                 "  PRINT \"caught\"\n"
+                 "END SUB\n"
+                 "PRINT \"main\"",
+                 "m\nmain\ncaught\n"));
+    CHECK(stops("FUNCTION f() CONSTRUCTOR\n"
+                "END FUNCTION",
+                BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * EXTERN "kind" [LIB "name"] ... END EXTERN: its declarations stand as if
+ * written without it; what runs may not stand in it, and it may stand only
+ * where a NAMESPACE may, as fbc says.
+ */
+static void test_extern_blocks(void) {
+    CHECK(prints("EXTERN \"C\"\n"
+                 "  DECLARE SUB p()\n"
+                 "END EXTERN\n"
+                 "SUB p()\n"
+                 "  PRINT \"p\"\n"
+                 "END SUB\n"
+                 "p",
+                 "p\n"));
+    CHECK(prints("EXTERN \"C\"\n"
+                 "SUB p()\n"
+                 "  PRINT \"p\"\n"
+                 "END SUB\n"
+                 "END EXTERN\n"
+                 "p",
+                 "p\n"));
+    CHECK(prints("EXTERN \"C\"\n"
+                 "  DIM x AS INTEGER\n"
+                 "END EXTERN\n"
+                 "x = 3\n"
+                 "PRINT x",
+                 " 3\n"));
+    CHECK(prints("EXTERN \"C++\"\n"
+                 "END EXTERN\n"
+                 "EXTERN \"Windows\"\n"
+                 "END EXTERN\n"
+                 "EXTERN \"Windows-MS\"\n"
+                 "END EXTERN\n"
+                 "EXTERN \"rtlib\"\n"
+                 "END EXTERN\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("EXTERN \"Pascal\"\n"
+                "END EXTERN",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("EXTERN \"C\"\n"
+                "  PRINT 1\n"
+                "END EXTERN",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(stops("SUB q()\n"
+                "  EXTERN \"C\"\n"
+                "  END EXTERN\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(stops("END EXTERN",
+                BASIC_ERR_END_EXTERN_WITHOUT_EXTERN, 1));
+    CHECK(stops("IF 1 THEN\n"
+                "  EXTERN \"C\"\n"
+                "  END EXTERN\n"
+                "END IF",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(prints("EXTERN \"C\"\n"
+                 "  EXTERN \"C\"\n"
+                 "  END EXTERN\n"
+                 "END EXTERN",
+                 ""));
+    CHECK(stops("EXTERN\n"
+                "END EXTERN",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(prints("EXTERN \"C\"\n"
+                 "  NAMESPACE A\n"
+                 "  END NAMESPACE\n"
+                 "END EXTERN",
+                 ""));
+    CHECK(prints("EXTERN \"C\"\n"
+                 "  TYPE T\n"
+                 "    v AS INTEGER\n"
+                 "  END TYPE\n"
+                 "END EXTERN\n"
+                 "DIM t AS T\n"
+                 "t.v = 2\n"
+                 "PRINT t.v",
+                 " 2\n"));
+    CHECK(prints("EXTERN \"c\"\n"
+                 "END EXTERN\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("EXTERN \"C\" x\n"
+                "END EXTERN",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("EXTERN \"C\"\n"
+                "END EXTERN x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("EXTERN \"C\"\n"
+                "lbl:\n"
+                "END EXTERN",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(stops("EXTERN \"C\"\n"
+                "DATA 1\n"
+                "END EXTERN",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(stops("EXTERN \"C\"\n"
+                "DECLARE SUB p()",
+                BASIC_ERR_EXPECTED_END_EXTERN, 1));
+    CHECK(prints("NAMESPACE A\n"
+                 "  EXTERN \"C\"\n"
+                 "  END EXTERN\n"
+                 "  EXTERN \"C\" LIB \"m\"\n"
+                 "    DIM n AS INTEGER = 4\n"
+                 "  END EXTERN\n"
+                 "END NAMESPACE\n"
+                 "PRINT A.n",
+                 " 4\n"));
+    CHECK(stops("NAMESPACE A\n"
+                "  EXTERN \"C\"\n"
+                "    PRINT 1\n"
+                "  END EXTERN\n"
+                "END NAMESPACE",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 3));
+    CHECK(stops("EXTERN \"C\"\n"
+                "  NAMESPACE A\n"
+                "    PRINT 1\n"
+                "  END NAMESPACE\n"
+                "END EXTERN",
+                BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE, 3));
+    CHECK(stops("EXTERN \"C\" LIB 5\n"
+                "END EXTERN",
+                BASIC_ERR_SYNTAX, 1));
+}
+
+/**
+ * SHARED variables, which fbc makes before the program runs: the
+ * constructors see their starting values, which must be known by then
+ * (EXPECTED CONSTANT, VAR-LEN STRINGS CANNOT BE INITIALIZED), and their
+ * DIM does not make them again.
+ */
+static void test_static_shared(void) {
+    CHECK(stops("DIM SHARED s AS STRING = \"x\"\n"
+                "SUB c() CONSTRUCTOR\n"
+                "  PRINT \"[\" & s & \"]\"\n"
+                "END SUB\n"
+                "PRINT s",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 1));
+    CHECK(prints("DIM SHARED d AS DOUBLE = 1.5\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT d\n"
+                 "END SUB",
+                 " 1.5\n"));
+    CHECK(prints("DIM SHARED a(2) AS INTEGER = {1, 2, 3}\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT a(1)\n"
+                 "END SUB",
+                 " 2\n"));
+    CHECK(stops("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "  PRINT \"T()\"\n"
+                "  v = 4\n"
+                "END CONSTRUCTOR\n"
+                "DIM SHARED t AS T\n"
+                "SUB c() CONSTRUCTOR\n"
+                "  PRINT \"c\"; t.v\n"
+                "END SUB\n"
+                "PRINT \"m\"; t.v",
+                BASIC_ERR_DUPLICATED_DEFINITION, 9));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "  PRINT \"f\"\n"
+                "  RETURN 3\n"
+                "END FUNCTION\n"
+                "DIM SHARED n AS INTEGER = f()\n"
+                "SUB c() CONSTRUCTOR\n"
+                "  PRINT \"c\"; n\n"
+                "END SUB\n"
+                "PRINT \"m\"; n",
+                BASIC_ERR_EXPECTED_CONSTANT, 5));
+    CHECK(prints("TYPE U\n"
+                 "  a AS INTEGER\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM SHARED u AS U = (1, 2)\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT u.b\n"
+                 "END SUB",
+                 " 2\n"));
+    CHECK(prints("DIM SHARED z AS ZSTRING * 5 = \"ab\"\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT z\n"
+                 "END SUB",
+                 "ab\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "again:\n"
+                 "DIM SHARED n AS INTEGER = 5\n"
+                 "PRINT n\n"
+                 "n = 9\n"
+                 "i += 1\n"
+                 "IF i < 2 THEN GOTO again",
+                 " 5\n"
+                 " 9\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "again:\n"
+                 "DIM n AS INTEGER = 5\n"
+                 "PRINT n\n"
+                 "n = 9\n"
+                 "i += 1\n"
+                 "IF i < 2 THEN GOTO again",
+                 " 5\n"
+                 " 5\n"));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "again:\n"
+                "DIM SHARED s AS STRING = \"a\"\n"
+                "PRINT s\n"
+                "s = \"b\"\n"
+                "i += 1\n"
+                "IF i < 2 THEN GOTO again",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 3));
+    CHECK(prints("CONST k = 2\n"
+                 "DIM SHARED n AS INTEGER = k * 3\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT n\n"
+                 "END SUB",
+                 " 6\n"));
+    CHECK(prints("DIM SHARED a(2) AS INTEGER\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  a(1) = 7\n"
+                 "END SUB\n"
+                 "PRINT a(1)",
+                 " 7\n"));
+    CHECK(prints("DIM SHARED s AS STRING\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  s = \"set\"\n"
+                 "END SUB\n"
+                 "PRINT s",
+                 "set\n"));
+    CHECK(stops("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "  PRINT \"T()\"\n"
+                "END CONSTRUCTOR\n"
+                "DIM SHARED t AS T\n"
+                "SUB c() CONSTRUCTOR\n"
+                "  t.v = 8\n"
+                "  PRINT \"c\"\n"
+                "END SUB\n"
+                "PRINT t.v",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(prints("DIM SHARED a() AS INTEGER\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  REDIM a(3)\n"
+                 "  a(3) = 6\n"
+                 "END SUB\n"
+                 "PRINT UBOUND(a); a(3)",
+                 " 3 6\n"));
+    CHECK(prints("DIM SHARED s AS STRING\n"
+                 "SUB d() DESTRUCTOR\n"
+                 "  PRINT s\n"
+                 "END SUB\n"
+                 "s = \"end\"",
+                 "end\n"));
+    CHECK(stops("TYPE T\n"
+                "  v AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "  PRINT \"~T\"\n"
+                "END DESTRUCTOR\n"
+                "DIM SHARED t AS T\n"
+                "SUB d() DESTRUCTOR\n"
+                "  PRINT \"d\"\n"
+                "END SUB\n"
+                "PRINT \"m\"",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(stops("DIM SHARED a AS INTEGER = 2\n"
+                "DIM SHARED b AS INTEGER = a\n"
+                "SUB c() CONSTRUCTOR\n"
+                "  PRINT a; b\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "  PRINT \"T()\"\n"
+                 "  v = 4\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM SHARED tt AS T\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT \"c\"; tt.v\n"
+                 "END SUB\n"
+                 "PRINT \"m\"; tt.v",
+                 "T()\n"
+                 "c 4\n"
+                 "m 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "  PRINT \"T()\"\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM SHARED tt AS T\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  tt.v = 8\n"
+                 "  PRINT \"c\"\n"
+                 "END SUB\n"
+                 "PRINT tt.v",
+                 "T()\n"
+                 "c\n"
+                 " 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR T()\n"
+                 "  PRINT \"~T\"\n"
+                 "END DESTRUCTOR\n"
+                 "DIM SHARED tt AS T\n"
+                 "SUB d() DESTRUCTOR\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "PRINT \"m\"",
+                 "m\n"
+                 "d\n"
+                 "~T\n"));
+    CHECK(prints("FUNCTION f() AS INTEGER\n"
+                 "  PRINT \"f\"\n"
+                 "  RETURN 3\n"
+                 "END FUNCTION\n"
+                 "DIM n AS INTEGER = f()\n"
+                 "PRINT n",
+                 "f\n"
+                 " 3\n"));
+    CHECK(prints("DIM s AS STRING = \"x\"\n"
+                 "PRINT s",
+                 "x\n"));
+    CHECK(stops("DIM SHARED s AS STRING = \"\"",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 1));
+    CHECK(prints("STATIC n AS INTEGER = 4\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT \"c\"\n"
+                 "END SUB\n"
+                 "PRINT n",
+                 "c\n"
+                 " 4\n"));
+    CHECK(stops("IF 1 THEN\n"
+                "  DIM SHARED n AS INTEGER = 2\n"
+                "END IF",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(stops("TYPE U\n"
+                "  s AS STRING\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "DIM SHARED u AS U = (\"a\", 2)\n"
+                "PRINT u.s; u.n",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(prints("TYPE U\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM SHARED u AS U\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  u.s = \"q\"\n"
+                 "END SUB\n"
+                 "PRINT u.s",
+                 "q\n"));
+    CHECK(prints("CONST k = \"hey\"\n"
+                 "DIM SHARED z AS ZSTRING * 8 = k\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT z\n"
+                 "END SUB",
+                 "hey\n"));
+    CHECK(prints("DIM SHARED b AS BOOLEAN = TRUE\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT b\n"
+                 "END SUB",
+                 "true\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER = ABS(-3)\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT n\n"
+                 "END SUB",
+                 " 3\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER = LEN(\"abc\")\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  v AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR(n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T(n AS INTEGER)\n"
+                 "  PRINT \"T\"; n\n"
+                 "  v = n\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM SHARED tt AS T = T(5)\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT \"c\"; tt.v\n"
+                 "END SUB\n"
+                 "PRINT \"m\"; tt.v",
+                 "T 5\n"
+                 "c 5\n"
+                 "m 5\n"));
+    CHECK(prints("DIM SHARED a(1) AS STRING\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  a(1) = \"w\"\n"
+                 "END SUB\n"
+                 "PRINT a(1)",
+                 "w\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "again:\n"
+                 "DIM SHARED a(1) AS INTEGER\n"
+                 "PRINT a(1)\n"
+                 "a(1) = 9\n"
+                 "i += 1\n"
+                 "IF i < 2 THEN GOTO again",
+                 " 0\n"
+                 " 9\n"));
+    CHECK(prints("REDIM SHARED a(2) AS INTEGER\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT \"c\"; UBOUND(a)\n"
+                 "END SUB\n"
+                 "PRINT UBOUND(a)",
+                 "c-1\n"
+                 " 2\n"));
+    CHECK(stops("DIM SHARED a(1) AS STRING = {\"a\", \"b\"}",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 1));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "  RETURN 3\n"
+                "END FUNCTION\n"
+                "NAMESPACE A\n"
+                "  DIM n AS INTEGER = f()\n"
+                "END NAMESPACE",
+                BASIC_ERR_EXPECTED_CONSTANT, 5));
+    CHECK(stops("NAMESPACE A\n"
+                "  DIM s AS STRING = \"x\"\n"
+                "END NAMESPACE",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 2));
+    CHECK(stops("NAMESPACE A\n"
+                "  DIM a AS INTEGER = 2\n"
+                "  DIM b AS INTEGER = a\n"
+                "END NAMESPACE",
+                BASIC_ERR_EXPECTED_PERIOD, 2));
+    CHECK(stops("DIM SHARED n AS INTEGER = 2\n"
+                "DIM SHARED m AS INTEGER = n",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("DIM n AS INTEGER = 2\n"
+                "DIM SHARED m AS INTEGER = n",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("DIM SHARED a() AS INTEGER\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  REDIM a(2)\n"
+                 "  a(2) = 5\n"
+                 "END SUB\n"
+                 "DIM SHARED b() AS INTEGER\n"
+                 "PRINT UBOUND(a); a(2)",
+                 " 2 5\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER = 1 + 2 * 3\n"
+                 "PRINT n",
+                 " 7\n"));
+    CHECK(prints("DIM SHARED d AS DOUBLE = SIN(0)\n"
+                 "PRINT d",
+                 " 0\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER = CINT(2.6)\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER = -LEN(\"ab\")\n"
+                 "PRINT n",
+                 "-2\n"));
+    CHECK(prints("ENUM E\n"
+                 "  x = 4\n"
+                 "END ENUM\n"
+                 "DIM SHARED n AS INTEGER = x\n"
+                 "PRINT n",
+                 " 4\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER = IIF(1, 2, 3)\n"
+                 "PRINT n",
+                 " 2\n"));
+    CHECK(stops("DIM SHARED n AS INTEGER\n"
+                "n = 3\n"
+                "SCOPE\n"
+                "  DIM SHARED m AS INTEGER = 4\n"
+                "END SCOPE\n"
+                "PRINT n; m",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 4));
+    CHECK(stops("SUB p()\n"
+                "  DIM SHARED n AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(stops("TYPE U\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM SHARED u AS U = (\"\")\n"
+                "PRINT LEN(u.s)",
+                BASIC_ERR_INVALID_DATA_TYPES, 4));
+    CHECK(prints("DIM SHARED s AS STRING\n"
+                 "PRINT LEN(s)",
+                 " 0\n"));
+    CHECK(stops("DIM SHARED n AS INTEGER = 2, m AS INTEGER = n",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("DIM SHARED AS INTEGER x = 3, y = x",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(prints("DIM n AS INTEGER = 3\n"
+                 "DIM SHARED a(n) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 3\n"));
+    CHECK(prints("DIM SHARED a(3) AS INTEGER\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT UBOUND(a)\n"
+                 "END SUB",
+                 " 3\n"));
+    CHECK(prints("DIM SHARED x AS INTEGER = 4\n"
+                 "DIM SHARED BYREF r AS INTEGER = x\n"
+                 "SUB c() CONSTRUCTOR\n"
+                 "  PRINT r\n"
+                 "END SUB",
+                 " 4\n"));
+    CHECK(prints("CONST c = IIF(1, 2, 3)\n"
+                 "PRINT c",
+                 " 2\n"));
+    CHECK(prints("STATIC n AS INTEGER = ABS(-3)\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(prints("SUB p() STATIC\n"
+                 "  DIM n AS INTEGER = LEN(\"ab\")\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "p",
+                 " 2\n"));
+    CHECK(prints("DIM SHARED n AS INTEGER = IIF(0, 2, 3)\n"
+                 "PRINT n",
+                 " 3\n"));
+    CHECK(stops("DIM x AS INTEGER = 1\n"
+                "DIM SHARED n AS INTEGER = IIF(x, 2, 3)",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("DIM SHARED n AS INTEGER = ASC(\"A\")\n"
+                 "PRINT n",
+                 " 65\n"));
+    CHECK(prints("DATA IIF(1, 5, 6)\n"
+                 "DIM n AS INTEGER\n"
+                 "READ n\n"
+                 "PRINT n",
+                 " 5\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -20452,5 +21309,8 @@ void test_interpreter(void) {
     test_namespaces_members();
     test_namespaces_using();
     test_namespaces_more();
+    test_module_constructors();
+    test_extern_blocks();
+    test_static_shared();
     test_operator_results();
 }

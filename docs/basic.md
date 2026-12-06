@@ -364,7 +364,15 @@ that element, and the array is no longer changed through it.
 
 A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
 one declared in the main program belongs to the main program, and to
-procedures only if declared `DIM SHARED`. As in FreeBASIC, a variable
+procedures only if declared `DIM SHARED`. As in FreeBASIC, a `SHARED`
+variable is made before the program runs, with its starting value: that
+value must be known by then (`?EXPECTED CONSTANT ERROR`; a `STRING` has
+none, `?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`, a `STRING * n` or
+a record may), and its `DIM` does not make it again when the program
+passes it (a `GOTO` back over it keeps its value). An array whose bounds
+are known only as the program runs is made where its `DIM` stands. A
+`SHARED` record is destroyed when the program ends, after the
+destructors below (see "SUBs and FUNCTIONs"). As in FreeBASIC, a variable
 declared inside a block (the statements of an `IF`, `FOR`, `DO`, `WHILE`,
 `CASE` or `WITH`) is seen only in that block, and may hide one of the same
 name outside it. `SCOPE` ... `END SCOPE` makes a block just for that:
@@ -1363,6 +1371,35 @@ PRINT max(3, 7)
   MATCH DECLARE PROTOTYPE ERROR`; a `DECLARE` without one is `STDCALL`, as
   fbc's 64-bit Windows default).
 - `SUB`s and `FUNCTION`s can call themselves (recursion).
+- **A `SUB` written `CONSTRUCTOR` after its parameters runs before the
+  program, one written `DESTRUCTOR` after it**, as in FreeBASIC:
+
+  ```basic
+  DIM SHARED note AS ZSTRING * 20
+  SUB opening () CONSTRUCTOR
+      note = "OPEN"
+  END SUB
+  SUB closing () DESTRUCTOR
+      PRINT note; " CLOSED"
+  END SUB
+  PRINT note                            ' OPEN
+  ```
+
+  The constructors run once the `SHARED` and namespace variables are
+  made. A priority after the word, a whole number from 101 to 65535,
+  orders them: the lowest first, then those without one; among those with
+  the same priority, or without one, the last written runs first. The
+  destructors run in the other order (those without a priority as
+  written, then from the highest priority down), once the program ends:
+  after its last statement, at `END`, or at an error, before the error is
+  shown; `STOP` (`CTRL+ESC`) stops it without them. A constructor that
+  stops the program, by `END` or an error, stops the rest, and no
+  destructor runs; a destructor that does stops those after it. Such a
+  `SUB` may also be called as any other. It takes no parameters
+  (`?ARGUMENT COUNT MISMATCH ERROR`); a `FUNCTION` cannot be one, nor a
+  member procedure that is not `STATIC` (`?SYNTAX ERROR`); a priority
+  that is no such number is `?INVALID PRIORITY ATTRIBUTE ERROR`, and
+  `EXPORT` after it `?SYNTAX ERROR`; `STATIC` may follow it.
 - **A parameter may have a value** that a call passes when it leaves the
   argument out, as in FreeBASIC:
 
@@ -1521,6 +1558,21 @@ PRINT Shapes.count; Shapes.sides       '  1  4
 - A program's own `NAMESPACE SixtyFour` takes that name from the system's
   (see "The SixtyFour namespace"): from there on `SixtyFour.name` is the
   program's.
+
+### EXTERN blocks
+
+`EXTERN "C" ... END EXTERN` holds declarations as FreeBASIC names them
+for code written in C (`"C"`), C++ (`"C++"`), for Windows (`"Windows"`,
+`"Windows-MS"`) or for its run-time library (`"rtlib"`), the kind in any
+letters; `LIB "name"` after it names a library to link with. A single
+program links with nothing, so the declarations stand as if written
+without the block. It holds what a namespace may hold, and other
+`EXTERN` blocks (a statement that runs, a label or `DATA` is `?ILLEGAL
+INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`), and stands where a
+namespace may: in the program itself or in a namespace, not in a
+procedure, a block or at READY. Another kind is `?SYNTAX ERROR`; not
+ended, the block is `?EXPECTED 'END EXTERN' ERROR`, where it starts;
+`END EXTERN` alone `?END EXTERN WITHOUT EXTERN ERROR`.
 
 ## The screen
 
@@ -2119,7 +2171,7 @@ EXPRESSION ERROR` for an array.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value |
+| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value; a `FUNCTION`, or a member procedure that is not `STATIC`, written `CONSTRUCTOR` or `DESTRUCTOR` after its parameters, and `EXPORT` after that; an `EXTERN` block of a kind fbc does not know |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
 | `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`); a sign or nothing where a reference's variable goes (`DIM BYREF r AS INTEGER = -i`) (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
@@ -2149,7 +2201,7 @@ EXPRESSION ERROR` for an array.
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed) |
-| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure (*before*) |
+| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
 | `EXPECTED INITIALIZER` | a `DIM`, `STATIC` or `REDIM` of something `AS CONST type` without a starting value (*before*) |
@@ -2160,7 +2212,7 @@ EXPRESSION ERROR` for an array.
 | `OVERRIDE IS NOT A CONST MEMBER LIKE THE OVERRIDDEN METHOD`, `OVERRIDE IS A CONST MEMBER, BUT THE OVERRIDDEN METHOD IS NOT` | an override that is `CONST` where the procedure it overrides is not, or the other way round (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
-| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*) |
+| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); the starting value of a `SHARED` or `STATIC` variable that is not a constant; what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*) |
 | `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields, an `ENUM` without elements (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
@@ -2176,11 +2228,13 @@ EXPRESSION ERROR` for an array.
 | `UNDEFINED SYMBOL` | a field set through a property that has a setter, `r.name.x = 1`; `Enum.name` for a name the `ENUM` does not have, `Type.name` for one a `TYPE` with `ENUM`s does not have; `Space.name` for one a namespace does not have, `..name` for one the program does not have (or a variable it does not share); `USING` a name that is no namespace (*before*) |
 | `ILLEGAL INSIDE A NAMESPACE BLOCK` | a statement that runs, a label, `DATA`, or an array sized as the program runs, inside a `NAMESPACE` (*before*) |
 | `END NAMESPACE WITHOUT NAMESPACE` | `END NAMESPACE` outside a `NAMESPACE` (*before*) |
+| `END EXTERN WITHOUT EXTERN` | `END EXTERN` outside an `EXTERN` block (*before*) |
+| `INVALID PRIORITY ATTRIBUTE` | a priority after `SUB name() CONSTRUCTOR` or `DESTRUCTOR` that is not a whole number from 101 to 65535 (*before*) |
 | `AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION REQUIRED` | a name alone that two `ENUM`s lend, or two namespaces `USING` names (*before*) |
 | `AMBIGUOUS CALL TO OVERLOADED FUNCTION` | a call that two of a member procedure's or `OVERLOAD` procedure's overloads fit equally well; a record given to `HEX`, `OCT` or `BIN` (*before*) |
 | `DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS` | `SUB Type.name`, `PROPERTY Type.name` or `CONSTRUCTOR Type` that the `TYPE` does not declare, with those parameters (*before*) |
 | `RETURN TYPE HERE DOES NOT MATCH DECLARE PROTOTYPE` | a `FUNCTION`, member `FUNCTION` or getter written with another result type than declared (`CONST` or not included), or a `FUNCTION` for a declared `SUB` or the other way round (*before*) |
-| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, `DATA`, `DIM SHARED` or `REDIM SHARED`, inside a `SUB` or `FUNCTION`, or inside a block (*before*) |
+| `ILLEGAL INSIDE FUNCTIONS`, `ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK` | `DECLARE`, a `SUB` or `FUNCTION`, or `PRIVATE` or `PUBLIC` before one, `DATA`, `DIM SHARED` or `REDIM SHARED`, a `NAMESPACE` or an `EXTERN` block, inside a `SUB` or `FUNCTION`, or inside a block; a statement that runs, a label or `DATA` inside an `EXTERN` block (*before*) |
 | `ILLEGAL MEMBER ACCESS` | a `PRIVATE` or `PROTECTED` member used outside its `TYPE`'s member procedures (*before*) |
 | `CONSTRUCTOR HAS NO PUBLIC ACCESS`, `THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS`, `DESTRUCTOR HAS NO PUBLIC ACCESS` | a record made or destroyed outside its `TYPE`'s member procedures by a `PRIVATE` constructor or destructor (*before*) |
 | `EXPECTED ':'` | `PRIVATE`, `PUBLIC` or `PROTECTED` in a `TYPE` without `:` after it (*before*) |
@@ -2236,7 +2290,7 @@ EXPRESSION ERROR` for an array.
 | `ACCESSING BASE UDT'S PRIVATE DEFAULT CONSTRUCTOR`, `ACCESSING BASE UDT'S PRIVATE DESTRUCTOR` | a `TYPE` whose base's constructor without arguments or destructor is `PRIVATE`, at its `END TYPE` (the destructor's: at its own destructor's `END DESTRUCTOR`, if it has one) (*before*) |
 | `MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR REQUIRES MANUAL INITIALIZATION)`, `MISSING UDT.CONSTRUCTOR(BYREF AS CONST UDT) IMPLEMENTATION (...)` | a `TYPE` whose base has constructors but none without arguments, without constructors of its own or with them (*before*) |
 | `NEXT WITHOUT FOR`, `LOOP WITHOUT DO`, `WEND WITHOUT WHILE`, `END IF WITHOUT IF`, `ELSE WITHOUT IF`, `CASE WITHOUT SELECT`, `END SELECT WITHOUT SELECT`, `END WITH WITHOUT WITH`, `END SCOPE WITHOUT SCOPE`, `END SUB OR FUNCTION WITHOUT SUB OR FUNCTION` | a block closed that was not opened, in the program itself (*before*) |
-| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE' OR 'END UNION'`, `EXPECTED 'END ENUM'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'`, `EXPECTED 'END NAMESPACE'` | a block left open, or another block's end inside it (`END IF` in a `FOR` is `EXPECTED 'NEXT'`, as in fbc) (*before*) |
+| `EXPECTED 'NEXT'`, `EXPECTED 'LOOP'`, `EXPECTED 'WEND'`, `EXPECTED 'END IF'`, `EXPECTED 'END SELECT'`, `EXPECTED 'END SUB'`, `EXPECTED 'END FUNCTION'`, `EXPECTED 'END CONSTRUCTOR'`, `EXPECTED 'END DESTRUCTOR'`, `EXPECTED 'END PROPERTY'`, `EXPECTED 'END TYPE' OR 'END UNION'`, `EXPECTED 'END ENUM'`, `EXPECTED 'END WITH'`, `EXPECTED 'END SCOPE'`, `EXPECTED 'END NAMESPACE'`, `EXPECTED 'END EXTERN'` | a block left open, or another block's end inside it (`END IF` in a `FOR` is `EXPECTED 'NEXT'`, as in fbc) (*before*) |
 | `STATEMENT IN BETWEEN SELECT AND FIRST CASE` | a statement after `SELECT CASE` before its first `CASE` (*before*) |
 | `ILLEGAL 'END'` | `END TYPE` outside a `TYPE`, `END ENUM` outside an `ENUM` (*before*) |
 

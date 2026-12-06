@@ -169,11 +169,15 @@ typedef struct {
     cell_list_t        statics;       /* STATIC records, to destroy as the program ends */
     cell_list_t        orphans;       /* cells references were moved to (references.c) */
     cell_list_t        outer_orphans; /* the prompt's, while a program runs */
+    const ast_node_t  *shutdown;      /* the program whose destructors (SUB name()
+                                         DESTRUCTOR) are still to run; NULL: none */
 } interp_t;
 
 void    interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors);
 void    interp_run(interp_t *in, ast_node_t *program, uint32_t globals);
 void    interp_recover(interp_t *in);
+void    interp_startup(interp_t *in, const ast_node_t *program);
+void    interp_shutdown(interp_t *in);
 void    interp_clear(interp_t *in);
 int64_t interp_flush_files(interp_t *in);
 void    interp_enter_program(interp_t *in);

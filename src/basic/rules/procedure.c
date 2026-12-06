@@ -14,6 +14,7 @@
  * The checks fbc makes on the head alone are made here
  * (parser-proc.bas, hCheckOpOvlParams); those that need the types, later.
  */
+#include "basic/numeric.h"
 #include "basic/rules/rules.h"
 
 /**
@@ -761,6 +762,47 @@ static void expect_member(parser_t *p, const ast_node_t *node, uint32_t prefix, 
 }
 
 /**
+ * Reads what makes a SUB one that runs before the program or after it, as
+ * fbc's cProcStmtBegin does: CONSTRUCTOR or DESTRUCTOR after its
+ * parameters, then maybe a priority, a whole number from 101 to 65535
+ * (INVALID PRIORITY ATTRIBUTE). Only a SUB may be one (SYNTAX ERROR for a
+ * FUNCTION), without parameters (ARGUMENT COUNT MISMATCH), and not one
+ * for a DLL (EXPORT after it: SYNTAX ERROR). Whether a member procedure
+ * is a STATIC one, as it must be, collect_procedures checks.
+ *
+ * @param p     the parser, past the parameters
+ * @param node  the procedure
+ * @param kind  its keyword's token: SUB, FUNCTION or another
+ */
+static void startup_attribute(parser_t *p, ast_node_t *node, token_type_t kind) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type != TOK_CONSTRUCTOR && t.type != TOK_DESTRUCTOR) {
+        return;
+    }
+    if (kind != TOK_SUB) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    }
+    if (node->a) {
+        parser_raise(p, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, t.line);
+    }
+    lexer_next(&p->lx);
+    node->flags |= t.type == TOK_CONSTRUCTOR ? AST_STARTUP : AST_SHUTDOWN;
+
+    /* The priority: the lower runs first, of the constructors. */
+    token_t prio = lexer_peek(&p->lx);
+    if (prio.type == TOK_NUMBER) {
+        lexer_next(&p->lx);
+        if (!numeric_whole(prio.kind) || prio.whole < 101 || prio.whole > 65535) {
+            parser_raise(p, BASIC_ERR_INVALID_PRIORITY, prio.line);
+        }
+        node->whole = prio.whole;
+    }
+    if (lexer_peek(&p->lx).type == TOK_EXPORT) {
+        parser_raise(p, BASIC_ERR_SYNTAX, prio.line);
+    }
+}
+
+/**
  * Reads a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR, up
  * to its END SUB or the like. One written STATIC, VIRTUAL or ABSTRACT
  * must be a member procedure, and gets the flag.
@@ -798,6 +840,7 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
     if (override_attribute(p)) {
         parser_raise(p, BASIC_ERR_EXPECTED_END_OF_LINE, t.line); /* only after a DECLARE */
     }
+    startup_attribute(p, node, t.type);
 
     /* After STATIC its variables keep their values from call to call.
      * EXPORT, for a DLL's, changes nothing here. */

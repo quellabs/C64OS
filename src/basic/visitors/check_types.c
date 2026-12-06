@@ -2748,9 +2748,10 @@ static void check_base_init(const checker_t *c, ast_node_t *node) {
 }
 
 /**
- * Checks the starting value of DIM Type.name, a TYPE's STATIC field, or
- * of a STATIC variable (STATIC, or DIM and VAR in a procedure written
- * ... STATIC), which it has before the program runs: known by then
+ * Checks the starting value of DIM Type.name, a TYPE's STATIC field, of a
+ * SHARED variable, or of a STATIC variable (STATIC, or DIM and VAR in a
+ * procedure written ... STATIC), which it has before the program runs
+ * (fbc's are static, made before the constructors run): known by then
  * (EXPECTED CONSTANT); a STRING has none (VAR-LEN STRINGS CANNOT BE
  * INITIALIZED), but a STRING * n has.
  *
@@ -2767,7 +2768,8 @@ static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast
         for (const ast_node_t *item = value->a; item; item = item->next) {
             expect_static_start(s, decl, item);
         }
-    } else if (decl->symbol->type == TYPE_DOUBLE && !semantic_fold(value, &number)) {
+    } else if (decl->symbol->type == TYPE_DOUBLE && !semantic_fold(value, &number)
+               && !semantic_constant(value)) {
         semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, decl->line);
     }
 }
@@ -2926,12 +2928,6 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         if (decl->d && decl->d->kind == AST_MEMBER) {
             check_expression(s, decl->d->b); /* REDIM r.list(...)'s record */
         }
-        bool kept =
-            (node->kind == AST_DIM && decl->d)
-            || ((node->kind == AST_DIM || node->kind == AST_VAR) && (node->flags & AST_STATIC));
-        if (kept && decl->b) {
-            expect_static_start(s, decl, decl->b);
-        }
         if (node->kind == AST_DIM && decl->a && decl->symbol && decl->symbol->kind == SYM_ARRAY
             && !semantic_known_bounds(decl->a)) {
             decl->symbol->flags |= SYM_VAR_LENGTH;
@@ -2945,6 +2941,12 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         }
         if (decl->b) {
             check_initializer(s, decl->b, decl->symbol, decl->a);
+        }
+        bool kept =
+            (node->kind == AST_DIM && (decl->d || (node->flags & AST_SHARED)))
+            || ((node->kind == AST_DIM || node->kind == AST_VAR) && (node->flags & AST_STATIC));
+        if (kept && decl->b) {
+            expect_static_start(s, decl, decl->b);
         }
         if ((node->kind == AST_CONST || (decl->flags & AST_CONSTANT)) && decl->b
             && !semantic_constant(decl->b)) {

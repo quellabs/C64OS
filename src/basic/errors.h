@@ -286,7 +286,10 @@
     X(USER_ERROR, "", 0)                                                                           \
     X(EXPECTED_END_NAMESPACE, "EXPECTED 'END NAMESPACE'", 0)                                       \
     X(END_NAMESPACE_WITHOUT_NAMESPACE, "END NAMESPACE WITHOUT NAMESPACE", 0)                       \
-    X(ILLEGAL_INSIDE_NAMESPACE, "ILLEGAL INSIDE A NAMESPACE BLOCK", 0)
+    X(ILLEGAL_INSIDE_NAMESPACE, "ILLEGAL INSIDE A NAMESPACE BLOCK", 0)                             \
+    X(INVALID_PRIORITY, "INVALID PRIORITY ATTRIBUTE", 0)                                           \
+    X(EXPECTED_END_EXTERN, "EXPECTED 'END EXTERN'", 0)                                             \
+    X(END_EXTERN_WITHOUT_EXTERN, "END EXTERN WITHOUT EXTERN", 0)
 
 #define BASIC_ERROR_ENUM(name, text, number) BASIC_ERR_##name,
 

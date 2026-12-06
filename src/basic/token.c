@@ -120,6 +120,7 @@ bool token_reserved(token_type_t type) {
     case TOK_EXIT:
     case TOK_EXPORT:
     case TOK_EXTENDS:
+    case TOK_EXTERN:
     case TOK_FIELD:
     case TOK_FIX:
     case TOK_FOR:
@@ -131,6 +132,7 @@ bool token_reserved(token_type_t type) {
     case TOK_INT:
     case TOK_INTEGER:
     case TOK_IS:
+    case TOK_LIB:
     case TOK_LONG:
     case TOK_LONGINT:
     case TOK_LOOP:

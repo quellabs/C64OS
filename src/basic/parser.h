@@ -32,22 +32,25 @@ struct parser_type {
 };
 
 typedef struct {
-    lexer_t           lx;
-    ast_arena_t      *arena;
-    basic_error_t    *errors;
-    bool              prompt;        /* a line typed at READY. */
-    uint32_t          depth;         /* blocks open around the statement being read */
-    uint32_t          spaces;        /* NAMESPACEs open around it (they are no blocks) */
-    bool              own_sixtyfour; /* the program has a NAMESPACE SixtyFour of its own:
+    lexer_t            lx;
+    ast_arena_t       *arena;
+    basic_error_t     *errors;
+    bool               prompt;        /* a line typed at READY. */
+    uint32_t           depth;         /* blocks open around the statement being read */
+    uint32_t           spaces;        /* NAMESPACEs open around it (they are no blocks) */
+    basic_error_code_t declarations;  /* in a NAMESPACE or EXTERN block, which hold only
+                                        declarations: the error for a statement that runs
+                                        there, as the innermost one says it; else 0 */
+    bool               own_sixtyfour; /* the program has a NAMESPACE SixtyFour of its own:
                                         SixtyFour.name is its (rule_at_sixtyfour) */
-    bool              procedure;     /* reading a SUB's, FUNCTION's or the like's statements */
-    const ast_node_t *routine;       /* that SUB or FUNCTION, for __FUNCTION__; NULL: none */
-    bool              all_static; /* reading those of one written ... STATIC: its variables are */
-    parser_type_t    *types;      /* the TYPEs read so far */
-    const ast_node_t *owner;      /* the TYPE of the member procedure being read, or NULL */
-    ast_node_t       *next;       /* NEXT a, b, c: the names left for the loops around */
-    bool              no_equal;   /* "=" compares only in parentheses: STRING * n = "x" */
-    bool              reference;  /* reading a reference's type: a ZSTRING needs no length */
+    bool               procedure;     /* reading a SUB's, FUNCTION's or the like's statements */
+    const ast_node_t  *routine;       /* that SUB or FUNCTION, for __FUNCTION__; NULL: none */
+    bool               all_static; /* reading those of one written ... STATIC: its variables are */
+    parser_type_t     *types;      /* the TYPEs read so far */
+    const ast_node_t  *owner;      /* the TYPE of the member procedure being read, or NULL */
+    ast_node_t        *next;       /* NEXT a, b, c: the names left for the loops around */
+    bool               no_equal;   /* "=" compares only in parentheses: STRING * n = "x" */
+    bool               reference;  /* reading a reference's type: a ZSTRING needs no length */
 } parser_t;
 
 void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,

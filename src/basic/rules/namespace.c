@@ -86,7 +86,8 @@ ast_node_t *rule_namespace(parser_t *p) {
         parser_junk(p);
     }
     p->spaces++;
-    inner->body = parser_namespace_body(p);
+    inner->body =
+        parser_declarations_body(p, BLOCK_END_NAMESPACE, BASIC_ERR_ILLEGAL_INSIDE_NAMESPACE);
     p->spaces--;
     uint32_t end = lexer_peek(&p->lx).line;
     parser_end_block(p, BLOCK_END_NAMESPACE, BASIC_ERR_EXPECTED_END_NAMESPACE, t.line);
