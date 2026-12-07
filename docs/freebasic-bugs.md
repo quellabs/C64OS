@@ -321,6 +321,16 @@ as bugs.
 - **BASIC:** 8.
 - **Issue:** none filed.
 
+### LIB in a member procedure's DECLARE
+
+- **fbc:** `DECLARE SUB m LIB "foo" ()` inside a `TYPE` breaks the `TYPE`:
+  with no field besides it, `END TYPE` is "An ENUM, TYPE or UNION cannot
+  be empty"; with a field, a `DIM t AS T` after it is "Duplicated
+  definition". The same `DECLARE` outside a `TYPE` is accepted.
+- **Expected:** `LIB` accepted, as in any `DECLARE`.
+- **BASIC:** accepted; the program links with nothing.
+- **Issue:** none filed.
+
 ### REDIM alone reads the next line
 
 - **fbc:** `REDIM` with nothing after it, followed by another line,

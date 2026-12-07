@@ -51,6 +51,28 @@ static void extern_kind(parser_t *p) {
 }
 
 /**
+ * Reads LIB "name" if it is next, as fbc's cLibAttribute does: a library
+ * for the linker, of no use to a program that links with nothing. The
+ * name is a string literal (SYNTAX otherwise), not empty (LIB NAME STRING
+ * IS EMPTY).
+ *
+ * @param p  the parser
+ */
+void rule_lib(parser_t *p) {
+    if (!lexer_optional_match(&p->lx, TOK_LIB, NULL)) {
+        return;
+    }
+    token_t name = lexer_peek(&p->lx);
+    if (name.type != TOK_STRING_LITERAL) {
+        parser_raise(p, BASIC_ERR_SYNTAX, name.line);
+    }
+    lexer_next(&p->lx);
+    if (name.length == 0) {
+        parser_raise(p, BASIC_ERR_EMPTY_LIB, name.line);
+    }
+}
+
+/**
  * Reads EXTERN "kind" [LIB "name"] ... END EXTERN. Its statements go
  * where the block stands, as if written there: the list of them, or NULL
  * for none, which the list it is added to takes as it is. Without the
@@ -67,14 +89,7 @@ ast_node_t *rule_extern(parser_t *p) {
     }
     extern_kind(p);
 
-    /* LIB "name": a library for the linker, of no use here. */
-    if (lexer_optional_match(&p->lx, TOK_LIB, NULL)) {
-        token_t name = lexer_peek(&p->lx);
-        if (name.type != TOK_STRING_LITERAL) {
-            parser_raise(p, BASIC_ERR_SYNTAX, name.line);
-        }
-        lexer_next(&p->lx);
-    }
+    rule_lib(p);
     if (!parser_at_statement_end(p)) {
         parser_junk(p);
     }

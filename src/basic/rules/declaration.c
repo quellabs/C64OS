@@ -5,12 +5,14 @@
  * name, and each field of a TYPE, becomes a DECL node.
  */
 #include "basic/rules/rules.h"
+#include "basic/numeric.h"
+#include "basic/semantic.h"
 
 /* The type names: STRING, ZSTRING, BOOLEAN and FreeBASIC's numeric types (numeric.h). */
 static const token_type_t types[] = {
-    TOK_DOUBLE,  TOK_SINGLE,   TOK_STRING, TOK_INTEGER, TOK_LONG,
-    TOK_LONGINT, TOK_SHORT,    TOK_BYTE,   TOK_UBYTE,   TOK_UINTEGER,
-    TOK_ULONG,   TOK_ULONGINT, TOK_USHORT, TOK_BOOLEAN, TOK_ZSTRING,
+    TOK_DOUBLE, TOK_SINGLE,  TOK_STRING,  TOK_INTEGER,  TOK_LONG,  TOK_LONGINT,
+    TOK_SHORT,  TOK_BYTE,    TOK_UBYTE,   TOK_UINTEGER, TOK_ULONG, TOK_ULONGINT,
+    TOK_USHORT, TOK_BOOLEAN, TOK_ZSTRING, TOK_UNSIGNED,
 };
 
 /**
@@ -60,7 +62,8 @@ bool rule_starts_type(token_type_t type) {
  * @return   the length's expression
  */
 static ast_node_t *fixed_length(parser_t *p) {
-    ast_node_t       *length = rule_expression_before_equal(p);
+    ast_node_t *length = p->angled ? rule_expression_above_comparison(p) /* TYPE<STRING * 3> */
+                                   : rule_expression_before_equal(p);
     const ast_node_t *number = length;
     if (number->kind == AST_UNARY && number->op == TOK_MINUS) {
         number = number->a;
@@ -69,6 +72,58 @@ static ast_node_t *fixed_length(parser_t *p) {
         parser_raise(p, BASIC_ERR_SYNTAX, length->line);
     }
     return length;
+}
+
+/**
+ * Reads the type UNSIGNED makes unsigned, as fbc's cSymbolType reads it:
+ * BYTE, SHORT, INTEGER, LONG or LONGINT; anything else is SYNTAX.
+ *
+ * @param p  the parser, after UNSIGNED
+ * @return   the unsigned type
+ */
+static token_type_t unsigned_type(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type != TOK_BYTE && t.type != TOK_SHORT && t.type != TOK_INTEGER && t.type != TOK_LONG
+        && t.type != TOK_LONGINT) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    }
+    lexer_next(&p->lx);
+    return numeric_signedness(t.type, true);
+}
+
+/**
+ * Reads the size of INTEGER<bits> or UINTEGER<bits>, after the "<": a
+ * constant up to the ">" (which compares only in parentheses there), as
+ * in fbc. A size known now gives its type (INVALID SIZE for one of no
+ * type); a CONST's waits in a BITS for resolve_symbols, where name may
+ * take it (EXPECTED CONSTANT where not).
+ *
+ * @param p     the parser, at the "<"
+ * @param type  TOK_INTEGER or TOK_UINTEGER
+ * @param name  gets the BITS, or NULL
+ * @return      the type
+ */
+static token_type_t sized_integer(parser_t *p, token_type_t type, ast_node_t **name) {
+    lexer_next(&p->lx);
+    ast_node_t *bits = rule_expression_above_comparison(p);
+    double      value;
+    bool        known = bits->kind != AST_STRING && semantic_fold(bits, &value);
+    if (known && numeric_sized(value, type == TOK_UINTEGER) == TOK_NONE) {
+        parser_raise(p, BASIC_ERR_INVALID_SIZE, bits->line); /* before the ">", as fbc */
+    }
+    if (!lexer_optional_match(&p->lx, TOK_GREATER, NULL)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_GREATER, lexer_line(&p->lx));
+    }
+
+    if (known) {
+        return numeric_sized(value, type == TOK_UINTEGER);
+    }
+    if (bits->kind == AST_STRING || !name) {
+        parser_raise(p, BASIC_ERR_EXPECTED_CONSTANT, bits->line);
+    }
+    *name      = parser_node(p, AST_BITS, bits->line);
+    (*name)->a = bits;
+    return type;
 }
 
 /**
@@ -119,6 +174,12 @@ token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
         if (!is_type_keyword(t.type)) {
             parser_raise(p, name ? BASIC_ERR_EXPECTED_IDENTIFIER : BASIC_ERR_SYNTAX, t.line);
         }
+    }
+    if (t.type == TOK_UNSIGNED) {
+        t.type = unsigned_type(p);
+    }
+    if ((t.type == TOK_INTEGER || t.type == TOK_UINTEGER) && lexer_peek(&p->lx).type == TOK_LESS) {
+        return sized_integer(p, t.type, name);
     }
 
     /* The length of a STRING * n or ZSTRING * n. */
@@ -1167,6 +1228,9 @@ static void field_alignment(parser_t *p, ast_node_t *node) {
  */
 ast_node_t *rule_type_declaration(parser_t *p) {
     token_t t = lexer_next(&p->lx);
+    if (lexer_peek(&p->lx).type == TOK_LESS && rule_is_type_keyword(lexer_lookahead(&p->lx))) {
+        parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, t.line); /* TYPE<INTEGER>(n) = 3 */
+    }
     if (p->prompt) {
         parser_raise(p, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, t.line);
     }

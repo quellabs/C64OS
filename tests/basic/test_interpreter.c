@@ -22899,6 +22899,440 @@ static void test_open_gaps_misc(void) {
 }
 
 /**
+ * DECLARE ... LIB, TYPE<type> value for types that are no TYPE, INTEGER<n>, and a few statements fbc reads differently.
+ */
+static void test_declare_lib_and_bits(void) {
+    CHECK(stops("DECLARE SUB p ALIAS \"pp\" LIB \"foo\" (n AS INTEGER)\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DECLARE SUB p LIB foo (n AS INTEGER)\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DECLARE SUB p LIB (n AS INTEGER)\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DECLARE SUB p LIB \"foo\" LIB \"bar\" ()\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("SUB p LIB \"foo\" ()\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DECLARE SUB p LIB \"foo\" OVERLOAD (n AS INTEGER)\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DECLARE SUB p LIB \"\" ()\n"
+                "PRINT 1",
+                BASIC_ERR_EMPTY_LIB, 1));
+    CHECK(stops("DECLARE SUB p LIB \"a\" & \"b\" ()\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("TYPE T\n"
+                "  DECLARE SUB m LIB \"foo\" ()\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(prints("PRINT TYPE<INTEGER>(3)",
+                 " 3\n"));
+    CHECK(prints("PRINT TYPE<DOUBLE>(3.5); TYPE<BYTE>(300); TYPE<STRING>(\"ab\")",
+                 " 3.5 44ab\n"));
+    CHECK(stops("PRINT TYPE<INTEGER>(3, 4)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("PRINT TYPE<INTEGER>()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT TYPE<INTEGER>(\"a\")",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(stops("PRINT TYPE<STRING>(5)",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(prints("PRINT SIZEOF(TYPE<INTEGER>(3)); SIZEOF(TYPE<BYTE>(3))",
+                 " 8 1\n"));
+    CHECK(prints("DIM x AS INTEGER = TYPE<LONG>(7)\n"
+                 "PRINT x",
+                 " 7\n"));
+    CHECK(prints("PRINT TYPE<BOOLEAN>(1)",
+                 "true\n"));
+    CHECK(stops("PRINT TYPE<STRING * 3>(\"abcd\")",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(prints("PRINT TYPE<UINTEGER>(-1)",
+                 "18446744073709551615\n"));
+    CHECK(prints("PRINT TYPE<SINGLE>(1/3)",
+                 " 0.3333333\n"));
+    CHECK(prints("ENUM E\n"
+                 "  A\n"
+                 "  B\n"
+                 "END ENUM\n"
+                 "PRINT TYPE<E>(1)",
+                 " 1\n"));
+    CHECK(prints("TYPE A AS LONG\n"
+                 "PRINT TYPE<A>(5)",
+                 " 5\n"));
+    CHECK(stops("PRINT TYPE<INTEGER>(3).x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("SUB p OVERLOAD (x AS LONG)\n"
+                 "  PRINT \"long\"\n"
+                 "END SUB\n"
+                 "SUB p OVERLOAD (x AS INTEGER)\n"
+                 "  PRINT \"integer\"\n"
+                 "END SUB\n"
+                 "p TYPE<LONG>(1)\n"
+                 "p TYPE<INTEGER>(1)",
+                 "long\n"
+                 "integer\n"));
+    CHECK(prints("PRINT TYPE<CONST INTEGER>(3)",
+                 " 3\n"));
+    CHECK(stops("PRINT TYPE<ANY>(3)",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(stops("PRINT TYPE<ZSTRING * 4>(\"ab\")",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(prints("PRINT TYPE<INTEGER>(2.5); TYPE<INTEGER>(3.5)",
+                 " 2 4\n"));
+    CHECK(stops("DIM n AS INTEGER = 5\n"
+                "TYPE<INTEGER>(n) = 3\n"
+                "PRINT n",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("PRINT SIZEOF(UNSIGNED)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("PRINT SIZEOF(INTEGER < 2)",
+                BASIC_ERR_INVALID_SIZE, 1));
+    CHECK(stops("STOP = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(stops("SYSTEM = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(stops("END = 3",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("PRINT SIZEOF(UNSIGNED INTEGER)",
+                 " 8\n"));
+    CHECK(stops("PRINT SIZEOF(INTEGER > 2)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT SIZEOF(STRING < 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("PRINT SIZEOF(INTEGER <> 2)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT LEN(INTEGER < 2)",
+                BASIC_ERR_INVALID_SIZE, 1));
+    CHECK(stops("PRINT LEN(UNSIGNED)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("STOP(1) = 3",
+                 ""));
+    CHECK(stops("DECLARE SUB p ()\n"
+                "DECLARE SUB p ()\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DECLARE SUB p LIB \"foo\" ()\n"
+                "DECLARE SUB p LIB \"foo\" ()\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DECLARE SUB p LIB \"foo\" ()\n"
+                "DECLARE SUB p ()\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DECLARE SUB p ()\n"
+                "DECLARE SUB p LIB \"foo\" ()\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DECLARE SUB p LIB \"foo\" ()\n"
+                "DECLARE SUB p LIB \"FOO\" ()\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("CLS = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(stops("RANDOMIZE = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(stops("LOCATE = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(prints("END + 3",
+                 ""));
+    CHECK(stops("END , 3",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("DIM x AS INTEGER<32> = -1\n"
+                 "PRINT x; SIZEOF(x)",
+                 "-1 4\n"));
+    CHECK(prints("DIM x AS UINTEGER<8> = -1\n"
+                 "PRINT x; SIZEOF(x)",
+                 "255 1\n"));
+    CHECK(prints("DIM x AS INTEGER<16>\n"
+                 "x = 70000\n"
+                 "PRINT x",
+                 " 4464\n"));
+    CHECK(prints("PRINT SIZEOF(INTEGER<64>); SIZEOF(UINTEGER<16>)",
+                 " 8 2\n"));
+    CHECK(stops("DIM x AS INTEGER<12>",
+                BASIC_ERR_INVALID_SIZE, 1));
+    CHECK(prints("CONST B = 32\n"
+                 "DIM x AS INTEGER<B> = -1\n"
+                 "PRINT SIZEOF(x)",
+                 " 4\n"));
+    CHECK(stops("DIM n AS INTEGER = 32\n"
+                "DIM x AS INTEGER<n>",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("DIM x AS INTEGER<4 * 8>\n"
+                 "PRINT SIZEOF(x)",
+                 " 4\n"));
+    CHECK(stops("DIM x AS INTEGER<32\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_GREATER, 1));
+    CHECK(stops("DIM x AS LONG<32>",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("DIM x AS UNSIGNED INTEGER<16> = -1\n"
+                 "PRINT x",
+                 "65535\n"));
+    CHECK(stops("DIM x AS INTEGER<\"a\">",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(prints("DIM x AS INTEGER<32.5>",
+                 ""));
+    CHECK(prints("DIM x AS INTEGER<(16 > 8) * -32>\n"
+                 "PRINT SIZEOF(x)",
+                 " 4\n"));
+    CHECK(stops("SUB p OVERLOAD (x AS LONG)\n"
+                "  PRINT \"long\"\n"
+                "END SUB\n"
+                "SUB p OVERLOAD (x AS INTEGER<32>)\n"
+                "  PRINT \"i32\"\n"
+                "END SUB\n"
+                "p 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(prints("PRINT CAST(INTEGER<8>, 300)",
+                 " 44\n"));
+    CHECK(prints("PRINT CINT<8>(300)",
+                 " 44\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER<8>\n"
+                 "  b AS INTEGER<16>\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 4\n"));
+    CHECK(prints("FUNCTION f() AS UINTEGER<16>\n"
+                 "  RETURN -1\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 "65535\n"));
+    CHECK(prints("PRINT TYPE<INTEGER<8>>(300)",
+                 " 44\n"));
+    CHECK(stops("DIM integer AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DIM x AS INTEGER<0>",
+                BASIC_ERR_INVALID_SIZE, 1));
+    CHECK(stops("PRINT SIZEOF(INTEGER<B>)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("CONST B = 8\n"
+                 "TYPE T\n"
+                 "  a AS INTEGER<B>\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 1\n"));
+    CHECK(stops("PRINT TYPE<INTEGER>(1, 2",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("DIM d AS DOUBLE = 1.5\n"
+                "PRINT TYPE<STRING>(d)",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(prints("PRINT TYPE<CONST INTEGER>(3) + 1",
+                 " 4\n"));
+    CHECK(prints("DIM r AS INTEGER\n"
+                 "r = TYPE<INTEGER>(3)\n"
+                 "PRINT r",
+                 " 3\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT TYPE<T>(3).x",
+                 " 3\n"));
+    CHECK(stops("PRINT TYPE<INTEGER>(3)(1)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("PRINT SIZEOF(TYPE<STRING>(\"ab\"))",
+                 " 24\n"));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "SWAP TYPE<INTEGER>(x), x",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(prints("PRINT TYPE<LONG>TRUE",
+                 "-1\n"));
+    CHECK(prints("PRINT TYPE<LONG>-5",
+                 "-5\n"));
+    CHECK(prints("PRINT TYPE<LONG> 5 + 1",
+                 " 6\n"));
+    /* A program links with nothing: LIB names a library it does not need. */
+    CHECK(prints("DECLARE SUB p LIB \"foo\" (n AS INTEGER)\n"
+                 "SUB p(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "p 3",
+                 " 3\n"));
+    CHECK(prints("DECLARE SUB p CDECL LIB \"foo\" ALIAS \"pp\" (n AS INTEGER)\n"
+                 "SUB p(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "p 4",
+                 " 4\n"));
+}
+
+/**
+ * UNSIGNED BYTE ... LONGINT, LIB in TYPEs, and characters and fields of values in parentheses.
+ */
+static void test_unsigned_types(void) {
+    CHECK(prints("DIM x AS UNSIGNED INTEGER = -1\n"
+                 "PRINT x",
+                 "18446744073709551615\n"));
+    CHECK(prints("DIM a AS UNSIGNED BYTE = -1, b AS UNSIGNED SHORT = -1, c AS UNSIGNED LONG = -1, d AS UNSIGNED LONGINT = -1\n"
+                 "PRINT a; b; c; d",
+                 "25565535429496729518446744073709551615\n"));
+    CHECK(stops("DIM x AS UNSIGNED DOUBLE",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM x AS UNSIGNED STRING",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM x AS UNSIGNED",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM x AS UNSIGNED UINTEGER",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM x AS UNSIGNED UNSIGNED INTEGER",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM unsigned AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("PRINT CAST(UNSIGNED INTEGER, -1)",
+                 "18446744073709551615\n"));
+    CHECK(prints("SUB p(x AS UNSIGNED LONG)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p -1",
+                 "4294967295\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS UNSIGNED BYTE\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.a = 256 + 7\n"
+                 "PRINT t.a",
+                 "7\n"));
+    CHECK(prints("TYPE U AS UNSIGNED SHORT\n"
+                 "DIM u AS U = -1\n"
+                 "PRINT u",
+                 "65535\n"));
+    CHECK(prints("DIM x AS CONST UNSIGNED INTEGER = 5\n"
+                 "PRINT x",
+                 "5\n"));
+    CHECK(stops("DIM x AS UNSIGNED BOOLEAN",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("PRINT SIZEOF(UNSIGNED BYTE); LEN(UNSIGNED LONG)",
+                 " 1 4\n"));
+    CHECK(stops("DIM x AS UNSIGNED SINGLE",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM x AS UNSIGNED ZSTRING * 3",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("PRINT TYPE<UNSIGNED BYTE>(-1)",
+                 "255\n"));
+    CHECK(stops("TYPE T\n"
+                "  DECLARE SUB m ()\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB m LIB \"foo\" ()\n"
+                "END TYPE\n"
+                "SUB T.m()\n"
+                "  PRINT 2\n"
+                "END SUB\n"
+                "DIM t AS T\n"
+                "t.m",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(stops("EXTERN \"C\" LIB \"\"\n"
+                "END EXTERN\n"
+                "PRINT 1",
+                BASIC_ERR_EMPTY_LIB, 1));
+    CHECK(stops("DECLARE SUB p LIB \"foo\" ()\n"
+                "DECLARE SUB p LIB \"bar\" ()\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("PRINT TYPE<STRING * 3>(\"ab\")",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(prints("PRINT TYPE<INTEGER>(3) + 1",
+                 " 4\n"));
+    CHECK(prints("DIM n AS INTEGER = 4\n"
+                 "PRINT TYPE<INTEGER>(n) * 2",
+                 " 8\n"));
+    CHECK(stops("PRINT TYPE<INTEGER>({1})",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(prints("PRINT TYPE<LONG>(2147483648)",
+                 "-2147483648\n"));
+    CHECK(prints("DIM d AS DOUBLE = 2.5\n"
+                 "PRINT TYPE<INTEGER>(d); TYPE<LONGINT>(d)",
+                 " 2 2\n"));
+    CHECK(prints("PRINT TYPE<STRING>(\"a\" + \"b\")",
+                 "ab\n"));
+    CHECK(prints("PRINT TYPE<STRING>(CHR(65))",
+                 "A\n"));
+    CHECK(prints("PRINT LEN(TYPE<STRING>(\"abc\"))",
+                 " 3\n"));
+    CHECK(prints("PRINT TYPE<INTEGER>(TRUE); TYPE<BOOLEAN>(0)",
+                 "-1false\n"));
+    CHECK(stops("CONST c = TYPE<INTEGER>(3)\n"
+                "PRINT c",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(prints("DIM a(TYPE<INTEGER>(2)) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 2\n"));
+    CHECK(prints("PRINT TYPE<INTEGER> (3)",
+                 " 3\n"));
+    CHECK(prints("PRINT TYPE<INTEGER>3",
+                 " 3\n"));
+    CHECK(stops("PRINT TYPE<INTEGER>",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT TYPE<INTEGER(3)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("FUNCTION f() AS INTEGER\n"
+                 "  RETURN TYPE<BYTE>(-1)\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 "-1\n"));
+    CHECK(prints("PRINT TYPE<DOUBLE>(1) / 3",
+                 " 0.3333333333333333\n"));
+    CHECK(prints("VAR v = TYPE<SHORT>(5)\n"
+                 "PRINT SIZEOF(v)",
+                 " 2\n"));
+    CHECK(prints("PRINT TYPE<UINTEGER>(3) - 4",
+                 "18446744073709551615\n"));
+    CHECK(prints("SELECT CASE TYPE<INTEGER>(2)\n"
+                 "CASE 2\n"
+                 "  PRINT \"two\"\n"
+                 "END SELECT",
+                 "two\n"));
+    CHECK(stops("PRINT TYPE<STRING>(\"ab\")[1]",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(prints("DIM s AS STRING = \"xy\"\n"
+                 "PRINT TYPE<STRING>(s)",
+                 "xy\n"));
+    CHECK(prints("DIM x AS INTEGER = TYPE(3)\n"
+                 "PRINT x",
+                 " 3\n"));
+    CHECK(prints("DIM b AS BYTE = TYPE(300)\n"
+                 "PRINT b",
+                 " 44\n"));
+    CHECK(prints("PRINT TYPE<UBYTE>(255) + 1",
+                 "0\n"));
+    CHECK(prints("PRINT TYPE<UBYTE> 255 + 1",
+                 "0\n"));
+    CHECK(prints("DIM x AS INTEGER<32.5>\n"
+                 "PRINT SIZEOF(x)",
+                 " 4\n"));
+    CHECK(prints("DIM x AS INTEGER<15.5>\n"
+                 "PRINT SIZEOF(x)",
+                 " 2\n"));
+    CHECK(prints("PRINT TYPE<UBYTE>(255) * TYPE<UBYTE>(2)",
+                 "254\n"));
+    CHECK(prints("PRINT TYPE<STRING>(\"a\") & \"b\"",
+                 "ab\n"));
+    CHECK(stops("PRINT (3).x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("PRINT (\"ab\")[1]",
+                 "98\n"));
+    CHECK(stops("DIM n AS INTEGER\n"
+                "PRINT (n + 1).x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "PRINT (s)[1]",
+                 "98\n"));
+    CHECK(prints("PRINT (\"ab\" + \"c\")[1]",
+                 "98\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -23009,4 +23443,6 @@ void test_interpreter(void) {
     test_sizeof();
     test_sizeof_records();
     test_open_gaps_misc();
+    test_declare_lib_and_bits();
+    test_unsigned_types();
 }

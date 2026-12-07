@@ -962,7 +962,8 @@ bool semantic_constant(const ast_node_t *node) {
     case AST_UNARY:
         return semantic_constant(node->a);
     case AST_CONVERT:
-        return node->op != TOK_IDENTIFIER && semantic_constant(node->a);
+        return node->op != TOK_IDENTIFIER && !(node->flags & AST_INITIALIZER)
+               && semantic_constant(node->a); /* TYPE<INTEGER>(3) is none, as in fbc */
     case AST_BUILTIN:
         if (!constant_function(node->op)) {
             return false;

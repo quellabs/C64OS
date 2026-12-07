@@ -3,6 +3,7 @@
  * (symb-data.bas, ast-node-bop.bas, ast-node-uop.bas).
  */
 #include "basic/numeric.h"
+#include "basic/interpreter/number.h"
 
 /**
  * A numeric type's rank, as fbc orders them for an operator's result
@@ -253,6 +254,27 @@ token_type_t numeric_unary(token_type_t op, token_type_t type) {
         return TOK_INTEGER;
     }
     return op == TOK_MINUS && t == TOK_UINTEGER ? TOK_INTEGER : t;
+}
+
+/**
+ * The whole number type of INTEGER<bits> or UINTEGER<bits>, as fbc's
+ * hIntegerTypeFromBitSize gives it: 8, 16, 32 or 64 bits, the size
+ * rounded to a whole number first (cConstIntExpr).
+ *
+ * @param bits         the size in bits
+ * @param is_unsigned  true for UINTEGER<bits>
+ * @return             BYTE, SHORT, LONG or LONGINT, or its unsigned
+ *                     type; TOK_NONE for any other size
+ */
+token_type_t numeric_sized(double bits, bool is_unsigned) {
+    static const token_type_t types[] = { TOK_BYTE, TOK_SHORT, TOK_LONG, TOK_LONGINT };
+    double                    whole   = number_round(bits);
+    for (uint32_t i = 0; i < 4; i++) {
+        if (whole == (double)(8u << i)) {
+            return numeric_signedness(types[i], is_unsigned);
+        }
+    }
+    return TOK_NONE;
 }
 
 /**

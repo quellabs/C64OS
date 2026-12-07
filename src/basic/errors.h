@@ -168,6 +168,7 @@
     X(CALLING_CONVENTION_MISMATCH, "CALLING CONVENTION DOES NOT MATCH DECLARE PROTOTYPE", 0)       \
     X(ALIAS_MISMATCH, "ALIAS NAME HERE DOES NOT MATCH ALIAS GIVEN IN DECLARE PROTOTYPE", 0)        \
     X(EMPTY_ALIAS, "ALIAS NAME STRING IS EMPTY", 0)                                                \
+    X(EMPTY_LIB, "LIB NAME STRING IS EMPTY", 0)                                                    \
     X(DEFAULT_TYPES,                                                                               \
       "DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB", 0)           \
     X(UNDEFINED_SYMBOL, "UNDEFINED SYMBOL", 0)                                                     \

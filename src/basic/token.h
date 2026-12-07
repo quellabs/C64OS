@@ -227,6 +227,7 @@
     X(UINTEGER, "UINTEGER")         \
     X(ULONG, "ULONG")               \
     X(ULONGINT, "ULONGINT")         \
+    X(UNSIGNED, "UNSIGNED")         \
     X(UNTIL, "UNTIL")               \
     X(USHORT, "USHORT")             \
     X(USING, "USING")               \

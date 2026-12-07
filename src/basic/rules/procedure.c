@@ -106,7 +106,8 @@ bool rule_alias(parser_t *p, token_t *name) {
 
 /**
  * Reads what may follow a procedure's name, in fbc's order: a calling
- * convention (CDECL, STDCALL or PASCAL), OVERLOAD and ALIAS "name". The
+ * convention (CDECL, STDCALL or PASCAL), OVERLOAD, in a DECLARE LIB
+ * "name" (rule_lib), and ALIAS "name". The
  * first and the last go to b, a STRING: op the convention (TOK_NONE if
  * none is written), text the ALIAS. OVERLOAD lets other SUBs and
  * FUNCTIONs of the name follow, each taking other parameters
@@ -125,6 +126,9 @@ static void procedure_attributes(parser_t *p, ast_node_t *node) {
     }
     if (lexer_optional_match(&p->lx, TOK_OVERLOAD, NULL)) {
         node->flags |= AST_OVERLOAD;
+    }
+    if (node->kind == AST_DECLARE) {
+        rule_lib(p);
     }
     alias_attribute(p, node);
 }

@@ -135,6 +135,9 @@ static bool group_ends_statement(parser_t *p) {
  */
 void rule_command_values(parser_t *p, ast_node_t *node) {
     token_type_t type = node->op;
+    if (token_runtime(type) && lexer_peek(&p->lx).type == TOK_EQUAL) {
+        parser_raise(p, BASIC_ERR_RESULT_OUTSIDE_FUNCTION, node->line); /* CLS = 3, as fbc */
+    }
     if (parser_at_statement_end(p)) {
         return;
     }

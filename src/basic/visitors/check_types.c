@@ -50,6 +50,7 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node);
 static basic_type_t iif_type(semantic_t *s, ast_node_t *node);
 static basic_type_t width_type(semantic_t *s, ast_node_t *node);
 static basic_type_t index_type(semantic_t *s, ast_node_t *node);
+static void         expect_starting_value(semantic_t *s, const ast_node_t *node, basic_type_t from);
 
 /**
  * Checks that an expression has the given type.
@@ -1730,6 +1731,9 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
     if (node->op == TOK_CSIGN || node->op == TOK_CUNSG) {
         node->op = signedness_type(s, node);
     }
+    if (node->flags & AST_INITIALIZER) {
+        expect_starting_value(s, node, from);
+    }
 
     /* What each type converts to. */
     if (node->op == TOK_STRING && node->c) {
@@ -1747,7 +1751,7 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
 
-    if (converts_nothing(node) && !(node->flags & AST_READONLY)
+    if (converts_nothing(node) && !(node->flags & (AST_READONLY | AST_INITIALIZER))
         && semantic_enum(node) == enum_of(node->a)) {
         ast_node_t *next = node->next;
         *node            = *node->a;
@@ -1755,6 +1759,25 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
         return node->type;
     }
     return node->op == TOK_STRING ? TYPE_STRING : TYPE_DOUBLE;
+}
+
+/**
+ * Checks the value of TYPE<type> value as fbc checks a starting value of
+ * its temporary variable (cAnonType): a STRING * n or ZSTRING * n is
+ * TYPE MISMATCH, a string for a number or the other way round INVALID
+ * DATA TYPES.
+ *
+ * @param s     the analysis
+ * @param node  the CONVERT
+ * @param from  its value's type
+ */
+static void expect_starting_value(semantic_t *s, const ast_node_t *node, basic_type_t from) {
+    if (node->op == TOK_STRING && node->c) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    if (from != TYPE_RECORD && (from == TYPE_STRING) != (node->op == TOK_STRING)) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
 }
 
 /**
@@ -1866,7 +1889,7 @@ typedef enum {
  * @return      true if it does
  */
 static bool converts_bits_alone(const ast_node_t *node) {
-    if (node->a->type != TYPE_DOUBLE) {
+    if (node->a->type != TYPE_DOUBLE || (node->flags & AST_INITIALIZER)) {
         return false;
     }
     token_type_t from = numeric_keyword(node->a);
@@ -2006,7 +2029,8 @@ static void index_base(semantic_t *s, ast_node_t *base) {
 
 /**
  * Checks s[i], a character of a string, a UBYTE: what it follows
- * (index_base), and its index, a number (INVALID ARRAY INDEX for a
+ * (index_base; in parentheses a string known before the program runs,
+ * ("ab")[1]), and its index, a number (INVALID ARRAY INDEX for a
  * string, or a record no CAST makes a number).
  *
  * @param s     the analysis
@@ -2014,7 +2038,12 @@ static void index_base(semantic_t *s, ast_node_t *base) {
  * @return      its type, a number
  */
 static basic_type_t index_type(semantic_t *s, ast_node_t *node) {
-    index_base(s, node->a);
+    /* A string fbc folds into one literal, ("a" + "b")[1]: its characters. */
+    const ast_node_t *base = node->a;
+    bool folded = base->kind == AST_STRING || (base->kind == AST_BINARY && semantic_constant(base));
+    if (!(node->flags & AST_PARENS) || !folded || check_expression(s, node->a) != TYPE_STRING) {
+        index_base(s, node->a);
+    }
     convert(s, node->b, TOK_INTEGER, BASIC_ERR_INVALID_ARRAY_INDEX);
     if (check_expression(s, node->b) != TYPE_DOUBLE) {
         semantic_raise(s, BASIC_ERR_INVALID_ARRAY_INDEX, node->line);

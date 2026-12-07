@@ -278,6 +278,11 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
     case AST_OMITTED:
         put(w, "_");
         break;
+    case AST_BITS:
+        put(w, "(BITS");
+        put_part(w, node->a);
+        put(w, ")");
+        break;
 
     default: /* AST_UNARY, AST_BINARY */
         put(w, "(");

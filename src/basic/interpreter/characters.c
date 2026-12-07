@@ -120,14 +120,16 @@ void char_write(interp_t *in, const char_place_t *at, cell_t value) {
 
 /**
  * Works out s[i] where a value is wanted: the character of a variable's,
- * element's or field's string, or of the string IIF picks.
+ * element's or field's string, or of any other string's value: the one
+ * IIF picks, or one in parentheses, ("ab")[1].
  *
  * @param in    the interpreter
  * @param node  the INDEX
  * @return      its code, a UBYTE
  */
 cell_t eval_index(interp_t *in, const ast_node_t *node) {
-    if (node->a->kind != AST_IIF) {
+    bool place = node->a->kind == AST_NAME || node->a->kind == AST_MEMBER;
+    if (place) {
         char_place_t at = char_place(in, node);
         return char_read(in, &at);
     }

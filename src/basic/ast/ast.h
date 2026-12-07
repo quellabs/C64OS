@@ -51,6 +51,9 @@
  *   INDEX     s[i], a character of a string as a UBYTE: a: the string (a
  *             NAME, MEMBER, IIF or INDEX); b: the index, from 0
  *   OMITTED   an argument left out, as in COLOR , 2 or p(, 2)
+ *   BITS      the size of INTEGER<n> or UINTEGER<n> where the parser
+ *             cannot work it out (a CONST's), in a type's c until
+ *             resolve_symbols makes the type BYTE ... LONGINT: a: the size
  *   SIZEOF    SIZEOF(...), or LEN of a type, until check_types makes it
  *             its NUMBER: a: the expression; or, for a type, its type as
  *             a DECL has it (op TOK_ANY for ANY); or symbol: the field of
@@ -294,6 +297,7 @@ typedef enum {
     AST_NAMESPACE,
     AST_USING,
     AST_SIZEOF,
+    AST_BITS,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). TYPE_DOUBLE stands for
@@ -349,7 +353,8 @@ enum {
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
     AST_FULL        = 1 << 17, /* a NAME or MEMBER of a STRING * n read whole, its padding
                                   included, as fbc's run-time functions read it */
-    AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value */
+    AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value; a CONVERT
+                                  written TYPE<type> value, which converts as a starting value */
     AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */
     AST_CONSTRUCTOR = 1 << 20, /* a SUB or DECLARE that is a CONSTRUCTOR */
     AST_DESTRUCTOR  = 1 << 21, /* a SUB or DECLARE that is a DESTRUCTOR */

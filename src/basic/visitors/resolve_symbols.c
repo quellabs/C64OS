@@ -33,6 +33,7 @@
  * TYPE's array fields may only name CONSTs (EXPECTED CONSTANT).
  */
 #include "basic/builtins.h"
+#include "basic/numeric.h"
 #include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
 
@@ -458,15 +459,33 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
 
 /**
  * Resolves the length of a STRING * n or ZSTRING * n, where a type has
- * one: the CONSTs it may name.
+ * one: the CONSTs it may name; and the size of an INTEGER<n> the parser
+ * left to it (a BITS), which makes the type BYTE ... LONGINT (EXPECTED
+ * CONSTANT if not known before the program runs, INVALID SIZE if of no
+ * type).
  *
  * @param r      the pass
- * @param typed  the DECL or CONVERT with the type
+ * @param typed  the DECL, CONVERT or other node with the type
  */
-static void resolve_length(resolver_t *r, const ast_node_t *typed) {
+static void resolve_length(resolver_t *r, ast_node_t *typed) {
     if (typed->op == TOK_STRING && typed->c) {
         ast_walk(&r->base, typed->c);
     }
+    if (!typed->c || typed->c->kind != AST_BITS) {
+        return;
+    }
+
+    double value;
+    ast_walk(&r->base, typed->c->a);
+    if (!semantic_fold(typed->c->a, &value)) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_CONSTANT, typed->c->line);
+    }
+    token_type_t sized = numeric_sized(value, typed->op == TOK_UINTEGER);
+    if (sized == TOK_NONE) {
+        semantic_raise(r->s, BASIC_ERR_INVALID_SIZE, typed->c->line);
+    }
+    typed->op = sized;
+    typed->c  = NULL;
 }
 
 /**
@@ -1706,8 +1725,9 @@ static void resolve_member(resolver_t *r, ast_node_t *node, bool qualifier) {
     operated_record(r, node->b, true);
     const symbol_t *base = node->b->symbol;
     bool qualified = node->b->kind == AST_NAME && base && base->kind == SYM_TYPE; /* Type.name */
-    if (node->b->kind == AST_NAME && base && base->kind == SYM_CONST) {
-        semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* c.x, as fbc */
+    if ((node->b->kind == AST_NAME && base && base->kind == SYM_CONST)
+        || node->b->kind == AST_NUMBER || node->b->kind == AST_STRING) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* c.x, (3).x, as fbc */
     }
     if (!base || (!qualified && !base->record)) {
         not_a_record(r, node);
@@ -2159,6 +2179,28 @@ static void resolve_sizeof(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Makes TYPE<name>(value), where name stands for a type that is no TYPE
+ * (an alias of INTEGER, an ENUM), what TYPE<INTEGER> value is: a
+ * conversion as a starting value. One value it takes (EXPECTED
+ * EXPRESSION for none, EXPECTED ')' for more).
+ *
+ * @param r     the pass
+ * @param node  the RECORD, which becomes a CONVERT
+ */
+static void record_as_conversion(resolver_t *r, ast_node_t *node) {
+    if (!node->a) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_EXPRESSION, node->line);
+    }
+    if (node->a->next) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, node->line);
+    }
+    node->kind  = AST_CONVERT;
+    node->flags = (node->flags & (AST_ZSTRING | AST_READONLY)) | AST_INITIALIZER;
+    resolve_length(r, node);
+    ast_walk(&r->base, node->a);
+}
+
+/**
  * Resolves IIF. It stands for the record of a value that is one, for
  * fields after it (check_types checks the other is alike).
  *
@@ -2590,6 +2632,10 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         using_statement(r, node);
         return false;
     case AST_DECLARE:
+        resolve_length(r, node);
+        for (ast_node_t *param = node->a; param; param = param->next) {
+            resolve_length(r, param);
+        }
         parameter_defaults(r, node, NULL); /* the rest is its definition's to resolve */
         return false;
     case AST_INPUT:
@@ -2641,8 +2687,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     }
     case AST_RECORD:
         if (node->op != TOK_NONE && node->op != TOK_IDENTIFIER) {
-            semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH,
-                           node->line); /* TYPE<an alias of INTEGER> */
+            record_as_conversion(r, node); /* TYPE<an alias of INTEGER>(x) */
+            return false;
         }
         if (node->c) {
             node->symbol = (symbol_t *)semantic_record(r->s, node);

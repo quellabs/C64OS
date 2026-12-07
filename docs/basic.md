@@ -172,6 +172,15 @@ The types are FreeBASIC's (as 64-bit FreeBASIC has them):
 | `STRING * n` | text of n characters, padded with 0 characters (see below) | n 0 characters |
 | `ZSTRING * n` | text of up to n - 1 characters, ended by a 0 character | `""` |
 
+As in FreeBASIC, `UNSIGNED BYTE`, `UNSIGNED SHORT`, `UNSIGNED INTEGER`,
+`UNSIGNED LONG` and `UNSIGNED LONGINT` are other names of `UBYTE` ...
+`ULONGINT` (`UNSIGNED` before any other type is `?SYNTAX ERROR`), and
+`INTEGER<bits>` and `UINTEGER<bits>` the whole number of that many bits:
+`INTEGER<32>` is a `LONG`, `UINTEGER<8>` a `UBYTE`. The bits are a
+constant (a `CONST` too; `?EXPECTED CONSTANT ERROR` otherwise) of 8, 16,
+32 or 64 (`?INVALID SIZE ERROR` otherwise), rounded to a whole number
+first.
+
 Numbers behave as in FreeBASIC:
 
 - A value put into a whole-number variable is rounded (halves to the even
@@ -562,6 +571,16 @@ map(1).spot.x += 1
   `?EXPECTED EXPRESSION ERROR`, unless the `TYPE` has a constructor, its
   own or the one FreeBASIC makes for it (a `STRING` field, a field with a
   starting value).
+- `TYPE<type> value` for a type that is no `TYPE` (`INTEGER`, `STRING`,
+  an alias of one, an `ENUM`) is the value as it would start a variable
+  of that type: `TYPE<BYTE>(300)` is `44`, `TYPE<BOOLEAN>(1)` true. As in
+  FreeBASIC the value is a whole expression, its parentheses its own:
+  `TYPE<UBYTE>(255) + 1` is `0`, `TYPE<LONG> 5` is `5`. A string for a
+  number or the other way round is `?INVALID DATA TYPES ERROR`, as is
+  `TYPE<ANY>`; a `STRING * n` or `ZSTRING * n` is `?TYPE MISMATCH
+  ERROR`. It is no constant (in a `CONST`: `?EXPECTED CONSTANT ERROR`)
+  and no variable (`TYPE<INTEGER>(n) = 3` and `SWAP` of it are `?INVALID
+  DATA TYPES ERROR`).
 - As in FreeBASIC, a `TYPE` may be named as a keyword that is not reserved:
   the name of a built-in statement or function (`TYPE print`, then
   `DIM x AS print`). Other keywords (`TYPE TO`, `TYPE INTEGER`), a number
@@ -1120,8 +1139,8 @@ map(1).spot.x += 1
   METHODS ERROR`). `OVERRIDE` after a `DECLARE` checks that it overrides
   one (`?NOT OVERRIDING ANY VIRTUAL METHOD ERROR`); an override has the
   same parameters and result type.
-- Not yet: `UNION`, fixed-length strings, `FIELD =` alignment, and
-  `IMPLEMENTS` (interfaces, which FreeBASIC does not have yet either).
+- Not yet: `UNION`, and `IMPLEMENTS` (interfaces, which FreeBASIC does
+  not have yet either).
 
 ### Enumerations
 
@@ -1401,8 +1420,11 @@ PRINT max(3, 7)
   `STRING` has none (`?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`; a
   `STRING * n` may).
 - Between a procedure's name and its parameters may come, in this order,
-  a calling convention (`CDECL`, `STDCALL` or `PASCAL`), `OVERLOAD` and
-  `ALIAS "name"`; after them, `EXPORT`. They change nothing here, but are
+  a calling convention (`CDECL`, `STDCALL` or `PASCAL`), `OVERLOAD`, in a
+  `DECLARE` `LIB "name"` (the library to link with: a program links with
+  nothing; an empty name is `?LIB NAME STRING IS EMPTY ERROR`, anything
+  but a string literal `?SYNTAX ERROR`), and `ALIAS "name"`; after them,
+  `EXPORT`. They change nothing here, but are
   checked as fbc checks them: a definition's `ALIAS` and convention, when
   it gives them, must be its `DECLARE`'s (`?ALIAS NAME HERE DOES NOT MATCH
   ALIAS GIVEN IN DECLARE PROTOTYPE ERROR`, `?CALLING CONVENTION DOES NOT
@@ -2298,7 +2320,8 @@ EXPRESSION ERROR` for an array.
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
 | `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set; a list in parentheses where one value goes (`DIM n AS INTEGER = (1, 2)`, `f((1, 2))`, `n = TYPE(1, 2)`) (*before*); `SIZEOF(INTEGER, 2)`, `SIZEOF(Type.field + 1)`, `LEN(a())` (*before*) |
-| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()`; `ANY`, `BYVAL` or `BYREF` as a statement; `[` after a literal, a `CONST`, a `SUB`, `MID`, an `IIF` of numbers, or a field of a `FUNCTION`'s value (`"abc"[1]`, `f().s[0]`) (*before*) |
+| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()`; `ANY`, `BYVAL` or `BYREF` as a statement; `[` after a literal, a `CONST`, a `SUB`, `MID`, an `IIF` of numbers, or a field of a `FUNCTION`'s value (`"abc"[1]`, `f().s[0]`) (*before*); `END` followed by what starts no value (`END = 3`); a field of a literal in parentheses, `(3).x` (*before*) |
+| `FUNCTION RESULT ASSIGNMENT OUTSIDE OF THE FUNCTION` | a run-time procedure's name assigned to, as a statement: `LEFT = 1`, `CLS = 3`, `STOP = 3` (*before*) |
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
 | `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
@@ -2321,16 +2344,17 @@ EXPRESSION ERROR` for an array.
 | `OVERRIDE IS NOT A CONST MEMBER LIKE THE OVERRIDDEN METHOD`, `OVERRIDE IS A CONST MEMBER, BUT THE OVERRIDDEN METHOD IS NOT` | an override that is `CONST` where the procedure it overrides is not, or the other way round (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
-| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); the starting value of a `SHARED` or `STATIC` variable that is not a constant; what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*) |
+| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); the starting value of a `SHARED` or `STATIC` variable that is not a constant; what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*); the bits of `INTEGER<bits>` if not a constant; `TYPE<type> value` in a `CONST` (*before*) |
 | `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields, an `ENUM` without elements (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
-| `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
+| `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>`, `INTEGER<bits>` or `UINTEGER<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
+| `LIB NAME STRING IS EMPTY` | `LIB ""` in a `DECLARE` or after `EXTERN "C"` (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array; a name without dimensions in a `REDIM`, or a field in a `REDIM SHARED` (*before*) |
 | `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`); a `REDIM` of an array whose bounds are numbers or `CONST`s, without a type, or of a field that is no array sized later (*before*); an `EXTERN` array a `REDIM` sizes defined with fixed bounds, or the other way round (*before*) |
 | `SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE` | a `.` after a variable or array element that holds no record (`s.x` for a `STRING s`); after a field or a `FUNCTION`'s value it is `EXPECTED END-OF-LINE`, as in fbc (*before*) |
-| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE`; what a reference refers to, if no variable, element or field of its type, or a `CONST` one for a reference that is not `CONST`; `ANY` as a reference's type (*before*) |
+| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE`; what a reference refers to, if no variable, element or field of its type, or a `CONST` one for a reference that is not `CONST`; `ANY` as a reference's type (*before*); `TYPE<type> value` of a string for a number or the other way round, of `ANY`, or assigned to (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |

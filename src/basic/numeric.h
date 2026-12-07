@@ -32,6 +32,7 @@ token_type_t numeric_binary(token_type_t op, token_type_t a, token_type_t b);
 token_type_t numeric_unary(token_type_t op, token_type_t type);
 token_type_t numeric_builtin(token_type_t function, token_type_t arg);
 token_type_t numeric_signedness(token_type_t type, bool is_unsigned);
+token_type_t numeric_sized(double bits, bool is_unsigned);
 int64_t      numeric_wrap(int64_t x, token_type_t type);
 double       numeric_whole_double(int64_t x, token_type_t type);
 double       numeric_single(double x);

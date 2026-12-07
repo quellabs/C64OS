@@ -132,6 +132,27 @@ ast_node_t *rule_indexes(parser_t *p, ast_node_t *string) {
 }
 
 /**
+ * Reads the characters of a string in parentheses, ("ab")[1], which fbc
+ * takes of any string (cParentExpression): the first INDEX is marked
+ * AST_PARENS for check_types.
+ *
+ * @param p       the parser
+ * @param string  the expression in parentheses, with its fields
+ * @return        the last INDEX, or the string if no "[" follows
+ */
+static ast_node_t *grouped_indexes(parser_t *p, ast_node_t *string) {
+    ast_node_t *last  = rule_indexes(p, string);
+    ast_node_t *first = last;
+    while (first != string && first->a != string) {
+        first = first->a;
+    }
+    if (first != string) {
+        first->flags |= AST_PARENS;
+    }
+    return last;
+}
+
+/**
  * Adds text to a name being put together, in capitals, or in small
  * letters, or as it is.
  *
@@ -397,6 +418,33 @@ ast_node_t *rule_base(parser_t *p) {
 }
 
 /**
+ * Reads TYPE<type> value for a type that is no TYPE, as fbc's cAnonType
+ * reads it: a starting value of the type, a whole expression (the
+ * parentheses, if any, are its own: TYPE<UBYTE>(255) + 1 is 0). It
+ * converts as a starting value does (check_types). ANY is INVALID DATA
+ * TYPES, no ">" SYNTAX, as fbc says.
+ *
+ * @param p  the parser, after the "<"
+ * @param t  the TYPE
+ * @return   its CONVERT
+ */
+static ast_node_t *builtin_temporary(parser_t *p, token_t t) {
+    ast_node_t *node = parser_node(p, AST_CONVERT, t.line);
+    if (lexer_peek(&p->lx).type == TOK_ANY) {
+        parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, t.line);
+    }
+    p->angled = true;
+    rule_typed(p, node);
+    p->angled = false;
+    node->flags |= AST_INITIALIZER;
+    if (!lexer_optional_match(&p->lx, TOK_GREATER, NULL)) {
+        parser_raise(p, BASIC_ERR_SYNTAX, lexer_line(&p->lx)); /* TYPE<INTEGER(3) */
+    }
+    node->a = rule_expression(p);
+    return node;
+}
+
+/**
  * Reads a record made on the spot: TYPE<name>(values), or TYPE(values)
  * with the TYPE taken from where the record goes. A value is an
  * initializer: TYPE<Room>("HALL", {1, 2, 3, 4}).
@@ -408,6 +456,10 @@ static ast_node_t *temporary(parser_t *p) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_RECORD, t.line);
     if (lexer_optional_match(&p->lx, TOK_LESS, NULL)) {
+        token_type_t next = lexer_peek(&p->lx).type;
+        if (next == TOK_CONST || next == TOK_ANY || rule_is_type_keyword(next)) {
+            return builtin_temporary(p, t);
+        }
         node->op = TOK_IDENTIFIER;
         node->c  = rule_type_name(p, AST_NAME);
         lexer_match(&p->lx, TOK_GREATER);
@@ -610,7 +662,7 @@ ast_node_t *rule_primary(parser_t *p) {
             return halted;
         }
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
-        return rule_indexes(p, rule_members(p, inner)); /* (r).x, (s)[0], as in FreeBASIC */
+        return grouped_indexes(p, rule_members(p, inner)); /* (r).x, (s)[0], as in FreeBASIC */
     }
     if (t.type == TOK_TYPE) {
         return rule_members(p, temporary(p));

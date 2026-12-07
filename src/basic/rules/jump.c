@@ -205,6 +205,9 @@ ast_node_t *rule_jump(parser_t *p) {
             parser_raise(p, BASIC_ERR_ILLEGAL_END, t.line);
         }
         ast_node_t *node = parser_node(p, AST_END, t.line);
+        if (!parser_at_statement_end(p) && !rule_starts_operand(p)) {
+            parser_junk(p); /* END = 3: no code, so the line should end */
+        }
         if (!parser_at_statement_end(p)) {
             node->a = rule_expression(p);
         }
