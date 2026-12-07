@@ -4886,6 +4886,134 @@ static void test_union_errors(void) {
 }
 
 /**
+ * Tests LSET of a record into one of another TYPE: the smaller TYPE's
+ * bytes copied, the rest zeros, a STRING landing on a STRING its own.
+ */
+static void test_lset_other_types(void) {
+    CHECK(prints("TYPE a\n"
+                 "  x AS LONG\n"
+                 "  y AS LONG\n"
+                 "END TYPE\n"
+                 "TYPE b\n"
+                 "  p AS SHORT\n"
+                 "  q AS SHORT\n"
+                 "  r AS LONG\n"
+                 "  s AS LONG\n"
+                 "END TYPE\n"
+                 "DIM va AS a = (65538, 7)\n"
+                 "DIM vb AS b = (1, 1, 1, 1)\n"
+                 "LSET vb, va\n"
+                 "PRINT vb.p; vb.q; vb.r; vb.s\n"
+                 "DIM vc AS b = (9, 9, 9, 9)\n"
+                 "LSET va, vc\n"
+                 "PRINT va.x; va.y",
+                 " 2 1 7 0\n"
+                 " 589833 9\n"));
+    CHECK(prints("TYPE a\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "TYPE b\n"
+                 "  i AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM va AS a\n"
+                 "DIM vb AS b\n"
+                 "LSET vb, va\n"
+                 "PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("TYPE a\n"
+                 "  s AS STRING\n"
+                 "  i AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE b\n"
+                 "  i AS INTEGER\n"
+                 "  j AS INTEGER\n"
+                 "  k AS INTEGER\n"
+                 "  l AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM va AS a\n"
+                 "va.s = \"hello\"\n"
+                 "va.i = 5\n"
+                 "DIM vb AS b\n"
+                 "LSET vb, va\n"
+                 "PRINT vb.l; vb.j > 0\n"
+                 "LSET va, vb\n"
+                 "PRINT va.i",
+                 " 5-1\n"
+                 " 5\n"));
+    CHECK(prints("TYPE a\n"
+                 "  n AS LONG\n"
+                 "  m AS LONG\n"
+                 "END TYPE\n"
+                 "TYPE b\n"
+                 "  q AS LONGINT\n"
+                 "END TYPE\n"
+                 "FUNCTION f() AS a\n"
+                 "  RETURN TYPE<a>(1, 2)\n"
+                 "END FUNCTION\n"
+                 "DIM vb AS b\n"
+                 "LSET vb, f()\n"
+                 "PRINT HEX(vb.q)\n"
+                 "TYPE c EXTENDS a\n"
+                 "  z AS LONG\n"
+                 "END TYPE\n"
+                 "DIM vc AS c\n"
+                 "vc.z = 5\n"
+                 "DIM va AS a = (3, 4)\n"
+                 "LSET vc, va\n"
+                 "PRINT vc.n; vc.m; vc.z",
+                 "200000001\n"
+                 " 3 4 0\n"));
+    CHECK(prints("TYPE a\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "TYPE b\n"
+                 "  t AS STRING\n"
+                 "  k AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM va AS a\n"
+                 "va.s = \"hi\"\n"
+                 "DIM vb AS b\n"
+                 "vb.k = 3\n"
+                 "LSET vb, va\n"
+                 "va.s = \"changed\"\n"
+                 "PRINT vb.t; vb.k",
+                 "hi 0\n"));
+    CHECK(stops("TYPE a\n"
+                "  x AS LONG\n"
+                "  y AS LONG\n"
+                "END TYPE\n"
+                "TYPE b\n"
+                "  p AS SHORT\n"
+                "  q AS SHORT\n"
+                "  r AS LONG\n"
+                "  s AS LONG\n"
+                "END TYPE\n"
+                "DIM va AS a = (65538, 7)\n"
+                "DIM vb AS b = (1, 1, 1, 1)\n"
+                "LSET vb, va\n"
+                "PRINT vb.p; vb.q; vb.r; vb.s\n"
+                "DIM vc AS b = (9, 9, 9, 9)\n"
+                "LSET va, vc\n"
+                "PRINT va.x; va.y\n"
+                "RSET vb, va",
+                BASIC_ERR_INVALID_DATA_TYPES, 18));
+    CHECK(stops("TYPE a\n"
+                "  i AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS a\n"
+                "DIM s AS STRING = \"abc\"\n"
+                "LSET va, s",
+                BASIC_ERR_INVALID_DATA_TYPES, 6));
+    CHECK(stops("TYPE a\n"
+                "  i AS INTEGER\n"
+                "END TYPE\n"
+                "DIM va AS a\n"
+                "DIM s AS STRING * 4 = \"abc\"\n"
+                "LSET s, va",
+                BASIC_ERR_INVALID_DATA_TYPES, 6));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -27305,6 +27433,7 @@ void test_interpreter(void) {
     test_clear();
     test_unions();
     test_union_errors();
+    test_lset_other_types();
     test_enums();
     test_enums_names();
     test_enums_scopes();

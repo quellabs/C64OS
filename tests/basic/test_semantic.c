@@ -8684,8 +8684,7 @@ static void test_mid_and_redim_errors(void) {
 }
 
 /**
- * LSET and RSET errors, as fbc gives them; LSET of a record of another
- * TYPE waits for the memory model (INVALID DATA TYPES until then).
+ * LSET and RSET errors, as fbc gives them.
  */
 static void test_lset_errors(void) {
     CHECK(fails("TYPE T\n"
@@ -8754,7 +8753,7 @@ static void test_lset_errors(void) {
                 "  c AS INTEGER\n"
                 "END TYPE\n"
                 "DIM x AS T, y AS U\n"
-                "LSET x = y",
+                "RSET x = y",
                 BASIC_ERR_INVALID_DATA_TYPES, 8));
 }
 

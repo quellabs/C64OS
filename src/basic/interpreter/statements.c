@@ -1143,9 +1143,36 @@ static cell_t lset_text(interp_t *in, cell_t was, const cell_t *text, bool right
 }
 
 /**
+ * A record of one TYPE as LSET puts it into a record of another, as fbc's
+ * fb_MemCopyClear does: as many bytes as the smaller TYPE takes copied,
+ * the rest zeros. What the copy's STRINGs and arrays hold is copied too,
+ * so it is its own; a descriptor the bytes do not make sound is made
+ * empty (descriptor_at). A record that knows its TYPE goes on naming the
+ * target's, so its VIRTUAL procedures are found.
+ *
+ * @param in     the interpreter
+ * @param value  the record, which this gives back
+ * @param from   the TYPE of the value as written
+ * @param type   the target's TYPE
+ * @param line   the program line, for errors
+ * @return       the record of the target's TYPE, which the caller owns
+ */
+static cell_t lset_record(interp_t *in, cell_t *value, const symbol_t *from, const symbol_t *type,
+                          uint32_t line) {
+    cell_t   out   = record_value(in->heap, type, line);
+    uint64_t bytes = from->size < type->size ? from->size : type->size;
+    memcpy(out.record->bytes, value->record->bytes, (size_t)bytes);
+    record_name_type(out.record->bytes, type);
+    memory_deepen(in->heap, out.record->bytes, type, false, line);
+    cell_clear(in->heap, value);
+    return out;
+}
+
+/**
  * Runs LSET or RSET. A string target is set by lset_text; a STRING * n
- * in all its n characters. A record is copied field by field, as fbc
- * copies its bytes: no LET operator runs. A target that is no place (a
+ * in all its n characters. A record of the same TYPE is copied field by
+ * field, as fbc copies its bytes: no LET operator runs; one of another
+ * TYPE byte by byte (lset_record). A target that is no place (a
  * FUNCTION's value) is worked out and let go. The value is worked out
  * first, as fbc passes it last.
  *
@@ -1160,6 +1187,11 @@ static void exec_lset(interp_t *in, const ast_node_t *node) {
         place = target_place(in, node->a);
     }
     if (value.tag == CELL_RECORD) {
+        const symbol_t *type = node->a->symbol->record;
+        const symbol_t *from = node->b->symbol->record;
+        if (type != from) {
+            value = lset_record(in, &value, from, type, node->line);
+        }
         if (is) {
             place_write(in, place, value, node->line);
             return;

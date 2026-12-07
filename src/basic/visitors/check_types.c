@@ -3571,10 +3571,9 @@ static basic_type_t lset_target(semantic_t *s, ast_node_t *node) {
 /**
  * Checks LSET or RSET as fbc does (lset_target): the value is a string
  * or a record, a record only for a record (INVALID DATA TYPES), and a
- * record value has a symbol (EXPECTED IDENTIFIER). A record of another
- * TYPE would be copied byte by byte, which needs the records' memory
- * layout (the memory model): INVALID DATA TYPES until then. A STRING * n
- * is set, and read, in all its n characters.
+ * record value has a symbol (EXPECTED IDENTIFIER); a record of another
+ * TYPE is copied byte by byte (exec_lset). A STRING * n is set, and read,
+ * in all its n characters.
  *
  * @param s     the analysis
  * @param node  the LSET
@@ -3587,9 +3586,6 @@ static void check_lset(semantic_t *s, ast_node_t *node) {
     }
     if (type == TYPE_RECORD && !lset_named(node->b)) {
         semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line);
-    }
-    if (type == TYPE_RECORD && node->a->symbol->record != node->b->symbol->record) {
-        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
     }
     fixed_read_whole(node->a);
     fixed_read_whole(node->b);

@@ -488,10 +488,12 @@ empty. A `STRING * n` is set in all its n characters, a `ZSTRING * n`
 only up to its 0 character, and a `STRING * n` as `text` gives all n.
 `LSET r = other` copies a record of the same `TYPE` field by field,
 without its `LET` operator. A record of another `TYPE` is copied byte by
-byte in FreeBASIC, which needs the records' memory layout, not here yet:
-`?INVALID DATA TYPES ERROR` until then. So is `RSET` of a record, a
-number, or a record and a string mixed; a `CONST` or a string in quotes
-is `?CANNOT MODIFY A CONSTANT ERROR`.
+byte, as in FreeBASIC: as many bytes as the smaller `TYPE` takes, the
+rest of `r` zeros. A `STRING` copied so gets its own copy of the text;
+FreeBASIC's would share the other's (see "Known differences"). `RSET` of
+a record, a number, or a record and a string mixed is `?INVALID DATA
+TYPES ERROR`; a `CONST` or a string in quotes is `?CANNOT MODIFY A
+CONSTANT ERROR`.
 
 ### Arrays
 
@@ -2878,6 +2880,10 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   (it needs pointers).
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
   mode only has 16 colours).
+- `LSET` of a record into one of another `TYPE` copies the text of a
+  `STRING` that lands on a `STRING`, where FreeBASIC's copy shares it
+  with the record it came from, so that changing one changes or breaks
+  the other.
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
 - Only what this document lists exists; anything else from FreeBASIC is a
   `?SYNTAX ERROR` at `RUN`.
@@ -2891,5 +2897,5 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - Sound.
 - A constructor or destructor called by name (`v.Destructor()`), a
   pointer to a member procedure that is not `STATIC`, and what needs
-  fbc's byte layout of values (`LSET` between records of other `TYPE`s):
-  being built now, on the pointers there are.
+  fbc's byte layout of values: being built now, on the pointers there
+  are.
