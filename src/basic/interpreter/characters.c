@@ -66,7 +66,8 @@ static cell_t char_of(interp_t *in, const basic_string_t *string, const char_pla
 /**
  * Where a character of a string in memory is: in a STRING's text, the NUL
  * after it included; in a STRING * n's n characters, its NUL included; in
- * a ZSTRING * n's n bytes.
+ * a ZSTRING * n's n bytes; in the bytes a ZSTRING PTR points to, any of
+ * them the program owns (pointer_check).
  *
  * @param in  the interpreter
  * @param at  the character
@@ -74,12 +75,17 @@ static cell_t char_of(interp_t *in, const basic_string_t *string, const char_pla
  *            ZSTRING * n's past its n bytes)
  */
 static uint8_t *char_address(interp_t *in, const char_place_t *at) {
+    if (!at->width && (at->place.sym->flags & SYM_ZSTRING)) {
+        uint64_t address = (uint64_t)(uintptr_t)at->place.at + (uint64_t)at->index;
+        pointer_check(in, address, 1, at->line);
+        return (uint8_t *)(uintptr_t)address;
+    }
     if (at->width) {
         room(in, at, 0);
         bool past = (at->place.sym->flags & SYM_ZSTRING) && at->index == at->width;
         return past ? NULL : at->place.at + at->index;
     }
-    const fb_string_t *d = (const fb_string_t *)at->place.at;
+    const fb_string_t *d = descriptor_at(in->heap, at->place.at);
     room(in, at, (uint64_t)d->length);
     return d->data ? (uint8_t *)d->data + at->index : NULL;
 }

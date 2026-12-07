@@ -316,7 +316,7 @@ static basic_string_t *radix_text(interp_t *in, const ast_node_t *node) {
  */
 static double bound(interp_t *in, const ast_node_t *node) {
     _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
-    const fb_array_t   *a     = array_view(array_place(in, node->a), (fb_array_t *)room);
+    const fb_array_t   *a     = array_view(in->heap, array_place(in, node->a), (fb_array_t *)room);
     int64_t             d     = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 1;
     bool                lower = node->op == TOK_LBOUND;
     int64_t             dimensions = a->ptr ? a->dimensions : 0;

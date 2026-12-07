@@ -193,6 +193,12 @@ static void test_declarations(void) {
     CHECK(tree_is("DIM s AS STRING * 5 = \"ab\", z AS ZSTRING * (n + 1)",
                   "(DIM (s STRING * 5 = \"ab\") (z ZSTRING * (+ n 1)))"));
     CHECK(tree_is("DIM AS STRING * 2 * 3 a", "(DIM (a STRING * (* 2 3)))"));
+    CHECK(tree_is("DIM p AS CONST INTEGER PTR PTR, q AS ANY PTR",
+                  "(DIM (p CONST INTEGER PTR PTR) (q ANY PTR))"));
+    CHECK(tree_is("*p = @x + VARPTR(y) - STRPTR(s) + SADD(s)",
+                  "(= (* p) (+ (- (+ (@ x) (VARPTR y)) (STRPTR s)) (STRPTR s)))"));
+    CHECK(tree_is("p->x = *(*q)", "(= (-> p).x (* (* q)))"));
+    CHECK(tree_is("x = CAST(INTEGER PTR, 8)[1]", "(= x (INDEX (INTEGER PTR 8) 1))"));
     CHECK(tree_is("DIM AS CONST INTEGER a = 1, b = 2",
                   "(DIM (a CONST INTEGER = 1) (b CONST INTEGER = 2))"));
     CHECK(tree_is("SUB p(BYREF a AS CONST STRING)\nEND SUB",

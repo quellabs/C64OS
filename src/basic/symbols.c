@@ -331,6 +331,9 @@ bool symbols_is_place(const ast_node_t *node) {
         }
         node = node->b;
     }
+    if (node->kind == AST_DEREF) {
+        return true; /* what a pointer points to */
+    }
     return (node->kind == AST_NAME || node->kind == AST_BASE)
            && (node->symbol->kind == SYM_VARIABLE || node->symbol->kind == SYM_ARRAY);
 }

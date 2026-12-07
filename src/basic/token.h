@@ -161,6 +161,7 @@
     X(PEEK, "PEEK")                 \
     X(PEEK32, "PEEK32")             \
     X(POINT, "POINT")               \
+    X(POINTER, "POINTER")           \
     X(POKE, "POKE")                 \
     X(POKE32, "POKE32")             \
     X(POS, "POS")                   \
@@ -170,6 +171,7 @@
     X(PROPERTY, "PROPERTY")         \
     X(PROTECTED, "PROTECTED")       \
     X(PSET, "PSET")                 \
+    X(PTR, "PTR")                   \
     X(PUBLIC, "PUBLIC")             \
     X(RANDOMIZE, "RANDOMIZE")       \
     X(READ, "READ")                 \
@@ -186,6 +188,7 @@
     X(RSET, "RSET")                 \
     X(RTRIM, "RTRIM")               \
     X(RUN, "RUN")                   \
+    X(SADD, "SADD")                 \
     X(SCOPE, "SCOPE")               \
     X(SCREEN, "SCREEN")             \
     X(SCREENINFO, "SCREENINFO")     \
@@ -210,6 +213,7 @@
     X(STOP, "STOP")                 \
     X(STR, "STR")                   \
     X(STRING, "STRING")             \
+    X(STRPTR, "STRPTR")             \
     X(SUB, "SUB")                   \
     X(SWAP, "SWAP")                 \
     X(SYSTEM, "SYSTEM")             \
@@ -239,6 +243,7 @@
     X(VALUINT, "VALUINT")           \
     X(VALULNG, "VALULNG")           \
     X(VAR, "VAR")                   \
+    X(VARPTR, "VARPTR")             \
     X(VIRTUAL, "VIRTUAL")           \
     X(WEND, "WEND")                 \
     X(WHILE, "WHILE")               \
@@ -281,6 +286,8 @@ typedef enum {
     TOK_GREATER,
     TOK_LESS_EQUAL,
     TOK_GREATER_EQUAL,
+    TOK_AT,    /* @x: the address of a variable */
+    TOK_ARROW, /* p->field: a field of the record a pointer points to */
     TOK_NUMBER,
     TOK_STRING_LITERAL,
     TOK_IDENTIFIER,

@@ -106,7 +106,7 @@ static ast_node_t *signed_operand(parser_t *p) {
         lexer_next(&p->lx);
         return op_node(p, AST_UNARY, t, level(p, LEVEL_COMPARISON), NULL);
     }
-    return rule_primary(p);
+    return rule_prefixed(p);
 }
 
 /**

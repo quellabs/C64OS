@@ -94,6 +94,7 @@
     X(FILE_IO, "FILE I/O", 3)                                                                      \
     X(ILLEGAL_RESUME, "ILLEGAL RESUME", 5)                                                         \
     X(NULL_POINTER_ACCESS, "NULL POINTER ACCESS", 7)                                               \
+    X(ILLEGAL_ADDRESS, "ILLEGAL ADDRESS", 1020)                                                    \
     X(NO_PRIVILEGES, "NO PRIVILEGES", 8)                                                           \
     X(SIGNAL_INTERRUPTED, "\"INTERRUPTED\" SIGNAL", 9)                                             \
     X(SIGNAL_ILLEGAL_INSTRUCTION, "\"ILLEGAL INSTRUCTION\" SIGNAL", 10)                            \

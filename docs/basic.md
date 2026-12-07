@@ -294,9 +294,9 @@ Fixed-length strings are FreeBASIC's:
   alias), but an array parameter may be of `ZSTRING * n`, given an array
   of `ZSTRING * n` of the same n (`?TYPE MISMATCH ERROR` else); a
   `FUNCTION` cannot give one (`?FIXED-LEN STRINGS CANNOT BE RETURNED FROM
-  FUNCTIONS ERROR`). `ZSTRING` without a length needs pointers, which are
-  not here yet: `?EXPECTED POINTER ERROR`. `*` after any other type is
-  `?SYNTAX ERROR`.
+  FUNCTIONS ERROR`). `ZSTRING` without a length is only what a pointer
+  points to (`ZSTRING PTR`, see Pointers); anything else of it is
+  `?EXPECTED POINTER ERROR`. `*` after any other type is `?SYNTAX ERROR`.
 
 Records of your own, made of these, are declared with `TYPE` (see
 "Records" below).
@@ -415,8 +415,9 @@ variable, or an element of such an array of fixed bounds at constant
 indexes (`?EXPECTED CONSTANT ERROR` for anything else; a `SHARED` one
 to a `STATIC` variable of the main program `?LOCAL SYMBOLS CAN'T BE
 REFERENCED ERROR`). A reference makes and destroys nothing: what it
-refers to is destroyed with its own variable. Making it refer to
-something else (`@r = @other`) needs pointers, which are not here yet.
+refers to is destroyed with its own variable. It cannot be made to
+refer to something else: `@r` is the address of what it refers to, not a
+place to write one.
 
 A reference, or a `BYREF` parameter, to a record's field goes on
 referring to it when the record is assigned (`v = w`, `v = f()`,
@@ -1341,6 +1342,63 @@ written, which does not change the length. FreeBASIC does not check the
 index, and further out it reads or writes whatever memory is there. Here
 any other index is `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
 
+### Pointers
+
+A pointer holds the address of a value in memory, as in FreeBASIC on a
+64-bit machine: `DIM p AS INTEGER PTR` (or `POINTER`) is one to an
+`INTEGER`, 8 bytes, a `UINTEGER` when printed or worked out with.
+`ANY PTR` points to nothing known; `PTR PTR` to a pointer. `CONST
+INTEGER PTR` points to an `INTEGER` that cannot be changed through it
+(`?CANNOT MODIFY A CONSTANT ERROR`).
+
+| Written | Gives |
+|---|---|
+| `@x`, `VARPTR(x)` | the address of a variable, an element, a field, or what a pointer points to |
+| `STRPTR(s)`, `SADD(s)` | the address of a string's text, a `ZSTRING PTR`; 0 for an empty `STRING` |
+| `*p` | what `p` points to: read, written, passed `BYREF`, as a variable is |
+| `p->x`, `p->show()` | a field or member procedure of the record `p` points to: `(*p).x` |
+| `p[i]` | what lies `i` values further on: `*(p + i)` |
+| `p + n`, `p - n`, `p += n` | `p` moved by `n` of what it points to (an `ANY PTR` by bytes) |
+| `p - q` | how many values lie between two pointers of one type, an `INTEGER` |
+| `CAST(T PTR, n)` | a number or another pointer as a pointer to `T` |
+
+```basic
+DIM a(3) AS SHORT = {1, 2, 3, 4}
+DIM s AS SHORT PTR = @a(0)
+PRINT s[2]; *(s + 3); (s + 3) - s     ' 3 4 3
+DIM z AS STRING = "hello"
+DIM zp AS ZSTRING PTR = STRPTR(z)
+PRINT *zp; zp[1]                      ' helloello
+```
+
+A `ZSTRING PTR` points to text ended by a 0 byte: `*zp` is the text up
+to it, `zp[i]` the text from `i` on (`(*zp)[i]` is a character's
+code). Writing `*zp = "text"` puts the text and the 0 after it there.
+Pointers compare with each other and with numbers. A pointer of one type
+may be given another's value, or a number's, as fbc allows with a
+warning. `p + q`, `n - p`, `p * 2` or `p - q` of different types are
+`?TYPE MISMATCH ERROR`, `*n` of a number `?EXPECTED POINTER ERROR`, `*p`
+of an `ANY PTR` `?INCOMPLETE TYPE ERROR` and `@` of anything but a
+place `?INVALID DATA TYPES ERROR`, as in FreeBASIC.
+
+FreeBASIC does not check what a pointer reaches: past what it points
+into, or after that is gone, it reads or writes whatever memory is
+there. Here every read and write through a pointer is checked first: a
+pointer of 0 is `?NULL POINTER ACCESS ERROR` (FreeBASIC's with `-exx`),
+any address outside memory the program owns `?ILLEGAL ADDRESS ERROR`:
+past the end of an array or a variable, into an array `REDIM` moved or
+`ERASE` freed, a string's old text after it changed, or a variable of a
+call that has returned. A reference or `BYREF` parameter into memory
+given back is the same error where it is used. Both can be caught with
+`ON ERROR`. Working out an address reads nothing: `@p->x` of a pointer
+of 0 is the field's offset, which is how `OFFSETOF` works.
+
+A pointer may write any bytes over a `STRING`'s or an array's
+descriptor, or over the start of a record that knows its `TYPE`. Where
+FreeBASIC would then follow whatever those bytes say, here a `STRING`
+whose descriptor is no longer one reads as `""`, such an array as one
+not sized yet, and such a record as of the `TYPE` of its place.
+
 ## Control flow
 
 ```basic
@@ -2213,8 +2271,8 @@ defined again (`?DUPLICATED DEFINITION ERROR`, even with the same text).
 | `BIT(x, n)` | `(((x) and (cast(typeof(x), 1) shl (n))) <> 0)`: whether bit n of x is set |
 | `BITSET(x, n)`, `BITRESET(x, n)` | `((x) or (cast(typeof(x), 1) shl (n)))`, `((x) and not (cast(typeof(x), 1) shl (n)))` |
 
-`OFFSETOF(type, field)` is defined with fbc's text too, but not yet
-usable: it needs pointers. `ASSERT(e)` and `ASSERTWARN(e)` stand for nothing,
+`OFFSETOF(type, field)` is defined with fbc's text too: the field's
+offset in bytes. `ASSERT(e)` and `ASSERTWARN(e)` stand for nothing,
 as in fbc without `-g` or `-eassert`. `VA_ARG` and `VA_NEXT` are defined,
 but using one is `?UNSUPPORTED STATEMENT IN -GEN GCC MODE ERROR`, as in a
 64-bit fbc. At `READY.`, where there is no preprocessor, only `RGB` and
@@ -2467,7 +2525,7 @@ EXPRESSION ERROR` for an array.
 | `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value or a field's starting value; a `STATIC` variable of the main program for a `DIM SHARED BYREF` (*before*) |
 | `REFERENCE NOT INITIALIZED` | a `DIM BYREF` or `STATIC BYREF` without `= variable` (*before*) |
 | `ARRAY OF REFERENCES - NOT SUPPORTED YET` | dimensions after a reference's name, `DIM BYREF r(2) ...`, `REDIM BYREF r(2)` (*before*) |
-| `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of); `ZSTRING` without a length; `[` after a number variable, a record or another `s[i]` (`n[0]`, `s[0][0]`) (*before*) |
+| `EXPECTED POINTER` | `*` before something that is no pointer; `ZSTRING` without a length anywhere but before `PTR`; `[` after a number variable, a record or another `s[i]` (`n[0]`, `s[0][0]`) (*before*) |
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
@@ -2590,6 +2648,7 @@ Errors while the program runs, with FreeBASIC's numbers:
 | 2 | `FILE NOT FOUND` | no such file |
 | 4 | `OUT OF MEMORY` | the BASIC area is full |
 | 6 | `OUT OF BOUNDS ARRAY ACCESS` | an array index outside its bounds, or an array not sized yet; the index of `s[i]` outside the string |
+| 7 | `NULL POINTER ACCESS` | reading or writing through a pointer of 0 |
 | 17 | `END OF FILE` | reading past the end of a file |
 
 FreeBASIC has no message for the following; they are SIXTYFOUR OS's own.
@@ -2618,6 +2677,7 @@ numbers:
 | 1017 | `DIRECTORY IN USE` | `RMDIR` or `NAME` of the current directory (or one above it) |
 | 1018 | `FILE IS READ-ONLY` | writing to, or `KILL` of, a read-only file |
 | 1019 | `WRONG NUMBER OF DIMENSIONS` | while running: `REDIM` with another number of dimensions (FreeBASIC finds the others before) |
+| 1020 | `ILLEGAL ADDRESS` | reading or writing through a pointer, reference or `BYREF` parameter outside memory the program owns (FreeBASIC does not check: whatever is there) |
 
 FreeBASIC reports every file and drive problem from 1005 on as error 3,
 `FILE I/O ERROR`; SIXTYFOUR OS says which it is.
@@ -2692,8 +2752,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.
-- Pointers (`PTR`, `@`, `*`, `->`), `ALLOCATE` and the rest, `NEW` and
-  `DELETE` with the virtual destructor calls they need, and what needs
-  fbc's byte layout of values (`CLEAR`, `UNION`, `LSET` between records of
-  other `TYPE`s): being built now, with every value kept in memory as fbc
-  lays it out.
+- `ALLOCATE` and the rest, `NEW` and `DELETE` with the virtual destructor
+  calls they need, procedure pointers, and what needs fbc's byte layout
+  of values (`CLEAR`, `UNION`, `LSET` between records of other `TYPE`s):
+  being built now, on the pointers there are.

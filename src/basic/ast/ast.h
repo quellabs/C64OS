@@ -9,8 +9,9 @@
  * One shape for all keeps the passes over the tree (visitors/) short: they
  * can walk any node the same way.
  *
- * The semantic analysis adds two things to the nodes: the symbol a name
- * stands for (symbol), and the type of every expression's value (type).
+ * The semantic analysis adds three things to the nodes: the symbol a name
+ * stands for (symbol), the type of every expression's value (type), and
+ * the type a pointer value points to (target).
  *
  *   Expressions
  *   NUMBER    number
@@ -60,6 +61,15 @@
  *             Type.field
  *   IS        a: the record; c: the TYPE's name (a NAME), as written,
  *             or op its type's keyword (r IS Derived); symbol: the TYPE
+ *   ADDRESS   the address of a place, a pointer: op: TOK_AT for @x,
+ *             TOK_VARPTR for VARPTR(x), TOK_STRPTR for STRPTR(s) and
+ *             SADD(s) (the address of a string's text); a: the place
+ *   DEREF     what a pointer points to, *p (op TOK_STAR), p->field (the
+ *             MEMBER's b) or p[i] (check_types makes one of an INDEX):
+ *             a: the pointer; symbol: the type pointed to (check_types)
+ *   POINTEE   the type a pointer type points to, in the c of a type
+ *             written with PTR (op TOK_PTR): op, c and flags as a DECL
+ *             has them, TOK_ANY for ANY PTR
  *   BASE      the record a member procedure was called for, seen as of
  *             its TYPE's base: number: how many BASEs were written
  *             (BASE.BASE.x is 2), the record's MEMBER above it
@@ -108,7 +118,8 @@
  *   VAR       a: the DECLs, each with a value and no type
  *   CONST     a: the DECLs, each with a value
  *   DECL      text: the name; op: the type's keyword (TOK_DOUBLE),
- *             TOK_IDENTIFIER for a TYPE's name, or TOK_NONE if it comes
+ *             TOK_IDENTIFIER for a TYPE's name, TOK_PTR for a pointer
+ *             (c: the POINTEE), or TOK_NONE if it comes
  *             from the value; a: the array's dimensions (RANGEs); b: the
  *             starting value; c: the TYPE's name (a NAME), for
  *             TOK_IDENTIFIER, or for TOK_STRING the length of STRING * n
@@ -241,6 +252,8 @@ typedef enum {
     AST_CONVERT,
     AST_IIF,
     AST_INDEX,
+    AST_ADDRESS,
+    AST_DEREF,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,
@@ -299,6 +312,7 @@ typedef enum {
     AST_SIZEOF,
     AST_BITS,
     AST_TYPEOF,
+    AST_POINTEE,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). TYPE_DOUBLE stands for
@@ -376,21 +390,23 @@ typedef struct ast_node ast_node_t;
 typedef struct symbol   symbol_t;
 
 struct ast_node {
-    ast_kind_t   kind;
-    uint32_t     line;    /* the line the node starts on, from 1 */
-    token_type_t op;      /* an operator, keyword or type, by kind */
-    uint32_t     flags;   /* AST_PARENS and the others */
-    double       number;  /* NUMBER: the value */
-    int64_t      whole;   /* NUMBER of a whole-number type: the value exactly */
-    token_type_t numeric; /* NUMBER: its type, TOK_INTEGER and the others (numeric.h) */
-    const char  *text;    /* a name, label or string, in the source */
-    uint32_t     length;  /* how long text is */
-    token_type_t oper;    /* an OPERATOR's operator */
-    ast_node_t  *a, *b, *c, *d;
-    ast_node_t  *body;
-    ast_node_t  *next;   /* the next node of a list */
-    symbol_t    *symbol; /* what a name stands for (semantic analysis) */
-    basic_type_t type;   /* an expression's type (semantic analysis) */
+    ast_kind_t      kind;
+    uint32_t        line;    /* the line the node starts on, from 1 */
+    token_type_t    op;      /* an operator, keyword or type, by kind */
+    uint32_t        flags;   /* AST_PARENS and the others */
+    double          number;  /* NUMBER: the value */
+    int64_t         whole;   /* NUMBER of a whole-number type: the value exactly */
+    token_type_t    numeric; /* NUMBER: its type, TOK_INTEGER and the others (numeric.h) */
+    const char     *text;    /* a name, label or string, in the source */
+    uint32_t        length;  /* how long text is */
+    token_type_t    oper;    /* an OPERATOR's operator */
+    ast_node_t     *a, *b, *c, *d;
+    ast_node_t     *body;
+    ast_node_t     *next;   /* the next node of a list */
+    symbol_t       *symbol; /* what a name stands for (semantic analysis) */
+    basic_type_t    type;   /* an expression's type (semantic analysis) */
+    const symbol_t *target; /* the type a pointer value points to (semantic analysis); NULL
+                               for any other value */
 };
 
 /* The memory nodes are taken from, in order, all freed together. Running

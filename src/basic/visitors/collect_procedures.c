@@ -484,10 +484,9 @@ static void enter_procedure(semantic_t *s, scope_t *scope, ast_node_t *node, uin
     sym->home          = scope->space ? scope : NULL;
     sym->node          = node;
     sym->parameters    = ast_list_count(node->a);
-    sym->declared      = node->op;
     sym->type          = kind == SYM_FUNCTION ? semantic_keyword_type(node->op) : TYPE_NONE;
-    sym->record        = semantic_record(s, node);
-    sym->flags         = flags | ((node->flags & AST_READONLY) ? SYM_READONLY : 0);
+    pointer_give_type(s, sym, node);
+    sym->flags = flags | ((node->flags & AST_READONLY) ? SYM_READONLY : 0);
     sym->flags |= collect_late(node) ? SYM_LATE : 0;
     node->symbol = sym;
 }

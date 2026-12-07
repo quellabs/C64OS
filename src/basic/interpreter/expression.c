@@ -43,6 +43,17 @@ uint8_t *slot_address(interp_t *in, const symbol_t *sym) {
 }
 
 /**
+ * How many bytes a reference reaches: its value's, or an array's
+ * descriptor's.
+ *
+ * @param sym  the reference, laid out
+ * @return     the bytes
+ */
+static uint64_t reached(const symbol_t *sym) {
+    return sym->kind == SYM_ARRAY ? sizeof(fb_array_t) : sym->size;
+}
+
+/**
  * Where a variable's value lives: its slot, or what the address in it
  * stands for (a BYREF parameter's, a reference's, THIS, an array
  * parameter's, a WITH's: symbols_holds_address). An array's is the whole
@@ -55,7 +66,9 @@ uint8_t *slot_address(interp_t *in, const symbol_t *sym) {
 place_t variable_place(interp_t *in, const symbol_t *sym) {
     uint8_t *at = slot_address(in, sym);
     if (symbols_holds_address(sym)) {
+        /* A reference whose memory was given back since (REDIM, ERASE). */
         at = address_read(at);
+        pointer_check(in, (uint64_t)(uintptr_t)at, reached(sym), in->line);
     }
     return (place_t){ .at = at, .sym = sym, .array = sym->kind == SYM_ARRAY };
 }
@@ -112,7 +125,7 @@ uint32_t eval_indexes(interp_t *in, const ast_node_t *list, int64_t *index, uint
 place_t index_array(interp_t *in, place_t whole, const int64_t *index, uint32_t count,
                     uint32_t line) {
     _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
-    const fb_array_t   *a = array_view(whole, (fb_array_t *)room);
+    const fb_array_t   *a = array_view(in->heap, whole, (fb_array_t *)room);
     return place_at(array_element(in, a, index, count, line), whole.sym);
 }
 
@@ -217,7 +230,7 @@ void assign(interp_t *in, const ast_node_t *target, cell_t value) {
  */
 static bool fillable(const ast_node_t *target) {
     const symbol_t *sym = target->symbol;
-    if (target->kind == AST_INDEX) {
+    if (target->kind == AST_INDEX || target->kind == AST_DEREF) {
         return true;
     }
     if (target->kind == AST_NAME) {
@@ -357,6 +370,9 @@ static cell_t binary(interp_t *in, const ast_node_t *node) {
     if (node->a->type == TYPE_STRING) {
         return string_binary(in, node);
     }
+    if ((node->op == TOK_PLUS || node->op == TOK_MINUS) && (node->a->target || node->b->target)) {
+        return pointer_arithmetic(in, node);
+    }
 
     /* ANDALSO and ORELSE work out their right operand only if needed, and
      * give an INTEGER, -1 or 0, or a BOOLEAN of two (numeric_keyword). */
@@ -405,7 +421,7 @@ static cell_t eval_convert(interp_t *in, const ast_node_t *node) {
         string_release(in->heap, s);
         value = n;
     }
-    return numeric_value(value, node->op);
+    return numeric_value(value, node->op == TOK_PTR ? TOK_UINTEGER : node->op);
 }
 
 /**
@@ -463,6 +479,10 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
         return call_builtin(in, node);
     case AST_UNARY:
         return operate_unary(node->op, eval(in, node->a));
+    case AST_ADDRESS:
+        return pointer_address(in, node);
+    case AST_DEREF:
+        return read_place(in, node, pointer_place(in, node));
     default:
         return binary(in, node);
     }

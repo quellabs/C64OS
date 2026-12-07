@@ -68,7 +68,8 @@ const symbol_t *place_record(const symbol_t *sym) {
  * @return     true if it does
  */
 static bool holds_descriptor(const symbol_t *sym) {
-    return sym->kind != SYM_TYPE && sym->type == TYPE_STRING && !sym->width;
+    return sym->kind != SYM_TYPE && sym->type == TYPE_STRING && !sym->width
+           && !(sym->flags & SYM_ZSTRING);
 }
 
 /**
@@ -136,6 +137,69 @@ static void number_write(uint8_t *at, token_type_t kind, cell_t value) {
 }
 
 /**
+ * Whether an address is the start of the program's memory in the heap,
+ * with room for some bytes: what a descriptor's text or elements must be.
+ *
+ * @param heap  the heap
+ * @param at    the address
+ * @param size  the bytes it must hold
+ * @return      true if it is
+ */
+static bool sound_block(const heap_t *heap, const void *at, int64_t size) {
+    size_t asked;
+    return size >= 0 && heap_block(heap, at, &asked) && (uint64_t)size <= asked;
+}
+
+/**
+ * A STRING's descriptor, made sound first: one that is not as BASIC makes
+ * them (a pointer wrote over it: fbc's result is undefined) is made "",
+ * so that text it does not hold is never read or given back.
+ *
+ * @param heap  the heap
+ * @param at    where the descriptor is
+ * @return      the descriptor
+ */
+fb_string_t *descriptor_at(const heap_t *heap, uint8_t *at) {
+    fb_string_t *d     = (fb_string_t *)at;
+    bool         empty = !d->data && d->length == 0 && d->size == 0;
+    bool         held =
+        d->data && d->length >= 0 && d->length < d->size && sound_block(heap, d->data, d->size);
+    if (!empty && !held) {
+        *d = (fb_string_t){ 0 };
+    }
+    return d;
+}
+
+/**
+ * Whether an array's descriptor is as BASIC makes them: its elements a
+ * block of the heap, its dimensions and bounds those it was sized with.
+ *
+ * @param heap  the heap
+ * @param a     the descriptor
+ * @param sym   the array, for its elements' size
+ * @return      true if it is
+ */
+static bool sound_array(const heap_t *heap, const fb_array_t *a, const symbol_t *sym) {
+    int64_t room = a->flags & FB_ARRAY_ROOM;
+    if (!a->ptr) {
+        return a->size == 0 && a->dimensions == 0;
+    }
+    if (a->element_len != (int64_t)sym->size || a->dimensions < 1 || a->dimensions > room
+        || !sound_block(heap, a->ptr, a->size)) {
+        return false;
+    }
+    uint64_t count = 1;
+    for (int64_t d = 0; d < a->dimensions; d++) {
+        const fb_dimension_t *dim = &a->dims[d];
+        if (dim->upper < dim->lower || dim->elements != dim->upper - dim->lower + 1) {
+            return false;
+        }
+        count *= (uint64_t)dim->elements;
+    }
+    return count * (uint64_t)a->element_len == (uint64_t)a->size;
+}
+
+/**
  * Puts text into a STRING's descriptor, giving back the text it had. The
  * text is copied, a NUL after it, as fbc's fb_StrAssign copies it.
  *
@@ -149,11 +213,11 @@ void descriptor_set(heap_t *heap, fb_string_t *d, const char *text, uint64_t len
                     uint32_t line) {
     char *data = NULL;
     if (length > 0) {
-        data = heap_alloc(heap, length + 1, line);
+        data = heap_alloc_owned(heap, length + 1, line);
         memcpy(data, text, length);
         data[length] = '\0';
     }
-    heap_free(heap, d->data);
+    heap_free(heap, descriptor_at(heap, (uint8_t *)d)->data);
     d->data   = data;
     d->length = (int64_t)length;
     d->size   = length > 0 ? (int64_t)length + 1 : 0;
@@ -183,10 +247,43 @@ static void fixed_set(uint8_t *at, const symbol_t *sym, const basic_string_t *s)
     memset(at + keep, 0, sym->width + !zstring - keep); /* and STRING * n's NUL after */
 }
 
+/* Where the program's TYPEs are (memory_types): a record's first bytes
+ * name one of them, unless a pointer wrote over them. */
+static const ast_arena_t *types;
+
+/**
+ * Notes where the symbols of the program being run are, its TYPEs among
+ * them.
+ *
+ * @param arena  the arena of the main program's symbols
+ */
+void memory_types(const ast_arena_t *arena) {
+    types = arena;
+}
+
+/**
+ * Whether what a record's first bytes name is a TYPE that a record of
+ * the place's TYPE may be of: that TYPE, or one that extends it. A
+ * pointer may have written anything there.
+ *
+ * @param named  what they name
+ * @param type   the TYPE of the place
+ * @return       true if it is such a TYPE
+ */
+static bool record_names(const symbol_t *named, const symbol_t *type) {
+    const uint8_t *at = (const uint8_t *)named;
+    if (!types || at < types->base || at + sizeof(symbol_t) > types->base + types->used
+        || ((uintptr_t)at % _Alignof(symbol_t)) != 0) {
+        return false;
+    }
+    return named == type || (named->kind == SYM_TYPE && symbols_base_level(named, type) > 0);
+}
+
 /**
  * The TYPE a record is of as the program runs: for a TYPE with RTTI, the
- * one its first bytes name (while it is made, the part being made); for
- * any other, the TYPE it is a place of.
+ * one its first bytes name (while it is made, the part being made; the
+ * place's own if they name none that may be); for any other, the TYPE it
+ * is a place of.
  *
  * @param bytes  the record
  * @param type   the TYPE of the place it is in
@@ -197,7 +294,7 @@ const symbol_t *record_type(const uint8_t *bytes, const symbol_t *type) {
     if (type->flags & SYM_RTTI) {
         memcpy(&named, bytes, sizeof named);
     }
-    return named ? named : type;
+    return named && record_names(named, type) ? named : type;
 }
 
 /**
@@ -233,7 +330,7 @@ static uint64_t copied_from(const symbol_t *type) {
  * @return      the value
  */
 cell_t record_value(heap_t *heap, const symbol_t *type, uint32_t line) {
-    basic_record_t *r = heap_alloc_zero(heap, sizeof(basic_record_t) + type->size, line);
+    basic_record_t *r = heap_alloc_owned(heap, sizeof(basic_record_t) + type->size, line);
     r->type           = type;
     record_name_type(r->bytes, type);
     return (cell_t){ .tag = CELL_RECORD, .record = r };
@@ -288,7 +385,7 @@ static bool holds_heap(const symbol_t *sym) {
  * @param d  the descriptor
  */
 static void walk_descriptor(walker_t *w, fb_string_t *d) {
-    if (!d->data) {
+    if (!descriptor_at(w->heap, (uint8_t *)d)->data) {
         return;
     }
     if (w->what == WALK_RELEASE) {
@@ -297,7 +394,7 @@ static void walk_descriptor(walker_t *w, fb_string_t *d) {
     } else if (w->what == WALK_MARK) {
         heap_mark(d->data);
     } else {
-        char *copy = heap_alloc(w->heap, (size_t)d->size, w->line);
+        char *copy = heap_alloc_owned(w->heap, (size_t)d->size, w->line);
         memcpy(copy, d->data, (size_t)d->size);
         d->data = copy;
     }
@@ -319,7 +416,7 @@ static void walk_elements(walker_t *w, fb_array_t *a, const symbol_t *sym, bool 
         return; /* marked already */
     }
     if (owned && w->what == WALK_DEEPEN) {
-        uint8_t *copy = heap_alloc(w->heap, (size_t)a->size, w->line);
+        uint8_t *copy = heap_alloc_owned(w->heap, (size_t)a->size, w->line);
         memcpy(copy, a->ptr, (size_t)a->size);
         a->data = copy + (a->data - a->ptr);
         a->ptr  = copy;
@@ -348,7 +445,7 @@ static void walk_elements(walker_t *w, fb_array_t *a, const symbol_t *sym, bool 
 static void walk(walker_t *w, uint8_t *at, const symbol_t *sym, bool array) {
     if (array) {
         _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
-        fb_array_t         *a = array_view((place_t){ at, sym, true }, (fb_array_t *)room);
+        fb_array_t         *a = array_view(w->heap, (place_t){ at, sym, true }, (fb_array_t *)room);
         walk_elements(w, a, sym, !sym->bounds);
         return;
     }
@@ -398,12 +495,13 @@ void memory_deepen(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array, u
  * Marks what a value in memory holds in the heap as still in use, for the
  * sweep after an error.
  *
+ * @param heap   the heap
  * @param at     where it is
  * @param sym    its variable, array, field or TYPE
  * @param array  true for a whole array
  */
-void memory_mark(uint8_t *at, const symbol_t *sym, bool array) {
-    walker_t w = { NULL, WALK_MARK, 0 };
+void memory_mark(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array) {
+    walker_t w = { heap, WALK_MARK, 0 };
     if (array || holds_heap(sym)) {
         walk(&w, at, sym, array);
     }
@@ -479,8 +577,11 @@ cell_t place_read(interp_t *in, place_t p, uint32_t line) {
         return copy;
     }
     if (holds_descriptor(sym)) {
-        const fb_string_t *d = (const fb_string_t *)p.at;
+        const fb_string_t *d = descriptor_at(in->heap, p.at);
         return cell_string(string_new(in->heap, d->data, (uint64_t)d->length, line));
+    }
+    if (sym->type == TYPE_STRING && !sym->width) {
+        return zstring_read(in, p.at, line); /* what a ZSTRING PTR points to */
     }
     if (sym->type == TYPE_STRING) {
         return cell_string(string_new(in->heap, (const char *)p.at, sym->width, line));
@@ -539,6 +640,8 @@ void place_write(interp_t *in, place_t p, cell_t value, uint32_t line) {
     if (holds_descriptor(sym)) {
         const basic_string_t *s = value.string;
         descriptor_set(in->heap, (fb_string_t *)p.at, string_text(s), string_length(s), line);
+    } else if (sym->type == TYPE_STRING && !sym->width) {
+        zstring_write(in, p.at, value.string, line);
     } else if (sym->type == TYPE_STRING) {
         fixed_set(p.at, sym, value.string);
     } else {
@@ -591,17 +694,26 @@ static void point_data(fb_array_t *a) {
 
 /**
  * The descriptor of a whole array: the one a variable or a field sized
- * later holds; for a fixed array field, whose elements are in the record,
+ * later holds, made sound first (one a pointer wrote over, which is not
+ * as BASIC makes them, is made an array not sized yet: fbc's result is
+ * undefined); for a fixed array field, whose elements are in the record,
  * one made up in room from its bounds (symbol_t.bounds).
  *
+ * @param heap   the heap
  * @param whole  the place of the whole array
  * @param room   room for a descriptor of ARRAY_DIMENSIONS_MAX dimensions
  * @return       the descriptor
  */
-fb_array_t *array_view(place_t whole, fb_array_t *room) {
+fb_array_t *array_view(const heap_t *heap, place_t whole, fb_array_t *room) {
     const symbol_t *sym = whole.sym;
     if (!sym->bounds) {
-        return (fb_array_t *)whole.at;
+        fb_array_t *a = (fb_array_t *)whole.at;
+        if (!sound_array(heap, a, sym)) {
+            int64_t keep = a->flags & (FB_ARRAY_ROOM | FB_ARRAY_FIXED);
+            memset(a, 0, sizeof(fb_array_t));
+            a->flags = keep;
+        }
+        return a;
     }
     uint64_t count = 1;
     for (uint32_t d = 0; d < sym->dimensions; d++) {
@@ -715,7 +827,7 @@ static void describe(fb_array_t *a, const array_shape_t *shape, uint8_t *ptr, ui
 void array_allocate(interp_t *in, fb_array_t *a, const symbol_t *sym, const array_shape_t *shape,
                     bool fixed, uint32_t line) {
     uint64_t count = shape_count(in, shape, sym->size, line);
-    uint8_t *ptr   = heap_alloc_zero(in->heap, count * sym->size, line);
+    uint8_t *ptr   = heap_alloc_owned(in->heap, count * sym->size, line);
     a->element_len = (int64_t)sym->size;
     a->flags       = shape->dimensions | (fixed ? FB_ARRAY_FIXED : 0);
     describe(a, shape, ptr, count);
@@ -738,7 +850,7 @@ uint64_t array_reshape(interp_t *in, fb_array_t *a, const symbol_t *sym, const a
     uint64_t count = shape_count(in, shape, sym->size, line);
     uint64_t had   = array_count(a);
     uint64_t kept  = had < count ? had : count;
-    uint8_t *ptr   = heap_alloc_zero(in->heap, count * sym->size, line);
+    uint8_t *ptr   = heap_alloc_owned(in->heap, count * sym->size, line);
     memcpy(ptr, a->ptr, kept * sym->size);
     for (uint64_t i = kept; i < had; i++) {
         memory_release(in->heap, a->ptr + i * sym->size, sym, false);

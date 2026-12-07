@@ -192,6 +192,7 @@ typedef struct {
     int64_t            dir_handle;  /* DIR()'s search; 0: none */
     int64_t            work_handle; /* the file or directory DIR reads; 0: none */
     bool               in_program;  /* a program runs, not a line at READY. */
+    uint32_t           line;        /* the line of the statement running, for errors */
     char               dir_pattern[KERNAL_NAME_MAX + 1];
     global_t          *outer_globals; /* the prompt's, while a program runs */
     uint32_t           outer_count;

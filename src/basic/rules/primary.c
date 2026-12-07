@@ -73,7 +73,8 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
 
 /**
  * Reads the fields that follow a record: ".name" for each, with indexes
- * for an array field, as in rooms(i).spot.x or room.exits(2).
+ * for an array field, as in rooms(i).spot.x or room.exits(2); "->name"
+ * for a field of the record a pointer points to, p->x.
  *
  * @param p       the parser
  * @param record  the NAME the first field belongs to
@@ -94,7 +95,15 @@ ast_node_t *rule_members(parser_t *p, ast_node_t *record) {
  * @return        the last MEMBER, or the NAME if no field follows
  */
 ast_node_t *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *before) {
-    while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    while (next == TOK_DOT || next == TOK_ARROW) {
+        token_t arrow = lexer_next(&p->lx);
+        if (next == TOK_ARROW) {
+            ast_node_t *deref = parser_node(p, AST_DEREF, arrow.line);
+            deref->op         = TOK_ARROW;
+            deref->a          = record;
+            record            = deref;
+        }
         token_t t = lexer_peek(&p->lx);
         if (t.type != TOK_IDENTIFIER && t.type < TOK_KEYWORD_FIRST) {
             parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line); /* PRINT . */
@@ -106,6 +115,7 @@ ast_node_t *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *befo
         member->b = record;
         member->a = rule_arguments(p, &member->flags);
         record    = member;
+        next      = lexer_peek(&p->lx).type;
     }
     return record;
 }
@@ -114,7 +124,8 @@ ast_node_t *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *befo
  * Reads the characters of a string that follow it, s[i], as fbc reads
  * them after a variable, element, field or IIF (cStrIdxOrMemberDeref):
  * each an INDEX of what comes before, s[i][j] too, which is an error once
- * its type is known (check_types).
+ * its type is known (check_types). After a pointer, p[i] is what it
+ * points to i further on, whose fields may follow, p[i].x.
  *
  * @param p       the parser
  * @param string  what the first "[" follows
@@ -127,7 +138,7 @@ ast_node_t *rule_indexes(parser_t *p, ast_node_t *string) {
         node->a          = string;
         node->b          = rule_expression(p);
         lexer_match(&p->lx, TOK_BRACKET_CLOSE);
-        string = node;
+        string = rule_members(p, node);
     }
     return string;
 }
@@ -551,6 +562,10 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_PLUS:
     case TOK_NOT:
     case TOK_STAR:
+    case TOK_AT:
+    case TOK_VARPTR:
+    case TOK_STRPTR:
+    case TOK_SADD:
     case TOK_BAD:
         return true;
     default:
@@ -638,6 +653,48 @@ static ast_node_t *size_of(parser_t *p) {
     }
     lexer_match(&p->lx, TOK_PAREN_CLOSE);
     return node;
+}
+
+/**
+ * Reads VARPTR(x), STRPTR(s) or SADD(s): the address of a variable, or of
+ * a string's text.
+ *
+ * @param p  the parser, at the keyword
+ * @return   its ADDRESS node
+ */
+static ast_node_t *address_of(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    intrinsic_open(p);
+    lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_ADDRESS, t.line);
+    node->op         = t.type == TOK_VARPTR ? TOK_VARPTR : TOK_STRPTR;
+    node->a          = rule_expression(p);
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+    return node;
+}
+
+/**
+ * Reads an operand that may have "@" or "*" before it, as fbc's
+ * HighestPrecExpression: the address of what follows, or what it points
+ * to; each binds tighter than "^", and looser than the fields and indexes
+ * after a name (*p.x is *(p.x)).
+ *
+ * @param p  the parser
+ * @return   its node
+ */
+ast_node_t *rule_prefixed(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type == TOK_AT || t.type == TOK_STAR) {
+        lexer_next(&p->lx);
+        ast_node_t *node = parser_node(p, t.type == TOK_AT ? AST_ADDRESS : AST_DEREF, t.line);
+        node->op         = t.type;
+        node->a          = rule_prefixed(p);
+        return node;
+    }
+    if (t.type == TOK_VARPTR || t.type == TOK_STRPTR || t.type == TOK_SADD) {
+        return address_of(p);
+    }
+    return rule_primary(p);
 }
 
 /**

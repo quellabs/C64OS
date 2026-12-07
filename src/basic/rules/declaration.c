@@ -172,6 +172,42 @@ static ast_node_t *qualified_type_name(parser_t *p) {
     return name;
 }
 
+static token_type_t base_type_of(parser_t *p, ast_node_t **name, bool *readonly);
+
+/**
+ * Takes the PTRs (or POINTERs) after a type, if any: the type becomes a
+ * pointer to it, TOK_PTR, whose POINTEE holds the type, and so on for
+ * each PTR.
+ *
+ * @param p         the parser
+ * @param type      the type's keyword
+ * @param name      the type's name or length; gets the outermost POINTEE
+ * @param readonly  whether CONST was written before the type
+ * @return          the type's keyword, or TOK_PTR
+ */
+static token_type_t pointers(parser_t *p, token_type_t type, ast_node_t **name, bool readonly) {
+    while (lexer_peek(&p->lx).type == TOK_PTR || lexer_peek(&p->lx).type == TOK_POINTER) {
+        token_t     t       = lexer_next(&p->lx);
+        ast_node_t *pointee = parser_node(p, AST_POINTEE, t.line);
+        rule_set_type(pointee, type, *name, readonly);
+        readonly = false;
+        *name    = pointee;
+        type     = TOK_PTR;
+    }
+    return type;
+}
+
+/**
+ * Whether PTR or POINTER follows, which makes a type a pointer.
+ *
+ * @param p  the parser
+ * @return   true if it does
+ */
+static bool pointer_follows(const parser_t *p) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    return next == TOK_PTR || next == TOK_POINTER;
+}
+
 /**
  * Takes a type's name: a keyword, or where name is given also the name of
  * a TYPE ... END TYPE, either maybe after CONST, which says that what has
@@ -179,16 +215,38 @@ static ast_node_t *qualified_type_name(parser_t *p) {
  * name, EXPECTED IDENTIFIER as fbc says). STRING and ZSTRING may have a
  * length, * n, which name gets; a ZSTRING must (EXPECTED POINTER, as fbc
  * says: it has no pointers) unless a reference has it, and no other type
- * may (SYNTAX).
+ * may (SYNTAX). PTR after it makes a pointer to it (pointers), ANY PTR
+ * one to nothing known.
  *
  * @param p         the parser
  * @param name      gets the TYPE's NAME node, or the length's expression;
  *                  NULL where only keywords may stand
  * @param readonly  gets whether CONST was written; NULL where it may not be
- * @return          its keyword, such as TOK_DOUBLE, or TOK_IDENTIFIER for
- *                  a TYPE; raises SYNTAX if no type is next
+ * @return          its keyword, such as TOK_DOUBLE, TOK_IDENTIFIER for a
+ *                  TYPE, or TOK_PTR; raises SYNTAX if no type is next
  */
 token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
+    ast_node_t  *own  = NULL;
+    token_type_t type = base_type_of(p, name, readonly);
+    bool         kept = readonly && *readonly;
+    type              = pointers(p, type, name ? name : &own, kept);
+
+    /* CONST INTEGER PTR: what it points to may not be changed, it may. */
+    if (type == TOK_PTR && readonly) {
+        *readonly = false;
+    }
+    return type;
+}
+
+/**
+ * Takes a type's name, as rule_type does, without the PTRs after it.
+ *
+ * @param p         the parser
+ * @param name      gets the TYPE's NAME node, or the length's expression
+ * @param readonly  gets whether CONST was written; NULL where it may not be
+ * @return          its keyword
+ */
+static token_type_t base_type_of(parser_t *p, ast_node_t **name, bool *readonly) {
     if (readonly) {
         *readonly = lexer_optional_match(&p->lx, TOK_CONST, NULL);
     }
@@ -209,6 +267,9 @@ token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
         t     = (token_t){ .type = TOK_IDENTIFIER, .line = (*name)->line };
     } else {
         t = lexer_next(&p->lx);
+        if (t.type == TOK_ANY && pointer_follows(p)) {
+            return TOK_ANY;
+        }
         if (!is_type_keyword(t.type)) {
             parser_raise(p, name ? BASIC_ERR_EXPECTED_IDENTIFIER : BASIC_ERR_SYNTAX, t.line);
         }
@@ -231,7 +292,7 @@ token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
         if (name) {
             *name = length;
         }
-    } else if (t.type == TOK_ZSTRING && !p->reference && !of) {
+    } else if (t.type == TOK_ZSTRING && !p->reference && !of && !pointer_follows(p)) {
         parser_raise(p, BASIC_ERR_EXPECTED_POINTER, t.line);
     }
     return t.type;

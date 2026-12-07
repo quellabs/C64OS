@@ -162,6 +162,8 @@ struct symbol {
     const symbol_t   *base;         /* the TYPE a TYPE extends, or NULL */
     const symbol_t   *overrides;    /* the VIRTUAL member procedure of a base one overrides */
     const symbol_t   *record;       /* the TYPE of a record value (TYPE_RECORD) */
+    const symbol_t   *target;       /* the type a pointer points to (visitors/pointer.c): a
+                                     symbol of its own; NULL for a value that is no pointer */
     uint32_t          parameters;   /* a SUB's or FUNCTION's parameter count */
     uint32_t          frame;        /* a SUB's or FUNCTION's local slots; a TYPE's fields */
     uint64_t          offset;       /* bytes from the start: a field's in its record, a local

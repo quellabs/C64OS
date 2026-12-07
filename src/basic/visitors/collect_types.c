@@ -196,9 +196,8 @@ static void add_fields(semantic_t *s, symbol_t *type) {
                                                            : SYM_VARIABLE;
         symbol_t     *field =
             symbols_add(s->symbols->arena, own ? &type->statics : &type->fields, decl, kind);
-        field->type       = semantic_keyword_type(decl->op);
-        field->declared   = decl->op;
-        field->record     = semantic_record(s, decl);
+        field->type = semantic_keyword_type(decl->op);
+        pointer_give_type(s, field, decl);
         field->dimensions = ast_list_count(decl->a);
         bool dynamic      = array && (!decl->a || !decl->a->b || (decl->flags & AST_REDIM_FIELD));
         field->flags      = dynamic ? SYM_DYNAMIC : 0;
@@ -368,11 +367,10 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     symbol_t     *m    = symbols_add(s->symbols->arena, list, decl, kind);
     m->node            = decl;
     m->parameters      = ast_list_count(decl->a);
-    m->declared        = decl->op;
     m->type            = kind == SYM_FUNCTION ? semantic_keyword_type(decl->op) : TYPE_NONE;
-    m->record          = semantic_record(s, decl);
-    m->owner           = type;
-    m->flags           = access_flags(decl);
+    pointer_give_type(s, m, decl);
+    m->owner = type;
+    m->flags = access_flags(decl);
     m->flags |= (decl->flags & AST_STATIC) ? SYM_STATIC_MEMBER : 0;
     m->flags |= (decl->flags & (AST_VIRTUAL | AST_ABSTRACT)) ? SYM_VIRTUAL : 0; /* both dispatch */
     m->flags |= (decl->flags & AST_ABSTRACT) ? SYM_ABSTRACT : 0;
@@ -712,7 +710,7 @@ static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
     }
     if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD
         || node->kind == AST_DECLARE || node->kind == AST_IS || node->kind == AST_CONVERT
-        || node->kind == AST_SIZEOF) {
+        || node->kind == AST_SIZEOF || node->kind == AST_POINTEE) {
         const ast_node_t *typed = unalias((aliases_t *)v, node);
         if (node->kind != AST_RECORD && node->kind != AST_IS
             && readonly_type((aliases_t *)v, node)) {

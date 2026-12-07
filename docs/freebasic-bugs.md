@@ -289,7 +289,7 @@ as bugs.
   no longer belongs to what it referred to.
 - **BASIC:** a read or write through the reference is `?ILLEGAL
   ADDRESS ERROR`, as every access to memory the program no longer owns
-  is. (Being built with pointers: until then it is undefined, as in fbc.)
+  is.
 - **Issue:** none filed.
 
 ### A directive without its name

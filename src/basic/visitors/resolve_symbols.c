@@ -128,7 +128,8 @@ static symbol_t *take_over(resolver_t *r, symbol_t *sym, ast_node_t *decl, basic
                            const symbol_t *record, uint32_t flags) {
     sym->type     = type;
     sym->record   = record;
-    sym->declared = decl->op;
+    sym->declared = pointer_declared(decl->op);
+    sym->target   = pointer_target(r->s, decl);
     sym->flags    = flags | (sym->flags & SYM_SLOTTED); /* once on the globals' list */
     sym->line     = decl->line;
     sym->node     = decl;
@@ -189,7 +190,8 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
             semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION,
                            later ? existing->line : decl->line);
         }
-        existing->declared = decl->op;
+        existing->declared = pointer_declared(decl->op);
+        existing->target   = pointer_target(r->s, decl);
         existing->node     = decl;
         decl->symbol       = existing;
         return existing;
@@ -201,7 +203,8 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     symbol_t    *sym   = symbols_add(arena, &r->scope->symbols, decl, kind);
     sym->type          = type;
     sym->record        = record;
-    sym->declared      = decl->op;
+    sym->declared      = pointer_declared(decl->op);
+    sym->target        = pointer_target(r->s, decl);
     sym->flags         = flags;
     sym->node          = decl;
     if (decl->kind == AST_DECL && (decl->flags & AST_READONLY)) {
@@ -634,6 +637,7 @@ static void valued_statement(resolver_t *r, ast_node_t *node) {
          * too, as the type it takes is the value's whole type. */
         if (type == TYPE_DOUBLE && decl->op == TOK_NONE) {
             sym->declared = numeric_keyword(decl->b);
+            sym->target   = decl->b->target; /* VAR p = @x: a pointer too */
         }
         const symbol_t *of = node->kind == AST_VAR ? enum_of(decl->b) : NULL;
         if (of) {
@@ -1710,9 +1714,30 @@ static void inner_enum_name(resolver_t *r, ast_node_t *node, symbol_t *inner, bo
  */
 static void operated_record(resolver_t *r, ast_node_t *base, bool dot) {
     bool builtin = dot && base->kind == AST_BUILTIN;
-    if (base->kind == AST_BINARY || base->kind == AST_UNARY || builtin) {
+    bool pointed = base->kind == AST_DEREF || base->kind == AST_INDEX; /* p->x, p[i].x */
+    if (base->kind == AST_BINARY || base->kind == AST_UNARY || builtin || pointed) {
         check_expression(r->s, base);
     }
+}
+
+/**
+ * Raises fbc's error for a field after a character of a string, s[0].x,
+ * where fbc stops at the ".": EXPECTED '=' for an assignment's target,
+ * else EXPECTED END-OF-LINE.
+ *
+ * @param r     the pass
+ * @param node  the MEMBER
+ */
+static void expect_no_character_field(resolver_t *r, const ast_node_t *node) {
+    if (node->b->kind != AST_INDEX) {
+        return;
+    }
+    const ast_node_t *target = r->assigned;
+    while (target && target->kind == AST_MEMBER && target != node) {
+        target = target->b;
+    }
+    semantic_raise(r->s, target == node ? BASIC_ERR_EXPECTED_EQUAL : BASIC_ERR_EXPECTED_END_OF_LINE,
+                   node->line);
 }
 
 /**
@@ -1732,6 +1757,7 @@ static void operated_record(resolver_t *r, ast_node_t *base, bool dot) {
  */
 static void resolve_member(resolver_t *r, ast_node_t *node, bool qualifier) {
     operated_record(r, node->b, true);
+    expect_no_character_field(r, node);
     const symbol_t *base = node->b->symbol;
     bool qualified = node->b->kind == AST_NAME && base && base->kind == SYM_TYPE; /* Type.name */
     if ((node->b->kind == AST_NAME && base && base->kind == SYM_CONST)
@@ -2350,9 +2376,8 @@ static void resolve_typeof(resolver_t *r, ast_node_t *typed) {
  * @param node  its DECL, FUNCTION or DECLARE
  */
 static void retype(resolver_t *r, symbol_t *sym, const ast_node_t *node) {
-    sym->declared = node->op;
-    sym->type     = semantic_keyword_type(node->op);
-    sym->record   = semantic_record(r->s, node);
+    sym->type = semantic_keyword_type(node->op);
+    pointer_give_type(r->s, sym, node);
 }
 
 /**

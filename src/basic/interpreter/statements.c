@@ -553,7 +553,7 @@ static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
     }
 
     place_t     whole = redim_place(in, decl);
-    fb_array_t *a     = (fb_array_t *)whole.at;
+    fb_array_t *a     = array_view(in->heap, whole, NULL); /* sized later: its own */
     if (!a->ptr) {
         array_make(in, whole, &shape, false, decl->line);
         return;
@@ -658,7 +658,7 @@ static void exec_erase(interp_t *in, const ast_node_t *node) {
     for (const ast_node_t *target = node->a; target; target = target->next) {
         place_t             whole = array_place(in, target);
         _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
-        const fb_array_t   *a = array_view(whole, (fb_array_t *)room);
+        const fb_array_t   *a = array_view(in->heap, whole, (fb_array_t *)room);
         if (!a->ptr) {
             continue;
         }
@@ -905,6 +905,10 @@ static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t 
         string_release(in->heap, old.string);
         string_release(in->heap, right);
         return result;
+    }
+    if (node->a->target) {
+        uint64_t count = (uint64_t)numeric_value(add, TOK_INTEGER).whole; /* p += n */
+        add            = cell_whole(TOK_INTEGER, (int64_t)(count * node->a->target->size));
     }
     return operate(in, node->op, old, add, node->line);
 }
@@ -1346,8 +1350,11 @@ static flow_t run_statement(interp_t *in, const ast_node_t *node) {
  * @return      how it ended
  */
 static flow_t exec_statement(interp_t *in, const ast_node_t *node) {
-    uint32_t mark = in->temporaries.count;
-    flow_t   flow = run_statement(in, node);
+    uint32_t outer = in->line;
+    uint32_t mark  = in->temporaries.count;
+    in->line       = node->line;
+    flow_t flow    = run_statement(in, node);
     temporaries_destroy(in, mark, node->line);
+    in->line = outer;
     return flow;
 }

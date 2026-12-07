@@ -137,7 +137,7 @@ void destroy_place(interp_t *in, place_t p, uint32_t line) {
         return;
     }
     _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
-    const fb_array_t   *a = array_view(p, (fb_array_t *)room);
+    const fb_array_t   *a = array_view(in->heap, p, (fb_array_t *)room);
     for (uint64_t i = array_count(a); i-- > 0;) {
         uint8_t *element = a->ptr + i * (uint64_t)a->element_len;
         destroy_record(in, element, place_record(p.sym), line);

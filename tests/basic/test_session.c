@@ -149,10 +149,24 @@ static void test_native(void) {
 }
 
 /**
+ * Tests pointers at READY.: one line's pointer used on another, to a
+ * variable kept, and to a string's text a line gave back.
+ */
+static void test_pointers(void) {
+    start();
+    CHECK(gives("DIM x AS INTEGER = 5", ""));
+    CHECK(gives("DIM p AS INTEGER PTR = @x", ""));
+    CHECK(gives("*p += 2: PRINT x; *p", " 7 7\n"));
+    CHECK(gives("DIM s AS STRING = \"abc\": DIM z AS ZSTRING PTR = STRPTR(s)", ""));
+    CHECK(gives("s = STRING(100, \"x\"): PRINT *z", "?ILLEGAL ADDRESS ERROR\n"));
+}
+
+/**
  * Runs the session's tests.
  */
 void test_session(void) {
     test_load_and_run();
     test_program_errors();
     test_native();
+    test_pointers();
 }

@@ -66,6 +66,9 @@ token_type_t numeric_keyword(const ast_node_t *node) {
         if (node->a->type != TYPE_DOUBLE || node->b->type != TYPE_DOUBLE) {
             return TOK_INTEGER; /* a comparison of strings */
         }
+        if (node->op == TOK_MINUS && node->a->target && node->b->target) {
+            return TOK_INTEGER; /* how many lie between two pointers */
+        }
         return numeric_binary(node->op, numeric_keyword(node->a), numeric_keyword(node->b));
     case AST_BUILTIN:
         return builtin_keyword(node);
@@ -76,7 +79,12 @@ token_type_t numeric_keyword(const ast_node_t *node) {
     case AST_WIDTH:
         return TOK_LONG;
     case AST_CONVERT:
-        return node->op;
+        return pointer_declared(node->op);
+    case AST_ADDRESS:
+        return TOK_UINTEGER;
+    case AST_DEREF:
+        return node->symbol && node->symbol->declared != TOK_NONE ? node->symbol->declared
+                                                                  : TOK_DOUBLE;
     case AST_IIF:
         return numeric_higher(numeric_keyword(node->b), numeric_keyword(node->c));
     default:
@@ -295,8 +303,9 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     if (type == TYPE_DOUBLE && (semantic_enum(param) || enum_of(arg))) {
         return enum_score(arg, param);
     }
-    if (type == TYPE_DOUBLE && numeric_keyword(arg) != param->op) {
-        return convert_score(param->op, NULL, numeric_keyword(arg), NULL);
+    token_type_t keyword = pointer_declared(param->op);
+    if (type == TYPE_DOUBLE && numeric_keyword(arg) != keyword) {
+        return convert_score(keyword, NULL, numeric_keyword(arg), NULL);
     }
     return readonly_score(arg, param, CONVERT_FULL);
 }

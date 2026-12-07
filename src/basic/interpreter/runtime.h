@@ -9,6 +9,7 @@
  *   expression.c   expressions and operators, variables and array
  *                  elements, putting values into them;
  *   record.c       records: making them, their fields' places, WITH;
+ *   pointer.c      pointers: addresses, what they point to, checked;
  *   objects.c      destroying records: variables, parameters, temporaries;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
@@ -81,17 +82,19 @@ cell_t          place_read(interp_t *in, place_t p, uint32_t line);
 void            place_write(interp_t *in, place_t p, cell_t value, uint32_t line);
 void            place_swap(place_t a, place_t b);
 void descriptor_set(heap_t *heap, fb_string_t *d, const char *text, uint64_t length, uint32_t line);
+fb_string_t    *descriptor_at(const heap_t *heap, uint8_t *at);
+void            memory_types(const ast_arena_t *arena);
 const symbol_t *record_type(const uint8_t *bytes, const symbol_t *type);
 void            record_name_type(uint8_t *bytes, const symbol_t *type);
 cell_t          record_value(heap_t *heap, const symbol_t *type, uint32_t line);
 void            memory_release(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array);
 void     memory_deepen(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array, uint32_t line);
-void     memory_mark(uint8_t *at, const symbol_t *sym, bool array);
+void     memory_mark(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array);
 void     cell_clear(heap_t *heap, cell_t *cell);
 void     cell_move(heap_t *heap, cell_t *dst, cell_t value);
 cell_t   cell_clone(heap_t *heap, const cell_t *cell, uint32_t line);
 uint64_t array_count(const fb_array_t *a);
-fb_array_t *array_view(place_t whole, fb_array_t *room);
+fb_array_t *array_view(const heap_t *heap, place_t whole, fb_array_t *room);
 uint8_t    *array_element(interp_t *in, const fb_array_t *a, const int64_t *index, uint32_t count,
                           uint32_t line);
 void array_allocate(interp_t *in, fb_array_t *a, const symbol_t *sym, const array_shape_t *shape,
@@ -120,6 +123,14 @@ cell_t          read_place(interp_t *in, const ast_node_t *node, place_t p);
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 void            unfilled(interp_t *in, const ast_node_t *target);
 void            fill(interp_t *in, const ast_node_t *target, cell_t value);
+
+/* pointer.c */
+void    pointer_check(interp_t *in, uint64_t address, uint64_t size, uint32_t line);
+place_t pointer_place(interp_t *in, const ast_node_t *node);
+cell_t  pointer_address(interp_t *in, const ast_node_t *node);
+cell_t  pointer_arithmetic(interp_t *in, const ast_node_t *node);
+cell_t  zstring_read(interp_t *in, const uint8_t *at, uint32_t line);
+void    zstring_write(interp_t *in, uint8_t *at, const basic_string_t *s, uint32_t line);
 
 /* record.c */
 cell_t          record_fields(interp_t *in, const symbol_t *type, uint32_t line);

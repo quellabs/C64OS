@@ -60,7 +60,7 @@ static void make_global(interp_t *in, const symbol_t *sym) {
         return;
     }
     heap_free(in->heap, g->at);
-    g->at   = heap_alloc_zero(in->heap, size ? size : 1, 0);
+    g->at   = heap_alloc_owned(in->heap, size ? size : 1, 0);
     g->sym  = sym;
     g->size = size;
 }
@@ -148,6 +148,7 @@ static void finish(interp_t *in) {
  */
 void interp_run(interp_t *in, ast_node_t *program, const symbols_t *symbols) {
     reserve_globals(in, symbols);
+    memory_types(symbols->arena);
     in->frame    = NULL;
     in->depth    = 0;
     in->request  = REQUEST_NONE;
@@ -182,10 +183,11 @@ void interp_run(interp_t *in, ast_node_t *program, const symbols_t *symbols) {
 /**
  * Marks a set of global variables, and what they hold, as still in use.
  *
+ * @param heap     the heap
  * @param globals  the variables, or NULL
  * @param count    how many
  */
-static void mark_globals(global_t *globals, uint32_t count) {
+static void mark_globals(heap_t *heap, global_t *globals, uint32_t count) {
     if (!globals) {
         return;
     }
@@ -197,7 +199,7 @@ static void mark_globals(global_t *globals, uint32_t count) {
         }
         heap_mark(g->at);
         if (!symbols_holds_address(g->sym)) {
-            memory_mark(g->at, g->sym, g->sym->kind == SYM_ARRAY);
+            memory_mark(heap, g->at, g->sym, g->sym->kind == SYM_ARRAY);
         }
     }
 }
@@ -229,8 +231,8 @@ void interp_recover(interp_t *in) {
             memset(g->at, 0, g->size);
         }
     }
-    mark_globals(in->globals, in->global_count);
-    mark_globals(in->outer_globals, in->outer_count);
+    mark_globals(in->heap, in->globals, in->global_count);
+    mark_globals(in->heap, in->outer_globals, in->outer_count);
     heap_sweep(in->heap);
 
     /* A directory or file DIR or TYPE was reading when stopped. */
@@ -351,7 +353,7 @@ static copy_back_t *copy_note(interp_t *in, frame_t *f, copy_kind_t kind, const 
     copy_back_t *copy = heap_alloc_zero(in->heap, sizeof(copy_back_t), line);
     copy->kind        = kind;
     copy->param       = param;
-    copy->box         = heap_alloc_zero(in->heap, size, line);
+    copy->box         = heap_alloc_owned(in->heap, size, line);
     copy->next        = f->copies;
     f->copies         = copy;
     return copy;
@@ -411,7 +413,7 @@ static uint8_t *char_copy_in(interp_t *in, frame_t *f, const ast_node_t *arg,
  */
 static uint8_t *view_in(interp_t *in, frame_t *f, place_t whole, uint32_t line) {
     copy_back_t *copy = copy_note(in, f, COPY_ARRAY, whole.sym, ARRAY_VIEW_ROOM, line);
-    array_view(whole, (fb_array_t *)copy->box);
+    array_view(in->heap, whole, (fb_array_t *)copy->box);
     return copy->box;
 }
 
@@ -608,7 +610,7 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, uint8_t *self, const a
         NULL, cell_number(0), proc, in->frame, &c, mark, { NULL, NULL },
               false, NULL
     };
-    f.bytes = heap_alloc_zero(in->heap, proc->size ? proc->size : 1, line);
+    f.bytes = heap_alloc_owned(in->heap, proc->size ? proc->size : 1, line);
     if (self) {
         address_write(f.bytes, self); /* THIS: the first slot (resolve_symbols) */
     }

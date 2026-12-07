@@ -95,21 +95,31 @@ void               property_get(semantic_t *s, ast_node_t *member, bool indexed)
 void               property_set(semantic_t *s, ast_node_t *member);
 void               property_call(semantic_t *s, const ast_node_t *call);
 symbol_t          *operator_global(semantic_t *s, token_type_t op, ast_node_t *args, uint32_t line);
-symbol_t *operator_member(semantic_t *s, const symbol_t *type, token_type_t op, ast_node_t *args,
-                          uint32_t line);
-void      operator_call(semantic_t *s, ast_node_t *node, symbol_t *op, ast_node_t *args);
-void      operator_assign(semantic_t *s, ast_node_t *node, symbol_t *op);
-uint32_t  fixed_length(semantic_t *s, const ast_node_t *typed);
-void      fixed_declare(semantic_t *s, const ast_node_t *decl, symbol_t *sym);
-void      fixed_expect_passable(semantic_t *s, const ast_node_t *param);
-void      fixed_read_whole(ast_node_t *node);
-bool      fixed_reads_whole(token_type_t op);
-void      fixed_expect_array(semantic_t *s, const symbol_t *param, const ast_node_t *arg);
-void      fixed_cast(semantic_t *s, const ast_node_t *node);
-uint64_t  size_of_type(semantic_t *s, const ast_node_t *typed);
-uint64_t  size_of_symbol(semantic_t *s, const symbol_t *sym);
-uint32_t  align_of_symbol(semantic_t *s, const symbol_t *sym);
-void      size_lay_out_type(semantic_t *s, const symbol_t *type);
-uint64_t  size_of_value(semantic_t *s, const ast_node_t *node);
+symbol_t    *operator_member(semantic_t *s, const symbol_t *type, token_type_t op, ast_node_t *args,
+                             uint32_t line);
+void         operator_call(semantic_t *s, ast_node_t *node, symbol_t *op, ast_node_t *args);
+void         operator_assign(semantic_t *s, ast_node_t *node, symbol_t *op);
+uint32_t     fixed_length(semantic_t *s, const ast_node_t *typed);
+void         fixed_declare(semantic_t *s, const ast_node_t *decl, symbol_t *sym);
+void         fixed_expect_passable(semantic_t *s, const ast_node_t *param);
+void         fixed_read_whole(ast_node_t *node);
+bool         fixed_reads_whole(token_type_t op);
+void         fixed_expect_array(semantic_t *s, const symbol_t *param, const ast_node_t *arg);
+void         fixed_cast(semantic_t *s, const ast_node_t *node);
+uint64_t     size_of_type(semantic_t *s, const ast_node_t *typed);
+token_type_t pointer_declared(token_type_t op);
+const symbol_t *pointer_target(semantic_t *s, const ast_node_t *typed);
+void            pointer_give_type(semantic_t *s, symbol_t *sym, const ast_node_t *typed);
+bool            pointer_same(semantic_t *s, const ast_node_t *a, const ast_node_t *b);
+uint64_t        pointer_size(semantic_t *s, const symbol_t *target);
+basic_type_t    pointer_address_type(semantic_t *s, ast_node_t *node);
+basic_type_t    pointer_deref_type(semantic_t *s, ast_node_t *node);
+bool            pointer_index(semantic_t *s, ast_node_t *node);
+bool            pointer_binary(semantic_t *s, ast_node_t *node);
+void            pointer_compound(semantic_t *s, ast_node_t *node);
+uint64_t        size_of_symbol(semantic_t *s, const symbol_t *sym);
+uint32_t        align_of_symbol(semantic_t *s, const symbol_t *sym);
+void            size_lay_out_type(semantic_t *s, const symbol_t *type);
+uint64_t        size_of_value(semantic_t *s, const ast_node_t *node);
 
 #endif

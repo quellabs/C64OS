@@ -72,6 +72,7 @@ ast_node_t       *rule_linkage(parser_t *p);
 /* Expressions (expression.c, primary.c). */
 ast_node_t *rule_expression(parser_t *p);
 ast_node_t *rule_primary(parser_t *p);
+ast_node_t *rule_prefixed(parser_t *p);
 ast_node_t *rule_swap(parser_t *p);
 ast_node_t *rule_mid(parser_t *p);
 ast_node_t *rule_lset(parser_t *p);

@@ -3580,6 +3580,346 @@ static void test_references_more(void) {
 }
 
 /**
+ * Tests that a reference into memory given back since, an array REDIM
+ * moved or ERASE freed, is ILLEGAL ADDRESS where it is used, as fbc's
+ * would be undefined; one into memory still there goes on.
+ */
+static void test_references_orphaned(void) {
+    CHECK(stops("DIM SHARED a() AS INTEGER\n"
+                "REDIM a(3)\n"
+                "SUB p(BYREF x AS INTEGER)\n"
+                "  REDIM a(1000)\n"
+                "  x = 5\n"
+                "END SUB\n"
+                "p a(2)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 5));
+    CHECK(stops("DIM a() AS STRING\n"
+                "REDIM a(3)\n"
+                "a(2) = \"abc\"\n"
+                "DIM BYREF r AS STRING = a(2)\n"
+                "ERASE a\n"
+                "DIM t AS STRING = STRING(50, \"q\")\n"
+                "PRINT r",
+                BASIC_ERR_ILLEGAL_ADDRESS, 7));
+    CHECK(stops("DIM a() AS INTEGER\n"
+                "REDIM a(3)\n"
+                "a(1) = 7\n"
+                "DIM BYREF r AS INTEGER = a(1)\n"
+                "REDIM PRESERVE a(1000)\n"
+                "r = 9",
+                BASIC_ERR_ILLEGAL_ADDRESS, 6));
+    CHECK(stops("TYPE t\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "DIM a() AS t\n"
+                "REDIM a(2)\n"
+                "a(1).s = \"hi\"\n"
+                "DIM BYREF r AS STRING = a(1).s\n"
+                "REDIM a(5)\n"
+                "r = r + \"!\"",
+                BASIC_ERR_ILLEGAL_ADDRESS, 9));
+    CHECK(stops("DIM SHARED a() AS STRING\n"
+                "REDIM a(2)\n"
+                "a(0) = \"x\"\n"
+                "SUB q(BYREF s AS STRING)\n"
+                "  ERASE a\n"
+                "  s = s + \"y\"\n"
+                "END SUB\n"
+                "q a(0)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 6));
+    CHECK(prints("DIM SHARED a() AS INTEGER\n"
+                 "REDIM a(3)\n"
+                 "SUB p(BYREF x AS INTEGER)\n"
+                 "  REDIM a(1000)\n"
+                 "  x = 5\n"
+                 "END SUB\n"
+                 "ON ERROR GOTO h\n"
+                 "p a(2)\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT ERR; ERL",
+                 " 1020 5\n"));
+    CHECK(prints("DIM i AS INTEGER\n"
+                 "DIM a() AS INTEGER\n"
+                 "again:\n"
+                 "REDIM a(2)\n"
+                 "a(1) = i\n"
+                 "DIM BYREF r AS INTEGER = a(1)\n"
+                 "i += 1\n"
+                 "IF i < 3 THEN GOTO again\n"
+                 "r = 42\n"
+                 "PRINT r; a(1)",
+                 " 42 42\n"));
+    CHECK(prints("DIM SHARED a() AS INTEGER\n"
+                 "REDIM a(2)\n"
+                 "SUB p(BYREF x AS INTEGER)\n"
+                 "  ERASE a\n"
+                 "  ERROR 5\n"
+                 "END SUB\n"
+                 "ON ERROR GOTO h\n"
+                 "p a(1)\n"
+                 "PRINT \"no\"\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT \"caught\"; ERR\n"
+                 "END",
+                 "caught 0\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS t\n"
+                 "DIM i AS INTEGER\n"
+                 "again:\n"
+                 "DIM w AS t\n"
+                 "w.x = i\n"
+                 "DIM BYREF r AS INTEGER = w.x\n"
+                 "i += 1\n"
+                 "IF i < 3 THEN GOTO again\n"
+                 "r += 10\n"
+                 "PRINT r; w.x",
+                 " 12 12\n"));
+}
+
+/**
+ * Tests pointers as fbc has them: @, VARPTR, STRPTR, SADD, *, ->, p[i],
+ * their arithmetic and comparisons, as parameters and results.
+ */
+static void test_pointers(void) {
+    CHECK(prints("DIM x AS INTEGER = 5\n"
+                 "DIM p AS INTEGER PTR = @x\n"
+                 "PRINT *p\n"
+                 "*p = 7\n"
+                 "PRINT x; p = @x; SIZEOF(p)\n"
+                 "DIM q AS ANY PTR = p\n"
+                 "DIM r AS BYTE PTR = q\n"
+                 "PRINT *r\n"
+                 "DIM a(3) AS SHORT = {1,2,3,4}\n"
+                 "DIM s AS SHORT PTR = @a(0)\n"
+                 "PRINT s[2]; *(s + 3); (s+3) - s; s[1]\n"
+                 "PRINT VARPTR(x) = p",
+                 " 5\n"
+                 " 7-1 8\n"
+                 " 7\n"
+                 " 3 4 3 2\n"
+                 "-1\n"));
+    CHECK(prints("DIM z AS STRING = \"hello\"\n"
+                 "DIM zp AS ZSTRING PTR = STRPTR(z)\n"
+                 "PRINT *zp; zp[1]; LEN(*zp)\n"
+                 "DIM e AS STRING\n"
+                 "PRINT STRPTR(e) = 0; SADD(z) = STRPTR(z)",
+                 "helloello 5\n"
+                 "-1-1\n"));
+    CHECK(prints("TYPE pt\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "  DECLARE SUB show()\n"
+                 "END TYPE\n"
+                 "SUB pt.show()\n"
+                 "  PRINT \"pt\"; x; y\n"
+                 "END SUB\n"
+                 "DIM v AS pt\n"
+                 "DIM p AS pt PTR = @v\n"
+                 "p->x = 3: (*p).y = 4\n"
+                 "p->show()\n"
+                 "PRINT p->x + p->y; v.x\n"
+                 "DIM pp AS pt PTR PTR = @p\n"
+                 "(*pp)->y = 9\n"
+                 "PRINT v.y\n"
+                 "DIM ip AS INTEGER PTR = @v.y\n"
+                 "*ip += 1\n"
+                 "PRINT v.y; *ip + 1; -*ip",
+                 "pt 3 4\n"
+                 " 7 3\n"
+                 " 9\n"
+                 " 10 11-10\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "DIM sp AS STRING PTR = @s\n"
+                 "*sp &= \"d\"\n"
+                 "PRINT *sp; LEN(*sp); s\n"
+                 "DIM a(2) AS STRING\n"
+                 "DIM ap AS STRING PTR = @a(0)\n"
+                 "ap[1] = \"one\"\n"
+                 "PRINT a(1)\n"
+                 "PRINT *@s",
+                 "abcd 4abcd\n"
+                 "one\n"
+                 "abcd\n"));
+    CHECK(prints("FUNCTION f(BYVAL p AS INTEGER PTR) AS INTEGER PTR\n"
+                 "  RETURN p + 1\n"
+                 "END FUNCTION\n"
+                 "DIM a(3) AS INTEGER = {10, 20, 30, 40}\n"
+                 "PRINT *f(@a(1)); f(@a(0))[1]\n"
+                 "DIM p AS INTEGER PTR = @a(0)\n"
+                 "PRINT p[0] + p[3]; p <> 0; p = @a(0); p < @a(1)\n"
+                 "DIM q AS ANY PTR = p\n"
+                 "PRINT q = p",
+                 " 30 30\n"
+                 " 50-1-1-1\n"
+                 "-1\n"));
+    CHECK(prints("DIM p AS INTEGER PTR = CAST(INTEGER PTR, 16)\n"
+                 "PRINT p; p + 1; p - 1; CINT(p)\n"
+                 "p += 2\n"
+                 "PRINT p\n"
+                 "PRINT p > 0\n"
+                 "DIM pp AS INTEGER PTR PTR\n"
+                 "PRINT SIZEOF(*pp)\n"
+                 "DIM q AS ANY PTR\n"
+                 "q += 1\n"
+                 "PRINT q",
+                 "16248 16\n"
+                 "32\n"
+                 "-1\n"
+                 " 8\n"
+                 "1\n"));
+    CHECK(prints("TYPE node\n"
+                 "  v AS INTEGER\n"
+                 "  nxt AS node PTR\n"
+                 "END TYPE\n"
+                 "DIM a(2) AS node\n"
+                 "FOR i AS INTEGER = 0 TO 1\n"
+                 "  a(i).v = i * 10 + 1\n"
+                 "  a(i).nxt = @a(i + 1)\n"
+                 "NEXT\n"
+                 "a(2).v = 99\n"
+                 "DIM p AS node PTR = @a(0)\n"
+                 "WHILE p\n"
+                 "  PRINT p->v;\n"
+                 "  p = p->nxt\n"
+                 "WEND\n"
+                 "PRINT\n"
+                 "WITH *(@a(1))\n"
+                 "  PRINT .v\n"
+                 "END WITH",
+                 " 1 11 99\n"
+                 " 11\n"));
+    CHECK(prints("DIM z AS ZSTRING * 10 = \"hi\"\n"
+                 "DIM zp AS ZSTRING PTR = @z\n"
+                 "*zp = \"hello\"\n"
+                 "PRINT z; LEN(z); zp[1]; (*zp)[0]\n"
+                 "DIM s AS STRING * 5 = \"abc\"\n"
+                 "DIM sp AS ZSTRING PTR = STRPTR(s)\n"
+                 "PRINT *sp; sp[4] = \"\"",
+                 "hello 5ello104\n"
+                 "abc-1\n"));
+    CHECK(prints("SUB bump(BYVAL p AS INTEGER PTR, BYREF q AS INTEGER PTR)\n"
+                 "  *p += 1\n"
+                 "  q += 1\n"
+                 "END SUB\n"
+                 "DIM arr(3) AS INTEGER = {1, 2, 3, 4}\n"
+                 "DIM ip AS INTEGER PTR = @arr(0)\n"
+                 "bump ip, ip\n"
+                 "PRINT arr(0); *ip\n"
+                 "SUB r(BYREF x AS INTEGER)\n"
+                 "  DIM pp AS INTEGER PTR = @x\n"
+                 "  *pp = 42\n"
+                 "END SUB\n"
+                 "r arr(3)\n"
+                 "PRINT arr(3)\n"
+                 "DIM q1 AS INTEGER PTR = @arr(1), q2 AS INTEGER PTR = @arr(2)\n"
+                 "SWAP q1, q2\n"
+                 "PRINT *q1; *q2\n"
+                 "VAR vp = @arr(2)\n"
+                 "PRINT *vp; SIZEOF(vp)\n"
+                 "DIM bp AS BYTE PTR = CAST(BYTE PTR, @arr(0))\n"
+                 "PRINT bp[0]; bp[8]; CAST(INTEGER, @arr(1) - @arr(0)); CAST(BYTE PTR, @arr(1)) - bp",
+                 " 2 2\n"
+                 " 42\n"
+                 " 3 2\n"
+                 " 3 8\n"
+                 " 2 2 1 8\n"));
+    CHECK(prints("TYPE t\n"
+                 "  a AS BYTE\n"
+                 "  b AS INTEGER\n"
+                 "  c AS STRING\n"
+                 "END TYPE\n"
+                 "PRINT OFFSETOF(t, b); OFFSETOF(t, c)\n"
+                 "DIM v AS t\n"
+                 "DIM p AS t PTR = @v\n"
+                 "PRINT CAST(ANY PTR, @p->c) - CAST(ANY PTR, p); @(*p) = p",
+                 " 8 16\n"
+                 " 16-1\n"));
+}
+
+/**
+ * Tests the errors of pointers: fbc's when the program is checked, and
+ * NULL POINTER ACCESS or ILLEGAL ADDRESS for memory the program does
+ * not own, catchable.
+ */
+static void test_pointers_checked(void) {
+    CHECK(stops("DIM n AS INTEGER\n"
+                "PRINT *n",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(stops("PRINT @5",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(stops("DIM p AS INTEGER PTR\n"
+                "PRINT p + p",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM p AS INTEGER PTR\n"
+                "DIM n AS INTEGER = 3\n"
+                "PRINT n - p",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(stops("DIM p AS INTEGER PTR\n"
+                "PRINT p * 2",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM p AS INTEGER PTR\n"
+                "DIM q AS BYTE PTR\n"
+                "PRINT p - q",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(stops("DIM x AS INTEGER = 3\n"
+                "DIM p AS ANY PTR = @x\n"
+                "PRINT *p",
+                BASIC_ERR_INCOMPLETE_TYPE, 3));
+    CHECK(stops("DIM x AS CONST INTEGER = 3\n"
+                "DIM p AS CONST INTEGER PTR = @x\n"
+                "*p = 4",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM p AS INTEGER PTR\n"
+                "PRINT *p",
+                BASIC_ERR_NULL_POINTER_ACCESS, 2));
+    CHECK(stops("DIM p AS INTEGER PTR = CAST(INTEGER PTR, 16)\n"
+                "PRINT *p",
+                BASIC_ERR_ILLEGAL_ADDRESS, 2));
+    CHECK(stops("DIM a(2) AS INTEGER\n"
+                "DIM p AS INTEGER PTR = @a(0)\n"
+                "PRINT p[2]: PRINT p[3]",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+    CHECK(stops("DIM a() AS INTEGER\n"
+                "REDIM a(2)\n"
+                "DIM p AS INTEGER PTR = @a(0)\n"
+                "REDIM a(100)\n"
+                "PRINT *p",
+                BASIC_ERR_ILLEGAL_ADDRESS, 5));
+    CHECK(stops("FUNCTION f() AS INTEGER PTR\n"
+                "  DIM x AS INTEGER = 5\n"
+                "  RETURN @x\n"
+                "END FUNCTION\n"
+                "DIM p AS INTEGER PTR = f()\n"
+                "PRINT *p",
+                BASIC_ERR_ILLEGAL_ADDRESS, 6));
+    CHECK(stops("DIM b AS BYTE = 65\n"
+                "DIM z AS ZSTRING PTR = CAST(ZSTRING PTR, @b)\n"
+                "PRINT *z",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+    CHECK(stops("DIM z AS ZSTRING * 3\n"
+                "DIM zp AS ZSTRING PTR = @z\n"
+                "*zp = \"abc\"",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "PRINT *CAST(INTEGER PTR, 8)\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT ERR\n"
+                 "DIM p AS INTEGER PTR\n"
+                 "ON ERROR GOTO k\n"
+                 "PRINT *p\n"
+                 "END\n"
+                 "k:\n"
+                 "PRINT ERR",
+                 " 1020\n"
+                 " 7\n"));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -25988,6 +26328,9 @@ void test_interpreter(void) {
     test_references();
     test_references_more();
     test_references_kept();
+    test_references_orphaned();
+    test_pointers();
+    test_pointers_checked();
     test_enums();
     test_enums_names();
     test_enums_scopes();

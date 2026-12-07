@@ -54,7 +54,7 @@ static void fill_dimension(interp_t *in, const fb_array_t *a, const ast_node_t *
  */
 void fill_array(interp_t *in, place_t whole, const ast_node_t *list) {
     _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
-    const fb_array_t   *a = array_view(whole, (fb_array_t *)room);
+    const fb_array_t   *a = array_view(in->heap, whole, (fb_array_t *)room);
     fill_dimension(in, a, list, whole.sym, 0, 0);
 }
 
@@ -72,7 +72,7 @@ void make_elements(interp_t *in, place_t whole, uint64_t from, uint32_t line) {
         return;
     }
     _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
-    const fb_array_t   *a     = array_view(whole, (fb_array_t *)room);
+    const fb_array_t   *a     = array_view(in->heap, whole, (fb_array_t *)room);
     uint64_t            count = array_count(a);
     for (uint64_t i = from; i < count; i++) {
         record_build(in, a->ptr + i * (uint64_t)a->element_len, record, line);
@@ -530,6 +530,9 @@ flow_t exec_with(interp_t *in, const ast_node_t *node) {
  * @return      its place
  */
 place_t target_place(interp_t *in, const ast_node_t *node) {
+    if (node->kind == AST_DEREF) {
+        return pointer_place(in, node);
+    }
     if (node->kind == AST_MEMBER) {
         return member_place(in, node);
     }

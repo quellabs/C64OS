@@ -661,7 +661,13 @@ static token_type_t symbol(lexer_t *lx, char c) {
     case '+':
         return TOK_PLUS;
     case '-':
+        if (char_at(lx, 0) == '>') {
+            lx->state.pos++;
+            return TOK_ARROW;
+        }
         return TOK_MINUS;
+    case '@':
+        return TOK_AT;
     case '*':
         return TOK_STAR;
     case '/':

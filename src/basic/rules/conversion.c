@@ -59,9 +59,23 @@ token_type_t rule_conversion_type(token_type_t keyword) {
 }
 
 /**
- * Reads CAST's type and the comma after it: a type's keyword or a TYPE's
- * name. ANY is INVALID DATA TYPES, as in fbc; a missing comma EXPECTED
- * ','.
+ * Whether the ANY next is ANY PTR, a pointer to nothing known.
+ *
+ * @param p  the parser, at ANY
+ * @return   true if PTR (or POINTER) follows it
+ */
+static bool any_pointer(parser_t *p) {
+    lexer_state_t at = lexer_save(&p->lx);
+    lexer_next(&p->lx);
+    token_type_t next = lexer_peek(&p->lx).type;
+    lexer_restore(&p->lx, at);
+    return next == TOK_PTR || next == TOK_POINTER;
+}
+
+/**
+ * Reads CAST's type and the comma after it: a type's keyword, a TYPE's
+ * name, or either with PTR. ANY alone is INVALID DATA TYPES, as in fbc;
+ * a missing comma EXPECTED ','.
  *
  * @param p     the parser, after CAST
  * @param node  the CONVERT, which gets the type
@@ -71,10 +85,10 @@ static void cast_type(parser_t *p, ast_node_t *node) {
         parser_raise(p, BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, lexer_line(&p->lx));
     }
     lexer_next(&p->lx);
-    if (lexer_peek(&p->lx).type == TOK_ANY) {
+    if (lexer_peek(&p->lx).type == TOK_ANY && !any_pointer(p)) {
         parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, lexer_line(&p->lx));
     }
-    if (!rule_starts_type(lexer_peek(&p->lx).type)) {
+    if (!rule_starts_type(lexer_peek(&p->lx).type) && lexer_peek(&p->lx).type != TOK_ANY) {
         parser_raise(p, BASIC_ERR_SYNTAX, lexer_line(&p->lx)); /* CAST(TO, x) */
     }
     rule_typed(p, node);
@@ -116,7 +130,10 @@ ast_node_t *rule_conversion(parser_t *p) {
 
     node->a = rule_expression(p);
     lexer_match(&p->lx, TOK_PAREN_CLOSE);
-    return t.type == TOK_CAST ? rule_members(p, node) : node;
+    if (t.type != TOK_CAST) {
+        return node;
+    }
+    return node->op == TOK_PTR ? rule_indexes(p, rule_members(p, node)) : rule_members(p, node);
 }
 
 /**

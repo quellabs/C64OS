@@ -482,7 +482,7 @@ static bool byref_scalar(const ast_node_t *param) {
  */
 bool semantic_same_signature(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
     for (; a && b; a = a->next, b = b->next) {
-        if (a->op != b->op || semantic_record(s, a) != semantic_record(s, b)
+        if (!pointer_same(s, a, b) || semantic_record(s, a) != semantic_record(s, b)
             || semantic_enum(a) != semantic_enum(b)
             || (a->flags & AST_ARRAY) != (b->flags & AST_ARRAY)) {
             return false;
@@ -543,6 +543,8 @@ bool semantic_readonly(const ast_node_t *node) {
         return !symbols_is_method(sym) && node->b && semantic_readonly(node->b);
     case AST_CONVERT:
         return node->flags & AST_READONLY;
+    case AST_DEREF:
+        return sym && (sym->flags & SYM_READONLY);
     default:
         return false;
     }

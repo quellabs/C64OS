@@ -793,7 +793,7 @@ static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_
     if (!semantic_byref(param) || !(place || arg->kind == AST_INDEX)) {
         return;
     }
-    token_type_t want = param->op == TOK_NONE ? TOK_DOUBLE : param->op;
+    token_type_t want = param->op == TOK_NONE ? TOK_DOUBLE : pointer_declared(param->op);
     if (!byref_number_fits(want, numeric_keyword(arg))) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
     }
@@ -854,7 +854,7 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
             give_context(s, arg, type, record);
             construct_from(s, arg, record, semantic_byref(param));
             if (type != TYPE_RECORD && arg->kind != AST_RECORD) {
-                convert(s, arg, param->op, BASIC_ERR_TYPE_MISMATCH);
+                convert(s, arg, pointer_declared(param->op), BASIC_ERR_TYPE_MISMATCH);
             }
             if (record) {
                 cast_to_record(s, arg, record);
@@ -1530,6 +1530,9 @@ static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
     }
     if (left == TYPE_DOUBLE && right == TYPE_DOUBLE && node->op != TOK_AMPERSAND) {
         expect_boolean_operator(s, node); /* TRUE + 1; TRUE & 1 joins texts */
+        if (pointer_binary(s, node)) {
+            return TYPE_DOUBLE;
+        }
     }
 
     switch (node->op) {
@@ -1558,6 +1561,22 @@ static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
         break;
     }
     semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+}
+
+/**
+ * Notes what a checked expression points to, if it is a pointer: a
+ * variable's, element's, field's or FUNCTION's target; IIF's when both
+ * its values are pointers. Operators and the like note theirs when they
+ * are checked.
+ *
+ * @param node  the expression
+ */
+static void note_target(ast_node_t *node) {
+    if ((node->kind == AST_NAME || node->kind == AST_MEMBER) && node->symbol) {
+        node->target = node->symbol->target;
+    } else if (node->kind == AST_IIF && node->b->target && node->c->target) {
+        node->target = node->b->target;
+    }
 }
 
 /**
@@ -1618,10 +1637,17 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_BINARY:
         type = binary_type(s, node);
         break;
+    case AST_ADDRESS:
+        type = pointer_address_type(s, node);
+        break;
+    case AST_DEREF:
+        type = pointer_deref_type(s, node);
+        break;
     default: /* an argument left out, where a value is needed */
         semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
     }
     node->type = type;
+    note_target(node);
     return type;
 }
 
@@ -1738,6 +1764,13 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
     /* What each type converts to. */
     if (node->op == TOK_STRING && node->c) {
         fixed_cast(s, node); /* CAST(ZSTRING * n, x) */
+    }
+    if (node->op == TOK_PTR) {
+        if (from != TYPE_DOUBLE) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        }
+        node->target = pointer_target(s, node); /* CAST(INTEGER PTR, n) */
+        return TYPE_DOUBLE;
     }
     if (node->op == TOK_IDENTIFIER
         && (from != TYPE_RECORD || node->a->symbol->record != node->c->symbol)) {
@@ -2011,7 +2044,7 @@ static void index_base(semantic_t *s, ast_node_t *base) {
         }
     } else if (base->kind == AST_NUMBER || base->kind == AST_STRING) {
         semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, base->line);
-    } else if (base->kind != AST_IIF && base->kind != AST_INDEX) {
+    } else if (base->kind != AST_IIF && base->kind != AST_INDEX && base->kind != AST_DEREF) {
         semantic_raise(s, BASIC_ERR_SYNTAX, base->line);
     }
 
@@ -2038,6 +2071,10 @@ static void index_base(semantic_t *s, ast_node_t *base) {
  * @return      its type, a number
  */
 static basic_type_t index_type(semantic_t *s, ast_node_t *node) {
+    if (pointer_index(s, node)) {
+        return node->type; /* p[i], now *(p + i) */
+    }
+
     /* A string fbc folds into one literal, ("a" + "b")[1]: its characters. */
     const ast_node_t *base = node->a;
     bool folded = base->kind == AST_STRING || (base->kind == AST_BINARY && semantic_constant(base));
@@ -2086,8 +2123,15 @@ static basic_type_t index_target(semantic_t *s, ast_node_t *node) {
  *              changed, and then destroyed, as in FreeBASIC.
  */
 static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
-    if (node->kind == AST_INDEX) {
+    if (node->kind == AST_INDEX && !pointer_index(s, node)) {
         return index_target(s, node);
+    }
+    if (node->kind == AST_DEREF) {
+        check_expression(s, node);
+        if (semantic_readonly(node)) {
+            semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+        }
+        return node->type;
     }
     if (node->kind == AST_MEMBER) {
         if (symbols_is_method(node->symbol)) {
@@ -2285,6 +2329,7 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
     }
     if (node->op != TOK_EQUAL && target == TYPE_DOUBLE) {
         expect_boolean_operator(s, node); /* b += 1 */
+        pointer_compound(s, node);        /* p += 1 */
     }
     expect_divisor(s, node->op, node->b);
 }
@@ -3195,8 +3240,7 @@ static void check_parameter_defaults(semantic_t *s, const ast_node_t *node, cons
         symbol_t sym = { 0 };
         sym.kind     = SYM_VARIABLE;
         sym.type     = semantic_keyword_type(param->op);
-        sym.declared = param->op;
-        sym.record   = semantic_record(s, param);
+        pointer_give_type(s, &sym, param);
         construct_from(s, param->b, sym.record, false);
         if (param->b->kind == AST_LIST) {
             semantic_raise(s, BASIC_ERR_EXPECTED_ARRAY, param->b->line); /* = {1, 2} */

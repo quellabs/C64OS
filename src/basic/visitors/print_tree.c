@@ -271,7 +271,7 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
     case AST_CONVERT:
     case AST_SIZEOF:
         put(w, node->kind == AST_SIZEOF ? "(SIZEOF " : "(");
-        if (node->op == TOK_TYPEOF) {
+        if (node->op == TOK_TYPEOF || node->op == TOK_PTR) {
             put_type_name(w, node);
         } else if (node->c) {
             put_name(w, node->c);
@@ -315,7 +315,8 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
 
 /**
  * Writes a type: its keyword, the name of a TYPE, or STRING * n and
- * ZSTRING * n with n's expression, after CONST if it was written.
+ * ZSTRING * n with n's expression, after CONST if it was written; a
+ * pointer's as the type it points to and PTR.
  *
  * @param w     the writer
  * @param node  the DECL or FUNCTION it belongs to
@@ -326,6 +327,11 @@ static void put_type_name(writer_t *w, const ast_node_t *node) {
     }
     if (node->op == TOK_IDENTIFIER) {
         put_qualified(w, node->c); /* Type.Enum, Space.Type */
+        return;
+    }
+    if (node->op == TOK_PTR) {
+        put_type_name(w, node->c);
+        put(w, " PTR");
         return;
     }
     if (node->op == TOK_TYPEOF) {

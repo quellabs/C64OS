@@ -46,6 +46,8 @@ static const char *const symbol_names[] = {
     [TOK_GREATER]        = ">",
     [TOK_LESS_EQUAL]     = "<=",
     [TOK_GREATER_EQUAL]  = ">=",
+    [TOK_AT]             = "@",
+    [TOK_ARROW]          = "->",
     [TOK_NUMBER]         = "NUMBER",
     [TOK_STRING_LITERAL] = "STRING LITERAL",
     [TOK_IDENTIFIER]     = "NAME",
@@ -158,13 +160,16 @@ bool token_reserved(token_type_t type) {
     case TOK_OVERLOAD:
     case TOK_PASCAL:
     case TOK_PEEK:
+    case TOK_POINTER:
     case TOK_POKE:
     case TOK_PRIVATE:
     case TOK_PROPERTY:
     case TOK_PROTECTED:
+    case TOK_PTR:
     case TOK_PUBLIC:
     case TOK_REM:
     case TOK_RETURN:
+    case TOK_SADD:
     case TOK_SCOPE:
     case TOK_SELECT:
     case TOK_SGN:
@@ -174,6 +179,7 @@ bool token_reserved(token_type_t type) {
     case TOK_STATIC:
     case TOK_STEP:
     case TOK_STRING:
+    case TOK_STRPTR:
     case TOK_SUB:
     case TOK_THEN:
     case TOK_TO:
@@ -188,6 +194,7 @@ bool token_reserved(token_type_t type) {
     case TOK_USHORT:
     case TOK_USING:
     case TOK_VAR:
+    case TOK_VARPTR:
     case TOK_VIRTUAL:
     case TOK_WEND:
     case TOK_WHILE:

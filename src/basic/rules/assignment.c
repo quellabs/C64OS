@@ -134,6 +134,34 @@ static ast_node_t *member_call(parser_t *p, ast_node_t *member, const lexer_stat
 }
 
 /**
+ * Reads the rest of a statement whose target is not assigned to: a
+ * member procedure's call, (r).show or p[i].show(); else an ASSIGN
+ * without a value (b), with anything after the target passed over.
+ *
+ * @param p       the parser, after the target
+ * @param target  what the statement starts with
+ * @param flags   the ASSIGN's flags
+ * @param halted  the flag it also gets if something follows the target
+ * @return        the CALL or ASSIGN
+ */
+static ast_node_t *valueless(parser_t *p, ast_node_t *target, uint32_t flags, uint32_t halted) {
+    if (target->kind == AST_MEMBER && parser_at_statement_end(p)) {
+        return member_call(p, target, NULL);
+    }
+    ast_node_t *node = parser_node(p, AST_ASSIGN, target->line);
+    node->op         = TOK_EQUAL;
+    node->a          = target;
+    node->flags      = flags;
+    if (!parser_at_statement_end(p)) {
+        node->flags |= halted;
+        while (!parser_at_statement_end(p)) {
+            lexer_next(&p->lx);
+        }
+    }
+    return node;
+}
+
+/**
  * Reads a statement that goes on with the characters of a string after
  * it, s[i] = 65: an assignment to one. Without "=" it has no value (b),
  * and what follows is passed over: EXPECTED '=' once what the string is
@@ -148,13 +176,7 @@ static ast_node_t *index_statement(parser_t *p, ast_node_t *string) {
     if (at_assignment(p)) {
         return assignment(p, target);
     }
-    ast_node_t *node = parser_node(p, AST_ASSIGN, target->line);
-    node->op         = TOK_EQUAL;
-    node->a          = target;
-    while (!parser_at_statement_end(p)) {
-        lexer_next(&p->lx);
-    }
-    return node;
+    return valueless(p, target, 0, 0); /* p[i].show(), or s[0] alone */
 }
 
 /**
@@ -199,7 +221,7 @@ ast_node_t *rule_assignment(parser_t *p) {
      * with "(...)" it is an array element if "=" follows ... */
     name->a = rule_arguments(p, &name->flags);
     expect_uncut(p);
-    if (lexer_peek(&p->lx).type == TOK_DOT) {
+    if (lexer_peek(&p->lx).type == TOK_DOT || lexer_peek(&p->lx).type == TOK_ARROW) {
         return field_statement(p, name);
     }
     if (lexer_peek(&p->lx).type == TOK_BRACKET_OPEN) {
@@ -241,7 +263,7 @@ ast_node_t *rule_assignment(parser_t *p) {
  */
 ast_node_t *rule_converted_assignment(parser_t *p) {
     uint32_t    grouped = lexer_peek(&p->lx).type == TOK_PAREN_OPEN ? AST_GROUPED : 0;
-    ast_node_t *target  = rule_primary(p);
+    ast_node_t *target  = rule_prefixed(p);
     if (at_assignment(p)) {
         ast_node_t *node = assignment(p, target);
         node->flags |= grouped;
@@ -250,20 +272,7 @@ ast_node_t *rule_converted_assignment(parser_t *p) {
 
     /* A member procedure's call, (r).show; else the value alone, or with
      * something after it that fbc does not read. */
-    if (target->kind == AST_MEMBER && parser_at_statement_end(p)) {
-        return member_call(p, target, NULL);
-    }
-    ast_node_t *node = parser_node(p, AST_ASSIGN, target->line);
-    node->op         = TOK_EQUAL;
-    node->a          = target;
-    node->flags      = grouped;
-    if (!parser_at_statement_end(p)) {
-        node->flags |= AST_HALTED;
-        while (!parser_at_statement_end(p)) {
-            lexer_next(&p->lx);
-        }
-    }
-    return node;
+    return valueless(p, target, grouped, AST_HALTED);
 }
 
 /**

@@ -50,7 +50,7 @@ static layout_t type_layout(semantic_t *s, const ast_node_t *typed, const symbol
         return (layout_t){ 0, 1 };
     }
     if (typed->op != TOK_STRING) {
-        uint32_t size = numeric_bytes(typed->op);
+        uint32_t size = numeric_bytes(pointer_declared(typed->op)); /* a pointer: 8 */
         return (layout_t){ size, size };
     }
 
@@ -305,7 +305,8 @@ static layout_t symbol_layout(semantic_t *s, const symbol_t *sym) {
     }
     if (sym->type == TYPE_STRING) {
         if (!sym->width) {
-            return (layout_t){ 24, 8 };
+            bool zstring = sym->flags & SYM_ZSTRING; /* a ZSTRING PTR's: a character */
+            return zstring ? (layout_t){ 1, 1 } : (layout_t){ 24, 8 };
         }
         return (layout_t){ (sym->flags & SYM_ZSTRING) ? sym->width : sym->width + 1, 1 };
     }
