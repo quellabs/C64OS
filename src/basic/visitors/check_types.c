@@ -49,6 +49,7 @@ static void         expect_variable(semantic_t *s, const ast_node_t *t);
 static basic_type_t convert_type(semantic_t *s, ast_node_t *node);
 static basic_type_t iif_type(semantic_t *s, ast_node_t *node);
 static basic_type_t width_type(semantic_t *s, ast_node_t *node);
+static basic_type_t index_type(semantic_t *s, ast_node_t *node);
 
 /**
  * Checks that an expression has the given type.
@@ -787,8 +788,8 @@ static bool byref_number_fits(token_type_t want, token_type_t have) {
  * @param param  the parameter's DECL
  */
 static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_node_t *param) {
-    if (!semantic_byref(param) || !(arg->kind == AST_NAME || arg->kind == AST_MEMBER)
-        || !symbols_is_place(arg)) {
+    bool place = (arg->kind == AST_NAME || arg->kind == AST_MEMBER) && symbols_is_place(arg);
+    if (!semantic_byref(param) || !(place || arg->kind == AST_INDEX)) {
         return;
     }
     token_type_t want = param->op == TOK_NONE ? TOK_DOUBLE : param->op;
@@ -1541,6 +1542,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_IIF:
         type = iif_type(s, node);
         break;
+    case AST_INDEX:
+        type = index_type(s, node);
+        break;
     case AST_WIDTH:
         type = width_type(s, node);
         break;
@@ -1891,6 +1895,94 @@ static bool converted_assign(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks what a character of a string, s[i], follows, as fbc's
+ * cStrIdxOrMemberDeref takes it: a string variable, element or field (a
+ * STRING * n or ZSTRING * n too), or IIF of strings. fbc stops before the
+ * "[" after a CONST, a SUB or an IIF of numbers (EXPECTED END-OF-LINE),
+ * fails after a FUNCTION's value, a member procedure or an operation
+ * (SYNTAX); a whole array is ARRAY ACCESS, INDEX EXPECTED; a number, a
+ * record or another s[i] is EXPECTED POINTER, as fbc says of what it
+ * then takes for a pointer.
+ *
+ * @param s     the analysis
+ * @param base  what the "[" follows, resolved
+ */
+static void index_base(semantic_t *s, ast_node_t *base) {
+    const symbol_t *sym = base->symbol;
+    if (base->kind == AST_NAME && sym) {
+        if (sym->kind == SYM_CONST || sym->kind == SYM_SUB) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, base->line);
+        }
+        if (sym->kind == SYM_ARRAY && !base->a) {
+            semantic_raise(s, BASIC_ERR_ARRAY_INDEX_EXPECTED, base->line);
+        }
+        if (sym->kind != SYM_VARIABLE && sym->kind != SYM_ARRAY) {
+            semantic_raise(s, BASIC_ERR_SYNTAX, base->line);
+        }
+    } else if (base->kind == AST_MEMBER) {
+        if (symbols_is_method(sym)) {
+            semantic_raise(s, BASIC_ERR_SYNTAX, base->line);
+        }
+        if (!symbols_is_place(base)) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, base->line); /* f().s[0] */
+        }
+    } else if (base->kind == AST_NUMBER || base->kind == AST_STRING) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, base->line);
+    } else if (base->kind != AST_IIF && base->kind != AST_INDEX) {
+        semantic_raise(s, BASIC_ERR_SYNTAX, base->line);
+    }
+
+    /* What it holds; an IIF of numbers, or one whose condition picked a
+     * literal, ends before the "[". */
+    basic_type_t type = check_expression(s, base);
+    bool iif = base->kind == AST_IIF || base->kind == AST_NUMBER || base->kind == AST_STRING;
+    if (iif && (type != TYPE_STRING || base->kind != AST_IIF)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, base->line);
+    }
+    if (type != TYPE_STRING) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_POINTER, base->line);
+    }
+}
+
+/**
+ * Checks s[i], a character of a string, a UBYTE: what it follows
+ * (index_base), and its index, a number (INVALID ARRAY INDEX for a
+ * string, or a record no CAST makes a number).
+ *
+ * @param s     the analysis
+ * @param node  the INDEX
+ * @return      its type, a number
+ */
+static basic_type_t index_type(semantic_t *s, ast_node_t *node) {
+    index_base(s, node->a);
+    convert(s, node->b, TOK_INTEGER, BASIC_ERR_INVALID_ARRAY_INDEX);
+    if (check_expression(s, node->b) != TYPE_DOUBLE) {
+        semantic_raise(s, BASIC_ERR_INVALID_ARRAY_INDEX, node->line);
+    }
+    return TYPE_DOUBLE;
+}
+
+/**
+ * Checks a character of a string, s[i], that a value is put into: its
+ * string must be a variable's, an element's or a field's (an IIF's is
+ * SYNTAX), one that may be changed (CANNOT MODIFY A CONSTANT).
+ *
+ * @param s     the analysis
+ * @param node  the INDEX
+ * @return      its type, a number
+ */
+static basic_type_t index_target(semantic_t *s, ast_node_t *node) {
+    node->type = index_type(s, node);
+    if (node->a->kind == AST_IIF) {
+        semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+    }
+    if (semantic_readonly(node->a)) {
+        semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+    }
+    return node->type;
+}
+
+/**
  * Checks something a value is put into: a variable, an array element, or
  * a record's field.
  *
@@ -1905,6 +1997,9 @@ static bool converted_assign(semantic_t *s, ast_node_t *node) {
  *              changed, and then destroyed, as in FreeBASIC.
  */
 static basic_type_t check_target(semantic_t *s, ast_node_t *node) {
+    if (node->kind == AST_INDEX) {
+        return index_target(s, node);
+    }
     if (node->kind == AST_MEMBER) {
         if (symbols_is_method(node->symbol)) {
             semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line);
@@ -2060,7 +2155,10 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         return;
     }
     basic_type_t target = check_target(s, node->a);
-    give_context(s, node->b, target, node->a->symbol->record);
+    if (!node->b) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_EQUAL, node->line); /* s[0] alone */
+    }
+    give_context(s, node->b, target, node->a->symbol ? node->a->symbol->record : NULL);
     if (target == TYPE_RECORD) {
         if (assign_operator(s, node)) {
             return;
@@ -2144,6 +2242,7 @@ static void expect_constructible(semantic_t *s, const ast_node_t *node, const as
 static void expect_variable(semantic_t *s, const ast_node_t *t) {
     const symbol_t *sym     = t->kind == AST_NAME ? t->symbol : NULL;
     bool            operand = t->kind == AST_NAME || t->kind == AST_MEMBER || t->kind == AST_STRING
+                              || t->kind == AST_INDEX
                               || (t->kind == AST_BUILTIN && !token_operator_function(t->op));
     if (!operand || (sym && sym->kind == SYM_CONST && sym->type != TYPE_STRING)) {
         semantic_raise_early(s, BASIC_ERR_INVALID_DATA_TYPES, t->line);
@@ -2184,7 +2283,8 @@ static basic_type_t filled_type(semantic_t *s, const ast_node_t *node, ast_node_
 
     /* A variable, element or field is filled; anything else let go. */
     bool place = (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY))
-                 || (t->kind == AST_MEMBER && !symbols_is_method(t->symbol));
+                 || (t->kind == AST_MEMBER && !symbols_is_method(t->symbol))
+                 || t->kind == AST_INDEX;
     if (place && node->kind == AST_READ && semantic_readonly(t)) {
         semantic_raise(s, BASIC_ERR_INVALID_ASSIGNMENT, t->line);
     }
@@ -3056,6 +3156,9 @@ static void check_condition(semantic_t *s, ast_node_t *node) {
  */
 static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
     semantic_expect_typed(s, node);
+    if (node->kind == AST_INDEX) {
+        return index_target(s, node);
+    }
     expect_converted_variable(s, node);
     const symbol_t *sym = node->symbol;
     if (node->kind == AST_NAME && sym && sym->kind == SYM_ARRAY) {

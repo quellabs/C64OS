@@ -898,12 +898,56 @@ static void exec_assign(interp_t *in, const ast_node_t *node) {
         return;
     }
 
+    /* A character of a string, s[i] += 1, is found once. */
     cell_t value = settle(in, node->b, eval(in, node->b));
+    if (node->a->kind == AST_INDEX) {
+        char_place_t at = char_place(in, node->a);
+        if (node->op != TOK_EQUAL) {
+            value = compound(in, node, char_read(in, &at), value);
+        }
+        char_write(in, &at, value);
+        return;
+    }
     if (node->op != TOK_EQUAL) {
         cell_t old = cell_copy(target_cell(in, node->a));
         value      = compound(in, node, old, value);
     }
     assign(in, node->a, value);
+}
+
+/**
+ * Runs SWAP a, b where one or both are a character of a string, s[i]:
+ * each gets the other's number, fitted to its type.
+ *
+ * @param in    the interpreter
+ * @param node  the SWAP
+ */
+static void swap_characters(interp_t *in, const ast_node_t *node) {
+    char_place_t at_a = { 0 }, at_b = { 0 };
+    cell_t      *a = NULL, *b = NULL;
+    if (node->a->kind == AST_INDEX) {
+        at_a = char_place(in, node->a);
+    } else {
+        a = target_cell(in, node->a);
+    }
+    if (node->b->kind == AST_INDEX) {
+        at_b = char_place(in, node->b);
+    } else {
+        b = target_cell(in, node->b);
+    }
+
+    cell_t was_a = a ? *a : char_read(in, &at_a);
+    cell_t was_b = b ? *b : char_read(in, &at_b);
+    if (a) {
+        store(in, node->a->symbol, a, was_b, node->line);
+    } else {
+        char_write(in, &at_a, was_b);
+    }
+    if (b) {
+        store(in, node->b->symbol, b, was_a, node->line);
+    } else {
+        char_write(in, &at_b, was_a);
+    }
 }
 
 /**
@@ -916,6 +960,10 @@ static void exec_assign(interp_t *in, const ast_node_t *node) {
  * @param node  the SWAP
  */
 static void exec_swap(interp_t *in, const ast_node_t *node) {
+    if (node->a->kind == AST_INDEX || node->b->kind == AST_INDEX) {
+        swap_characters(in, node);
+        return;
+    }
     cell_t *a = target_cell(in, node->a);
     cell_t *b = target_cell(in, node->b);
     if (node->a->type == TYPE_STRING && (node->a->symbol->width || node->b->symbol->width)) {

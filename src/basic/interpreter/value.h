@@ -42,7 +42,7 @@ typedef enum {
 typedef struct {
     uint32_t refs; /* how many cells hold it */
     uint32_t length;
-    char     text[];
+    char     text[]; /* length characters, then a NUL, as fbc ends its strings */
 } basic_string_t;
 
 typedef struct basic_array  basic_array_t;

@@ -48,6 +48,8 @@
  *             gives the type; a: the value; b: for CINT<n> and CUINT<n>,
  *             n, until check_types gives the type
  *   IIF       a: the condition; b: the value if it holds; c: if not
+ *   INDEX     s[i], a character of a string as a UBYTE: a: the string (a
+ *             NAME, MEMBER, IIF or INDEX); b: the index, from 0
  *   OMITTED   an argument left out, as in COLOR , 2 or p(, 2)
  *   IS        a: the record; c: the TYPE's name (a NAME), as written,
  *             or op its type's keyword (r IS Derived); symbol: the TYPE
@@ -230,6 +232,7 @@ typedef enum {
     AST_CONSTRUCT,
     AST_CONVERT,
     AST_IIF,
+    AST_INDEX,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,

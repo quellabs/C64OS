@@ -1231,6 +1231,38 @@ procedure. A `SUB` or `FUNCTION` named with one value in parentheses
 before `=` is called with a comparison, as FreeBASIC reads it:
 `p(1) = 1` calls `p` with `(1) = 1`, which is -1.
 
+### Characters of a string
+
+As in FreeBASIC, `s[i]` is the character at index `i` of a string, as
+its code, a `UBYTE`. Counting starts at 0, and the index is rounded as
+`CINT` rounds it. `s[i]` can be read and written: `s[0] = 65` makes the
+first character `A`. A value written is cut down to a byte, as when it
+is put into a `UBYTE` (`s[0] = 321` writes 65). `s[i] += 1` works out
+`i` once.
+
+```basic
+DIM s AS STRING = "hello"
+FOR i AS INTEGER = 0 TO LEN(s) - 1
+    s[i] -= 32                     ' "HELLO"
+NEXT
+```
+
+The string must be a variable, an element (`a(1)[0]`) or a field
+(`r.s[1]`, `.s[0]` in `WITH`). It may be a `STRING * n` or a `ZSTRING
+* n`, or a string `IIF` picks, which can only be read. `s[i]` can be
+swapped with `SWAP`, filled by `READ`, and passed to a
+`BYREF` parameter of a number type. A `CONST`, a `FUNCTION`'s value or
+an operation has no characters to index, as in FreeBASIC (the errors
+are in the table below).
+
+The index runs from 0 to the string's length less 1. For a `STRING *
+n` or a `ZSTRING * n` it runs to `n - 1`: places past the text read 0,
+and writing one fills the gap with `CHR(0)`. Just past the end is the
+`CHR(0)` that ends the string, as in FreeBASIC: it reads 0 and may be
+written, which does not change the length. FreeBASIC does not check the
+index, and further out it reads or writes whatever memory is there. Here
+any other index is `?OUT OF BOUNDS ARRAY ACCESS ERROR`.
+
 ## Control flow
 
 ```basic
@@ -2171,7 +2203,7 @@ EXPRESSION ERROR` for an array.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value; a `FUNCTION`, or a member procedure that is not `STATIC`, written `CONSTRUCTOR` or `DESTRUCTOR` after its parameters, and `EXPORT` after that; an `EXTERN` block of a kind fbc does not know |
+| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value; a `FUNCTION`, or a member procedure that is not `STATIC`, written `CONSTRUCTOR` or `DESTRUCTOR` after its parameters, and `EXPORT` after that; an `EXTERN` block of a kind fbc does not know; `[` after a `FUNCTION`'s value, a run-time function's, an operation or a property (`f()[0]`, `LEFT(s, 2)[0]`, `(s + "c")[0]`), or a value put into a character of an `IIF` |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
 | `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`); a sign or nothing where a reference's variable goes (`DIM BYREF r AS INTEGER = -i`) (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
@@ -2184,16 +2216,16 @@ EXPRESSION ERROR` for an array.
 | `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value; a `STATIC` variable of the main program for a `DIM SHARED BYREF` (*before*) |
 | `REFERENCE NOT INITIALIZED` | a `DIM BYREF` or `STATIC BYREF` without `= variable` (*before*) |
 | `ARRAY OF REFERENCES - NOT SUPPORTED YET` | dimensions after a reference's name, `DIM BYREF r(2) ...`, `REDIM BYREF r(2)` (*before*) |
-| `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of); `ZSTRING` without a length (*before*) |
+| `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of); `ZSTRING` without a length; `[` after a number variable, a record or another `s[i]` (`n[0]`, `s[0][0]`) (*before*) |
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
 | `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set; a list in parentheses where one value goes (`DIM n AS INTEGER = (1, 2)`, `f((1, 2))`, `n = TYPE(1, 2)`) (*before*) |
-| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()`; `ANY`, `BYVAL` or `BYREF` as a statement (*before*) |
+| `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()`; `ANY`, `BYVAL` or `BYREF` as a statement; `[` after a literal, a `CONST`, a `SUB`, `MID`, an `IIF` of numbers, or a field of a `FUNCTION`'s value (`"abc"[1]`, `f().s[0]`) (*before*) |
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
 | `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
-| `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...`, `FOR .n = ...`, a member procedure's own field; a function called there (`FOR CINT(n) = ...`, `FOR LEN(s) = ...`); a string variable (`FOR s = ...`); a variable declared `AS CONST type`; a reference or a `BYREF` parameter (*before*) |
+| `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...`, `FOR .n = ...`, a member procedure's own field; a function called there (`FOR CINT(n) = ...`, `FOR LEN(s) = ...`); a string variable (`FOR s = ...`); a variable declared `AS CONST type`; a reference or a `BYREF` parameter; a character of a string (`FOR s[0] = ...`) (*before*) |
 | `EXPECTED RELATIONAL OPERATOR ( =, >, <, <>, <=, >= )` | anything else after `CASE IS`, `=>` too (*before*) |
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
@@ -2244,7 +2276,7 @@ EXPRESSION ERROR` for an array.
 | `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |
 | `INVALID ASSIGNMENT/CONVERSION` | a string put into a number with `=`, or a number into a string (`n = "a"`, `RETURN "a"` in a numeric `FUNCTION`); a number or string put into a record, `r = 5`, unless a `LET` of its `TYPE` takes it; `RETURN 5` in a `FUNCTION` that gives a record; a record no `CAST` converts put into a number or string, or returned by a `FUNCTION` that gives one; something `AS CONST type` passed `BYREF` to a parameter that is not `CONST`, or filled by `READ` (*before*) |
-| `INVALID ARRAY INDEX` | a record no numeric `CAST` converts as an index (*before*) |
+| `INVALID ARRAY INDEX` | a record no numeric `CAST` converts as an index; a string as the index of `s[i]` (*before*) |
 | `MISSING OVERLOADED OPERATOR: LET` | a string, or a record no numeric `CAST` converts, as a `FOR` loop's start, end or step (*before*) |
 | `MISSING OVERLOADED OPERATOR: FOR`, `... STEP`, `... NEXT`, and each `(WITH STEP)` or `(WITHOUT STEP)` | a record `FOR` loop whose `TYPE` lacks the operator, or its version with or without the step (*before*) |
 | `FOR/NEXT VARIABLE NAME MISMATCH` | `NEXT` naming another variable than its loop's (*before*) |
@@ -2258,7 +2290,7 @@ EXPRESSION ERROR` for an array.
 | `INVALID RESULT TYPE FOR THIS OPERATOR` | `NEXT` that gives anything but an `INTEGER` (*before*) |
 | `INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS` | `FOR`, `STEP` or `NEXT` whose parameter is no record of its `TYPE` (*before*) |
 | `CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE` | `LET (BYVAL b AS Type)` in that `TYPE` (*before*) |
-| `EXPECTED '='` | a variable or field alone as a statement, `v` or `r.x` (or a conversion that stands for one, `CINT(n)`), or with values after it as if it were a `SUB`, `v 1`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`, `a(1)(2) = 3`) (*before*) |
+| `EXPECTED '='` | a variable or field alone as a statement, `v` or `r.x` (or a conversion that stands for one, `CINT(n)`), or with values after it as if it were a `SUB`, `v 1`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`, `a(1)(2) = 3`); a character of a string alone, or with more after it than `=` and a value (`s[0]`, `s[0].x = 1`) (*before*) |
 | `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
 | `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
@@ -2301,7 +2333,7 @@ Errors while the program runs, with FreeBASIC's numbers:
 | 1 | `ILLEGAL FUNCTION CALL` | a value a statement or function cannot take, such as `POKE` outside its memory or an array's upper bound below its lower one |
 | 2 | `FILE NOT FOUND` | no such file |
 | 4 | `OUT OF MEMORY` | the BASIC area is full |
-| 6 | `OUT OF BOUNDS ARRAY ACCESS` | an array index outside its bounds, or an array not sized yet |
+| 6 | `OUT OF BOUNDS ARRAY ACCESS` | an array index outside its bounds, or an array not sized yet; the index of `s[i]` outside the string |
 | 17 | `END OF FILE` | reading past the end of a file |
 
 FreeBASIC has no message for the following; they are SIXTYFOUR OS's own.

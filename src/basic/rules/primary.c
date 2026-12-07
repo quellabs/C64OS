@@ -110,6 +110,28 @@ ast_node_t *rule_members_at(parser_t *p, ast_node_t *record, lexer_state_t *befo
 }
 
 /**
+ * Reads the characters of a string that follow it, s[i], as fbc reads
+ * them after a variable, element, field or IIF (cStrIdxOrMemberDeref):
+ * each an INDEX of what comes before, s[i][j] too, which is an error once
+ * its type is known (check_types).
+ *
+ * @param p       the parser
+ * @param string  what the first "[" follows
+ * @return        the last INDEX, or the string if no "[" follows
+ */
+ast_node_t *rule_indexes(parser_t *p, ast_node_t *string) {
+    while (lexer_peek(&p->lx).type == TOK_BRACKET_OPEN) {
+        lexer_next(&p->lx);
+        ast_node_t *node = parser_node(p, AST_INDEX, string->line);
+        node->a          = string;
+        node->b          = rule_expression(p);
+        lexer_match(&p->lx, TOK_BRACKET_CLOSE);
+        string = node;
+    }
+    return string;
+}
+
+/**
  * Adds text to a name being put together, in capitals, or in small
  * letters, or as it is.
  *
@@ -338,18 +360,18 @@ ast_node_t *rule_with_record(parser_t *p) {
 /**
  * Reads a name with its arguments or indexes and the fields after it, or
  * ".field" inside a WITH block: a variable, an array element, a call or a
- * field.
+ * field; and the characters of a string after it, s[i].
  *
  * @param p  the parser
  * @return   the NAME, or the last MEMBER
  */
 ast_node_t *rule_named(parser_t *p) {
     if (lexer_peek(&p->lx).type == TOK_DOT) {
-        return rule_members(p, rule_with_record(p));
+        return rule_indexes(p, rule_members(p, rule_with_record(p)));
     }
     ast_node_t *node = rule_reference(p);
     node->a          = rule_arguments(p, &node->flags);
-    return rule_members(p, node);
+    return rule_indexes(p, rule_members(p, node));
 }
 
 /**
@@ -523,7 +545,7 @@ ast_node_t *rule_primary(parser_t *p) {
             return halted;
         }
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
-        return rule_members(p, inner); /* (r).x, as in FreeBASIC */
+        return rule_indexes(p, rule_members(p, inner)); /* (r).x, (s)[0], as in FreeBASIC */
     }
     if (t.type == TOK_TYPE) {
         return rule_members(p, temporary(p));
@@ -535,7 +557,7 @@ ast_node_t *rule_primary(parser_t *p) {
         return rule_conversion(p);
     }
     if (t.type == TOK_IIF) {
-        return rule_iif(p);
+        return rule_indexes(p, rule_iif(p));
     }
     if (t.type == TOK_RGB || t.type == TOK_RGBA) {
         return rule_colour_macro(p);
@@ -572,6 +594,12 @@ ast_node_t *rule_primary(parser_t *p) {
      * ".". */
     if (token_operator_function(t.type) && lexer_peek(&p->lx).type == TOK_DOT) {
         return rule_members(p, node);
+    }
+
+    /* A character of a run-time function's value, LEFT(s, 2)[0], is a
+     * SYNTAX ERROR in fbc; after the others it stops at the "[". */
+    if (token_runtime(t.type) && lexer_peek(&p->lx).type == TOK_BRACKET_OPEN) {
+        parser_unexpected(p);
     }
     return node;
 }

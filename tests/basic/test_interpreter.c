@@ -21210,6 +21210,431 @@ static void test_static_shared(void) {
 }
 
 /**
+ * A character of a string, s[i], a UBYTE, as in fbc: read and written in
+ * a STRING, STRING * n or ZSTRING * n, a field or an element, with +=,
+ * SWAP, READ and BYREF; fbc's errors after what holds no string; the NUL
+ * that ends a string may be read and written; where fbc reads or writes
+ * memory past it, OUT OF BOUNDS ARRAY ACCESS.
+ */
+static void test_string_index(void) {
+    CHECK(stops("DIM a AS INTEGER\n"
+                "PRINT a[1]",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "PRINT s[1]",
+                 "98\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "s[0] = 65\n"
+                 "PRINT s; s[2]",
+                 "Abc99\n"));
+    CHECK(prints("DIM s AS STRING = \"hello\"\n"
+                 "FOR i AS INTEGER = 0 TO LEN(s) - 1\n"
+                 "  PRINT s[i];\n"
+                 "NEXT",
+                 "104101108108111"));
+    CHECK(stops("PRINT \"abc\"[1]",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("FUNCTION f() AS STRING\n"
+                "  RETURN \"xyz\"\n"
+                "END FUNCTION\n"
+                "PRINT f()[0]",
+                BASIC_ERR_SYNTAX, 4));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.s = \"ab\"\n"
+                 "PRINT t.s[1]\n"
+                 "t.s[1] = 67\n"
+                 "PRINT t.s",
+                 "98\n"
+                 "aC\n"));
+    CHECK(prints("DIM a(2) AS STRING\n"
+                 "a(1) = \"pq\"\n"
+                 "PRINT a(1)[1]",
+                 "113\n"));
+    CHECK(prints("DIM s AS STRING * 4 = \"abcd\"\n"
+                 "s[3] = 90\n"
+                 "PRINT s; s[0]",
+                 "abcZ97\n"));
+    CHECK(prints("DIM s AS STRING = CHR(200)\n"
+                 "PRINT s[0] + 100; -s[0]",
+                 " 300-200\n"));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT s[0][0]",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(stops("CONST c = \"abc\"\n"
+                "PRINT c[1]",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT s[\"a\"]",
+                BASIC_ERR_INVALID_ARRAY_INDEX, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT s[]",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT (s + \"c\")[2]",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "s[0] = \"x\"",
+                BASIC_ERR_INVALID_ASSIGNMENT, 2));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "s[0] += 1\n"
+                 "PRINT s",
+                 "bb\n"));
+    CHECK(stops("DIM a(2) AS INTEGER\n"
+                "PRINT a(1)[0]",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "s[0] = 321\n"
+                 "PRINT s[0]",
+                 "65\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "DIM n AS INTEGER = 70\n"
+                 "SWAP s[0], n\n"
+                 "PRINT s; n",
+                 "Fb 97\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "PRINT s[2]",
+                 "0\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "PRINT IIF(1, s, \"cd\")[1]",
+                 "98\n"));
+    CHECK(prints("SUB p(BYREF n AS UBYTE)\n"
+                 "  n = 66\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"aa\"\n"
+                 "p s[1]\n"
+                 "PRINT s",
+                 "aB\n"));
+    CHECK(prints("DIM z AS ZSTRING * 4 = \"abc\"\n"
+                 "PRINT z[1]\n"
+                 "z[0] = 81\n"
+                 "PRINT z",
+                 "98\n"
+                 "Qbc\n"));
+    CHECK(stops("SUB p()\n"
+                "END SUB\n"
+                "p[0]",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(stops("PRINT q[0]",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("TYPE T\n"
+                "  v AS INTEGER\n"
+                "END TYPE\n"
+                "DIM t AS T\n"
+                "PRINT t[0]",
+                BASIC_ERR_EXPECTED_POINTER, 5));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT s[0].x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(prints("DIM s AS STRING = \"abcd\"\n"
+                 "PRINT s[1.6]; s[1.5]; s[2.5]",
+                 "999999\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "READ s[0]\n"
+                 "PRINT s\n"
+                 "DATA 70",
+                 "Fb\n"));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "FOR s[0] = 65 TO 66\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_SCALAR_COUNTER, 2));
+    CHECK(stops("SUB p(BYREF n AS INTEGER)\n"
+                "  n = 66\n"
+                "END SUB\n"
+                "DIM s AS STRING = \"aa\"\n"
+                "p s[1]\n"
+                "PRINT s",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(prints("SUB p(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"ab\"\n"
+                 "p s[1]",
+                 " 98\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "VAR v = s[0]\n"
+                 "v = 300\n"
+                 "PRINT v",
+                 "44\n"));
+    CHECK(prints("SUB p OVERLOAD (n AS UBYTE)\n"
+                 "  PRINT \"ubyte\"\n"
+                 "END SUB\n"
+                 "SUB p OVERLOAD (n AS INTEGER)\n"
+                 "  PRINT \"integer\"\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"ab\"\n"
+                 "p s[0]",
+                 "ubyte\n"));
+    CHECK(prints("SUB p(BYVAL t AS STRING)\n"
+                 "  t[0] = 90\n"
+                 "  PRINT t\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"ab\"\n"
+                 "p s\n"
+                 "PRINT s",
+                 "Zb\n"
+                 "ab\n"));
+    CHECK(prints("SUB p(t AS STRING)\n"
+                 "  t[0] = 90\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"ab\"\n"
+                 "p s\n"
+                 "PRINT s",
+                 "Zb\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "DIM t AS STRING = s\n"
+                 "t[0] = 90\n"
+                 "PRINT s; t",
+                 "abZb\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "IF s[0] = ASC(\"a\") THEN PRINT \"yes\"",
+                 "yes\n"));
+    CHECK(prints("FUNCTION k() AS INTEGER\n"
+                 "  PRINT \"k\";\n"
+                 "  RETURN 1\n"
+                 "END FUNCTION\n"
+                 "DIM s AS STRING = \"ab\"\n"
+                 "s[k()] += 1\n"
+                 "PRINT s",
+                 "kac\n"));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.s = \"xy\"\n"
+                 "WITH t\n"
+                 "  PRINT .s[1]\n"
+                 "END WITH",
+                 "121\n"));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "CONST c = s[0]",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("DIM SHARED s AS STRING\n"
+                 "s = \"ab\"\n"
+                 "SUB p()\n"
+                 "  s[1] = 81\n"
+                 "END SUB\n"
+                 "p\n"
+                 "PRINT s",
+                 "aQ\n"));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "DIM t AS STRING\n"
+                "t = s[0]",
+                BASIC_ERR_INVALID_ASSIGNMENT, 3));
+    CHECK(prints("DIM s AS STRING = \"a\"\n"
+                 "PRINT s[1]",
+                 "0\n"));
+    CHECK(stops("DIM a(2) AS STRING\n"
+                "PRINT a[0]",
+                BASIC_ERR_ARRAY_INDEX_EXPECTED, 2));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "PRINT s [1]",
+                 "98\n"));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "s[0]",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(stops("PRINT IIF(1, 2, 3)[0]",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "DIM a(s[0] - 96) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 1\n"));
+    CHECK(prints("NAMESPACE A\n"
+                 "  DIM s AS STRING\n"
+                 "END NAMESPACE\n"
+                 "A.s = \"hi\"\n"
+                 "PRINT A.s[1]",
+                 "105\n"));
+    CHECK(stops("TYPE T\n"
+                "  s AS STRING\n"
+                "END TYPE\n"
+                "FUNCTION f() AS T\n"
+                "  DIM r AS T\n"
+                "  r.s = \"qr\"\n"
+                "  RETURN r\n"
+                "END FUNCTION\n"
+                "PRINT f().s[1]",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 9));
+    CHECK(stops("TYPE T\n"
+                "  x AS STRING\n"
+                "  DECLARE PROPERTY p() AS STRING\n"
+                "END TYPE\n"
+                "PROPERTY T.p() AS STRING\n"
+                "  RETURN x\n"
+                "END PROPERTY\n"
+                "DIM t AS T\n"
+                "t.x = \"mn\"\n"
+                "PRINT t.p[1]",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(stops("TYPE U\n"
+                "  x AS INTEGER\n"
+                "  DECLARE PROPERTY p() AS STRING\n"
+                "END TYPE\n"
+                "PROPERTY U.p() AS STRING\n"
+                "  RETURN \"mn\"\n"
+                "END PROPERTY\n"
+                "DIM u1 AS U\n"
+                "PRINT u1.p[1]",
+                BASIC_ERR_SYNTAX, 9));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT s[1",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT s[1, 2]",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT LEFT(s, 2)[0]",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "PRINT (s)[0]",
+                 "97\n"));
+    CHECK(stops("DIM n AS INTEGER = 1\n"
+                "PRINT IIF(n, 2, 3)[0]",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM s AS CONST STRING = \"ab\"\n"
+                "s[0] = 65",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "s[0] 5",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "s[0].x = 1",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "DIM t AS STRING = \"cd\"\n"
+                 "SWAP s[0], t[1]\n"
+                 "PRINT s; t",
+                 "dbca\n"));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "r.s = \"xy\"\n"
+                 "WITH r\n"
+                 "  .s[0] = 65\n"
+                 "END WITH\n"
+                 "PRINT r.s",
+                 "Ay\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "s[0] = s[1]\n"
+                 "PRINT s",
+                 "bb\n"));
+    CHECK(prints("DIM s AS STRING * 4 = \"ab\"\n"
+                 "PRINT s[3]; s[2]",
+                 "00\n"));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT MID(s, 1, 1)[0]",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "r.s = \"ab\"\n"
+                 "READ r.s[1]\n"
+                 "PRINT r.s\n"
+                 "DATA 90",
+                 "aZ\n"));
+    CHECK(prints("DIM a(1) AS STRING\n"
+                 "a(1) = \"pq\"\n"
+                 "a(1)[0] = 65\n"
+                 "PRINT a(1)",
+                 "Aq\n"));
+    CHECK(prints("SUB p(BYREF n AS UBYTE)\n"
+                 "  n += 1\n"
+                 "END SUB\n"
+                 "TYPE T\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "r.s = \"ab\"\n"
+                 "p r.s[0]\n"
+                 "PRINT r.s",
+                 "bb\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "s[0] = 65.5\n"
+                 "s[1] = 66.5\n"
+                 "PRINT s",
+                 "BB\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "s[0] = -191\n"
+                 "PRINT s",
+                 "Ab\n"));
+    CHECK(prints("DIM s AS STRING = CHR(255)\n"
+                 "PRINT s[0] * 2; s[0] \\ 2",
+                 " 510 127\n"));
+    CHECK(prints("SUB p(BYVAL n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"ab\"\n"
+                 "p s[0]",
+                 " 97\n"));
+    CHECK(stops("SUB p(BYREF n AS INTEGER)\n"
+                "END SUB\n"
+                "DIM s AS STRING = \"ab\"\n"
+                "p (s[0])",
+                BASIC_ERR_TYPE_MISMATCH, 4));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "IF s[0] = 97 AND s[1] = 98 THEN PRINT \"ok\"",
+                 "ok\n"));
+    CHECK(prints("DIM a() AS STRING\n"
+                 "REDIM a(2)\n"
+                 "a(2) = \"zz\"\n"
+                 "PRINT a(2)[1]",
+                 "122\n"));
+    CHECK(stops("FUNCTION f() AS STRING\n"
+                "  f = \"ab\"\n"
+                "  PRINT f[0]\n"
+                "END FUNCTION\n"
+                "PRINT f()",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "s[2] = 67\n"
+                 "DIM t AS STRING = s\n"
+                 "PRINT s; LEN(s); s[2]; t[2]",
+                 "ab 2670\n"));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT s[3]",
+                BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 2));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "s[-1] = 65",
+                BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 2));
+    CHECK(stops("DIM s AS STRING * 4 = \"ab\"\n"
+                "s[5] = 65",
+                BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, 2));
+    CHECK(prints("DIM s AS STRING\n"
+                 "s[0] = 65\n"
+                 "PRINT s[0]; LEN(s)",
+                 "0 0\n"));
+    CHECK(prints("DIM z AS ZSTRING * 6 = \"ab\"\n"
+                 "z[3] = 68\n"
+                 "PRINT z; LEN(z)\n"
+                 "z[2] = 67\n"
+                 "PRINT z; LEN(z); z[5]",
+                 "ab 2\nabCD 40\n"));
+    CHECK(prints("SUB p(BYREF n AS UBYTE, BYREF m AS BYTE)\n"
+                 "  n += 1\n"
+                 "  m = 90\n"
+                 "END SUB\n"
+                 "DIM s AS STRING = \"ab\"\n"
+                 "DIM t AS STRING = s\n"
+                 "p s[0], s[1]\n"
+                 "PRINT s; t; s[1]",
+                 "bZab90\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "DIM i AS INTEGER\n"
+                 "FOR i = 0 TO 2\n"
+                 "  s[i] -= 32\n"
+                 "NEXT\n"
+                 "PRINT s",
+                 "ABC\n"));
+    CHECK(stops("DIM s AS STRING = \"ab\"\n"
+                "PRINT LEFT(s, 2)[0]",
+                BASIC_ERR_SYNTAX, 2));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -21312,5 +21737,6 @@ void test_interpreter(void) {
     test_module_constructors();
     test_extern_blocks();
     test_static_shared();
+    test_string_index();
     test_operator_results();
 }

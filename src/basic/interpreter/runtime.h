@@ -102,6 +102,10 @@ basic_array_t  *array_make(interp_t *in, const basic_array_t *shape, const symbo
 void            make_elements(interp_t *in, basic_array_t *a, uint64_t from, const symbol_t *record,
                               uint32_t line);
 cell_t         *target_cell(interp_t *in, const ast_node_t *node);
+char_place_t    char_place(interp_t *in, const ast_node_t *node);
+cell_t          char_read(interp_t *in, const char_place_t *at);
+void            char_write(interp_t *in, const char_place_t *at, cell_t value);
+cell_t          eval_index(interp_t *in, const ast_node_t *node);
 cell_t          eval_member(interp_t *in, const ast_node_t *node);
 cell_t         *array_cell(interp_t *in, const ast_node_t *node);
 cell_t          eval_record(interp_t *in, const ast_node_t *node);

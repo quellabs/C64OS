@@ -99,12 +99,13 @@ basic_string_t *string_new(heap_t *heap, const char *text, uint64_t length, uint
         basic_raise(heap->errors, BASIC_ERR_OUT_OF_MEMORY, line);
     }
 
-    basic_string_t *s = heap_alloc(heap, sizeof(basic_string_t) + length, line);
+    basic_string_t *s = heap_alloc(heap, sizeof(basic_string_t) + length + 1, line);
     s->refs           = 1;
     s->length         = (uint32_t)length;
     for (uint64_t i = 0; text && i < length; i++) {
         s->text[i] = text[i];
     }
+    s->text[length] = '\0'; /* as fbc ends a string: s[LEN(s)] reads it */
     return s;
 }
 

@@ -359,6 +359,26 @@ static cell_t *copy_in(interp_t *in, frame_t *f, const ast_node_t *arg, cell_t *
 }
 
 /**
+ * The cell a BYREF number parameter refers to when given a character of a
+ * string, s[i]: a number of its own, of the parameter's type, put back in
+ * the string when the call ends (copy_back), as fbc's reference to the
+ * character changes it.
+ *
+ * @param in   the interpreter
+ * @param f    the new frame
+ * @param arg  the argument, an INDEX
+ * @param sym  the parameter
+ * @return     the cell to refer to
+ */
+static cell_t *char_copy_in(interp_t *in, frame_t *f, const ast_node_t *arg, const symbol_t *sym) {
+    copy_back_t *copy = heap_alloc(in->heap, sizeof(copy_back_t), arg->line);
+    *copy             = (copy_back_t){ .at = char_place(in, arg), .next = f->copies };
+    copy->box         = numeric_value(char_read(in, &copy->at), sym->declared);
+    f->copies         = copy;
+    return &copy->box;
+}
+
+/**
  * Copies back what a call's procedure made of the STRING * n passed to it
  * BYREF (copy_in), fitted to them, and lets the copies go.
  *
@@ -370,7 +390,9 @@ static void copy_back(interp_t *in, frame_t *f, uint32_t line) {
     while (f->copies) {
         copy_back_t *copy = f->copies;
         f->copies         = copy->next;
-        if (copy->sym->flags & SYM_ZSTRING) {
+        if (!copy->sym) {
+            char_write(in, &copy->at, copy->box);
+        } else if (copy->sym->flags & SYM_ZSTRING) {
             cell_clear(in->heap, &copy->box);
         } else {
             store(in, copy->sym, copy->place, copy->box, line);
@@ -411,6 +433,8 @@ static void pass_arguments(interp_t *in, const symbol_t *proc, const ast_node_t 
     cell_t *target = NULL;
     if (sym->kind == SYM_ARRAY) {
         target = array_cell(in, args);
+    } else if ((sym->flags & SYM_BYREF) && args->kind == AST_INDEX) {
+        target = char_copy_in(in, f, args, sym);
     } else if (sym->flags & SYM_BYREF) {
         target = reference(in, args);
         if (target && sym->type == TYPE_STRING && args->symbol->width) {

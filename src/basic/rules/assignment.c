@@ -134,6 +134,30 @@ static ast_node_t *member_call(parser_t *p, ast_node_t *member, const lexer_stat
 }
 
 /**
+ * Reads a statement that goes on with the characters of a string after
+ * it, s[i] = 65: an assignment to one. Without "=" it has no value (b),
+ * and what follows is passed over: EXPECTED '=' once what the string is
+ * is known (check_types), as fbc says.
+ *
+ * @param p       the parser
+ * @param string  what the first "[" follows
+ * @return        its ASSIGN
+ */
+static ast_node_t *index_statement(parser_t *p, ast_node_t *string) {
+    ast_node_t *target = rule_indexes(p, string);
+    if (at_assignment(p)) {
+        return assignment(p, target);
+    }
+    ast_node_t *node = parser_node(p, AST_ASSIGN, target->line);
+    node->op         = TOK_EQUAL;
+    node->a          = target;
+    while (!parser_at_statement_end(p)) {
+        lexer_next(&p->lx);
+    }
+    return node;
+}
+
+/**
  * Reads a statement that goes on with fields after a record: an
  * assignment to a field, or a call of a member procedure.
  *
@@ -145,6 +169,9 @@ static ast_node_t *field_statement(parser_t *p, ast_node_t *record) {
     lexer_state_t before = lexer_save(&p->lx);
     ast_node_t   *target = rule_members_at(p, record, &before);
     expect_uncut(p);
+    if (lexer_peek(&p->lx).type == TOK_BRACKET_OPEN) {
+        return index_statement(p, target);
+    }
     if (at_assignment(p)) {
         return assignment(p, target);
     }
@@ -174,6 +201,9 @@ ast_node_t *rule_assignment(parser_t *p) {
     expect_uncut(p);
     if (lexer_peek(&p->lx).type == TOK_DOT) {
         return field_statement(p, name);
+    }
+    if (lexer_peek(&p->lx).type == TOK_BRACKET_OPEN) {
+        return index_statement(p, name);
     }
     if (at_assignment(p)) {
         return assignment(p, name);

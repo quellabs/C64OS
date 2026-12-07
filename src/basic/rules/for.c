@@ -59,8 +59,8 @@ static ast_node_t *variable(parser_t *p) {
         node               = member;
     }
     token_type_t follow = lexer_peek(&p->lx).type;
-    if (follow == TOK_PAREN_OPEN || follow == TOK_DOT) {
-        parser_raise(p, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->line); /* FOR a(1), FOR r.n */
+    if (follow == TOK_PAREN_OPEN || follow == TOK_DOT || follow == TOK_BRACKET_OPEN) {
+        parser_raise(p, BASIC_ERR_EXPECTED_SCALAR_COUNTER, node->line); /* FOR a(1), r.n, s[0] */
     }
     if (node->kind == AST_NAME && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         node->kind = AST_DECL;

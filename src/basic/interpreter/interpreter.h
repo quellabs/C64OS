@@ -104,14 +104,26 @@ typedef struct {
     catch_t *catch;
 } handler_t;
 
+/* A character of a string, s[i], as a place to read or write
+ * (characters.c). */
+typedef struct {
+    cell_t  *cell;  /* the string's cell */
+    int64_t  index; /* from 0 */
+    uint32_t width; /* n for a STRING * n or ZSTRING * n; 0 for a STRING */
+    uint32_t line;  /* for errors */
+} char_place_t;
+
 /* A STRING * n passed to a BYREF STRING parameter: the procedure gets a
- * STRING of its own, copied back when the call ends, as in fbc. */
+ * STRING of its own, copied back when the call ends, as in fbc. So does
+ * a character of a string, s[i], passed to a BYREF number parameter: it
+ * gets a number of its own. */
 typedef struct copy_back copy_back_t;
 
 struct copy_back {
-    cell_t          box;   /* the STRING the parameter refers to */
+    cell_t          box;   /* the STRING or number the parameter refers to */
     cell_t         *place; /* the STRING * n's cell */
-    const symbol_t *sym;   /* its symbol */
+    const symbol_t *sym;   /* its symbol; NULL for a character */
+    char_place_t    at;    /* the character, for one */
     copy_back_t    *next;
 };
 

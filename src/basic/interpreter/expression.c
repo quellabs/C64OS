@@ -261,6 +261,14 @@ void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_
         fill_cell(in, dst, value, line); /* in place: what refers into it still does */
         return;
     }
+
+    /* A string whose ending NUL s[LEN(s)] wrote over is copied, as fbc
+     * copies every string it assigns: the copy ends in a NUL of its own. */
+    if (value.tag == CELL_STRING && value.string && value.string->text[value.string->length]) {
+        basic_string_t *was = value.string;
+        value               = cell_string(string_new(in->heap, was->text, was->length, line));
+        string_release(in->heap, was);
+    }
     cell_move(in->heap, dst, value);
 }
 
@@ -273,6 +281,11 @@ void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_
  * @param value   the value, worked out before (it may resize the array)
  */
 void assign(interp_t *in, const ast_node_t *target, cell_t value) {
+    if (target->kind == AST_INDEX) {
+        char_place_t at = char_place(in, target);
+        char_write(in, &at, value);
+        return;
+    }
     store(in, target->symbol, target_cell(in, target), value, target->line);
 }
 
@@ -286,6 +299,9 @@ void assign(interp_t *in, const ast_node_t *target, cell_t value) {
  */
 static bool fillable(const ast_node_t *target) {
     const symbol_t *sym = target->symbol;
+    if (target->kind == AST_INDEX) {
+        return true;
+    }
     if (target->kind == AST_NAME) {
         return sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY);
     }
@@ -524,6 +540,8 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
         return eval_convert(in, node);
     case AST_IIF:
         return eval_iif(in, node);
+    case AST_INDEX:
+        return eval_index(in, node);
     case AST_WIDTH:
         return eval_width(in, node);
     case AST_BUILTIN:

@@ -256,6 +256,8 @@ typedef enum {
     TOK_PAREN_CLOSE,
     TOK_BRACE_OPEN, /* {1, 2}: an array's starting values */
     TOK_BRACE_CLOSE,
+    TOK_BRACKET_OPEN, /* s[i]: a character of a string */
+    TOK_BRACKET_CLOSE,
     TOK_HASH, /* #1 (a file number) */
     TOK_DOT,  /* a record's field: room.name */
     TOK_PLUS,

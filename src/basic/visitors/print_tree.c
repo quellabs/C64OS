@@ -268,6 +268,12 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
         put_part(w, node->c);
         put(w, ")");
         break;
+    case AST_INDEX:
+        put(w, "(INDEX");
+        put_part(w, node->a);
+        put_part(w, node->b);
+        put(w, ")");
+        break;
     case AST_OMITTED:
         put(w, "_");
         break;

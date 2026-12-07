@@ -1115,6 +1115,24 @@ static bool procedure_assign(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Raises fbc's error for "[" after a SUB's name, p[0]: fbc calls the SUB
+ * and stops before the "[" (EXPECTED END-OF-LINE), where a SUB's name
+ * alone as a value is a SYNTAX ERROR.
+ *
+ * @param r     the pass
+ * @param node  the INDEX
+ */
+static void expect_no_sub_index(resolver_t *r, const ast_node_t *node) {
+    const ast_node_t *name = node->a;
+    const symbol_t   *sym  = name->kind == AST_NAME && !name->a && name->length > 0
+                                 ? symbols_lookup(r->scope, name->text, name->length)
+                                 : NULL;
+    if (sym && sym->kind == SYM_SUB) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+    }
+}
+
+/**
  * Of a SUB that others of its name overload, a FUNCTION among them, if
  * one is: where a value is wanted, the name is a FUNCTION's (check_types
  * chooses among them by the arguments).
@@ -2398,6 +2416,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_IIF:
         resolve_iif(r, node);
         return false;
+    case AST_INDEX:
+        expect_no_sub_index(r, node);
+        return true;
     default:
         return true;
     }

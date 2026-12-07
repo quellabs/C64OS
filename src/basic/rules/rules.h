@@ -141,6 +141,7 @@ ast_node_t *rule_scope(parser_t *p);
 ast_node_t *rule_namespace(parser_t *p);
 ast_node_t *rule_using(parser_t *p);
 ast_node_t *rule_extern(parser_t *p);
+ast_node_t *rule_indexes(parser_t *p, ast_node_t *string);
 ast_node_t *rule_select(parser_t *p);
 ast_node_t *rule_procedure(parser_t *p);
 ast_node_t *rule_static_procedure(parser_t *p);
