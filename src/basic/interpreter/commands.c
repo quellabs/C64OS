@@ -155,6 +155,21 @@ static void randomize(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Runs STOP or SYSTEM, which end the program as END does (fbc calls
+ * fb_End for all three): the exit code is worked out, of no use here.
+ *
+ * @param in    the interpreter
+ * @param node  the COMMAND
+ */
+__attribute__((noreturn)) static void stop_program(interp_t *in, const ast_node_t *node) {
+    if (argument(node, 0)) {
+        cell_t code = eval(in, argument(node, 0));
+        cell_clear(in->heap, &code);
+    }
+    basic_longjmp(&in->end, 1);
+}
+
+/**
  * Runs a command statement.
  *
  * @param in    the interpreter
@@ -192,6 +207,9 @@ void exec_command(interp_t *in, const ast_node_t *node) {
     case TOK_HELP:
         in->io->write(in->io, help_text, sizeof help_text - 1);
         break;
+    case TOK_STOP:
+    case TOK_SYSTEM:
+        stop_program(in, node);
     case TOK_CLR:
         stop_for(in, node, REQUEST_CLR);
     case TOK_NEW:

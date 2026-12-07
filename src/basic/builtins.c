@@ -91,7 +91,9 @@ static const builtin_t builtins[] = {
 /* The command statements. DIR is both: the statement lists a directory,
  * the function gives one name at a time. KILL, NAME, MKDIR, RMDIR and
  * FILECOPY are both too: the statement stops the program if it fails, the
- * function gives the error's number. file.bi's other functions as
+ * function gives the error's number. STOP and SYSTEM end the program,
+ * as END does: in fbc they are run-time SUBs that take its exit code.
+ * file.bi's other functions as
  * statements are called, their value let go (AST_DISCARD); LOCATE's
  * function gives where the cursor went. */
 static const builtin_t commands[] = {
@@ -127,6 +129,8 @@ static const builtin_t commands[] = {
     { TOK_SCREENINFO,   N, 0, 3, "VVV",   BUILTIN_OMIT },
     { TOK_SCREENRES,    N, 2, 3, "DDD",   0            },
     { TOK_SLEEP,        N, 0, 1, "D",     0            },
+    { TOK_STOP,         N, 0, 1, "D",     0            },
+    { TOK_SYSTEM,       N, 0, 1, "D",     0            },
 };
 
 /**

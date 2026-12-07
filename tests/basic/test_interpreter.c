@@ -21635,6 +21635,1270 @@ static void test_string_index(void) {
 }
 
 /**
+ * STOP and SYSTEM end the program as END does, with an optional code.
+ */
+static void test_stop_system(void) {
+    CHECK(prints("PRINT 1\n"
+                 "STOP\n"
+                 "PRINT 2",
+                 " 1\n"));
+    CHECK(prints("PRINT 1\n"
+                 "SYSTEM\n"
+                 "PRINT 2",
+                 " 1\n"));
+    CHECK(prints("PRINT 1\n"
+                 "STOP 3\n"
+                 "PRINT 2",
+                 " 1\n"));
+    CHECK(prints("PRINT 1\n"
+                 "SYSTEM(4)\n"
+                 "PRINT 2",
+                 " 1\n"));
+    CHECK(prints("PRINT 1\n"
+                 "STOP()\n"
+                 "PRINT 2",
+                 " 1\n"));
+    CHECK(stops("DIM stop AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DIM x AS INTEGER = SYSTEM",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("STOP \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(stops("STOP 1, 2",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("SUB p\n"
+                 "  PRINT 5\n"
+                 "  SYSTEM\n"
+                 "END SUB\n"
+                 "p\n"
+                 "PRINT 6",
+                 " 5\n"));
+    CHECK(stops("TYPE T\n"
+                "  DECLARE DESTRUCTOR\n"
+                "END TYPE\n"
+                "DESTRUCTOR T\n"
+                "  PRINT \"d\"\n"
+                "END DESTRUCTOR\n"
+                "DIM SHARED g AS T\n"
+                "SCOPE\n"
+                "  DIM t AS T\n"
+                "  STOP\n"
+                "END SCOPE",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(prints("SUB fin DESTRUCTOR\n"
+                 "  PRINT \"fin\"\n"
+                 "END SUB\n"
+                 "STOP",
+                 "fin\n"));
+    CHECK(prints("STOP 2.7\n"
+                 "PRINT 1",
+                 ""));
+    CHECK(stops("SUB stop\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("PRINT SYSTEM()",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("VAR SHARED a = 5\n"
+                 "SUB p\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p",
+                 " 5\n"));
+    CHECK(prints("STATIC SHARED b AS INTEGER = 6\n"
+                 "SUB p\n"
+                 "  PRINT b\n"
+                 "END SUB\n"
+                 "p",
+                 " 6\n"));
+    CHECK(prints("STATIC SHARED c(2) AS INTEGER\n"
+                 "c(1) = 3\n"
+                 "SUB p\n"
+                 "  PRINT c(1)\n"
+                 "END SUB\n"
+                 "p",
+                 " 3\n"));
+    CHECK(stops("SUB p\n"
+                "  VAR SHARED a = 5\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(stops("SUB p\n"
+                "  STATIC SHARED a AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(stops("VAR SHARED s = \"hi\"\n"
+                "SUB p\n"
+                "  PRINT s; LEN(s)\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 1));
+    CHECK(stops("DIM n AS INTEGER = 3\n"
+                "VAR SHARED a = n\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("VAR SHARED a = 1, b = \"x\"\n"
+                "SUB p\n"
+                "  PRINT a; b\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 1));
+    CHECK(stops("VAR SHARED BYREF r = 5",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(stops("STATIC SHARED x AS INTEGER, y AS STRING = \"q\"\n"
+                "SUB p\n"
+                "  PRINT x; y\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 1));
+    CHECK(stops("SCOPE\n"
+                "  VAR SHARED a = 5\n"
+                "END SCOPE",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "  STATIC SHARED a AS INTEGER\n"
+                "END IF",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(prints("STATIC SHARED AS INTEGER k = 4, m\n"
+                 "SUB p\n"
+                 "  PRINT k; m\n"
+                 "END SUB\n"
+                 "p",
+                 " 4 0\n"));
+    CHECK(stops("VAR SHARED a\n",
+                BASIC_ERR_EXPECTED_EQUAL, 1));
+    CHECK(stops("DIM n AS INTEGER = 3\n"
+                "STATIC SHARED a AS INTEGER = n\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("STATIC SHARED a() AS INTEGER\n"
+                 "REDIM a(3)\n"
+                 "a(3) = 9\n"
+                 "SUB p\n"
+                 "  PRINT UBOUND(a); a(3)\n"
+                 "END SUB\n"
+                 "p",
+                 " 3 9\n"));
+    CHECK(prints("NAMESPACE N\n"
+                 "  STATIC SHARED a AS INTEGER = 2\n"
+                 "  VAR SHARED b = 3\n"
+                 "END NAMESPACE\n"
+                 "PRINT N.a; N.b",
+                 " 2 3\n"));
+    CHECK(stops("FOR i AS INTEGER = 1 TO 2\n"
+                "  VAR SHARED z = i\n"
+                "  PRINT z\n"
+                "NEXT",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(stops("STATIC SHARED BYREF r AS INTEGER = 5",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+}
+
+/**
+ * VAR SHARED and STATIC SHARED: the program's variables, seen in its procedures.
+ */
+static void test_var_static_shared(void) {
+    CHECK(stops("DIM SHARED s AS STRING = \"hi\"\n"
+                "PRINT s",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 1));
+    CHECK(stops("DIM n AS INTEGER = 3\n"
+                "DIM SHARED a AS INTEGER = n\n"
+                "PRINT a",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(prints("DIM SHARED g AS INTEGER = 4\n"
+                 "VAR SHARED BYREF r = g\n"
+                 "r = 7\n"
+                 "PRINT g",
+                 " 7\n"));
+    CHECK(prints("DIM SHARED g AS INTEGER = 4\n"
+                 "STATIC SHARED BYREF r AS INTEGER = g\n"
+                 "r = 8\n"
+                 "PRINT g",
+                 " 8\n"));
+    CHECK(stops("TYPE T\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "VAR SHARED t = T(5)\n"
+                "SUB p\n"
+                "  PRINT t.x\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(stops("SUB p\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "p\n"
+                "VAR SHARED a = 5\n"
+                "p",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(stops("SUB p\n"
+                "  PRINT b\n"
+                "END SUB\n"
+                "p\n"
+                "STATIC SHARED b AS INTEGER = 6\n"
+                "p",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(prints("STATIC SHARED s AS STRING\n"
+                 "s = \"z\"\n"
+                 "SUB p\n"
+                 "  PRINT s\n"
+                 "END SUB\n"
+                 "p",
+                 "z\n"));
+    CHECK(stops("STATIC SHARED a AS INTEGER\n"
+                "STATIC SHARED a AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("VAR SHARED a = 1\n"
+                "DIM a AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("STATIC a AS INTEGER = 2\n"
+                "SUB p\n"
+                "  PRINT a\n"
+                "END SUB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(prints("VAR SHARED d = 2.5\n"
+                 "VAR SHARED k = 3\n"
+                 "VAR SHARED u = 3UL\n"
+                 "SUB p\n"
+                 "  PRINT d; k; u\n"
+                 "END SUB\n"
+                 "p",
+                 " 2.5 33\n"));
+    CHECK(prints("VAR SHARED a = 1 + 2 * 3\n"
+                 "SUB p\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "p",
+                 " 7\n"));
+    CHECK(prints("CONST c = 4\n"
+                 "VAR SHARED a = c\n"
+                 "STATIC SHARED b AS DOUBLE = c / 3\n"
+                 "SUB p\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "p",
+                 " 4 1.333333333333333\n"));
+    CHECK(prints("STATIC SHARED z AS ZSTRING * 4 = \"ab\"\n"
+                 "SUB p\n"
+                 "  PRINT z\n"
+                 "END SUB\n"
+                 "p",
+                 "ab\n"));
+    CHECK(prints("VAR SHARED a = 1 : a = 2 : PRINT a",
+                 " 2\n"));
+    CHECK(stops("DIM SHARED s AS STRING * 3 = \"ab\"\n"
+                "VAR SHARED t = s\n"
+                "PRINT t",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 2));
+    CHECK(stops("STATIC SHARED x AS INTEGER, x AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("VAR SHARED x = 1, x = 2",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("STATIC SHARED SHARED x AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("STATIC SHARED",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("VAR SHARED",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DIM SHARED STATIC x AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "DIM SHARED x AS INTEGER = 5\n"
+                 "SUB p\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p",
+                 " 5\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "DIM SHARED x AS INTEGER\n"
+                 "x = 3\n"
+                 "PRINT x",
+                 " 3\n"));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "DIM SHARED x AS LONG",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "DIM x AS INTEGER",
+                 ""));
+    CHECK(prints("EXTERN x AS INTEGER, y AS STRING\n"
+                 "DIM SHARED x AS INTEGER = 1, y AS STRING\n"
+                 "y = \"q\"\n"
+                 "PRINT x; y",
+                 " 1q\n"));
+    CHECK(prints("EXTERN AS INTEGER x, y\n"
+                 "DIM SHARED AS INTEGER x = 2, y = 3\n"
+                 "PRINT x; y",
+                 " 2 3\n"));
+    CHECK(prints("EXTERN a(3) AS INTEGER\n"
+                 "DIM SHARED a(3) AS INTEGER\n"
+                 "a(2) = 4\n"
+                 "PRINT a(2)",
+                 " 4\n"));
+    CHECK(stops("EXTERN x AS INTEGER ALIAS \"xx\"\n"
+                "DIM SHARED x AS INTEGER = 6\n"
+                "PRINT x",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("SUB p\n"
+                "  EXTERN x AS INTEGER\n"
+                "END SUB",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
+    CHECK(stops("EXTERN x AS INTEGER = 5",
+                BASIC_ERR_EXTERN_INITIALIZED, 1));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "EXTERN x AS INTEGER\n"
+                 "DIM SHARED x AS INTEGER\n"
+                 "PRINT x",
+                 " 0\n"));
+    CHECK(stops("DIM SHARED x AS INTEGER\n"
+                "EXTERN x AS INTEGER\n"
+                "PRINT x",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("IF 1 THEN\n"
+                "  EXTERN x AS INTEGER\n"
+                "END IF",
+                BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "VAR SHARED x = 5\n"
+                 "PRINT x",
+                 " 5\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "STATIC SHARED x AS INTEGER = 7\n"
+                 "PRINT x",
+                 " 7\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "SUB p\n"
+                 "  x = 9\n"
+                 "END SUB\n"
+                 "DIM SHARED x AS INTEGER\n"
+                 "p\n"
+                 "PRINT x",
+                 " 9\n"));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "DIM SHARED x(2) AS INTEGER",
+                BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 2));
+    CHECK(prints("EXTERN a() AS INTEGER\n"
+                 "DIM SHARED a() AS INTEGER\n"
+                 "REDIM a(2)\n"
+                 "PRINT UBOUND(a)",
+                 " 2\n"));
+    CHECK(stops("EXTERN x\n"
+                "PRINT 1",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("EXTERN SHARED x AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("EXTERN BYREF x AS INTEGER",
+                 ""));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "EXTERN t AS T\n"
+                 "DIM SHARED t AS T\n"
+                 "t.n = 2\n"
+                 "PRINT t.n",
+                 " 2\n"));
+    CHECK(prints("NAMESPACE N\n"
+                 "  EXTERN x AS INTEGER\n"
+                 "  DIM x AS INTEGER = 3\n"
+                 "END NAMESPACE\n"
+                 "PRINT N.x",
+                 " 3\n"));
+    CHECK(prints("EXTERN x AS CONST INTEGER\n"
+                 "DIM SHARED x AS CONST INTEGER = 4\n"
+                 "PRINT x",
+                 " 4\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "DIM SHARED x AS INTEGER\n"
+                 "PRINT x\n"
+                 "DIM SHARED y AS INTEGER",
+                 " 0\n"));
+}
+
+/**
+ * EXTERN name AS type: a variable declared here, defined by a DIM of the program.
+ */
+static void test_extern_variables(void) {
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "DIM SHARED BYREF x AS INTEGER = x",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("EXTERN s AS STRING * 4\n"
+                "DIM SHARED s AS STRING * 5",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("EXTERN a() AS INTEGER\n"
+                "DIM SHARED a(3) AS INTEGER",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(stops("EXTERN a(3) AS INTEGER\n"
+                "DIM SHARED a() AS INTEGER",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(stops("EXTERN a(3) AS INTEGER\n"
+                "DIM SHARED a(4) AS INTEGER",
+                BASIC_ERR_EXTERN_BOUNDS_MISMATCH, 2));
+    CHECK(stops("EXTERN a(3) AS INTEGER\n"
+                "DIM SHARED a(3, 2) AS INTEGER",
+                BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, 2));
+    CHECK(prints("EXTERN a(3) AS INTEGER\n"
+                 "DIM SHARED a(0 TO 3) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 3\n"));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "DIM SHARED x AS STRING",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE U\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "EXTERN t AS T\n"
+                "DIM SHARED t AS U",
+                BASIC_ERR_TYPE_MISMATCH, 8));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "DIM SHARED x AS CONST INTEGER = 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "EXTERN x AS LONG",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "SCOPE\n"
+                 "  DIM x AS INTEGER = 4\n"
+                 "  PRINT x\n"
+                 "END SCOPE\n"
+                 "PRINT 1",
+                 " 4\n"
+                 " 1\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "SUB p\n"
+                 "  DIM x AS INTEGER = 4\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p",
+                 " 4\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "DIM x AS INTEGER = 5\n"
+                 "SUB p\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p",
+                 " 5\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "STATIC x AS INTEGER = 5\n"
+                 "SUB p\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p",
+                 " 5\n"));
+    CHECK(prints("EXTERN x AS INTEGER\n"
+                 "VAR x = 5\n"
+                 "SUB p\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "p",
+                 " 5\n"));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "REDIM x(2) AS INTEGER",
+                BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, 2));
+    CHECK(prints("EXTERN a() AS INTEGER\n"
+                 "REDIM a(2) AS INTEGER\n"
+                 "SUB p\n"
+                 "  PRINT UBOUND(a)\n"
+                 "END SUB\n"
+                 "p",
+                 " 2\n"));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "CONST x = 5",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "SUB x\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("EXTERN x AS INTEGER\n"
+                "DIM n AS INTEGER = 2\n"
+                "DIM x AS INTEGER = n\n"
+                "SUB p\n"
+                "  PRINT x\n"
+                "END SUB\n"
+                "p",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
+    CHECK(stops("EXTERN s AS STRING\n"
+                "DIM s AS STRING = \"ab\"\n"
+                "PRINT s",
+                BASIC_ERR_VAR_LEN_STRING_INITIALIZED, 2));
+    CHECK(stops("EXTERN x AS INTEGER ALIAS \"xx\"\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("EXTERN x ALIAS \"xx\" AS INTEGER\n"
+                 "DIM SHARED x AS INTEGER = 3\n"
+                 "PRINT x",
+                 " 3\n"));
+    CHECK(prints("EXTERN AS INTEGER x ALIAS \"q\", y\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("EXTERN a(2) AS INTEGER\n"
+                 "PRINT UBOUND(a)",
+                 " 2\n"));
+    CHECK(prints("EXTERN x AS INTEGER, x AS INTEGER\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "EXTERN x AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("PRINT SIZEOF(INTEGER); SIZEOF(LONG); SIZEOF(SHORT); SIZEOF(BYTE); SIZEOF(BOOLEAN); SIZEOF(SINGLE); SIZEOF(DOUBLE); SIZEOF(LONGINT); SIZEOF(UBYTE); SIZEOF(ULONGINT); SIZEOF(UINTEGER)",
+                 " 8 4 2 1 1 4 8 8 1 8 8\n"));
+    CHECK(prints("PRINT SIZEOF(STRING); SIZEOF(STRING * 5); SIZEOF(ZSTRING * 5)",
+                 " 24 6 5\n"));
+    CHECK(prints("DIM s AS STRING\n"
+                 "DIM f AS STRING * 5\n"
+                 "DIM z AS ZSTRING * 5\n"
+                 "PRINT SIZEOF(s); SIZEOF(f); SIZEOF(z)",
+                 " 24 6 5\n"));
+    CHECK(prints("DIM n AS INTEGER\n"
+                 "DIM b AS BYTE\n"
+                 "DIM d AS DOUBLE\n"
+                 "PRINT SIZEOF(n); SIZEOF(b); SIZEOF(d); SIZEOF(n + b); SIZEOF(b + b); SIZEOF(d * 2)",
+                 " 8 1 8 8 8 8\n"));
+    CHECK(prints("PRINT SIZEOF(1); SIZEOF(1.5); SIZEOF(\"abc\"); SIZEOF(1 = 1); SIZEOF(3000000000)",
+                 " 8 8 4 8 8\n"));
+    CHECK(prints("DIM a(5) AS INTEGER\n"
+                 "PRINT SIZEOF(a)",
+                 " 8\n"));
+    CHECK(prints("DIM a(5) AS INTEGER\n"
+                 "PRINT SIZEOF(a(1))",
+                 " 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  b AS INTEGER\n"
+                 "  c AS SHORT\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 24\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  b AS LONG\n"
+                 "  c AS BYTE\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "PRINT SIZEOF(T); SIZEOF(t); SIZEOF(t.b)",
+                 " 12 12 4\n"));
+    CHECK(prints("TYPE T FIELD = 1\n"
+                 "  a AS BYTE\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 9\n"));
+    CHECK(prints("TYPE T FIELD = 2\n"
+                 "  a AS BYTE\n"
+                 "  b AS INTEGER\n"
+                 "  c AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 12\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 32\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  s AS STRING * 5\n"
+                 "  z AS ZSTRING * 3\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 10\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a(3) AS SHORT\n"
+                 "  b AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 10\n"));
+    CHECK(prints("TYPE I\n"
+                 "  a AS BYTE\n"
+                 "  d AS DOUBLE\n"
+                 "END TYPE\n"
+                 "TYPE T\n"
+                 "  b AS BYTE\n"
+                 "  i AS I\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(I); SIZEOF(T)",
+                 " 16 24\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  d(ANY) AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 80\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  d(ANY, ANY) AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 104\n"));
+    CHECK(prints("TYPE B EXTENDS OBJECT\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "TYPE D EXTENDS B\n"
+                 "  c AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(B); SIZEOF(D); SIZEOF(OBJECT)",
+                 " 16 24 8\n"));
+    CHECK(prints("TYPE B\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "TYPE D EXTENDS B\n"
+                 "  c AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(B); SIZEOF(D)",
+                 " 1 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  DECLARE SUB m\n"
+                 "  STATIC s AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB T.m\n"
+                 "END SUB\n"
+                 "PRINT SIZEOF(T)",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BOOLEAN\n"
+                 "  b AS SINGLE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T); LEN(T)",
+                 " 8 8\n"));
+    CHECK(stops("ENUM E\n"
+                "  A\n"
+                "END ENUM\n"
+                "DIM e AS E\n"
+                "PRINT SIZEOF(E); SIZEOF(e); SIZEOF(A)",
+                BASIC_ERR_EXPECTED_PERIOD, 4));
+    CHECK(prints("PRINT LEN(INTEGER); LEN(STRING); LEN(BYTE)",
+                 " 8 24 1\n"));
+    CHECK(prints("DIM n AS INTEGER\n"
+                 "DIM b AS SHORT\n"
+                 "PRINT LEN(n); LEN(b); LEN(1.5); LEN(7)",
+                 " 8 2 8 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "PRINT LEN(t); LEN(T)",
+                 " 8 8\n"));
+    CHECK(stops("PRINT SIZEOF(nope)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("PRINT SIZEOF()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT SIZEOF(INTEGER, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("DIM SIZEOF AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("PRINT SIZEOF INTEGER",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(prints("PRINT SIZEOF(CONST INTEGER)",
+                 " 8\n"));
+    CHECK(prints("CONST n = SIZEOF(INTEGER) * 2\n"
+                 "DIM a(n) AS BYTE\n"
+                 "PRINT UBOUND(a)",
+                 " 16\n"));
+    CHECK(stops("SUB p\n"
+                "END SUB\n"
+                "PRINT SIZEOF(p)",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(prints("FUNCTION f AS SHORT\n"
+                 "  RETURN 1\n"
+                 "END FUNCTION\n"
+                 "PRINT SIZEOF(f())",
+                 " 2\n"));
+    CHECK(prints("DIM n AS INTEGER\n"
+                 "PRINT SIZEOF(n = 1); SIZEOF(LEFT(\"ab\", 1)); SIZEOF(CINT(2.5)); SIZEOF(CBYTE(1))",
+                 " 8 24 8 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T.x)",
+                 " 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  y AS BYTE\n"
+                 "END TYPE\n"
+                 "DIM a(3) AS T\n"
+                 "PRINT SIZEOF(a(0)); SIZEOF(a(0).y)",
+                 " 16 1\n"));
+    CHECK(prints("DIM SHARED k AS LONG\n"
+                 "SUB p\n"
+                 "  PRINT SIZEOF(k)\n"
+                 "END SUB\n"
+                 "p",
+                 " 4\n"));
+    CHECK(prints("PRINT SIZEOF(OBJECT); SIZEOF(ANY)",
+                 " 8 0\n"));
+    CHECK(prints("DIM x AS INTEGER = SIZEOF(INTEGER)\n"
+                 "PRINT x\n"
+                 "PRINT SIZEOF(SIZEOF(BYTE))",
+                 " 8\n"
+                 " 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE A AS T\n"
+                 "PRINT SIZEOF(A)",
+                 " 16\n"));
+    CHECK(prints("TYPE T\n"
+                 "  DECLARE CONSTRUCTOR\n"
+                 "  a AS SHORT\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T\n"
+                 "END CONSTRUCTOR\n"
+                 "PRINT SIZEOF(T); SIZEOF(T())",
+                 " 2 2\n"));
+    CHECK(stops("TYPE T\n"
+                "  a AS SHORT\n"
+                "  DECLARE VIRTUAL SUB m\n"
+                "END TYPE\n"
+                "SUB T.m\n"
+                "END SUB\n"
+                "PRINT SIZEOF(T)",
+                BASIC_ERR_VIRTUAL_WITHOUT_RTTI, 3));
+    CHECK(prints("TYPE T FIELD = 4\n"
+                 "  a AS BYTE\n"
+                 "  b AS DOUBLE\n"
+                 "  c AS SHORT\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 16\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS SHORT\n"
+                 "  b AS BYTE\n"
+                 "END TYPE\n"
+                 "TYPE U FIELD = 1\n"
+                 "  x AS BYTE\n"
+                 "  t AS T\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(U)",
+                 " 5\n"));
+}
+
+/**
+ * SIZEOF and LEN of a type: sizes in bytes, as fbc gives them on a 64-bit machine.
+ */
+static void test_sizeof(void) {
+    CHECK(prints("PRINT SIZEOF(INTEGER) - 9; LEN(INTEGER) - 9",
+                 "-1-1\n"));
+    CHECK(prints("VAR v = SIZEOF(BYTE)\n"
+                 "PRINT v - 2",
+                 "-1\n"));
+    CHECK(prints("DIM b AS BOOLEAN\n"
+                 "PRINT SIZEOF(b)",
+                 " 1\n"));
+    CHECK(prints("DIM a() AS SHORT\n"
+                 "REDIM a(5)\n"
+                 "PRINT SIZEOF(a); LEN(a)",
+                 " 2 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  x AS INTEGER\n"
+                 "  y AS BYTE\n"
+                 "END TYPE\n"
+                 "DIM a(3) AS T\n"
+                 "PRINT SIZEOF(a); SIZEOF(T) * 4",
+                 " 16 64\n"));
+    CHECK(prints("TYPE T\n"
+                 "  s(2) AS STRING * 3\n"
+                 "  b AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 13\n"));
+    CHECK(prints("TYPE I\n"
+                 "  a AS SHORT\n"
+                 "END TYPE\n"
+                 "TYPE T\n"
+                 "  b AS BYTE\n"
+                 "  i(2) AS I\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 8\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "PRINT SIZEOF(s[0]); LEN(s[0])",
+                 " 1 1\n"));
+    CHECK(prints("DIM n AS INTEGER\n"
+                 "PRINT SIZEOF(IIF(n, 1, 2)); SIZEOF(IIF(n, \"a\", \"bc\"))",
+                 " 8 24\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  b AS LONG\n"
+                 "END TYPE\n"
+                 "SUB p(BYREF r AS T, n AS SHORT, BYREF m AS LONG)\n"
+                 "  PRINT SIZEOF(r); SIZEOF(n); SIZEOF(m)\n"
+                 "END SUB\n"
+                 "DIM t AS T\n"
+                 "p t, 1, 2",
+                 " 8 2 4\n"));
+    CHECK(stops("PRINT LEN(nope)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("SUB p\n"
+                "END SUB\n"
+                "PRINT LEN(p)",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(prints("NAMESPACE N\n"
+                 "  TYPE T\n"
+                 "    a AS DOUBLE\n"
+                 "    b AS BYTE\n"
+                 "  END TYPE\n"
+                 "END NAMESPACE\n"
+                 "PRINT SIZEOF(N.T)",
+                 " 16\n"));
+    CHECK(prints("CONST k = 7\n"
+                 "PRINT SIZEOF(STRING * k); SIZEOF(ZSTRING * k)",
+                 " 8 7\n"));
+    CHECK(prints("ENUM Colour\n"
+                 "  Red\n"
+                 "END ENUM\n"
+                 "DIM c AS Colour\n"
+                 "PRINT SIZEOF(Colour); SIZEOF(c); SIZEOF(Red); LEN(Colour)",
+                 " 8 8 8 8\n"));
+    CHECK(stops("TYPE T\n"
+                "  a AS SHORT\n"
+                "  DECLARE SUB m\n"
+                "END TYPE\n"
+                "SUB T.m\n"
+                "  PRINT SIZEOF(THIS); SIZEOF(a)\n"
+                "END SUB\n"
+                "DIM t AS T\n"
+                "t.m",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(prints("TYPE T\n"
+                 "  a AS SHORT\n"
+                 "  b AS BYTE\n"
+                 "END TYPE\n"
+                 "FUNCTION f AS T\n"
+                 "  PRINT \"called\"\n"
+                 "  RETURN TYPE<T>(1, 2)\n"
+                 "END FUNCTION\n"
+                 "PRINT SIZEOF(f())",
+                 " 4\n"));
+    CHECK(prints("PRINT SIZEOF(ZSTRING)",
+                 " 1\n"));
+    CHECK(prints("FUNCTION f AS INTEGER\n"
+                 "  PRINT \"called\"\n"
+                 "  RETURN 1\n"
+                 "END FUNCTION\n"
+                 "PRINT SIZEOF(f()); LEN(f())",
+                 " 8 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  b AS LONG\n"
+                 "END TYPE\n"
+                 "DIM t AS BYTE\n"
+                 "PRINT SIZEOF(t)",
+                 " 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  b AS LONG\n"
+                 "END TYPE\n"
+                 "SUB p\n"
+                 "  DIM t AS BYTE\n"
+                 "  PRINT SIZEOF(t); SIZEOF(T)\n"
+                 "END SUB\n"
+                 "p",
+                 " 8 8\n"));
+    CHECK(stops("DIM integer AS BYTE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("PRINT SIZEOF(\"\"); LEN(\"\"); SIZEOF(\"abcdef\")",
+                 " 1 0 7\n"));
+    CHECK(prints("DIM n AS LONG\n"
+                 "PRINT SIZEOF(-n); SIZEOF(NOT n); SIZEOF(n \\ 2); SIZEOF(n / 2); SIZEOF(n SHL 1)",
+                 " 8 8 8 8 8\n"));
+    CHECK(prints("DIM b AS UBYTE\n"
+                 "PRINT SIZEOF(-b); SIZEOF(b AND b); SIZEOF(CSHORT(b) + CSHORT(b)); SIZEOF(CLNGINT(1) + 1)",
+                 " 8 8 8 8\n"));
+    CHECK(prints("DIM s AS SINGLE\n"
+                 "PRINT SIZEOF(s + 1); SIZEOF(s * s); SIZEOF(s + 1.5); SIZEOF(-s)",
+                 " 4 4 8 4\n"));
+    CHECK(prints("DIM s AS STRING * 3\n"
+                 "DIM z AS ZSTRING * 4\n"
+                 "PRINT SIZEOF(s + \"a\"); SIZEOF(z + z); LEN(s); LEN(z)",
+                 " 24 24 3 0\n"));
+    CHECK(stops("TYPE T\n"
+                "  a AS BYTE\n"
+                "END TYPE\n"
+                "DIM t AS T\n"
+                "PRINT SIZEOF(t.a + 1)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 5));
+    CHECK(prints("PRINT SIZEOF(1) = 8; SIZEOF(1) + 0.5",
+                 "-1 8.5\n"));
+    CHECK(prints("DIM a(2, 3) AS LONG\n"
+                 "PRINT SIZEOF(a); LEN(a)",
+                 " 4 4\n"));
+    CHECK(prints("PRINT SIZEOF(TRUE); SIZEOF(CBOOL(1)); LEN(TRUE)",
+                 " 1 1 1\n"));
+    CHECK(stops("PRINT SIZEOF(1UL); SIZEOF(1US); SIZEOF(1LL); SIZEOF(1!); SIZEOF(1#); SIZEOF(&HFF)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(prints("DIM d AS DOUBLE\n"
+                 "PRINT SIZEOF(CSNG(d)); SIZEOF(CUBYTE(d)); SIZEOF(CUSHORT(d)); SIZEOF(CULNG(d)); SIZEOF(CBOOL(d)); SIZEOF(CAST(SHORT, d))",
+                 " 4 1 2 4 1 2\n"));
+    CHECK(stops("TYPE T\n"
+                "  a AS BYTE\n"
+                "  b AS SHORT\n"
+                "END TYPE\n"
+                "PRINT SIZEOF(TYPE<T>(1, 2)); SIZEOF(T(1, 2))",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+    CHECK(prints("PRINT SIZEOF(CHR(65)); SIZEOF(STR(1)); SIZEOF(LEN(\"a\")); SIZEOF(ASC(\"a\")); SIZEOF(TIMER); SIZEOF(RND)",
+                 " 2 2 8 8 8 8\n"));
+    CHECK(prints("PRINT SIZEOF(INSTR(\"a\", \"a\")); SIZEOF(VAL(\"1\")); SIZEOF(VALINT(\"1\")); SIZEOF(ABS(1)); SIZEOF(SGN(1.5)); SIZEOF(INT(1.5)); SIZEOF(FIX(2.5))",
+                 " 8 8 4 8 8 8 8\n"));
+    CHECK(stops("PRINT SIZEOF(SQR(4)); SIZEOF(SIN(1)); SIZEOF(LBOUND(a)); SIZEOF(CSRLIN); SIZEOF(POS); SIZEOF(EOF(1)); SIZEOF(FREEFILE); SIZEOF(ERR)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("DIM a(2) AS BYTE\n"
+                 "PRINT SIZEOF(LBOUND(a)); SIZEOF(UBOUND(a))",
+                 " 8 8\n"));
+    CHECK(prints("PRINT SIZEOF(PEEK(0)); SIZEOF(INKEY); SIZEOF(TIME); SIZEOF(DATE)",
+                 " 1 24 24 24\n"));
+    CHECK(prints("DIM s AS SINGLE\n"
+                 "PRINT SIZEOF(ABS(s)); SIZEOF(INT(s)); SIZEOF(SGN(s)); SIZEOF(FIX(s)); SIZEOF(FRAC(s)); SIZEOF(SQR(s))",
+                 " 4 4 4 4 4 4\n"));
+    CHECK(prints("DIM b AS BYTE\n"
+                 "PRINT SIZEOF(ABS(b)); SIZEOF(SGN(b)); SIZEOF(INT(b)); SIZEOF(b MOD 2); SIZEOF(b ^ 2)",
+                 " 8 4 8 8 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "OPERATOR + (x AS T, y AS T) AS SHORT\n"
+                 "  RETURN 1\n"
+                 "END OPERATOR\n"
+                 "DIM t AS T\n"
+                 "PRINT SIZEOF(t + t)",
+                 " 2\n"));
+    CHECK(prints("DIM n AS INTEGER\n"
+                 "PRINT SIZEOF(n > 1); SIZEOF(n ANDALSO 1); SIZEOF(\"a\" < \"b\")",
+                 " 8 8 8\n"));
+    CHECK(prints("DIM SHARED d AS DOUBLE\n"
+                 "PRINT SIZEOF(d) * 2; LEN(d) \\ 3",
+                 " 16 2\n"));
+    CHECK(prints("DIM b AS BOOLEAN\n"
+                 "PRINT SIZEOF(b AND b); SIZEOF(NOT b); SIZEOF(b = b)",
+                 " 1 1 1\n"));
+}
+
+/**
+ * SIZEOF of records: fields laid out as fbc does, with FIELD = n.
+ */
+static void test_sizeof_records(void) {
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE OPERATOR CAST AS STRING\n"
+                "END TYPE\n"
+                "OPERATOR T.CAST AS STRING\n"
+                "  RETURN \"hello\"\n"
+                "END OPERATOR\n"
+                "DIM t AS T\n"
+                "PRINT LEN(t); SIZEOF(t)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(stops("TYPE T\n"
+                "  a AS SHORT\n"
+                "  DECLARE OPERATOR CAST AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR T.CAST AS INTEGER\n"
+                "  RETURN 5\n"
+                "END OPERATOR\n"
+                "DIM t AS T\n"
+                "PRINT LEN(t)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(prints("TYPE T\n"
+                 "  a AS SHORT\n"
+                 "END TYPE\n"
+                 "OPERATOR LEN (x AS T) AS INTEGER\n"
+                 "  RETURN 42\n"
+                 "END OPERATOR\n"
+                 "DIM t AS T\n"
+                 "PRINT LEN(t); SIZEOF(t)",
+                 " 2 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  s AS STRING * 5\n"
+                 "  z AS ZSTRING * 4\n"
+                 "  v AS STRING\n"
+                 "END TYPE\n"
+                 "PRINT LEN(T.s); LEN(T.z); LEN(T.v); SIZEOF(T.s); SIZEOF(T.z)",
+                 " 6 4 24 6 4\n"));
+    CHECK(prints("PRINT LEN(STRING * 5); LEN(ZSTRING * 5); LEN(ZSTRING); SIZEOF(ZSTRING); LEN(STRING)",
+                 " 6 5 1 1 24\n"));
+    CHECK(prints("PRINT SIZEOF(\"a\" + \"b\"); LEN(\"a\" + \"b\")",
+                 " 3 2\n"));
+    CHECK(prints("CONST s = \"abc\"\n"
+                 "PRINT SIZEOF(s); LEN(s)",
+                 " 4 3\n"));
+    CHECK(prints("PRINT SIZEOF(LCASE(\"AB\")); SIZEOF(CHR(65, 66)); SIZEOF(STR(12)); SIZEOF(STRING(3, \"a\")); SIZEOF(SPACE(2)); SIZEOF(MID(\"abc\", 2))",
+                 " 24 3 3 24 24 24\n"));
+    CHECK(prints("PRINT SIZEOF(ANY)",
+                 " 0\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS DOUBLE\n"
+                 "END TYPE\n"
+                 "DIM t AS STRING = \"xy\"\n"
+                 "PRINT LEN(t); SIZEOF(t)",
+                 " 8 8\n"));
+    CHECK(prints("TYPE T FIELD = 3\n"
+                 "  a AS BYTE\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE U FIELD = 8\n"
+                 "  a AS BYTE\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE V FIELD = 16\n"
+                 "  a AS BYTE\n"
+                 "  b AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T); SIZEOF(U); SIZEOF(V)",
+                 " 10 16 16\n"));
+    CHECK(stops("TYPE B\n"
+                "  a AS BYTE\n"
+                "  d AS DOUBLE\n"
+                "END TYPE\n"
+                "TYPE D FIELD = 1 EXTENDS B\n"
+                "  c AS BYTE\n"
+                "END TYPE\n"
+                "PRINT SIZEOF(D)",
+                BASIC_ERR_SYNTAX, 5));
+    CHECK(prints("TYPE B FIELD = 1\n"
+                 "  a AS BYTE\n"
+                 "  d AS DOUBLE\n"
+                 "END TYPE\n"
+                 "TYPE D EXTENDS B\n"
+                 "  c AS SHORT\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(B); SIZEOF(D)",
+                 " 9 16\n"));
+    CHECK(prints("TYPE I\n"
+                 "  a AS BYTE\n"
+                 "  b AS SHORT\n"
+                 "END TYPE\n"
+                 "TYPE T\n"
+                 "  c AS BYTE\n"
+                 "  i(2) AS I\n"
+                 "  d(ANY) AS I\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 88\n"));
+    CHECK(prints("ENUM K\n"
+                 "  A\n"
+                 "END ENUM\n"
+                 "TYPE T\n"
+                 "  b AS BYTE\n"
+                 "  k AS K\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 16\n"));
+    CHECK(prints("DIM n AS SHORT\n"
+                 "DIM BYREF r AS SHORT = n\n"
+                 "PRINT SIZEOF(r); LEN(r)",
+                 " 2 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a(1 TO 3, 2) AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 9\n"));
+    CHECK(prints("TYPE T\n"
+                 "  b AS BOOLEAN\n"
+                 "  c AS BOOLEAN\n"
+                 "  s AS SINGLE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T)",
+                 " 8\n"));
+    CHECK(prints("TYPE B EXTENDS OBJECT\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "TYPE D EXTENDS B\n"
+                 "  c AS DOUBLE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(D)",
+                 " 24\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T) + LEN(T); SIZEOF(T) * 1.5",
+                 " 2 1.5\n"));
+    CHECK(prints("DIM a(3) AS STRING * 4\n"
+                 "DIM z(3) AS ZSTRING * 4\n"
+                 "PRINT SIZEOF(a); LEN(a); SIZEOF(z); SIZEOF(a(1)); LEN(a(1))",
+                 " 5 5 4 5 4\n"));
+    CHECK(prints("PRINT SIZEOF(\"a\" & 1); SIZEOF(\"ab\" + CHR(65))",
+                 " 3 4\n"));
+    CHECK(prints("DIM SHARED d AS DOUBLE\n"
+                 "CONST k = SIZEOF(d)\n"
+                 "PRINT k",
+                 " 8\n"));
+    CHECK(prints("PRINT SIZEOF(CONST STRING); SIZEOF(CONST STRING * 3)",
+                 " 24 4\n"));
+    CHECK(prints("PRINT SIZEOF(OBJECT)",
+                 " 8\n"));
+    CHECK(prints("PRINT SIZEOF ( INTEGER ) ; LEN ( SHORT )",
+                 " 8 2\n"));
+    CHECK(stops("PRINT SIZEOF(STRING < 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(prints("DIM s AS STRING\n"
+                 "PRINT SIZEOF(s + s); LEN(s + s)",
+                 " 24 0\n"));
+    CHECK(stops("PRINT LEN(INTEGER, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("PRINT LEN()",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT LEN INTEGER",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(stops("PRINT SIZEOF(-INTEGER)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT SIZEOF(1 + )",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+}
+
+/**
+ * Odds and ends of the gaps: types of SGN, ASC and VALINT, statements alone, LEN of records.
+ */
+static void test_open_gaps_misc(void) {
+    CHECK(prints("DIM b AS BYTE\n"
+                 "DIM n AS INTEGER\n"
+                 "DIM l AS LONG\n"
+                 "DIM s AS SHORT\n"
+                 "DIM u AS UBYTE\n"
+                 "DIM q AS ULONGINT\n"
+                 "DIM k AS LONGINT\n"
+                 "PRINT SIZEOF(SGN(b)); SIZEOF(SGN(n)); SIZEOF(SGN(l)); SIZEOF(SGN(s)); SIZEOF(SGN(u)); SIZEOF(SGN(q)); SIZEOF(SGN(k)); SIZEOF(SGN(1))",
+                 " 4 4 4 4 4 4 4 8\n"));
+    CHECK(prints("DIM s AS STRING = \"ab\"\n"
+                 "PRINT SIZEOF(ASC(s)); SIZEOF(ASC(s, 2)); SIZEOF(VALINT(s)); SIZEOF(VALUINT(s)); SIZEOF(ASC(\"a\")); SIZEOF(VALINT(\"1\"))",
+                 " 4 4 4 4 8 4\n"));
+    CHECK(prints("SUB p OVERLOAD (x AS LONG)\n"
+                 "  PRINT \"long\"\n"
+                 "END SUB\n"
+                 "SUB p OVERLOAD (x AS INTEGER)\n"
+                 "  PRINT \"integer\"\n"
+                 "END SUB\n"
+                 "DIM b AS BYTE\n"
+                 "DIM s AS STRING = \"1\"\n"
+                 "p SGN(b)\n"
+                 "p VALINT(s)\n"
+                 "p ASC(s)\n"
+                 "p ASC(\"a\")",
+                 "long\n"
+                 "long\n"
+                 "long\n"
+                 "integer\n"));
+    CHECK(stops("DIM SHARED\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DIM\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("VAR\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("STATIC\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("EXTERN\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "  b(2) AS LONG\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(T.b); LEN(T.b)",
+                 " 4 4\n"));
+    CHECK(prints("DIM x AS INTEGER\n"
+                 "SUB p\n"
+                 "END SUB",
+                 ""));
+    CHECK(stops("DIM p AS INTEGER\n"
+                "SUB p\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("CONST n = SIZEOF(INTEGER)\n"
+                 "TYPE T\n"
+                 "  a(n) AS BYTE\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "PRINT UBOUND(t.a); SIZEOF(T)",
+                 " 8 9\n"));
+    CHECK(prints("STOP 1 + 2\n"
+                 "PRINT 9",
+                 ""));
+    CHECK(prints("SYSTEM (1) + 2\n"
+                 "PRINT 9",
+                 ""));
+    CHECK(prints("PRINT 1 : SYSTEM : PRINT 2",
+                 " 1\n"));
+    CHECK(prints("IF 1 THEN STOP\n"
+                 "PRINT 2",
+                 ""));
+    CHECK(stops("DIM x AS INTEGER = STOP",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("SUB p(BYREF s AS STRING)\n"
+                 "  PRINT SIZEOF(s); LEN(s)\n"
+                 "END SUB\n"
+                 "p \"abc\"",
+                 " 24 3\n"));
+    CHECK(prints("SUB p(a() AS DOUBLE)\n"
+                 "  PRINT SIZEOF(a); LEN(a)\n"
+                 "END SUB\n"
+                 "DIM d(3) AS DOUBLE\n"
+                 "p d()",
+                 " 8 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS BYTE\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "WITH r\n"
+                 "  PRINT SIZEOF(.a); LEN(.a)\n"
+                 "END WITH",
+                 " 1 1\n"));
+    CHECK(prints("DIM s AS STRING * 6 = \"ab\"\n"
+                 "PRINT LEN(s); SIZEOF(s); LEN(s + \"\")",
+                 " 6 7 2\n"));
+    CHECK(stops("PRINT SIZEOF(LEN(\"abc\")); SIZEOF(CINT(\"3\")); SIZEOF(TRUE + 1)",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(prints("NAMESPACE N\n"
+                 "  TYPE T\n"
+                 "    a AS SHORT\n"
+                 "  END TYPE\n"
+                 "  DIM SHARED v AS LONG\n"
+                 "END NAMESPACE\n"
+                 "PRINT SIZEOF(N.T); SIZEOF(N.v); LEN(N.T)",
+                 " 2 4 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS SHORT\n"
+                 "END TYPE\n"
+                 "TYPE U\n"
+                 "  t AS T\n"
+                 "  b AS BYTE\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(U.t); SIZEOF(U)",
+                 " 2 4\n"));
+    CHECK(prints("TYPE Vec\n"
+                 "    x AS DOUBLE\n"
+                 "    y AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE Room\n"
+                 "    title AS STRING\n"
+                 "    exits(1 TO 4) AS INTEGER\n"
+                 "    spot AS Vec\n"
+                 "END TYPE\n"
+                 "DIM r AS Room\n"
+                 "PRINT LEN(r)",
+                 " 72\n"));
+    CHECK(stops("DIM s AS DOUBLE\n"
+                "SUB s\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DIM a(3) AS STRING, n(2) AS INTEGER, s AS STRING, x AS INTEGER\n"
+                "PRINT LEN(a())",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+    CHECK(stops("REDIM",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("REDIM SHARED",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(prints("DIM a(3) AS STRING\n"
+                 "PRINT LEN(a); SIZEOF(a)",
+                 " 24 24\n"));
+}
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -21739,4 +23003,10 @@ void test_interpreter(void) {
     test_static_shared();
     test_string_index();
     test_operator_results();
+    test_stop_system();
+    test_var_static_shared();
+    test_extern_variables();
+    test_sizeof();
+    test_sizeof_records();
+    test_open_gaps_misc();
 }

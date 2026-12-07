@@ -1335,6 +1335,68 @@ static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Makes a node the size it gives, an INTEGER known before the program
+ * runs, as fbc makes SIZEOF, and LEN of anything but a string.
+ *
+ * @param node  the SIZEOF or BUILTIN
+ * @param size  the size
+ */
+static void become_size(ast_node_t *node, uint64_t size) {
+    *node = (ast_node_t){
+        .kind = AST_NUMBER, .line = node->line, .numeric = TOK_INTEGER, .next = node->next
+    };
+    node->whole  = (int64_t)size;
+    node->number = (double)size;
+    node->type   = TYPE_DOUBLE;
+}
+
+/**
+ * The type of SIZEOF, which becomes the size: a type's, a field's
+ * (Type.field), or an expression's, which is checked but never worked out
+ * (a whole array's is one element's).
+ *
+ * @param s     the analysis
+ * @param node  the SIZEOF
+ * @return      TYPE_DOUBLE
+ */
+static basic_type_t sizeof_type(semantic_t *s, ast_node_t *node) {
+    uint64_t size;
+    if (node->symbol) {
+        size = size_of_symbol(s, node->symbol);
+    } else if (!node->a) {
+        size = size_of_type(s, node);
+    } else {
+        if ((node->a->flags & AST_PARENS) || !whole_array(s, node->a)) {
+            check_expression(s, node->a);
+        }
+        size = size_of_value(s, node->a);
+    }
+    become_size(node, size);
+    return TYPE_DOUBLE;
+}
+
+/**
+ * Works out LEN of what is no string as SIZEOF does, as fbc's hLen does:
+ * of a whole array, one element's size; of a record no OPERATOR LEN
+ * takes, its TYPE's. A number's is operator_on_number's.
+ *
+ * @param s     the analysis
+ * @param node  the BUILTIN, of one argument
+ * @return      true if the call became the size
+ */
+static bool len_as_size(semantic_t *s, ast_node_t *node) {
+    ast_node_t *arg   = node->a;
+    bool        whole = !(arg->flags & AST_PARENS) && whole_array(s, arg); /* a() is a cut */
+    if (whole
+        || (check_expression(s, arg) == TYPE_RECORD
+            && !operator_global(s, TOK_LEN, arg, node->line))) {
+        become_size(node, size_of_value(s, arg));
+        return true;
+    }
+    return false;
+}
+
+/**
  * Checks a number given to a built-in function fbc counts as an operator
  * (ABS, SIN, LEN ...): LEN of a number is its size in bytes, which the
  * call becomes, as fbc's SIZEOF; the others take no BOOLEAN (INVALID DATA
@@ -1345,17 +1407,9 @@ static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
  * @return      true if the call became LEN's number
  */
 static bool operator_on_number(semantic_t *s, ast_node_t *node) {
-    static const char *const digits[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8" };
-    token_type_t             type     = numeric_keyword(node->a);
+    token_type_t type = numeric_keyword(node->a);
     if (node->op == TOK_LEN) {
-        uint32_t size = numeric_bytes(type);
-        node->kind    = AST_NUMBER;
-        node->numeric = TOK_INTEGER;
-        node->whole   = size;
-        node->number  = size;
-        node->text    = digits[size];
-        node->length  = 1;
-        node->a       = NULL;
+        become_size(node, numeric_bytes(type));
         return true;
     }
     if (type == TOK_BOOLEAN) {
@@ -1383,6 +1437,9 @@ static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
         return name_type(s, node);
     }
     ast_node_t *arg = node->a;
+    if (node->op == TOK_LEN && arg && !arg->next && len_as_size(s, node)) {
+        return TYPE_DOUBLE;
+    }
     if (token_operator_function(node->op) && arg && !arg->next
         && check_expression(s, arg) == TYPE_RECORD) {
         if (operator_global(s, node->op, arg, node->line) || node->op == TOK_LEN) {
@@ -1544,6 +1601,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
         break;
     case AST_INDEX:
         type = index_type(s, node);
+        break;
+    case AST_SIZEOF:
+        type = sizeof_type(s, node);
         break;
     case AST_WIDTH:
         type = width_type(s, node);
@@ -3012,6 +3072,9 @@ static void expect_alignment(semantic_t *s, const ast_node_t *node) {
  * @param node  the DIM, REDIM, VAR, CONST or TYPE
  */
 static void check_declaration(semantic_t *s, const ast_node_t *node) {
+    if (node->kind == AST_DIM && (node->flags & AST_EXTERN)) {
+        return; /* EXTERN declares only; what defines the variable is checked */
+    }
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         if (decl->flags & AST_BYREF) {
             check_reference(s, node, decl);
@@ -3042,15 +3105,18 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
         if (decl->b) {
             check_initializer(s, decl->b, decl->symbol, decl->a);
         }
-        bool kept =
-            (node->kind == AST_DIM && (decl->d || (node->flags & AST_SHARED)))
-            || ((node->kind == AST_DIM || node->kind == AST_VAR) && (node->flags & AST_STATIC));
+        bool kept = (node->kind == AST_DIM && decl->d)
+                    || ((node->kind == AST_DIM || node->kind == AST_VAR)
+                        && (node->flags & (AST_STATIC | AST_SHARED)));
         if (kept && decl->b) {
             expect_static_start(s, decl, decl->b);
         }
         if ((node->kind == AST_CONST || (decl->flags & AST_CONSTANT)) && decl->b
             && !semantic_constant(decl->b)) {
             semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, decl->line);
+        }
+        if (node->kind == AST_CONST && !(decl->symbol->flags & SYM_FOLDED)) {
+            semantic_fold_constant(decl->symbol, decl); /* CONST n = SIZEOF(x), a number now */
         }
         if (decl->symbol && decl->symbol->record) {
             semantic_access(s, decl->symbol->record->destructor, BASIC_ERR_NO_ACCESS_TO_DESTRUCTOR,
@@ -3469,24 +3535,34 @@ static void leave(ast_visitor_t *v, const ast_node_t *node) {
 
 /**
  * Checks that a name used is no STATIC field without its DIM Type.name,
- * which fbc's linker reports (UNDEFINED REFERENCE), after every other
- * error.
+ * nor an EXTERN variable nothing defines, which fbc's linker reports
+ * (UNDEFINED REFERENCE), after every other error. LBOUND and UBOUND of
+ * an array of known bounds use none: fbc works them out beforehand.
  *
  * @param v     the walk
  * @param node  a node
- * @return      true: the walk goes on into its operands
+ * @return      true if the walk goes on into its operands
  */
 static bool expect_defined_static(ast_visitor_t *v, ast_node_t *node) {
     const symbol_t *sym = node->symbol;
-    if (node->kind == AST_NAME && sym && (sym->flags & SYM_STATIC_MEMBER)
-        && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY) && !(sym->flags & SYM_DEFINED)) {
+    if (node->kind == AST_BUILTIN && (node->op == TOK_LBOUND || node->op == TOK_UBOUND)
+        && node->a->symbol && node->a->symbol->kind == SYM_ARRAY
+        && !(node->a->symbol->flags & (SYM_DYNAMIC | SYM_VAR_LENGTH))) {
+        return false;
+    }
+    bool variable = sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY);
+    bool unmade   = variable
+                    && (((sym->flags & SYM_STATIC_MEMBER) && !(sym->flags & SYM_DEFINED))
+                        || (sym->flags & SYM_EXTERN));
+    if (node->kind == AST_NAME && unmade) {
         semantic_raise(((checker_t *)v)->s, BASIC_ERR_UNDEFINED_REFERENCE, node->line);
     }
     return true;
 }
 
 /**
- * Runs the pass, then looks for STATIC fields used but never defined.
+ * Runs the pass, then looks for STATIC fields and EXTERN variables used
+ * but never defined.
  *
  * @param s        the analysis
  * @param program  the program's statements

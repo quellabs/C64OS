@@ -94,6 +94,7 @@ ast_node_t  *rule_iif(parser_t *p);
 void         rule_expect_no_macro(parser_t *p);
 bool         rule_is_type_name(token_type_t type);
 bool         rule_starts_type(token_type_t type);
+bool         rule_is_type_keyword(token_type_t type);
 ast_node_t  *rule_type_name(parser_t *p, ast_kind_t kind);
 ast_node_t  *rule_colour_macro(parser_t *p);
 
@@ -105,6 +106,7 @@ void         rule_result_type(parser_t *p, ast_node_t *node);
 ast_node_t  *rule_dim(parser_t *p);
 ast_node_t  *rule_redim(parser_t *p);
 ast_node_t  *rule_var(parser_t *p);
+ast_node_t  *rule_extern_names(parser_t *p, uint32_t line);
 ast_node_t  *rule_const(parser_t *p);
 ast_node_t  *rule_parameters(parser_t *p);
 ast_node_t  *rule_type_declaration(parser_t *p);

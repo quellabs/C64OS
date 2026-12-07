@@ -51,6 +51,10 @@
  *   INDEX     s[i], a character of a string as a UBYTE: a: the string (a
  *             NAME, MEMBER, IIF or INDEX); b: the index, from 0
  *   OMITTED   an argument left out, as in COLOR , 2 or p(, 2)
+ *   SIZEOF    SIZEOF(...), or LEN of a type, until check_types makes it
+ *             its NUMBER: a: the expression; or, for a type, its type as
+ *             a DECL has it (op TOK_ANY for ANY); or symbol: the field of
+ *             Type.field
  *   IS        a: the record; c: the TYPE's name (a NAME), as written,
  *             or op its type's keyword (r IS Derived); symbol: the TYPE
  *   BASE      the record a member procedure was called for, seen as of
@@ -89,7 +93,8 @@
  *             file number, if from a file; flags LINE_INPUT for LINE
  *             INPUT, STAY for INPUT; (the cursor stays on the line)
  *   COMMAND   op: the statement's keyword (TOK_CLS); a: the arguments
- *   DIM       a: the DECLs; flags SHARED, or STATIC for STATIC
+ *   DIM       a: the DECLs; flags SHARED, or STATIC for STATIC; EXTERN
+ *             (with SHARED) for EXTERN name AS type, which only declares
  *   REDIM     a: the DECLs; flags PRESERVE, SHARED
  *   ERASE     a: the arrays (NAMEs or MEMBERs, without indexes)
  *   LSET      LSET or RSET (op TOK_LSET or TOK_RSET): a: what is set (as
@@ -288,6 +293,7 @@ typedef enum {
     AST_BASE_INIT,
     AST_NAMESPACE,
     AST_USING,
+    AST_SIZEOF,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). TYPE_DOUBLE stands for
@@ -316,6 +322,7 @@ enum {
     AST_OVERLOAD    = 1 << 7, /* a SUB, FUNCTION or DECLARE written name OVERLOAD */
     AST_EXPLICIT    = 1 << 7, /* an ENUM written EXPLICIT: its elements only by its name */
     AST_SINGLE_LINE = 1 << 8,
+    AST_EXTERN      = 1 << 8, /* a DIM that is EXTERN name AS type: it only declares */
     AST_ELSEIF      = 1 << 9,
     AST_INTO        = 1 << 9,  /* a GOTO to a label in a block not around it (validate_jumps) */
     AST_STARTUP     = 1 << 9,  /* a SUB written name() CONSTRUCTOR: runs before the program */

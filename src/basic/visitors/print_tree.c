@@ -253,7 +253,8 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
         put_call(w, "", node);
         break;
     case AST_CONVERT:
-        put(w, "(");
+    case AST_SIZEOF:
+        put(w, node->kind == AST_SIZEOF ? "(SIZEOF " : "(");
         put(w, node->c ? "" : token_name(node->op));
         if (node->c) {
             put_name(w, node->c);
@@ -277,6 +278,7 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
     case AST_OMITTED:
         put(w, "_");
         break;
+
     default: /* AST_UNARY, AST_BINARY */
         put(w, "(");
         put(w, token_name(node->op));
@@ -373,8 +375,9 @@ static void put_declaration(writer_t *w, const ast_node_t *node) {
     static const char *const names[] = {
         [AST_DIM] = "DIM", [AST_REDIM] = "REDIM", [AST_VAR] = "VAR", [AST_CONST] = "CONST"
     };
-    put_head(w, (node->flags & AST_STATIC) ? "STATIC" : names[node->kind]);
-    put(w, (node->flags & AST_SHARED) ? " SHARED" : "");
+    bool external = node->kind == AST_DIM && (node->flags & AST_EXTERN);
+    put_head(w, external ? "EXTERN" : (node->flags & AST_STATIC) ? "STATIC" : names[node->kind]);
+    put(w, (node->flags & AST_SHARED) && !external ? " SHARED" : "");
     put(w, (node->flags & AST_PRESERVE) ? " PRESERVE" : "");
     put_operands(w, node);
     put(w, ")");

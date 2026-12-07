@@ -51,6 +51,7 @@ typedef struct {
     ast_node_t        *next;       /* NEXT a, b, c: the names left for the loops around */
     bool               no_equal;   /* "=" compares only in parentheses: STRING * n = "x" */
     bool               reference;  /* reading a reference's type: a ZSTRING needs no length */
+    bool               external;   /* reading EXTERN's names: ALIAS "name" after each, no value */
 } parser_t;
 
 void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,

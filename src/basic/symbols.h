@@ -124,6 +124,7 @@ enum {
     SYM_MAIN_STATIC   = 1 << 25, /* a STATIC variable of the main program: kept as a SHARED one
                                     is, but the main program's own */
     SYM_ENUM          = 1 << 26, /* an ENUM: a TYPE whose CONSTs are its elements */
+    SYM_EXTERN        = 1 << 27, /* a variable EXTERN declares that nothing has defined yet */
 };
 
 struct symbol {

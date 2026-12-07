@@ -198,6 +198,7 @@
     X(SHR, "SHR")                   \
     X(SIN, "SIN")                   \
     X(SINGLE, "SINGLE")             \
+    X(SIZEOF, "SIZEOF")             \
     X(SLEEP, "SLEEP")               \
     X(SPACE, "SPACE")               \
     X(SPC, "SPC")                   \
@@ -205,10 +206,12 @@
     X(STATIC, "STATIC")             \
     X(STDCALL, "STDCALL")           \
     X(STEP, "STEP")                 \
+    X(STOP, "STOP")                 \
     X(STR, "STR")                   \
     X(STRING, "STRING")             \
     X(SUB, "SUB")                   \
     X(SWAP, "SWAP")                 \
+    X(SYSTEM, "SYSTEM")             \
     X(TAB, "TAB")                   \
     X(TAN, "TAN")                   \
     X(THEN, "THEN")                 \

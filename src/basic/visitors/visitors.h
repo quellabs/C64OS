@@ -100,5 +100,8 @@ void      fixed_read_whole(ast_node_t *node);
 bool      fixed_reads_whole(token_type_t op);
 void      fixed_expect_array(semantic_t *s, const symbol_t *param, const ast_node_t *arg);
 void      fixed_cast(semantic_t *s, const ast_node_t *node);
+uint64_t  size_of_type(semantic_t *s, const ast_node_t *typed);
+uint64_t  size_of_symbol(semantic_t *s, const symbol_t *sym);
+uint64_t  size_of_value(semantic_t *s, const ast_node_t *node);
 
 #endif

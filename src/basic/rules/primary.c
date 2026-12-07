@@ -488,6 +488,7 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_RGB:
     case TOK_RGBA:
     case TOK_WIDTH:
+    case TOK_SIZEOF:
     case TOK_MINUS:
     case TOK_PLUS:
     case TOK_NOT:
@@ -515,6 +516,70 @@ static void intrinsic_open(parser_t *p) {
         lexer_next(&p->lx);
         missing_operand(p);
     }
+}
+
+/**
+ * Whether a type is next in SIZEOF( or LEN(, as fbc tells one from an
+ * expression (cTypeOrExpression): ANY, CONST, or a type's keyword that no
+ * operator but "*" (STRING * n) or "<" follows, nor "(" or "[". A name is
+ * left to resolve_symbols, which takes a TYPE's for the type.
+ *
+ * @param p  the parser, after the "("
+ * @return   true if one is
+ */
+static bool type_follows(const parser_t *p) {
+    token_type_t type = lexer_peek(&p->lx).type;
+    token_type_t next = lexer_lookahead(&p->lx);
+    if (type == TOK_ANY || type == TOK_CONST) {
+        return true;
+    }
+    if (!rule_is_type_keyword(type) || next == TOK_PAREN_OPEN || next == TOK_BRACKET_OPEN) {
+        return false;
+    }
+    bool operator=(next >= TOK_PLUS && next <= TOK_GREATER_EQUAL) || token_operator(next);
+    return !operator|| next == TOK_STAR || next == TOK_LESS;
+}
+
+/**
+ * Whether LEN is next with a type in its parentheses, LEN(INTEGER), which
+ * is SIZEOF's.
+ *
+ * @param p  the parser, at LEN
+ * @return   true if it is
+ */
+static bool len_of_type(parser_t *p) {
+    lexer_state_t before = lexer_save(&p->lx);
+    lexer_next(&p->lx);
+    bool type = lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL) && type_follows(p);
+    lexer_restore(&p->lx, before);
+    return type;
+}
+
+/**
+ * Reads SIZEOF(type or expression), or LEN(type), which gives the type's
+ * size: its type as a DECL has it, or the expression (a name of a TYPE
+ * among them, which resolve_symbols takes for it).
+ *
+ * @param p  the parser, at SIZEOF or LEN
+ * @return   its SIZEOF node
+ */
+static ast_node_t *size_of(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    intrinsic_open(p);
+    lexer_next(&p->lx);
+
+    ast_node_t *node = parser_node(p, AST_SIZEOF, t.line);
+    if (lexer_optional_match(&p->lx, TOK_ANY, NULL)) {
+        node->op = TOK_ANY;
+    } else if (type_follows(p)) {
+        p->reference = true; /* SIZEOF(ZSTRING) is a character's */
+        rule_typed(p, node);
+        p->reference = false;
+    } else {
+        node->a = rule_expression(p);
+    }
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+    return node;
 }
 
 /**
@@ -564,6 +629,9 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     if (t.type == TOK_WIDTH) {
         return rule_width(p, true);
+    }
+    if (t.type == TOK_SIZEOF || (t.type == TOK_LEN && len_of_type(p))) {
+        return size_of(p);
     }
 
     /* A function of the SixtyFour namespace; a name, with or without

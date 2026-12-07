@@ -24,6 +24,28 @@
 #include "basic/visitors/visitors.h"
 
 /**
+ * The numeric type of a built-in function's value (numeric_builtin), and
+ * where fbc works it out beforehand, the constant's it makes: ASC of a
+ * string known then is an INTEGER, as is SGN of a whole number known then
+ * (of its own type, promoted); SGN of any other whole number is a LONG,
+ * as fbc's run-time function gives it.
+ *
+ * @param node  the BUILTIN, checked
+ * @return      its type
+ */
+static token_type_t builtin_keyword(const ast_node_t *node) {
+    token_type_t arg =
+        node->a && node->a->type == TYPE_DOUBLE ? numeric_keyword(node->a) : TOK_DOUBLE;
+    if (node->op == TOK_ASC && semantic_constant(node)) {
+        return TOK_INTEGER;
+    }
+    if (node->op == TOK_SGN && numeric_whole(arg) && !semantic_constant(node->a)) {
+        return TOK_LONG;
+    }
+    return numeric_builtin(node->op, arg);
+}
+
+/**
  * The numeric type of an expression, as FreeBASIC sees it (numeric.h): a
  * literal's as written, a variable's as declared, an operator's or
  * built-in function's from its operands'.
@@ -46,9 +68,7 @@ token_type_t numeric_keyword(const ast_node_t *node) {
         }
         return numeric_binary(node->op, numeric_keyword(node->a), numeric_keyword(node->b));
     case AST_BUILTIN:
-        return numeric_builtin(node->op, node->a && node->a->type == TYPE_DOUBLE
-                                             ? numeric_keyword(node->a)
-                                             : TOK_DOUBLE);
+        return builtin_keyword(node);
     case AST_IS:
         return TOK_INTEGER;
     case AST_INDEX:

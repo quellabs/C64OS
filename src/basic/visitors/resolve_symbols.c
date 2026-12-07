@@ -182,11 +182,15 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
         return take_over(r, literal, decl, type, record, flags);
     }
 
-    /* Twice in one scope is an error, but for re-running a line at READY. */
+    /* Twice in one scope is an error, but for re-running a line at READY;
+     * fbc says it where the second stands, a SUB or FUNCTION's further on. */
     if (existing) {
         if (!r->s->prompt || !main || existing->kind != kind || existing->type != type
             || existing->record != record || ((existing->flags ^ flags) & SYM_BYREF)) {
-            semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
+            bool later = (existing->kind == SYM_SUB || existing->kind == SYM_FUNCTION)
+                         && existing->line > decl->line;
+            semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION,
+                           later ? existing->line : decl->line);
         }
         existing->declared = decl->op;
         existing->node     = decl;
@@ -227,6 +231,26 @@ static symbol_t *declare_typed(resolver_t *r, ast_node_t *decl, symbol_kind_t ki
 }
 
 /**
+ * Whether two lists of dimensions have the same bounds, each known before
+ * the program runs (a lower bound not written is 0).
+ *
+ * @param a  the RANGEs of one
+ * @param b  the RANGEs of the other, as many
+ * @return   true if they have
+ */
+static bool same_bounds(const ast_node_t *a, const ast_node_t *b) {
+    for (; a && b; a = a->next, b = b->next) {
+        double la = 0, lb = 0, ua, ub;
+        if ((a->a && !semantic_fold(a->a, &la)) || (b->a && !semantic_fold(b->a, &lb))
+            || !semantic_fold(a->b, &ua) || !semantic_fold(b->b, &ub)
+            || number_round(la) != number_round(lb) || number_round(ua) != number_round(ub)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Checks that a STATIC field's DIM Type.name has the dimensions its TYPE
  * declares: as many (WRONG NUMBER OF DIMENSIONS), sized later if they are
  * (EXPECTED VAR-LEN ARRAY), and the same bounds (ARRAY BOUNDARIES DO NOT
@@ -256,17 +280,146 @@ static void expect_same_dimensions(semantic_t *s, const ast_node_t *decl, const 
     if (ast_list_count(decl->a) != sym->dimensions) {
         semantic_raise(s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
     }
-
-    /* The same bounds, dimension by dimension. */
-    const ast_node_t *b = sym->node->a;
-    for (const ast_node_t *a = decl->a; a; a = a->next, b = b->next) {
-        double la = 0, lb = 0, ua, ub;
-        if ((a->a && !semantic_fold(a->a, &la)) || (b->a && !semantic_fold(b->a, &lb))
-            || !semantic_fold(a->b, &ua) || !semantic_fold(b->b, &ub)
-            || number_round(la) != number_round(lb) || number_round(ua) != number_round(ub)) {
-            semantic_raise(s, BASIC_ERR_EXTERN_BOUNDS_MISMATCH, decl->line);
-        }
+    if (!same_bounds(decl->a, sym->node->a)) {
+        semantic_raise(s, BASIC_ERR_EXTERN_BOUNDS_MISMATCH, decl->line);
     }
+}
+
+/**
+ * The EXTERN variable a DIM, STATIC, VAR or REDIM defines: one its name
+ * declared by EXTERN in the scope, where the statement stands in the
+ * program itself or in a namespace, outside any block or procedure, as
+ * fbc defines one only there (hAddVar); elsewhere the name declares a
+ * variable of its own.
+ *
+ * @param r     the pass
+ * @param decl  the statement's DECL
+ * @return      the EXTERN's variable, or NULL
+ */
+static symbol_t *external(const resolver_t *r, const ast_node_t *decl) {
+    if (r->procedure || (r->scope != &r->s->symbols->main && !r->scope->space)) {
+        return NULL;
+    }
+    symbol_t *sym = symbols_find_kind(r->scope->symbols, decl->text, decl->length, false);
+    return sym && (sym->flags & SYM_EXTERN) ? sym : NULL;
+}
+
+/**
+ * Checks that what defines an EXTERN variable, or an EXTERN of it again,
+ * gives it its type, as fbc does: another keyword, a STRING * n for a
+ * STRING, or CONST on one only, is DUPLICATED DEFINITION; another TYPE,
+ * BYREF on one only or another n is TYPE MISMATCH (hCheckExternVar).
+ *
+ * @param s       the analysis
+ * @param typed   the DECL, or one with a VAR's type
+ * @param record  its TYPE, for a record
+ * @param sym     the EXTERN's variable
+ */
+static void expect_extern_type(semantic_t *s, const ast_node_t *typed, const symbol_t *record,
+                               const symbol_t *sym) {
+    const ast_node_t *was   = sym->node;
+    bool              fixed = typed->op == TOK_STRING && typed->c;
+    if (typed->op != was->op || fixed != (was->op == TOK_STRING && was->c)
+        || ((typed->flags ^ was->flags) & (AST_READONLY | AST_ZSTRING))) {
+        semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, typed->line);
+    }
+
+    double n = 0, m = 0;
+    bool   lengths = !fixed || (semantic_fold(typed->c, &n) && semantic_fold(was->c, &m));
+    if (record != sym->record || ((typed->flags ^ was->flags) & AST_BYREF) || !lengths
+        || number_round(n) != number_round(m)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, typed->line);
+    }
+}
+
+/**
+ * Checks that what defines an EXTERN variable, or an EXTERN of it again,
+ * gives it its dimensions, in fbc's order (hCheckExternVar): sized later
+ * on both or neither (EXPECTED VAR-LEN ARRAY), as many where both give
+ * them (WRONG NUMBER OF DIMENSIONS), the same bounds (ARRAY BOUNDARIES DO
+ * NOT MATCH THE ORIGINAL EXTERN DECLARATION).
+ *
+ * @param s        the analysis
+ * @param decl     the DECL
+ * @param dynamic  true if it declares an array sized later (a REDIM's)
+ * @param sym      the EXTERN's variable
+ */
+static void expect_extern_dimensions(semantic_t *s, const ast_node_t *decl, bool dynamic,
+                                     const symbol_t *sym) {
+    const ast_node_t *was = sym->node;
+    if (dynamic != ((sym->flags & SYM_DYNAMIC) != 0)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_VAR_LEN_ARRAY, decl->line);
+    }
+    bool     array = decl->flags & AST_ARRAY;
+    uint32_t count = ast_list_count(decl->a), had = ast_list_count(was->a);
+    if (array != (sym->kind == SYM_ARRAY) || (count && had && count != had)) {
+        semantic_raise(s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, decl->line);
+    }
+    if (array && !dynamic && !same_bounds(decl->a, was->a)) {
+        semantic_raise(s, BASIC_ERR_EXTERN_BOUNDS_MISMATCH, decl->line);
+    }
+}
+
+/**
+ * Makes an EXTERN variable defined by a statement of its name: SHARED, as
+ * fbc makes it, and, for a DIM, STATIC or VAR, made as the program starts
+ * as a DIM SHARED's is (its starting value known by then: check_types).
+ *
+ * @param node  the DIM, VAR or REDIM
+ * @param decl  its DECL that defines it
+ * @param sym   the EXTERN's variable
+ */
+static void define_extern(ast_node_t *node, ast_node_t *decl, symbol_t *sym) {
+    sym->flags   = (sym->flags & ~SYM_EXTERN) | SYM_SHARED;
+    decl->symbol = sym;
+    if (node->kind != AST_REDIM) {
+        sym->node   = decl;
+        node->flags = (node->flags & ~AST_STATIC) | AST_SHARED;
+    }
+}
+
+/**
+ * Resolves a name of EXTERN: declares its variable, SHARED, which a DIM,
+ * STATIC, VAR or REDIM further on defines (external). One declared by
+ * EXTERN already may be declared so again, with its type and dimensions.
+ *
+ * @param r     the pass
+ * @param decl  the DECL
+ */
+static void extern_name(resolver_t *r, ast_node_t *decl) {
+    bool      array   = decl->flags & AST_ARRAY;
+    bool      dynamic = array && (!decl->a || !decl->a->b);
+    symbol_t *sym     = symbols_find_kind(r->scope->symbols, decl->text, decl->length, false);
+    if (sym && (sym->flags & SYM_EXTERN)) {
+        expect_extern_type(r->s, decl, semantic_record(r->s, decl), sym);
+        expect_extern_dimensions(r->s, decl, dynamic, sym);
+        decl->symbol = sym;
+        return;
+    }
+    uint32_t flags  = SYM_SHARED | SYM_EXTERN | (dynamic ? SYM_DYNAMIC : 0);
+    sym             = declare_typed(r, decl, array ? SYM_ARRAY : SYM_VARIABLE, flags);
+    sym->dimensions = ast_list_count(decl->a);
+}
+
+/**
+ * Declares a name of a DIM or STATIC, or defines the EXTERN variable of
+ * its name (external), which must then have its type and dimensions.
+ *
+ * @param r      the pass
+ * @param node   the DIM
+ * @param decl   the DECL
+ * @param flags  its symbol's flags, for a new one
+ * @return       its symbol
+ */
+static symbol_t *dim_symbol(resolver_t *r, ast_node_t *node, ast_node_t *decl, uint32_t flags) {
+    symbol_t *sym = external(r, decl);
+    if (!sym) {
+        return declare_typed(r, decl, (decl->flags & AST_ARRAY) ? SYM_ARRAY : SYM_VARIABLE, flags);
+    }
+    expect_extern_type(r->s, decl, semantic_record(r->s, decl), sym);
+    expect_extern_dimensions(r->s, decl, (flags & SYM_DYNAMIC) != 0, sym);
+    define_extern(node, decl, sym);
+    return sym;
 }
 
 /**
@@ -359,6 +512,10 @@ static void dim_statement(resolver_t *r, ast_node_t *node) {
             define_static(r, decl);
             continue;
         }
+        if (node->flags & AST_EXTERN) {
+            extern_name(r, decl);
+            continue;
+        }
         bool byref = decl->flags & AST_BYREF;
         if ((decl->flags & AST_READONLY) && !decl->b && !byref) {
             semantic_raise(r->s, BASIC_ERR_EXPECTED_INITIALIZER, decl->line);
@@ -371,7 +528,7 @@ static void dim_statement(resolver_t *r, ast_node_t *node) {
         flags = r->scope->space ? SYM_SHARED : flags; /* a namespace's (namespace_dim) */
         flags |= (array && (!decl->a || !decl->a->b)) ? SYM_DYNAMIC : 0;
 
-        symbol_t *sym   = declare_typed(r, decl, array ? SYM_ARRAY : SYM_VARIABLE, flags);
+        symbol_t *sym   = dim_symbol(r, node, decl, flags);
         sym->dimensions = ast_list_count(decl->a);
 
         /* A reference always refers to something, as fbc checks once it
@@ -401,19 +558,24 @@ static basic_type_t valued_type(resolver_t *r, const ast_node_t *decl, bool cons
 }
 
 /**
- * Notes a CONST's number if it is known now: it can then size an array
- * with starting values, or a TYPE's array field.
+ * Makes a VAR define the EXTERN variable of its name, which must have the
+ * type the VAR's value gives (expect_extern_type).
  *
- * @param sym   the CONST
- * @param decl  its DECL
+ * @param r     the pass
+ * @param node  the VAR
+ * @param decl  its DECL, its value resolved
+ * @param sym   the EXTERN's variable
  */
-static void fold_constant(symbol_t *sym, const ast_node_t *decl) {
-    double value;
-    if (sym->type == TYPE_DOUBLE && semantic_fold(decl->b, &value)
-        && (semantic_whole_number(decl->op) ? value == number_round(value) : true)) {
-        sym->flags |= SYM_FOLDED;
-        sym->value = decl->op == TOK_BOOLEAN && value != 0 ? -1 : value;
-    }
+static void var_defines_extern(resolver_t *r, ast_node_t *node, ast_node_t *decl, symbol_t *sym) {
+    basic_type_t type  = decl->b->type;
+    ast_node_t   shape = { .line = decl->line, .flags = decl->flags & AST_BYREF };
+    shape.op           = type == TYPE_DOUBLE   ? numeric_keyword(decl->b)
+                         : type == TYPE_STRING ? TOK_STRING
+                                               : TOK_IDENTIFIER;
+    shape.flags |= semantic_readonly(decl->b) ? AST_READONLY : 0;
+    expect_extern_type(r->s, &shape, type == TYPE_RECORD ? decl->b->symbol->record : NULL, sym);
+    expect_extern_dimensions(r->s, decl, false, sym);
+    define_extern(node, decl, sym);
 }
 
 /**
@@ -433,8 +595,14 @@ static void valued_statement(resolver_t *r, ast_node_t *node) {
         const symbol_t *record = type == TYPE_RECORD ? decl->b->symbol->record : NULL;
         uint32_t        flags  = (node->flags & AST_STATIC) && r->procedure ? SYM_STATIC : 0;
         flags |= r->scope->space && node->kind == AST_VAR ? SYM_SHARED : 0;
-        symbol_t *sym = declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type,
-                                record, flags);
+        flags |= (node->flags & AST_SHARED) ? SYM_SHARED : 0; /* VAR SHARED */
+        symbol_t *sym = node->kind == AST_VAR ? external(r, decl) : NULL;
+        if (sym) {
+            var_defines_extern(r, node, decl, sym);
+        } else {
+            sym = declare(r, decl, node->kind == AST_CONST ? SYM_CONST : SYM_VARIABLE, type, record,
+                          flags);
+        }
 
         /* A number without a type written is of its value's type, as in
          * fbc: VAR n = 5 is an INTEGER. A VAR of a CONST value is CONST
@@ -451,7 +619,7 @@ static void valued_statement(resolver_t *r, ast_node_t *node) {
             sym->flags |= SYM_READONLY;
         }
         if (node->kind == AST_CONST) {
-            fold_constant(sym, decl);
+            semantic_fold_constant(sym, decl);
         }
     }
 }
@@ -535,6 +703,14 @@ static void redim_name(resolver_t *r, ast_node_t *decl, uint32_t flags) {
     symbol_t *sym   = symbols_lookup(r->scope, decl->text, decl->length);
     if (count == 0) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, decl->line);
+    }
+    symbol_t *ext = external(r, decl);
+    if (ext && decl->op != TOK_NONE) {
+        expect_extern_type(r->s, decl, semantic_record(r->s, decl), ext);
+    }
+    if (ext) {
+        expect_extern_dimensions(r->s, decl, true, ext); /* a REDIM defines it */
+        ext->flags = (ext->flags & ~SYM_EXTERN) | SYM_SHARED;
     }
     expect_resizable(r, decl, sym);
 
@@ -1662,7 +1838,7 @@ static void enum_element(resolver_t *r, symbol_t *type, ast_node_t *decl) {
     sym->node     = decl;
     decl->symbol  = sym;
     type->statics = r->scope->symbols; /* ENUM.name finds it from here on */
-    fold_constant(sym, decl);
+    semantic_fold_constant(sym, decl);
 }
 
 /**
@@ -1709,7 +1885,7 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
         if (decl->flags & AST_CONSTANT) {
             ast_walk(&r->base, decl->b);
             decl->symbol->type = valued_type(r, decl, true);
-            fold_constant(decl->symbol, decl);
+            semantic_fold_constant(decl->symbol, decl);
         } else {
             ast_walk(&r->base, decl->a);
             expect_constant(r->s, decl->a);
@@ -1878,6 +2054,107 @@ static void resolve_convert(resolver_t *r, ast_node_t *node) {
     ast_walk(&r->base, node->a);
     if (node->c && node->op == TOK_IDENTIFIER) {
         node->symbol = node->a->symbol;
+    }
+}
+
+/**
+ * A NAME for a SIZEOF's or LEN's operand as a type's name: a name, or
+ * Space.Type or Type.Enum, without indexes, made whatever it names.
+ *
+ * @param r     the pass
+ * @param node  the operand
+ * @return      the NAME (a new one), or NULL if the operand cannot be one
+ */
+static ast_node_t *type_path(resolver_t *r, const ast_node_t *node) {
+    bool path = (node->kind == AST_NAME || node->kind == AST_MEMBER) && !node->a
+                && !(node->flags & AST_PARENS) && node->length > 0;
+    if (!path || (node->kind == AST_NAME && node->b)) {
+        return NULL;
+    }
+    ast_node_t *outer = node->kind == AST_MEMBER ? type_path(r, node->b) : NULL;
+    if (node->kind == AST_MEMBER && !outer) {
+        return NULL;
+    }
+    ast_node_t *name = ast_new(r->s->arena, AST_NAME, node->line);
+    name->text       = node->text;
+    name->length     = node->length;
+    name->b          = outer;
+    return name;
+}
+
+/**
+ * What a SIZEOF's or LEN's operand names as a type, as fbc reads a type
+ * first (cTypeOrExpression): a TYPE's name, whatever else shares it, or
+ * Space.Type, Type.Enum; or Type.field, a field of a TYPE.
+ *
+ * @param r        the pass
+ * @param operand  the operand
+ * @param field    gets the field of Type.field, or NULL
+ * @return         a NAME of the type, or NULL (also for a field)
+ */
+static ast_node_t *named_type(resolver_t *r, const ast_node_t *operand, symbol_t **field) {
+    ast_node_t *name = type_path(r, operand);
+    *field           = NULL;
+    if (name && semantic_type(r->s, name)) {
+        return name;
+    }
+    const ast_node_t *outer = operand->kind == AST_MEMBER ? type_path(r, operand->b) : NULL;
+    const symbol_t   *type  = outer ? semantic_type(r->s, outer) : NULL;
+    symbol_t         *found = type ? find_member(type, operand) : NULL;
+    if (found && (found->kind == SYM_VARIABLE || found->kind == SYM_ARRAY)) {
+        *field = found;
+    }
+    return NULL;
+}
+
+/**
+ * Takes a SIZEOF's or LEN's operand for a type where it names one
+ * (named_type): the node then has the type, or the field as its symbol.
+ * An operation that starts with one, Type.field + 1, is EXPECTED ')', as
+ * fbc has read the type when it meets the operator.
+ *
+ * @param r        the pass
+ * @param node     the SIZEOF, or LEN's BUILTIN
+ * @param operand  the operand
+ * @return         true if it was taken for a type
+ */
+static bool size_of_type_named(resolver_t *r, ast_node_t *node, const ast_node_t *operand) {
+    symbol_t         *field;
+    const ast_node_t *first = operand;
+    while (first->kind == AST_BINARY) {
+        first = first->a;
+    }
+    if (first != operand && first->kind == AST_MEMBER && (named_type(r, first, &field) || field)) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, operand->line);
+    }
+
+    ast_node_t *name = named_type(r, operand, &field);
+    if (!name && !field) {
+        return false;
+    }
+    *node        = (ast_node_t){ .kind = AST_SIZEOF, .line = node->line, .next = node->next };
+    node->op     = name ? TOK_IDENTIFIER : TOK_NONE;
+    node->c      = name;
+    node->symbol = field;
+    return true;
+}
+
+/**
+ * Resolves SIZEOF: a type as written (the CONSTs of its length, its TYPE),
+ * or an operand that names a type (size_of_type_named), else the
+ * expression.
+ *
+ * @param r     the pass
+ * @param node  the SIZEOF
+ */
+static void resolve_sizeof(resolver_t *r, ast_node_t *node) {
+    if (!node->a) {
+        resolve_length(r, node);
+        semantic_record(r->s, node);
+        return;
+    }
+    if (!size_of_type_named(r, node, node->a)) {
+        ast_walk(&r->base, node->a);
     }
 }
 
@@ -2401,8 +2678,15 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         base_init(r, node);
         return true;
     case AST_BUILTIN:
+        if (node->op == TOK_LEN && node->a && !node->a->next
+            && size_of_type_named(r, node, node->a)) {
+            return false; /* LEN(Type) is SIZEOF(Type) */
+        }
         runtime_overload(r, node);
         builtin_arguments(r, node);
+        return false;
+    case AST_SIZEOF:
+        resolve_sizeof(r, node);
         return false;
     case AST_COMMAND:
         runtime_overload(r, node);

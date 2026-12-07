@@ -705,7 +705,9 @@ static void dim_start(interp_t *in, const ast_node_t *decl) {
  * not where the DIM stands: a TYPE's STATIC field (DIM Type.name), or a
  * SHARED variable of a program, which fbc makes before the program runs
  * (its starting value is known by then: check_types), unless it is an
- * array whose bounds are known only where it stands.
+ * array whose bounds are known only where it stands. An EXTERN's is made
+ * so only if nothing defines it, for LBOUND and UBOUND, which alone may
+ * use it then (check_types).
  *
  * @param in    the interpreter
  * @param node  the DIM
@@ -714,6 +716,10 @@ static void dim_start(interp_t *in, const ast_node_t *decl) {
  */
 static bool made_at_start(const interp_t *in, const ast_node_t *node, const ast_node_t *decl) {
     const symbol_t *sym = decl->symbol;
+    if (node->flags & AST_EXTERN) {
+        return in->in_program && (sym->flags & SYM_EXTERN) && sym->node == decl
+               && !(decl->flags & AST_BYREF);
+    }
     if (sym->flags & SYM_STATIC_MEMBER) {
         return true;
     }
@@ -729,8 +735,8 @@ static bool made_at_start(const interp_t *in, const ast_node_t *node, const ast_
  * @param node  the DIM
  */
 static void exec_dim(interp_t *in, ast_node_t *node) {
-    if (node->flags & AST_DONE) {
-        return;
+    if (node->flags & (AST_DONE | AST_EXTERN)) {
+        return; /* a STATIC that has run; an EXTERN, which only declares */
     }
     if (node->flags & AST_STATIC) {
         node->flags |= AST_DONE;
@@ -790,6 +796,21 @@ static void static_dim(interp_t *in, const ast_node_t *decl) {
 }
 
 /**
+ * Makes the variables a VAR declares that are there before the program
+ * runs: a namespace's, or VAR SHARED's.
+ *
+ * @param in    the interpreter
+ * @param node  the VAR
+ */
+static void static_var(interp_t *in, const ast_node_t *node) {
+    for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+        if (start_valued(in, decl)) {
+            statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+        }
+    }
+}
+
+/**
  * Makes the variables a NAMESPACE declares, and those of the namespaces
  * in it, in order (namespaces_define).
  *
@@ -801,20 +822,19 @@ static void namespace_define(interp_t *in, const ast_node_t *node) {
         if (stmt->kind == AST_NAMESPACE) {
             namespace_define(in, stmt);
         }
-        for (const ast_node_t *decl = stmt->a; stmt->kind == AST_DIM && decl; decl = decl->next) {
+        bool dim = stmt->kind == AST_DIM && !(stmt->flags & AST_EXTERN);
+        for (const ast_node_t *decl = stmt->a; dim && decl; decl = decl->next) {
             static_dim(in, decl);
         }
-        for (const ast_node_t *decl = stmt->a; stmt->kind == AST_VAR && decl; decl = decl->next) {
-            if (start_valued(in, decl)) {
-                statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
-            }
+        if (stmt->kind == AST_VAR) {
+            static_var(in, stmt);
         }
     }
 }
 
 /**
  * Makes the TYPEs' STATIC fields that DIM Type.name defines, the SHARED
- * variables and the variables of the namespaces, before the program's
+ * variables (DIM, STATIC or VAR SHARED) and the variables of the namespaces, before the program's
  * first statement runs, as FreeBASIC makes them (their starting values
  * are known by then); they are destroyed when it ends, with the STATIC
  * variables. Where a NAMESPACE or such a DIM stands, nothing is left to
@@ -827,6 +847,9 @@ void statics_define(interp_t *in, const ast_node_t *program) {
     for (const ast_node_t *node = program; node; node = node->next) {
         if (node->kind == AST_NAMESPACE) {
             namespace_define(in, node);
+        }
+        if (node->kind == AST_VAR && (node->flags & AST_SHARED) && in->in_program) {
+            static_var(in, node);
         }
         for (const ast_node_t *decl = node->a; node->kind == AST_DIM && decl; decl = decl->next) {
             if (made_at_start(in, node, decl)) {
@@ -843,6 +866,9 @@ void statics_define(interp_t *in, const ast_node_t *program) {
  * @param node  the VAR or CONST
  */
 static void exec_valued(interp_t *in, const ast_node_t *node) {
+    if (in->in_program && (node->flags & AST_SHARED)) {
+        return; /* VAR SHARED: made as the program starts (statics_define) */
+    }
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         if (first_time_only(decl->symbol, decl)) {
             continue;

@@ -394,6 +394,8 @@ bool token_runtime(token_type_t type) {
     case TOK_SCREENRES:
     case TOK_SLEEP:
     case TOK_SPACE:
+    case TOK_STOP:
+    case TOK_SYSTEM:
     case TOK_TIME:
     case TOK_TIMER:
     case TOK_VAL:

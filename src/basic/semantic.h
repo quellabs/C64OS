@@ -75,6 +75,7 @@ basic_type_t                   semantic_keyword_type(token_type_t keyword);
 bool                           semantic_fold(const ast_node_t *node, double *value);
 bool                           semantic_known_bounds(const ast_node_t *range);
 bool                           semantic_constant(const ast_node_t *node);
+void                           semantic_fold_constant(symbol_t *sym, const ast_node_t *decl);
 const symbol_t                *semantic_record(semantic_t *s, const ast_node_t *typed);
 const symbol_t                *semantic_enum(const ast_node_t *typed);
 symbol_t                      *semantic_type(semantic_t *s, const ast_node_t *name);

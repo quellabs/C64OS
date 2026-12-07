@@ -870,6 +870,23 @@ bool semantic_fold(const ast_node_t *node, double *value) {
 }
 
 /**
+ * Notes a CONST's number if it is known now: it can then size an array
+ * with starting values, or a TYPE's array field. check_types tries again
+ * once a SIZEOF in it is a number.
+ *
+ * @param sym   the CONST
+ * @param decl  its DECL
+ */
+void semantic_fold_constant(symbol_t *sym, const ast_node_t *decl) {
+    double value;
+    if (sym->type == TYPE_DOUBLE && semantic_fold(decl->b, &value)
+        && (semantic_whole_number(decl->op) ? value == number_round(value) : true)) {
+        sym->flags |= SYM_FOLDED;
+        sym->value = decl->op == TOK_BOOLEAN && value != 0 ? -1 : value;
+    }
+}
+
+/**
  * Whether a built-in function of constants is a constant, as fbc works it
  * out before the program runs: the functions on numbers, ASC, CHR, LEN
  * and STR; not the other string functions, nor VAL. RGB and RGBA are
@@ -936,6 +953,7 @@ bool semantic_constant(const ast_node_t *node) {
     switch (node->kind) {
     case AST_NUMBER:
     case AST_STRING:
+    case AST_SIZEOF:
         return true;
     case AST_NAME:
         return node->symbol && node->symbol->kind == SYM_CONST && !node->a;

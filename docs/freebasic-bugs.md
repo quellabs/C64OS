@@ -312,6 +312,25 @@ as bugs.
   one on a number, `ABS(n).x` is `?EXPECTED END-OF-LINE ERROR`, as in fbc.
 - **Issue:** none filed.
 
+### SIZEOF of an ENUM inside a TYPE
+
+- **fbc:** `SIZEOF(T.K)`, where `K` is an `ENUM` declared inside `TYPE
+  T`, is 0; `SIZEOF(K)` of the same `ENUM` outside a `TYPE`, and a
+  variable of type `T.K`, are 8.
+- **Expected:** 8, an `ENUM`'s size, as anywhere else.
+- **BASIC:** 8.
+- **Issue:** none filed.
+
+### REDIM alone reads the next line
+
+- **fbc:** `REDIM` with nothing after it, followed by another line,
+  reports "Expected var-len array" in that next line (`REDIM` then
+  `PRINT 1` is "(1) error 54: Expected var-len array in 'PRINT 1'");
+  at the end of the program it is "Expected identifier", as for `DIM`.
+- **Expected:** "Expected identifier", on `REDIM`'s line.
+- **BASIC:** `?EXPECTED IDENTIFIER ERROR` on `REDIM`'s line.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

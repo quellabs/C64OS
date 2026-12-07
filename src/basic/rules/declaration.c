@@ -29,6 +29,17 @@ static bool is_type_keyword(token_type_t type) {
 }
 
 /**
+ * Whether a token is a type's keyword (INTEGER, STRING ...), for the other
+ * rules.
+ *
+ * @param type  the token type
+ * @return      true if it is
+ */
+bool rule_is_type_keyword(token_type_t type) {
+    return is_type_keyword(type);
+}
+
+/**
  * Whether a token may start a type: CONST, a type's keyword or a TYPE's
  * name (rule_is_type_name).
  *
@@ -420,7 +431,10 @@ static void mark_reference(parser_t *p, ast_node_t *decl) {
  * Reads one name of a DIM or STATIC, with its dimensions, its type unless
  * the statement gave it, and its starting value if any (rule_initializer);
  * for a reference (DIM BYREF), what it refers to, and no dimensions
- * (ARRAY OF REFERENCES - NOT SUPPORTED YET, as fbc says).
+ * (ARRAY OF REFERENCES - NOT SUPPORTED YET, as fbc says). One of EXTERN
+ * may have ALIAS "name" after its dimensions, the linker's name for it,
+ * of no use here, and no value (EXTERN OR COMMON VARIABLES CANNOT BE
+ * INITIALIZED): it is given where the variable is defined.
  *
  * @param p         the parser
  * @param type      the type given by "DIM AS type", or TOK_NONE
@@ -443,6 +457,10 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bo
         parser_raise(p, BASIC_ERR_ARRAY_OF_REFERENCES, decl->line);
     }
     dimensions(p, decl);
+    token_t alias;
+    if (p->external) {
+        rule_alias(p, &alias);
+    }
 
     /* "DIM AS type a, b" gives the type once; else each name has its own
      * (fbc: DEFAULT TYPES ... without it). */
@@ -456,6 +474,9 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bo
     rule_set_type(decl, type, name, readonly);
     if (byref) {
         mark_reference(p, decl);
+    }
+    if (p->external && lexer_peek(&p->lx).type == TOK_EQUAL) {
+        parser_raise(p, BASIC_ERR_EXTERN_INITIALIZED, decl->line);
     }
     if (lexer_optional_match(&p->lx, TOK_EQUAL, NULL)) {
         decl->b = byref ? referred(p) : rule_initializer(p);
@@ -504,8 +525,11 @@ static ast_node_t *names(parser_t *p, name_rule_t rule, bool flag, bool refs) {
     token_type_t type     = TOK_NONE;
     ast_node_t  *name     = NULL;
     bool         readonly = false;
-    bool         byref    = refs && lexer_optional_match(&p->lx, TOK_BYREF, NULL);
-    bool         all      = byref && lexer_peek(&p->lx).type == TOK_AS;
+    if (parser_at_statement_end(p)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, lexer_line(&p->lx)); /* DIM alone */
+    }
+    bool byref = refs && lexer_optional_match(&p->lx, TOK_BYREF, NULL);
+    bool all   = byref && lexer_peek(&p->lx).type == TOK_AS;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         type = all ? reference_type(p, &name, &readonly) : rule_type(p, &name, &readonly);
     }
@@ -532,8 +556,9 @@ static ast_node_t *dim_names(parser_t *p, bool field) {
 }
 
 /**
- * Reads DIM [SHARED] or STATIC, in either form: "DIM a AS DOUBLE, b AS
- * STRING" or "DIM AS DOUBLE a, b".
+ * Reads DIM [SHARED] or STATIC [SHARED], in either form: "DIM a AS
+ * DOUBLE, b AS STRING" or "DIM AS DOUBLE a, b". STATIC SHARED is DIM
+ * SHARED, as in fbc: a variable of the program, seen in its procedures.
  *
  * @param p  the parser
  * @return   its DIM node
@@ -544,10 +569,28 @@ ast_node_t *rule_dim(parser_t *p) {
     if (t.type == TOK_STATIC || p->all_static) {
         node->flags |= AST_STATIC;
     }
-    if (t.type != TOK_STATIC && lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
-        node->flags |= AST_SHARED;
+    if (lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
+        node->flags = (node->flags & ~AST_STATIC) | AST_SHARED;
     }
     node->a = dim_names(p, false);
+    return node;
+}
+
+/**
+ * Reads EXTERN name AS type, ..., in either form, as DIM's names: the
+ * variables a program uses before it defines them, with DIM, STATIC, VAR
+ * or REDIM (resolve_symbols), seen in its procedures as SHARED ones are.
+ *
+ * @param p     the parser, past EXTERN
+ * @param line  EXTERN's line
+ * @return      its DIM, flagged EXTERN
+ */
+ast_node_t *rule_extern_names(parser_t *p, uint32_t line) {
+    ast_node_t *node = parser_node(p, AST_DIM, line);
+    node->flags |= AST_EXTERN | AST_SHARED;
+    p->external = true;
+    node->a     = dim_names(p, false);
+    p->external = false;
     return node;
 }
 
@@ -623,9 +666,10 @@ ast_node_t *rule_redim(parser_t *p) {
 }
 
 /**
- * Reads VAR or CONST: names, each with a value; CONST's may have a type.
- * A VAR's name written BYREF is a reference to the variable its value
- * names, of that variable's type.
+ * Reads VAR [SHARED] or CONST: names, each with a value; CONST's may
+ * have a type. A VAR's name written BYREF is a reference to the variable
+ * its value names, of that variable's type; VAR SHARED's are the
+ * program's, seen in its procedures, as DIM SHARED's.
  *
  * @param p     the parser
  * @param kind  AST_VAR or AST_CONST
@@ -635,6 +679,12 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, kind, t.line);
     node->flags |= kind == AST_VAR && p->all_static ? AST_STATIC : 0;
+    if (kind == AST_VAR && lexer_optional_match(&p->lx, TOK_SHARED, NULL)) {
+        node->flags = (node->flags & ~AST_STATIC) | AST_SHARED;
+    }
+    if (kind == AST_VAR && parser_at_statement_end(p)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line); /* VAR alone */
+    }
 
     ast_list_t list;
     ast_list_init(&list);

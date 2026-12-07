@@ -792,7 +792,7 @@ static void test_records(void) {
     CHECK(fails(ROOM "DIM r AS Room\nIF r = r THEN PRINT 1", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM r AS Room\nr += r", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "DIM r AS Room\nINPUT r", BASIC_ERR_INVALID_DATA_TYPES, 11));
-    CHECK(fails(ROOM "DIM r AS Room\nPRINT LEN(r)", BASIC_ERR_TYPE_MISMATCH, 11));
+    CHECK(passes(ROOM "DIM r AS Room\nPRINT LEN(r)")); /* its SIZEOF, 72 */
     CHECK(fails(ROOM "DIM r AS Room\nDIM v AS Vec = r", BASIC_ERR_INVALID_DATA_TYPES, 11));
     CHECK(fails(ROOM "DIM r AS Room\nCONST c = r", BASIC_ERR_TYPE_MISMATCH, 11));
     CHECK(fails(ROOM "SUB s(v AS Vec)\nEND SUB\nDIM r AS Room\ns r", BASIC_ERR_TYPE_MISMATCH,
@@ -1015,7 +1015,7 @@ static void test_procedures(void) {
     CHECK(passes("DIM SHARED x AS DOUBLE\nSUB s\nx = 1\nEND SUB"));
     CHECK(passes("CONST W = 3\nSUB s\nPRINT W\nEND SUB"));
     CHECK(fails("SUB s\nEND SUB\nSUB s\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 3));
-    CHECK(fails("DIM s AS DOUBLE\nSUB s\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(fails("DIM s AS DOUBLE\nSUB s\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 2));
     CHECK(fails("SUB s (a AS DOUBLE, a AS STRING)\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 1));
 
     /* Arrays are passed whole, to array parameters. */

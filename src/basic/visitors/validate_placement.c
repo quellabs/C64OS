@@ -198,6 +198,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_DIM:
     case AST_REDIM:
+    case AST_VAR:
         if ((node->flags & AST_SHARED) && pl->blocks > 0) {
             semantic_raise(pl->s,
                            pl->procedure != TOK_NONE ? BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS

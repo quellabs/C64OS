@@ -258,8 +258,9 @@ token_type_t numeric_unary(token_type_t op, token_type_t type) {
 /**
  * The type of a numeric built-in function's value, as fbc declares it:
  * ABS, INT, FIX and FRAC keep a whole number whole (promoted), SGN of one
- * is an INTEGER; PEEK gives a UBYTE, RGB, POINT and ASC a ULONG, and the
- * others an INTEGER or a DOUBLE.
+ * is an INTEGER (overload.c tells when a LONG); PEEK gives a UBYTE, RGB,
+ * POINT and ASC a ULONG, VALINT a LONG, and the others an INTEGER or a
+ * DOUBLE.
  *
  * @param function  the function's keyword
  * @param arg       its first argument's type, if a number
@@ -301,6 +302,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_ASC:
         return TOK_ULONG;
     case TOK_VALINT:
+        return TOK_LONG;
     case TOK_FILEATTR:
     case TOK_LEN:
     case TOK_INSTR:

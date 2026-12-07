@@ -1,7 +1,8 @@
 /*
  * The EXTERN block: EXTERN "kind" [LIB "name"] ... END EXTERN
  * (docs/basic.md, "EXTERN blocks"), as fbc reads it
- * (parser-compound-extern.bas).
+ * (parser-compound-extern.bas); and EXTERN name AS type, which declares a
+ * variable defined further on (rule_extern_names).
  *
  * In fbc the block names the procedures and variables in it as C, C++ or
  * Windows code does, for the linker; LIB names a library to link with.
@@ -32,20 +33,14 @@ static bool literal_is(const parser_t *p, token_t t, const char *word) {
 
 /**
  * Reads the kind of an EXTERN block, a string that must be one of the
- * names fbc knows (case ignored): any other is a SYNTAX ERROR. Without a
- * string, EXTERN is fbc's EXTERN name AS type, a variable defined
- * elsewhere, whose name is expected.
+ * names fbc knows (case ignored): any other is a SYNTAX ERROR.
  *
- * @param p  the parser, past EXTERN
+ * @param p  the parser, past EXTERN, at the string
  */
 static void extern_kind(parser_t *p) {
     static const char *const kinds[] = { "C", "C++", "WINDOWS", "WINDOWS-MS", "RTLIB" };
 
     token_t t = lexer_peek(&p->lx);
-    if (t.type != TOK_STRING_LITERAL) {
-        parser_raise(p, t.type == TOK_IDENTIFIER ? BASIC_ERR_SYNTAX : BASIC_ERR_EXPECTED_IDENTIFIER,
-                     t.line);
-    }
     for (uint32_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
         if (literal_is(p, t, kinds[i])) {
             lexer_next(&p->lx);
@@ -58,7 +53,8 @@ static void extern_kind(parser_t *p) {
 /**
  * Reads EXTERN "kind" [LIB "name"] ... END EXTERN. Its statements go
  * where the block stands, as if written there: the list of them, or NULL
- * for none, which the list it is added to takes as it is.
+ * for none, which the list it is added to takes as it is. Without the
+ * string, it is EXTERN name AS type, ..., whose DIM it gives.
  *
  * @param p  the parser
  * @return   the first of its statements, the rest following; or NULL
@@ -66,6 +62,9 @@ static void extern_kind(parser_t *p) {
 ast_node_t *rule_extern(parser_t *p) {
     token_t t = lexer_next(&p->lx);
     parser_top_level(p, t.line);
+    if (lexer_peek(&p->lx).type != TOK_STRING_LITERAL) {
+        return rule_extern_names(p, t.line);
+    }
     extern_kind(p);
 
     /* LIB "name": a library for the linker, of no use here. */

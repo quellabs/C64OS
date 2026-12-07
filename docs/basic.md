@@ -364,7 +364,9 @@ that element, and the array is no longer changed through it.
 
 A variable declared inside a `SUB` or `FUNCTION` belongs to it (see below);
 one declared in the main program belongs to the main program, and to
-procedures only if declared `DIM SHARED`. As in FreeBASIC, a `SHARED`
+procedures only if declared `DIM SHARED` (`STATIC SHARED` is the same,
+and `VAR SHARED name = value` takes its type from its value, as `VAR`
+does). As in FreeBASIC, a `SHARED`
 variable is made before the program runs, with its starting value: that
 value must be known by then (`?EXPECTED CONSTANT ERROR`; a `STRING` has
 none, `?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`, a `STRING * n` or
@@ -1343,7 +1345,11 @@ WEND
   loop by its `TYPE`'s operators (see Objects).
 - `END` ends the program. `END code` gives FreeBASIC's exit code, a
   number: it is worked out (`END f()` calls `f`), but SIXTYFOUR OS has no
-  use for it.
+  use for it. `STOP` and `SYSTEM` do the same, with or without a code
+  (`STOP 1`, `SYSTEM(1)`), as in FreeBASIC, where they are run-time
+  procedures: their names cannot be variables (`DIM stop` is
+  `?DUPLICATED DEFINITION ERROR`), a string as the code is `?TYPE
+  MISMATCH ERROR` and two codes `?ARGUMENT COUNT MISMATCH ERROR`.
 
 ## SUBs and FUNCTIONs
 
@@ -1590,6 +1596,43 @@ PRINT Shapes.count; Shapes.sides       '  1  4
 - A program's own `NAMESPACE SixtyFour` takes that name from the system's
   (see "The SixtyFour namespace"): from there on `SixtyFour.name` is the
   program's.
+
+### EXTERN variables
+
+`EXTERN name AS type` declares a variable of the program, as in
+FreeBASIC, where another module would define it: a `DIM`, `STATIC`,
+`VAR` or `REDIM` of the name in the main program or a namespace, outside
+any block, defines it, `SHARED` (seen in every procedure) and made by the
+rules of `DIM SHARED`, its starting value known before the program runs.
+Several names may follow (`EXTERN a AS INTEGER, b AS STRING`, or
+`EXTERN AS INTEGER a, b`), with dimensions (`EXTERN t(1 TO 3) AS DOUBLE`,
+`EXTERN d() AS INTEGER` for one `REDIM` sizes) and `ALIAS "name"` after
+the name, which names it for the linker only. It stands where `DIM
+SHARED` may.
+
+```basic
+EXTERN total AS INTEGER
+SUB add (n AS INTEGER)
+    total += n                 ' the program's, as if DIM SHARED
+END SUB
+DIM total AS INTEGER = 10
+add 5
+PRINT total                    ' 15
+```
+
+The definition must match: another kind of type, `CONST` or not, or a
+`STRING * n` for a `STRING` is `?DUPLICATED DEFINITION ERROR`; another
+`TYPE`, length or `BYREF` `?TYPE MISMATCH ERROR`; an array and not one,
+or another number of dimensions, `?WRONG NUMBER OF DIMENSIONS ERROR`;
+other bounds `?ARRAY BOUNDARIES DO NOT MATCH THE ORIGINAL EXTERN
+DECLARATION ERROR`; fixed bounds for one a `REDIM` sizes, or the other
+way round, `?EXPECTED VAR-LEN ARRAY ERROR`. The same `EXTERN` twice is
+allowed; one after the variable's `DIM` is `?DUPLICATED DEFINITION
+ERROR`. A starting value in it is `?EXTERN OR COMMON VARIABLES CANNOT BE
+INITIALIZED ERROR`, no `AS type` `?DEFAULT TYPES ...`. A variable used
+but never defined is `?UNDEFINED REFERENCE ERROR`, as fbc's linker
+reports it; only `LBOUND` and `UBOUND` of one with fixed bounds work
+without it.
 
 ### EXTERN blocks
 
@@ -2036,7 +2079,41 @@ program sees that it is not running on Windows.
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `VALINT(s)`, `VALLNG(s)`, `VALUINT(s)`, `VALULNG(s)` (see below), `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)`; to a type: `CBYTE`, `CUBYTE`, `CSHORT`, `CUSHORT`, `CINT`, `CUINT`, `CLNG`, `CULNG`, `CLNGINT`, `CULNGINT`, `CSNG`, `CDBL`, `CSIGN`, `CUNSG`, `CAST(type, x)` (see below) |
 | Choosing | `IIF(condition, yes, no)` (see below) |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (the clock's time, `"hh:mm:ss"`), `DATE` (its date, `"mm-dd-yyyy"`, as in FreeBASIC) |
+| Sizes | `SIZEOF(type)` or `SIZEOF(x)`, and `LEN(type)` (see below) |
 | System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none) and `ERL` (its line; see "Handling errors") |
+
+`SIZEOF` gives the bytes a type, or a value's type, takes in FreeBASIC
+on a 64-bit machine, an `INTEGER` known before the program runs (it may
+be a `CONST`'s value or an array field's bound). Nothing in SIXTYFOUR OS
+lays memory out so, but a program written for fbc gets the numbers it
+expects:
+
+- a number its size (`BYTE` 1 ... `LONGINT`, `INTEGER` and `DOUBLE` 8),
+  a `BOOLEAN` 1;
+- a `STRING` 24, fbc's descriptor; a `STRING * n` n + 1, for the zero
+  byte fbc keeps after it; a `ZSTRING * n` n, a `ZSTRING` alone 1; `ANY`
+  0;
+- a record its fields, each at the next place its alignment allows (its
+  size for a number, 8 for a `STRING`, 1 for a `STRING * n`, the largest
+  of its fields' for a record; `FIELD = n` makes it at most n), the
+  whole padded to the largest alignment: `TYPE T` with `a AS BYTE` and
+  `b AS DOUBLE` is 16, with `FIELD = 1` 9. A base comes first, `OBJECT`
+  takes 8 bytes, an array field its elements, and one a `REDIM` sizes 48
+  bytes and 24 for each dimension (fbc's descriptor);
+- of a value, its type's size, worked out as fbc does: `SIZEOF(n + 1)`
+  for a `BYTE` `n` is 8 (an `INTEGER`), `SIZEOF(a)` of a whole array one
+  element's. A string known before the program runs counts its
+  characters and fbc's zero byte (`SIZEOF("ab")` is 3, also `"a" + "b"`
+  and `CHR(65, 66)`); any other `STRING` value is 24.
+
+As in fbc, a type is read first: a type's keyword, or a name that is a
+`TYPE`'s (even if a variable has it too), or `Type.field` for the
+field's size (`Type.field + 1` is `?EXPECTED ')' ERROR`). `LEN` of a
+type is the same as `SIZEOF`; `LEN` of a value that is no string gives
+its `SIZEOF` too (a record's, unless an `OPERATOR LEN` takes it),
+`LEN` of a `STRING * n` n. `SIZEOF()` is `?EXPECTED EXPRESSION ERROR`,
+`SIZEOF(INTEGER, 2)` `?EXPECTED ')' ERROR`, a name of nothing `?VARIABLE
+NOT DECLARED ERROR`.
 
 `RND` gives the numbers FreeBASIC's own generators give, so a program
 seeded the same way gets the same numbers. `RANDOMIZE seed` restarts the
@@ -2205,7 +2282,7 @@ EXPRESSION ERROR` for an array.
 |---|---|
 | `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value; a `FUNCTION`, or a member procedure that is not `STATIC`, written `CONSTRUCTOR` or `DESTRUCTOR` after its parameters, and `EXPORT` after that; an `EXTERN` block of a kind fbc does not know; `[` after a `FUNCTION`'s value, a run-time function's, an operation or a property (`f()[0]`, `LEFT(s, 2)[0]`, `(s + "c")[0]`), or a value put into a character of an `IIF` |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
-| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`); a sign or nothing where a reference's variable goes (`DIM BYREF r AS INTEGER = -i`) (*before*) |
+| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`); a sign or nothing where a reference's variable goes (`DIM BYREF r AS INTEGER = -i`) (*before*); `DIM`, `VAR`, `STATIC`, `REDIM` or `EXTERN` without a name (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
 | `EXPECTED ';'` | anything but `;` after `SPC(n)`, `TAB(n)` or `USING`'s format, or between `USING`'s values (*before*) |
 | `EXPECTED FILE NUMBER EXPRESSION` | `#` without a number after it (`WIDTH #`) (*before*) |
@@ -2220,7 +2297,7 @@ EXPRESSION ERROR` for an array.
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
-| `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set; a list in parentheses where one value goes (`DIM n AS INTEGER = (1, 2)`, `f((1, 2))`, `n = TYPE(1, 2)`) (*before*) |
+| `EXPECTED ')'` | a `)` missing; arguments to a procedure without parameters (`f(1)`); more than one index for a property that is set; a list in parentheses where one value goes (`DIM n AS INTEGER = (1, 2)`, `f((1, 2))`, `n = TYPE(1, 2)`) (*before*); `SIZEOF(INTEGER, 2)`, `SIZEOF(Type.field + 1)`, `LEN(a())` (*before*) |
 | `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), or after a block's first line; arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()`; `ANY`, `BYVAL` or `BYREF` as a statement; `[` after a literal, a `CONST`, a `SUB`, `MID`, an `IIF` of numbers, or a field of a `FUNCTION`'s value (`"abc"[1]`, `f().s[0]`) (*before*) |
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing after `LINE INPUT` (*before*) |
 | `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
@@ -2231,8 +2308,8 @@ EXPRESSION ERROR` for an array.
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF` (*before*) |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
@@ -2251,7 +2328,7 @@ EXPRESSION ERROR` for an array.
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array; a name without dimensions in a `REDIM`, or a field in a `REDIM SHARED` (*before*) |
-| `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`); a `REDIM` of an array whose bounds are numbers or `CONST`s, without a type, or of a field that is no array sized later (*before*) |
+| `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`); a `REDIM` of an array whose bounds are numbers or `CONST`s, without a type, or of a field that is no array sized later (*before*); an `EXTERN` array a `REDIM` sizes defined with fixed bounds, or the other way round (*before*) |
 | `SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE` | a `.` after a variable or array element that holds no record (`s.x` for a `STRING s`); after a field or a `FUNCTION`'s value it is `EXPECTED END-OF-LINE`, as in fbc (*before*) |
 | `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE`; what a reference refers to, if no variable, element or field of its type, or a `CONST` one for a reference that is not `CONST`; `ANY` as a reference's type (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
@@ -2291,10 +2368,12 @@ EXPRESSION ERROR` for an array.
 | `INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS` | `FOR`, `STEP` or `NEXT` whose parameter is no record of its `TYPE` (*before*) |
 | `CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE` | `LET (BYVAL b AS Type)` in that `TYPE` (*before*) |
 | `EXPECTED '='` | a variable or field alone as a statement, `v` or `r.x` (or a conversion that stands for one, `CINT(n)`), or with values after it as if it were a `SUB`, `v 1`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`, `a(1)(2) = 3`); a character of a string alone, or with more after it than `=` and a value (`s[0]`, `s[0].x = 1`) (*before*) |
-| `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*) |
+| `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*); an `EXTERN` variable used but never defined (*before*) |
+| `EXTERN OR COMMON VARIABLES CANNOT BE INITIALIZED` | a starting value in `EXTERN name AS type = ...`, or for a `STATIC` field in its `TYPE` (*before*) |
+| `ARRAY BOUNDARIES DO NOT MATCH THE ORIGINAL EXTERN DECLARATION` | an `EXTERN` array, or a `STATIC` array field, defined with other bounds (*before*) |
 | `FIELDS CANNOT BE NAMED AS KEYWORDS IN TYPE'S THAT CONTAIN MEMBER FUNCTIONS OR IN CLASS'ES` | a field named `END`, `DIM` and the like in a `TYPE` with member procedures (*before*) |
 | `RECURSIVE TYPE NOT ALLOWED` | a `TYPE` that holds itself, through its fields or theirs, or an alias that stands for itself (*before*) |
-| `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM` |
+| `WRONG NUMBER OF DIMENSIONS` | an array used with the wrong number of indexes (*before*), or given another number of dimensions by `REDIM`; an `EXTERN` variable defined with another number of dimensions, or as an array or not (*before*) |
 | `ILLEGAL OUTSIDE A FOR COMPOUND STATEMENT` | `EXIT FOR` or `CONTINUE FOR` outside a `FOR`; likewise `DO` and `WHILE` (*before*) |
 | `ILLEGAL OUTSIDE A SUB BLOCK`, `ILLEGAL OUTSIDE A FUNCTION BLOCK` | `EXIT SUB` or `RETURN` outside a `SUB` (`RETURN` may leave a constructor, destructor or property's setter too, but `EXIT SUB` not a setter); `EXIT FUNCTION`, `RETURN value` or `FUNCTION = value` outside a `FUNCTION` (a getter takes `RETURN value`, not `EXIT FUNCTION`) (*before*) |
 | `ILLEGAL OUTSIDE A CONSTRUCTOR, DESTRUCTOR, FUNCTION, OPERATOR, PROPERTY OR SUB BLOCK` | `RETURN` in the main program (*before*) |

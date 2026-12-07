@@ -35,6 +35,9 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     p->types         = NULL;
     p->owner         = NULL;
     p->next          = NULL;
+    p->no_equal      = false;
+    p->reference     = false;
+    p->external      = false;
 }
 
 /**
