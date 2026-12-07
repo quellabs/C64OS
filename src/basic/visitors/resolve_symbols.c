@@ -969,13 +969,14 @@ static bool uses_local(const ast_node_t *node) {
 }
 
 /**
- * Resolves the values a procedure's parameters pass when a call leaves
- * them out, where the procedure is declared: outside it, so they see none
- * of its parameters, and of a member procedure's TYPE only the STATIC
- * fields and CONSTs (a field is ONLY STATIC MEMBERS CAN BE ACCESSED ...).
- * A variable of the main program's own is LOCAL SYMBOLS CAN'T BE
- * REFERENCED, as fbc says: a call may be anywhere, so only SHARED ones
- * may be used.
+ * Resolves the types of a procedure's parameters, and the values they
+ * pass when a call leaves them out, where the procedure is declared, as
+ * fbc does: outside it, so they see none of its parameters (SUB f(a AS
+ * INTEGER, b AS TYPEOF(a)) is VARIABLE NOT DECLARED), and of a member
+ * procedure's TYPE only the STATIC fields and CONSTs (a field is ONLY
+ * STATIC MEMBERS CAN BE ACCESSED ...). In a value, a variable of the main
+ * program's own is LOCAL SYMBOLS CAN'T BE REFERENCED, as fbc says: a call
+ * may be anywhere, so only SHARED ones may be used.
  *
  * @param r      the pass
  * @param node   the SUB, FUNCTION or DECLARE
@@ -986,7 +987,8 @@ static void parameter_defaults(resolver_t *r, const ast_node_t *node, const symb
     const symbol_t *within    = r->s->within;
     r->procedure              = NULL;
     r->s->within              = owner;
-    for (const ast_node_t *param = node->a; param; param = param->next) {
+    for (ast_node_t *param = node->a; param; param = param->next) {
+        resolve_length(r, param);
         ast_walk(&r->base, param->b);
         if (uses_local(param->b)) {
             semantic_raise(r->s, BASIC_ERR_LOCAL_REFERENCED, param->line);
@@ -1015,6 +1017,7 @@ static void procedure(resolver_t *r, ast_node_t *node) {
         r->s->scope = home;
     }
     parameter_defaults(r, node, node->symbol->owner);
+    collect_late_signature(r->s, node); /* may give it its DECLARE's symbol */
     resolve_result(r, node);
     r->procedure = node->symbol;
     r->s->within = node->symbol->owner;
@@ -1029,7 +1032,6 @@ static void procedure(resolver_t *r, ast_node_t *node) {
         bool     array = param->flags & AST_ARRAY;
         uint32_t flags = SYM_PARAMETER | (array ? SYM_DYNAMIC : 0);
         flags |= semantic_byref(param) ? SYM_BYREF : 0;
-        resolve_length(r, param);
         declare_typed(r, param, array ? SYM_ARRAY : SYM_VARIABLE, flags);
     }
 }
@@ -1954,8 +1956,9 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
     }
 
     field_values(r, node);
-    for (const ast_node_t *member = node->b; member; member = member->next) {
+    for (ast_node_t *member = node->b; member; member = member->next) {
         parameter_defaults(r, member, node->symbol);
+        collect_late_signature(r->s, member);
     }
     r->s->within = within;
 }
@@ -2889,10 +2892,8 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_DECLARE:
         resolve_result(r, node);
         resolve_length(r, node);
-        for (ast_node_t *param = node->a; param; param = param->next) {
-            resolve_length(r, param);
-        }
         parameter_defaults(r, node, NULL); /* the rest is its definition's to resolve */
+        collect_late_signature(r->s, node);
         return false;
     case AST_INPUT:
         r->inputs = node->b;

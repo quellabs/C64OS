@@ -23915,6 +23915,547 @@ static void test_preprocessor_builtin_macros(void) {
 }
 
 /**
+ * TYPEOF of an expression with names in it in the parameters of
+ * overloaded procedures, DECLAREs and member procedures, as in fbc
+ * 1.10.1: compared by the types they resolve to, where they stand. A
+ * parameter's type sees no parameter of its procedure.
+ */
+static void test_typeof_signatures(void) {
+    CHECK(prints("DIM SHARED gi AS INTEGER, gd AS DOUBLE\n"
+                 "SUB f OVERLOAD(a AS TYPEOF(gi + 1))\n"
+                 "  PRINT \"i\"\n"
+                 "END SUB\n"
+                 "SUB f(a AS TYPEOF(gd + 1))\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "f 2.5\n"
+                 "f 2",
+                 "d\n"
+                 "i\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gi + 1))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gi * 2))\n"
+                "END SUB\n"
+                "SUB f(a AS TYPEOF(gi + 1))\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "DECLARE SUB f(a AS TYPEOF(gi + 1))\n"
+                 "f 2.5\n"
+                 "SUB f(a AS INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB",
+                 " 2\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "DECLARE SUB f(a AS TYPEOF(gi + 1))\n"
+                "SUB f(a AS DOUBLE)\n"
+                "  PRINT a\n"
+                "END SUB",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(prints("DIM SHARED gb AS BYTE\n"
+                 "SUB f OVERLOAD(a AS TYPEOF(gb + gb))\n"
+                 "  PRINT \"x\"\n"
+                 "END SUB\n"
+                 "SUB f(a AS BYTE)\n"
+                 "  PRINT \"b\"\n"
+                 "END SUB\n"
+                 "f 1",
+                 "x\n"));
+    CHECK(stops("DIM SHARED gb AS BYTE\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gb + gb))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("FUNCTION g() AS SHORT\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "SUB f OVERLOAD(a AS TYPEOF(g()))\n"
+                "END SUB\n"
+                "SUB f(a AS SHORT)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 6));
+    CHECK(stops("DIM SHARED arr(3) AS LONG\n"
+                "SUB f OVERLOAD(a AS TYPEOF(arr(0)))\n"
+                "END SUB\n"
+                "SUB f(a AS LONG)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("TYPE T\n"
+                "  x AS SHORT\n"
+                "END TYPE\n"
+                "DIM SHARED r AS T\n"
+                "SUB f OVERLOAD(a AS TYPEOF(r.x))\n"
+                "END SUB\n"
+                "SUB f(a AS SHORT)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 7));
+    CHECK(stops("DIM SHARED s AS STRING\n"
+                "SUB f OVERLOAD(a AS TYPEOF(LEN(s)))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gi = 1))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED s AS STRING\n"
+                "SUB f OVERLOAD(a AS TYPEOF(s + \"x\"))\n"
+                "END SUB\n"
+                "SUB f(a AS STRING)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gs AS SINGLE\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gs * 2))\n"
+                "END SUB\n"
+                "SUB f(a AS SINGLE)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gs AS SINGLE\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gs * 2.0))\n"
+                "END SUB\n"
+                "SUB f(a AS DOUBLE)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("CONST k = 5\n"
+                "SUB f OVERLOAD(a AS TYPEOF(k + 1))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "FUNCTION f OVERLOAD(a AS INTEGER) AS TYPEOF(gi + 1.5)\n"
+                 "  RETURN a\n"
+                 "END FUNCTION\n"
+                 "FUNCTION f(a AS DOUBLE) AS DOUBLE\n"
+                 "  RETURN a\n"
+                 "END FUNCTION\n"
+                 "PRINT f(1)",
+                 " 1\n"));
+    CHECK(stops("TYPE T\n"
+                "  x AS SHORT\n"
+                "  DECLARE SUB m OVERLOAD(a AS TYPEOF(x + 1))\n"
+                "  DECLARE SUB m(a AS INTEGER)\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 3));
+    CHECK(prints("DIM SHARED gu AS ULONG\n"
+                 "SUB f OVERLOAD(a AS TYPEOF(-gu))\n"
+                 "END SUB\n"
+                 "SUB f(a AS ULONG)\n"
+                 "END SUB",
+                 ""));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gi \\ 2))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gi / 2))\n"
+                "END SUB\n"
+                "SUB f(a AS DOUBLE)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("SUB f OVERLOAD(a AS TYPEOF(nope + 1))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(IIF(gi, 1, 2)))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(CSNG(gi)))\n"
+                "END SUB\n"
+                "SUB f(a AS SINGLE)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("TYPE T\n"
+                "  x AS SHORT\n"
+                "  DECLARE SUB m(a AS TYPEOF(x))\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 3));
+    CHECK(stops("TYPE T\n"
+                "  x AS SHORT\n"
+                "  DECLARE SUB m(a AS TYPEOF(x + 1))\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 3));
+    CHECK(stops("TYPE T\n"
+                "  STATIC x AS SHORT\n"
+                "  z AS INTEGER\n"
+                "  DECLARE SUB m OVERLOAD(a AS TYPEOF(x + 1))\n"
+                "  DECLARE SUB m(a AS INTEGER)\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "TYPE T\n"
+                "  z AS INTEGER\n"
+                "  DECLARE SUB m OVERLOAD(a AS TYPEOF(gi + 1))\n"
+                "  DECLARE SUB m(a AS INTEGER)\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(prints("DIM SHARED gi AS INTEGER, gd AS DOUBLE\n"
+                 "TYPE T\n"
+                 "  z AS INTEGER\n"
+                 "  DECLARE SUB m OVERLOAD(a AS TYPEOF(gi + 1))\n"
+                 "  DECLARE SUB m(a AS TYPEOF(gd + 1))\n"
+                 "END TYPE\n"
+                 "SUB T.m(a AS INTEGER)\n"
+                 "  PRINT \"i\"\n"
+                 "END SUB\n"
+                 "SUB T.m(a AS DOUBLE)\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.m 2.5\n"
+                 "v.m 2",
+                 "d\n"
+                 "i\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "TYPE T\n"
+                "  z AS INTEGER\n"
+                "  DECLARE SUB m(a AS TYPEOF(gi + 1))\n"
+                "END TYPE\n"
+                "SUB T.m(a AS DOUBLE)\n"
+                "END SUB",
+                BASIC_ERR_DECLARATION_OUTSIDE_CLASS, 6));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "TYPE T\n"
+                 "  z AS INTEGER\n"
+                 "  DECLARE SUB m(a AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.m(a AS TYPEOF(gi + 1))\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.m 3",
+                 " 3\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "TYPE T\n"
+                "  z AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(a AS TYPEOF(gi + 1))\n"
+                "  DECLARE CONSTRUCTOR(a AS INTEGER)\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "NAMESPACE N\n"
+                 "  DECLARE SUB f OVERLOAD(a AS TYPEOF(gi + 1))\n"
+                 "  DECLARE SUB f(a AS DOUBLE)\n"
+                 "END NAMESPACE\n"
+                 "SUB N.f(a AS INTEGER)\n"
+                 "  PRINT \"i\"\n"
+                 "END SUB\n"
+                 "SUB N.f(a AS DOUBLE)\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "N.f 2\n"
+                 "N.f 2.5",
+                 "i\n"
+                 "d\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "NAMESPACE N\n"
+                "  SUB f OVERLOAD(a AS TYPEOF(gi + 1))\n"
+                "  END SUB\n"
+                "  SUB f(a AS INTEGER)\n"
+                "  END SUB\n"
+                "END NAMESPACE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "DECLARE SUB f OVERLOAD(a AS TYPEOF(gi + 1))\n"
+                 "DECLARE SUB f(a AS DOUBLE)\n"
+                 "f 2\n"
+                 "SUB f(a AS INTEGER)\n"
+                 "  PRINT \"i\"\n"
+                 "END SUB\n"
+                 "SUB f(a AS DOUBLE)\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB",
+                 "i\n"));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "DECLARE SUB f OVERLOAD(a AS INTEGER)\n"
+                 "DECLARE SUB f(a AS DOUBLE)\n"
+                 "SUB f(a AS TYPEOF(gi + 1))\n"
+                 "  PRINT \"i\"\n"
+                 "END SUB\n"
+                 "SUB f(a AS DOUBLE)\n"
+                 "  PRINT \"d\"\n"
+                 "END SUB\n"
+                 "f 2\n"
+                 "f 1.5",
+                 "i\n"
+                 "d\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "DECLARE SUB f OVERLOAD(a AS TYPEOF(gi + 1))\n"
+                "DECLARE SUB f(a AS INTEGER)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "DECLARE FUNCTION f(a AS TYPEOF(gi + 1)) AS INTEGER\n"
+                "FUNCTION f(a AS INTEGER) AS DOUBLE\n"
+                "  RETURN 1\n"
+                "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 3));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "TYPE T\n"
+                "  z AS INTEGER\n"
+                "  DECLARE OPERATOR +=(a AS TYPEOF(gi + 1))\n"
+                "  DECLARE OPERATOR +=(a AS INTEGER)\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 5));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "DECLARE SUB f OVERLOAD(a AS INTEGER)\n"
+                "SUB f(a AS TYPEOF(gi + 1), b AS INTEGER = 2)\n"
+                "  DIM c AS INTEGER = 7\n"
+                "  GOTO x\n"
+                "  PRINT \"no\"\n"
+                "  x:\n"
+                "  PRINT a; b; c\n"
+                "END SUB\n"
+                "SUB f(a AS DOUBLE)\n"
+                "END SUB\n"
+                "f 4",
+                BASIC_ERR_AMBIGUOUS_OVERLOAD, 12));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gi + 1), b AS TYPEOF(a * 2))\n"
+                "  PRINT a; b\n"
+                "END SUB\n"
+                "SUB f(a AS DOUBLE)\n"
+                "END SUB\n"
+                "f 4, 5",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(stops("SUB f(a AS INTEGER, b AS TYPEOF(a))\n"
+                "  PRINT b\n"
+                "END SUB\n"
+                "f 1, 2",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("SUB f(a AS INTEGER, b AS TYPEOF(a + 1))\n"
+                "  PRINT b\n"
+                "END SUB\n"
+                "f 1, 2",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("DIM SHARED a AS DOUBLE\n"
+                 "SUB f(a AS INTEGER, b AS TYPEOF(a))\n"
+                 "  PRINT b\n"
+                 "END SUB\n"
+                 "f 1, 2.5",
+                 " 2.5\n"));
+    CHECK(prints("DIM SHARED a AS DOUBLE\n"
+                 "SUB f(a AS INTEGER, b AS TYPEOF(a + 1))\n"
+                 "  PRINT b\n"
+                 "END SUB\n"
+                 "f 1, 2.5",
+                 " 2.5\n"));
+    CHECK(prints("DIM SHARED a AS DOUBLE\n"
+                 "FUNCTION f(a AS INTEGER) AS TYPEOF(a)\n"
+                 "  RETURN 2.5\n"
+                 "END FUNCTION\n"
+                 "PRINT f(1)",
+                 " 2.5\n"));
+    CHECK(stops("TYPE T\n"
+                "  x AS SHORT\n"
+                "  DECLARE SUB m(a AS INTEGER)\n"
+                "END TYPE\n"
+                "SUB T.m(a AS TYPEOF(x))\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 5));
+    CHECK(stops("TYPE T\n"
+                "  x AS SHORT\n"
+                "  DECLARE SUB m(a AS INTEGER)\n"
+                "END TYPE\n"
+                "SUB T.m(a AS TYPEOF(x + 1))\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_ONLY_STATIC_MEMBERS, 5));
+    CHECK(stops("TYPE T\n"
+                "  STATIC x AS DOUBLE\n"
+                "  DECLARE SUB m(a AS DOUBLE)\n"
+                "END TYPE\n"
+                "DIM T.x AS DOUBLE\n"
+                "SUB T.m(a AS TYPEOF(x + 1))\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "DIM v AS T\n"
+                "v.m 2.5",
+                BASIC_ERR_EMPTY_TYPE, 4));
+    CHECK(stops("TYPE T\n"
+                "  STATIC x AS DOUBLE\n"
+                "  DECLARE SUB m(a AS TYPEOF(x * 2))\n"
+                "END TYPE\n"
+                "DIM T.x AS DOUBLE\n"
+                "SUB T.m(a AS DOUBLE)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "DIM v AS T\n"
+                "v.m 2.5",
+                BASIC_ERR_EMPTY_TYPE, 4));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "SUB f(a AS TYPEOF(gi + 1) = 3)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "f",
+                 " 3\n"));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "SUB f(a() AS TYPEOF(gi + 1))\n"
+                 "  PRINT a(0)\n"
+                 "END SUB\n"
+                 "DIM x(2) AS INTEGER\n"
+                 "f x()",
+                 " 0\n"));
+    CHECK(prints("DIM x AS INTEGER\n"
+                 "SUB f(a AS TYPEOF(x + 1))\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "f 2.5",
+                 " 2\n"));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(x + 1))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "TYPE V\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "OPERATOR +(a AS V, b AS TYPEOF(gi + 1)) AS V\n"
+                "  RETURN a\n"
+                "END OPERATOR\n"
+                "OPERATOR +(a AS V, b AS INTEGER) AS V\n"
+                "  RETURN a\n"
+                "END OPERATOR",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "TYPE V\n"
+                 "  n AS INTEGER\n"
+                 "END TYPE\n"
+                 "OPERATOR +(a AS V, b AS TYPEOF(gi + 1)) AS V\n"
+                 "  PRINT \"i\"\n"
+                 "  RETURN a\n"
+                 "END OPERATOR\n"
+                 "OPERATOR +(a AS V, b AS DOUBLE) AS V\n"
+                 "  PRINT \"d\"\n"
+                 "  RETURN a\n"
+                 "END OPERATOR\n"
+                 "DIM v AS V\n"
+                 "v = v + 1\n"
+                 "v = v + 1.5",
+                 "i\n"
+                 "d\n"));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "TYPE T\n"
+                 "  z AS INTEGER\n"
+                 "  DECLARE STATIC SUB m(a AS TYPEOF(gi + 1))\n"
+                 "  DECLARE CONST SUB c(a AS TYPEOF(gi + 1))\n"
+                 "END TYPE\n"
+                 "SUB T.m(a AS INTEGER)\n"
+                 "  PRINT \"m\"; a\n"
+                 "END SUB\n"
+                 "SUB T.c(a AS INTEGER)\n"
+                 "  PRINT \"c\"; a\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "T.m 1\n"
+                 "v.c 2",
+                 "m 1\n"
+                 "c 2\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "TYPE T\n"
+                "  z AS INTEGER\n"
+                "  DECLARE SUB m(a AS TYPEOF(gi + 1))\n"
+                "END TYPE\n"
+                "STATIC SUB T.m(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_STATIC_NOT_IN_DECLARE, 6));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "TYPE T\n"
+                 "  z AS INTEGER\n"
+                 "  DECLARE SUB m(a AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB T.m(a AS TYPEOF(gi + 1))\n"
+                 "  GOTO e\n"
+                 "  PRINT \"no\"\n"
+                 "  e:\n"
+                 "  PRINT z + a\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.z = 4\n"
+                 "v.m 3",
+                 " 7\n"));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "TYPE T\n"
+                 "  z AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR(a AS TYPEOF(gi + 1))\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T(a AS INTEGER)\n"
+                 "  z = a\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM v AS T = T(5)\n"
+                 "PRINT v.z",
+                 " 5\n"));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "TYPE T\n"
+                 "  z AS INTEGER\n"
+                 "  DECLARE PROPERTY p(a AS TYPEOF(gi + 1)) AS INTEGER\n"
+                 "  DECLARE PROPERTY p(a AS TYPEOF(gi + 1), v AS INTEGER)\n"
+                 "END TYPE\n"
+                 "PROPERTY T.p(a AS INTEGER) AS INTEGER\n"
+                 "  RETURN z + a\n"
+                 "END PROPERTY\n"
+                 "PROPERTY T.p(a AS INTEGER, v AS INTEGER)\n"
+                 "  z = v\n"
+                 "END PROPERTY\n"
+                 "DIM t1 AS T\n"
+                 "t1.p(0) = 3\n"
+                 "PRINT t1.p(1)",
+                 " 4\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f(a AS TYPEOF(gi + 1))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "DECLARE SUB f(a AS TYPEOF(gi + 1))\n"
+                "DECLARE SUB f(a AS INTEGER)",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "TYPE T\n"
+                "  z AS INTEGER\n"
+                "  DECLARE SUB m(a AS TYPEOF(gi + 1))\n"
+                "END TYPE\n"
+                "SUB T.m(a AS INTEGER)\n"
+                "END SUB\n"
+                "SUB T.m(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 8));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "DECLARE SUB f(a AS TYPEOF(gi + 1), b AS INTEGER = 9)\n"
+                 "SUB f(a AS INTEGER, b AS INTEGER)\n"
+                 "  PRINT a; b\n"
+                 "END SUB\n"
+                 "f 1",
+                 " 1 9\n"));
+}
+
+/**
  * __FB_ARGC__, as in fbc 1.10.1: a LONG of the main program's own, 1 as a
  * program here has no arguments; no constant, not seen in procedures,
  * defined for #IFDEF. Also DEFINED, a keyword in a program; a field's
@@ -25621,4 +26162,5 @@ void test_interpreter(void) {
     test_stray_characters();
     test_small_gaps();
     test_fb_argc();
+    test_typeof_signatures();
 }

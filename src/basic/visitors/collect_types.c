@@ -351,8 +351,10 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     for (ast_node_t *param = decl->a; param; param = param->next) {
         resolve_typeof_early(s, param); /* compared below */
     }
+    bool late = collect_late(decl); /* compared then: collect_late_method */
     for (const symbol_t *m = *list; m; m = m->next) {
-        if (symbols_named(m, decl->text, decl->length) && clashes(s, m, decl)) {
+        if (symbols_named(m, decl->text, decl->length) && !late && !(m->flags & SYM_LATE)
+            && clashes(s, m, decl)) {
             semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);
         }
     }
@@ -372,6 +374,7 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     m->flags |= (decl->flags & AST_ABSTRACT) ? SYM_ABSTRACT : 0;
     m->flags |= (decl->flags & AST_CONST_SELF) ? SYM_CONST_SELF : 0;
     m->flags |= (decl->flags & AST_READONLY) ? SYM_READONLY : 0;
+    m->flags |= late ? SYM_LATE : 0;
     decl->symbol = m;
     if (decl->flags & AST_CONSTRUCTOR) {
         m->flags |= SYM_CONSTRUCTOR;
@@ -386,6 +389,31 @@ static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast
     }
     if (!(decl->flags & AST_CONSTRUCTOR)) {
         link_override(s, type, m, decl);
+    }
+}
+
+/**
+ * Checks a member procedure's DECLARE whose parameters' types waited for
+ * resolve_symbols (SYM_LATE), now resolved where the TYPE stands, against
+ * the others of its name in its TYPE's list, as add_method does the rest:
+ * a clash is DUPLICATED DEFINITION at the later of the two, as in fbc.
+ *
+ * @param s     the analysis
+ * @param decl  the DECLARE
+ */
+void collect_late_method(semantic_t *s, const ast_node_t *decl) {
+    const symbol_t *self = decl->symbol;
+    const symbol_t *type = self->owner;
+    const symbol_t *list = (decl->flags & AST_CONSTRUCTOR)  ? type->constructors
+                           : (decl->flags & AST_DESTRUCTOR) ? type->destructor
+                                                            : type->methods;
+    for (const symbol_t *m = list; m; m = m->next) {
+        if (m != self && !(m->flags & SYM_LATE) && symbols_named(m, decl->text, decl->length)
+            && clashes(s, m, decl)) {
+            semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION,
+                           m->line > decl->line ? m->line : decl->line);
+            return;
+        }
     }
 }
 

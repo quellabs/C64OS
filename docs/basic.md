@@ -203,11 +203,16 @@ result's type, a field's. As in FreeBASIC:
   ERROR`). `TYPEOF` alone, as a value, is `?EXPECTED END-OF-LINE ERROR`
   (`PRINT TYPEOF(1)`), and `TYPEOF` is no name a program may declare.
 
-Not yet: `TYPEOF` of an expression with names in it that is no variable
-alone (`TYPEOF(n + 1)`) in the parameters of overloaded procedures or of
-a `DECLARE`; there, two such parameters count as the same type if they
-are written alike. A variable alone (`TYPEOF(n)`) and expressions
-without names work there as anywhere.
+In a procedure's parameters, `TYPEOF` is resolved where the procedure
+stands, as in FreeBASIC, outside it: a parameter's type sees no
+parameter of its own procedure (`SUB f(a AS INTEGER, b AS TYPEOF(a))`
+is `?VARIABLE NOT DECLARED ERROR`, or the type of a `SHARED` `a` above),
+and in a member procedure only the `STATIC` fields (`?ONLY STATIC
+MEMBERS CAN BE ACCESSED ... ERROR`). Overloads, a definition and its
+`DECLARE`, and member procedures are compared by the types their
+parameters resolve to: `TYPEOF(n + 1)` with `n` an `INTEGER` is the
+same as `INTEGER` (`?DUPLICATED DEFINITION ERROR` for two overloads
+that take it), and defines a `DECLARE` that says `INTEGER`.
 
 Numbers behave as in FreeBASIC:
 

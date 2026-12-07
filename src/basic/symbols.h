@@ -125,6 +125,8 @@ enum {
                                     is, but the main program's own */
     SYM_ENUM          = 1 << 26, /* an ENUM: a TYPE whose CONSTs are its elements */
     SYM_EXTERN        = 1 << 27, /* a variable EXTERN declares that nothing has defined yet */
+    SYM_LATE          = 1 << 28, /* a SUB or FUNCTION whose parameters' types wait for
+                                    resolve_symbols, which compares them then (TYPEOF(n + 1)) */
 };
 
 struct symbol {
