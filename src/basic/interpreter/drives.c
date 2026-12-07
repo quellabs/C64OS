@@ -38,6 +38,24 @@ void kernal_error(interp_t *in, int64_t code, uint32_t line) {
 }
 
 /**
+ * The name at an address a file.bi function is given in place of a string
+ * (FILELEN(p): fbc's parameter is a ZSTRING PTR): the ZSTRING there, read
+ * as through a pointer; at 0 none, "", as fbc takes a NULL.
+ *
+ * @param in    the interpreter
+ * @param node  the address's expression
+ * @return      the name, which the caller releases
+ */
+static basic_string_t *name_at(interp_t *in, const ast_node_t *node) {
+    uint64_t address = (uint64_t)eval_integer(in, node);
+    if (address == 0) {
+        return string_new(in->heap, "", 0, node->line);
+    }
+    pointer_check(in, address, 1, node->line);
+    return zstring_read(in, (const uint8_t *)(uintptr_t)address, node->line).string;
+}
+
+/**
  * Works out a path or file name, as the KERNAL takes it: NUL-terminated.
  *
  * @param in    the interpreter
@@ -45,7 +63,7 @@ void kernal_error(interp_t *in, int64_t code, uint32_t line) {
  * @param path  receives it (KERNAL_NAME_MAX + 1 bytes)
  */
 void eval_path(interp_t *in, const ast_node_t *node, char *path) {
-    basic_string_t *s      = eval_string(in, node);
+    basic_string_t *s      = node->type == TYPE_STRING ? eval_string(in, node) : name_at(in, node);
     uint32_t        length = string_length(s);
     const char     *text   = string_text(s);
 

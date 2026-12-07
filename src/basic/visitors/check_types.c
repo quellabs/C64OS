@@ -983,6 +983,28 @@ static void expect_array(semantic_t *s, ast_node_t *arg) {
 }
 
 /**
+ * Checks a name a file.bi function takes as a ZSTRING PTR, as fbc does:
+ * a string, whose text is passed, or a pointer or whole number, the
+ * address of the text (fbc warns: PASSING SCALAR AS POINTER); a floating
+ * number is INVALID DATA TYPES, anything else TYPE MISMATCH.
+ *
+ * @param s    the analysis
+ * @param arg  the argument
+ */
+static void expect_name(semantic_t *s, ast_node_t *arg) {
+    basic_type_t type = check_expression(s, arg);
+    if (type == TYPE_STRING) {
+        return;
+    }
+    if (type != TYPE_DOUBLE) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+    }
+    if (!numeric_whole(numeric_keyword(arg))) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, arg->line);
+    }
+}
+
+/**
  * Checks memory a built-in takes BYREF AS ANY, as fbc's CLEAR does: a
  * variable, element, field or what a pointer points to, of any type, whose
  * address is passed (the argument becomes @ of it); a number is taken for
@@ -1014,7 +1036,7 @@ static void expect_memory(semantic_t *s, ast_node_t *arg) {
  *
  * @param s       the analysis
  * @param arg     the argument
- * @param letter  D, S, X, A, V, T or R (builtins.h)
+ * @param letter  D, S, X, A, V, T, Z or R (builtins.h)
  */
 static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
     switch (letter) {
@@ -1032,6 +1054,9 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
         if (check_target(s, arg) != TYPE_DOUBLE) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
+        break;
+    case 'Z':
+        expect_name(s, arg);
         break;
     case 'T':
         if (check_target(s, arg) != TYPE_STRING) {

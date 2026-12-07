@@ -2182,6 +2182,13 @@ Besides `FILECOPY` and `FILEEXISTS` these are:
 
 Each may be called as a statement, its value let go: `FILEFLUSH 1`.
 
+`FILECOPY`, `FILEEXISTS`, `FILELEN` and `FILEDATETIME` take each name as
+FreeBASIC's `ZSTRING PTR` parameters do: a string, or a pointer or whole
+number that is the address of a `ZSTRING` (`FILELEN(p)`, `FILELEN(@z)`),
+read as through a pointer, so that its memory must hold its 0 character
+(`?ILLEGAL ADDRESS ERROR`); 0 is no name, a file that is not there. A
+floating-point number is `?INVALID DATA TYPES ERROR`.
+
 Reading and writing files:
 
 ```basic

@@ -5194,6 +5194,40 @@ static void test_screen_pointer(void) {
 }
 
 /**
+ * Tests file.bi's functions given the address of a name, as their
+ * ZSTRING PTR parameters take it: read as through a pointer, 0 none.
+ */
+static void test_file_names_at(void) {
+    CHECK(prints("#include \"file.bi\"\n"
+                 "DIM z AS ZSTRING * 12 = \"README.TXT\"\n"
+                 "DIM p AS ZSTRING PTR = @z\n"
+                 "PRINT FILELEN(p); FILELEN(\"README.TXT\"); FILELEN(z)\n"
+                 "DIM s AS STRING = \"README.TXT\"\n"
+                 "PRINT FILELEN(STRPTR(s)); FILELEN(0)\n"
+                 "PRINT FILEEXISTS(p); FILEDATETIME(p) > 0; FILEEXISTS(0)",
+                 " 12 12 12\n"
+                 " 12 0\n"
+                 "-1-1 0\n"));
+    CHECK(prints("#include \"file.bi\"\n"
+                 "DIM z AS ZSTRING * 12 = \"README.TXT\"\n"
+                 "FILECOPY @z, \"COPY.TXT\"\n"
+                 "PRINT FILELEN(\"COPY.TXT\")",
+                 " 12\n"));
+    CHECK(stops("#include \"file.bi\"\n"
+                "PRINT FILELEN(5)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 2));
+    CHECK(stops("#include \"file.bi\"\n"
+                "DIM d AS DOUBLE = 1\n"
+                "PRINT FILELEN(d)",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(stops("#include \"file.bi\"\n"
+                "DIM b AS UBYTE PTR = ALLOCATE(3)\n"
+                "b[0] = 65: b[1] = 66: b[2] = 67\n"
+                "PRINT FILELEN(b)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 4));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -27617,6 +27651,7 @@ void test_interpreter(void) {
     test_error_names();
     test_fb_argv();
     test_screen_pointer();
+    test_file_names_at();
     test_enums();
     test_enums_names();
     test_enums_scopes();
