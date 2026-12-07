@@ -83,6 +83,9 @@ void   array_shape(interp_t *in, const ast_node_t *range, array_shape_t *shape, 
 
 /* memory.c */
 place_t         place_at(uint8_t *at, const symbol_t *sym);
+cell_t          number_read(const uint8_t *at, token_type_t kind);
+void            number_write(uint8_t *at, token_type_t kind, cell_t value);
+bool            memory_holds_heap(const symbol_t *sym);
 uint8_t        *address_read(const uint8_t *at);
 void            address_write(uint8_t *at, const uint8_t *address);
 const symbol_t *place_record(const symbol_t *sym);
@@ -217,6 +220,14 @@ bool          file_at_end(const basic_file_t *f);
 void    file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line);
 double  file_function(interp_t *in, const ast_node_t *node);
 int64_t file_flush(interp_t *in, basic_file_t *f);
+
+/* file_binary.c */
+void   file_settle(interp_t *in, basic_file_t *f, uint32_t line);
+void   file_place(interp_t *in, basic_file_t *f, uint32_t line);
+void   exec_get_put(interp_t *in, const ast_node_t *node);
+cell_t eval_get_put(interp_t *in, const ast_node_t *node);
+void   exec_seek(interp_t *in, const ast_node_t *node);
+double file_location(interp_t *in, const ast_node_t *node);
 
 /* file_bi.c */
 double file_bi_function(interp_t *in, const ast_node_t *node);

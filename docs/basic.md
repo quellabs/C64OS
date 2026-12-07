@@ -119,12 +119,14 @@ A name starts with a letter or `_` and goes on with letters, digits and
 `_` (`_` alone is a line continuation), up to
 40 characters, all of which count. Names carry no type marks (no `$` or
 `%`): the type comes from the declaration. Keywords cannot be names,
-except of a record's fields (see "Records"); `DIM print AS INTEGER` is
-`?DUPLICATED DEFINITION ERROR`, as in FreeBASIC.
+except of a record's fields (see "Records") and of its member procedures,
+which may be named as any keyword but FreeBASIC's keywords proper and
+operators (`DECLARE FUNCTION get`, `SUB T.open`, then `v.get()`);
+`DIM print AS INTEGER` is `?DUPLICATED DEFINITION ERROR`, as in FreeBASIC.
 
 Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
-`DATE`, `EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOCATE`, `LOF`,
+`DATE`, `EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
 `MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
 `SCREENINFO`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`, `SCREENUNLOCK`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
@@ -2210,12 +2212,15 @@ CLOSE #2
 | `FOR INPUT` | reads; the file must exist |
 | `FOR OUTPUT` | writes; a missing file is made, an existing one emptied first |
 | `FOR APPEND` | writes at the end; a missing file is made |
+| `FOR BINARY` | reads and writes bytes anywhere; a missing file is made |
+| `FOR RANDOM` | the same, in records of `LEN` bytes |
 
 `INPUT #n` reads values separated by commas or line ends (a string may be
 between quotes, commas and all), `LINE INPUT #n` a whole line (ending in
 LF or CR LF), `EOF(n)` tells whether the end is reached, `LOF(n)` gives the
 size, `FREEFILE` a free file number. Reading past the end is
-`?END OF FILE ERROR`.
+`?END OF FILE ERROR`. For a number with no file open, `EOF` is -1 and
+`LOF` 0, as in FreeBASIC.
 
 `PRINT #n` writes what `PRINT` would put on the screen: `;`, `,` zones and
 the space before positive numbers alike, and `USING`. There `SPC(n)`
@@ -2240,6 +2245,76 @@ What is written is kept in BASIC for a moment and goes to the drive in
 pieces; `CLOSE`, the end of the program, and an error that stops it all
 write it out. `CLOSE` closes the files named, or all of them; a number
 that is not open is `?ILLEGAL FUNCTION CALL ERROR`, as in FreeBASIC.
+
+### Binary and random files
+
+A file opened `FOR BINARY` or `FOR RANDOM` holds bytes, read and written
+as they lie in memory:
+
+```basic
+TYPE Score
+    points AS LONG
+    who AS STRING * 8
+END TYPE
+DIM s AS Score, best AS Score
+s.points = 120: s.who = "ALICE"
+
+OPEN "SCORES.DAT" FOR RANDOM AS #1 LEN = SIZEOF(Score)
+PUT #1, 3, s              ' the third record
+GET #1, 3, best
+PRINT best.points; LOF(1) ' 120 48
+CLOSE #1
+```
+
+`PUT #n, place, value` writes the value's bytes, and `GET #n, place,
+variable` reads as many into the variable. The place counts from 1: in
+bytes for a `BINARY` file, in records for a `RANDOM` one. Left out (`PUT
+#1, , x`) or 0, it is where the last `GET` or `PUT` ended. Writing past
+the end fills the gap with zeros. Reading at the end reads what there is
+and clears the rest of the variable.
+
+| Data | Bytes |
+|---|---|
+| a number | its type's size (`LONG` 4, `DOUBLE` 8); for `PUT` also an expression, of its type (`b + 1` with `b` a `LONG` is an 8-byte `INTEGER`), but not a constant number |
+| `STRING` | its characters, `LEN` of them; `GET` keeps the length |
+| `STRING * n`, `ZSTRING * n` | `n` characters, `n - 1` for a `ZSTRING` |
+| `*p` of a `ZSTRING PTR` | the characters up to the NUL |
+| a record | all its bytes; a `STRING` field is its descriptor |
+| `a()` | all the array's elements (not of `STRING`s); `a` alone is `?ARRAY ACCESS, INDEX EXPECTED ERROR` |
+
+After the value, a count reads or writes that many values in a row from
+where it is (`GET #1, , *p, 10`). It cannot follow a `STRING` or an array
+(`?ELEMENTS MUST BE EMPTY FOR STRINGS AND ARRAYS ERROR`). `GET` may end
+with a variable for the number of bytes read: an 8-byte whole number,
+such as a `UINTEGER` (`GET #1, , buf(), , got` leaves the count out).
+
+`SEEK #n, place` moves to a place, and `SEEK(n)` gives the place of the
+next read or write. `LOC(n)` gives that of the last one: a byte, a
+record, or, for a text file, the bytes so far divided by 128. All three
+work on text files too, and `PRINT #`, `INPUT #` and `LINE INPUT #`
+work on binary files at the place. For a number with no file open,
+`SEEK(n)` and `LOC(n)` are 0.
+
+A `RANDOM` file's records are 128 bytes unless `LEN = n` says otherwise
+(a `LEN` below 1 means 128 too). Data of another size is written or read
+anyway, and then stops the program with `?FILE I/O ERROR`.
+
+`ACCESS READ`, `ACCESS WRITE` or `ACCESS READ WRITE` after the mode says
+what the file is for. A file opened `ACCESS READ` must exist. One opened
+`ACCESS WRITE` is emptied first, as FreeBASIC does, and `GET` reads
+nothing from it.
+
+As in FreeBASIC, a number with no file open is `?ILLEGAL FUNCTION CALL
+ERROR` for `GET #`, `PUT #` and `SEEK #`. `PUT #` to a file it cannot
+write (`FOR INPUT`, `ACCESS READ`) is `?FILE I/O ERROR`, as is `SEEK #`
+to a place below 1. `GET #` also reads a file opened `FOR INPUT`, and
+`PUT #` writes one opened `FOR OUTPUT`. Written as functions, `GET(#n,
+...)` and `PUT(#n, ...)` give the error's number (0 when they work)
+instead of stopping the program:
+
+```basic
+IF PUT(#1, , x) <> 0 THEN PRINT "CANNOT WRITE"
+```
 
 ## Data in the program
 
@@ -2904,14 +2979,19 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `STRING` that lands on a `STRING`, where FreeBASIC's copy shares it
   with the record it came from, so that changing one changes or breaks
   the other.
+- `GET #` into a record with `STRING` fields reads the descriptors, as
+  FreeBASIC does, but then copies the text they point to if it is the
+  program's, and takes them as `""` if it is not. FreeBASIC's record
+  shares the text, or points at memory that is gone, so a file written by
+  an earlier run crashes it.
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
 - Only what this document lists exists; anything else from FreeBASIC is a
   `?SYNTAX ERROR` at `RUN`.
 
 ## Not in the first version
 
-- `FOR BINARY` and `FOR RANDOM` files (`GET #`, `PUT #`, `SEEK`), and
-  `OPEN` as a function.
+- `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
+  writes out what is waiting).
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.

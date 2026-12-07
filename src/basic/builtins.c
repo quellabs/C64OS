@@ -70,6 +70,8 @@ static const builtin_t builtins[] = {
     { TOK_TIMER,        D, 0, 0,  "",                                 0                      },
     { TOK_ERR,          D, 0, 0,  "",                                 0                      },
     { TOK_ERL,          D, 0, 0,  "",                                 0                      },
+    { TOK_LOC,          D, 1, 1,  "D",                                0                      },
+    { TOK_SEEK,         D, 1, 1,  "D",                                0                      },
     { TOK_ERFN,         D, 0, 0,  "",                                 0                      },
     { TOK_ERMN,         D, 0, 0,  "",                                 0                      },
     { TOK_SCREENPTR,    D, 0, 0,  "",                                 0                      },

@@ -499,6 +499,8 @@ static double number_function(interp_t *in, const ast_node_t *node) {
     case TOK_FREEFILE:
     case TOK_EOF:
     case TOK_LOF:
+    case TOK_LOC:
+    case TOK_SEEK:
         return file_function(in, node);
     case TOK_POINT:
         return graphics_point(in, node);

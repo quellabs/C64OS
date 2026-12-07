@@ -56,8 +56,14 @@ typedef struct {
     int64_t  handle;
     bool     writing;  /* FOR OUTPUT or FOR APPEND */
     bool     append;   /* FOR APPEND */
-    uint64_t size;     /* reading: the file's size; writing: the size so far */
-    uint64_t position; /* reading: of the next byte to take */
+    bool     binary;   /* FOR BINARY or FOR RANDOM: read and written anywhere */
+    bool     random;   /* FOR RANDOM: GET and PUT move whole records */
+    bool     readable; /* GET and INPUT # may read it (FOR INPUT, or ACCESS READ) */
+    bool     writable; /* PUT and PRINT # may write it */
+    bool     pending;  /* binary: the buffer holds bytes to write, not bytes read */
+    uint32_t record;   /* FOR RANDOM: a record's length (LEN); else 1 */
+    uint64_t size;     /* the file's size, what is waiting to be written included */
+    uint64_t position; /* of the next byte to read or write, from 0 */
     uint32_t buffered; /* bytes in the buffer: read and not taken, or to write */
     uint32_t next;     /* reading: the next of them */
     uint32_t column;   /* writing: the column, for PRINT #'s zones */

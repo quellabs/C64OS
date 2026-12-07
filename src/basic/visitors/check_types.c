@@ -49,6 +49,7 @@ static void         expect_variable(semantic_t *s, const ast_node_t *t);
 static basic_type_t convert_type(semantic_t *s, ast_node_t *node);
 static basic_type_t iif_type(semantic_t *s, ast_node_t *node);
 static basic_type_t width_type(semantic_t *s, ast_node_t *node);
+static basic_type_t get_put_type(semantic_t *s, ast_node_t *node);
 static basic_type_t index_type(semantic_t *s, ast_node_t *node);
 static void         expect_starting_value(semantic_t *s, const ast_node_t *node, basic_type_t from);
 static basic_type_t new_type(semantic_t *s, ast_node_t *node);
@@ -1700,6 +1701,10 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_WIDTH:
         type = width_type(s, node);
         break;
+    case AST_GET:
+    case AST_PUT:
+        type = get_put_type(s, node);
+        break;
     case AST_BUILTIN:
         type = builtin_type(s, node);
         if (node->op == TOK_ALLOCATE || node->op == TOK_CALLOCATE || node->op == TOK_REALLOCATE
@@ -2585,7 +2590,7 @@ static void check_delete(semantic_t *s, ast_node_t *node) {
 static void expect_variable(semantic_t *s, const ast_node_t *t) {
     const symbol_t *sym     = t->kind == AST_NAME ? t->symbol : NULL;
     bool            operand = t->kind == AST_NAME || t->kind == AST_MEMBER || t->kind == AST_STRING
-                              || t->kind == AST_INDEX
+                              || t->kind == AST_INDEX || t->kind == AST_DEREF
                               || (t->kind == AST_BUILTIN && !token_operator_function(t->op));
     if (!operand || (sym && sym->kind == SYM_CONST && sym->type != TYPE_STRING)) {
         semantic_raise_early(s, BASIC_ERR_INVALID_DATA_TYPES, t->line);
@@ -2624,10 +2629,14 @@ static basic_type_t filled_type(semantic_t *s, const ast_node_t *node, ast_node_
                              t->line);
     }
 
-    /* A variable, element or field is filled; anything else let go. */
+    /* A variable, element, field or what a pointer points to is filled;
+     * anything else let go. */
     bool place = (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY))
-                 || (t->kind == AST_MEMBER && !symbols_is_method(t->symbol))
-                 || t->kind == AST_INDEX;
+                 || (t->kind == AST_MEMBER && !symbols_is_method(t->symbol)) || t->kind == AST_INDEX
+                 || t->kind == AST_DEREF;
+    if (t->kind == AST_DEREF) {
+        check_expression(s, t); /* what it points to, for semantic_readonly */
+    }
     if (place && node->kind == AST_READ && semantic_readonly(t)) {
         semantic_raise(s, BASIC_ERR_INVALID_ASSIGNMENT, t->line);
     }
@@ -3625,6 +3634,93 @@ static void check_lset(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks what GET fills or PUT writes, as fbc does: a whole array, a()
+ * (a alone is ARRAY ACCESS, INDEX EXPECTED), of anything but STRINGs
+ * (INVALID DATA TYPES); for GET a place it may change (check_target), for
+ * PUT any value but a number known before the program runs (EXPECTED
+ * IDENTIFIER, as fbc says of PUT #1, , 5). A count is for neither an
+ * array nor a STRING (ELEMENTS MUST BE EMPTY FOR STRINGS AND ARRAYS).
+ *
+ * @param s     the analysis
+ * @param node  the GET or PUT
+ */
+static void check_file_data(semantic_t *s, ast_node_t *node) {
+    ast_node_t *data  = node->c;
+    bool        count = node->d && node->d->kind != AST_OMITTED;
+    if (is_whole_array(data)) {
+        if (!(data->flags & AST_PARENS)) {
+            expect_indexed(s, data);
+        }
+        whole_array(s, data);
+        data->type = data->symbol->type;
+        if (data->type == TYPE_STRING && !data->symbol->width) {
+            semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, data->line);
+        }
+        if (count) {
+            semantic_raise(s, BASIC_ERR_ELEMENTS_NOT_EMPTY, data->line);
+        }
+        return;
+    }
+
+    /* One value: a place for GET (not a CONST); for PUT no constant number. */
+    double value;
+    if (node->kind == AST_GET) {
+        if (data->kind == AST_NAME && data->symbol && data->symbol->kind == SYM_CONST) {
+            semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, data->line);
+        }
+        check_target(s, data);
+    } else if (check_expression(s, data) == TYPE_DOUBLE && semantic_fold(data, &value)) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, data->line);
+    }
+    if (count && data->type == TYPE_STRING) {
+        semantic_raise(s, BASIC_ERR_ELEMENTS_NOT_EMPTY, data->line);
+    }
+}
+
+/**
+ * Checks the variable GET puts the number of bytes read into: fbc's
+ * parameter is BYREF AS UINTEGER, so it must be a place of a whole number
+ * of 8 bytes; anything else is INVALID DATA TYPES.
+ *
+ * @param s     the analysis
+ * @param node  the variable
+ */
+static void expect_bytes_read(semantic_t *s, ast_node_t *node) {
+    if (!symbols_is_place(node) || check_target(s, node) != TYPE_DOUBLE) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+    token_type_t kind = numeric_keyword(node);
+    if (!numeric_whole(kind) || numeric_bytes(kind) != 8) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    }
+}
+
+/**
+ * Checks GET #n, place, data, count, bytes or PUT #n, place, data, count:
+ * numbers (check_file_data for the data, expect_bytes_read for the bytes).
+ * As a function it gives the error's number, a LONG.
+ *
+ * @param s     the analysis
+ * @param node  the GET or PUT
+ * @return      TYPE_DOUBLE
+ */
+static basic_type_t get_put_type(semantic_t *s, ast_node_t *node) {
+    expect(s, node->a, TYPE_DOUBLE);
+    if (node->b) {
+        expect(s, node->b, TYPE_DOUBLE);
+    }
+    check_file_data(s, node);
+    if (node->d && node->d->kind != AST_OMITTED) {
+        expect(s, node->d, TYPE_DOUBLE);
+    }
+    if (node->d && node->d->next) {
+        expect_bytes_read(s, node->d->next);
+    }
+    node->type = TYPE_DOUBLE;
+    return TYPE_DOUBLE;
+}
+
+/**
  * Checks ERASE's arrays, with fbc's errors: an array with indexes is a
  * TYPE MISMATCH (fbc passes the element where the array is wanted), a
  * CONST or any other value INVALID DATA TYPES, a variable, field or
@@ -3782,6 +3878,17 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_OPEN:
         expect(s, node->a, TYPE_STRING);
+        expect(s, node->b, TYPE_DOUBLE);
+        if (node->c) {
+            expect(s, node->c, TYPE_DOUBLE); /* LEN = n */
+        }
+        break;
+    case AST_GET:
+    case AST_PUT:
+        get_put_type(s, node);
+        break;
+    case AST_SEEK:
+        expect(s, node->a, TYPE_DOUBLE);
         expect(s, node->b, TYPE_DOUBLE);
         break;
     case AST_CLOSE:

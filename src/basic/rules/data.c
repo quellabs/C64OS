@@ -31,8 +31,9 @@ ast_node_t *rule_data(parser_t *p) {
  * Reads one thing INPUT, LINE INPUT or READ fills, as fbc reads it
  * (cVarOrDeref): one operand without operators around it, which is a
  * variable, an element or a field, or anything fbc lets these statements
- * fill, checked once its kind is known (check_types). What starts no
- * operand, or a sign or NOT, is EXPECTED IDENTIFIER.
+ * fill, checked once its kind is known (check_types), or what a pointer
+ * points to (*p). What starts no operand, or a sign or NOT, is EXPECTED
+ * IDENTIFIER.
  *
  * @param p  the parser
  * @return   the operand
@@ -43,7 +44,7 @@ ast_node_t *rule_target(parser_t *p) {
     if (!lexer_halted(&p->lx) && (sign || !rule_starts_operand(p))) {
         parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
     }
-    return rule_primary(p);
+    return t.type == TOK_STAR ? rule_prefixed(p) : rule_primary(p);
 }
 
 /**

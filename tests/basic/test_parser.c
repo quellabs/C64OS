@@ -651,7 +651,11 @@ static void test_files_and_data(void) {
                   "(RESTORE levels) (READ level speed(i)) (LABEL levels) "
                   "(DATA \"EASY\" 1 \"HARD\" (- 4) (+ 2.5)) (RESTORE)"));
     CHECK(ready_tree_is("SHOW DRIVES: show pci: SHOW Usb", "(SHOW DRIVES) (SHOW pci) (SHOW Usb)"));
-    CHECK(fails("OPEN \"X\" FOR RANDOM AS 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("OPEN \"X\" FOR READ AS 1", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(tree_is("OPEN f FOR BINARY ACCESS READ AS 1 LEN = 4: GET #1, , x, 2, n: PUT #1, 3, y\n"
+                  "SEEK #1, 2: z = GET(#1, , x)",
+                  "(OPEN f BINARY ACCESS READ #1 LEN 4) (GET #1 _ x 2 n) (PUT #1 3 y) (SEEK #1 2) "
+                  "(= z (GET() #1 _ x))"));
     CHECK(fails("OPEN \"X\" AS 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("DATA k * 2, \"a\" + \"b\"", "(DATA (* k 2) (+ \"a\" \"b\"))"));
     CHECK(tree_is("PRINT CINT(x); CAST(T, y); IIF(c, 1, 2)",

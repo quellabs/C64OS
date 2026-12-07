@@ -77,6 +77,8 @@ token_type_t numeric_keyword(const ast_node_t *node) {
     case AST_INDEX:
         return TOK_UBYTE; /* a character of a string */
     case AST_WIDTH:
+    case AST_GET:
+    case AST_PUT:
         return TOK_LONG;
     case AST_CONVERT:
         return pointer_declared(node->op);

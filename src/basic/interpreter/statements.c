@@ -1291,6 +1291,14 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         exec_close(in, node);
         in->err = 0;
         break;
+    case AST_GET:
+    case AST_PUT:
+        exec_get_put(in, node);
+        in->err = 0;
+        break;
+    case AST_SEEK:
+        exec_seek(in, node);
+        break;
     case AST_SHOW:
         exec_show(in, node);
         break;

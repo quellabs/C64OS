@@ -20,6 +20,7 @@ void        drive_set_read_only(const char *path);
 
 int64_t drive_open(basic_io_t *io, const char *path, int mode);
 int64_t drive_read(basic_io_t *io, int64_t handle, void *buf, uint64_t size);
+int64_t drive_seek(basic_io_t *io, int64_t handle, uint64_t position);
 int64_t drive_write(basic_io_t *io, int64_t handle, const void *buf, uint64_t size);
 int64_t drive_close(basic_io_t *io, int64_t handle);
 int64_t drive_stat(basic_io_t *io, const char *path, kernal_file_info_t *info);

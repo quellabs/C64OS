@@ -2624,7 +2624,7 @@ static void test_files(void) {
     CHECK(stops("OPEN \"NONE.TXT\" FOR INPUT AS #1", BASIC_ERR_FILE_NOT_FOUND, 1));
     CHECK(stops("OPEN \"GAMES\" FOR INPUT AS #1", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
     CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #0", BASIC_ERR_BAD_FILE_NUMBER, 1));
-    CHECK(stops("PRINT EOF(3)", BASIC_ERR_BAD_FILE_NUMBER, 1));
+    CHECK(prints("PRINT EOF(3); LOF(3)", "-1 0\n"));
     CHECK(prints("OPEN \"README.TXT\" FOR INPUT AS #1\nPRINT #1, 5\nPRINT ERR", " 3\n"));
     CHECK(stops("OPEN \"README.TXT\" FOR INPUT AS #1\nOPEN \"SCORES.TXT\" FOR INPUT AS #1",
                 BASIC_ERR_FILE_ALREADY_OPEN, 2));
@@ -5225,6 +5225,391 @@ static void test_file_names_at(void) {
                 "b[0] = 65: b[1] = 66: b[2] = 67\n"
                 "PRINT FILELEN(b)",
                 BASIC_ERR_ILLEGAL_ADDRESS, 4));
+}
+
+/**
+ * Tests files FOR BINARY: GET # and PUT # of numbers, strings, arrays,
+ * records and values, SEEK, LOC() and SEEK(), the gaps filled with zeros,
+ * and the text statements on the same file, as fbc runs them.
+ */
+static void test_binary_files(void) {
+    CHECK(prints("DIM a AS LONG = 258\n"
+                 "DIM b AS LONG\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PRINT LOF(1); LOC(1); SEEK(1); EOF(1)\n"
+                 "PUT #1, , a\n"
+                 "PUT #1, 10, a\n"
+                 "PRINT LOF(1); LOC(1); SEEK(1); EOF(1)\n"
+                 "GET #1, 1, b\n"
+                 "PRINT b; LOC(1); SEEK(1)\n"
+                 "GET #1, 5, b\n"
+                 "PRINT b\n"
+                 "GET #1, 12, b\n"
+                 "PRINT b; LOC(1); EOF(1)\n"
+                 "DIM c AS UBYTE\n"
+                 "SEEK #1, 10\n"
+                 "GET #1, , c\n"
+                 "PRINT c; SEEK(1)\n"
+                 "CLOSE",
+                 " 0 0 1-1\n"
+                 " 13 13 14-1\n"
+                 " 258 4 5\n"
+                 " 0\n"
+                 " 0 13-1\n"
+                 "2 11\n"));
+    CHECK(prints("DIM s AS STRING = \"hello\"\n"
+                 "DIM f AS STRING * 4 = \"abcd\"\n"
+                 "DIM z AS ZSTRING * 6 = \"xyz\"\n"
+                 "DIM p AS ZSTRING PTR = @z\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PUT #1, , s\n"
+                 "PUT #1, , f\n"
+                 "PUT #1, , z\n"
+                 "PRINT LOF(1)\n"
+                 "PUT #1, , *p\n"
+                 "PRINT LOF(1)\n"
+                 "s = \"123\"\n"
+                 "GET #1, 1, s\n"
+                 "PRINT s; LEN(s)\n"
+                 "f = \"\"\n"
+                 "GET #1, 1, f\n"
+                 "PRINT f; LEN(f)\n"
+                 "z = \"\"\n"
+                 "GET #1, 1, z\n"
+                 "PRINT z\n"
+                 "CLOSE",
+                 " 14\n"
+                 " 17\n"
+                 "hel 3\n"
+                 "hell 4\n"
+                 "hello\n"));
+    CHECK(prints("DIM a(1 TO 4) AS SHORT = {1, 2, 3, 4}\n"
+                 "DIM b(3) AS SHORT\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PUT #1, , a()\n"
+                 "PRINT LOF(1)\n"
+                 "GET #1, 1, b()\n"
+                 "PRINT b(0); b(1); b(2); b(3)\n"
+                 "DIM p AS SHORT PTR = @a(1)\n"
+                 "PUT #1, 20, *p, 2\n"
+                 "PRINT LOF(1)\n"
+                 "DIM q AS SHORT PTR = CALLOCATE(4, 2)\n"
+                 "DIM n AS UINTEGER\n"
+                 "GET #1, 19, *q, 4, n\n"
+                 "PRINT q[0]; q[1]; q[2]; q[3]; n\n"
+                 "GET #1, 20, *q, 4, n\n"
+                 "PRINT q[0]; q[1]; q[2]; q[3]; n\n"
+                 "CLOSE",
+                 " 8\n"
+                 " 1 2 3 4\n"
+                 " 23\n"
+                 " 256 512 0 05\n"
+                 " 1 2 0 04\n"));
+    CHECK(prints("DIM b AS LONG = 5\n"
+                 "DIM d AS DOUBLE = 1.5\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PUT #1, , b + 1\n"
+                 "PUT #1, , d * 2\n"
+                 "PUT #1, , \"ab\" + \"c\"\n"
+                 "PRINT LOF(1)\n"
+                 "DIM i AS INTEGER\n"
+                 "DIM e AS DOUBLE\n"
+                 "GET #1, 1, i\n"
+                 "GET #1, , e\n"
+                 "PRINT i; e\n"
+                 "CLOSE",
+                 " 19\n"
+                 " 6 3\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS LONG\n"
+                 "  y AS STRING * 3\n"
+                 "END TYPE\n"
+                 "DIM a(1) AS t\n"
+                 "a(0).x = 1: a(1).x = 2: a(1).y = \"cd\"\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PUT #1, , a()\n"
+                 "PRINT LOF(1); SEEK(1)\n"
+                 "DIM b(1) AS t\n"
+                 "GET #1, 1, b()\n"
+                 "PRINT b(1).x; LEFT(b(1).y, 2)\n"
+                 "PUT #1, , a(1).x\n"
+                 "PRINT LOF(1)\n"
+                 "CLOSE",
+                 " 16 17\n"
+                 " 2cd\n"
+                 " 20\n"));
+    CHECK(prints("DIM a AS LONG = 258\n"
+                 "DIM b AS LONG\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PUT #1, 20, a\n"
+                 "PRINT #1, \"hi\"\n"
+                 "PRINT LOF(1); SEEK(1)\n"
+                 "SEEK #1, 25\n"
+                 "DIM t AS STRING\n"
+                 "LINE INPUT #1, t\n"
+                 "PRINT t; EOF(1)\n"
+                 "GET #1, 20, b\n"
+                 "PRINT b\n"
+                 "CLOSE",
+                 " 26 27\n"
+                 "i-1\n"
+                 " 258\n"));
+    CHECK(prints("DIM b AS LONG = 3\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PUT #1, , b\n"
+                 "CLOSE\n"
+                 "OPEN \"B.DAT\" FOR INPUT AS #1\n"
+                 "b = 7\n"
+                 "PRINT GET(#1, 1, b)\n"
+                 "PRINT b\n"
+                 "b = 7\n"
+                 "GET #1, , b\n"
+                 "PRINT b; SEEK(1); LOC(1)\n"
+                 "CLOSE",
+                 " 0\n"
+                 " 3\n"
+                 " 0 5 0\n"));
+    CHECK(prints("DIM b AS LONG\n"
+                 "DIM n AS LONGINT = 9\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "GET #1, , b, , n\n"
+                 "PRINT n; LOF(1)\n"
+                 "CLOSE\n"
+                 "OPEN \"B.DAT\" FOR BINARY ACCESS AS #1\n"
+                 "CLOSE",
+                 " 0 0\n"));
+}
+
+/**
+ * Tests files FOR RANDOM: records of LEN bytes (128 if not given or below
+ * 1), counted from 1; data of another size is FILE I/O once written.
+ */
+static void test_random_files(void) {
+    CHECK(prints("DIM a AS LONG = 7\n"
+                 "DIM i AS INTEGER = 9\n"
+                 "OPEN \"R.DAT\" FOR RANDOM AS #2 LEN = 4\n"
+                 "PUT #2, 3, a\n"
+                 "PRINT LOF(2); LOC(2); SEEK(2)\n"
+                 "DIM b AS LONG\n"
+                 "GET #2, 3, b\n"
+                 "PRINT b; LOC(2); SEEK(2)\n"
+                 "PRINT PUT(#2, 1, i); LOF(2); LOC(2)\n"
+                 "PRINT GET(#2, 1, i); i\n"
+                 "CLOSE",
+                 " 12 3 4\n"
+                 " 7 3 4\n"
+                 " 3 12 2\n"
+                 " 3 9\n"));
+    CHECK(prints("DIM a AS LONG = 1, b AS LONG\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PUT #1, , a\n"
+                 "GET #1, 1, b\n"
+                 "PRINT PUT(#1, , a); LOF(1)\n"
+                 "CLOSE",
+                 " 0 8\n"));
+    CHECK(stops("DIM a AS LONG = 7\n"
+                "OPEN \"R2.DAT\" FOR RANDOM AS #3\n"
+                "PUT #3, 2, a",
+                BASIC_ERR_FILE_IO, 3));
+    CHECK(stops("DIM i AS INTEGER\n"
+                "OPEN \"R.DAT\" FOR RANDOM AS #2 LEN = 4\n"
+                "PUT #2, , i",
+                BASIC_ERR_FILE_IO, 3));
+    CHECK(prints("DIM b AS LONG = 5\n"
+                 "OPEN \"R.DAT\" FOR RANDOM AS #1 LEN = 0\n"
+                 "PRINT PUT(#1, 2, b); LOF(1)\n"
+                 "CLOSE\n"
+                 "OPEN \"S.DAT\" FOR RANDOM AS #1 LEN = -3\n"
+                 "PRINT PUT(#1, 2, b); LOF(1)\n"
+                 "CLOSE",
+                 " 3 132\n"
+                 " 3 132\n"));
+    CHECK(prints("#include \"file.bi\"\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "OPEN \"R.DAT\" FOR RANDOM AS #2\n"
+                 "OPEN \"I.DAT\" FOR OUTPUT AS #3\n"
+                 "PRINT FILEATTR(1); FILEATTR(2); FILEATTR(3)\n"
+                 "CLOSE",
+                 " 32 4 2\n"));
+}
+
+/**
+ * Tests OPEN's ACCESS, GET # and PUT # on files of other modes, numbers
+ * not open, and the places SEEK # refuses, with fbc's errors.
+ */
+static void test_file_access(void) {
+    CHECK(prints("DIM b AS LONG = 3\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PUT #1, , b\n"
+                 "CLOSE\n"
+                 "OPEN \"B.DAT\" FOR BINARY ACCESS READ AS #1\n"
+                 "PRINT PUT(#1, , b)\n"
+                 "GET #1, 1, b\n"
+                 "PRINT b\n"
+                 "CLOSE\n"
+                 "OPEN \"B.DAT\" FOR BINARY ACCESS WRITE AS #1\n"
+                 "b = 0\n"
+                 "PRINT GET(#1, 1, b); b\n"
+                 "PUT #1, 5, b\n"
+                 "PRINT LOF(1)\n"
+                 "CLOSE\n"
+                 "OPEN \"B.DAT\" FOR INPUT AS #1\n"
+                 "PRINT PUT(#1, , b)\n"
+                 "PRINT GET(#1, 1, b); b\n"
+                 "CLOSE",
+                 " 3\n"
+                 " 3\n"
+                 " 0 0\n"
+                 " 8\n"
+                 " 3\n"
+                 " 0 0\n"));
+    CHECK(stops("OPEN \"NONE.DAT\" FOR BINARY ACCESS READ AS #1",
+                BASIC_ERR_FILE_NOT_FOUND, 1));
+    CHECK(prints("OPEN \"B.DAT\" FOR BINARY ACCESS READ WRITE AS #1\n"
+                 "PRINT LOF(1)\n"
+                 "CLOSE",
+                 " 0\n"));
+    CHECK(prints("DIM b AS LONG\n"
+                 "PRINT GET(#9, , b); PUT(#9, , b)\n"
+                 "PRINT LOC(9); SEEK(9); LOF(9); EOF(9)\n"
+                 "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "PRINT PUT(#1, -1, b); GET(#1, 0, b)\n"
+                 "CLOSE",
+                 " 1 1\n"
+                 " 0 0 0-1\n"
+                 " 1 0\n"));
+    CHECK(prints("OPEN \"B.DAT\" FOR OUTPUT AS #1\n"
+                 "PRINT #1, \"abc\"\n"
+                 "PRINT SEEK(1); LOC(1)\n"
+                 "DIM b AS UBYTE = 65\n"
+                 "PRINT PUT(#1, 2, b)\n"
+                 "CLOSE\n"
+                 "OPEN \"B.DAT\" FOR INPUT AS #1\n"
+                 "DIM s AS STRING\n"
+                 "LINE INPUT #1, s\n"
+                 "PRINT s\n"
+                 "CLOSE",
+                 " 5 0\n"
+                 " 0\n"
+                 "aAc\n"));
+    CHECK(stops("DIM b AS LONG\n"
+                "GET #9, , b",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 2));
+    CHECK(stops("DIM b AS LONG\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "SEEK #1, 0",
+                BASIC_ERR_FILE_IO, 3));
+    CHECK(stops("DIM b AS LONG\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "SEEK #1, -2",
+                BASIC_ERR_FILE_IO, 3));
+    CHECK(stops("SEEK #4, 2",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                 "SEEK 1, 3\n"
+                 "PRINT SEEK(1)\n"
+                 "CLOSE",
+                 " 3\n"));
+    CHECK(prints("DIM q AS SHORT PTR = CALLOCATE(2, 2)\n"
+                 "DATA 5, \"7\"\n"
+                 "READ *q\n"
+                 "PRINT *q\n"
+                 "DIM z AS ZSTRING PTR = CALLOCATE(4)\n"
+                 "READ *z\n"
+                 "PRINT *z",
+                 " 5\n"
+                 "7\n"));
+    CHECK(stops("DIM q AS CONST SHORT PTR = CALLOCATE(2, 2)\n"
+                "DATA 5\n"
+                "READ *q",
+                BASIC_ERR_INVALID_ASSIGNMENT, 3));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE SUB put(x AS INTEGER)\n"
+                 "  DECLARE FUNCTION get() AS INTEGER\n"
+                 "  DECLARE FUNCTION seek() AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB T.put(x AS INTEGER)\n"
+                 "  n = x\n"
+                 "END SUB\n"
+                 "FUNCTION T.get() AS INTEGER\n"
+                 "  RETURN n\n"
+                 "END FUNCTION\n"
+                 "FUNCTION T.seek() AS INTEGER\n"
+                 "  RETURN this.get() + 1\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T\n"
+                 "v.put(4)\n"
+                 "PRINT v.get(); v.seek()",
+                 " 4 5\n"));
+    CHECK(stops("SUB get()\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
+ * Tests the errors fbc gives GET # and PUT # before the program runs.
+ */
+static void test_get_put_checks(void) {
+    CHECK(stops("DIM a(3) AS LONG\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "PUT #1, , a",
+                BASIC_ERR_ARRAY_INDEX_EXPECTED, 3));
+    CHECK(stops("DIM a(3) AS STRING\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "PUT #1, , a()",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(stops("DIM a(3) AS LONG\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "PUT #1, , a(), 2",
+                BASIC_ERR_ELEMENTS_NOT_EMPTY, 3));
+    CHECK(stops("DIM s AS STRING\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "GET #1, , s, 2",
+                BASIC_ERR_ELEMENTS_NOT_EMPTY, 3));
+    CHECK(stops("OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "PUT #1, , 5",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "PUT #1, , -5",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("DIM b AS LONG\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "GET #1, , b + 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(stops("CONST c = 3\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "GET #1, , c",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(stops("DIM c AS CONST INTEGER = 3\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "GET #1, 1, c",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM b AS LONG\n"
+                "OPEN \"B.DAT\" FOR BINARY AS #1\n"
+                "GET #1, , b, , 3",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(stops("DIM b AS LONG\n"
+                "DIM n AS LONG\n"
+                "GET #1, 1, b, , n",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(stops("DIM b AS LONG\n"
+                "DIM n AS DOUBLE\n"
+                "GET #1, 1, b, , n",
+                BASIC_ERR_INVALID_DATA_TYPES, 3));
+    CHECK(stops("DIM b AS LONG\n"
+                "GET 1, , b",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(stops("DIM b AS LONG\n"
+                "PUT b",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(stops("DIM b AS LONG\n"
+                "GET (#1, , b)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(stops("DIM b AS LONG\n"
+                "PRINT GET(#1, , b",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+    CHECK(stops("DIM b AS LONG\n"
+                "PUT #1, , b, , 3",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
 }
 
 /**
@@ -27652,6 +28037,10 @@ void test_interpreter(void) {
     test_fb_argv();
     test_screen_pointer();
     test_file_names_at();
+    test_binary_files();
+    test_random_files();
+    test_file_access();
+    test_get_put_checks();
     test_enums();
     test_enums_names();
     test_enums_scopes();

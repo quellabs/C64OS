@@ -309,6 +309,19 @@ static int64_t io_read(basic_io_t *io, int64_t handle, void *buf, uint64_t size)
 }
 
 /**
+ * Moves an open file's position, as k_seek: at most to its end.
+ *
+ * @param io        the machine
+ * @param handle    the file
+ * @param position  bytes from its start
+ * @return          0, or a KERNAL_ERR_* code
+ */
+static int64_t io_seek(basic_io_t *io, int64_t handle, uint64_t position) {
+    (void)io;
+    return k_seek(handle, position);
+}
+
+/**
  * Closes a file or directory.
  *
  * @param io      the machine
@@ -525,6 +538,7 @@ static basic_io_t machine = {
     .memory      = io_memory,
     .open        = io_open,
     .read        = io_read,
+    .seek        = io_seek,
     .write_file  = io_write_file,
     .close       = io_close,
     .kill        = io_kill,

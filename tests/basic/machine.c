@@ -457,6 +457,7 @@ basic_io_t machine_io = {
     .memory      = io_memory,
     .open        = drive_open,
     .read        = drive_read,
+    .seek        = drive_seek,
     .write_file  = drive_write,
     .close       = drive_close,
     .stat        = drive_stat,

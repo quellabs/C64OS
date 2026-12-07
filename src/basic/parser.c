@@ -114,6 +114,31 @@ token_t parser_name_token(parser_t *p) {
 }
 
 /**
+ * Whether the next token is a keyword a member procedure may be named as:
+ * one of fbc's quirk keywords (TYPE T: DECLARE FUNCTION get, then t.get()),
+ * not a keyword proper, an operator, or one written with a suffix.
+ *
+ * @param p  the parser
+ * @return   true if it is
+ */
+bool parser_at_member_keyword(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    return t.type >= TOK_KEYWORD_FIRST && !t.suffixed && !token_reserved(t.type)
+           && !token_operator(t.type) && !token_runtime(t.type);
+}
+
+/**
+ * Takes a member procedure's name: a name (parser_name_token), or one of
+ * the keywords it may be named as (parser_at_member_keyword).
+ *
+ * @param p  the parser
+ * @return   its token
+ */
+token_t parser_member_token(parser_t *p) {
+    return parser_at_member_keyword(p) ? lexer_next(&p->lx) : parser_name_token(p);
+}
+
+/**
  * Raises an error if the next name is one the preprocessor marked: a
  * macro's, with parameters, written without them. fbc counts it as taken:
  * declaring it is DUPLICATED DEFINITION, naming it as a label to go to or
@@ -774,6 +799,11 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_pset(p);
     case TOK_OPEN:
         return rule_open(p);
+    case TOK_GET:
+    case TOK_PUT:
+        return rule_get_put(p, false);
+    case TOK_SEEK:
+        return rule_seek(p);
     case TOK_CLOSE:
         return rule_close(p);
     case TOK_DATA:

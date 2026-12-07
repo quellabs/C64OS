@@ -13,6 +13,7 @@
 #define ATTR_ENCODING     3
 #define ATTR_MODE_INPUT   1
 #define ATTR_MODE_OUTPUT  2
+#define ATTR_MODE_RANDOM  4
 #define ATTR_MODE_APPEND  8
 #define ATTR_MODE_BINARY  32
 #define SECONDS_PER_DAY   86400.0
@@ -122,10 +123,11 @@ static double file_attr(interp_t *in, const ast_node_t *node) {
     bool place = number >= -1 && number <= FILE_NUMBER_MAX;
     in->err    = 0;
     if (place && what == ATTR_MODE) {
-        return !f            ? ATTR_MODE_BINARY
-               : !f->writing ? ATTR_MODE_INPUT
-               : f->append   ? ATTR_MODE_APPEND
-                             : ATTR_MODE_OUTPUT;
+        return !f || (f->binary && !f->random) ? ATTR_MODE_BINARY
+               : f->random                     ? ATTR_MODE_RANDOM
+               : !f->writing                   ? ATTR_MODE_INPUT
+               : f->append                     ? ATTR_MODE_APPEND
+                                               : ATTR_MODE_OUTPUT;
     }
     if (place && what == ATTR_HANDLE) {
         return f ? (double)f->handle : 0;
@@ -148,7 +150,7 @@ static double file_attr(interp_t *in, const ast_node_t *node) {
  */
 static basic_error_code_t flush_number(interp_t *in, int64_t number) {
     basic_file_t *f = number > 0 ? file_find(in, number) : NULL;
-    if (!f || !f->writing) {
+    if (!f || !f->writable) {
         return BASIC_ERR_ILLEGAL_FUNCTION_CALL;
     }
     return file_flush(in, f) == 0 ? BASIC_OK : BASIC_ERR_FILE_IO;
@@ -172,7 +174,7 @@ static double file_flush_function(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_FILEFLUSH && number == -1) {
         for (int64_t n = 1; n <= FILE_NUMBER_MAX; n++) {
             basic_file_t *f = file_find(in, n);
-            if (f && f->writing) {
+            if (f && f->writable) {
                 file_flush(in, f);
             }
         }

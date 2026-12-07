@@ -604,6 +604,8 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_STRPTR:
     case TOK_SADD:
     case TOK_PROCPTR:
+    case TOK_GET:
+    case TOK_PUT:
     case TOK_BAD:
         return true;
     default:
@@ -790,6 +792,12 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     if (t.type == TOK_WIDTH) {
         return rule_width(p, true);
+    }
+    if (t.type == TOK_GET || t.type == TOK_PUT) {
+        if (lexer_lookahead(&p->lx) != TOK_PAREN_OPEN) {
+            missing_operand(p); /* GET without its (#n, ...) */
+        }
+        return rule_get_put(p, true);
     }
     if (t.type == TOK_SIZEOF || (t.type == TOK_LEN && len_of_type(p))) {
         return size_of(p);

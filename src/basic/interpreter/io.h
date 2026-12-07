@@ -51,6 +51,7 @@ struct basic_io {
     /* Files and drives, as k_open_mode, k_read, k_write, k_delete, ... */
     int64_t (*open)(basic_io_t *io, const char *path, int mode);
     int64_t (*read)(basic_io_t *io, int64_t handle, void *buf, uint64_t size);
+    int64_t (*seek)(basic_io_t *io, int64_t handle, uint64_t position);
     int64_t (*write_file)(basic_io_t *io, int64_t handle, const void *buf, uint64_t size);
     int64_t (*close)(basic_io_t *io, int64_t handle);
     int64_t (*stat)(basic_io_t *io, const char *path, kernal_file_info_t *info);

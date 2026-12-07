@@ -429,6 +429,7 @@ bool token_runtime(token_type_t type) {
     case TOK_INKEY:
     case TOK_KILL:
     case TOK_LEFT:
+    case TOK_LOC:
     case TOK_LOCATE:
     case TOK_LOF:
     case TOK_MKDIR:

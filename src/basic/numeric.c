@@ -322,6 +322,8 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_SCREENPTR:
         return TOK_UINTEGER;
     case TOK_LOF:
+    case TOK_LOC:
+    case TOK_SEEK:
     case TOK_VALLNG:
     case TOK_FILELEN:
         return TOK_LONGINT;

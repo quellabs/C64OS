@@ -90,7 +90,7 @@ static token_type_t number_kind(const symbol_t *sym) {
  * @param kind  its type
  * @return      the number
  */
-static cell_t number_read(const uint8_t *at, token_type_t kind) {
+cell_t number_read(const uint8_t *at, token_type_t kind) {
     uint32_t bytes = numeric_bytes(kind);
     if (kind == TOK_DOUBLE) {
         double d;
@@ -122,7 +122,7 @@ static cell_t number_read(const uint8_t *at, token_type_t kind) {
  * @param kind   the type there
  * @param value  the number
  */
-static void number_write(uint8_t *at, token_type_t kind, cell_t value) {
+void number_write(uint8_t *at, token_type_t kind, cell_t value) {
     cell_t fitted = numeric_value(value, kind);
     if (kind == TOK_DOUBLE) {
         memcpy(at, &fitted.number, 8);
@@ -373,7 +373,7 @@ static void walk_record(walker_t *w, uint8_t *bytes, const symbol_t *type) {
  * @param sym  the variable, array, field or TYPE
  * @return     true if it may
  */
-static bool holds_heap(const symbol_t *sym) {
+bool memory_holds_heap(const symbol_t *sym) {
     const symbol_t *type = place_record(sym);
     return type ? (type->flags & SYM_HEAPED) != 0 : holds_descriptor(sym);
 }
@@ -421,7 +421,7 @@ static void walk_elements(walker_t *w, fb_array_t *a, const symbol_t *sym, bool 
         a->data = copy + (a->data - a->ptr);
         a->ptr  = copy;
     }
-    uint64_t count = holds_heap(sym) ? array_count(a) : 0;
+    uint64_t count = memory_holds_heap(sym) ? array_count(a) : 0;
     for (uint64_t i = 0; i < count; i++) {
         walk(w, a->ptr + i * (uint64_t)a->element_len, sym, false);
     }
@@ -469,7 +469,7 @@ static void walk(walker_t *w, uint8_t *at, const symbol_t *sym, bool array) {
  */
 void memory_release(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array) {
     walker_t w = { heap, WALK_RELEASE, 0 };
-    if (array || holds_heap(sym)) {
+    if (array || memory_holds_heap(sym)) {
         walk(&w, at, sym, array);
     }
 }
@@ -486,7 +486,7 @@ void memory_release(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array) 
  */
 void memory_deepen(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array, uint32_t line) {
     walker_t w = { heap, WALK_DEEPEN, line };
-    if (array || holds_heap(sym)) {
+    if (array || memory_holds_heap(sym)) {
         walk(&w, at, sym, array);
     }
 }
@@ -502,7 +502,7 @@ void memory_deepen(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array, u
  */
 void memory_mark(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array) {
     walker_t w = { heap, WALK_MARK, 0 };
-    if (array || holds_heap(sym)) {
+    if (array || memory_holds_heap(sym)) {
         walk(&w, at, sym, array);
     }
 }

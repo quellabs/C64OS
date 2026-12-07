@@ -380,6 +380,27 @@ int64_t drive_read(basic_io_t *io, int64_t handle, void *buf, uint64_t size) {
 }
 
 /**
+ * Moves an open file's position, as k_seek: at most to its end.
+ *
+ * @param io        the machine
+ * @param handle    the file
+ * @param position  bytes from its start
+ * @return          0, or KERNAL_ERR_BAD_HANDLE or KERNAL_ERR_BAD_ARGUMENT
+ */
+int64_t drive_seek(basic_io_t *io, int64_t handle, uint64_t position) {
+    (void)io;
+    handle_t *h = get_handle(handle, true);
+    if (!h) {
+        return KERNAL_ERR_BAD_HANDLE;
+    }
+    if (position > entries[h->file].size) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    h->position = position;
+    return 0;
+}
+
+/**
  * Writes to a file open for writing, from its position on (at the end for
  * KERNAL_MODE_APPEND).
  *

@@ -62,7 +62,7 @@ static target_t target_for(interp_t *in, const ast_node_t *node) {
     int64_t  number = node->c ? eval_integer(in, node->c) : 0;
     if (number != 0) {
         t.file = file_find(in, number);
-        if (!t.file || !t.file->writing) {
+        if (!t.file || !t.file->writable) {
             basic_error_code_t code = t.file ? BASIC_ERR_FILE_IO : BASIC_ERR_ILLEGAL_FUNCTION_CALL;
             t.failed                = (int32_t)basic_error_number(code);
         }

@@ -371,6 +371,20 @@ as bugs.
 - **BASIC:** `!"\u41xyz"` is `Axyz`, `!"\U00000041"` is `A`.
 - **Issue:** none filed.
 
+### PUT # after a GET # that read up to the end
+
+- **fbc:** in a file `FOR BINARY`, `PUT #1, , a` after a `GET #` that
+  read up to the end of the file is FILE I/O ERROR (3) and writes
+  nothing: `PUT #1, , a: GET #1, 1, b: PUT #1, , a` gives 3 and leaves
+  `LOF(1)` at 4. The run-time library goes from reading to writing
+  without moving the C stream's position in between, which C does not
+  allow (fwrite after fread needs an fseek). After a `GET` that stopped
+  short of the end, the `PUT` works.
+- **Expected:** the `PUT` writes at the position, as after any other
+  `GET`.
+- **BASIC:** writes it: `LOF(1)` is 8.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

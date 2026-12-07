@@ -5,7 +5,9 @@
  * (file_read.c). Files FOR OUTPUT and FOR APPEND are written by PRINT #
  * and WRITE # (print.c) through the same buffer, which goes to the drive
  * when it is full, at CLOSE, and when a program or a line typed at READY.
- * ends.
+ * ends. Files FOR BINARY and FOR RANDOM are read and written anywhere
+ * (file_binary.c): by GET # and PUT #, and by the text statements through
+ * the buffer, which then holds either bytes read or bytes to write.
  */
 #include "basic/interpreter/runtime.h"
 
@@ -60,7 +62,7 @@ basic_file_t *file_for(interp_t *in, const ast_node_t *number) {
  * @return   true if so
  */
 bool file_at_end(const basic_file_t *f) {
-    return f->writing || f->position >= f->size;
+    return f->writing || !f->readable || f->position >= f->size;
 }
 
 /**
@@ -73,13 +75,14 @@ bool file_at_end(const basic_file_t *f) {
  */
 int64_t file_flush(interp_t *in, basic_file_t *f) {
     uint32_t waiting = f->buffered;
-    if (!f->writing || waiting == 0) {
+    if (!(f->writing || f->pending) || waiting == 0) {
         return 0;
     }
 
     /* The buffer is emptied either way, so that a failure is not repeated. */
     int64_t written = in->io->write_file(in->io, f->handle, f->buffer, waiting);
     f->buffered     = 0;
+    f->pending      = false;
     if (written < 0) {
         return written;
     }
@@ -161,7 +164,7 @@ int64_t interp_flush_files(interp_t *in) {
  * @param line    the program line, for errors
  */
 void file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length, uint32_t line) {
-    if (!f->writing) {
+    if (!f->writable) {
         interp_raise(in, BASIC_ERR_BAD_FILE_MODE, line);
     }
     for (uint32_t i = 0; i < length; i++) {
@@ -171,10 +174,15 @@ void file_write(interp_t *in, basic_file_t *f, const char *text, uint32_t length
                 kernal_error(in, r, line);
             }
         }
+        if (f->binary && !f->pending) {
+            file_place(in, f, line); /* where the bytes go, the buffer emptied */
+            f->pending = true;
+        }
         f->buffer[f->buffered++] = (uint8_t)text[i];
         f->column                = text[i] == '\n' ? 0 : f->column + 1;
         f->column                = f->width > 0 ? f->column % (uint32_t)f->width : f->column;
-        f->size++;
+        f->position++;
+        f->size = f->position > f->size ? f->position : f->size;
     }
 }
 
@@ -244,7 +252,62 @@ static int64_t open_output(interp_t *in, const char *path, bool append, uint64_t
 }
 
 /**
- * Runs OPEN name FOR INPUT | OUTPUT | APPEND AS #n.
+ * Opens a file FOR BINARY or FOR RANDOM: to read and write it anywhere,
+ * made if it is missing; with ACCESS READ only to read it, so it must be
+ * there; with ACCESS WRITE only to write it, emptied as fbc empties it.
+ *
+ * @param in    the interpreter
+ * @param path  its path
+ * @param f     the file, its access set
+ * @return      the handle, or a KERNAL_ERR_* code; the size noted on f
+ */
+static int64_t open_binary(interp_t *in, const char *path, basic_file_t *f) {
+    if (!f->writable) {
+        return open_input(in, path, &f->size);
+    }
+    if (!f->readable) {
+        return in->io->open(in->io, path, KERNAL_MODE_WRITE); /* emptied, as fbc's "wb" */
+    }
+    kernal_file_info_t info;
+    int64_t            handle = in->io->open(in->io, path, KERNAL_MODE_UPDATE);
+    if (handle > 0 && in->io->stat(in->io, path, &info) == 0) {
+        f->size = info.size;
+    }
+    return handle;
+}
+
+/**
+ * How OPEN's mode and ACCESS let a file be used: FOR INPUT read, FOR
+ * OUTPUT and FOR APPEND written, FOR BINARY and FOR RANDOM both unless
+ * ACCESS says which; a RANDOM file's records LEN bytes long (128 if not
+ * said, or less than 1, as in fbc).
+ *
+ * @param in    the interpreter
+ * @param node  the OPEN
+ * @return      the file as it is to be, not open yet
+ */
+static basic_file_t file_of(interp_t *in, const ast_node_t *node) {
+    uint32_t access = (uint32_t)node->number;
+    bool     binary = node->op == TOK_BINARY || node->op == TOK_RANDOM;
+    int64_t  record = node->c ? eval_integer(in, node->c) : 0;
+    if (record > UINT32_MAX) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+    }
+    record = record < 1 ? 128 : record; /* fbc's default, for none and below 1 */
+    return (basic_file_t){
+        .writing  = node->op == TOK_OUTPUT || node->op == TOK_APPEND,
+        .append   = node->op == TOK_APPEND,
+        .binary   = binary,
+        .random   = node->op == TOK_RANDOM,
+        .readable = node->op == TOK_INPUT || (binary && (!access || (access & OPEN_READ))),
+        .writable = node->op != TOK_INPUT && (!binary || !access || (access & OPEN_WRITE)),
+        .record   = node->op == TOK_RANDOM ? (uint32_t)record : 1,
+    };
+}
+
+/**
+ * Runs OPEN name FOR INPUT | OUTPUT | APPEND | BINARY | RANDOM [ACCESS
+ * ...] AS #n [LEN = n].
  *
  * @param in    the interpreter
  * @param node  the OPEN
@@ -253,20 +316,20 @@ void exec_open(interp_t *in, const ast_node_t *node) {
     char path[KERNAL_NAME_MAX + 1];
     eval_path(in, node->a, path);
     int64_t       number = eval_integer(in, node->b);
-    basic_file_t *f      = free_place(in, number, node->line);
+    basic_file_t *place  = free_place(in, number, node->line);
 
-    uint64_t size    = 0;
-    bool     writing = node->op != TOK_INPUT;
-    int64_t  handle  = writing ? open_output(in, path, node->op == TOK_APPEND, &size)
-                               : open_input(in, path, &size);
+    /* Open it as its mode says; an appended file is written at its end. */
+    basic_file_t f      = file_of(in, node);
+    int64_t      handle = f.binary    ? open_binary(in, path, &f)
+                          : f.writing ? open_output(in, path, f.append, &f.size)
+                                      : open_input(in, path, &f.size);
     if (handle < 0) {
         kernal_error(in, handle, node->line);
     }
-    *f = (basic_file_t){ .number  = (uint32_t)number,
-                         .handle  = handle,
-                         .writing = writing,
-                         .append  = node->op == TOK_APPEND,
-                         .size    = size };
+    f.number   = (uint32_t)number;
+    f.handle   = handle;
+    f.position = f.append ? f.size : 0;
+    *place     = f;
 }
 
 /**
@@ -296,15 +359,19 @@ void exec_close(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * EOF(n), LOF(n) and FREEFILE.
+ * EOF(n), LOF(n), FREEFILE, and LOC(n) and SEEK(n) (file_location).
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
- * @return      EOF: -1 at the end (always for a file open for writing),
- *              else 0; LOF: the size in bytes; FREEFILE: the lowest number
- *              not open
+ * @return      EOF: -1 at the end (always for a file open for writing, and
+ *              for a number not open, as in fbc), else 0; LOF: the size in
+ *              bytes (0 for a number not open); FREEFILE: the lowest
+ *              number not open
  */
 double file_function(interp_t *in, const ast_node_t *node) {
+    if (node->op == TOK_LOC || node->op == TOK_SEEK) {
+        return file_location(in, node);
+    }
     if (node->op == TOK_FREEFILE) {
         int64_t n = 1;
         while (n <= FILE_NUMBER_MAX && find(in, n)) {
@@ -312,9 +379,9 @@ double file_function(interp_t *in, const ast_node_t *node) {
         }
         return (double)n;
     }
-    const basic_file_t *f = file_for(in, node->a);
+    const basic_file_t *f = file_find(in, eval_integer(in, node->a));
     if (node->op == TOK_LOF) {
-        return (double)f->size;
+        return f ? (double)f->size : 0;
     }
-    return file_at_end(f) ? -1 : 0;
+    return !f || file_at_end(f) ? -1 : 0;
 }

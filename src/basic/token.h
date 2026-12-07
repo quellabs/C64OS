@@ -20,6 +20,7 @@
 #define BASIC_KEYWORDS(X)           \
     X(ABS, "ABS")                   \
     X(ABSTRACT, "ABSTRACT")         \
+    X(ACCESS, "ACCESS")             \
     X(ACOS, "ACOS")                 \
     X(ALIAS, "ALIAS")               \
     X(ALLOCATE, "ALLOCATE")         \
@@ -33,6 +34,7 @@
     X(ATN, "ATN")                   \
     X(BASE, "BASE")                 \
     X(BIN, "BIN")                   \
+    X(BINARY, "BINARY")             \
     X(BOOLEAN, "BOOLEAN")           \
     X(BORDER, "BORDER")             \
     X(BYREF, "BYREF")               \
@@ -114,6 +116,7 @@
     X(FRE, "FRE")                   \
     X(FREEFILE, "FREEFILE")         \
     X(FUNCTION, "FUNCTION")         \
+    X(GET, "GET")                   \
     X(GOSUB, "GOSUB")               \
     X(GOTO, "GOTO")                 \
     X(HELP, "HELP")                 \
@@ -137,6 +140,7 @@
     X(LIB, "LIB")                   \
     X(LINE, "LINE")                 \
     X(LOAD, "LOAD")                 \
+    X(LOC, "LOC")                   \
     X(LOCAL, "LOCAL")               \
     X(LOCATE, "LOCATE")             \
     X(LOF, "LOF")                   \
@@ -181,6 +185,8 @@
     X(PSET, "PSET")                 \
     X(PTR, "PTR")                   \
     X(PUBLIC, "PUBLIC")             \
+    X(PUT, "PUT")                   \
+    X(RANDOM, "RANDOM")             \
     X(RANDOMIZE, "RANDOMIZE")       \
     X(READ, "READ")                 \
     X(REALLOCATE, "REALLOCATE")     \
@@ -205,6 +211,7 @@
     X(SCREENPTR, "SCREENPTR")       \
     X(SCREENRES, "SCREENRES")       \
     X(SCREENUNLOCK, "SCREENUNLOCK") \
+    X(SEEK, "SEEK")                 \
     X(SELECT, "SELECT")             \
     X(SGN, "SGN")                   \
     X(SHARED, "SHARED")             \

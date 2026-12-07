@@ -24,7 +24,7 @@ static basic_string_t *text_finish(interp_t *in, text_t *t, uint32_t line);
  * @param line  the program line, for the error
  */
 static void check_reading(interp_t *in, const basic_file_t *f, uint32_t line) {
-    if (f->writing) {
+    if (!f->readable) {
         interp_raise(in, BASIC_ERR_BAD_FILE_MODE, line);
     }
 }
@@ -39,6 +39,9 @@ static void check_reading(interp_t *in, const basic_file_t *f, uint32_t line) {
  * @return      the byte, or -1 at the end
  */
 static int peek_byte(interp_t *in, basic_file_t *f, uint32_t line) {
+    if (f->pending) {
+        file_settle(in, f, line); /* a binary file's bytes to write go first */
+    }
     if (f->next < f->buffered) {
         return f->buffer[f->next];
     }

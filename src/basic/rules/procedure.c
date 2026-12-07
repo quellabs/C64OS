@@ -75,9 +75,10 @@ static ast_node_t *procedure_name(parser_t *p, token_type_t keyword) {
     while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
         node->d = qualifier(p, node, node->d);
 
-        /* A member's name takes no suffix either (SUB T.m%). */
+        /* A member's name takes no suffix either (SUB T.m%); it may be a
+         * quirk keyword (SUB T.get). */
         rule_expect_unsuffixed(p, keyword);
-        token_t name = parser_name_token(p);
+        token_t name = parser_member_token(p);
         node->text   = p->lx.source + name.offset;
         node->length = name.length;
     }
@@ -546,20 +547,27 @@ static void result_as(parser_t *p) {
  * [(parameters)] AS type or DECLARE PROPERTY name [(parameters)] [AS
  * type], after the keyword.
  *
- * @param p  the parser
- * @param t  the keyword, already taken
- * @return   its DECLARE node
+ * @param p       the parser
+ * @param t       the keyword, already taken
+ * @param member  true in a TYPE, where a quirk keyword may be the name
+ *                (parser_at_member_keyword)
+ * @return        its DECLARE node
  */
-static ast_node_t *named_declaration(parser_t *p, token_t t) {
+static ast_node_t *named_declaration(parser_t *p, token_t t, bool member) {
     /* A keyword proper is no name for it (FreeBASIC: DUPLICATED DEFINITION). */
     token_t name = lexer_peek(&p->lx);
     if (token_reserved(name.type)) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, name.line);
     }
     rule_expect_unsuffixed(p, t.type);
-    expect_procedure_name(p);
-    parser_expect_unmarked(p, BASIC_ERR_EXPECTED_IDENTIFIER);
-    ast_node_t *node = parser_name(p, AST_DECLARE);
+    if (!member || !parser_at_member_keyword(p)) {
+        expect_procedure_name(p);
+        parser_expect_unmarked(p, BASIC_ERR_EXPECTED_IDENTIFIER);
+    }
+    name             = parser_member_token(p);
+    ast_node_t *node = parser_node(p, AST_DECLARE, name.line);
+    node->text       = p->lx.source + name.offset;
+    node->length     = name.length;
     procedure_attributes(p, node);
     node->a = rule_parameters(p);
     if (t.type == TOK_PROPERTY) {
@@ -613,7 +621,7 @@ static ast_node_t *declaration(parser_t *p, bool member, bool rtti) {
     } else if (t.type == TOK_OPERATOR) {
         node = operator_declaration(p, t, member, is_static);
     } else {
-        node = named_declaration(p, t);
+        node = named_declaration(p, t, member);
     }
     node->flags |= flags | (is_static ? AST_STATIC : 0) | (member ? override_attribute(p) : 0);
     return node;

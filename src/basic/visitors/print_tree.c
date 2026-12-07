@@ -710,18 +710,64 @@ static void put_graphics(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes OPEN: (OPEN name MODE #number).
+ * Writes OPEN: (OPEN name MODE [ACCESS READ WRITE] #number [LEN n]).
  *
  * @param w     the writer
  * @param node  the node
  */
 static void put_open(writer_t *w, const ast_node_t *node) {
+    uint32_t access = (uint32_t)node->number;
     put_head(w, "OPEN");
     put_part(w, node->a);
     put(w, " ");
     put(w, token_name(node->op));
+    put(w, access ? " ACCESS" : "");
+    put(w, (access & OPEN_READ) ? " READ" : "");
+    put(w, (access & OPEN_WRITE) ? " WRITE" : "");
     put(w, " #");
     put_node(w, node->b);
+    if (node->c) {
+        put(w, " LEN ");
+        put_node(w, node->c);
+    }
+    put(w, ")");
+}
+
+/**
+ * Writes a part of a statement, or _ where it is left out.
+ *
+ * @param w     the writer
+ * @param node  the part, or NULL
+ */
+static void put_node_or(writer_t *w, const ast_node_t *node) {
+    if (node) {
+        put_node(w, node);
+    } else {
+        put(w, "_");
+    }
+}
+
+/**
+ * Writes GET or PUT: (GET #number place data count bytes), a part left
+ * out as _; GET(...) for the function. SEEK: (SEEK #number place).
+ *
+ * @param w     the writer
+ * @param node  the node
+ */
+static void put_get_put(writer_t *w, const ast_node_t *node) {
+    put_head(w, node->kind == AST_GET ? "GET" : node->kind == AST_PUT ? "PUT" : "SEEK");
+    put(w, (node->flags & AST_PARENS) ? "() #" : " #");
+    put_node(w, node->a);
+    put(w, " ");
+    put_node_or(w, node->b);
+    if (node->kind != AST_SEEK) {
+        put(w, " ");
+        put_node(w, node->c);
+    }
+    for (const ast_node_t *n = node->d; n; n = n->next) {
+        put(w, " ");
+        put_node_or(w, n->kind == AST_OMITTED ? NULL : n);
+    }
     put(w, ")");
 }
 
@@ -924,6 +970,11 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         break;
     case AST_OPEN:
         put_open(w, node);
+        break;
+    case AST_GET:
+    case AST_PUT:
+    case AST_SEEK:
+        put_get_put(w, node);
         break;
     case AST_SELECT:
     case AST_CASE:

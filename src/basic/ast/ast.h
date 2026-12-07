@@ -298,6 +298,11 @@ typedef enum {
     AST_LINE,
     AST_OPEN,
     AST_CLOSE,
+    AST_GET,  /* GET #a, b, c, d: a the number, b the place or NULL, c what to fill, d the
+                 count or OMITTED, d->next the variable for the bytes read; AST_PARENS:
+                 GET(...), a function that gives the error's number */
+    AST_PUT,  /* PUT #a, b, c, d alike: c what to write */
+    AST_SEEK, /* SEEK #a, b */
     AST_DATA,
     AST_READ,
     AST_RESTORE,
@@ -329,6 +334,10 @@ typedef enum {
     TYPE_STRING,
     TYPE_RECORD,
 } basic_type_t;
+
+/* What an OPEN's ACCESS lets a file FOR BINARY or FOR RANDOM do (its number). */
+#define OPEN_READ  1
+#define OPEN_WRITE 2
 
 /* Node flags; which apply depends on the kind (see above). */
 enum {
