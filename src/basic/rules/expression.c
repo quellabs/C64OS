@@ -67,7 +67,9 @@ static bool at_operator(const parser_t *p, int n) {
 }
 
 /**
- * Makes an operator's node.
+ * Makes an operator's node, once its operands are read. Its line is where
+ * fbc reports an error in the operation (lexer_report_line), which on
+ * continued lines may be after the operator's.
  *
  * @param p     the parser
  * @param kind  AST_UNARY or AST_BINARY
@@ -78,6 +80,7 @@ static bool at_operator(const parser_t *p, int n) {
  */
 static ast_node_t *op_node(parser_t *p, ast_kind_t kind, token_t op, ast_node_t *a, ast_node_t *b) {
     ast_node_t *node = parser_node(p, kind, op.line);
+    node->line       = lexer_report_line(&p->lx);
     node->op         = op.type;
     node->a          = a;
     node->b          = b;

@@ -57,6 +57,7 @@ token_t       lexer_peek(const lexer_t *lx);
 bool          lexer_halted(const lexer_t *lx);
 bool          lexer_at_arrow(const lexer_t *lx);
 token_type_t  lexer_lookahead(const lexer_t *lx);
+uint32_t      lexer_report_line(const lexer_t *lx);
 token_t       lexer_next(lexer_t *lx);
 token_t       lexer_match(lexer_t *lx, token_type_t type);
 bool          lexer_optional_match(lexer_t *lx, token_type_t type, token_t *out);

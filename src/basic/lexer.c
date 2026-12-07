@@ -825,6 +825,18 @@ bool lexer_at_arrow(const lexer_t *lx) {
 }
 
 /**
+ * The line fbc reports an error on that it finds now, past what was
+ * taken: the next token's, where its lexer stands (in 1 + _ / "a", the
+ * second line).
+ *
+ * @param lx  the lexer
+ * @return    the line
+ */
+uint32_t lexer_report_line(const lexer_t *lx) {
+    return lx->state.next.line;
+}
+
+/**
  * The type of the token after the next one, without taking anything.
  *
  * @param lx  the lexer

@@ -50,6 +50,7 @@
  * One in a namespace is entered in the namespace's scope; a definition
  * outside it, SUB Space.name, must have a DECLARE in it.
  */
+#include "basic/numeric.h"
 #include "basic/visitors/visitors.h"
 
 /**
@@ -518,18 +519,20 @@ static const symbol_t *outside_of(semantic_t *s, const ast_node_t *node) {
 
 /**
  * The declaration of a name above a statement in its list: the DECL of
- * the last DIM, STATIC, VAR or CONST of it there.
+ * the last DIM, STATIC, VAR or CONST of it there, or of the last CONST.
  *
- * @param list  the statements
- * @param stop  the statement
- * @param name  the NAME
- * @return      the DECL, or NULL
+ * @param list    the statements
+ * @param stop    the statement
+ * @param name    the NAME
+ * @param consts  whether only a CONST counts
+ * @return        the DECL, or NULL
  */
 static const ast_node_t *declared_above(const ast_node_t *list, const ast_node_t *stop,
-                                        const ast_node_t *name) {
+                                        const ast_node_t *name, bool consts) {
     const ast_node_t *found = NULL;
     for (const ast_node_t *node = list; node && node != stop; node = node->next) {
-        if (node->kind != AST_DIM && node->kind != AST_VAR && node->kind != AST_CONST) {
+        bool variables = node->kind == AST_DIM || node->kind == AST_VAR;
+        if (node->kind != AST_CONST && (consts || !variables)) {
             continue;
         }
         for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
@@ -559,9 +562,37 @@ static void signature_typeof(semantic_t *s, const ast_node_t *list, const ast_no
     if (typed->op != TOK_TYPEOF || typed->c->a->kind != AST_NAME || typed->c->a->b) {
         return;
     }
-    const ast_node_t *decl = declared_above(list, node, typed->c->a);
+    const ast_node_t *decl = declared_above(list, node, typed->c->a, false);
     if (decl && decl->op != TOK_NONE && decl->op != TOK_TYPEOF) {
         resolve_typeof_as(s, typed, decl);
+    }
+}
+
+/**
+ * Sizes INTEGER<B> or UINTEGER<B> in a signature before its parameters
+ * are compared with others', B a CONST above it whose value is a number
+ * written there, as fbc, reading the program once, knows it: INTEGER<B>
+ * with B = 16 is a SHORT. Any other waits for resolve_symbols, which
+ * raises the errors.
+ *
+ * @param list   the statements the procedure is in
+ * @param node   the procedure
+ * @param typed  its result or a parameter
+ */
+static void signature_bits(const ast_node_t *list, const ast_node_t *node, ast_node_t *typed) {
+    const ast_node_t *bits = typed->c && typed->c->kind == AST_BITS ? typed->c->a : NULL;
+    if (!bits || bits->kind != AST_NAME || bits->a || bits->b) {
+        return;
+    }
+    const ast_node_t *decl = declared_above(list, node, bits, true);
+    double            value;
+    if (!decl || !decl->b || !semantic_fold(decl->b, &value)) {
+        return;
+    }
+    token_type_t sized = numeric_sized(value, typed->op == TOK_UINTEGER);
+    if (sized != TOK_NONE) {
+        typed->op = sized;
+        typed->c  = NULL;
     }
 }
 
@@ -584,8 +615,10 @@ static void collect_procedure(semantic_t *s, const ast_node_t *list, ast_node_t 
     }
 
     signature_typeof(s, list, node, node);
+    signature_bits(list, node, node);
     for (ast_node_t *param = node->a; param; param = param->next) {
         signature_typeof(s, list, node, param); /* compared below */
+        signature_bits(list, node, param);
     }
     expect_parameter_types(s, node);
     if (!(node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR))) {

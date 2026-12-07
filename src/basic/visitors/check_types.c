@@ -2281,7 +2281,7 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
     if (!ok) {
         semantic_raise(
             s, node->op == TOK_EQUAL ? BASIC_ERR_INVALID_ASSIGNMENT : BASIC_ERR_TYPE_MISMATCH,
-            node->line); /* fbc's, n = "a" and n += "a" */
+            node->b->line); /* fbc's, n = "a" and n += "a", where the value is */
     }
     if (node->op != TOK_EQUAL && target == TYPE_DOUBLE) {
         expect_boolean_operator(s, node); /* b += 1 */

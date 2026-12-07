@@ -102,7 +102,9 @@ END SUB
 ### Lines, case and comments
 
 - One statement per line, or several separated by `:`. A line ending in
-  ` _` continues on the next one.
+  ` _` continues on the next one. An error in an operation spread over
+  such lines is reported, as in FreeBASIC, on the line of what follows
+  its last operand (`x = 1 + _` then `"a"`: the second line).
 - **Case does not matter**: `PRINT`, `print` and `Print` are the same
   keyword, and `Score` and `SCORE` the same variable.
 - Comments: `'` or `REM` to the end of the line; `/'` ... `'/` around a block
@@ -179,7 +181,9 @@ As in FreeBASIC, `UNSIGNED BYTE`, `UNSIGNED SHORT`, `UNSIGNED INTEGER`,
 `INTEGER<32>` is a `LONG`, `UINTEGER<8>` a `UBYTE`. The bits are a
 constant (a `CONST` too; `?EXPECTED CONSTANT ERROR` otherwise) of 8, 16,
 32 or 64 (`?INVALID SIZE ERROR` otherwise), rounded to a whole number
-first.
+first. With a `CONST` `B = 16` above it, `INTEGER<B>` is a `SHORT` in
+overloaded procedures' parameters too: `SUB f(a AS INTEGER<B>)` and
+`SUB f(a AS SHORT)` are the same (`?DUPLICATED DEFINITION ERROR`).
 
 `TYPEOF(x)` is the type of `x`, wherever a type is written: `DIM y AS
 TYPEOF(x)`, `CAST(TYPEOF(x), 1)`, `SIZEOF(TYPEOF(x))`, a parameter's or

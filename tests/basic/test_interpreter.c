@@ -23915,6 +23915,137 @@ static void test_preprocessor_builtin_macros(void) {
 }
 
 /**
+ * Small gaps, as in fbc 1.10.1: SIZEOF(UNSIGNED), SIZEOF(INTEGER < 2),
+ * STOP = 3; INTEGER<B> of a CONST in overloaded and declared parameters;
+ * the line of an error in an operation over continued lines.
+ */
+static void test_small_gaps(void) {
+    CHECK(stops("PRINT SIZEOF(UNSIGNED)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("PRINT SIZEOF(INTEGER < 2)",
+                BASIC_ERR_INVALID_SIZE, 1));
+    CHECK(stops("STOP = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(prints("CONST B = 16\n"
+                 "SUB f OVERLOAD(a AS INTEGER<B>)\n"
+                 "  PRINT \"16\"\n"
+                 "END SUB\n"
+                 "SUB f(a AS INTEGER)\n"
+                 "  PRINT \"i\"\n"
+                 "END SUB\n"
+                 "DIM x AS SHORT = 1\n"
+                 "f x\n"
+                 "f 5",
+                 "16\n"
+                 "i\n"));
+    CHECK(stops("CONST B = 16\n"
+                "SUB f OVERLOAD(a AS INTEGER<B>)\n"
+                "END SUB\n"
+                "SUB f(a AS SHORT)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("CONST B = 64\n"
+                "SUB f OVERLOAD(a AS INTEGER<B>)\n"
+                "END SUB\n"
+                "SUB f(a AS LONGINT)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(prints("CONST B = 16\n"
+                 "DECLARE SUB f(a AS INTEGER<B>)\n"
+                 "SUB f(a AS SHORT)\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "f 3",
+                 " 3\n"));
+    CHECK(stops("CONST B = 32\n"
+                "DECLARE SUB f(a AS INTEGER<B>)\n"
+                "SUB f(a AS SHORT)\n"
+                "  PRINT a\n"
+                "END SUB\n"
+                "f 3",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(stops("PRINT 1 + _\n"
+                "  2 + _\n"
+                "  nope",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(stops("DIM x AS INTEGER = _\n"
+                "  1 + _\n"
+                "  \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(stops("PRINT _\n"
+                "  ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("IF 1 THEN _\n"
+                "  PRINT nope",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(prints("PRINT SIZEOF(UNSIGNED INTEGER)",
+                 " 8\n"));
+    CHECK(prints("PRINT SIZEOF(UNSIGNED LONG)",
+                 " 4\n"));
+    CHECK(prints("PRINT SIZEOF(INTEGER<16>)",
+                 " 2\n"));
+    CHECK(stops("PRINT SIZEOF(INTEGER > 2)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("SYSTEM = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(stops("END = 3",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("CLS = 3",
+                BASIC_ERR_RESULT_OUTSIDE_FUNCTION, 1));
+    CHECK(stops("DIM u AS UNSIGNED\n"
+                "PRINT SIZEOF(u)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM x AS INTEGER = 1 + _\n"
+                "  \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM x AS INTEGER = 1 _\n"
+                " + \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM x AS INTEGER = \"a\" + _\n"
+                "  1",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "x = 1 + _\n"
+                "  \"a\" + _\n"
+                "  2",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "x = _\n"
+                "  \"a\"",
+                BASIC_ERR_INVALID_ASSIGNMENT, 3));
+    CHECK(stops("DIM x AS INTEGER = _\n"
+                "  \"a\"",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("PRINT LEFT(\"a\", _\n"
+                "  \"b\")",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
+    CHECK(stops("PRINT 1 + _\n"
+                "  (\"a\")",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM s AS STRING = \"a\" * _\n"
+                "  2",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("PRINT -_\n"
+                "  \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("PRINT NOT _\n"
+                "  \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM x AS INTEGER = (1 + _\n"
+                "  \"a\") * 2",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("SUB f(a AS INTEGER)\n"
+                "END SUB\n"
+                "f _\n"
+                "  \"a\"",
+                BASIC_ERR_TYPE_MISMATCH, 4));
+    CHECK(stops("IF \"a\" + _\n"
+                "  1 THEN\n"
+                "END IF",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+}
+
+/**
  * What fbc 1.10.1 reports for a character no token is made of (~, |, `,
  * a lone ! or $) and for other tokens where they do not fit: what it
  * expected there. EXPECTED END-OF-LINE where no statement starts or one
@@ -25216,4 +25347,5 @@ void test_interpreter(void) {
     test_typeof();
     test_escape_strings();
     test_stray_characters();
+    test_small_gaps();
 }
