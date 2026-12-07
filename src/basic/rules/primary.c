@@ -144,6 +144,32 @@ ast_node_t *rule_indexes(parser_t *p, ast_node_t *string) {
 }
 
 /**
+ * Reads the calls through a procedure pointer that follow a value, as in
+ * arr(1)(4), pick()(6) or (*fp)(x): each an INDIRECT of what comes before
+ * (b), with its arguments (a), and maybe fields and characters after it.
+ * Whether the value is a procedure pointer check_types knows: if not, fbc
+ * stops at the "(", which the INDIRECT's text is for (semantic_cut).
+ *
+ * @param p       the parser
+ * @param callee  what the first "(" follows
+ * @return        the last INDIRECT, or the callee if no "(" follows
+ */
+ast_node_t *rule_calls(parser_t *p, ast_node_t *callee) {
+    while (lexer_peek(&p->lx).type == TOK_PAREN_OPEN) {
+        token_t     t    = lexer_peek(&p->lx);
+        ast_node_t *node = parser_node(p, AST_INDIRECT, t.line);
+        node->text       = p->lx.source + t.offset;
+        node->a          = rule_arguments(p, &node->flags);
+        if (!(node->flags & AST_PARENS)) {
+            return callee; /* the "(" at the cut: fbc stops there */
+        }
+        node->b = callee;
+        callee  = rule_indexes(p, rule_members(p, node));
+    }
+    return callee;
+}
+
+/**
  * Reads the characters of a string in parentheses, ("ab")[1], which fbc
  * takes of any string (cParentExpression): the first INDEX is marked
  * AST_PARENS for check_types.
@@ -409,7 +435,7 @@ ast_node_t *rule_named(parser_t *p) {
     }
     ast_node_t *node = rule_reference(p);
     node->a          = rule_arguments(p, &node->flags);
-    return rule_indexes(p, rule_members(p, node));
+    return rule_calls(p, rule_indexes(p, rule_members(p, node)));
 }
 
 /**
@@ -577,6 +603,7 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_VARPTR:
     case TOK_STRPTR:
     case TOK_SADD:
+    case TOK_PROCPTR:
     case TOK_BAD:
         return true;
     default:
@@ -667,8 +694,8 @@ static ast_node_t *size_of(parser_t *p) {
 }
 
 /**
- * Reads VARPTR(x), STRPTR(s) or SADD(s): the address of a variable, or of
- * a string's text.
+ * Reads VARPTR(x), STRPTR(s), SADD(s) or PROCPTR(f): the address of a
+ * variable, of a string's text, or of a SUB or FUNCTION.
  *
  * @param p  the parser, at the keyword
  * @return   its ADDRESS node
@@ -678,7 +705,7 @@ static ast_node_t *address_of(parser_t *p) {
     intrinsic_open(p);
     lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_ADDRESS, t.line);
-    node->op         = t.type == TOK_VARPTR ? TOK_VARPTR : TOK_STRPTR;
+    node->op         = t.type == TOK_SADD ? TOK_STRPTR : t.type;
     node->a          = rule_expression(p);
     lexer_match(&p->lx, TOK_PAREN_CLOSE);
     return node;
@@ -702,7 +729,8 @@ ast_node_t *rule_prefixed(parser_t *p) {
         node->a          = rule_prefixed(p);
         return node;
     }
-    if (t.type == TOK_VARPTR || t.type == TOK_STRPTR || t.type == TOK_SADD) {
+    if (t.type == TOK_VARPTR || t.type == TOK_STRPTR || t.type == TOK_SADD
+        || t.type == TOK_PROCPTR) {
         return address_of(p);
     }
     return rule_primary(p);
@@ -736,7 +764,8 @@ ast_node_t *rule_primary(parser_t *p) {
             return halted;
         }
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
-        return grouped_indexes(p, rule_members(p, inner)); /* (r).x, (s)[0], as in FreeBASIC */
+        /* (r).x, (s)[0], (*fp)(x), as in FreeBASIC. */
+        return rule_calls(p, grouped_indexes(p, rule_members(p, inner)));
     }
     if (t.type == TOK_TYPE) {
         return rule_members(p, temporary(p));

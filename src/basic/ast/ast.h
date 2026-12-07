@@ -255,6 +255,7 @@ typedef enum {
     AST_ADDRESS,
     AST_DEREF,
     AST_NEW,
+    AST_INDIRECT,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,
@@ -315,6 +316,7 @@ typedef enum {
     AST_TYPEOF,
     AST_POINTEE,
     AST_DELETE,
+    AST_SIGNATURE,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). TYPE_DOUBLE stands for
@@ -362,6 +364,8 @@ enum {
     AST_ABSTRACT    = 1 << 13, /* a SUB, FUNCTION or DECLARE written ABSTRACT */
     AST_OVERRIDE    = 1 << 14, /* a DECLARE written ... OVERRIDE */
     AST_DONE        = 1 << 15, /* set by the interpreter: a STATIC DIM has run */
+    AST_CHECKED     = 1 << 15, /* a SIGNATURE whose parameters' values are checked */
+    AST_ALONE       = 1 << 15, /* an INDIRECT that is a statement: its value is not used */
     AST_DISCARD     = 1 << 15, /* a COMMAND that calls the function of its name, its value let
                                   go (DIR in a program, SixtyFour.Peek32) */
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */

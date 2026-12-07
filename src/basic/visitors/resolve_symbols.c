@@ -46,8 +46,10 @@ typedef struct {
     /* For fbc's error for "(" after a name that takes none (semantic_cut):
      * the statement's targets, and the error for the list of arguments
      * being resolved if one ended there, short of the ones it needs. */
-    const ast_node_t  *assigned; /* an assignment's target */
-    const ast_node_t  *inputs;   /* INPUT's or READ's targets, a list */
+    const ast_node_t  *assigned;  /* an assignment's target */
+    const ast_node_t  *addressed; /* the operand of @ or PROCPTR: a SUB's or FUNCTION's name
+                                     there is no call */
+    const ast_node_t  *inputs;    /* INPUT's or READ's targets, a list */
     basic_error_code_t cut_short;
     bool     qualifier; /* the MEMBER about to be resolved has another after it: Type.Enum.name */
     scope_t *outside;   /* the scope a procedure is written in, while it is resolved from its
@@ -459,6 +461,27 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
 static void resolve_typeof(resolver_t *r, ast_node_t *typed);
 static void resolve_result(resolver_t *r, ast_node_t *node);
 static void retype(resolver_t *r, symbol_t *sym, const ast_node_t *node);
+static void parameter_defaults(resolver_t *r, const ast_node_t *node, const symbol_t *owner);
+static void resolve_length(resolver_t *r, ast_node_t *typed);
+
+/**
+ * Resolves a procedure pointer's type, where a type written with PTR is
+ * one (or points to one): its parameters' types and values, its result's
+ * type, as a procedure's are where it is declared (parameter_defaults).
+ *
+ * @param r      the pass
+ * @param typed  the node with the type, of TOK_PTR
+ */
+static void procedure_type(resolver_t *r, const ast_node_t *typed) {
+    const ast_node_t *pointee = typed->c;
+    while (pointee && pointee->op == TOK_PTR) {
+        pointee = pointee->c;
+    }
+    if (pointee && (pointee->op == TOK_SUB || pointee->op == TOK_FUNCTION)) {
+        parameter_defaults(r, pointee->body, NULL);
+        resolve_length(r, pointee->body);
+    }
+}
 
 /**
  * Resolves the length of a STRING * n or ZSTRING * n, where a type has
@@ -473,6 +496,9 @@ static void retype(resolver_t *r, symbol_t *sym, const ast_node_t *node);
 static void resolve_length(resolver_t *r, ast_node_t *typed) {
     if (typed->op == TOK_TYPEOF) {
         resolve_typeof(r, typed);
+    }
+    if (typed->op == TOK_PTR) {
+        procedure_type(r, typed);
     }
     if (typed->op == TOK_STRING && typed->c) {
         ast_walk(&r->base, typed->c);
@@ -1600,6 +1626,79 @@ static void expect_given(const resolver_t *r, const ast_node_t *list, uint32_t l
 }
 
 /**
+ * Whether a variable or field holds a procedure pointer, which arguments
+ * after its name call (FreeBASIC's procedure pointers).
+ *
+ * @param sym  the variable or field
+ * @return     true if it does
+ */
+static bool calls_through(const symbol_t *sym) {
+    const symbol_t *target = sym->kind == SYM_VARIABLE ? sym->target : NULL;
+    return target && (target->kind == SYM_SUB || target->kind == SYM_FUNCTION);
+}
+
+/**
+ * Makes a name or field with arguments after it, f(1) or r.op(2), whose
+ * value is a procedure pointer, a call through it: an INDIRECT of the
+ * name or field alone (b), with the arguments (a).
+ *
+ * @param r     the pass
+ * @param node  the NAME or MEMBER, its symbol found
+ */
+static void make_indirect(const resolver_t *r, ast_node_t *node) {
+    ast_node_t *callee = ast_new(r->s->arena, node->kind, node->line);
+    *callee            = *node;
+    callee->a          = NULL;
+    callee->next       = NULL;
+    callee->flags &= ~(uint32_t)(AST_PARENS | AST_HALTED);
+    node->kind   = AST_INDIRECT;
+    node->b      = callee;
+    node->c      = NULL;
+    node->d      = NULL;
+    node->symbol = (symbol_t *)callee->symbol->target; /* its record, for fields after it */
+}
+
+/**
+ * Raises fbc's error for a statement that calls a SUB with arguments in
+ * parentheses and has more after it, s(1)(2): fbc reads the call, then
+ * stops at the "(", EXPECTED END-OF-LINE. In an expression a SUB's call
+ * is SYNTAX (use_name).
+ *
+ * @param r     the pass
+ * @param node  the INDIRECT
+ */
+static void expect_no_sub_call(resolver_t *r, const ast_node_t *node) {
+    const ast_node_t *callee = node->b;
+    if (!(node->flags & AST_ALONE) || callee->kind != AST_NAME || !(callee->flags & AST_PARENS)) {
+        return;
+    }
+    const symbol_t *sym = lookup(r, callee);
+    if (sym && sym->kind == SYM_SUB) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+    }
+}
+
+/**
+ * Resolves a call through a procedure pointer that follows a value,
+ * arr(0)(2) or pick()(6): the value, then the arguments. Where the value
+ * is known to be a procedure pointer, the call stands for the procedure
+ * type, whose record a field after it is of (check_types checks it).
+ *
+ * @param r     the pass
+ * @param node  the INDIRECT
+ */
+static void resolve_indirect(resolver_t *r, ast_node_t *node) {
+    expect_no_sub_call(r, node);
+    ast_walk(&r->base, node->b);
+    const symbol_t *callee = node->b->symbol;
+    if (callee && callee->target
+        && (callee->target->kind == SYM_SUB || callee->target->kind == SYM_FUNCTION)) {
+        node->symbol = (symbol_t *)callee->target;
+    }
+    resolve_arguments(r, node->a, 0, 0);
+}
+
+/**
  * Notes what a name used in an expression or as a target stands for,
  * checking its indexes or arguments against it.
  *
@@ -1608,12 +1707,24 @@ static void expect_given(const resolver_t *r, const ast_node_t *list, uint32_t l
  * @param sym   what it stands for
  */
 static void use_name(resolver_t *r, ast_node_t *node, symbol_t *sym) {
+    /* @f, PROCPTR(f): the procedure itself (check_types). */
+    bool callable = sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION;
+    if (node == r->addressed && callable && !node->a) { /* @f() too, as fbc takes it */
+        node->symbol = sym;
+        return;
+    }
+
     /* Indexes and arguments, as the symbol's kind wants them. */
     uint32_t count = ast_list_count(node->a);
     bool     ok;
     switch (sym->kind) {
     case SYM_VARIABLE:
     case SYM_CONST:
+        if ((node->flags & AST_PARENS) && calls_through(sym)) {
+            node->symbol = sym;
+            make_indirect(r, node);
+            return;
+        }
         if (node->flags & AST_PARENS) {
             parens_error(r, node, sym, count);
         }
@@ -1789,6 +1900,11 @@ static void resolve_member(resolver_t *r, ast_node_t *node, bool qualifier) {
 
     /* Indexes only for an array field, as many as it has dimensions. */
     uint32_t count = ast_list_count(node->a);
+    if ((node->flags & AST_PARENS) && calls_through(field)) {
+        node->symbol = field;
+        make_indirect(r, node);
+        return;
+    }
     if ((field->kind == SYM_VARIABLE || field->kind == SYM_CONST) && (node->flags & AST_PARENS)) {
         if (field->record && node != r->assigned) {
             semantic_raise(r->s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
@@ -2569,6 +2685,17 @@ static void call_symbol(resolver_t *r, ast_node_t *node, symbol_t *sym) {
     if (sym && sym->kind == SYM_NAMESPACE) {
         semantic_raise(r->s, BASIC_ERR_EXPECTED_PERIOD, node->line);
     }
+    if (sym && (node->flags & AST_PARENS) && calls_through(sym)) {
+        ast_node_t *callee = ast_new(r->s->arena, AST_NAME, node->line);
+        callee->text       = node->text;
+        callee->length     = node->length;
+        callee->symbol     = sym;
+        node->symbol       = (symbol_t *)sym->target;
+        node->kind         = AST_INDIRECT; /* f(1): a call through a procedure pointer */
+        node->b            = callee;
+        node->flags |= AST_ALONE;
+        return;
+    }
     if (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY || sym->kind == SYM_CONST)) {
         variable_statement(r, node, sym);
     }
@@ -2987,9 +3114,17 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         if (node->b) {
             ast_walk(v, node->a);
             ast_walk(v, node->b);
+            if ((node->flags & AST_PARENS) && node->b->symbol && calls_through(node->b->symbol)) {
+                node->kind = AST_INDIRECT; /* r.op(2): through the field's procedure pointer */
+                node->flags |= AST_ALONE;
+            }
             return false;
         }
         resolve_call(r, node);
+        if (node->kind == AST_INDIRECT) {
+            ast_walk(v, node->a);
+            return false;
+        }
         if (node->kind == AST_CALL) {
             resolve_arguments(r, node->a, node->symbol->parameters,
                               BASIC_ERR_ARGUMENT_COUNT_MISMATCH);
@@ -3034,6 +3169,15 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_INDEX:
         expect_no_sub_index(r, node);
         return true;
+    case AST_ADDRESS:
+        r->addressed = node->op == TOK_STRPTR ? NULL : node->a;
+        if (node->op == TOK_PROCPTR && node->a->kind == AST_NAME && !lookup(r, node->a)) {
+            semantic_raise(r->s, BASIC_ERR_UNDEFINED_SYMBOL, node->line); /* as fbc says */
+        }
+        return true;
+    case AST_INDIRECT:
+        resolve_indirect(r, node);
+        return false;
     default:
         return true;
     }
@@ -3107,6 +3251,7 @@ void resolve_symbols(semantic_t *s, ast_node_t *program) {
         { enter, leave, enter_block, leave_block },
         s,
         &s->symbols->main,
+        NULL,
         NULL,
         NULL,
         NULL,

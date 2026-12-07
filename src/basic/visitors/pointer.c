@@ -24,6 +24,57 @@ token_type_t pointer_declared(token_type_t op) {
 }
 
 /**
+ * Makes the symbols of a procedure type's parameters, as a procedure's
+ * are (resolve_symbols), but in no scope: their names are not seen.
+ *
+ * @param s          the analysis
+ * @param signature  the SIGNATURE
+ */
+static void signature_parameters(semantic_t *s, ast_node_t *signature) {
+    for (ast_node_t *param = signature->a; param; param = param->next) {
+        bool      array = param->flags & AST_ARRAY;
+        symbol_t *sym   = ast_alloc(s->symbols->arena, sizeof(symbol_t), param->line);
+        *sym            = (symbol_t){ .kind = array ? SYM_ARRAY : SYM_VARIABLE };
+        sym->line       = param->line;
+        sym->node       = param;
+        sym->type       = semantic_keyword_type(param->op);
+        sym->flags      = SYM_PARAMETER | (array ? SYM_DYNAMIC : 0);
+        sym->flags |= semantic_byref(param) ? SYM_BYREF : 0;
+        sym->flags |= (param->flags & AST_READONLY) ? SYM_READONLY : 0;
+        sym->flags |= (param->flags & AST_ZSTRING) ? SYM_ZSTRING : 0;
+        pointer_give_type(s, sym, param);
+        param->symbol = sym;
+    }
+}
+
+/**
+ * Makes the symbol of a procedure type, SUB(parameters) or
+ * FUNCTION(parameters) AS type: what a procedure pointer points to,
+ * described as a SUB or FUNCTION is (its node the SIGNATURE, which has
+ * its parameters and result type), so that a call through the pointer is
+ * checked as one of a procedure (symbols_same_procedure).
+ *
+ * @param s        the analysis
+ * @param pointee  the POINTEE, of op TOK_SUB or TOK_FUNCTION
+ * @return         the symbol
+ */
+static symbol_t *procedure_type(semantic_t *s, const ast_node_t *pointee) {
+    ast_node_t *signature = pointee->body;
+    symbol_t   *sym       = ast_alloc(s->symbols->arena, sizeof(symbol_t), pointee->line);
+    bool        function  = pointee->op == TOK_FUNCTION;
+    *sym                  = (symbol_t){ .kind = function ? SYM_FUNCTION : SYM_SUB };
+    sym->line             = pointee->line;
+    sym->node             = signature;
+    sym->parameters       = ast_list_count(signature->a);
+    sym->type             = function ? semantic_keyword_type(signature->op) : TYPE_NONE;
+    sym->size             = 1; /* nothing to point to: no arithmetic of its own */
+    sym->align            = 1;
+    pointer_give_type(s, sym, signature);
+    signature_parameters(s, signature);
+    return sym;
+}
+
+/**
  * Makes the symbol of the type a POINTEE names.
  *
  * @param s        the analysis
@@ -31,6 +82,9 @@ token_type_t pointer_declared(token_type_t op) {
  * @return         the symbol, in the arena of the main program's symbols
  */
 static symbol_t *new_target(semantic_t *s, const ast_node_t *pointee) {
+    if (pointee->op == TOK_SUB || pointee->op == TOK_FUNCTION) {
+        return procedure_type(s, pointee);
+    }
     symbol_t *sym = ast_alloc(s->symbols->arena, sizeof(symbol_t), pointee->line);
     *sym          = (symbol_t){ .kind = SYM_VARIABLE, .line = pointee->line };
     if (pointee->op == TOK_ANY) {
@@ -104,6 +158,9 @@ bool pointer_same(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
         return a->op == b->op;
     }
     const ast_node_t *x = a->c, *y = b->c;
+    if (x->op == TOK_SUB || x->op == TOK_FUNCTION) {
+        return x->op == y->op && symbols_same_procedure(pointer_target(s, a), pointer_target(s, b));
+    }
     if (x->op != y->op || semantic_record(s, x) != semantic_record(s, y)
         || (x->flags & AST_ZSTRING) != (y->flags & AST_ZSTRING)
         || fixed_length(s, x) != fixed_length(s, y)) {
@@ -174,6 +231,77 @@ static const symbol_t *zstring_of(semantic_t *s, uint32_t line) {
 }
 
 /**
+ * Whether a name stands for a SUB or FUNCTION itself, not its call: a NAME
+ * without arguments (f or f(), as fbc takes them after @), or a TYPE's
+ * STATIC member procedure, Type.name.
+ *
+ * @param node  the operand, resolved
+ * @return      the procedure, or NULL if it is no such name
+ */
+static symbol_t *procedure_named(const ast_node_t *node) {
+    symbol_t *sym = node->symbol;
+    if (!sym || (sym->kind != SYM_SUB && sym->kind != SYM_FUNCTION) || node->a) {
+        return NULL;
+    }
+    if (node->kind == AST_NAME) {
+        return sym;
+    }
+    bool member = node->kind == AST_MEMBER && (sym->flags & SYM_STATIC_MEMBER);
+    return member ? sym : NULL;
+}
+
+/**
+ * Checks @f or PROCPTR(f) of a SUB or FUNCTION: its address, a pointer to
+ * it, which the program may then call through (symbols_address). Of one
+ * that others of its name overload, the first, unless the pointer it is
+ * given to picks another (pointer_choose).
+ *
+ * @param s     the analysis
+ * @param node  the ADDRESS
+ * @return      true if it was one's, now checked
+ */
+bool pointer_procedure_address(semantic_t *s, ast_node_t *node) {
+    symbol_t *proc = node->op == TOK_STRPTR ? NULL : procedure_named(node->a);
+    if (!proc) {
+        return false;
+    }
+    symbols_address(s->symbols, proc);
+    node->target = proc;
+    node->type   = TYPE_DOUBLE;
+    return true;
+}
+
+/**
+ * Picks among the procedures of a name the one whose address a procedure
+ * pointer of a type takes, as fbc does: the one alike to the type
+ * (symbols_same_procedure). Else the address stays the first's, which
+ * fbc gives too (with a warning); a call through it is then ILLEGAL
+ * ADDRESS.
+ *
+ * @param s       the analysis
+ * @param value   the value given to the pointer, checked
+ * @param target  what the pointer points to, or NULL for no pointer
+ */
+void pointer_choose(semantic_t *s, ast_node_t *value, const symbol_t *target) {
+    if (!target || (target->kind != SYM_SUB && target->kind != SYM_FUNCTION)
+        || value->kind != AST_ADDRESS || !value->target
+        || !(value->target->flags & SYM_OVERLOADED)) {
+        return;
+    }
+    const symbol_t *first = value->target;
+    symbol_t       *m     = first->home ? first->home->symbols : s->symbols->main.symbols;
+    for (; m; m = m->next) {
+        if ((m->flags & SYM_OVERLOADED) && symbols_named(m, first->name, first->length)
+            && symbols_same_procedure(m, target)) {
+            symbols_address(s->symbols, m);
+            value->target    = m;
+            value->a->symbol = m;
+            return;
+        }
+    }
+}
+
+/**
  * Checks @x, VARPTR(x), STRPTR(s) or SADD(s): an address, a pointer to x's
  * type, or to a ZSTRING for a string's text. x must be a place: a
  * variable, an element, a field, or what a pointer points to (INVALID
@@ -184,6 +312,12 @@ static const symbol_t *zstring_of(semantic_t *s, uint32_t line) {
  * @return      its type, a number
  */
 basic_type_t pointer_address_type(semantic_t *s, ast_node_t *node) {
+    if (pointer_procedure_address(s, node)) {
+        return TYPE_DOUBLE;
+    }
+    if (node->op == TOK_PROCPTR) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* PROCPTR(x) */
+    }
     basic_type_t type = check_expression(s, node->a);
     if (!symbols_is_place(node->a)) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
@@ -229,6 +363,9 @@ basic_type_t pointer_deref_type(semantic_t *s, ast_node_t *node) {
     const symbol_t *target = pointer_expected(s, node->a, node->line);
     if (target->declared == TOK_ANY) {
         semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, node->line);
+    }
+    if (target->kind == SYM_SUB || target->kind == SYM_FUNCTION) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line); /* *f: no place, as fbc says */
     }
     pointer_size(s, target);
     node->symbol = (symbol_t *)target;
@@ -298,6 +435,7 @@ bool pointer_binary(semantic_t *s, ast_node_t *node) {
     if (!pointer) {
         return false;
     }
+    bool procedure = pointer->kind == SYM_SUB || pointer->kind == SYM_FUNCTION;
     switch (node->op) {
     case TOK_EQUAL:
     case TOK_UNEQUAL:
@@ -307,14 +445,14 @@ bool pointer_binary(semantic_t *s, ast_node_t *node) {
     case TOK_GREATER_EQUAL:
         return true;
     case TOK_PLUS:
-        if (a && b) {
-            break;
+        if ((a && b) || procedure) {
+            break; /* f + 1: no arithmetic of a procedure pointer, as fbc says */
         }
         node->target = pointer;
         pointer_size(s, pointer);
         return true;
     case TOK_MINUS:
-        if (!a || (b && (b->declared != a->declared || b->record != a->record))) {
+        if (!a || procedure || (b && (b->declared != a->declared || b->record != a->record))) {
             break;
         }
         node->target = b ? NULL : a;
@@ -340,7 +478,8 @@ void pointer_compound(semantic_t *s, ast_node_t *node) {
     if (!target || node->op == TOK_EQUAL) {
         return;
     }
-    if ((node->op != TOK_PLUS && node->op != TOK_MINUS) || node->b->target) {
+    bool procedure = target->kind == SYM_SUB || target->kind == SYM_FUNCTION;
+    if ((node->op != TOK_PLUS && node->op != TOK_MINUS) || node->b->target || procedure) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
     a->target = target;

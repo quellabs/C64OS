@@ -40,10 +40,11 @@ static void predefine_boolean(symbols_t *table, const char *name, int64_t value)
  * @param arena  where the main program's symbols are taken from
  */
 void symbols_init(symbols_t *table, ast_arena_t *arena) {
-    table->arena   = arena;
-    table->main    = (scope_t){ .outer = NULL };
-    table->globals = 0;
-    table->slotted = NULL;
+    table->arena     = arena;
+    table->main      = (scope_t){ .outer = NULL };
+    table->globals   = 0;
+    table->slotted   = NULL;
+    table->addressed = NULL;
 
     /* OBJECT, the TYPE others extend for their records to know their TYPE:
      * a TYPE without fields, as written TYPE OBJECT ... END TYPE. */
@@ -69,7 +70,7 @@ void symbols_init(symbols_t *table, ast_arena_t *arena) {
  */
 symbols_mark_t symbols_mark(const symbols_t *table) {
     return (symbols_mark_t){ table->arena->used, table->main.symbols, table->main.imports,
-                             table->globals, table->slotted };
+                             table->globals,     table->slotted,      table->addressed };
 }
 
 /**
@@ -84,6 +85,7 @@ void symbols_rollback(symbols_t *table, symbols_mark_t mark) {
     table->main.imports = mark.imports;
     table->globals      = mark.globals;
     table->slotted      = mark.slotted;
+    table->addressed    = mark.addressed;
 }
 
 /**
@@ -233,6 +235,84 @@ bool symbols_arguments_fit(const symbol_t *proc, const ast_node_t *args) {
         }
     }
     return true;
+}
+
+/**
+ * Whether two symbols describe values of the same type, as a procedure
+ * pointer's parameters and result must match the procedure's: the same
+ * keyword, TYPE, length and kind of string, CONST or not, and alike down
+ * to what they point to (a procedure type: symbols_same_procedure).
+ *
+ * @param a  the one, or NULL for no pointer's target
+ * @param b  the other, or NULL
+ * @return   true if they are
+ */
+bool symbols_same_type(const symbol_t *a, const symbol_t *b) {
+    if (a == b) {
+        return true;
+    }
+    if (!a || !b) {
+        return false;
+    }
+    bool a_procedure = a->kind == SYM_SUB || a->kind == SYM_FUNCTION;
+    bool b_procedure = b->kind == SYM_SUB || b->kind == SYM_FUNCTION;
+    if (a_procedure || b_procedure) {
+        return a_procedure && b_procedure && symbols_same_procedure(a, b);
+    }
+    if (a->declared != b->declared || a->record != b->record || a->width != b->width
+        || ((a->flags ^ b->flags) & (SYM_ZSTRING | SYM_READONLY))) {
+        return false;
+    }
+    return symbols_same_type(a->target, b->target);
+}
+
+/**
+ * Whether two procedures, or procedure types, take and give the same: both
+ * SUBs or both FUNCTIONs of the same result, with as many parameters, each
+ * of the same type, passed the same way, an array where the other is one.
+ * A procedure pointer may call only a procedure alike to its type.
+ *
+ * @param a  the one SUB, FUNCTION or procedure type
+ * @param b  the other
+ * @return   true if they are
+ */
+bool symbols_same_procedure(const symbol_t *a, const symbol_t *b) {
+    if (a->kind != b->kind || a->parameters != b->parameters) {
+        return false;
+    }
+    if (a->kind == SYM_FUNCTION
+        && (a->declared != b->declared || a->record != b->record
+            || !symbols_same_type(a->target, b->target))) {
+        return false;
+    }
+
+    /* The parameters, as their symbols say. */
+    const ast_node_t *x = a->node->a, *y = b->node->a;
+    for (; x && y; x = x->next, y = y->next) {
+        const symbol_t *p = x->symbol, *q = y->symbol;
+        if (!p || !q || p->kind != q->kind || ((p->flags ^ q->flags) & SYM_BYREF)
+            || !symbols_same_type(p, q)) {
+            return false;
+        }
+    }
+    return !x && !y;
+}
+
+/**
+ * Notes that the program takes a procedure's address, which a procedure
+ * pointer may then hold (once).
+ *
+ * @param table      the main program's symbols
+ * @param procedure  the SUB or FUNCTION
+ */
+void symbols_address(symbols_t *table, symbol_t *procedure) {
+    for (const symbol_t *p = table->addressed; p; p = p->addressed) {
+        if (p == procedure) {
+            return;
+        }
+    }
+    procedure->addressed = table->addressed;
+    table->addressed     = procedure;
 }
 
 /**

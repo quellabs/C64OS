@@ -1230,9 +1230,11 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         exec_redim(in, node);
         in->err = 0; /* as fbc's run-time library sets it */
         break;
-    case AST_CALL: {
-        cell_t result = node->b ? call_member(in, node->b, node->a)
-                                : call_procedure(in, node->symbol, NULL, node->a, node->line);
+    case AST_CALL:
+    case AST_INDIRECT: {
+        cell_t result = node->kind == AST_INDIRECT ? eval_indirect(in, node)
+                        : node->b ? call_member(in, node->b, node->a)
+                                  : call_procedure(in, node->symbol, NULL, node->a, node->line);
         if (result.tag == CELL_RECORD) {
             temporary(in, result, node->line); /* destroyed when the statement ends */
         } else {

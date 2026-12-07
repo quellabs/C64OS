@@ -74,7 +74,7 @@ static bool any_pointer(parser_t *p) {
 
 /**
  * Reads CAST's type and the comma after it: a type's keyword, a TYPE's
- * name, or either with PTR. ANY alone is INVALID DATA TYPES, as in fbc;
+ * name, or either with PTR, or a procedure pointer's type. ANY alone is INVALID DATA TYPES, as in fbc;
  * a missing comma EXPECTED ','.
  *
  * @param p     the parser, after CAST
@@ -88,7 +88,8 @@ static void cast_type(parser_t *p, ast_node_t *node) {
     if (lexer_peek(&p->lx).type == TOK_ANY && !any_pointer(p)) {
         parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, lexer_line(&p->lx));
     }
-    if (!rule_starts_type(lexer_peek(&p->lx).type) && lexer_peek(&p->lx).type != TOK_ANY) {
+    token_type_t type = lexer_peek(&p->lx).type;
+    if (!rule_starts_type(type) && type != TOK_ANY && type != TOK_SUB && type != TOK_FUNCTION) {
         parser_raise(p, BASIC_ERR_SYNTAX, lexer_line(&p->lx)); /* CAST(TO, x) */
     }
     rule_typed(p, node);
@@ -133,7 +134,10 @@ ast_node_t *rule_conversion(parser_t *p) {
     if (t.type != TOK_CAST) {
         return node;
     }
-    return node->op == TOK_PTR ? rule_indexes(p, rule_members(p, node)) : rule_members(p, node);
+    if (node->op != TOK_PTR) {
+        return rule_members(p, node);
+    }
+    return rule_calls(p, rule_indexes(p, rule_members(p, node))); /* CAST(SUB(...), q)(1) */
 }
 
 /**

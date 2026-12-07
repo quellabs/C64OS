@@ -72,14 +72,20 @@ static bool unreached(interp_t *in, const ast_node_t *node, uint64_t *address) {
 }
 
 /**
- * Works out @x, VARPTR(x), STRPTR(s) or SADD(s): the address of a place,
- * or of a string's text (0 for an empty STRING, which has none).
+ * Works out @x, VARPTR(x), STRPTR(s), SADD(s) or PROCPTR(f): the address
+ * of a place, or of a string's text (0 for an empty STRING, which has
+ * none); of a SUB or FUNCTION, its symbol's, which only a procedure
+ * pointer uses (procedure_at).
  *
  * @param in    the interpreter
  * @param node  the ADDRESS
  * @return      the address, a UINTEGER
  */
 cell_t pointer_address(interp_t *in, const ast_node_t *node) {
+    const symbol_t *target = node->target;
+    if (target->kind == SYM_SUB || target->kind == SYM_FUNCTION) {
+        return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)target); /* @f: the procedure */
+    }
     uint64_t address;
     if (node->op != TOK_STRPTR && unreached(in, node->a, &address)) {
         return cell_whole(TOK_UINTEGER, (int64_t)address);
@@ -174,4 +180,43 @@ void zstring_write(interp_t *in, uint8_t *at, const basic_string_t *s, uint32_t 
     }
     memcpy(at, text, keep);
     at[keep] = 0;
+}
+
+/**
+ * The procedure a procedure pointer holds the address of: one whose
+ * address the program took, alike to the pointer's type. 0 is NULL
+ * POINTER ACCESS; any other address, or a procedure of another type,
+ * ILLEGAL ADDRESS, where fbc's call would go astray.
+ *
+ * @param in       the interpreter
+ * @param address  the pointer's value
+ * @param type     the procedure type it points to
+ * @param line     the program line, for the error
+ * @return         the SUB or FUNCTION
+ */
+static const symbol_t *procedure_at(interp_t *in, uint64_t address, const symbol_t *type,
+                                    uint32_t line) {
+    if (!address) {
+        interp_raise(in, BASIC_ERR_NULL_POINTER_ACCESS, line);
+    }
+    for (const symbol_t *p = in->procedures; p; p = p->addressed) {
+        if ((uint64_t)(uintptr_t)p == address && symbols_same_procedure(p, type)) {
+            return p;
+        }
+    }
+    interp_raise(in, BASIC_ERR_ILLEGAL_ADDRESS, line);
+}
+
+/**
+ * Works out a call through a procedure pointer: the procedure it holds
+ * (procedure_at), called with the arguments as one of the pointer's type.
+ *
+ * @param in    the interpreter
+ * @param node  the INDIRECT
+ * @return      a FUNCTION's result (a SUB's is 0), which the caller owns
+ */
+cell_t eval_indirect(interp_t *in, const ast_node_t *node) {
+    cell_t          pointer = numeric_value(eval(in, node->b), TOK_UINTEGER);
+    const symbol_t *proc    = procedure_at(in, (uint64_t)pointer.whole, node->symbol, node->line);
+    return call_typed(in, proc, node->symbol, NULL, node->a, node->line);
 }

@@ -86,6 +86,7 @@ ast_node_t *rule_named(parser_t *p);
 ast_node_t *rule_base(parser_t *p);
 ast_node_t *rule_initializer(parser_t *p);
 ast_node_t *rule_record_values(parser_t *p);
+ast_node_t *rule_calls(parser_t *p, ast_node_t *callee);
 ast_node_t *rule_expression_list(parser_t *p);
 ast_node_t *rule_expression_above_comparison(parser_t *p);
 ast_node_t *rule_expression_before_equal(parser_t *p);

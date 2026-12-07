@@ -485,6 +485,8 @@ cell_t eval(interp_t *in, const ast_node_t *node) {
         return read_place(in, node, pointer_place(in, node));
     case AST_NEW:
         return eval_new(in, node);
+    case AST_INDIRECT:
+        return eval_indirect(in, node);
     default:
         return binary(in, node);
     }

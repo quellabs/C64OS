@@ -118,6 +118,8 @@ bool            pointer_index(semantic_t *s, ast_node_t *node);
 bool            pointer_binary(semantic_t *s, ast_node_t *node);
 void            pointer_compound(semantic_t *s, ast_node_t *node);
 const symbol_t *pointer_any(semantic_t *s, uint32_t line);
+bool            pointer_procedure_address(semantic_t *s, ast_node_t *node);
+void            pointer_choose(semantic_t *s, ast_node_t *value, const symbol_t *target);
 const symbol_t *pointer_expected(semantic_t *s, ast_node_t *node, uint32_t line);
 uint64_t        size_of_symbol(semantic_t *s, const symbol_t *sym);
 uint32_t        align_of_symbol(semantic_t *s, const symbol_t *sym);

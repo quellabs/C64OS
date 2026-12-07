@@ -1452,6 +1452,52 @@ CONSTRUCTOR ERROR`, and `DELETE` of anything but a pointer `?EXPECTED
 POINTER ERROR`, as in FreeBASIC. A record's constructor or destructor
 cannot be called by name yet (`p->Destructor()`).
 
+### Procedure pointers
+
+A variable, field, parameter or `FUNCTION` result may hold a SUB or
+FUNCTION to call, as in FreeBASIC:
+
+| Written | Is |
+|---|---|
+| `AS SUB(parameters)` | a pointer to a SUB that takes those parameters |
+| `AS FUNCTION(parameters) AS type` | a pointer to a FUNCTION that takes them and gives the type |
+| `@name`, `PROCPTR(name)` | the address of a SUB or FUNCTION (`Type.name` for a `STATIC` member procedure) |
+| `p(arguments)` | a call through `p`; `p()` with none |
+
+The parameters are written as a SUB's are, but may leave out their names
+(`SUB(AS INTEGER)`); a value one has is passed for an argument left out,
+the pointer type's (not the procedure's). Arguments are checked against
+the pointer's type as a call's against a procedure. A FUNCTION's result
+may have fields after it (`make(3).x`), and a call may follow any value
+that is a procedure pointer: an element, `arr(1)(4)`; a FUNCTION's
+result, `pick()(6)`; or `(*p)(x)` for a pointer to one. `TYPE name AS
+FUNCTION(...) AS type` gives the type a name. Of procedures of one name
+(`OVERLOAD`), `@name` is the one alike to the pointer it is given to.
+
+```basic
+FUNCTION up(a AS INTEGER, b AS INTEGER) AS INTEGER
+    RETURN a > b
+END FUNCTION
+SUB sortby(list() AS INTEGER, BYVAL wrong AS FUNCTION(a AS INTEGER, b AS INTEGER) AS INTEGER)
+    FOR i AS INTEGER = LBOUND(list) TO UBOUND(list) - 1
+        FOR j AS INTEGER = i + 1 TO UBOUND(list)
+            IF wrong(list(i), list(j)) THEN SWAP list(i), list(j)
+        NEXT
+    NEXT
+END SUB
+DIM a(4) AS INTEGER = {3, 1, 4, 1, 5}
+sortby a(), @up
+FOR i AS INTEGER = 0 TO 4: PRINT a(i);: NEXT    ' 1 1 3 4 5
+```
+
+A procedure pointer compares with others and with 0, but has no
+arithmetic (`p + 1`, `*p`: `?TYPE MISMATCH ERROR`). A call through one
+that is 0 is `?NULL POINTER ACCESS ERROR`. One that holds anything but
+a procedure whose address the program took, or a procedure of another
+type (given through an `ANY PTR`, or `@name` of one that is not alike,
+which fbc only warns of), is `?ILLEGAL ADDRESS ERROR` where fbc's call
+goes astray.
+
 ## Control flow
 
 ```basic
@@ -2805,7 +2851,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.
-- Procedure pointers, a constructor or destructor called by name
-  (`v.Destructor()`), and what needs fbc's byte layout of values
-  (`CLEAR`, `UNION`, `LSET` between records of other `TYPE`s): being
-  built now, on the pointers there are.
+- A constructor or destructor called by name (`v.Destructor()`), a
+  pointer to a member procedure that is not `STATIC`, and what needs
+  fbc's byte layout of values (`CLEAR`, `UNION`, `LSET` between records
+  of other `TYPE`s): being built now, on the pointers there are.

@@ -173,6 +173,36 @@ static ast_node_t *qualified_type_name(parser_t *p) {
 }
 
 static token_type_t base_type_of(parser_t *p, ast_node_t **name, bool *readonly);
+static ast_node_t  *parameter_list(parser_t *p, bool signature);
+
+/**
+ * Reads a procedure pointer's type, SUB(parameters) or FUNCTION(parameters)
+ * AS type: a POINTEE of op TOK_SUB or TOK_FUNCTION, the SIGNATURE in its
+ * body (no walk goes there: its parameters are no variables), the result
+ * type the SIGNATURE's as a FUNCTION's is. The parameters may be unnamed.
+ *
+ * @param p  the parser, at SUB or FUNCTION
+ * @return   the POINTEE
+ */
+static ast_node_t *procedure_type(parser_t *p) {
+    token_t     t         = lexer_next(&p->lx);
+    ast_node_t *pointee   = parser_node(p, AST_POINTEE, t.line);
+    ast_node_t *signature = parser_node(p, AST_SIGNATURE, t.line);
+    pointee->op           = t.type;
+    pointee->body         = signature;
+    signature->a          = parameter_list(p, true);
+    bool result           = lexer_optional_match(&p->lx, TOK_AS, NULL);
+    if (t.type == TOK_SUB && result) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line); /* SUB() AS INTEGER, as fbc says */
+    }
+    if (t.type == TOK_FUNCTION && !result) {
+        parser_raise(p, BASIC_ERR_EXPECTED_RESULT_TYPE, t.line);
+    }
+    if (result) {
+        rule_result_type(p, signature);
+    }
+    return pointee;
+}
 
 /**
  * Takes the PTRs (or POINTERs) after a type, if any: the type becomes a
@@ -262,6 +292,9 @@ static token_type_t base_type_of(parser_t *p, ast_node_t **name, bool *readonly)
             }
             return TOK_TYPEOF;
         }
+    } else if (name && (next == TOK_SUB || next == TOK_FUNCTION)) {
+        *name = procedure_type(p);
+        return TOK_PTR;
     } else if (name && rule_is_type_name(next)) {
         *name = qualified_type_name(p); /* TYPE left: no word FreeBASIC reserves */
         t     = (token_t){ .type = TOK_IDENTIFIER, .line = (*name)->line };
@@ -954,14 +987,34 @@ static void expect_passable(parser_t *p, const ast_node_t *decl) {
 }
 
 /**
+ * Reads a parameter's name, which a procedure pointer's type may leave
+ * out (SUB(AS INTEGER)), as fbc allows it there.
+ *
+ * @param p          the parser
+ * @param signature  true in a procedure pointer's type
+ * @return           its DECL node, without a name if none is written
+ */
+static ast_node_t *parameter_name(parser_t *p, bool signature) {
+    if (signature && lexer_peek(&p->lx).type == TOK_AS) {
+        ast_node_t *decl = parser_node(p, AST_DECL, lexer_line(&p->lx));
+        decl->text       = "";
+        return decl;
+    }
+    parser_expect_free_name(p);
+    parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
+    return parser_name(p, AST_DECL);
+}
+
+/**
  * Reads one parameter: [BYREF | BYVAL] name [()] AS type [= value]. An
  * array is always passed BYREF, and takes neither word (as in FreeBASIC).
  * One without AS is DEFAULT TYPES OR SUFFIXES ..., as fbc says.
  *
- * @param p  the parser
- * @return   its DECL node
+ * @param p          the parser
+ * @param signature  true in a procedure pointer's type
+ * @return           its DECL node
  */
-static ast_node_t *parameter(parser_t *p) {
+static ast_node_t *parameter(parser_t *p, bool signature) {
     uint32_t flags = 0;
     if (lexer_optional_match(&p->lx, TOK_BYREF, NULL)) {
         flags = AST_BYREF;
@@ -970,9 +1023,7 @@ static ast_node_t *parameter(parser_t *p) {
     }
 
     /* An array parameter is written with empty parentheses: list(). */
-    parser_expect_free_name(p);
-    parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
-    ast_node_t *decl = parser_name(p, AST_DECL);
+    ast_node_t *decl = parameter_name(p, signature);
     decl->flags      = flags;
     if (lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
@@ -987,7 +1038,8 @@ static ast_node_t *parameter(parser_t *p) {
         parser_raise(p, BASIC_ERR_DEFAULT_TYPES, decl->line);
     }
     lexer_next(&p->lx);
-    if (!rule_starts_type(lexer_peek(&p->lx).type)) {
+    token_type_t type = lexer_peek(&p->lx).type;
+    if (!rule_starts_type(type) && type != TOK_SUB && type != TOK_FUNCTION) {
         parser_raise(p, BASIC_ERR_ILLEGAL_SPECIFICATION, decl->line); /* f(a AS TO) */
     }
     rule_typed(p, decl);
@@ -1003,6 +1055,17 @@ static ast_node_t *parameter(parser_t *p) {
  * @return   their DECLs, as a list (NULL if there are none)
  */
 ast_node_t *rule_parameters(parser_t *p) {
+    return parameter_list(p, false);
+}
+
+/**
+ * Reads parameters in parentheses, if there are any.
+ *
+ * @param p          the parser
+ * @param signature  true in a procedure pointer's type
+ * @return           their DECLs, as a list (NULL if there are none)
+ */
+static ast_node_t *parameter_list(parser_t *p, bool signature) {
     ast_list_t list;
     ast_list_init(&list);
     if (!lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
@@ -1011,7 +1074,7 @@ ast_node_t *rule_parameters(parser_t *p) {
 
     if (!lexer_optional_match(&p->lx, TOK_PAREN_CLOSE, NULL)) {
         do {
-            ast_list_add(&list, parameter(p));
+            ast_list_add(&list, parameter(p, signature));
         } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
         lexer_match(&p->lx, TOK_PAREN_CLOSE);
     }

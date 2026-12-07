@@ -180,6 +180,20 @@ static void test_kept_memory(void) {
 }
 
 /**
+ * Tests a procedure pointer at READY.: of a type that lines after it know,
+ * 0 until given a procedure (there are none at READY.).
+ */
+static void test_procedure_pointer(void) {
+    start();
+    CHECK(gives("DIM f AS FUNCTION(n AS INTEGER) AS INTEGER", ""));
+    CHECK(gives("PRINT f = 0", "-1\n"));
+    CHECK(gives("PRINT f(1)", "?NULL POINTER ACCESS ERROR\n"));
+    CHECK(gives("PRINT f()", "?ARGUMENT COUNT MISMATCH ERROR\n"));
+    CHECK(gives("CLR", ""));
+    CHECK(heap_empty());
+}
+
+/**
  * Runs the session's tests.
  */
 void test_session(void) {
@@ -188,4 +202,5 @@ void test_session(void) {
     test_native();
     test_pointers();
     test_kept_memory();
+    test_procedure_pointer();
 }

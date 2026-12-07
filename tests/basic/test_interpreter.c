@@ -4209,6 +4209,373 @@ static void test_new_delete(void) {
 }
 
 /**
+ * Tests procedure pointers as fbc has them: SUB(...) and FUNCTION(...) AS
+ * type, @f and PROCPTR(f), calls through a variable, a field, an
+ * element, a FUNCTION's result or (*p), the values of the pointer's
+ * type passed for arguments left out, and records and strings.
+ */
+static void test_procedure_pointers(void) {
+    CHECK(prints("SUB hello(n AS INTEGER)\n"
+                 "  PRINT \"hello\"; n\n"
+                 "END SUB\n"
+                 "FUNCTION twice(x AS INTEGER) AS INTEGER\n"
+                 "  RETURN x * 2\n"
+                 "END FUNCTION\n"
+                 "DIM s AS SUB(n AS INTEGER) = @hello\n"
+                 "s(3)\n"
+                 "DIM f AS FUNCTION(x AS INTEGER) AS INTEGER = @twice\n"
+                 "PRINT f(5); f(f(2))\n"
+                 "DIM g AS FUNCTION(x AS INTEGER) AS INTEGER = PROCPTR(twice)\n"
+                 "PRINT g(1); f = g; f <> 0; SIZEOF(f)\n"
+                 "DIM z AS SUB(n AS INTEGER)\n"
+                 "PRINT z = 0\n"
+                 "SUB apply(BYVAL cb AS FUNCTION(x AS INTEGER) AS INTEGER, v AS INTEGER)\n"
+                 "  PRINT cb(v)\n"
+                 "END SUB\n"
+                 "apply @twice, 21\n"
+                 "TYPE ops\n"
+                 "  op AS FUNCTION(x AS INTEGER) AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM o AS ops\n"
+                 "o.op = @twice\n"
+                 "PRINT o.op(7)\n"
+                 "DIM arr(1) AS FUNCTION(x AS INTEGER) AS INTEGER = {@twice, @twice}\n"
+                 "PRINT arr(1)(4)\n"
+                 "FUNCTION pick() AS FUNCTION(x AS INTEGER) AS INTEGER\n"
+                 "  RETURN @twice\n"
+                 "END FUNCTION\n"
+                 "PRINT pick()(6)\n"
+                 "DIM e AS SUB\n"
+                 "SUB noargs()\n"
+                 "  PRINT \"none\"\n"
+                 "END SUB\n"
+                 "e = @noargs\n"
+                 "e()",
+                 "hello 3\n"
+                 " 10 8\n"
+                 " 2-1-1 8\n"
+                 "-1\n"
+                 " 42\n"
+                 " 14\n"
+                 " 8\n"
+                 " 12\n"
+                 "none\n"));
+    CHECK(prints("SUB a(n AS INTEGER)\n"
+                 "  PRINT \"a\"; n\n"
+                 "END SUB\n"
+                 "TYPE t\n"
+                 "  op AS SUB(n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "DIM o AS t\n"
+                 "o.op = @a\n"
+                 "o.op(1)\n"
+                 "DIM arr(1) AS SUB(n AS INTEGER)\n"
+                 "arr(0) = @a\n"
+                 "arr(0)(2)\n"
+                 "DIM p AS t PTR = @o\n"
+                 "p->op(3)",
+                 "a 1\n"
+                 "a 2\n"
+                 "a 3\n"));
+    CHECK(prints("SUB a(BYREF n AS INTEGER)\n"
+                 "  n += 1\n"
+                 "END SUB\n"
+                 "DIM f AS SUB(BYREF n AS INTEGER) = @a\n"
+                 "DIM x AS INTEGER = 1\n"
+                 "f(x)\n"
+                 "PRINT x\n"
+                 "DIM fp AS SUB(BYREF n AS INTEGER) PTR = @f\n"
+                 "(*fp)(x)\n"
+                 "PRINT x",
+                 " 2\n"
+                 " 3\n"));
+    CHECK(prints("TYPE cb AS FUNCTION(n AS INTEGER) AS INTEGER\n"
+                 "FUNCTION a(n AS INTEGER) AS INTEGER\n"
+                 "  RETURN n + 1\n"
+                 "END FUNCTION\n"
+                 "DIM f AS cb = @a\n"
+                 "PRINT f(1)\n"
+                 "DIM fp AS cb PTR = @f\n"
+                 "PRINT (*fp)(2)\n"
+                 "DIM g AS FUNCTION(n AS INTEGER) AS INTEGER PTR\n"
+                 "PRINT SIZEOF(g)\n"
+                 "PRINT a(1)",
+                 " 2\n"
+                 " 3\n"
+                 " 8\n"
+                 " 2\n"));
+    CHECK(prints("SUB a(n AS INTEGER = 5)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "DIM f AS SUB(n AS INTEGER = 7) = @a\n"
+                 "f()\n"
+                 "DIM g AS SUB(n AS INTEGER) = @a\n"
+                 "g(1)",
+                 " 7\n"
+                 " 1\n"));
+    CHECK(prints("SUB a(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "DIM f AS SUB(n AS INTEGER) = PROCPTR(a)\n"
+                 "(f)(5)\n"
+                 "DIM g AS SUB(n AS INTEGER)\n"
+                 "g = f\n"
+                 "g(6)\n"
+                 "PRINT PROCPTR(a) = @a",
+                 " 5\n"
+                 " 6\n"
+                 "-1\n"));
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE SUB show()\n"
+                 "  DECLARE STATIC SUB st(n AS INTEGER)\n"
+                 "END TYPE\n"
+                 "SUB t.show()\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "SUB t.st(n AS INTEGER)\n"
+                 "  PRINT \"st\"; n\n"
+                 "END SUB\n"
+                 "DIM f AS SUB(n AS INTEGER) = @t.st\n"
+                 "f(3)\n"
+                 "DIM g AS SUB(n AS INTEGER) = PROCPTR(t.st)\n"
+                 "g(4)",
+                 "st 3\n"
+                 "st 4\n"));
+    CHECK(prints("TYPE pt\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE cmp AS FUNCTION(a AS INTEGER, b AS INTEGER) AS INTEGER\n"
+                 "DECLARE SUB sortby(arr() AS INTEGER, BYVAL f AS cmp)\n"
+                 "FUNCTION up(a AS INTEGER, b AS INTEGER) AS INTEGER\n"
+                 "  RETURN a > b\n"
+                 "END FUNCTION\n"
+                 "FUNCTION down(a AS INTEGER, b AS INTEGER) AS INTEGER\n"
+                 "  RETURN a < b\n"
+                 "END FUNCTION\n"
+                 "SUB sortby(arr() AS INTEGER, BYVAL f AS cmp)\n"
+                 "  FOR i AS INTEGER = LBOUND(arr) TO UBOUND(arr) - 1\n"
+                 "    FOR j AS INTEGER = i + 1 TO UBOUND(arr)\n"
+                 "      IF f(arr(i), arr(j)) THEN SWAP arr(i), arr(j)\n"
+                 "    NEXT\n"
+                 "  NEXT\n"
+                 "END SUB\n"
+                 "DIM a(4) AS INTEGER = {3, 1, 4, 1, 5}\n"
+                 "sortby a(), @up\n"
+                 "FOR i AS INTEGER = 0 TO 4: PRINT a(i);: NEXT: PRINT\n"
+                 "sortby a(), @down\n"
+                 "FOR i AS INTEGER = 0 TO 4: PRINT a(i);: NEXT: PRINT\n"
+                 "FUNCTION greet(s AS STRING) AS STRING\n"
+                 "  RETURN \"hi \" & s\n"
+                 "END FUNCTION\n"
+                 "DIM g AS FUNCTION(s AS STRING) AS STRING = @greet\n"
+                 "PRINT g(\"bob\"); LEN(g(\"x\"))\n"
+                 "FUNCTION mk(n AS INTEGER) AS pt\n"
+                 "  DIM r AS pt\n"
+                 "  r.x = n: r.y = n * 2\n"
+                 "  RETURN r\n"
+                 "END FUNCTION\n"
+                 "DIM m AS FUNCTION(n AS INTEGER) AS pt = @mk\n"
+                 "PRINT m(3).y\n"
+                 "DIM q AS pt = m(4)\n"
+                 "PRINT q.x; q.y\n"
+                 "SUB bump(BYREF r AS pt)\n"
+                 "  r.x += 10\n"
+                 "END SUB\n"
+                 "DIM b AS SUB(BYREF r AS pt) = @bump\n"
+                 "b(q)\n"
+                 "PRINT q.x\n"
+                 "FUNCTION fact(n AS INTEGER) AS INTEGER\n"
+                 "  DIM self AS FUNCTION(n AS INTEGER) AS INTEGER = @fact\n"
+                 "  IF n <= 1 THEN RETURN 1\n"
+                 "  RETURN n * self(n - 1)\n"
+                 "END FUNCTION\n"
+                 "PRINT fact(10)\n"
+                 "DIM u AS SUB(AS INTEGER)\n"
+                 "SUB pr(n AS INTEGER)\n"
+                 "  PRINT \"pr\"; n\n"
+                 "END SUB\n"
+                 "u = @pr\n"
+                 "u(7)\n"
+                 "DIM up2 AS SUB(AS INTEGER) PTR = @u\n"
+                 "(*up2)(8)\n"
+                 "NAMESPACE ns\n"
+                 "  FUNCTION tw(n AS INTEGER) AS INTEGER\n"
+                 "    RETURN n * 2\n"
+                 "  END FUNCTION\n"
+                 "END NAMESPACE\n"
+                 "DIM t AS FUNCTION(n AS INTEGER) AS INTEGER = @ns.tw\n"
+                 "PRINT t(21)\n"
+                 "PRINT g = @greet; g <> 0; m = 0\n"
+                 "DIM tbl(2) AS FUNCTION(a AS INTEGER, b AS INTEGER) AS INTEGER = {@up, @down, 0}\n"
+                 "PRINT tbl(0)(2, 1); tbl(1)(2, 1)",
+                 " 1 1 3 4 5\n"
+                 " 5 4 3 1 1\n"
+                 "hi bob 4\n"
+                 " 6\n"
+                 " 4 8\n"
+                 " 14\n"
+                 " 3628800\n"
+                 "pr 7\n"
+                 "pr 8\n"
+                 " 42\n"
+                 "-1-1 0\n"
+                 "-1 0\n"));
+}
+
+/**
+ * Tests what a procedure pointer may hold: the overload alike to its
+ * type, an address through ANY PTR or CAST; and ILLEGAL ADDRESS for one
+ * that is no procedure the program took the address of, or of
+ * another type, where fbc's call goes astray.
+ */
+static void test_procedure_pointer_types(void) {
+    CHECK(prints("SUB a OVERLOAD (n AS INTEGER)\n"
+                 "  PRINT \"int\"\n"
+                 "END SUB\n"
+                 "SUB a OVERLOAD (s AS STRING)\n"
+                 "  PRINT \"str\"\n"
+                 "END SUB\n"
+                 "DIM f AS SUB(s AS STRING) = @a\n"
+                 "f(\"x\")\n"
+                 "DIM g AS SUB(n AS INTEGER) = @a\n"
+                 "g(1)",
+                 "str\n"
+                 "int\n"));
+    CHECK(prints("SUB a(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "DIM f AS ANY PTR = @a\n"
+                 "DIM g AS SUB(n AS INTEGER) = f\n"
+                 "g(9)\n"
+                 "DIM h AS SUB(n AS INTEGER) = CAST(SUB(n AS INTEGER), f)\n"
+                 "h(8)\n"
+                 "PRINT @a = f; PROCPTR(a) = f",
+                 " 9\n"
+                 " 8\n"
+                 "-1-1\n"));
+    CHECK(prints("SUB s(n AS INTEGER)\n"
+                 "  PRINT n\n"
+                 "END SUB\n"
+                 "DIM f AS SUB(n AS INTEGER) = @s()\n"
+                 "f(2)\n"
+                 "DECLARE SUB go(BYVAL g AS SUB(AS INTEGER))\n"
+                 "SUB go(BYVAL g AS SUB(n AS INTEGER))\n"
+                 "  g(3)\n"
+                 "END SUB\n"
+                 "go @s\n"
+                 "DIM h AS SUB(n AS INTEGER) = CAST(SUB(n AS INTEGER), @s)\n"
+                 "CAST(SUB(n AS INTEGER), @s)(4)\n"
+                 "h(5)",
+                 " 2\n"
+                 " 3\n"
+                 " 4\n"
+                 " 5\n"));
+    CHECK(stops("SUB s(n AS INTEGER)\n"
+                "  PRINT n\n"
+                "END SUB\n"
+                "DIM f AS SUB(n AS INTEGER) = CAST(SUB(n AS INTEGER), 12345)\n"
+                "f(1)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 5));
+    CHECK(stops("SUB s(n AS STRING)\n"
+                "  PRINT n\n"
+                "END SUB\n"
+                "DIM p AS ANY PTR = @s\n"
+                "DIM f AS SUB(n AS INTEGER) = p\n"
+                "f(1)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 6));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "DIM f AS SUB(n AS INTEGER) = CAST(SUB(n AS INTEGER), @x)\n"
+                "f(2)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+    CHECK(stops("FUNCTION a(n AS INTEGER) AS INTEGER\n"
+                "  RETURN n\n"
+                "END FUNCTION\n"
+                "DIM f AS FUNCTION(n AS INTEGER) AS DOUBLE = @a\n"
+                "PRINT f(2)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 5));
+    CHECK(stops("DIM f AS FUNCTION() AS INTEGER\n"
+                "PRINT f()",
+                BASIC_ERR_NULL_POINTER_ACCESS, 2));
+}
+
+/**
+ * Tests the errors fbc gives for procedure pointers and for "(" after a
+ * value that is none.
+ */
+static void test_procedure_pointer_errors(void) {
+    CHECK(stops("DIM f AS SUB(n AS INTEGER)\n"
+                "f(\"x\")",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM f AS FUNCTION(n AS INTEGER) AS INTEGER\n"
+                "PRINT f()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(stops("DIM f AS FUNCTION(n AS INTEGER) AS INTEGER\n"
+                "f(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER)\n"
+                "PRINT f(1)",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER)\n"
+                "f 4",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER)\n"
+                "PRINT *f",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER)\n"
+                "PRINT f + 1",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER)\n"
+                "f += 1",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM f AS FUNCTION(n AS INTEGER) AS INTEGER\n"
+                "f(2) = 3",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM arr(1) AS FUNCTION(n AS INTEGER) AS INTEGER\n"
+                "arr(0)(2) = 3",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM x(3) AS INTEGER\n"
+                "x(1)(2) = 3",
+                BASIC_ERR_EXPECTED_EQUAL, 2));
+    CHECK(stops("FUNCTION g(a AS INTEGER) AS INTEGER\n"
+                "  RETURN a\n"
+                "END FUNCTION\n"
+                "g(1)(2)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 4));
+    CHECK(stops("FUNCTION g(a AS INTEGER) AS INTEGER\n"
+                "  RETURN a\n"
+                "END FUNCTION\n"
+                "PRINT g(1)(2)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 4));
+    CHECK(stops("SUB f(a AS INTEGER)\n"
+                "END SUB\n"
+                "PRINT f(1)(2)",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(stops("DIM a(3) AS INTEGER\n"
+                "PRINT a(1) (2)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM f AS FUNCTION(n AS INTEGER)",
+                BASIC_ERR_EXPECTED_RESULT_TYPE, 1));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER) AS INTEGER",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("DIM f AS FUNCTION(n AS INTEGER) AS STRING * 3",
+                BASIC_ERR_FIXED_STRING_RESULT, 1));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER) = PROCPTR(nope)",
+                BASIC_ERR_UNDEFINED_SYMBOL, 1));
+    CHECK(stops("DIM f AS SUB(n AS INTEGER) = @nope",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "PRINT PROCPTR(x)",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM procptr AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -26622,6 +26989,9 @@ void test_interpreter(void) {
     test_pointers_checked();
     test_allocate();
     test_new_delete();
+    test_procedure_pointers();
+    test_procedure_pointer_types();
+    test_procedure_pointer_errors();
     test_enums();
     test_enums_names();
     test_enums_scopes();

@@ -165,6 +165,7 @@ bool token_reserved(token_type_t type) {
     case TOK_POINTER:
     case TOK_POKE:
     case TOK_PRIVATE:
+    case TOK_PROCPTR:
     case TOK_PROPERTY:
     case TOK_PROTECTED:
     case TOK_PTR:

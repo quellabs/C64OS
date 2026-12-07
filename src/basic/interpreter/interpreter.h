@@ -194,6 +194,8 @@ typedef struct {
     bool               in_program;  /* a program runs, not a line at READY. */
     uint32_t           line;        /* the line of the statement running, for errors */
     char               dir_pattern[KERNAL_NAME_MAX + 1];
+    const symbol_t    *procedures;    /* those whose address the program takes, which a
+                                         procedure pointer may hold (symbols_address) */
     global_t          *outer_globals; /* the prompt's, while a program runs */
     uint32_t           outer_count;
     interp_request_t   request;

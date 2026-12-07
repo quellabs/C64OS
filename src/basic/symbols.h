@@ -180,6 +180,8 @@ struct symbol {
     uint32_t          width;        /* the n of a STRING * n or ZSTRING * n (check_types);
                                        0 for any other */
     uint32_t          length;
+    symbol_t         *addressed; /* the next procedure whose address the program takes, in
+                                    symbols_t's list (procedure pointers) */
     char              name[BASIC_NAME_MAX + 1];
     struct scope     *members; /* a NAMESPACE's: what is declared in it */
     struct scope     *home;    /* the NAMESPACE's scope a SUB, FUNCTION or TYPE is declared
@@ -206,10 +208,12 @@ struct scope {
 
 /* The main program's symbols. */
 typedef struct {
-    ast_arena_t *arena;   /* where they live; at READY., kept between lines */
-    scope_t      main;    /* the main program's scope */
-    uint32_t     globals; /* global slots handed out */
-    symbol_t    *slotted; /* the variables with global slots, the last given first */
+    ast_arena_t *arena;     /* where they live; at READY., kept between lines */
+    scope_t      main;      /* the main program's scope */
+    uint32_t     globals;   /* global slots handed out */
+    symbol_t    *slotted;   /* the variables with global slots, the last given first */
+    symbol_t    *addressed; /* the procedures whose address the program takes: what a
+                               procedure pointer may hold */
 } symbols_t;
 
 /* Where the main program's symbols stood, to go back to after a line at
@@ -220,6 +224,7 @@ typedef struct {
     import_t *imports;
     uint32_t  globals;
     symbol_t *slotted;
+    symbol_t *addressed;
 } symbols_mark_t;
 
 void           symbols_init(symbols_t *table, ast_arena_t *arena);
@@ -241,6 +246,9 @@ bool symbols_same_name(const char *a, uint32_t a_length, const char *b, uint32_t
 bool symbols_is_method(const symbol_t *sym);
 const ast_node_t *symbols_parameter_default(const symbol_t *proc, uint32_t index);
 bool              symbols_arguments_fit(const symbol_t *proc, const ast_node_t *args);
+bool              symbols_same_type(const symbol_t *a, const symbol_t *b);
+bool              symbols_same_procedure(const symbol_t *a, const symbol_t *b);
+void              symbols_address(symbols_t *table, symbol_t *procedure);
 const symbol_t   *symbols_default_constructor(const symbol_t *type);
 uint32_t          symbols_base_level(const symbol_t *type, const symbol_t *base);
 void              symbols_give_slot(symbols_t *table, symbol_t *procedure, symbol_t *sym);

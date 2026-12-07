@@ -172,6 +172,7 @@
     X(PRESERVE, "PRESERVE")         \
     X(PRINT, "PRINT")               \
     X(PRIVATE, "PRIVATE")           \
+    X(PROCPTR, "PROCPTR")           \
     X(PROPERTY, "PROPERTY")         \
     X(PROTECTED, "PROTECTED")       \
     X(PSET, "PSET")                 \

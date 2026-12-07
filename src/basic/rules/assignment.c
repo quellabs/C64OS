@@ -148,6 +148,10 @@ static ast_node_t *valueless(parser_t *p, ast_node_t *target, uint32_t flags, ui
     if (target->kind == AST_MEMBER && parser_at_statement_end(p)) {
         return member_call(p, target, NULL);
     }
+    if (target->kind == AST_INDIRECT && parser_at_statement_end(p)) {
+        target->flags |= AST_ALONE; /* (*fp)(x): a call through a procedure pointer */
+        return target;
+    }
     ast_node_t *node = parser_node(p, AST_ASSIGN, target->line);
     node->op         = TOK_EQUAL;
     node->a          = target;
@@ -221,6 +225,9 @@ ast_node_t *rule_assignment(parser_t *p) {
      * with "(...)" it is an array element if "=" follows ... */
     name->a = rule_arguments(p, &name->flags);
     expect_uncut(p);
+    if (lexer_peek(&p->lx).type == TOK_PAREN_OPEN) {
+        return index_statement(p, rule_calls(p, name)); /* arr(0)(2): through a pointer */
+    }
     if (lexer_peek(&p->lx).type == TOK_DOT || lexer_peek(&p->lx).type == TOK_ARROW) {
         return field_statement(p, name);
     }

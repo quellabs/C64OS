@@ -52,7 +52,9 @@ static basic_type_t width_type(semantic_t *s, ast_node_t *node);
 static basic_type_t index_type(semantic_t *s, ast_node_t *node);
 static void         expect_starting_value(semantic_t *s, const ast_node_t *node, basic_type_t from);
 static basic_type_t new_type(semantic_t *s, ast_node_t *node);
-static void         expect_default_made(semantic_t *s, const symbol_t *record, uint32_t line);
+static basic_type_t indirect_type(semantic_t *s, ast_node_t *node, bool statement);
+static void check_parameter_defaults(semantic_t *s, const ast_node_t *node, const symbol_t *owner);
+static void expect_default_made(semantic_t *s, const symbol_t *record, uint32_t line);
 
 /**
  * Checks that an expression has the given type.
@@ -584,8 +586,9 @@ static void expect_start(semantic_t *s, ast_node_t *value, const symbol_t *sym) 
     }
     unwrap_value(s, value, sym->type);
     bool record = value->kind == AST_RECORD || check_expression(s, value) == TYPE_RECORD;
-    bool other  = record && value->kind != AST_RECORD && value->kind != AST_CONSTRUCT
-                  && !related(value->symbol->record, sym->record);
+    pointer_choose(s, value, sym->target);
+    bool other = record && value->kind != AST_RECORD && value->kind != AST_CONSTRUCT
+                 && !related(value->symbol->record, sym->record);
     if (sym->type == TYPE_RECORD && (!record || other)) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, value->line);
     }
@@ -855,6 +858,9 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
         if (!(param->flags & AST_ARRAY)) {
             give_context(s, arg, type, record);
             construct_from(s, arg, record, semantic_byref(param));
+            if (type == TYPE_DOUBLE && check_expression(s, arg) == TYPE_DOUBLE) {
+                pointer_choose(s, arg, param->symbol->target);
+            }
             if (type != TYPE_RECORD && arg->kind != AST_RECORD) {
                 convert(s, arg, pointer_declared(param->op), BASIC_ERR_TYPE_MISMATCH);
             }
@@ -1651,6 +1657,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_NEW:
         type = new_type(s, node);
         break;
+    case AST_INDIRECT:
+        type = indirect_type(s, node, false);
+        break;
     default: /* an argument left out, where a value is needed */
         semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
     }
@@ -2295,6 +2304,10 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         check_property_assign(s, node);
         return;
     }
+    if (node->a->kind == AST_INDIRECT) {
+        indirect_type(s, node->a, true); /* fbc reads the call, then stops at the "=" */
+        semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line);
+    }
     basic_type_t target = check_target(s, node->a);
     if (!node->b) {
         semantic_raise(s, BASIC_ERR_EXPECTED_EQUAL, node->line); /* s[0] alone */
@@ -2314,6 +2327,12 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
         return;
     }
 
+    if (target == TYPE_DOUBLE && node->op == TOK_EQUAL
+        && check_expression(s, node->b) == TYPE_DOUBLE) {
+        const symbol_t *sym = node->a->symbol;
+        pointer_choose(s, node->b,
+                       node->a->kind == AST_DEREF || !sym ? node->a->target : sym->target);
+    }
     convert_value(s, node, target);
     basic_type_t value = value_type(s, node->b);
 
@@ -2387,6 +2406,50 @@ static void expect_default_made(semantic_t *s, const symbol_t *record, uint32_t 
     }
     semantic_access(s, ctor, BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, line);
     expect_defined(s, ctor, line);
+}
+
+/**
+ * Checks a call through a procedure pointer, f(1), r.op(2) or arr(0)(3):
+ * what the INDIRECT follows must be one (else fbc stops at its "(", as
+ * semantic_cut has it), the arguments are checked as for a call of a
+ * procedure of the pointer's type (symbols_arguments_fit, check_arguments),
+ * the values its parameters pass for those left out too. A SUB's gives
+ * no value: SYNTAX in an expression, as fbc says.
+ *
+ * @param s          the analysis
+ * @param node       the INDIRECT, resolved
+ * @param statement  true for one that is a statement, whose value is not
+ *                   used
+ * @return           its type: the FUNCTION's result's
+ */
+static basic_type_t indirect_type(semantic_t *s, ast_node_t *node, bool statement) {
+    check_expression(s, node->b);
+    const symbol_t *type = node->b->target;
+    if (!type || (type->kind != SYM_SUB && type->kind != SYM_FUNCTION)) {
+        const symbol_t *callee = node->b->symbol;
+        bool            call = callee && (callee->kind == SYM_FUNCTION || callee->kind == SYM_SUB);
+        if (statement && call) {
+            semantic_raise(s, BASIC_ERR_EXPECTED_END_OF_LINE, node->line); /* g(1)(2) */
+        }
+        semantic_cut(s, node, 0);
+    }
+    if (type->kind == SYM_SUB && !statement) {
+        semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
+    }
+    if (!symbols_arguments_fit(type, node->a)) {
+        semantic_raise(s, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, node->line);
+    }
+
+    /* The values of its parameters, once; then the arguments. */
+    ast_node_t *signature = (ast_node_t *)type->node;
+    if (signature->kind == AST_SIGNATURE && !(signature->flags & AST_CHECKED)) {
+        signature->flags |= AST_CHECKED;
+        check_parameter_defaults(s, signature, NULL);
+    }
+    check_arguments(s, type, node->a);
+    node->symbol = (symbol_t *)type;
+    node->target = type->target;
+    return type->type;
 }
 
 /**
@@ -3002,6 +3065,10 @@ static void check_call(checker_t *c, ast_node_t *node) {
         break;
     default: /* RETURN and RESULT: the FUNCTION's type */
         give_context(c->s, node->a, c->procedure->type, c->procedure->record);
+        if (node->a && c->procedure->type == TYPE_DOUBLE
+            && check_expression(c->s, node->a) == TYPE_DOUBLE) {
+            pointer_choose(c->s, node->a, c->procedure->target);
+        }
         if (node->a && node->kind == AST_RETURN) {
             construct_from(c->s, node->a, c->procedure->record, false);
         }
@@ -3580,6 +3647,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_DELETE:
         check_delete(s, node);
+        break;
+    case AST_INDIRECT:
+        indirect_type(s, node, true);
         break;
     case AST_CALL:
     case AST_COMMAND:

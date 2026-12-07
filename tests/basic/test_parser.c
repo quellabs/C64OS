@@ -203,6 +203,10 @@ static void test_declarations(void) {
     CHECK(tree_is("q = NEW(a) INTEGER[n] {ANY}: DELETE[] q",
                   "(= q (NEW (a) INTEGER[n] {ANY})) (DELETE[] q)"));
     CHECK(tree_is("r = NEW STRING(\"x\")", "(= r (NEW STRING \"x\"))"));
+    CHECK(tree_is("DIM f AS FUNCTION(a AS INTEGER, AS STRING) AS DOUBLE = PROCPTR(g)",
+                  "(DIM (f FUNCTION((a INTEGER), ( STRING)) AS DOUBLE = (PROCPTR g)))"));
+    CHECK(tree_is("DIM s AS SUB(BYREF n AS INTEGER) PTR: (*s)(x): arr(0)(1, 2)",
+                  "(DIM (s SUB((BYREF n INTEGER)) PTR)) (* s)(x) arr(0)(1, 2)"));
     CHECK(tree_is("DIM AS CONST INTEGER a = 1, b = 2",
                   "(DIM (a CONST INTEGER = 1) (b CONST INTEGER = 2))"));
     CHECK(tree_is("SUB p(BYREF a AS CONST STRING)\nEND SUB",

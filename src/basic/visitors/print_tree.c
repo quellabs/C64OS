@@ -250,6 +250,25 @@ static void put_new(writer_t *w, const ast_node_t *node) {
 }
 
 /**
+ * Writes a procedure pointer's type: SUB(parameters), or FUNCTION(
+ * parameters) AS type.
+ *
+ * @param w        the writer
+ * @param pointee  its POINTEE, of op TOK_SUB or TOK_FUNCTION
+ */
+static void put_procedure_type(writer_t *w, const ast_node_t *pointee) {
+    const ast_node_t *signature = pointee->body;
+    put(w, token_name(pointee->op));
+    put(w, "(");
+    put_list(w, signature->a, ", ");
+    put(w, ")");
+    if (pointee->op == TOK_FUNCTION) {
+        put(w, " AS ");
+        put_type_name(w, signature);
+    }
+}
+
+/**
  * Writes an expression node.
  *
  * @param w     the writer
@@ -324,6 +343,10 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
     case AST_NEW:
         put_new(w, node);
         break;
+    case AST_INDIRECT:
+        put_node(w, node->b); /* arr(0)(2): a call through a procedure pointer */
+        put_call(w, "", node);
+        break;
     case AST_BITS:
         put(w, "(BITS");
         put_part(w, node->a);
@@ -354,6 +377,10 @@ static void put_type_name(writer_t *w, const ast_node_t *node) {
     }
     if (node->op == TOK_IDENTIFIER) {
         put_qualified(w, node->c); /* Type.Enum, Space.Type */
+        return;
+    }
+    if (node->op == TOK_PTR && (node->c->op == TOK_SUB || node->c->op == TOK_FUNCTION)) {
+        put_procedure_type(w, node->c);
         return;
     }
     if (node->op == TOK_PTR) {

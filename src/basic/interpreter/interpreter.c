@@ -149,10 +149,11 @@ static void finish(interp_t *in) {
 void interp_run(interp_t *in, ast_node_t *program, const symbols_t *symbols) {
     reserve_globals(in, symbols);
     memory_types(symbols->arena);
-    in->frame    = NULL;
-    in->depth    = 0;
-    in->request  = REQUEST_NONE;
-    in->shutdown = NULL;
+    in->procedures = symbols->addressed;
+    in->frame      = NULL;
+    in->depth      = 0;
+    in->request    = REQUEST_NONE;
+    in->shutdown   = NULL;
     data_init(in, program);
 
     /* END may come from inside calls, leaving their frames behind; so may
@@ -518,7 +519,8 @@ static uint8_t *passed_address(interp_t *in, const symbol_t *sym, const ast_node
  * worked out instead, as an argument would be (symbols_parameter_default).
  *
  * @param in      the interpreter
- * @param proc    the SUB or FUNCTION
+ * @param proc    the SUB or FUNCTION, or the procedure type it is called
+ *                as: whose parameters' values are passed
  * @param params  its parameters (DECLs) from the one at index on
  * @param index   the first one's place, from 0
  * @param given   the arguments for them, OMITTED for those left out; may
@@ -604,10 +606,8 @@ static cell_t new_result(interp_t *in, const symbol_t *proc, uint32_t line) {
 }
 
 /**
- * Calls a SUB or FUNCTION: a new frame for its own variables, the
- * arguments in its parameters, a FUNCTION's result made if it is a
- * record, then the body. A member procedure's first slot, THIS, holds the
- * address of the record it is called for.
+ * Calls a SUB or FUNCTION (call_typed), the values of its own parameters
+ * passed for arguments left out.
  *
  * @param in    the interpreter
  * @param proc  its symbol
@@ -618,6 +618,27 @@ static cell_t new_result(interp_t *in, const symbol_t *proc, uint32_t line) {
  */
 cell_t call_procedure(interp_t *in, const symbol_t *proc, uint8_t *self, const ast_node_t *args,
                       uint32_t line) {
+    return call_typed(in, proc, proc, self, args, line);
+}
+
+/**
+ * Calls a SUB or FUNCTION: a new frame for its own variables, the
+ * arguments in its parameters, a FUNCTION's result made if it is a
+ * record, then the body. A member procedure's first slot, THIS, holds the
+ * address of the record it is called for. An argument left out passes
+ * the value the type called by gives its parameter: the procedure's own,
+ * or a procedure pointer's type's, as in fbc.
+ *
+ * @param in    the interpreter
+ * @param proc  its symbol
+ * @param type  the procedure, or the procedure type it is called as
+ * @param self  the record, for a member procedure; else NULL
+ * @param args  the arguments
+ * @param line  the line of the call, for errors
+ * @return      a FUNCTION's result (a SUB's is 0), which the caller owns
+ */
+cell_t call_typed(interp_t *in, const symbol_t *proc, const symbol_t *type, uint8_t *self,
+                  const ast_node_t *args, uint32_t line) {
     if (in->depth >= CALL_DEPTH_MAX) {
         interp_raise(in, BASIC_ERR_OUT_OF_MEMORY, line);
     }
@@ -631,7 +652,7 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, uint8_t *self, const a
     if (self) {
         address_write(f.bytes, self); /* THIS: the first slot (resolve_symbols) */
     }
-    pass_arguments(in, proc, proc->node->a, 0, args, &f);
+    pass_arguments(in, type, proc->node->a, 0, args, &f);
     if (proc->type == TYPE_RECORD) {
         f.result = new_result(in, proc, line);
     }
