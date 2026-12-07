@@ -766,6 +766,23 @@ ast_node_t *rule_redim(parser_t *p) {
 }
 
 /**
+ * Raises fbc's error if no value can start after a CONST's or VAR's "=":
+ * EXPECTED CONSTANT, EXPECTED INITIALIZER.
+ *
+ * @param p     the parser, after the "="
+ * @param kind  AST_CONST or AST_VAR
+ * @param decl  the name's DECL
+ */
+static void expect_value(parser_t *p, ast_kind_t kind, const ast_node_t *decl) {
+    if (lexer_halted(&p->lx) || rule_starts_operand(p)) {
+        return;
+    }
+    parser_raise(p,
+                 kind == AST_CONST ? BASIC_ERR_EXPECTED_CONSTANT : BASIC_ERR_EXPECTED_INITIALIZER,
+                 decl->line);
+}
+
+/**
  * Reads VAR [SHARED] or CONST: names, each with a value; CONST's may
  * have a type. A VAR's name written BYREF is a reference to the variable
  * its value names, of that variable's type; VAR SHARED's are the
@@ -800,6 +817,7 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
             }
         }
         lexer_match(&p->lx, TOK_EQUAL);
+        expect_value(p, kind, decl);
         decl->b = byref ? referred(p) : rule_expression(p);
         decl->flags |= byref ? AST_BYREF : 0; /* VAR BYREF: a reference */
         ast_list_add(&list, decl);
@@ -956,7 +974,7 @@ static ast_node_t *fields(parser_t *p) {
         }
     }
     if (!parser_at_statement_end(p)) {
-        parser_unexpected(p);
+        parser_junk(p);
     }
     return list;
 }
@@ -980,7 +998,7 @@ static ast_node_t *static_fields(parser_t *p) {
         decl->flags |= AST_STATIC;
     }
     if (!parser_at_statement_end(p)) {
-        parser_unexpected(p);
+        parser_junk(p);
     }
     return list;
 }
@@ -1009,7 +1027,7 @@ static ast_node_t *redim_fields(parser_t *p) {
         decl->flags |= AST_REDIM_FIELD;
     }
     if (!parser_at_statement_end(p)) {
-        parser_unexpected(p);
+        parser_junk(p);
     }
     return list;
 }
@@ -1027,7 +1045,7 @@ static ast_node_t *type_constants(parser_t *p) {
         decl->flags |= AST_CONSTANT;
     }
     if (!parser_at_statement_end(p)) {
-        parser_unexpected(p);
+        parser_junk(p);
     }
     return list;
 }
@@ -1205,6 +1223,9 @@ static void type_body(parser_t *p, ast_node_t *node) {
             flags = access(p);
         } else if (next == TOK_DECLARE) {
             ast_list_add(&methods, mark(rule_member_declaration(p, rtti), flags));
+            if (!parser_at_statement_end(p)) {
+                parser_junk(p);
+            }
         } else if (next == TOK_STATIC) {
             ast_list_add(&list, mark(static_fields(p), flags));
         } else if (next == TOK_REDIM) {
@@ -1291,6 +1312,9 @@ ast_node_t *rule_type_declaration(parser_t *p) {
         node->d = base_type(p);
     }
     field_alignment(p, node);
+    if (!parser_at_statement_end(p)) {
+        parser_unexpected(p); /* TYPE t FIELD = 1 AS INTEGER: SYNTAX, as fbc says */
+    }
 
     type_body(p, node);
     note_type(p, node);

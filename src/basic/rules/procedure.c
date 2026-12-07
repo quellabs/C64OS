@@ -522,6 +522,21 @@ void rule_expect_unsuffixed(parser_t *p, token_type_t keyword) {
 }
 
 /**
+ * Takes the AS before a FUNCTION's result type. Anything else there is
+ * DEFAULT TYPES OR SUFFIXES ..., as fbc says of a FUNCTION without a
+ * type (FUNCTION f ~ too).
+ *
+ * @param p  the parser
+ */
+static void result_as(parser_t *p) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    if (!lexer_halted(&p->lx) && next != TOK_AS && next != TOK_BAD) {
+        parser_raise(p, BASIC_ERR_DEFAULT_TYPES, lexer_line(&p->lx));
+    }
+    lexer_match(&p->lx, TOK_AS);
+}
+
+/**
  * Reads the rest of DECLARE SUB name [(parameters)], DECLARE FUNCTION name
  * [(parameters)] AS type or DECLARE PROPERTY name [(parameters)] [AS
  * type], after the keyword.
@@ -545,7 +560,7 @@ static ast_node_t *named_declaration(parser_t *p, token_t t) {
     if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);
     } else if (t.type == TOK_FUNCTION) {
-        lexer_match(&p->lx, TOK_AS);
+        result_as(p);
         rule_result_type(p, node);
     }
     return node;
@@ -851,7 +866,7 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
         node->a = rule_parameters(p);
     }
     if (t.type == TOK_FUNCTION) {
-        lexer_match(&p->lx, TOK_AS);
+        result_as(p);
         rule_result_type(p, node);
     } else if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);

@@ -253,6 +253,8 @@ typedef enum {
     TOK_NONE = 0,
     TOK_SOURCE_END, /* the end of the source */
     TOK_BAD,        /* something the lexer cannot read; token.error says what */
+    TOK_STRAY,      /* a character no token is made of (~, |, a lone !): what is
+                       expected where it stands is missing, as fbc reports it */
     TOK_NEWLINE,    /* the end of a line: statements end here */
     TOK_COLON,
     TOK_COMMA,

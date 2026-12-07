@@ -68,7 +68,7 @@ static void input_prompt(parser_t *p, ast_node_t *node) {
  */
 static void line_input(parser_t *p, ast_node_t *node) {
     if (!separator(p, node)) {
-        if (parser_at_statement_end(p)) {
+        if (parser_at_statement_end(p) || !rule_starts_operand(p)) {
             expect_separator(p);
         }
         ast_node_t *first = rule_expression(p);

@@ -166,7 +166,7 @@ static void test_radix(void) {
     CHECK(number_is("0b101", 5));
     CHECK(number_is("&HFFFFFFFFFFFFFFFF", -1.0));
     CHECK(error_is("&H1FFFFFFFFFFFFFFFF", BASIC_ERR_OVERFLOW));
-    CHECK(error_is("$", BASIC_ERR_SYNTAX));
+    CHECK(lexes_to("$", TOK_STRAY, TOK_SOURCE_END)); /* the parser says what it wants there */
     CHECK(lexes_to("a&h", TOK_IDENTIFIER, TOK_IDENTIFIER, TOK_SOURCE_END)); /* a&, as fbc */
     CHECK(lexes_to("a & \"x\"", TOK_IDENTIFIER, TOK_AMPERSAND, TOK_STRING_LITERAL, TOK_SOURCE_END));
     CHECK(lexes_to("0.5", TOK_NUMBER, TOK_SOURCE_END));
@@ -264,7 +264,7 @@ static void test_operators(void) {
                    TOK_LET, TOK_SOURCE_END));
     CHECK(lexes_to("IF a=-1", TOK_IF, TOK_IDENTIFIER, TOK_EQUAL, TOK_MINUS, TOK_NUMBER, TOK_SOURCE_END));
     CHECK(lexes_to("? 2 + 3", TOK_PRINT, TOK_NUMBER, TOK_PLUS, TOK_NUMBER, TOK_SOURCE_END));
-    CHECK(error_is("@", BASIC_ERR_SYNTAX));
+    CHECK(lexes_to("@ ~ | !", TOK_STRAY, TOK_STRAY, TOK_STRAY, TOK_STRAY, TOK_SOURCE_END));
 
     /* A "." between names is a record's field; before a digit, a number. */
     CHECK(lexes_to("r(1).spot.x = .5", TOK_IDENTIFIER, TOK_PAREN_OPEN, TOK_NUMBER,

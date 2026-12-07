@@ -75,12 +75,14 @@ ast_node_t *rule_line(parser_t *p) {
     lexer_match(&p->lx, TOK_MINUS);
     node->b = point(p);
 
-    /* ", colour", ", colour, B", or ", , B". */
+    /* ", colour", ", colour, B", or ", , B"; each may be left out, after
+     * its comma too (", 1,"), as fbc takes each only if it starts there. */
     if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
-        if (lexer_peek(&p->lx).type != TOK_COMMA) {
+        if (rule_starts_operand(p)) {
             node->c = rule_expression(p);
         }
-        if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)
+            && lexer_peek(&p->lx).type == TOK_IDENTIFIER) {
             box(p, node);
         }
     }

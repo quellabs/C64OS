@@ -177,7 +177,7 @@ static void test_simple_statements(void) {
     CHECK(fails("INPUT \"X\" a", false, BASIC_ERR_EXPECTED_COMMA_OR_SEMICOLON, 1));
     CHECK(fails("PRINT a b", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("x = 1 y = 2", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
-    CHECK(fails("PRINT 1\n)", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("PRINT 1\n)", false, BASIC_ERR_EXPECTED_END_OF_LINE, 2));
 }
 
 /**
@@ -365,14 +365,14 @@ static void test_member_procedures(void) {
     CHECK(fails("TYPE T\n    x AS INTEGER\n    DECLARE x AS INTEGER\nEND TYPE", false,
                 BASIC_ERR_SYNTAX, 3));
     CHECK(fails("TYPE T\n    DECLARE SUB display()\nEND TYPE", false, BASIC_ERR_EMPTY_TYPE, 3));
-    CHECK(fails("SUB T.(k AS INTEGER)\nEND SUB", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("SUB T.(k AS INTEGER)\nEND SUB", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
 
     /* Fields named as FreeBASIC's keywords proper (END) only in a TYPE
      * without member procedures; never as an operator. Inside a member
      * procedure, a field named as another keyword hides it. */
     CHECK(fails("TYPE T\n    end AS INTEGER\n    DECLARE SUB go()\nEND TYPE", false,
                 BASIC_ERR_KEYWORD_FIELDS_IN_CLASS, 4));
-    CHECK(fails("TYPE T\n    and AS INTEGER\nEND TYPE", false, BASIC_ERR_SYNTAX, 2));
+    CHECK(fails("TYPE T\n    and AS INTEGER\nEND TYPE", false, BASIC_ERR_EXPECTED_IDENTIFIER, 2));
     CHECK(tree_is("TYPE T\n    print AS INTEGER\n    DECLARE SUB go()\nEND TYPE\n"
                   "SUB T.go()\n    print = 1: PRINT print\nEND SUB\nSUB other()\n    PRINT 1\nEND SUB",
                   "(TYPE T {(print INTEGER)} {(DECLARE SUB go ())}) "
@@ -591,7 +591,7 @@ static void test_procedures(void) {
     CHECK(fails("FOR i = 1 TO 2\nSUB s\nEND SUB\nNEXT", false, BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 2));
     CHECK(fails("SUB t\nSUB s\nEND SUB\nEND SUB", false, BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 2));
     CHECK(fails("IF 1 THEN SUB s()", false, BASIC_ERR_ILLEGAL_INSIDE_COMPOUND, 1));
-    CHECK(fails("FUNCTION f\nEND FUNCTION", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("FUNCTION f\nEND FUNCTION", false, BASIC_ERR_DEFAULT_TYPES, 1));
     CHECK(fails("END SUB", false, BASIC_ERR_END_PROCEDURE_WITHOUT_PROCEDURE, 1));
 }
 
@@ -606,7 +606,8 @@ static void test_graphics(void) {
     CHECK(tree_is("LINE -(5, 5), 7", "(LINE _ (5, 5) 7)"));
     CHECK(tree_is("LINE (0, 0)-(9, 9)", "(LINE (0, 0) (9, 9))"));
     CHECK(fails("LINE (0, 0)-(9, 9), 1, X", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("LINE (0, 0)-(9, 9), 1,", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(tree_is("LINE (0, 0)-(9, 9), 1,", "(LINE (0, 0) (9, 9) 1)"));
+    CHECK(fails("LINE (0, 0)-(9, 9), ~", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("PSET 10, 20", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("LINE (0, 0), (9, 9)", false, BASIC_ERR_SYNTAX, 1));
 }

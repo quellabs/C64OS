@@ -886,7 +886,7 @@ ast_node_t *parser_statement(parser_t *p) {
     if (token_runtime(t.type)) {
         return rule_assignment(p);
     }
-    parser_unexpected(p);
+    parser_junk(p); /* no statement starts so: fbc reads none, then wants the line's end */
 }
 
 /**

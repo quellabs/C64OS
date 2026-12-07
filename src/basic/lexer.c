@@ -625,7 +625,7 @@ static token_type_t comparison(lexer_t *lx, char c) {
  *
  * @param lx  the lexer, just after the character
  * @param c   the character
- * @return    its token, or TOK_BAD for a character BASIC does not use
+ * @return    its token, or TOK_STRAY for a character BASIC does not use
  */
 static token_type_t symbol(lexer_t *lx, char c) {
     switch (c) {
@@ -676,7 +676,7 @@ static token_type_t symbol(lexer_t *lx, char c) {
     case '>':
         return comparison(lx, c);
     default:
-        return TOK_BAD;
+        return TOK_STRAY;
     }
 }
 
@@ -731,9 +731,7 @@ static token_t scan_token(lexer_t *lx) {
         lx->state.line += c == '\n';
         return make_token(lx, TOK_NEWLINE, start, line);
     }
-    token_type_t type = symbol(lx, c);
-    return type == TOK_BAD ? make_error(lx, BASIC_ERR_SYNTAX, start, line)
-                           : make_token(lx, type, start, line);
+    return make_token(lx, symbol(lx, c), start, line);
 }
 
 /**
@@ -874,6 +872,8 @@ static basic_error_code_t expected_error(token_type_t type) {
         return BASIC_ERR_EXPECTED_TO;
     case TOK_COMMA:
         return BASIC_ERR_EXPECTED_COMMA;
+    case TOK_IDENTIFIER:
+        return BASIC_ERR_EXPECTED_IDENTIFIER;
     default:
         return BASIC_ERR_SYNTAX;
     }

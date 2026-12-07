@@ -20666,7 +20666,7 @@ static void test_module_constructors(void) {
                  "m\nmain\ncaught\n"));
     CHECK(stops("FUNCTION f() CONSTRUCTOR\n"
                 "END FUNCTION",
-                BASIC_ERR_SYNTAX, 1));
+                BASIC_ERR_DEFAULT_TYPES, 1));
 }
 
 /**
@@ -23915,6 +23915,277 @@ static void test_preprocessor_builtin_macros(void) {
 }
 
 /**
+ * What fbc 1.10.1 reports for a character no token is made of (~, |, `,
+ * a lone ! or $) and for other tokens where they do not fit: what it
+ * expected there. EXPECTED END-OF-LINE where no statement starts or one
+ * has ended, EXPECTED IDENTIFIER where a name belongs, EXPECTED
+ * EXPRESSION where a value does; EXPECTED CONSTANT and EXPECTED
+ * INITIALIZER after CONST's and VAR's "=", EXPECTED ',' OR ';' after LINE
+ * INPUT, DEFAULT TYPES ... for a FUNCTION without AS; LINE's colour and
+ * box each left out.
+ */
+static void test_stray_characters(void) {
+    CHECK(stops("PRINT 1 ~ 2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("PRINT !",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM a AS INTEGER = ~",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT ~1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "x = 1 |",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("DIM a AS INTEGER ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("IF 1 ~ THEN\n"
+                "END IF",
+                BASIC_ERR_EXPECTED_THEN, 1));
+    CHECK(stops("PRINT (1 ~)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("SUB f(a AS INTEGER)\n"
+                "END SUB\n"
+                "f(~)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(stops("PRINT \"a\"; ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM ~ AS INTEGER",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("PRINT `",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("$",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("PRINT $",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("FOR i AS INTEGER = 1 TO ~\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT 1 !2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("PRINT ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("SELECT CASE ~\n"
+                "END SELECT",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("CONST c = ~",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("#if ~\n"
+                "#endif",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("DIM a(~) AS INTEGER",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT 1: ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("PRINT CHR(~)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("END ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("PRINT 1\n"
+                "~\n"
+                "PRINT 2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("!",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM a AS ~",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("PRINT 1 |",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM s AS STRING = \"a\" ~ \"b\"",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("PRINT 1 ~~ 2",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("#define X ~\n"
+                "PRINT X",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("SUB f ~\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM a AS INTEGER, ~",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("WHILE ~\n"
+                "WEND",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT 2 ` 3",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("GOTO ~",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("TYPE T\n"
+                "  ~\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER ~\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("PRINT USING ~; 1",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("DIM ) AS INTEGER",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DIM 5 AS INTEGER",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("GOTO )",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("GOTO 5",
+                BASIC_ERR_BRANCH_OUTSIDE_PROCEDURE, 1));
+    CHECK(stops("TYPE T\n"
+                "  )\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("TYPE T\n"
+                "  5\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER )\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("CONST c = )",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("CONST c = ~ + 1",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops(")",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("PRINT 1: )",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM a AS INTEGER, )",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DIM a AS INTEGER = 1 ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("VAR v = ~",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(stops("CONST c AS INTEGER = ~",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("DIM SHARED ~ AS INTEGER",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("GOSUB ~",
+                BASIC_ERR_ONLY_VALID_IN_FBLITE, 1));
+    CHECK(stops("ON 1 GOTO ~",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB s ~\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(stops("ENUM E\n"
+                "  ~\n"
+                "END ENUM",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("REDIM ~(3) AS INTEGER",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("SUB ~\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("NAMESPACE ~\n"
+                "END NAMESPACE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("FOR ~ = 1 TO 2\n"
+                "NEXT",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DATA ~",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("READ ~",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("INPUT ~",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("LINE INPUT ~",
+                BASIC_ERR_EXPECTED_COMMA_OR_SEMICOLON, 1));
+    CHECK(stops("IF 1 THEN ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("IF 1 THEN PRINT 1 ELSE ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("CONST c =",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("VAR v =",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(stops("CONST c = )",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("VAR v = )",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(stops("CONST c = 1, d = ~",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("VAR BYREF v = ~",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(stops("DECLARE SUB s ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE SUB s )\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 3));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER, b AS INTEGER )\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("TYPE T\n"
+                "  STATIC a AS INTEGER ~\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("TYPE T\n"
+                "  CONST k = 1 ~\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER = 1 ~\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("LINE INPUT )",
+                BASIC_ERR_EXPECTED_COMMA_OR_SEMICOLON, 1));
+    CHECK(stops("LINE INPUT",
+                BASIC_ERR_EXPECTED_COMMA_OR_SEMICOLON, 1));
+    CHECK(stops("DIM s AS STRING\n"
+                "LINE INPUT \"x\"; ~",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("SUB s ~\n"
+                "END SUB",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("FUNCTION f ~ AS INTEGER\n"
+                "END FUNCTION",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DECLARE FUNCTION f ~",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE FUNCTION f ~\n"
+                "END TYPE",
+                BASIC_ERR_DEFAULT_TYPES, 3));
+    CHECK(stops("TYPE t FIELD = 1 AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("TYPE t ~\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("TYPE t EXTENDS OBJECT ~\n"
+                "  a AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("SCREEN 13\n"
+                "LINE (0, 0)-(9, 9), 1, ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("SCREEN 13\n"
+                "LINE (0, 0)-(9, 9), ~",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("FUNCTION f\n"
+                "END FUNCTION",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("FUNCTION f() CONSTRUCTOR\n"
+                "END FUNCTION",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("DECLARE FUNCTION f()",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("FUNCTION f() 5\n"
+                "END FUNCTION",
+                BASIC_ERR_DEFAULT_TYPES, 1));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER\n"
+                "  DECLARE FUNCTION g()\n"
+                "END TYPE",
+                BASIC_ERR_DEFAULT_TYPES, 3));
+}
+
+/**
  * Escaped strings, !"...", as in fbc 1.10.1: \a \b \f \l \n \r \t \v,
  * \\ \' \", decimal, \&h, \&o, \&b, \x and \u escapes, any other letter
  * itself; "$" and plain strings unescaped, each literal of a joined one
@@ -24944,4 +25215,5 @@ void test_interpreter(void) {
     test_preprocessor_expansion();
     test_typeof();
     test_escape_strings();
+    test_stray_characters();
 }
