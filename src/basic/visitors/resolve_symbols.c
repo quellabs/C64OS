@@ -1893,6 +1893,31 @@ static void enum_statement(resolver_t *r, const ast_node_t *node) {
 }
 
 /**
+ * Resolves the starting values of a TYPE's fields where the TYPE stands,
+ * as parameter_defaults does a procedure's: a variable of the main
+ * program's own there is LOCAL SYMBOLS CAN'T BE REFERENCED, as fbc says
+ * (a record may be made anywhere), and one not declared yet VARIABLE NOT
+ * DECLARED.
+ *
+ * @param r     the pass
+ * @param node  the TYPE
+ */
+static void field_values(resolver_t *r, const ast_node_t *node) {
+    symbol_t *outer = r->procedure;
+    r->procedure    = NULL;
+    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
+        if (decl->flags & AST_CONSTANT) {
+            continue;
+        }
+        ast_walk(&r->base, decl->b);
+        if (uses_local(decl->b)) {
+            semantic_raise(r->s, BASIC_ERR_LOCAL_REFERENCED, decl->line);
+        }
+    }
+    r->procedure = outer;
+}
+
+/**
  * Resolves a TYPE where it stands: its ENUMs, its CONSTs, which get their types, the
  * bounds of its array fields and the fields' starting values. The TYPE
  * and its fields were entered by collect_types. The values are worked out
@@ -1928,13 +1953,7 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
         }
     }
 
-    push(r, true, node->line);
-    for (ast_node_t *decl = node->a; decl; decl = decl->next) {
-        if (!(decl->flags & AST_CONSTANT)) {
-            ast_walk(&r->base, decl->b);
-        }
-    }
-    pop(r);
+    field_values(r, node);
     for (const ast_node_t *member = node->b; member; member = member->next) {
         parameter_defaults(r, member, node->symbol);
     }

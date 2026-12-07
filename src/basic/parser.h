@@ -58,5 +58,6 @@ typedef struct {
 void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, ast_arena_t *arena,
                  basic_error_t *errors);
 ast_node_t *parser_parse(parser_t *p);
+ast_node_t *parser_parse_program(parser_t *p);
 
 #endif

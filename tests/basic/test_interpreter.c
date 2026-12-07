@@ -64,7 +64,7 @@ static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parse
     ast_arena_init(arena, tree_memory, sizeof tree_memory, &errors);
     parser_init(p, src, length, prompt, arena, &errors);
     semantic_init(s, &symbols, arena, prompt, &errors);
-    ast_node_t *tree = parser_parse(p);
+    ast_node_t *tree = prompt ? parser_parse(p) : parser_parse_program(p);
     errors.position  = NULL;
     if (errors.cut) {
         basic_raise(&errors, BASIC_ERR_SYNTAX, errors.line);
@@ -23915,6 +23915,180 @@ static void test_preprocessor_builtin_macros(void) {
 }
 
 /**
+ * __FB_ARGC__, as in fbc 1.10.1: a LONG of the main program's own, 1 as a
+ * program here has no arguments; no constant, not seen in procedures,
+ * defined for #IFDEF. Also DEFINED, a keyword in a program; a field's
+ * starting value naming the main program's variable (LOCAL SYMBOLS CAN'T
+ * BE REFERENCED); a keyword as a procedure's name.
+ */
+static void test_fb_argc(void) {
+    CHECK(prints("PRINT __FB_ARGC__",
+                 " 1\n"));
+    CHECK(stops("SUB s()\n"
+                "  PRINT __FB_ARGC__\n"
+                "END SUB\n"
+                "s",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(prints("#ifdef __FB_ARGC__\n"
+                 "PRINT \"def\"\n"
+                 "#else\n"
+                 "PRINT \"undef\"\n"
+                 "#endif",
+                 "def\n"));
+    CHECK(stops("#if __FB_ARGC__ = 1\n"
+                "PRINT \"one\"\n"
+                "#endif",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(prints("DIM n AS INTEGER = __FB_ARGC__\n"
+                 "PRINT n",
+                 " 1\n"));
+    CHECK(prints("__FB_ARGC__ = 5\n"
+                 "PRINT __FB_ARGC__",
+                 " 5\n"));
+    CHECK(prints("PRINT SIZEOF(__FB_ARGC__)",
+                 " 4\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARGC__)",
+                 "__FB_ARGC__\n"));
+    CHECK(prints("DIM x AS TYPEOF(__FB_ARGC__)\n"
+                 "PRINT SIZEOF(x)",
+                 " 4\n"));
+    CHECK(prints("PRINT __FB_ARGC__ + 1",
+                 " 2\n"));
+    CHECK(stops("#define __FB_ARGC__ 3",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("#undef __FB_ARGC__\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("DIM __FB_ARGC__ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("CONST c = __FB_ARGC__",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("PRINT defined(__FB_ARGC__)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("FUNCTION f() AS INTEGER\n"
+                "  RETURN __FB_ARGC__\n"
+                "END FUNCTION\n"
+                "PRINT f()",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(stops("NAMESPACE N\n"
+                "  DIM SHARED z AS INTEGER = __FB_ARGC__\n"
+                "END NAMESPACE\n"
+                "PRINT N.z",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("STATIC s AS INTEGER = __FB_ARGC__\n"
+                "PRINT s",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("PRINT __FB_ARGC__(1)",
+                BASIC_ERR_ARRAY_NOT_DIMENSIONED, 1));
+    CHECK(prints("SWAP __FB_ARGC__, __FB_ARGC__\n"
+                 "PRINT __FB_ARGC__",
+                 " 1\n"));
+    CHECK(prints("__FB_ARGC__ += 2\n"
+                 "PRINT __FB_ARGC__",
+                 " 3\n"));
+    CHECK(prints("PRINT __fb_argc__",
+                 " 1\n"));
+    CHECK(stops("PRINT __FB_EVAL__(__FB_ARGC__)",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(prints("DIM BYREF r AS LONG = __FB_ARGC__\n"
+                 "r = 9\n"
+                 "PRINT __FB_ARGC__",
+                 " 9\n"));
+    CHECK(prints("SUB t(BYREF v AS LONG)\n"
+                 "  v = 4\n"
+                 "END SUB\n"
+                 "t __FB_ARGC__\n"
+                 "PRINT __FB_ARGC__",
+                 " 4\n"));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER = __FB_ARGC__\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v.a",
+                BASIC_ERR_LOCAL_REFERENCED, 2));
+    CHECK(stops("DIM a AS INTEGER\n"
+                "PRINT defined(a)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("PRINT defined",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM defined AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("defined = 1",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM n AS INTEGER = 3\n"
+                "TYPE T\n"
+                "  a AS INTEGER = n\n"
+                "END TYPE\n"
+                "DIM v AS T\n"
+                "PRINT v.a",
+                BASIC_ERR_LOCAL_REFERENCED, 3));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER = n\n"
+                "END TYPE\n"
+                "DIM n AS INTEGER = 3\n"
+                "DIM v AS T\n"
+                "PRINT v.a",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(prints("DIM SHARED n AS INTEGER = 3\n"
+                 "TYPE T\n"
+                 "  a AS INTEGER = n\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "PRINT v.a",
+                 " 3\n"));
+    CHECK(stops("TYPE T\n"
+                "  a AS INTEGER = __FB_ARGC__\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_LOCAL_REFERENCED, 2));
+    CHECK(prints("TYPE T\n"
+                 "  defined AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS T\n"
+                 "v.defined = 2\n"
+                 "PRINT v.defined",
+                 " 2\n"));
+    CHECK(prints("TYPE T\n"
+                 "  defined AS INTEGER\n"
+                 "  DECLARE SUB s()\n"
+                 "END TYPE\n"
+                 "SUB T.s()\n"
+                 "END SUB\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("SUB defined()\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("#ifdef defined\n"
+                 "PRINT \"def\"\n"
+                 "#else\n"
+                 "PRINT \"undef\"\n"
+                 "#endif",
+                 "def\n"));
+    CHECK(stops("#define defined 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("PRINT LEN(defined)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("SUB dim()\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("SUB declare()\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("SUB typeof()\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("SUB print()\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("FUNCTION defined() AS INTEGER\n"
+                "END FUNCTION",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DECLARE SUB defined()",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
  * Small gaps, as in fbc 1.10.1: SIZEOF(UNSIGNED), SIZEOF(INTEGER < 2),
  * STOP = 3; INTEGER<B> of a CONST in overloaded and declared parameters;
  * the line of an error in an operation over continued lines.
@@ -25446,4 +25620,5 @@ void test_interpreter(void) {
     test_escape_strings();
     test_stray_characters();
     test_small_gaps();
+    test_fb_argc();
 }

@@ -54,8 +54,21 @@ bool pp_keyword(const preprocessor_t *pp, const char *name, uint32_t length) {
 }
 
 /**
+ * Whether a name is one of the variables of fbc's main procedure, which
+ * every program has: __FB_ARGC__ and __FB_ARGV__ (fb-main.bas).
+ *
+ * @param name    the name
+ * @param length  its length
+ * @return        true if it is
+ */
+bool pp_main_variable(const char *name, uint32_t length) {
+    return pp_word(name, length, "__FB_ARGC__") || pp_word(name, length, "__FB_ARGV__");
+}
+
+/**
  * Whether a name is defined, for #IFDEF and defined(): a macro, one of
- * FreeBASIC's own or a keyword, as fbc finds it among its symbols.
+ * FreeBASIC's own, a keyword, or one of the main procedure's variables,
+ * as fbc finds it among its symbols.
  *
  * @param pp      the preprocessor
  * @param name    the name
@@ -64,7 +77,7 @@ bool pp_keyword(const preprocessor_t *pp, const char *name, uint32_t length) {
  */
 bool pp_defined(preprocessor_t *pp, const char *name, uint32_t length) {
     return pp_find(pp, name, length) || pp_intrinsic(pp, name, length) >= 0
-           || pp_keyword(pp, name, length);
+           || pp_keyword(pp, name, length) || pp_main_variable(name, length);
 }
 
 /**
@@ -117,8 +130,8 @@ static bool same_macro(const pp_macro_t *old, const pp_macro_t *m) {
 }
 
 /**
- * Defines a macro. A keyword or one of FreeBASIC's own macros may not be
- * its name, and a macro defined again must be the same as before (one of
+ * Defines a macro. A keyword, one of FreeBASIC's own macros or of the
+ * main procedure's variables (pp_main_variable) may not be its name, and a macro defined again must be the same as before (one of
  * FreeBASIC's, never): else DUPLICATED DEFINITION, as fbc says.
  *
  * @param pp     the preprocessor
@@ -126,7 +139,7 @@ static bool same_macro(const pp_macro_t *old, const pp_macro_t *m) {
  * @param line   the line defining it
  */
 void pp_define(preprocessor_t *pp, const pp_macro_t *macro, uint32_t line) {
-    if (pp_keyword(pp, macro->name, macro->length)
+    if (pp_keyword(pp, macro->name, macro->length) || pp_main_variable(macro->name, macro->length)
         || pp_intrinsic(pp, macro->name, macro->length) >= 0) {
         pp_raise(pp, BASIC_ERR_DUPLICATED_DEFINITION, line);
     }

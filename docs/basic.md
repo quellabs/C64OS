@@ -2161,8 +2161,17 @@ operators only; `__FB_64BIT__` and the other macros say what a program
 needs to know. So `LOBYTE` and the other macros that stand for
 conversions (below) do not work there either.
 
-`__FB_ARGC__` and `__FB_ARGV__`, the main program's arguments, are not
-there: a program is given none, and `__FB_ARGV__` is a pointer.
+`__FB_ARGC__`, the count of the main program's arguments with its own
+name, is a `LONG` variable of the main program's, as in FreeBASIC: 1,
+as a program here is given none. It may be changed (`__FB_ARGC__ = 5`),
+is no constant (`CONST c = __FB_ARGC__` is `?EXPECTED CONSTANT ERROR`,
+so is `#if __FB_ARGC__ = 1`), is not seen in a `SUB` (`?VARIABLE NOT
+DECLARED ERROR`), and cannot be declared again or `#define`d
+(`?DUPLICATED DEFINITION ERROR`); `#ifdef __FB_ARGC__` holds.
+`__FB_ARGV__`, a `ZSTRING PTR PTR`, comes with pointers. `defined` is a
+keyword in a program too, as in FreeBASIC: `DIM defined` is
+`?DUPLICATED DEFINITION ERROR`, `PRINT defined(a)` `?EXPECTED
+END-OF-LINE ERROR`.
 
 A file is included again each time it is named, as in FreeBASIC, unless
 `ONCE` or `#pragma once` says otherwise. `#include "file.bi"` is built in
@@ -2450,7 +2459,7 @@ EXPRESSION ERROR` for an array.
 | `FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED)` | a parameter of `STRING * n` or `ZSTRING * n`, but `BYVAL` or an array; a reference of one (*before*) |
 | `FIXED-LEN STRINGS CANNOT BE RETURNED FROM FUNCTIONS` | a `FUNCTION`, `PROPERTY` or `OPERATOR` that gives a `STRING * n` or `ZSTRING * n` (*before*) |
 | `PARAMETER CANNOT BE OPTIONAL` | a value to pass when left out for a `PROPERTY`'s parameter or an `OPERATOR`'s operand (*before*) |
-| `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value; a `STATIC` variable of the main program for a `DIM SHARED BYREF` (*before*) |
+| `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value or a field's starting value; a `STATIC` variable of the main program for a `DIM SHARED BYREF` (*before*) |
 | `REFERENCE NOT INITIALIZED` | a `DIM BYREF` or `STATIC BYREF` without `= variable` (*before*) |
 | `ARRAY OF REFERENCES - NOT SUPPORTED YET` | dimensions after a reference's name, `DIM BYREF r(2) ...`, `REDIM BYREF r(2)` (*before*) |
 | `EXPECTED POINTER` | `*` where a value belongs (FreeBASIC's pointer, which there is none of); `ZSTRING` without a length; `[` after a number variable, a record or another `s[i]` (`n[0]`, `s[0][0]`) (*before*) |
@@ -2470,7 +2479,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF` (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*) |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*); one of FreeBASIC's macros with parameters given the wrong number of arguments, or an empty one (`__FB_JOIN__(, x)`) (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |

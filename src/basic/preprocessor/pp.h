@@ -68,6 +68,7 @@ bool        pp_defined(preprocessor_t *pp, const char *name, uint32_t length);
 void        pp_define(preprocessor_t *pp, const pp_macro_t *macro, uint32_t line);
 void        pp_undefine(preprocessor_t *pp, const char *name, uint32_t length);
 bool        pp_keyword(const preprocessor_t *pp, const char *name, uint32_t length);
+bool        pp_main_variable(const char *name, uint32_t length);
 
 /* expand.c */
 uint32_t pp_line(preprocessor_t *pp, const char *text, uint32_t pos, uint32_t end);

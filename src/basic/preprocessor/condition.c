@@ -285,7 +285,8 @@ static value_t name(eval_t *e, token_t t) {
     if (e->names && pp_word(text, t.length, "__FUNCTION__")) {
         return (value_t){ .string = true, .text = "__FB_MAINPROC__", .length = 15, .quoted = true };
     }
-    if (!e->names || lexer_peek(&e->lx).type == TOK_PAREN_OPEN) {
+    bool variable = pp_main_variable(text, t.length); /* #if __FB_ARGC__ = 1 */
+    if (!e->names || variable || lexer_peek(&e->lx).type == TOK_PAREN_OPEN) {
         pp_raise(e->pp, BASIC_ERR_EXPECTED_CONSTANT, e->line);
     }
     return (value_t){ .string = true, .text = text, .length = t.length };

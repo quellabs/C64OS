@@ -71,6 +71,7 @@
     X(DATA, "DATA")                 \
     X(DATE, "DATE")                 \
     X(DECLARE, "DECLARE")           \
+    X(DEFINED, "DEFINED")           \
     X(DESTRUCTOR, "DESTRUCTOR")     \
     X(DIM, "DIM")                   \
     X(DIR, "DIR")                   \

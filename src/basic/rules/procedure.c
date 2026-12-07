@@ -35,8 +35,10 @@ static ast_node_t *qualifier(parser_t *p, const ast_node_t *named, ast_node_t *o
 }
 
 /**
- * Raises EXPECTED IDENTIFIER, as fbc does, if no name follows SUB,
- * FUNCTION or DECLARE SUB (SUB (), DECLARE FUNCTION 5).
+ * Raises fbc's error if no name follows SUB, FUNCTION or DECLARE SUB:
+ * EXPECTED IDENTIFIER (SUB (), DECLARE FUNCTION 5), or DUPLICATED
+ * DEFINITION for a keyword (SUB print, SUB defined); a run-time
+ * procedure's name is one (parser_name_token).
  *
  * @param p  the parser, before the name
  */
@@ -44,6 +46,9 @@ static void expect_procedure_name(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
     if (t.type != TOK_IDENTIFIER && t.type < TOK_KEYWORD_FIRST) {
         parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
+    }
+    if (t.type >= TOK_KEYWORD_FIRST && !token_runtime(t.type)) {
+        parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
     }
 }
 

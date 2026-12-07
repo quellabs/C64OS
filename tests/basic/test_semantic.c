@@ -675,11 +675,14 @@ static void test_records(void) {
                 BASIC_ERR_EXPECTED_CONSTANT, 3));
     CHECK(fails("TYPE T\n    a(\"X\") AS DOUBLE\nEND TYPE", BASIC_ERR_TYPE_MISMATCH, 2));
 
-    /* Starting values see what a SUB sees. */
+    /* Starting values see what a SUB sees; a variable of the main
+     * program's own is LOCAL SYMBOLS CAN'T BE REFERENCED, as fbc says. */
     CHECK(passes("CONST N = 2\nDIM SHARED s AS STRING\nFUNCTION f() AS DOUBLE\n    RETURN 1\n"
                  "END FUNCTION\nTYPE T\n    a AS DOUBLE = N + f()\n    AS STRING b = s, c\nEND TYPE"));
     CHECK(fails("DIM n AS DOUBLE\nTYPE T\n    a AS DOUBLE = n\nEND TYPE",
-                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+                BASIC_ERR_LOCAL_REFERENCED, 3));
+    CHECK(fails("TYPE T\n    a AS DOUBLE = n\nEND TYPE\nDIM n AS DOUBLE",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
     CHECK(fails("TYPE T\n    a AS DOUBLE = \"X\"\nEND TYPE", BASIC_ERR_INVALID_DATA_TYPES, 2));
     CHECK(fails(VEC "TYPE T\n    v AS Vec = 1\nEND TYPE", BASIC_ERR_INVALID_DATA_TYPES, 6));
 

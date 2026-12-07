@@ -306,7 +306,7 @@ ast_node_t *program_parse(program_t *pr, ast_arena_t *arena) {
     pp_program(&pp, &(pp_source_t){ f->text, f->length, 0, f->name, false });
 
     parser_init(&p, pp.out, (uint32_t)pp.used, false, arena, pr->errors);
-    return parser_parse(&p);
+    return parser_parse_program(&p);
 }
 
 /**
