@@ -9,6 +9,10 @@
  *   D  a number           S  a string           X  either
  *   A  a whole array, written as its name: UBOUND(scores)
  *   V  a numeric variable, which the statement fills (SCREENINFO w, h)
+ *   R  memory, BYREF AS ANY in fbc: a place of any type, whose address is
+ *      passed, or a number that is the address (CLEAR)
+ * A letter in small letters is one that may be left out anywhere, its
+ * value then the parameter's default: CLEAR x, , 4.
  */
 #ifndef SIXTYFOUR_BASIC_BUILTINS_H
 #define SIXTYFOUR_BASIC_BUILTINS_H

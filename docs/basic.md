@@ -1410,6 +1410,7 @@ through pointers:
 | `CALLOCATE(count[, size])` | takes count times size bytes (size 1 if left out) |
 | `REALLOCATE(p, n)` | takes n bytes, with as much of what `p` held as fits, and gives `p` back; `p` of 0 is `ALLOCATE`, n of 0 gives `p` back and is 0 |
 | `DEALLOCATE p` | gives the memory back; `p` of 0 does nothing |
+| `CLEAR(memory, [value], bytes)` | sets the bytes from `memory` on to the value (its lowest 8 bits, 0 if left out) and gives their address: `memory` is a variable, element, field or `*p` of any type, or a number that is the address; checked as a pointer's reach is |
 | `NEW type` | a value of the type, made as a variable without a starting value is (a record by its constructor without arguments); a pointer to it |
 | `NEW type(values)` | made from its starting value: a constructor's arguments or the fields' values for a record (`TYPE<type>(values)`), one value for any other type |
 | `NEW type[count]` | count values, each made; `{ANY}` after it leaves the memory as it is |
@@ -2853,5 +2854,5 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - Sound.
 - A constructor or destructor called by name (`v.Destructor()`), a
   pointer to a member procedure that is not `STATIC`, and what needs
-  fbc's byte layout of values (`CLEAR`, `UNION`, `LSET` between records
-  of other `TYPE`s): being built now, on the pointers there are.
+  fbc's byte layout of values (`UNION`, `LSET` between records of other
+  `TYPE`s): being built now, on the pointers there are.

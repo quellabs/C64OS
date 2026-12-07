@@ -62,6 +62,7 @@ static const builtin_t builtins[] = {
     { TOK_ALLOCATE,     D, 1, 1,  "D",                                0                      },
     { TOK_CALLOCATE,    D, 1, 2,  "DD",                               0                      },
     { TOK_REALLOCATE,   D, 2, 2,  "DD",                               0                      },
+    { TOK_CLEAR,        D, 3, 3,  "RdD",                              BUILTIN_OMIT           },
     { TOK_INKEY,        S, 0, 0,  "",                                 0                      },
     { TOK_TIME,         S, 0, 0,  "",                                 0                      },
     { TOK_DATE,         S, 0, 0,  "",                                 0                      },

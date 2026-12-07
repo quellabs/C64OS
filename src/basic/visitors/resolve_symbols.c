@@ -2734,8 +2734,9 @@ static void name_arguments(resolver_t *r, ast_node_t *node) {
 
 /**
  * Whether every argument a call leaves out has a value to stand in for
- * it: a built-in whose optional parameters (from min on) may be left
- * out anywhere (BUILTIN_OMIT), as LOCATE(, 7) and FILEATTR(1, ).
+ * it: a built-in whose optional parameters (from min on, or written in
+ * small letters) may be left out anywhere (BUILTIN_OMIT), as LOCATE(, 7),
+ * FILEATTR(1, ) and CLEAR x, , 4.
  *
  * @param sig   the built-in's signature, or NULL
  * @param args  the arguments
@@ -2747,7 +2748,8 @@ static bool omitted_optional(const builtin_t *sig, const ast_node_t *args) {
     }
     uint32_t i = 0;
     for (; args; args = args->next, i++) {
-        if (args->kind == AST_OMITTED && i < sig->min) {
+        bool optional = i < sig->max && sig->args[i] >= 'a' && sig->args[i] <= 'z';
+        if (args->kind == AST_OMITTED && i < sig->min && !optional) {
             return false;
         }
     }

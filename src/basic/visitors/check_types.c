@@ -983,11 +983,38 @@ static void expect_array(semantic_t *s, ast_node_t *arg) {
 }
 
 /**
+ * Checks memory a built-in takes BYREF AS ANY, as fbc's CLEAR does: a
+ * variable, element, field or what a pointer points to, of any type, whose
+ * address is passed (the argument becomes @ of it); a number is taken for
+ * the address itself, as fbc passes it. Anything else is TYPE MISMATCH.
+ *
+ * @param s    the analysis
+ * @param arg  the argument
+ */
+static void expect_memory(semantic_t *s, ast_node_t *arg) {
+    basic_type_t type = check_expression(s, arg);
+    if (!symbols_is_place(arg) && arg->kind != AST_DEREF) {
+        if (type != TYPE_DOUBLE) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+        }
+        return;
+    }
+    ast_node_t *place = ast_new(s->arena, arg->kind, arg->line);
+    ast_node_t *next  = arg->next;
+    *place            = *arg;
+    place->next       = NULL;
+    *arg              = (ast_node_t){ .kind = AST_ADDRESS, .line = place->line, .op = TOK_AT };
+    arg->a            = place;
+    arg->next         = next;
+    check_expression(s, arg);
+}
+
+/**
  * Checks one argument of a built-in against its letter in the signature.
  *
  * @param s       the analysis
  * @param arg     the argument
- * @param letter  D, S, X, A or V (builtins.h)
+ * @param letter  D, S, X, A, V or R (builtins.h)
  */
 static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
     switch (letter) {
@@ -1005,6 +1032,9 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
         if (check_target(s, arg) != TYPE_DOUBLE) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
+        break;
+    case 'R':
+        expect_memory(s, arg);
         break;
     default: /* X: a value of either type */
         value_type(s, arg);
@@ -1087,7 +1117,11 @@ static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args,
             continue;
         }
         char letter = sig->args[i + skip];
-        if (letter != 'A' && letter != 'V' && check_expression(s, arg) == TYPE_RECORD) {
+        if (letter >= 'a' && letter <= 'z') {
+            letter = (char)(letter - 'a' + 'A'); /* one that may be left out */
+        }
+        if (letter != 'A' && letter != 'V' && letter != 'R'
+            && check_expression(s, arg) == TYPE_RECORD) {
             record_argument(s, sig->keyword, i + skip, arg, letter);
         }
         expect_overload_fits(s, sig, arg, letter);
@@ -1638,7 +1672,8 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
         break;
     case AST_BUILTIN:
         type = builtin_type(s, node);
-        if (node->op == TOK_ALLOCATE || node->op == TOK_CALLOCATE || node->op == TOK_REALLOCATE) {
+        if (node->op == TOK_ALLOCATE || node->op == TOK_CALLOCATE || node->op == TOK_REALLOCATE
+            || node->op == TOK_CLEAR) {
             node->target = pointer_any(s, node->line); /* ANY PTR */
         }
         break;

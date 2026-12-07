@@ -643,6 +643,9 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_ALLOCATE || node->op == TOK_CALLOCATE || node->op == TOK_REALLOCATE) {
         return allocate_function(in, node);
     }
+    if (node->op == TOK_CLEAR) {
+        return allocate_clear(in, node);
+    }
     if (node->op == TOK_VAL || node->op == TOK_VALINT || node->op == TOK_VALLNG
         || node->op == TOK_VALUINT || node->op == TOK_VALULNG) {
         return val_function(in, node);

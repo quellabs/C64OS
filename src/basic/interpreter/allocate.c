@@ -1,7 +1,8 @@
 /*
  * Memory the program takes itself (runtime.h): ALLOCATE, CALLOCATE,
  * REALLOCATE and DEALLOCATE, and the operators NEW and DELETE that make
- * values in it and destroy them, as in FreeBASIC.
+ * values in it and destroy them, as in FreeBASIC; and CLEAR, which fills
+ * memory.
  *
  * The memory is the program's own (heap_alloc_kept): a pointer may reach
  * it until the program gives it back. What a program did not give back
@@ -120,6 +121,28 @@ cell_t allocate_function(interp_t *in, const ast_node_t *node) {
         memory = take(in, (uint64_t)eval_integer(in, node->a));
     }
     return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)memory);
+}
+
+/**
+ * Works out CLEAR(memory, value, bytes), fbc's memset: the bytes from the
+ * memory's address on set to the value (its lowest 8 bits; 0 if left
+ * out), checked as a pointer's are (pointer_check); the address back.
+ * What check_types made of the memory is its address (expect_memory).
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      the address, a UINTEGER
+ */
+cell_t allocate_clear(interp_t *in, const ast_node_t *node) {
+    const ast_node_t *value = node->a->next;
+    uint8_t          *at    = address_of(in, node->a);
+    int64_t           byte  = value->kind == AST_OMITTED ? 0 : eval_integer(in, value);
+    uint64_t          bytes = (uint64_t)eval_integer(in, value->next);
+    if (bytes > 0) {
+        pointer_check(in, (uint64_t)(uintptr_t)at, bytes, node->line);
+        memset(at, (int)(byte & 0xFF), (size_t)bytes);
+    }
+    return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)at);
 }
 
 /**

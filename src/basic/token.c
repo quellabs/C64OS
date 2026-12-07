@@ -410,6 +410,7 @@ bool token_runtime(token_type_t type) {
     case TOK_BIN:
     case TOK_CALLOCATE:
     case TOK_CHDIR:
+    case TOK_CLEAR:
     case TOK_CLS:
     case TOK_CSRLIN:
     case TOK_CURDIR:

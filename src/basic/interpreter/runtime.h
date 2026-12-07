@@ -50,6 +50,7 @@ __attribute__((noreturn)) void interp_raise(interp_t *in, basic_error_code_t cod
 cell_t call_typed(interp_t *in, const symbol_t *proc, const symbol_t *type, uint8_t *self,
                   const ast_node_t *args, uint32_t line);
 cell_t eval_indirect(interp_t *in, const ast_node_t *node);
+cell_t allocate_clear(interp_t *in, const ast_node_t *node);
 cell_t call_procedure(interp_t *in, const symbol_t *proc, uint8_t *self, const ast_node_t *args,
                       uint32_t line);
 cell_t call_member(interp_t *in, const ast_node_t *member, const ast_node_t *args);

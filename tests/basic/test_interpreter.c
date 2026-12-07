@@ -4576,6 +4576,86 @@ static void test_procedure_pointer_errors(void) {
 }
 
 /**
+ * Tests CLEAR, fbc's memset: memory of any type (its address) or at an
+ * address set to a byte, checked as a pointer's; the address back.
+ */
+static void test_clear(void) {
+    CHECK(prints("DIM a(3) AS INTEGER = {1, 2, 3, 4}\n"
+                 "CLEAR a(1), 0, 2 * SIZEOF(INTEGER)\n"
+                 "PRINT a(0); a(1); a(2); a(3)\n"
+                 "DIM b AS UBYTE PTR = ALLOCATE(4)\n"
+                 "CLEAR *b, 7, 4\n"
+                 "PRINT b[0]; b[3]\n"
+                 "CLEAR b[1], , 2\n"
+                 "PRINT b[0]; b[1]; b[2]; b[3]\n"
+                 "TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS t\n"
+                 "r.x = 5: r.y = 6\n"
+                 "CLEAR r, 0, SIZEOF(t)\n"
+                 "PRINT r.x; r.y\n"
+                 "DIM s AS SHORT = -1\n"
+                 "CLEAR s, 1, 1\n"
+                 "PRINT s\n"
+                 "CLEAR a(0), 255, 1\n"
+                 "PRINT a(0)",
+                 " 1 0 0 4\n"
+                 "77\n"
+                 "7007\n"
+                 " 0 0\n"
+                 "-255\n"
+                 " 255\n"));
+    CHECK(prints("TYPE t\n"
+                 "  clear AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS t\n"
+                 "v.clear = 2\n"
+                 "PRINT v.clear",
+                 " 2\n"));
+    CHECK(prints("DIM x AS INTEGER\n"
+                 "CLEAR(x, 0, 4)\n"
+                 "PRINT x\n"
+                 "DIM p AS INTEGER PTR = @x\n"
+                 "CLEAR p, 0, 8\n"
+                 "PRINT p",
+                 " 0\n"
+                 "0\n"));
+    CHECK(prints("DIM x AS INTEGER = 3\n"
+                 "CLEAR x, 300, 1\n"
+                 "PRINT x\n"
+                 "CLEAR x, , 0\n"
+                 "PRINT x\n"
+                 "DIM p AS ANY PTR = CLEAR(x, 0, 8)\n"
+                 "PRINT p = @x; x",
+                 " 44\n"
+                 " 44\n"
+                 "-1 0\n"));
+    CHECK(stops("CLEAR 1, 0, 4",
+                BASIC_ERR_ILLEGAL_ADDRESS, 1));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "CLEAR x, 1, -1",
+                BASIC_ERR_ILLEGAL_ADDRESS, 2));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "CLEAR x, 0, 9",
+                BASIC_ERR_ILLEGAL_ADDRESS, 2));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "CLEAR x",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "CLEAR x, 0",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(stops("CLEAR",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "CLEAR x, \"a\", 4",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM clear AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -26992,6 +27072,7 @@ void test_interpreter(void) {
     test_procedure_pointers();
     test_procedure_pointer_types();
     test_procedure_pointer_errors();
+    test_clear();
     test_enums();
     test_enums_names();
     test_enums_scopes();

@@ -316,6 +316,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_ALLOCATE:
     case TOK_CALLOCATE:
     case TOK_REALLOCATE:
+    case TOK_CLEAR:
         return TOK_UINTEGER;
     case TOK_LOF:
     case TOK_VALLNG:

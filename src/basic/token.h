@@ -49,6 +49,7 @@
     X(CHDIR, "CHDIR")               \
     X(CHR, "CHR")                   \
     X(CINT, "CINT")                 \
+    X(CLEAR, "CLEAR")               \
     X(CLNG, "CLNG")                 \
     X(CLNGINT, "CLNGINT")           \
     X(CLOSE, "CLOSE")               \
