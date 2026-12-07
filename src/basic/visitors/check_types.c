@@ -1676,6 +1676,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
             || node->op == TOK_CLEAR) {
             node->target = pointer_any(s, node->line); /* ANY PTR */
         }
+        if (node->op == TOK_ERFN || node->op == TOK_ERMN) {
+            node->target = pointer_zstring(s, node->line); /* ZSTRING PTR */
+        }
         break;
     case AST_UNARY:
         type = unary_type(s, node);

@@ -5014,6 +5014,88 @@ static void test_lset_other_types(void) {
 }
 
 /**
+ * Tests ERFN and ERMN: ZSTRING PTRs to the name of the procedure running
+ * and of its file ("" outside a program run from a file).
+ */
+static void test_error_names(void) {
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "ERROR 7\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT ERR; \" [\"; *ERFN; \"] [\"; *ERMN; \"]\"\n"
+                 "PRINT ERFN = 0\n"
+                 "END",
+                 " 7 [] []\n"
+                 " 0\n"));
+    CHECK(prints("PRINT ERFN = 0; ERMN = 0\n"
+                 "DIM p AS ZSTRING PTR = ERFN\n"
+                 "PRINT SIZEOF(ERFN)",
+                 " 0 0\n"
+                 " 8\n"));
+    CHECK(prints("SUB MySub()\n"
+                 "  ON ERROR GOTO h\n"
+                 "  ERROR 9\n"
+                 "  EXIT SUB\n"
+                 "h:\n"
+                 "  PRINT *ERFN, *ERMN\n"
+                 "END SUB\n"
+                 "MySub()\n"
+                 "TYPE t\n"
+                 "  k AS INTEGER\n"
+                 "  DECLARE SUB go()\n"
+                 "END TYPE\n"
+                 "SUB t.go()\n"
+                 "  ON ERROR GOTO h2\n"
+                 "  ERROR 3\n"
+                 "  EXIT SUB\n"
+                 "h2:\n"
+                 "  PRINT *ERFN\n"
+                 "END SUB\n"
+                 "DIM v AS t\n"
+                 "v.go()\n"
+                 "NAMESPACE ns\n"
+                 "  FUNCTION f() AS INTEGER\n"
+                 "    ON ERROR GOTO h3\n"
+                 "    ERROR 4\n"
+                 "    RETURN 1\n"
+                 "h3:\n"
+                 "    PRINT *ERFN\n"
+                 "    RETURN 0\n"
+                 "  END FUNCTION\n"
+                 "END NAMESPACE\n"
+                 "ns.f()\n"
+                 "SUB e2()\n"
+                 "  ERROR 6\n"
+                 "END SUB\n"
+                 "SUB outer()\n"
+                 "  ON ERROR GOTO h4\n"
+                 "  e2()\n"
+                 "  EXIT SUB\n"
+                 "h4:\n"
+                 "  PRINT *ERFN; ERL\n"
+                 "END SUB\n"
+                 "outer()",
+                 "MYSUB         \n"
+                 "GO\n"
+                 "F\n"
+                 "OUTER 34\n"));
+    CHECK(prints("ON ERROR GOTO h\n"
+                 "DIM a(3) AS INTEGER\n"
+                 "DIM i AS INTEGER = 9\n"
+                 "a(i) = 1\n"
+                 "END\n"
+                 "h:\n"
+                 "PRINT ERR; ERL; \"[\"; *ERFN; \"]\"",
+                 " 6 4[]\n"));
+    CHECK(prints("DIM p AS ZSTRING PTR = ERFN\n"
+                 "DIM q AS ZSTRING PTR = ERFN\n"
+                 "PRINT p = q; LEN(*p)",
+                 "-1 0\n"));
+    CHECK(stops("DIM erfn AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -10184,7 +10266,7 @@ static void test_drives(void) {
     CHECK(prints("DIR \"*.TXT\": PRINT DIR(); \"|\"", "SCORES.TXT|\n"));
     CHECK(prints("DIM f AS STRING = DIR(\"*.BAS\")\nDO WHILE f <> \"\"\n    PRINT f; \" \";\n"
                  "    f = DIR()\nLOOP",
-                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS LEAK.BAS OPENS.BAS WAIT.BAS FILEBI.BAS "));
+                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS LEAK.BAS NAMES.BAS NAMESUB.BAS OPENS.BAS WAIT.BAS FILEBI.BAS "));
     CHECK(prints("PRINT DIR(\"NOWHERE/*\") = \"\"; DIR() = \"\"", "-1-1\n"));
     CHECK(prints("#include \"file.bi\"\n"
                  "PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
@@ -27434,6 +27516,7 @@ void test_interpreter(void) {
     test_unions();
     test_union_errors();
     test_lset_other_types();
+    test_error_names();
     test_enums();
     test_enums_names();
     test_enums_scopes();

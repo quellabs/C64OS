@@ -142,6 +142,7 @@ void session_init(session_t *s, basic_io_t *io, uint8_t *area, uint64_t size,
     program_init(&s->program, io, (char *)text, sizes->text, &s->errors);
     heap_init(&s->heap, heap, (uint64_t)(area + size - heap), &s->errors);
     interp_init(&s->interp, &s->heap, io, &s->errors);
+    s->interp.program = &s->program;
     forget(s);
 }
 

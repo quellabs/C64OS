@@ -275,6 +275,7 @@ void interp_clear(interp_t *in) {
     in->globals      = NULL;
     in->global_count = 0;
     heap_free_kept(in->heap, allocate_taker(in));
+    interp_forget_names(in);
     width_forget(in);
 }
 

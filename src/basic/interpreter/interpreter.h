@@ -28,16 +28,18 @@
 
 #include "basic/ast/ast.h"
 #include "basic/errors.h"
+#include "basic/program.h"
 #include "basic/interpreter/heap.h"
 #include "basic/interpreter/io.h"
 #include "basic/interpreter/random.h"
 #include "basic/interpreter/value.h"
 #include "basic/symbols.h"
 
-#define KEY_QUEUE   16   /* keys read while looking for STOP, kept for INKEY */
-#define FILES_MAX   15   /* files open at once (the KERNAL has 16 handles) */
-#define DEVICES_MAX 16   /* devices WIDTH "name", n can give a width */
-#define FILE_BUFFER 4096 /* bytes read from or written to a file at a time */
+#define KEY_QUEUE    16   /* keys read while looking for STOP, kept for INKEY */
+#define FILES_MAX    15   /* files open at once (the KERNAL has 16 handles) */
+#define INTERP_NAMES 16   /* ERFN and ERMN texts kept to give out again */
+#define DEVICES_MAX  16   /* devices WIDTH "name", n can give a width */
+#define FILE_BUFFER  4096 /* bytes read from or written to a file at a time */
 
 /* What a line asks of its caller once it has stopped. */
 typedef enum {
@@ -200,18 +202,22 @@ typedef struct {
     uint32_t           outer_count;
     interp_request_t   request;
     char               request_name[KERNAL_NAME_MAX + 1];
-    int32_t            err;         /* ERR: the number of the last error, 0 if none */
-    uint32_t           erl;         /* ERL: the line of the last error ON ERROR took */
-    handler_t          handler;     /* ON ERROR GOTO's */
-    catch_t            main_catch;  /* the main program's */
-    place_list_t       objects;     /* to destroy as their blocks end (objects.c) */
-    cell_list_t        temporaries; /* to destroy as their statements end */
-    place_list_t       statics;     /* STATIC records, to destroy as the program ends */
-    const ast_node_t  *shutdown;    /* the program whose destructors (SUB name()
+    int32_t            err;                 /* ERR: the number of the last error, 0 if none */
+    uint32_t           erl;                 /* ERL: the line of the last error ON ERROR took */
+    const program_t   *program;             /* the program loaded, for ERMN's file names */
+    uint8_t           *names[INTERP_NAMES]; /* ERFN's and ERMN's texts given out, kept */
+    uint32_t           name_next;           /* the one of them to give way next */
+    handler_t          handler;             /* ON ERROR GOTO's */
+    catch_t            main_catch;          /* the main program's */
+    place_list_t       objects;             /* to destroy as their blocks end (objects.c) */
+    cell_list_t        temporaries;         /* to destroy as their statements end */
+    place_list_t       statics;             /* STATIC records, to destroy as the program ends */
+    const ast_node_t  *shutdown;            /* the program whose destructors (SUB name()
                                          DESTRUCTOR) are still to run; NULL: none */
 } interp_t;
 
 void    interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors);
+void    interp_forget_names(interp_t *in);
 void    interp_run(interp_t *in, ast_node_t *program, const symbols_t *symbols);
 void    interp_recover(interp_t *in);
 void    interp_startup(interp_t *in, const ast_node_t *program);

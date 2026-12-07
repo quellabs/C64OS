@@ -2450,7 +2450,7 @@ types, is not defined, as the preprocessor does not know them.
 | Choosing | `IIF(condition, yes, no)` (see below) |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (the clock's time, `"hh:mm:ss"`), `DATE` (its date, `"mm-dd-yyyy"`, as in FreeBASIC) |
 | Sizes | `SIZEOF(type)` or `SIZEOF(x)`, and `LEN(type)` (see below) |
-| System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none) and `ERL` (its line; see "Handling errors") |
+| System | `FRE` (free bytes in the BASIC area), `ERR` (the number of the last error, 0 if none), `ERL` (its line), `ERFN` and `ERMN` (the procedure's and file's names; see "Handling errors") |
 
 `SIZEOF` gives the bytes a type, or a value's type, takes in FreeBASIC
 on a 64-bit machine, an `INTEGER` known before the program runs (it may
@@ -2637,6 +2637,12 @@ PRINT "ERROR"; e; "IN LINE"; ERL
   `OPEN`, `CLOSE`, `LOCATE`, `REDIM`) set `ERR` to 0 when they work, so
   `PRINT "ERROR"; ERR` shows 0: keep `ERR` in a variable first, as above.
   `ERR = n` sets it.
+- `ERFN` and `ERMN` are `ZSTRING PTR`s to the name of the procedure
+  running, in capitals (`*ERFN` is `"SHOW"`; `""` in the main program),
+  and of the file it is in (`"GAME.BAS"`, or the file `#INCLUDE`d), as a
+  FreeBASIC program compiled with `-exx` gives them; both `""` at READY.
+  In a handler they name the handler's procedure, also when the error
+  came from a procedure it called (where FreeBASIC's program crashes).
 - `ERROR n` raises error `n` (rounded to a whole number): `ERROR 2` is
   `?FILE NOT FOUND ERROR`, and a number no error has `?ERROR n`. It goes
   to the handler like any other.

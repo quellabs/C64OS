@@ -16,6 +16,7 @@
  */
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
+#include "lib/lib.h"
 
 /**
  * A number as FreeBASIC puts it into ERR, a 32-bit integer: rounded, half
@@ -204,4 +205,82 @@ void exec_error(interp_t *in, const ast_node_t *node) {
         return;
     }
     interp_throw(in, n, node->line);
+}
+
+/**
+ * The text of ERFN or ERMN for the procedure running: its name in
+ * capitals ("" in the main program), or the name of the file it is in
+ * (the program's own in the main program; "" at READY.), as fbc's
+ * -exx programs give them.
+ *
+ * @param in      the interpreter
+ * @param module  true for ERMN
+ * @param out     gets the text, at most KERNAL_NAME_MAX characters
+ */
+static void error_name_text(const interp_t *in, bool module, char *out) {
+    const symbol_t *proc = in->frame ? in->frame->procedure : NULL;
+    out[0]               = '\0';
+    if (module && in->in_program && in->program) {
+        const char *file = program_file_name(in->program, proc ? proc->line : BASIC_LINE(0, 1));
+        size_t      n    = strlen(file) < KERNAL_NAME_MAX ? strlen(file) : KERNAL_NAME_MAX;
+        memcpy(out, file, n);
+        out[n] = '\0';
+    } else if (!module && proc) {
+        uint32_t n = proc->length < KERNAL_NAME_MAX ? proc->length : KERNAL_NAME_MAX;
+        for (uint32_t i = 0; i < n; i++) {
+            char c = proc->name[i];
+            out[i] = c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
+        }
+        out[n] = '\0';
+    }
+}
+
+/**
+ * Gives the address of ERFN's or ERMN's text (error_name_text), a ZSTRING
+ * the program may read through the pointer: memory it took itself
+ * (heap_alloc_kept), which lasts as long as the program. A text given
+ * out before, still as it was, is given again; else a new one takes the
+ * place of the oldest in the list, which goes on lasting.
+ *
+ * @param in      the interpreter
+ * @param module  true for ERMN
+ * @return        the address, a UINTEGER
+ */
+cell_t interp_error_name(interp_t *in, bool module) {
+    char   text[KERNAL_NAME_MAX + 1];
+    size_t length;
+    error_name_text(in, module, text);
+    length = strlen(text);
+
+    /* One given out before, if the program has not changed or freed it. */
+    for (uint32_t i = 0; i < INTERP_NAMES; i++) {
+        size_t size;
+        if (in->names[i] && heap_kept(in->heap, in->names[i], &size) && size == length + 1
+            && memcmp(in->names[i], text, length + 1) == 0) {
+            return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)in->names[i]);
+        }
+    }
+
+    /* Else a new one, as ALLOCATE takes memory. */
+    uint8_t *name = heap_alloc_kept(in->heap, length + 1, allocate_taker(in));
+    if (!name) {
+        basic_raise(in->errors, BASIC_ERR_OUT_OF_MEMORY, in->line);
+    }
+    memcpy(name, text, length + 1);
+    in->names[in->name_next] = name;
+    in->name_next            = (in->name_next + 1) % INTERP_NAMES;
+    return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)name);
+}
+
+/**
+ * Forgets the texts ERFN and ERMN gave out, as the memory they are in is
+ * given back with the rest the program took (heap_free_kept).
+ *
+ * @param in  the interpreter
+ */
+void interp_forget_names(interp_t *in) {
+    for (uint32_t i = 0; i < INTERP_NAMES; i++) {
+        in->names[i] = NULL;
+    }
+    in->name_next = 0;
 }

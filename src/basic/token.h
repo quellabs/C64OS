@@ -90,7 +90,9 @@
     X(EOF, "EOF")                   \
     X(EQV, "EQV")                   \
     X(ERASE, "ERASE")               \
+    X(ERFN, "ERFN")                 \
     X(ERL, "ERL")                   \
+    X(ERMN, "ERMN")                 \
     X(ERR, "ERR")                   \
     X(ERROR, "ERROR")               \
     X(EXIT, "EXIT")                 \

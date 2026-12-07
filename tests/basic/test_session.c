@@ -180,6 +180,19 @@ static void test_kept_memory(void) {
 }
 
 /**
+ * Tests ERFN and ERMN in a program: the procedure running and the file it
+ * is in, as fbc's -exx programs give them; both "" at READY.
+ */
+static void test_error_names(void) {
+    start();
+    CHECK(gives("LOAD \"NAMES.BAS\"", ""));
+    CHECK(gives("RUN", "[] [NAMES.BAS]\nSHOW NAMESUB.BAS 3\n"));
+    CHECK(gives("PRINT \"[\"; *ERFN; *ERMN; \"]\"", "[]\n"));
+    CHECK(gives("NEW", ""));
+    CHECK(heap_empty());
+}
+
+/**
  * Tests a procedure pointer at READY.: of a type that lines after it know,
  * 0 until given a procedure (there are none at READY.).
  */
@@ -202,5 +215,6 @@ void test_session(void) {
     test_native();
     test_pointers();
     test_kept_memory();
+    test_error_names();
     test_procedure_pointer();
 }

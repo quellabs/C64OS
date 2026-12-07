@@ -213,13 +213,14 @@ static const symbol_t *value_of(semantic_t *s, const ast_node_t *place) {
 }
 
 /**
- * The type of a ZSTRING of any length, what STRPTR's pointer points to.
+ * The type of a ZSTRING of any length, what STRPTR's, ERFN's and ERMN's
+ * pointers point to.
  *
  * @param s     the analysis
  * @param line  the line it is used on
  * @return      the type
  */
-static const symbol_t *zstring_of(semantic_t *s, uint32_t line) {
+const symbol_t *pointer_zstring(semantic_t *s, uint32_t line) {
     symbol_t *sym = ast_alloc(s->symbols->arena, sizeof(symbol_t), line);
     *sym          = (symbol_t){ .kind = SYM_VARIABLE, .line = line };
     sym->type     = TYPE_STRING;
@@ -326,7 +327,7 @@ basic_type_t pointer_address_type(semantic_t *s, ast_node_t *node) {
         if (type != TYPE_STRING) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
         }
-        node->target = zstring_of(s, node->line);
+        node->target = pointer_zstring(s, node->line);
     } else {
         node->target = value_of(s, node->a);
     }

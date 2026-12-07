@@ -32,6 +32,12 @@ static const initial_t initial[] = {
       "TYPE t\n  s AS STRING\nEND TYPE\nDIM p AS t PTR = NEW t\np->s = STRING(100, \"x\")\n"
       "DIM q AS ANY PTR = ALLOCATE(1000)\nPRINT \"LEAKED\"\n",
       0 },
+    { "NAMES.BAS",
+      "#INCLUDE \"NAMESUB.BAS\"\nPRINT \"[\"; *ERFN; \"] [\"; *ERMN; \"]\"\nshow()\n", 0 },
+    { "NAMESUB.BAS",
+      "SUB show()\n  ON ERROR GOTO h\n  ERROR 3\n  EXIT SUB\nh:\n"
+      "  PRINT *ERFN; \" \"; *ERMN; ERL\nEND SUB\n",
+      0 },
     { "OPENS.BAS", "OPEN \"README.TXT\" FOR INPUT AS #1\nSCREEN 13\nPALETTE 1, 9, 9, 9\n", 0 },
     { "WAIT.BAS", "SLEEP\n", 0 },
     { "FILEBI.BAS",

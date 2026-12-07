@@ -419,7 +419,9 @@ bool token_runtime(token_type_t type) {
     case TOK_DEALLOCATE:
     case TOK_DIR:
     case TOK_EOF:
+    case TOK_ERFN:
     case TOK_ERL:
+    case TOK_ERMN:
     case TOK_FRE:
     case TOK_FREEFILE:
     case TOK_HEX:
