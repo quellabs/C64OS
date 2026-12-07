@@ -76,6 +76,7 @@ void         resolve_typeof_as(semantic_t *s, ast_node_t *typed, const ast_node_
 void         validate_jumps(semantic_t *s, ast_node_t *program);
 void         validate_procedure_jumps(semantic_t *s, ast_node_t *procedure);
 void         check_types(semantic_t *s, ast_node_t *program);
+void         layout(semantic_t *s, ast_node_t *program);
 basic_type_t check_expression(semantic_t *s, ast_node_t *node);
 symbol_t    *select_overload(semantic_t *s, symbol_t *list, const symbol_t *first, ast_node_t *args,
                              uint32_t line, overload_mode_t mode);
@@ -107,6 +108,8 @@ void      fixed_expect_array(semantic_t *s, const symbol_t *param, const ast_nod
 void      fixed_cast(semantic_t *s, const ast_node_t *node);
 uint64_t  size_of_type(semantic_t *s, const ast_node_t *typed);
 uint64_t  size_of_symbol(semantic_t *s, const symbol_t *sym);
+uint32_t  align_of_symbol(semantic_t *s, const symbol_t *sym);
+void      size_lay_out_type(semantic_t *s, const symbol_t *type);
 uint64_t  size_of_value(semantic_t *s, const ast_node_t *node);
 
 #endif

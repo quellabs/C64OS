@@ -13,7 +13,13 @@
  *
  * Every variable gets a slot for its value: a global one, numbered across
  * the whole program, or, for a SUB's or FUNCTION's own variables, one in
- * its frame, new on every call. STATIC variables keep a global slot.
+ * its frame, new on every call. STATIC variables keep a global slot. Once
+ * the program is checked, the layout pass (visitors/layout.c) gives every
+ * value its size in bytes, as fbc lays it out, every field its offset in
+ * its record and every local variable its offset in its frame: what a
+ * slot holds in memory (symbols_storage) is the value itself, or the
+ * address of what a BYREF parameter or reference stands for, or an
+ * array's descriptor.
  *
  * A TYPE ... END TYPE is a symbol of the main program too, seen
  * everywhere. Its fields are symbols of their own, in a list of the
@@ -91,42 +97,43 @@ enum {
     SYM_STATIC        = 1 << 1, /* STATIC: a procedure's, in a global slot */
     SYM_LOCAL         = 1 << 2, /* its slot is in the procedure's frame */
     SYM_PARAMETER     = 1 << 3,
-    SYM_BYREF         = 1 << 4,  /* a parameter that changes the caller's variable; a reference
+    SYM_BYREF         = 1 << 4,   /* a parameter that changes the caller's variable; a reference
                                     (DIM BYREF): a variable that stands for another */
-    SYM_DYNAMIC       = 1 << 5,  /* an array sized by REDIM: names() */
-    SYM_FOLDED        = 1 << 6,  /* a CONST whose number is known before running: value */
-    SYM_CONSTRUCTOR   = 1 << 7,  /* a TYPE's constructor */
-    SYM_DESTRUCTS     = 1 << 8,  /* a TYPE whose records have a destructor to run: its own,
+    SYM_DYNAMIC       = 1 << 5,   /* an array sized by REDIM: names() */
+    SYM_FOLDED        = 1 << 6,   /* a CONST whose number is known before running: value */
+    SYM_CONSTRUCTOR   = 1 << 7,   /* a TYPE's constructor */
+    SYM_DESTRUCTS     = 1 << 8,   /* a TYPE whose records have a destructor to run: its own,
                                  or a field's */
-    SYM_RESULT_SET    = 1 << 9,  /* a FUNCTION whose result is set by FUNCTION = value */
-    SYM_PROPERTY      = 1 << 10, /* a member procedure that is a PROPERTY's getter or setter */
-    SYM_OPERATOR      = 1 << 11, /* an OPERATOR */
-    SYM_PRIVATE       = 1 << 12, /* a TYPE's member after PRIVATE: */
-    SYM_PROTECTED     = 1 << 13, /* a TYPE's member after PROTECTED: */
-    SYM_STATIC_MEMBER = 1 << 14, /* a TYPE's STATIC field or member procedure, or its CONST */
-    SYM_DEFINED       = 1 << 15, /* a STATIC field that DIM Type.name defines; an ENUM whose
+    SYM_RESULT_SET    = 1 << 9,   /* a FUNCTION whose result is set by FUNCTION = value */
+    SYM_PROPERTY      = 1 << 10,  /* a member procedure that is a PROPERTY's getter or setter */
+    SYM_OPERATOR      = 1 << 11,  /* an OPERATOR */
+    SYM_PRIVATE       = 1 << 12,  /* a TYPE's member after PRIVATE: */
+    SYM_PROTECTED     = 1 << 13,  /* a TYPE's member after PROTECTED: */
+    SYM_STATIC_MEMBER = 1 << 14,  /* a TYPE's STATIC field or member procedure, or its CONST */
+    SYM_DEFINED       = 1 << 15,  /* a STATIC field that DIM Type.name defines; an ENUM whose
                                     elements resolve_symbols has reached */
-    SYM_VIRTUAL       = 1 << 16, /* a member procedure declared VIRTUAL or ABSTRACT */
-    SYM_ABSTRACT      = 1 << 17, /* a member procedure declared ABSTRACT: no body */
-    SYM_RTTI          = 1 << 18, /* a TYPE whose records know their TYPE: OBJECT, or one
+    SYM_VIRTUAL       = 1 << 16,  /* a member procedure declared VIRTUAL or ABSTRACT */
+    SYM_ABSTRACT      = 1 << 17,  /* a member procedure declared ABSTRACT: no body */
+    SYM_RTTI          = 1 << 18,  /* a TYPE whose records know their TYPE: OBJECT, or one
                                     extending it */
-    SYM_LITERAL       = 1 << 19, /* TRUE or FALSE, FreeBASIC's own CONSTs: only a CONST may
+    SYM_LITERAL       = 1 << 19,  /* TRUE or FALSE, FreeBASIC's own CONSTs: only a CONST may
                                     take the name */
-    SYM_OVERLOADED    = 1 << 20, /* a SUB or FUNCTION of the program that others of its name
+    SYM_OVERLOADED    = 1 << 20,  /* a SUB or FUNCTION of the program that others of its name
                                     may overload: the first written OVERLOAD, and those */
-    SYM_VAR_LENGTH    = 1 << 21, /* an array DIM sizes with bounds known only as it runs: as
+    SYM_VAR_LENGTH    = 1 << 21,  /* an array DIM sizes with bounds known only as it runs: as
                                     FreeBASIC's, its bounds are not fixed */
-    SYM_ZSTRING       = 1 << 22, /* a ZSTRING * n: its width counts the NUL that ends it */
-    SYM_READONLY      = 1 << 23, /* a variable, array, parameter or field declared AS CONST
+    SYM_ZSTRING       = 1 << 22,  /* a ZSTRING * n: its width counts the NUL that ends it */
+    SYM_READONLY      = 1 << 23,  /* a variable, array, parameter or field declared AS CONST
                                     type, which nothing may change; a FUNCTION whose result is */
-    SYM_CONST_SELF    = 1 << 24, /* a member procedure declared CONST: its THIS is CONST, and a
+    SYM_CONST_SELF    = 1 << 24,  /* a member procedure declared CONST: its THIS is CONST, and a
                                     CONST record may call it */
-    SYM_MAIN_STATIC   = 1 << 25, /* a STATIC variable of the main program: kept as a SHARED one
+    SYM_MAIN_STATIC   = 1 << 25,  /* a STATIC variable of the main program: kept as a SHARED one
                                     is, but the main program's own */
-    SYM_ENUM          = 1 << 26, /* an ENUM: a TYPE whose CONSTs are its elements */
-    SYM_EXTERN        = 1 << 27, /* a variable EXTERN declares that nothing has defined yet */
-    SYM_LATE          = 1 << 28, /* a SUB or FUNCTION whose parameters' types wait for
+    SYM_ENUM          = 1 << 26,  /* an ENUM: a TYPE whose CONSTs are its elements */
+    SYM_EXTERN        = 1 << 27,  /* a variable EXTERN declares that nothing has defined yet */
+    SYM_LATE          = 1 << 28,  /* a SUB or FUNCTION whose parameters' types wait for
                                     resolve_symbols, which compares them then (TYPEOF(n + 1)) */
+    SYM_SLOTTED       = 1u << 29, /* on the list of its frame's or the globals' slots */
 };
 
 struct symbol {
@@ -154,6 +161,16 @@ struct symbol {
     const symbol_t   *record;       /* the TYPE of a record value (TYPE_RECORD) */
     uint32_t          parameters;   /* a SUB's or FUNCTION's parameter count */
     uint32_t          frame;        /* a SUB's or FUNCTION's local slots; a TYPE's fields */
+    uint64_t          offset;       /* bytes from the start: a field's in its record, a local
+                                     variable's in its frame (layout) */
+    uint64_t          size;         /* bytes of one value: a variable's, an array's element's,
+                                     a field's; a TYPE's records'; a procedure's frame's */
+    uint32_t          align;        /* the natural alignment of such a value */
+    const int64_t    *bounds;       /* a fixed array field's bounds, lower and upper for each
+                                     dimension; NULL for any other */
+    symbol_t         *slotted;      /* the next variable with a slot in the same frame, or among
+                                     the globals */
+    symbol_t         *locals;       /* a SUB's or FUNCTION's variables with slots in its frame */
     double            value;        /* a CONST's number, with SYM_FOLDED */
     uint32_t          width;        /* the n of a STRING * n or ZSTRING * n (check_types);
                                        0 for any other */
@@ -187,6 +204,7 @@ typedef struct {
     ast_arena_t *arena;   /* where they live; at READY., kept between lines */
     scope_t      main;    /* the main program's scope */
     uint32_t     globals; /* global slots handed out */
+    symbol_t    *slotted; /* the variables with global slots, the last given first */
 } symbols_t;
 
 /* Where the main program's symbols stood, to go back to after a line at
@@ -196,6 +214,7 @@ typedef struct {
     symbol_t *first;
     import_t *imports;
     uint32_t  globals;
+    symbol_t *slotted;
 } symbols_mark_t;
 
 void           symbols_init(symbols_t *table, ast_arena_t *arena);
@@ -219,5 +238,8 @@ const ast_node_t *symbols_parameter_default(const symbol_t *proc, uint32_t index
 bool              symbols_arguments_fit(const symbol_t *proc, const ast_node_t *args);
 const symbol_t   *symbols_default_constructor(const symbol_t *type);
 uint32_t          symbols_base_level(const symbol_t *type, const symbol_t *base);
+void              symbols_give_slot(symbols_t *table, symbol_t *procedure, symbol_t *sym);
+uint64_t          symbols_storage(const symbol_t *sym);
+uint32_t          symbols_storage_align(const symbol_t *sym);
 
 #endif

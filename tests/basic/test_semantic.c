@@ -2194,6 +2194,72 @@ static void test_slots(void) {
 }
 
 /**
+ * The offset of a field of a TYPE of the main program, as the layout
+ * pass noted it.
+ *
+ * @param type   the TYPE's name
+ * @param field  the field's name
+ * @return       its offset; UINT64_MAX if there is no such field
+ */
+static uint64_t offset_of(const char *type, const char *field) {
+    const symbol_t *t = symbols_find_kind(symbols.main.symbols, type, strlen(type), true);
+    const symbol_t *f = t ? symbols_find(t->fields, field, strlen(field)) : NULL;
+    return f ? f->offset : UINT64_MAX;
+}
+
+/**
+ * The size of a record of a TYPE of the main program, as the layout pass
+ * noted it.
+ *
+ * @param type  the TYPE's name
+ * @return      its size
+ */
+static uint64_t size_of(const char *type) {
+    return symbols_find_kind(symbols.main.symbols, type, strlen(type), true)->size;
+}
+
+/**
+ * The layout of records, as fbc's OFFSETOF and SIZEOF give it: fields at
+ * their natural alignment, or FIELD = n's; a base first, OBJECT's table
+ * address first of all; an array field's elements, or its descriptor.
+ */
+static void test_record_layout(void) {
+    CHECK(passes("TYPE T\na AS BYTE\nb AS INTEGER\ns AS STRING\nz AS STRING * 3\nd AS DOUBLE\n"
+                 "w AS ZSTRING * 5\narr(1 TO 3) AS SHORT\nq AS LONG\nEND TYPE\n"
+                 "TYPE P FIELD = 2\na AS BYTE\nb AS LONG\nc AS DOUBLE\nEND TYPE\n"
+                 "TYPE B EXTENDS OBJECT\nx AS BYTE\nEND TYPE\n"
+                 "TYPE D EXTENDS B\ny AS INTEGER\ndyn(ANY) AS INTEGER\nEND TYPE"));
+    CHECK(offset_of("T", "a") == 0 && offset_of("T", "b") == 8 && offset_of("T", "s") == 16);
+    CHECK(offset_of("T", "z") == 40 && offset_of("T", "d") == 48 && offset_of("T", "w") == 56);
+    CHECK(offset_of("T", "arr") == 62 && offset_of("T", "q") == 68 && size_of("T") == 72);
+    CHECK(offset_of("P", "a") == 0 && offset_of("P", "b") == 2 && offset_of("P", "c") == 6);
+    CHECK(size_of("P") == 14 && offset_of("B", "x") == 8 && size_of("B") == 16);
+    CHECK(offset_of("D", "y") == 16 && offset_of("D", "dyn") == 24 && size_of("D") == 96);
+
+    /* A fixed array field's bounds, for the interpreter. */
+    const symbol_t *t   = symbols_find_kind(symbols.main.symbols, "T", 1, true);
+    const symbol_t *arr = symbols_find(t->fields, "arr", 3);
+    CHECK(arr->bounds && arr->bounds[0] == 1 && arr->bounds[1] == 3 && arr->size == 2);
+}
+
+/**
+ * A procedure's frame: each variable at the next offset its slot's
+ * alignment allows, an address for a BYREF parameter, a descriptor for an
+ * array.
+ */
+static void test_frame_layout(void) {
+    CHECK(passes("SUB s (BYVAL a AS BYTE, b AS INTEGER, c() AS LONG)\nDIM d AS SHORT\n"
+                 "DIM e(3) AS BYTE\nDIM f AS STRING\nEND SUB"));
+    const symbol_t   *sub   = symbols_find(symbols.main.symbols, "s", 1);
+    const ast_node_t *param = program->a;
+    const ast_node_t *body  = program->body;
+    CHECK(param->symbol->offset == 0 && param->next->symbol->offset == 8);
+    CHECK(param->next->next->symbol->offset == 16);
+    CHECK(body->a->symbol->offset == 24 && body->next->a->symbol->offset == 32);
+    CHECK(body->next->next->a->symbol->offset == 104 && sub->size == 128);
+}
+
+/**
  * Statements where they may stand.
  */
 static void test_placement(void) {
@@ -9866,6 +9932,8 @@ void test_semantic(void) {
     test_type_names_errors();
     test_fbc_corners_errors();
     test_slots();
+    test_record_layout();
+    test_frame_layout();
     test_placement();
     test_labels();
     test_prompt();

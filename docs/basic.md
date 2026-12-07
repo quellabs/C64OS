@@ -2692,5 +2692,8 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.
-- Pointers are not planned, so neither are `NEW`, `DELETE` and the
-  virtual destructor calls they need.
+- Pointers (`PTR`, `@`, `*`, `->`), `ALLOCATE` and the rest, `NEW` and
+  `DELETE` with the virtual destructor calls they need, and what needs
+  fbc's byte layout of values (`CLEAR`, `UNION`, `LSET` between records of
+  other `TYPE`s): being built now, with every value kept in memory as fbc
+  lays it out.

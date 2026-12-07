@@ -205,8 +205,12 @@ static void add_fields(semantic_t *s, symbol_t *type) {
         field->flags |= access_flags(decl) | (own ? SYM_STATIC_MEMBER : 0);
         field->flags |= (decl->flags & AST_READONLY) ? SYM_READONLY : 0;
         field->owner = type;
-        field->slot  = own ? s->symbols->globals++ : type->frame++;
         field->node  = decl;
+        if (own) {
+            symbols_give_slot(s->symbols, NULL, field);
+        } else {
+            field->slot = type->frame++;
+        }
         decl->symbol = field;
     }
 }

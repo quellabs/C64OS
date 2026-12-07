@@ -43,6 +43,7 @@ void symbols_init(symbols_t *table, ast_arena_t *arena) {
     table->arena   = arena;
     table->main    = (scope_t){ .outer = NULL };
     table->globals = 0;
+    table->slotted = NULL;
 
     /* OBJECT, the TYPE others extend for their records to know their TYPE:
      * a TYPE without fields, as written TYPE OBJECT ... END TYPE. */
@@ -68,7 +69,7 @@ void symbols_init(symbols_t *table, ast_arena_t *arena) {
  */
 symbols_mark_t symbols_mark(const symbols_t *table) {
     return (symbols_mark_t){ table->arena->used, table->main.symbols, table->main.imports,
-                             table->globals };
+                             table->globals, table->slotted };
 }
 
 /**
@@ -82,6 +83,7 @@ void symbols_rollback(symbols_t *table, symbols_mark_t mark) {
     table->main.symbols = mark.first;
     table->main.imports = mark.imports;
     table->globals      = mark.globals;
+    table->slotted      = mark.slotted;
 }
 
 /**
@@ -437,4 +439,85 @@ symbol_t *symbols_lookup_here(const scope_t *scope, const char *name, uint32_t l
         }
     }
     return NULL;
+}
+
+/**
+ * Gives a variable or array the slot its value lives in: the next in the
+ * frame of the procedure it belongs to, or the next global one, and adds
+ * it to the list of that frame's or of the globals (for the layout pass),
+ * once.
+ *
+ * @param table      the main program's symbols
+ * @param procedure  the SUB or FUNCTION whose frame it is in; NULL for a
+ *                   global slot
+ * @param sym        the variable
+ */
+void symbols_give_slot(symbols_t *table, symbol_t *procedure, symbol_t *sym) {
+    symbol_t **list = procedure ? &procedure->locals : &table->slotted;
+    if (procedure) {
+        sym->flags |= SYM_LOCAL;
+        sym->slot = procedure->frame++;
+    } else {
+        sym->slot = table->globals++;
+    }
+
+    /* TRUE or FALSE a CONST takes over again (at READY.) is on it already. */
+    if (!(sym->flags & SYM_SLOTTED)) {
+        sym->flags |= SYM_SLOTTED;
+        sym->slotted = *list;
+        *list        = sym;
+    }
+}
+
+/* fbc's array descriptor (FBARRAY): six 8-byte fields, then three for each
+ * dimension; one sized only as it runs has room for the most. */
+#define DESCRIPTOR_SIZE      48
+#define DESCRIPTOR_DIMENSION 24
+#define DIMENSIONS_MOST      8
+
+/**
+ * Whether a slot holds an address: of what a BYREF parameter, a
+ * reference, THIS or an array parameter stands for, or of the record a
+ * WITH block works on.
+ *
+ * @param sym  the variable
+ * @return     true if it does
+ */
+static bool holds_address(const symbol_t *sym) {
+    if (sym->node && sym->node->kind == AST_WITH) {
+        return true;
+    }
+    return (sym->flags & SYM_BYREF) || (sym->kind == SYM_ARRAY && (sym->flags & SYM_PARAMETER));
+}
+
+/**
+ * The bytes a variable's slot takes in memory: an address (holds_address),
+ * an array's descriptor, or the value itself (symbol_t.size).
+ *
+ * @param sym  the variable or array, laid out
+ * @return     the bytes
+ */
+uint64_t symbols_storage(const symbol_t *sym) {
+    if (holds_address(sym)) {
+        return 8;
+    }
+    if (sym->kind == SYM_ARRAY) {
+        bool     sized_later = (sym->flags & SYM_DYNAMIC) || sym->dimensions == 0;
+        uint32_t dimensions  = sized_later ? DIMENSIONS_MOST : sym->dimensions;
+        return DESCRIPTOR_SIZE + DESCRIPTOR_DIMENSION * (uint64_t)dimensions;
+    }
+    return sym->size;
+}
+
+/**
+ * The alignment a variable's slot needs in memory (symbols_storage).
+ *
+ * @param sym  the variable or array, laid out
+ * @return     the alignment
+ */
+uint32_t symbols_storage_align(const symbol_t *sym) {
+    if (holds_address(sym) || sym->kind == SYM_ARRAY) {
+        return 8;
+    }
+    return sym->align ? sym->align : 1;
 }

@@ -999,4 +999,5 @@ void semantic_analyze(semantic_t *s, ast_node_t *program) {
     if (s->deferred) {
         basic_raise(s->errors, s->deferred, s->deferred_line);
     }
+    layout(s, program);
 }

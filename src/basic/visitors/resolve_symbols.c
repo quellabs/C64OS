@@ -86,12 +86,8 @@ static void pop(resolver_t *r) {
  * @param sym  the symbol
  */
 static void give_slot(resolver_t *r, symbol_t *sym) {
-    if (r->procedure && !(sym->flags & SYM_STATIC)) {
-        sym->flags |= SYM_LOCAL;
-        sym->slot = r->procedure->frame++;
-    } else {
-        sym->slot = r->s->symbols->globals++;
-    }
+    bool local = r->procedure && !(sym->flags & SYM_STATIC);
+    symbols_give_slot(r->s->symbols, local ? r->procedure : NULL, sym);
 }
 
 /**
@@ -133,7 +129,7 @@ static symbol_t *take_over(resolver_t *r, symbol_t *sym, ast_node_t *decl, basic
     sym->type     = type;
     sym->record   = record;
     sym->declared = decl->op;
-    sym->flags    = flags;
+    sym->flags    = flags | (sym->flags & SYM_SLOTTED); /* once on the globals' list */
     sym->line     = decl->line;
     sym->node     = decl;
     give_slot(r, sym);

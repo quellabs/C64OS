@@ -1,7 +1,7 @@
 /*
  * Sizes in bytes, as fbc's SIZEOF gives them on a 64-bit machine
  * (docs/basic.md, "SIZEOF"): what a value of a type takes in fbc's
- * memory, which a program can ask for but which nothing here depends on.
+ * memory, and so in the interpreter's (layout.c).
  *
  * A number takes its type's size (numeric.h), a BOOLEAN 1 byte; a STRING
  * 24, its descriptor; a STRING * n n + 1, for the NUL fbc keeps after it;
@@ -13,7 +13,9 @@
  * comes first, as a field; OBJECT is the address of a table of the
  * virtual procedures, 8 bytes. An array field takes as many elements as
  * its bounds hold, one sized later fbc's descriptor of it, 48 bytes and 24
- * for each dimension.
+ * for each dimension. Laying out a TYPE notes the result on it and on its
+ * fields: their offsets, sizes and alignments, and a fixed array field's
+ * bounds.
  */
 #include "basic/interpreter/number.h"
 #include "basic/numeric.h"
@@ -80,8 +82,26 @@ static layout_t named_layout(semantic_t *s, const symbol_t *type) {
 }
 
 /**
+ * The bounds of one dimension of an array, known before the program runs
+ * (a TYPE's field's are): (10) is 0 to 10.
+ *
+ * @param range  the RANGE
+ * @param lower  gets the lower bound
+ * @param upper  gets the upper bound
+ */
+static void known_bounds(const ast_node_t *range, int64_t *lower, int64_t *upper) {
+    double low = 0, high = 0;
+    if (range->a) {
+        semantic_fold(range->a, &low);
+    }
+    semantic_fold(range->b, &high);
+    *lower = (int64_t)number_round(low);
+    *upper = (int64_t)number_round(high);
+}
+
+/**
  * How many elements an array's bounds hold, each known before the program
- * runs (a TYPE's field's are).
+ * runs.
  *
  * @param dimensions  its RANGEs
  * @return            the count
@@ -89,15 +109,30 @@ static layout_t named_layout(semantic_t *s, const symbol_t *type) {
 static uint64_t element_count(const ast_node_t *dimensions) {
     uint64_t count = 1;
     for (const ast_node_t *range = dimensions; range; range = range->next) {
-        double lower = 0, upper = 0;
-        if (range->a) {
-            semantic_fold(range->a, &lower);
-        }
-        semantic_fold(range->b, &upper);
-        double n = number_round(upper) - number_round(lower) + 1;
-        count *= n > 0 ? (uint64_t)n : 0;
+        int64_t lower, upper;
+        known_bounds(range, &lower, &upper);
+        count *= upper >= lower ? (uint64_t)(upper - lower + 1) : 0;
     }
     return count;
+}
+
+/**
+ * Notes a fixed array field's bounds on it, for the interpreter, which
+ * finds its elements in the record itself: lower and upper for each
+ * dimension. The layout pass does it once, when every bound is known.
+ *
+ * @param s      the analysis
+ * @param field  the field
+ */
+static void note_bounds(semantic_t *s, symbol_t *field) {
+    const ast_node_t *decl       = field->node;
+    uint32_t          dimensions = ast_list_count(decl->a);
+    int64_t *bounds = ast_alloc(s->symbols->arena, 2 * dimensions * sizeof(int64_t), decl->line);
+    uint32_t d      = 0;
+    for (const ast_node_t *range = decl->a; range; range = range->next, d++) {
+        known_bounds(range, &bounds[2 * d], &bounds[2 * d + 1]);
+    }
+    field->bounds = bounds;
 }
 
 /**
@@ -161,12 +196,30 @@ static uint64_t padding(uint64_t offset, uint32_t natural, uint32_t pack) {
  * @param record  the record so far: its size, its largest natural alignment
  * @param field   the field's layout
  * @param pack    FIELD = n's n, or 0
+ * @return        the field's offset in the record
  */
-static void place_field(layout_t *record, layout_t field, uint32_t pack) {
-    record->size += padding(record->size, field.align, pack) + field.size;
+static uint64_t place_field(layout_t *record, layout_t field, uint32_t pack) {
+    uint64_t offset = record->size + padding(record->size, field.align, pack);
+    record->size    = offset + field.size;
     if (field.align > record->align) {
         record->align = field.align;
     }
+    return offset;
+}
+
+/**
+ * Notes on a field where it is in its records and what one value of it
+ * (an element, for an array) takes.
+ *
+ * @param s       the analysis
+ * @param field   the field
+ * @param offset  its offset
+ */
+static void note_field(semantic_t *s, symbol_t *field, uint64_t offset) {
+    layout_t one  = type_layout(s, field->node, field->record);
+    field->offset = offset;
+    field->size   = one.size;
+    field->align  = one.align;
 }
 
 /**
@@ -178,21 +231,44 @@ static void place_field(layout_t *record, layout_t field, uint32_t pack) {
  * @return      its layout
  */
 static layout_t record_layout(semantic_t *s, const symbol_t *type) {
+    symbol_t *noted  = (symbol_t *)type; /* the layout is noted on it */
+    layout_t  record = { 0, 1 };
     if (!type->base && (type->flags & SYM_RTTI)) {
-        return (layout_t){ 8, 8 }; /* OBJECT */
+        record = (layout_t){ 8, 8 }; /* OBJECT */
+    } else {
+        uint32_t pack = packing(type->node);
+        if (type->base) {
+            place_field(&record, record_layout(s, type->base), pack);
+        }
+        for (ast_node_t *decl = type->node->a; decl; decl = decl->next) {
+            if (!(decl->flags & (AST_STATIC | AST_CONSTANT))) {
+                note_field(s, decl->symbol, place_field(&record, field_layout(s, decl), pack));
+            }
+        }
+        record.size += padding(record.size, record.align, pack);
     }
-    uint32_t pack   = packing(type->node);
-    layout_t record = { 0, 1 };
-    if (type->base) {
-        place_field(&record, record_layout(s, type->base), pack);
+    noted->size  = record.size;
+    noted->align = record.align;
+    return record;
+}
+
+/**
+ * Lays out the records of a TYPE (not an alias or an ENUM), noting the
+ * result on it and its fields, and its fixed array fields' bounds.
+ *
+ * @param s     the analysis
+ * @param type  the TYPE
+ */
+void size_lay_out_type(semantic_t *s, const symbol_t *type) {
+    if (type->node->op != TOK_NONE) {
+        return;
     }
-    for (const ast_node_t *decl = type->node->a; decl; decl = decl->next) {
-        if (!(decl->flags & (AST_STATIC | AST_CONSTANT))) {
-            place_field(&record, field_layout(s, decl), pack);
+    record_layout(s, type);
+    for (symbol_t *f = type->fields; f; f = f->next) {
+        if (f->kind == SYM_ARRAY && !(f->flags & SYM_DYNAMIC)) {
+            note_bounds(s, f);
         }
     }
-    record.size += padding(record.size, record.align, pack);
-    return record;
 }
 
 /**
@@ -211,6 +287,32 @@ uint64_t size_of_type(semantic_t *s, const ast_node_t *typed) {
 }
 
 /**
+ * What a variable, array element, parameter or field holds takes, one
+ * element for an array.
+ *
+ * @param s    the analysis
+ * @param sym  the symbol
+ * @return     its layout
+ */
+static layout_t symbol_layout(semantic_t *s, const symbol_t *sym) {
+    const ast_node_t *decl = sym->node;
+    if (sym->record) {
+        return record_layout(s, sym->record);
+    }
+    if (sym->type == TYPE_STRING && !sym->width && decl && decl->kind == AST_DECL) {
+        return type_layout(s, decl, NULL); /* a field whose TYPE is not checked yet */
+    }
+    if (sym->type == TYPE_STRING) {
+        if (!sym->width) {
+            return (layout_t){ 24, 8 };
+        }
+        return (layout_t){ (sym->flags & SYM_ZSTRING) ? sym->width : sym->width + 1, 1 };
+    }
+    uint32_t size = numeric_bytes(sym->declared);
+    return (layout_t){ size, size };
+}
+
+/**
  * The size of what a variable, array element, parameter or field holds,
  * one element for an array.
  *
@@ -219,20 +321,19 @@ uint64_t size_of_type(semantic_t *s, const ast_node_t *typed) {
  * @return     the size
  */
 uint64_t size_of_symbol(semantic_t *s, const symbol_t *sym) {
-    const ast_node_t *decl = sym->node;
-    if (sym->record) {
-        return record_layout(s, sym->record).size;
-    }
-    if (sym->type == TYPE_STRING && !sym->width && decl && decl->kind == AST_DECL) {
-        return type_layout(s, decl, NULL).size; /* a field whose TYPE is not checked yet */
-    }
-    if (sym->type == TYPE_STRING) {
-        if (!sym->width) {
-            return 24;
-        }
-        return (sym->flags & SYM_ZSTRING) ? sym->width : sym->width + 1;
-    }
-    return numeric_bytes(sym->declared);
+    return symbol_layout(s, sym).size;
+}
+
+/**
+ * The natural alignment of what a variable, array element, parameter or
+ * field holds.
+ *
+ * @param s    the analysis
+ * @param sym  the symbol
+ * @return     the alignment
+ */
+uint32_t align_of_symbol(semantic_t *s, const symbol_t *sym) {
+    return symbol_layout(s, sym).align;
 }
 
 /**
