@@ -281,7 +281,9 @@ Numbers are written `42`, `-3.5`, `1.5E3`; hex numbers `&H10000`, octal
 `&O17` and binary `&B1010`, as in FreeBASIC. Hex may also be written
 `$10000` or `0x10000`, as at today's `READY.`. Strings are written
 `"HELLO"`; a quote inside one is written twice (`"SAY ""HI"""`), as in
-FreeBASIC, and there are no other escape characters.
+FreeBASIC, and there are no other escape characters. FreeBASIC's
+`$"HELLO"`, a string without escapes, is the same string (`__FB_QUOTE__`
+writes them so).
 
 ### Declaring variables
 
@@ -2050,7 +2052,7 @@ PRINT SQUARE(LIMIT + 1)       ' 121
 | `#error text` | stops with `?TEXT ERROR` |
 | `#assert expr` | stops with `?#ASSERT CONDITION FAILED ERROR` if the expression is false |
 | `#line n` | the next line is line `n + 1`, for errors and `__LINE__` |
-| `#lang "fb"` | accepted; another dialect is a `?SYNTAX ERROR` |
+| `#lang "fb"` | accepted; another dialect (`"qb"`, `"fblite"`, `"deprecated"`) is a `?SYNTAX ERROR`: SIXTYFOUR BASIC is FreeBASIC's own dialect only |
 | `#inclib`, `#libpath`, `#cmdline` | accepted and ignored: there is nothing to link |
 
 In a macro's text, `#a` turns the argument `a` into a string and `a##b`
@@ -2062,14 +2064,27 @@ of arguments `?ARGUMENT COUNT MISMATCH ERROR`; defining one again with
 other text, or naming one after a keyword, `?DUPLICATED DEFINITION ERROR`.
 
 `#if` works out its expression as FreeBASIC does: whole numbers and
-floating point, strings, the operators down to `ANDALSO` and `ORELSE`,
-and `defined(NAME)`. A comparison gives -1 or 0. A name that is no macro
-stands for itself as a string in capitals, so `#if MODE = "FAST"` works
-after `#define MODE fast`. A string result counts as false; comparing a
-string with a number is `?TYPE MISMATCH ERROR`; calling a function
-`?EXPECTED CONSTANT ERROR`. An `#if` without its `#endif` is `?EXPECTED
-'#ENDIF' ERROR`, an `#else` or `#endif` without its `#if` `?ILLEGAL
-OUTSIDE A COMPOUND STATEMENT ERROR`.
+floating point, strings, `TRUE` and `FALSE`, the operators down to
+`ANDALSO` and `ORELSE` (`+` and `&` join strings; `&` joins a number as
+`STR` writes it), and `defined(NAME)`. A comparison gives -1 or 0. A name
+that is no macro stands for itself as a string in capitals, so `#if MODE
+= "FAST"` works after `#define MODE fast`. A string result counts as
+false; comparing a string with a number is `?TYPE MISMATCH ERROR`. An
+`#if` without its `#endif` is `?EXPECTED '#ENDIF' ERROR`, an `#else` or
+`#endif` without its `#if` `?ILLEGAL OUTSIDE A COMPOUND STATEMENT ERROR`.
+
+The preprocessor reads the program's text before the program is
+checked, as C's does, and knows only its macros: `#ifdef`, `defined()`,
+`#if` and `__FB_EVAL__` do not see the program's variables, `CONST`s,
+`TYPE`s and procedures (FreeBASIC, which preprocesses while it compiles,
+counts those as defined). A name that is no macro in `__FB_EVAL__` is
+`?EXPECTED CONSTANT ERROR`, a `CONST` too.
+
+Not yet: built-in functions in `#if` and `__FB_EVAL__` (`SIN(0)`,
+`LEN("abc")`, `CHR(65)`, `CINT(2.5)`, which FreeBASIC works out there);
+calling one is `?EXPECTED CONSTANT ERROR`. `__FB_ARGC__` and
+`__FB_ARGV__`, the main program's arguments, are not there either: a
+program is given none, and `__FB_ARGV__` is a pointer.
 
 A file is included again each time it is named, as in FreeBASIC, unless
 `ONCE` or `#pragma once` says otherwise. `#include "file.bi"` is built in
@@ -2091,6 +2106,30 @@ FreeBASIC's own macros are defined, with fbc 1.10.1's values:
 
 The Windows macros (`__FB_WIN32__`, `__FB_PCOS__`) are not defined: a
 program sees that it is not running on Windows.
+
+FreeBASIC's macros with parameters are defined too. Their arguments get
+their macros replaced first and are split at the commas only then, so
+`#define LIST a, b` makes `__FB_ARG_COUNT__(LIST)` 2. An empty argument
+counts as left out: `__FB_JOIN__(, x)` is `?ARGUMENT COUNT MISMATCH
+ERROR`, as is a wrong number of arguments.
+
+| Macro | Stands for |
+|---|---|
+| `__FB_QUOTE__(arg)` | the argument as a string, `$"arg"`, a quote in it written twice; `""` for none |
+| `__FB_UNQUOTE__(arg)` | the text of a string, `"text"` or `$"text"`, `""` in it turned into `"`; anything else as it is |
+| `__FB_EVAL__(expr)` | the expression's value, worked out as `#if` does: `3`, `2.5`, `true`, `$"ab"`; nothing for none; `?SYNTAX ERROR` for what follows it |
+| `__FB_IIF__(cond, a, b)` | `a` if the condition, worked out so, is a number other than 0 or `TRUE`, else `b` |
+| `__FB_JOIN__(a, b)` | the two, one right after the other: `__FB_JOIN__(x, 1)` is `x1` |
+| `__FB_ARG_COUNT__(args...)` | how many arguments it is given: `()` is 0, `(,)` 2 |
+| `__FB_ARG_EXTRACT__(n, args...)` | the argument at place `n` among the rest, counted from 0; nothing past the last. `n` is worked out as `__FB_EVAL__` does and must give a whole number of 0 or more (`?SYNTAX ERROR` otherwise) |
+| `__FB_ARG_LEFTOF__(arg, sep [, ret])` | the words of `arg` (split at its blanks) before the first that is `sep`, in either case, one blank between them; `ret` if there are none |
+| `__FB_ARG_RIGHTOF__(arg, sep [, ret])` | the same with the words after it |
+| `__FB_UNIQUEID_PUSH__(id)` | nothing: makes a new name no other has, the newest under `id` (`id` is told apart in its case) |
+| `__FB_UNIQUEID__(id)` | the newest name under `id`, `Lt_0000`, `Lt_0001` and on (FreeBASIC's numbers differ, as it counts its own names too); nothing if there is none |
+| `__FB_UNIQUEID_POP__(id)` | nothing: forgets the newest name under `id`; `?SYNTAX ERROR` if there is none |
+
+`__FB_QUERY_SYMBOL__`, which asks about the program's variables and
+types, is not defined, as the preprocessor does not know them.
 
 ## Built-in functions
 
@@ -2302,7 +2341,7 @@ EXPRESSION ERROR` for an array.
 
 | Error | When |
 |---|---|
-| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value; a `FUNCTION`, or a member procedure that is not `STATIC`, written `CONSTRUCTOR` or `DESTRUCTOR` after its parameters, and `EXPORT` after that; an `EXTERN` block of a kind fbc does not know; `[` after a `FUNCTION`'s value, a run-time function's, an operation or a property (`f()[0]`, `LEFT(s, 2)[0]`, `(s + "c")[0]`), or a value put into a character of an `IIF` |
+| `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value; a `FUNCTION`, or a member procedure that is not `STATIC`, written `CONSTRUCTOR` or `DESTRUCTOR` after its parameters, and `EXPORT` after that; an `EXTERN` block of a kind fbc does not know; `[` after a `FUNCTION`'s value, a run-time function's, an operation or a property (`f()[0]`, `LEFT(s, 2)[0]`, `(s + "c")[0]`), or a value put into a character of an `IIF`; *before*: what follows the expression in `__FB_EVAL__`, `defined()` in it, a place in `__FB_ARG_EXTRACT__` that is no whole number of 0 or more, `__FB_UNIQUEID_POP__` with no name under its id |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
 | `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`); a sign or nothing where a reference's variable goes (`DIM BYREF r AS INTEGER = -i`) (*before*); `DIM`, `VAR`, `STATIC`, `REDIM` or `EXTERN` without a name (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
@@ -2333,7 +2372,7 @@ EXPRESSION ERROR` for an array.
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*) |
-| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*) |
+| `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*); one of FreeBASIC's macros with parameters given the wrong number of arguments, or an empty one (`__FB_JOIN__(, x)`) (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
 | `EXPECTED INITIALIZER` | a `DIM`, `STATIC` or `REDIM` of something `AS CONST type` without a starting value (*before*) |
@@ -2344,7 +2383,7 @@ EXPRESSION ERROR` for an array.
 | `OVERRIDE IS NOT A CONST MEMBER LIKE THE OVERRIDDEN METHOD`, `OVERRIDE IS A CONST MEMBER, BUT THE OVERRIDDEN METHOD IS NOT` | an override that is `CONST` where the procedure it overrides is not, or the other way round (*before*) |
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
-| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); the starting value of a `SHARED` or `STATIC` variable that is not a constant; what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*); the bits of `INTEGER<bits>` if not a constant; `TYPE<type> value` in a `CONST` (*before*) |
+| `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); the starting value of a `SHARED` or `STATIC` variable that is not a constant; what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*); the bits of `INTEGER<bits>` if not a constant; `TYPE<type> value` in a `CONST` (*before*); a name that is no macro, or a function, in `__FB_EVAL__`, `__FB_IIF__` or `__FB_ARG_EXTRACT__` (*before*) |
 | `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields, an `ENUM` without elements (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |

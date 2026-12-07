@@ -2,7 +2,8 @@
  * The preprocessor's parts, for each other (preprocessor.h): the files
  * and their lines (preprocessor.c), the directives (directive.c), the
  * macros (macro.c), replacing them (expand.c), #IF's expressions
- * (condition.c) and FreeBASIC's own macros (intrinsic.c).
+ * (condition.c) and FreeBASIC's own macros (intrinsic.c), those with
+ * parameters among them (function.c).
  */
 #ifndef SIXTYFOUR_BASIC_PP_H
 #define SIXTYFOUR_BASIC_PP_H
@@ -74,9 +75,16 @@ void     pp_expand(preprocessor_t *pp, const char *text, uint32_t length, bool c
 
 /* condition.c */
 bool pp_condition(preprocessor_t *pp, const char *text, uint32_t length, uint32_t line);
+void pp_evaluate(preprocessor_t *pp, const char *text, uint32_t length);
+bool pp_evaluate_holds(preprocessor_t *pp, const char *text, uint32_t length);
 
 /* intrinsic.c */
 int  pp_intrinsic(const preprocessor_t *pp, const char *name, uint32_t length);
+int  pp_intrinsic_function(int which);
 bool pp_put_intrinsic(preprocessor_t *pp, int which);
+
+/* function.c */
+int  pp_function(const char *name, uint32_t length);
+void pp_call_function(preprocessor_t *pp, int which, const pp_text_t *args, uint32_t count);
 
 #endif

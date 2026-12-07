@@ -423,6 +423,20 @@ static void substitute(preprocessor_t *pp, const pp_macro_t *m, const binding_t 
 }
 
 /**
+ * Writes the lines a macro's arguments went on over, joined, after what
+ * it stands for.
+ *
+ * @param pp     the preprocessor
+ * @param lines  their count
+ */
+static void put_lines(preprocessor_t *pp, uint32_t lines) {
+    for (uint32_t i = 0; i < lines; i++) {
+        pp_put(pp, " _\n", 3);
+        pp->line++;
+    }
+}
+
+/**
  * Replaces a macro, its name read: takes its arguments, if it has
  * parameters (without "(" after it, its name stays as it is), writes its
  * text with them, and reads that again for the macros in it, the macro
@@ -469,12 +483,62 @@ static uint32_t replace(preprocessor_t *pp, pp_macro_t *m, const char *text, uin
     m->active = false;
     pp_release(pp, length);
     pp->expanding--;
+    put_lines(pp, lines);
+    return pos;
+}
 
-    /* The lines its arguments went on over follow, joined. */
-    for (uint32_t i = 0; i < lines; i++) {
-        pp_put(pp, " _\n", 3);
-        pp->line++;
+/**
+ * Replaces one of FreeBASIC's macros with parameters, its name read: its
+ * arguments get their macros replaced first and are split at the commas
+ * only then, as in fbc; what it stands for (function.c) is read again.
+ * Without "(" after it, its name stays as it is.
+ *
+ * @param pp        the preprocessor
+ * @param function  the macro (pp_function)
+ * @param text      the text being read
+ * @param pos       the name's place
+ * @param end       where the text ends
+ * @param mode      what is being read
+ * @return          the place after the name and its arguments
+ */
+static uint32_t call(preprocessor_t *pp, int function, const char *text, uint32_t pos, uint32_t end,
+                     scan_mode_t mode) {
+    static pp_text_t args[PP_EXPAND_MAX][PP_ARGS_MAX];
+    uint32_t         start = pos, count = 0, lines = 0, ignored = 0;
+    scan_mode_t      inner = mode == SCAN_CONDITION ? SCAN_CONDITION : SCAN_TEXT;
+    pos                    = pp_name_end(text, pos, end);
+    uint32_t at            = pp_skip_blanks(text, pos, end, &lines);
+    if (at >= end || text[at] != '(') {
+        pp_put(pp, text + start, pos - start);
+        return pos;
     }
+    if (pp->expanding == PP_EXPAND_MAX) {
+        pp_raise(pp, BASIC_ERR_RECURSION_TOO_DEEP, pp->line);
+    }
+    pp_text_t *a = args[pp->expanding];
+    pos          = read_args(pp, text, at, end, a, &count, &lines);
+
+    /* The arguments with their macros replaced, in their parentheses, then
+     * split. */
+    pp->expanding++;
+    uint64_t from = pp->used;
+    pp_put_char(pp, '(');
+    scan(pp, text, at + 1, pos - 1, inner);
+    pp_put_char(pp, ')');
+    uint32_t    length;
+    const char *held = pp_hold(pp, from, &length);
+    read_args(pp, held, 0, length, a, &count, &ignored);
+
+    /* What it stands for, read again. */
+    from = pp->used;
+    pp_call_function(pp, function, a, count);
+    uint32_t    n;
+    const char *result = pp_hold(pp, from, &n);
+    scan(pp, result, 0, n, inner);
+    pp_release(pp, n);
+    pp_release(pp, length);
+    pp->expanding--;
+    put_lines(pp, lines);
     return pos;
 }
 
@@ -532,6 +596,9 @@ static uint32_t name(preprocessor_t *pp, const char *text, uint32_t pos, uint32_
         return replace(pp, m, text, pos, end, mode);
     }
     int which = pp_intrinsic(pp, word, length);
+    if (which >= 0 && pp_intrinsic_function(which) >= 0) {
+        return call(pp, pp_intrinsic_function(which), text, pos, end, mode);
+    }
     if (which < 0 || !pp_put_intrinsic(pp, which)) {
         pp_put(pp, word, length);
     }

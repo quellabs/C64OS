@@ -693,6 +693,12 @@ static token_t scan_token(lexer_t *lx) {
     if (is_digit(c) || (c == '.' && is_digit(char_at(lx, 1)))) {
         return scan_decimal(lx);
     }
+    /* A string, also with "$" before it: FreeBASIC's string without
+     * escapes, which every string here is. */
+    if (c == '$' && char_at(lx, 1) == '"') {
+        lx->state.pos++;
+        c = '"';
+    }
     if (c == '"') {
         return scan_string(lx);
     }

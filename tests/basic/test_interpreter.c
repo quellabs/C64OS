@@ -23333,6 +23333,446 @@ static void test_unsigned_types(void) {
 }
 
 /**
+ * FreeBASIC's macros with parameters (__FB_QUOTE__, __FB_EVAL__ and the others),
+ * as fbc 1.10.1 works them out.
+ */
+static void test_preprocessor_functions(void) {
+    CHECK(prints("#define A 5\n"
+                 "PRINT __FB_QUOTE__(A)",
+                 "5\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(hello   world)",
+                 "hello   world\n"));
+    CHECK(prints("PRINT __FB_QUOTE__()",
+                 "\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(a \"b\" c)",
+                 "a \"b\" c\n"));
+    CHECK(prints("__FB_UNQUOTE__(\"PRINT 1\")",
+                 " 1\n"));
+    CHECK(prints("PRINT __FB_UNQUOTE__($\"\"\"x\"\"\")",
+                 "x\n"));
+    CHECK(prints("PRINT __FB_UNQUOTE__(7)",
+                 " 7\n"));
+    CHECK(prints("DIM abcd AS INTEGER = 3\n"
+                 "PRINT __FB_JOIN__(ab, cd)",
+                 " 3\n"));
+    CHECK(prints("PRINT __FB_ARG_COUNT__(a, b, c); __FB_ARG_COUNT__(); __FB_ARG_COUNT__(x)",
+                 " 3 0 1\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_EXTRACT__(1, a, b, c)); __FB_QUOTE__(__FB_ARG_EXTRACT__(5, a, b))",
+                 "b\n"));
+    CHECK(stops("PRINT __FB_ARG_EXTRACT__(-1, a, b)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(a b c, b)); __FB_QUOTE__(__FB_ARG_RIGHTOF__(a b c, b)); __FB_QUOTE__(__FB_ARG_LEFTOF__(a b c, z, none))",
+                 "acnone\n"));
+    CHECK(prints("PRINT __FB_EVAL__(1 + 2); __FB_EVAL__(\"a\" + \"b\"); __FB_EVAL__(7 \\ 2)",
+                 " 3ab 3\n"));
+    CHECK(prints("#define A 5\n"
+                 "PRINT __FB_EVAL__(A * 2)",
+                 " 10\n"));
+    CHECK(prints("PRINT __FB_IIF__(1 > 0, \"yes\", \"no\"); __FB_IIF__(0, 1, 2)",
+                 "yes 2\n"));
+    CHECK(stops("__FB_UNIQUEID_POP__(s)\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_UNIQUEID__(s))",
+                 "\n"));
+    CHECK(prints("#define Q(x) __FB_QUOTE__(x)\n"
+                 "PRINT Q(abc)",
+                 "abc\n"));
+    CHECK(prints("#if __FB_ARG_COUNT__(a, b) = 2\n"
+                 "PRINT \"two\"\n"
+                 "#endif",
+                 "two\n"));
+    CHECK(stops("PRINT __FB_QUOTE__",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("DIM x AS INTEGER = 2\n"
+                "PRINT __FB_EVAL__(x)",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("PRINT __FB_EVAL__(1 +)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT __FB_JOIN__(a)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("PRINT __FB_IIF__(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("PRINT __FB_EVAL__(1.5 * 2); __FB_EVAL__(10 / 4); __FB_EVAL__(-3)",
+                 " 3 2.5-3\n"));
+    CHECK(prints("PRINT __FB_EVAL__(1 = 1); __FB_EVAL__(5 MOD 3); __FB_EVAL__(2 ^ 10)",
+                 "-1 2 1024\n"));
+    CHECK(prints("#define B(x) x * 2\n"
+                 "PRINT __FB_EVAL__(B(3))",
+                 " 6\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(  spaced  )",
+                 "spaced\n"));
+    CHECK(prints("PRINT __FB_ARG_COUNT__(a, (b, c), d)",
+                 " 3\n"));
+    CHECK(prints("PRINT __FB_ARG_COUNT__(a, \"x,y\", d)",
+                 " 3\n"));
+    CHECK(prints("PRINT LEN(__FB_QUOTE__(a\\b))",
+                 " 3\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__LINE__)",
+                 "1\n"));
+    CHECK(prints("PRINT __FB_EVAL__(\"x\")",
+                 "x\n"));
+    CHECK(prints("PRINT __FB_UNQUOTE__(\"1 + 2\") * 2",
+                 " 5\n"));
+    CHECK(prints("#define ARGS 1, 2, 3\n"
+                 "PRINT __FB_ARG_COUNT__(ARGS)",
+                 " 3\n"));
+    CHECK(prints("#macro m(a...)\n"
+                 "PRINT __FB_ARG_COUNT__(a)\n"
+                 "#endmacro\n"
+                 "m(1, 2, 3)\n"
+                 "m()",
+                 " 3\n"
+                 " 0\n"));
+    CHECK(prints("PRINT __FB_ARG_EXTRACT__(0, 10, 20)",
+                 " 10\n"));
+    CHECK(prints("PRINT __FB_ARG_EXTRACT__(1 + 1, 10, 20, 30)",
+                 " 30\n"));
+    CHECK(prints("#ifdef __FB_QUOTE__\n"
+                 "PRINT \"def\"\n"
+                 "#endif",
+                 "def\n"));
+    CHECK(prints("#undef __FB_QUOTE__\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("PRINT __fb_quote__(x)",
+                 "x\n"));
+    CHECK(prints("PRINT __FB_EVAL__(&hFF); __FB_EVAL__(1e3)",
+                 " 255 1000\n"));
+    CHECK(prints("PRINT __FB_EVAL__(\"a\" & 1)",
+                 "a1\n"));
+    CHECK(stops("PRINT __FB_QUERY_SYMBOL__(0, x)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1 + 2))",
+                 "3\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(\"a\" + \"b\"))",
+                 "$\"ab\"\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(10 / 4))",
+                 "2.5\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(0.1 + 0.2))",
+                 "0.3\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1 / 3))",
+                 "0.3333333333333333\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1e20))",
+                 "1e+020\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1e-5))",
+                 "1e-005\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(-3))",
+                 "-3\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(2.5!))",
+                 "2.5\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1 / 3!))",
+                 "0.3333333333333333\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1 = 1))",
+                 "-1\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(TRUE))",
+                 "true\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(&hFFFFFFFFFFFFFFFF))",
+                 "-1\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(9223372036854775807 + 1))",
+                 "-9223372036854775808\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_EVAL__(5 \\ 0))",
+                BASIC_ERR_DIVISION_BY_ZERO, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1 / 0))",
+                 "1.#INF\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(\"a\" < \"b\"))",
+                 "-1\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(\"x\" & 1))",
+                 "$\"x1\"\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_EVAL__(3 MOD 0))",
+                BASIC_ERR_DIVISION_BY_ZERO, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(2 ^ 0.5))",
+                 "1.414213562373095\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(NOT 5))",
+                 "-6\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(-0.0))",
+                 "-0\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(12345678901234567))",
+                 "12345678901234567\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_EVAL__(1, 2))",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__())",
+                 "\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(  7  ))",
+                 "7\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1.0))",
+                 "1\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(1e300 * 1e300))",
+                 "1.#INF\n"));
+    CHECK(prints("#define X __FB_EVAL__(1+1)\n"
+                 "PRINT __FB_QUOTE__(X)",
+                 "2\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_UNQUOTE__(\"a\"\"b\"))",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_UNQUOTE__(!\"a\\tb\"))",
+                 "!\"a\\tb\"\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_UNQUOTE__(  \"ab\"  ))",
+                 "ab\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_UNQUOTE__(\"ab\" + \"c\"))",
+                 "ab\" + \"c\n"));
+}
+
+/**
+ * More of FreeBASIC's macros with parameters, and #IF's booleans and
+ * joined strings, as fbc 1.10.1 works them out.
+ */
+static void test_preprocessor_functions_more(void) {
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_UNQUOTE__())",
+                 "\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_JOIN__(a b, c d))",
+                 "a bc d\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_JOIN__(, x))",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_JOIN__(a, b, c))",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(a + b, +))",
+                 "a\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(a(1)+b, +))",
+                 "\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(\"x y\" AND q, and))",
+                 "\"x y\"\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_RIGHTOF__(a b, b))",
+                 "\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_RIGHTOF__(a b, b, none))",
+                 "none\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(, b))",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(a))",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(a b c, b, x, y))",
+                 "a\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(1.5 2, 2))",
+                 "1.5\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(a  >=  b, >=))",
+                 "a\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_LEFTOF__(a.b c, c))",
+                 "a.b\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_EXTRACT__(1, a, (b, c), d))",
+                 "(b, c)\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_ARG_EXTRACT__(\"1\", a, b))",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_ARG_EXTRACT__(1.7, a, b, c))",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_EXTRACT__(1))",
+                 "\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_ARG_EXTRACT__())",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_ARG_EXTRACT__(0, a))",
+                 "a\n"));
+    CHECK(prints("PRINT __FB_ARG_COUNT__(,)",
+                 " 2\n"));
+    CHECK(prints("PRINT __FB_ARG_COUNT__( )",
+                 " 0\n"));
+    CHECK(prints("PRINT __FB_ARG_COUNT__(a,)",
+                 " 2\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_IIF__(\"x\", a, b))",
+                 "b\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_IIF__(0.5, a, b))",
+                 "a\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_IIF__(1, a b, c))",
+                 "a b\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_IIF__(1, , b))",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_IIF__(1, a, b, c))",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("PRINT __FB_QUOTE__(__FB_UNIQUEID__())",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("__FB_UNIQUEID_PUSH__()\n"
+                "PRINT 1",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("__FB_UNIQUEID_PUSH__(a b)\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("__FB_UNIQUEID_PUSH__(s)\n"
+                 "DIM __FB_UNIQUEID__(s) AS INTEGER = 4\n"
+                 "PRINT __FB_UNIQUEID__(s)",
+                 " 4\n"));
+    CHECK(stops("PRINT __FB_QUOTE__(a, b)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(\"\")",
+                 "\"\"\n"));
+    CHECK(prints("PRINT __FB_QUOTE__((a, b))",
+                 "(a, b)\n"));
+    CHECK(prints("#define W(x) __FB_JOIN__(x, 1)\n"
+                 "DIM q1 AS INTEGER = 9\n"
+                 "PRINT W(q)",
+                 " 9\n"));
+    CHECK(prints("PRINT __FB_QUOTE__ (x)",
+                 "x\n"));
+    CHECK(prints("#if __FB_EVAL__(1 + 1) = 2\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(prints("#if __FB_IIF__(1, 3, 0)\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(stops("#define __FB_QUOTE__(x) x\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("#ifdef __FB_EVAL__\n"
+                 "PRINT 1\n"
+                 "#endif",
+                 " 1\n"));
+    CHECK(prints("PRINT __FB_EVAL__(__FB_ARG_COUNT__(a, b) * 3)",
+                 " 6\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(\"a\" + __FB_QUOTE__(b)))",
+                 "$\"ab\"\n"));
+    CHECK(stops("PRINT __FB_ARG_COUNT__",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_UNIQUEID__(s)); __FB_QUOTE__(__FB_UNIQUEID__(s))",
+                 "\n"));
+    CHECK(stops("__FB_UNIQUEID_PUSH__(s)\n"
+                "__FB_UNIQUEID_PUSH__(s)\n"
+                "__FB_UNIQUEID_POP__(s)\n"
+                "__FB_UNIQUEID_POP__(s)\n"
+                "__FB_UNIQUEID_POP__(s)\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 5));
+    CHECK(prints("#if 0\n"
+                 "__FB_UNIQUEID_POP__(s)\n"
+                 "#endif\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("#define m __FB_UNIQUEID_POP__(s)\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("#if TRUE\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(prints("#if TRUE = -1\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(prints("#if \"a\" + \"b\" = \"ab\"\n"
+                 "PRINT \"y\"\n"
+                 "#else\n"
+                 "PRINT \"n\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(prints("#if \"x\" & 1 = \"x1\"\n"
+                 "PRINT \"y\"\n"
+                 "#else\n"
+                 "PRINT \"n\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(stops("#if \"a\" + 1\n"
+                "PRINT \"y\"\n"
+                "#endif",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(prints("PRINT $\"a\"\"b\"; LEN($\"xy\")",
+                 "a\"b 2\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_QUOTE__(a))",
+                 "$\"a\"\n"));
+    CHECK(prints("#define E(x) __FB_EVAL__(x * 2)\n"
+                 "#if E(3) = 6\n"
+                 "PRINT \"six\"\n"
+                 "#endif",
+                 "six\n"));
+    CHECK(prints("#undef __FB_JOIN__\n"
+                 "DIM __FB_JOIN__ AS INTEGER = 3\n"
+                 "PRINT __FB_JOIN__",
+                 " 3\n"));
+    CHECK(stops("#if 0\n"
+                "__FB_UNIQUEID_POP__(s)\n"
+                "#endif\n"
+                "__FB_UNIQUEID_PUSH__(s)\n"
+                "PRINT __FB_UNIQUEID__(s) = __FB_UNIQUEID__(s)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 5));
+    CHECK(prints("PRINT __FB_EVAL__(\"a\" & 1.5 & TRUE)",
+                 "a1.5true\n"));
+    CHECK(prints("#if FALSE\n"
+                 "PRINT \"y\"\n"
+                 "#else\n"
+                 "PRINT \"n\"\n"
+                 "#endif",
+                 "n\n"));
+    CHECK(prints("#if NOT FALSE\n"
+                 "PRINT \"y\"\n"
+                 "#else\n"
+                 "PRINT \"n\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(stops("#if TRUE = \"TRUE\"\n"
+                "PRINT \"y\"\n"
+                "#endif",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(stops("PRINT __FB_EVAL__(1 2)",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(stops("#if 1 2\n"
+                "#endif",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("PRINT __FB_EVAL__(-9223372036854775807 - 1)",
+                 "-9223372036854775808\n"));
+    CHECK(prints("PRINT __FB_EVAL__(\"\")",
+                 "\n"));
+    CHECK(stops("PRINT \"[\" & __FB_ARG_LEFTOF__(a  b  c, C) & \"]\"",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("#define LIST a, b, c\n"
+                 "PRINT __FB_QUOTE__(__FB_ARG_EXTRACT__(2, LIST))",
+                 "c\n"));
+    CHECK(prints("PRINT __FB_IIF__(TRUE, 1, 2); __FB_IIF__(\"\", 1, 2)",
+                 " 1 2\n"));
+    CHECK(prints("__FB_UNIQUEID_PUSH__(s)\n"
+                 "__FB_UNIQUEID_PUSH__(s)\n"
+                 "__FB_UNIQUEID_POP__(s)\n"
+                 "__FB_UNIQUEID_POP__(s)\n"
+                 "PRINT __FB_QUOTE__(__FB_UNIQUEID__(s))",
+                 "\n"));
+    CHECK(prints("#define QQ(x) __FB_QUOTE__(x)\n"
+                 "PRINT QQ(a \"q\" b)",
+                 "a \"q\" b\n"));
+    CHECK(stops("PRINT __FB_EVAL__(5 \\ 0)",
+                BASIC_ERR_DIVISION_BY_ZERO, 1));
+    CHECK(prints("PRINT __FB_ARG_RIGHTOF__(x = 3, =)",
+                 " 3\n"));
+    CHECK(stops("PRINT __FB_EVAL__(defined(__FB_MAIN__))",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("#if __FB_EVAL__(\"a\") = \"a\"\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(prints("PRINT __FB_UNQUOTE__($\"\")",
+                 "\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_UNQUOTE__(\"\"))",
+                 "\n"));
+}
+
+/**
+ * FreeBASIC's macros with parameters, where SIXTYFOUR BASIC knows less than
+ * fbc or names things its own way: no variable or CONST in __FB_EVAL__,
+ * no __FB_QUERY_SYMBOL__, its own unique names; and a doubled quote in an
+ * argument, which fbc cannot read.
+ */
+static void test_preprocessor_functions_own(void) {
+    CHECK(stops("PRINT __FB_EVAL__(abc)", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("CONST c = 5\n"
+                "PRINT __FB_EVAL__(c + 1)",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("PRINT __FB_IIF__(zz, 1, 2)", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(prints("__FB_UNIQUEID_PUSH__(s)\n"
+                 "__FB_UNIQUEID_PUSH__(t)\n"
+                 "PRINT __FB_QUOTE__(__FB_UNIQUEID__(s)); __FB_QUOTE__(__FB_UNIQUEID__(t))",
+                 "Lt_0000Lt_0001\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(__FB_EVAL__(\"a\"\"b\"))", "$\"a\"\"b\"\n"));
+    CHECK(prints("#ifdef __FB_QUERY_SYMBOL__\n"
+                 "PRINT \"y\"\n"
+                 "#else\n"
+                 "PRINT \"n\"\n"
+                 "#endif",
+                 "n\n"));
+    CHECK(stops("PRINT __FB_QUERY_SYMBOL__(0, x)", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("#undef __FB_EVAL__\n"
+                 "DIM __FB_EVAL__ AS INTEGER = 4\n"
+                 "PRINT __FB_EVAL__",
+                 " 4\n"));
+}
+
+
+/**
  * Runs the interpreter's tests.
  */
 void test_interpreter(void) {
@@ -23445,4 +23885,7 @@ void test_interpreter(void) {
     test_open_gaps_misc();
     test_declare_lib_and_bits();
     test_unsigned_types();
+    test_preprocessor_functions();
+    test_preprocessor_functions_more();
+    test_preprocessor_functions_own();
 }

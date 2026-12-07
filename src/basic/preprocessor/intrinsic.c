@@ -7,7 +7,8 @@
  * __FB_WIN32__, __FB_LINUX__ and the like are not defined.
  *
  * __FUNCTION__ is defined, but stays as it is: the parser, which knows
- * the procedure it is in, replaces it (rules/primary.c).
+ * the procedure it is in, replaces it (rules/primary.c). The macros with
+ * parameters come after these (function.c).
  */
 #include "basic/preprocessor/pp.h"
 
@@ -94,7 +95,21 @@ int pp_intrinsic(const preprocessor_t *pp, const char *name, uint32_t length) {
             return (int)i;
         }
     }
-    return -1;
+    int function = pp_function(name, length);
+    if (function < 0 || (pp->undefined & (1ull << (INTRINSIC_COUNT + (uint32_t)function)))) {
+        return -1;
+    }
+    return (int)INTRINSIC_COUNT + function;
+}
+
+/**
+ * Which macro with parameters one of FreeBASIC's own macros is.
+ *
+ * @param which  its place among them (pp_intrinsic)
+ * @return       its place among those with parameters (pp_function), or -1
+ */
+int pp_intrinsic_function(int which) {
+    return which >= (int)INTRINSIC_COUNT ? which - (int)INTRINSIC_COUNT : -1;
 }
 
 /**

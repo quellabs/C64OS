@@ -3,9 +3,11 @@
  * ppExpression): its macros replaced, then read with BASIC's lexer and
  * its operators taken in fbc's order (parser-expr-binary.bas). Numbers
  * are whole (64 bits) or floating-point, as in fbc; comparisons give -1
- * or 0. defined(name) is -1 if name is defined (pp_defined). A name that
- * is nothing else is a string, its letters in capitals, so that it can be
- * compared. The expression holds if it is a number other than 0; a string
+ * or 0. defined(name) is -1 if name is defined (pp_defined); TRUE and
+ * FALSE are booleans. In an #IF, a name that is nothing else is a string,
+ * its letters in capitals, so that it can be compared; in __FB_EVAL__ it
+ * is EXPECTED CONSTANT, as no variable or CONST is known here. The
+ * expression holds if it is a number other than 0, or TRUE; a string
  * never holds.
  */
 #include "basic/interpreter/number.h"
@@ -13,22 +15,30 @@
 #include "basic/numeric.h"
 #include "basic/preprocessor/pp.h"
 
+#define BUILT_MAX 4096 /* the strings & and + put together in one expression */
+
 /* A value. */
 typedef struct {
     bool        string;
-    bool        real; /* a floating-point number, in number; else a whole one, in whole */
+    bool        real;    /* a floating-point number, in number; else a whole one, in whole */
+    bool        boolean; /* TRUE or FALSE: whole is -1 or 0 */
     int64_t     whole;
     double      number;
     const char *text; /* a string: its text */
     uint32_t    length;
-    bool        quoted; /* a string in quotes, a quote in it written twice; else a name */
+    bool        quoted; /* a string in quotes, a quote in it written twice */
+    bool        raw;    /* a string put together: its characters as they are */
 } value_t;
 
 /* An expression being read. */
 typedef struct {
-    preprocessor_t *pp;
-    lexer_t         lx;
-    uint32_t        line;
+    preprocessor_t    *pp;
+    lexer_t            lx;
+    uint32_t           line;
+    bool               names;    /* an #IF's: a name is a string */
+    basic_error_code_t trailing; /* the error for what follows the expression */
+    char               built[BUILT_MAX];
+    uint32_t           built_used;
 } eval_t;
 
 static value_t expression(eval_t *e);
@@ -108,7 +118,7 @@ static char string_char(const value_t *v, uint32_t *pos) {
     if (v->quoted && c == '"') {
         (*pos)++;
     }
-    return v->quoted ? c : pp_upper(c);
+    return v->quoted || v->raw ? c : pp_upper(c);
 }
 
 /**
@@ -127,6 +137,82 @@ static int compare_strings(const value_t *a, const value_t *b) {
         }
     }
     return (i < a->length) - (j < b->length);
+}
+
+/**
+ * Writes a number as STR writes it, a boolean as true or false.
+ *
+ * @param v    the value
+ * @param out  gets the text, NUMBER_TEXT_MAX long at most
+ * @return     its length
+ */
+static uint32_t number_text(const value_t *v, char *out) {
+    if (v->boolean) {
+        const char *word = v->whole ? "true" : "false";
+        uint32_t    n    = 0;
+        for (; word[n]; n++) {
+            out[n] = word[n];
+        }
+        return n;
+    }
+    if (v->real) {
+        return number_format(v->number, out);
+    }
+
+    /* A whole number, its digits from the last. */
+    char     digits[NUMBER_TEXT_MAX];
+    uint32_t count = 0, n = 0;
+    uint64_t u = v->whole < 0 ? 0 - (uint64_t)v->whole : (uint64_t)v->whole;
+    do {
+        digits[count++] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u > 0);
+    if (v->whole < 0) {
+        out[n++] = '-';
+    }
+    while (count > 0) {
+        out[n++] = digits[--count];
+    }
+    return n;
+}
+
+/**
+ * Adds a value's text to the strings put together: a string's characters,
+ * a number's as STR writes it.
+ *
+ * @param e  the expression
+ * @param v  the value
+ */
+static void build(eval_t *e, const value_t *v) {
+    char    number[NUMBER_TEXT_MAX];
+    value_t text = *v;
+    if (!v->string) {
+        text        = (value_t){ .string = true, .raw = true, .text = number };
+        text.length = number_text(v, number);
+    }
+    for (uint32_t pos = 0; pos < text.length;) {
+        if (e->built_used == BUILT_MAX) {
+            pp_raise(e->pp, BASIC_ERR_OUT_OF_MEMORY, e->line);
+        }
+        e->built[e->built_used++] = string_char(&text, &pos);
+    }
+}
+
+/**
+ * Joins two values into a string.
+ *
+ * @param e  the expression
+ * @param a  the first
+ * @param b  the second
+ * @return   the string
+ */
+static value_t joined(eval_t *e, value_t a, value_t b) {
+    uint32_t start = e->built_used;
+    build(e, &a);
+    build(e, &b);
+    return (value_t){
+        .string = true, .raw = true, .text = e->built + start, .length = e->built_used - start
+    };
 }
 
 /**
@@ -173,10 +259,11 @@ static value_t defined(eval_t *e) {
 }
 
 /**
- * A name: defined(...), __FUNCTION__ (the main program's name, as the
- * directives read here are outside any procedure), or a string of the
- * name in capitals. A function called (a name with "(" after it) cannot
- * be worked out here: EXPECTED CONSTANT.
+ * A name: defined(...), TRUE or FALSE, and in an #IF __FUNCTION__ (the
+ * main program's name, as the directives read here are outside any
+ * procedure) or a string of the name in capitals. A function called (a
+ * name with "(" after it), or another name in __FB_EVAL__, cannot be
+ * worked out here: EXPECTED CONSTANT.
  *
  * @param e  the expression
  * @param t  the name, taken
@@ -185,12 +272,19 @@ static value_t defined(eval_t *e) {
 static value_t name(eval_t *e, token_t t) {
     const char *text = e->lx.source + t.offset;
     if (pp_word(text, t.length, "DEFINED")) {
+        if (!e->names) {
+            pp_raise(e->pp, BASIC_ERR_SYNTAX, e->line); /* only an #IF has it, as in fbc */
+        }
         return defined(e);
     }
-    if (pp_word(text, t.length, "__FUNCTION__")) {
+    bool truth = pp_word(text, t.length, "TRUE");
+    if (truth || pp_word(text, t.length, "FALSE")) {
+        return (value_t){ .boolean = true, .whole = truth ? -1 : 0 };
+    }
+    if (e->names && pp_word(text, t.length, "__FUNCTION__")) {
         return (value_t){ .string = true, .text = "__FB_MAINPROC__", .length = 15, .quoted = true };
     }
-    if (lexer_peek(&e->lx).type == TOK_PAREN_OPEN) {
+    if (!e->names || lexer_peek(&e->lx).type == TOK_PAREN_OPEN) {
         pp_raise(e->pp, BASIC_ERR_EXPECTED_CONSTANT, e->line);
     }
     return (value_t){ .string = true, .text = text, .length = t.length };
@@ -269,7 +363,7 @@ static value_t power(eval_t *e) {
 
 /**
  * Works out a * b, a + b or a - b: whole if both are, wrapping as fbc's
- * 64-bit INTEGERs do.
+ * 64-bit INTEGERs do; + of two strings joins them.
  *
  * @param e   the expression
  * @param op  the operator
@@ -277,7 +371,10 @@ static value_t power(eval_t *e) {
  * @param b   the other
  * @return    the value
  */
-static value_t arithmetic(const eval_t *e, token_type_t op, value_t a, value_t b) {
+static value_t arithmetic(eval_t *e, token_type_t op, value_t a, value_t b) {
+    if (op == TOK_PLUS && a.string && b.string) {
+        return joined(e, a, b);
+    }
     if (a.real || b.real || a.string || b.string) {
         double x = as_real(e, a), y = as_real(e, b);
         return real(op == TOK_STAR ? x * y : op == TOK_PLUS ? x + y : x - y);
@@ -392,13 +489,28 @@ static value_t sum(eval_t *e) {
 }
 
 /**
+ * Joins: a & b, below the sums and above the comparisons, as in fbc
+ * (cCatExpression); a number is joined as STR writes it.
+ *
+ * @param e  the expression
+ * @return   its value
+ */
+static value_t concatenation(eval_t *e) {
+    value_t v = sum(e);
+    while (take(e, TOK_AMPERSAND)) {
+        v = joined(e, v, sum(e));
+    }
+    return v;
+}
+
+/**
  * Comparisons: =, <>, <, >, <= and >=, which give -1 or 0.
  *
  * @param e  the expression
  * @return   its value
  */
 static value_t relation(eval_t *e) {
-    value_t v = sum(e);
+    value_t v = concatenation(e);
     for (;;) {
         token_type_t op = lexer_peek(&e->lx).type;
         if (op != TOK_EQUAL && op != TOK_UNEQUAL && op != TOK_LESS && op != TOK_GREATER
@@ -406,7 +518,7 @@ static value_t relation(eval_t *e) {
             return v;
         }
         lexer_next(&e->lx);
-        int  c     = compare(e, v, sum(e));
+        int  c     = compare(e, v, concatenation(e));
         bool holds = op == TOK_EQUAL        ? c == 0
                      : op == TOK_UNEQUAL    ? c != 0
                      : op == TOK_LESS       ? c < 0
@@ -460,31 +572,45 @@ static value_t expression(eval_t *e) {
 }
 
 /**
- * Reads an expression's text, its macros replaced, and works it out:
- * what is left after it is EXPECTED END-OF-LINE. An error the lexer finds
- * is raised as the preprocessor's own.
+ * Reads an expression's text, its macros replaced, and works it out. An
+ * error the lexer finds is raised as the preprocessor's own.
  *
- * @param pp    the preprocessor
- * @param text  the text, held (pp_hold)
- * @param n     its length
- * @param line  the directive's line
- * @return      whether it holds
+ * @param pp     the preprocessor
+ * @param text   the text, held (pp_hold)
+ * @param n      its length
+ * @param line   the line
+ * @param names  true for an #IF's: a name is a string, and what is left
+ *               after the expression is EXPECTED END-OF-LINE (SYNTAX
+ *               otherwise, as fbc says for __FB_EVAL__)
+ * @return       its value; a string put together stays until the next
  */
-static bool evaluate(preprocessor_t *pp, const char *text, uint32_t n, uint32_t line) {
+static value_t evaluate(preprocessor_t *pp, const char *text, uint32_t n, uint32_t line,
+                        bool names) {
     static basic_error_t errors;
     static eval_t        e;
     errors = (basic_error_t){ 0 };
     if (basic_setjmp(&errors.jump) != 0) {
         pp_raise(pp, errors.code, line);
     }
-    e = (eval_t){ .pp = pp, .line = line };
+    e = (eval_t){ .pp = pp, .line = line, .names = names };
     lexer_init(&e.lx, text, n, &errors);
     lexer_mode(&e.lx, pp->file_bi ? LEXER_FILE_BI : 0);
 
     value_t v = expression(&e);
     if (lexer_peek(&e.lx).type != TOK_SOURCE_END) {
-        pp_raise(pp, BASIC_ERR_EXPECTED_END_OF_LINE, line);
+        pp_raise(pp, names ? BASIC_ERR_EXPECTED_END_OF_LINE : BASIC_ERR_SYNTAX, line);
     }
+    return v;
+}
+
+/**
+ * Whether a value holds: a number other than 0, or TRUE; a string never
+ * does.
+ *
+ * @param v  the value
+ * @return   true if it holds
+ */
+static bool holds(value_t v) {
     return !v.string && (v.real ? v.number != 0 : v.whole != 0);
 }
 
@@ -501,8 +627,49 @@ bool pp_condition(preprocessor_t *pp, const char *text, uint32_t length, uint32_
     uint64_t from = pp->used;
     pp_expand(pp, text, length, true);
     uint32_t    n;
-    const char *held  = pp_hold(pp, from, &n);
-    bool        holds = evaluate(pp, held, n, line);
+    const char *held   = pp_hold(pp, from, &n);
+    bool        result = holds(evaluate(pp, held, n, line, true));
     pp_release(pp, n);
-    return holds;
+    return result;
+}
+
+/**
+ * Works out __FB_EVAL__'s expression, its macros replaced already, and
+ * writes its value as fbc does: a number as STR writes it, a boolean as
+ * true or false, a string as $"text", a quote in it written twice.
+ *
+ * @param pp      the preprocessor
+ * @param text    the expression
+ * @param length  its length
+ */
+void pp_evaluate(preprocessor_t *pp, const char *text, uint32_t length) {
+    value_t v = evaluate(pp, text, length, pp->line, false);
+    if (!v.string) {
+        char     out[NUMBER_TEXT_MAX];
+        uint32_t n = number_text(&v, out);
+        pp_put(pp, out, n);
+        return;
+    }
+
+    pp_put(pp, "$\"", 2);
+    for (uint32_t pos = 0; pos < v.length;) {
+        char c = string_char(&v, &pos);
+        if (c == '"') {
+            pp_put_char(pp, '"');
+        }
+        pp_put_char(pp, c);
+    }
+    pp_put_char(pp, '"');
+}
+
+/**
+ * Whether __FB_IIF__'s condition, its macros replaced already, holds.
+ *
+ * @param pp      the preprocessor
+ * @param text    the expression
+ * @param length  its length
+ * @return        true if it does
+ */
+bool pp_evaluate_holds(preprocessor_t *pp, const char *text, uint32_t length) {
+    return holds(evaluate(pp, text, length, pp->line, false));
 }

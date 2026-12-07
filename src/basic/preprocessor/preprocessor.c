@@ -15,18 +15,21 @@
  * @param room    the room there
  */
 void pp_init(preprocessor_t *pp, basic_error_t *errors, basic_io_t *io, char *out, uint64_t room) {
-    pp->errors      = errors;
-    pp->io          = io;
-    pp->out         = out;
-    pp->used        = 0;
-    pp->limit       = room;
-    pp->include     = NULL;
-    pp->owner       = NULL;
-    pp->macro_count = 0;
-    pp->undefined   = 0;
-    pp->file_bi     = false;
-    pp->depth       = 0;
-    pp->expanding   = 0;
+    pp->errors           = errors;
+    pp->io               = io;
+    pp->out              = out;
+    pp->used             = 0;
+    pp->limit            = room;
+    pp->include          = NULL;
+    pp->owner            = NULL;
+    pp->macro_count      = 0;
+    pp->undefined        = 0;
+    pp->unique_count     = 0;
+    pp->unique_next      = 0;
+    pp->unique_text_used = 0;
+    pp->file_bi          = false;
+    pp->depth            = 0;
+    pp->expanding        = 0;
     memset(pp->buckets, 0, sizeof pp->buckets);
     memset(pp->included, 0, sizeof pp->included);
     memset(pp->once, 0, sizeof pp->once);

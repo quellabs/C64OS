@@ -30,10 +30,12 @@
 #include "basic/errors.h"
 #include "basic/interpreter/io.h"
 
-#define PP_NEWLINE    '\x1E' /* a line end inside one line: between a #MACRO's lines */
-#define PP_MARK       '\x1F' /* "L", a line number (BASIC_LINE) and ";", or "B" for file.bi */
-#define PP_MACROS_MAX 2048   /* macros defined at one time, and since */
-#define PP_FILES_MAX  32     /* files, as the program keeps them */
+#define PP_NEWLINE     '\x1E' /* a line end inside one line: between a #MACRO's lines */
+#define PP_MARK        '\x1F' /* "L", a line number (BASIC_LINE) and ";", or "B" for file.bi */
+#define PP_MACROS_MAX  2048   /* macros defined at one time, and since */
+#define PP_FILES_MAX   32     /* files, as the program keeps them */
+#define PP_UNIQUES_MAX 256    /* names __FB_UNIQUEID_PUSH__ made, not popped */
+#define PP_UNIQUE_TEXT 4096   /* their ids' text */
 
 /* A macro: #DEFINE name[(parameters)] text, or #MACRO's lines. */
 typedef struct {
@@ -57,6 +59,13 @@ typedef struct {
     bool        file_bi; /* FreeBASIC's file.bi, built in */
 } pp_source_t;
 
+/* A name __FB_UNIQUEID_PUSH__ made. */
+typedef struct {
+    const char *id; /* the id it is under */
+    uint32_t    length;
+    uint32_t    number; /* the name is Lt_ and this number */
+} pp_unique_t;
+
 typedef struct preprocessor preprocessor_t;
 
 /* Finds the file an #INCLUDE names, reads it (pp_reserve) and fills in
@@ -77,6 +86,12 @@ struct preprocessor {
     uint32_t   macro_count;
     uint32_t   buckets[64]; /* the first macro of each hash, plus one */
     uint64_t   undefined;   /* the intrinsic macros #UNDEF took away, a bit each */
+
+    pp_unique_t uniques[PP_UNIQUES_MAX]; /* oldest first */
+    uint32_t    unique_count;
+    uint32_t    unique_next; /* the next name's number */
+    char        unique_text[PP_UNIQUE_TEXT];
+    uint32_t    unique_text_used;
 
     uint8_t            included[PP_FILES_MAX]; /* how often each file was */
     bool               once[PP_FILES_MAX];     /* #PRAGMA ONCE in it */

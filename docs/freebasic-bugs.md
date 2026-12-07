@@ -18,6 +18,15 @@ all entries were last checked against both on 2026-12-06.
 BASIC copied the first four at first, and undid them once they were known
 as bugs.
 
+### A doubled quote in an argument of FreeBASIC's macros with parameters
+
+- **fbc:** `__FB_QUOTE__(__FB_EVAL__("a""b"))` and
+  `__FB_QUOTE__(__FB_UNQUOTE__("a""b"))` are "Expected ')'": the string
+  with a quote in it cannot be read as an argument there.
+- **Expected:** the string read as any other, `""` standing for one quote.
+- **BASIC:** reads it: the first is `$"a""b"`, as a string.
+- **Issue:** none filed.
+
 ### CHR of a constant code above 255
 
 - **fbc:** `CHR(300)` with a constant code gives `CHR(255)`: the
