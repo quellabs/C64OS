@@ -10,6 +10,7 @@
  * expression holds if it is a number other than 0, or TRUE; a string
  * never holds.
  */
+#include "basic/escape.h"
 #include "basic/interpreter/number.h"
 #include "basic/lexer.h"
 #include "basic/numeric.h"
@@ -291,6 +292,24 @@ static value_t name(eval_t *e, token_t t) {
 }
 
 /**
+ * An escaped string's value (!"..."): its characters (escape_string),
+ * among the strings put together.
+ *
+ * @param e  the expression
+ * @param t  the string, taken
+ * @return   the value
+ */
+static value_t escaped(eval_t *e, token_t t) {
+    if (t.length > BUILT_MAX - e->built_used) {
+        pp_raise(e->pp, BASIC_ERR_OUT_OF_MEMORY, e->line);
+    }
+    char    *text   = e->built + e->built_used;
+    uint32_t length = escape_string(e->lx.source + t.offset, t.length, true, text);
+    e->built_used += length;
+    return (value_t){ .string = true, .raw = true, .text = text, .length = length };
+}
+
+/**
  * An operand: a number, a string, a name, or an expression in
  * parentheses; nothing there is EXPECTED EXPRESSION.
  *
@@ -305,9 +324,11 @@ static value_t operand(eval_t *e) {
     }
     if (t.type == TOK_STRING_LITERAL) {
         lexer_next(&e->lx);
-        return (value_t){
-            .string = true, .text = e->lx.source + t.offset, .length = t.length, .quoted = true
-        };
+        return t.escapes ? escaped(e, t)
+                         : (value_t){ .string = true,
+                                      .text   = e->lx.source + t.offset,
+                                      .length = t.length,
+                                      .quoted = true };
     }
     if (t.type == TOK_IDENTIFIER || (t.type >= TOK_KEYWORD_FIRST && t.type != TOK_NOT)) {
         lexer_next(&e->lx);

@@ -109,9 +109,23 @@ uint32_t pp_skip_blanks(const char *text, uint32_t pos, uint32_t end, uint32_t *
 }
 
 /**
+ * Whether the string whose opening quote is at a place is escaped: "!"
+ * stands before it, and is no type suffix of a name or number (a!"x" is
+ * a, then "x"), as the lexer reads it.
+ *
+ * @param text  the text
+ * @param pos   the opening quote
+ * @return      true if it is
+ */
+bool pp_escaped(const char *text, uint32_t pos) {
+    return pos >= 1 && text[pos - 1] == '!' && !(pos >= 2 && pp_name_char(text[pos - 2]));
+}
+
+/**
  * Where a string in quotes that starts at a place ends: after its closing
- * quote (a quote written twice is one in it), or at the line end if it
- * has none, as the lexer reads it.
+ * quote (a quote written twice is one in it; in an escaped string, a
+ * backslash takes the character after it in too), or at the line end if
+ * it has none, as the lexer reads it.
  *
  * @param text  the text
  * @param pos   the opening quote
@@ -119,13 +133,16 @@ uint32_t pp_skip_blanks(const char *text, uint32_t pos, uint32_t end, uint32_t *
  * @return      the place after the string
  */
 uint32_t pp_skip_string(const char *text, uint32_t pos, uint32_t end) {
+    bool escapes = pp_escaped(text, pos);
     pos++;
     while (pos < end && text[pos] != '\n' && text[pos] != PP_NEWLINE) {
+        bool taken = text[pos] == '"' || (escapes && text[pos] == '\\');
+        if (taken && pos + 1 < end && (text[pos + 1] == '"' || text[pos] == '\\')
+            && text[pos + 1] != '\n' && text[pos + 1] != PP_NEWLINE) {
+            pos += 2;
+            continue;
+        }
         if (text[pos] == '"') {
-            if (pos + 1 < end && text[pos + 1] == '"') {
-                pos += 2;
-                continue;
-            }
             return pos + 1;
         }
         pos++;

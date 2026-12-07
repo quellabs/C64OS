@@ -350,6 +350,29 @@ as bugs.
 - **BASIC:** `?EXPECTED IDENTIFIER ERROR` on `REDIM`'s line.
 - **Issue:** none filed.
 
+### A 0 character in an escaped string
+
+- **fbc:** `!"a\0b"` is the string `"a"` where it is assigned
+  (`s = !"a\0b"`), passed or joined (`!"a\0b" + "c"` is `"a"`), as a
+  `ZSTRING` ends at its first 0. But `LEN(!"a\0b")` is 3, worked out from
+  the literal's escapes while compiling; and `PRINT !"a\0b"` and
+  `INSTR(!"a\0b", "b")` see all 3 characters.
+- **Expected:** one string, whatever is done with it.
+- **BASIC:** the string is `"a"` everywhere: `LEN` gives 1, `INSTR` 0.
+  `SIZEOF` stays 4, the literal's bytes, as in fbc.
+- **Issue:** none filed.
+
+### \u with fewer than 4 hexadecimal digits, and \U
+
+- **fbc:** `\u` takes the next 4 characters whatever they are
+  (hReEscape), so `!"\u41xyz"` is a `?` and `z`, not `Axyz`. `\U`, of 8
+  digits, is split into two 16-bit halves that a `ZSTRING` does not get
+  back: `!"\U00000041"` is `U000`, not `A`.
+- **Expected:** as `\x` and `\&h`, the digits that are there; `\U` the
+  character it names.
+- **BASIC:** `!"\u41xyz"` is `Axyz`, `!"\U00000041"` is `A`.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

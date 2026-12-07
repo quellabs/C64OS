@@ -185,6 +185,23 @@ static void put_call(writer_t *w, const char *name, const ast_node_t *node) {
 }
 
 /**
+ * Writes a string literal in quotes, a quote in it written twice.
+ *
+ * @param w     the writer
+ * @param node  the STRING
+ */
+static void put_string(writer_t *w, const ast_node_t *node) {
+    put(w, "\"");
+    for (uint32_t i = 0; i < node->length; i++) {
+        put_text(w, node->text + i, 1);
+        if (node->text[i] == '"') {
+            put_text(w, node->text + i, 1);
+        }
+    }
+    put(w, "\"");
+}
+
+/**
  * Writes the node's own text: a name or a label.
  *
  * @param w     the writer
@@ -220,9 +237,7 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
         put_number(w, node->number);
         break;
     case AST_STRING:
-        put(w, "\"");
-        put_name(w, node);
-        put(w, "\"");
+        put_string(w, node);
         break;
     case AST_NAME:
         put_name(w, node);

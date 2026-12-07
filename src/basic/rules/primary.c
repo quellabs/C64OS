@@ -6,6 +6,7 @@
  * lists them).
  */
 #include "basic/builtins.h"
+#include "basic/escape.h"
 #include "basic/rules/rules.h"
 #include "lib/lib.h"
 
@@ -287,8 +288,8 @@ ast_node_t *rule_reference(parser_t *p) {
 
 /**
  * Appends a string literal to the one before it, as fbc joins adjacent
- * literals ("a" "b" is "ab"). The text stays as written, doubled quotes
- * and all, in a copy in the arena.
+ * literals ("a" "b" is "ab"), each with its own escapes or none
+ * (escape_string), in a copy in the arena.
  *
  * @param p     the parser
  * @param node  the STRING so far
@@ -297,14 +298,15 @@ ast_node_t *rule_reference(parser_t *p) {
 static void join(parser_t *p, ast_node_t *node, token_t t) {
     char *text = ast_alloc(p->arena, node->length + t.length + 1, t.line);
     memcpy(text, node->text, node->length);
-    memcpy(text + node->length, p->lx.source + t.offset, t.length);
+    node->length +=
+        escape_string(p->lx.source + t.offset, t.length, t.escapes, text + node->length);
     node->text = text;
-    node->length += t.length;
-    node->flags |= t.quotes ? AST_QUOTES : 0;
 }
 
 /**
- * Makes the node for one string literal.
+ * Makes the node for one string literal: its characters, the text as
+ * written if it has neither doubled quotes nor escapes, else a copy in the
+ * arena (escape_string).
  *
  * @param p  the parser
  * @param t  its token, already taken
@@ -314,7 +316,11 @@ static ast_node_t *string_node(parser_t *p, token_t t) {
     ast_node_t *node = parser_node(p, AST_STRING, t.line);
     node->text       = p->lx.source + t.offset;
     node->length     = t.length;
-    node->flags      = t.quotes ? AST_QUOTES : 0;
+    if (t.quotes || t.escapes) {
+        char *text   = ast_alloc(p->arena, t.length + 1, t.line);
+        node->length = escape_string(node->text, t.length, t.escapes, text);
+        node->text   = text;
+    }
     return node;
 }
 

@@ -251,12 +251,6 @@ static bool constant_length(const ast_node_t *node, uint64_t *length) {
     switch (node->kind) {
     case AST_STRING:
         *length = node->length;
-        for (uint32_t i = 0; (node->flags & AST_QUOTES) && i + 1 < node->length; i++) {
-            if (node->text[i] == '"' && node->text[i + 1] == '"') {
-                (*length)--; /* a doubled quote is one */
-                i++;
-            }
-        }
         return true;
     case AST_NAME:
         return node->symbol && node->symbol->kind == SYM_CONST && !node->a

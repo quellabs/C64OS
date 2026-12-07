@@ -305,9 +305,31 @@ Numbers are written `42`, `-3.5`, `1.5E3`; hex numbers `&H10000`, octal
 `&O17` and binary `&B1010`, as in FreeBASIC. Hex may also be written
 `$10000` or `0x10000`, as at today's `READY.`. Strings are written
 `"HELLO"`; a quote inside one is written twice (`"SAY ""HI"""`), as in
-FreeBASIC, and there are no other escape characters. FreeBASIC's
-`$"HELLO"`, a string without escapes, is the same string (`__FB_QUOTE__`
-writes them so).
+FreeBASIC. `$"HELLO"`, a string without escapes, is the same string
+(`__FB_QUOTE__` writes them so). A string the line ends in, without its
+closing quote, ends there, as in FreeBASIC (which warns).
+
+With `!` before it, a string is *escaped*, as in FreeBASIC: a backslash
+starts an escape sequence, which stands for one character.
+
+| Escape | Character |
+|---|---|
+| `\a`, `\b`, `\f`, `\r`, `\t`, `\v` | bell (7), backspace (8), form feed (12), carriage return (13), tab (9), vertical tab (11) |
+| `\n`, `\l` | line feed (10) |
+| `\\`, `\"`, `\'` | the backslash, the quote (which does not end the string), the apostrophe |
+| `\65` | up to 3 decimal digits: `CHR(65)`; above 255 it is 255 |
+| `\&h41`, `\x41` | up to 2 hexadecimal digits |
+| `\&o101`, `\&b1000001` | up to 3 octal or 8 binary digits |
+| `\u0041`, `\U00000041` | 4 or 8 hexadecimal digits, a Unicode character: up to `\u00FF` that byte, any above `?`, as a `STRING` holds no others |
+| `\` and any other character | that character: `\q` is `q`, `\&q` too |
+
+`PRINT !"NAME\tAGE"` writes a tab. Each string of joined ones keeps its
+own kind: `!"a" "\n"` is `a`, a backslash and `n`. Escapes are read
+wherever a string is written: in `DATA`, `#define`, `#if` (`#if !"\n" =
+"\n"` is false), and `#include !"name"`, whose name, as in FreeBASIC, is
+taken as written. A string in quotes is a `ZSTRING`, so a 0 character in
+one (`!"a\0b"`) ends it: its value is `"a"`, while `SIZEOF` and
+`TYPEOF` count it whole (`ZSTRING * 4`).
 
 ### Declaring variables
 

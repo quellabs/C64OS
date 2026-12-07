@@ -23915,6 +23915,268 @@ static void test_preprocessor_builtin_macros(void) {
 }
 
 /**
+ * Escaped strings, !"...", as in fbc 1.10.1: \a \b \f \l \n \r \t \v,
+ * \\ \' \", decimal, \&h, \&o, \&b, \x and \u escapes, any other letter
+ * itself; "$" and plain strings unescaped, each literal of a joined one
+ * with its own; in DATA, SELECT CASE, PRINT USING, #IF, #DEFINE and
+ * #INCLUDE. A literal ends at a NUL in it, as fbc assigns and passes one
+ * (its LEN folded before the program runs, which counts past it, is not
+ * copied). A string the line ends in ends there.
+ */
+static void test_escape_strings(void) {
+    CHECK(prints("DIM s AS STRING = !\"\\a\\b\\f\\l\\n\\r\\t\\v\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 87812101013911"));
+    CHECK(prints("DIM s AS STRING = !\"\\\\\\'\\\"\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 3923934"));
+    CHECK(prints("DIM s AS STRING = !\"\\65\\066\\0657\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 465666555"));
+    CHECK(prints("DIM s AS STRING = !\"\\&h41\\&H4a\\&h4G\\x41\\X42\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 665744716566"));
+    CHECK(prints("DIM s AS STRING = !\"\\&o101\\&O17\\&b1000001\\&B11\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 46515653"));
+    CHECK(prints("DIM s AS STRING = !\"\\q\\z\\y\\?\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 411312212163"));
+    CHECK(prints("DIM s AS STRING = !\"a\"\"b\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 3973498"));
+    CHECK(prints("DIM s AS STRING = !\"\\300\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 1255"));
+    CHECK(prints("DIM s AS STRING = !\"a\\0b\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 197"));
+    CHECK(prints("DIM s AS STRING = !\"\\u0041\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 165"));
+    CHECK(prints("DIM s AS STRING = !\"\\\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 134"));
+    CHECK(prints("DIM s AS STRING = \"a\\nb\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 4979211098"));
+    CHECK(prints("DIM s AS STRING = $\"a\\nb\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 4979211098"));
+    CHECK(prints("DIM s AS STRING = !\"a\" \"\\n\" !\"\\n\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 4979211010"));
+    CHECK(prints("DIM s AS STRING = !\"\\&\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 0"));
+    CHECK(prints("DIM s AS STRING = !\"\\&q1\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 211349"));
+    CHECK(prints("DIM s AS STRING = !\"\\x\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 0"));
+    CHECK(stops("DIM a AS INTEGER = 3\n"
+                "PRINT a!\"x\"",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(prints("PRINT !\"a\\tb\"",
+                 "a	b\n"));
+    CHECK(prints("CONST c = !\"a\\nb\"\n"
+                 "PRINT LEN(c)",
+                 " 3\n"));
+    CHECK(prints("PRINT !\"x\\\"",
+                 "x\"\n"));
+    CHECK(prints("#define S !\"a\\\"b\"\n"
+                 "PRINT S",
+                 "a\"b\n"));
+    CHECK(prints("DIM s AS STRING\n"
+                 "s = !\"\\n\"\n"
+                 "PRINT ASC(s)",
+                 "10\n"));
+    CHECK(prints("PRINT !\"\\x4\"; \"|\"",
+                 "|\n"));
+    CHECK(prints("PRINT !\"\\e\"",
+                 "e\n"));
+    CHECK(prints("DIM s AS STRING = !\"\\256\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 1255"));
+    CHECK(prints("DIM s AS STRING = !\"\\&h\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 0"));
+    CHECK(prints("PRINT !\"a\\nb\" = !\"a\\nb\"; !\"a\\n\" = \"a\\n\"",
+                 "-1 0\n"));
+    CHECK(prints("#define Q(x) #x\n"
+                 "PRINT Q(!\"a\\nb\")",
+                 "!\"a\\nb\"\n"));
+    CHECK(prints("DIM s AS STRING = !\"\\u00e9x\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 2233120"));
+    CHECK(prints("DIM s AS STRING = !\"a\\u0041b\"\n"
+                 "PRINT LEN(s);\n"
+                 "FOR i AS INTEGER = 1 TO LEN(s)\n"
+                 "  PRINT ASC(s, i);\n"
+                 "NEXT",
+                 " 3976598"));
+    CHECK(prints("PRINT LEN(!\"a\\u0041b\")",
+                 " 3\n"));
+    CHECK(prints("DATA !\"a\\tb\", \"c\\td\"\n"
+                 "DIM s AS STRING\n"
+                 "READ s\n"
+                 "PRINT LEN(s);\n"
+                 "READ s\n"
+                 "PRINT LEN(s)",
+                 " 3 4\n"));
+    CHECK(prints("SELECT CASE CHR(9)\n"
+                 "CASE !\"\\t\"\n"
+                 "  PRINT \"tab\"\n"
+                 "END SELECT",
+                 "tab\n"));
+    CHECK(prints("#if !\"a\" = \"a\"\n"
+                 "PRINT \"yes\"\n"
+                 "#else\n"
+                 "PRINT \"no\"\n"
+                 "#endif",
+                 "yes\n"));
+    CHECK(prints("#if !\"\\n\" = \"\\n\"\n"
+                 "PRINT \"yes\"\n"
+                 "#else\n"
+                 "PRINT \"no\"\n"
+                 "#endif",
+                 "no\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(!\"a\\nb\")",
+                 "!\"a\\nb\"\n"));
+    CHECK(prints("#define Q(x) #x\n"
+                 "PRINT LEN(Q(!\"a\\\"b\"))",
+                 " 7\n"));
+    CHECK(prints("DIM z AS ZSTRING * 8 = !\"a\\tb\"\n"
+                 "PRINT LEN(z)",
+                 " 3\n"));
+    CHECK(prints("PRINT USING !\"#\\t#\"; 1; 2",
+                 "1	2\n"));
+    CHECK(prints("PRINT !\"a\\&q1\"; \"|\"",
+                 "aq1|\n"));
+    CHECK(prints("DIM s AS STRING = !\"\\&q\"\n"
+                 "PRINT ASC(s)",
+                 "113\n"));
+    CHECK(prints("PRINT !\"\\x41\\x4a\\x4z\"",
+                 "AJz\n"));
+    CHECK(prints("#define S \"a\\\"\n"
+                 "PRINT S; \"b\"",
+                 "a\\b\n"));
+    CHECK(prints("#define S !\"\\\"\"\n"
+                 "PRINT S",
+                 "\"\n"));
+    CHECK(prints("#include !\"file.bi\"",
+                 ""));
+    CHECK(prints("#include $\"file.bi\"",
+                 ""));
+    CHECK(prints("PRINT !\"a\" !\"b\"",
+                 "ab\n"));
+    CHECK(prints("DIM s AS STRING = !\"\\u0000a\"\n"
+                 "PRINT LEN(s)",
+                 " 0\n"));
+    CHECK(prints("PRINT !\"\\\"\"",
+                 "\"\n"));
+    CHECK(prints("PRINT !\"a\\\\\"; \"b\"",
+                 "a\\b\n"));
+    CHECK(prints("DIM s AS STRING = \"a\" + CHR(0) + \"b\"\n"
+                 "PRINT LEN(s); LEN(\"a\" + CHR(0) + \"b\")",
+                 " 3 3\n"));
+    CHECK(prints("DIM s AS STRING = \"a\" + CHR(0)\n"
+                 "s = s + \"b\"\n"
+                 "PRINT LEN(s)",
+                 " 3\n"));
+    CHECK(stops("CONST c = \"a\" + CHR(0) + \"b\"\n"
+                "DIM s AS STRING = c\n"
+                "PRINT LEN(c); LEN(s)",
+                BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(prints("DIM s AS STRING\n"
+                 "s = !\"a\\0b\"\n"
+                 "PRINT LEN(s)",
+                 " 1\n"));
+    CHECK(prints("SUB f(s AS STRING)\n"
+                 "  PRINT LEN(s)\n"
+                 "END SUB\n"
+                 "f !\"a\\0b\"",
+                 " 1\n"));
+    CHECK(prints("PRINT \"abc",
+                 "abc\n"));
+    CHECK(prints("PRINT \"ab\"\"c",
+                 "ab\"c\n"));
+    CHECK(prints("DIM s AS STRING = \"x\n"
+                 "PRINT s; LEN(s)",
+                 "x 1\n"));
+    CHECK(prints("PRINT \"a\" ' \"x",
+                 "a\n"));
+    CHECK(prints("PRINT !\"a\\",
+                 "a\n"));
+    CHECK(prints("DATA \"abc\n"
+                 "DIM s AS STRING\n"
+                 "READ s\n"
+                 "PRINT s; LEN(s)",
+                 "abc 3\n"));
+}
+
+/**
  * TYPEOF, as in fbc 1.10.1: a type, or the type of an expression, a
  * variable's as declared, in DIM, CAST, SIZEOF, parameters, results and
  * fields; and the BIT, BITSET and BITRESET macros, whose text uses it.
@@ -24681,4 +24943,5 @@ void test_interpreter(void) {
     test_preprocessor_builtin_macros();
     test_preprocessor_expansion();
     test_typeof();
+    test_escape_strings();
 }

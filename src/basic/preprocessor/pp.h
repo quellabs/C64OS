@@ -53,6 +53,7 @@ bool     pp_name_char(char c);
 char     pp_upper(char c);
 uint32_t pp_name_end(const char *text, uint32_t pos, uint32_t end);
 uint32_t pp_skip_blanks(const char *text, uint32_t pos, uint32_t end, uint32_t *lines);
+bool     pp_escaped(const char *text, uint32_t pos);
 uint32_t pp_skip_string(const char *text, uint32_t pos, uint32_t end);
 uint32_t pp_continuation(const char *text, uint32_t pos, uint32_t end);
 bool     pp_same(const char *a, uint32_t a_length, const char *b, uint32_t b_length);

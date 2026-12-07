@@ -300,6 +300,7 @@ typedef struct {
     uint32_t     error;    /* TOK_BAD: a basic_error_code_t */
     bool         suffixed; /* a name written with a type suffix: %, &, !, # or $ */
     bool         quotes;   /* TOK_STRING_LITERAL: it holds doubled quotes */
+    bool         escapes;  /* TOK_STRING_LITERAL: it is escaped, !"..." */
     bool         macro;    /* a name the preprocessor marked: a macro's, left as it is */
 } token_t;
 

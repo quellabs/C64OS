@@ -385,7 +385,9 @@ static void run_endmacro(preprocessor_t *pp, pp_file_t *f, const directive_t *d)
 }
 
 /**
- * Reads a string in quotes, the rest of a directive: a file's name.
+ * Reads a string in quotes, the rest of a directive: a file's name. A "$"
+ * or "!" may stand before it; fbc takes the name as written either way,
+ * backslashes and all (pp.bas, ppInclude).
  *
  * @param pp   the preprocessor
  * @param d    the directive
@@ -394,6 +396,9 @@ static void run_endmacro(preprocessor_t *pp, pp_file_t *f, const directive_t *d)
  */
 static pp_text_t read_string(preprocessor_t *pp, const directive_t *d, uint32_t pos) {
     uint32_t at = pp_skip_blanks(d->text, pos, d->end, NULL);
+    if (at + 1 < d->end && (d->text[at] == '$' || d->text[at] == '!') && d->text[at + 1] == '"') {
+        at++;
+    }
     if (at >= d->end || d->text[at] != '"') {
         pp_raise(pp, BASIC_ERR_SYNTAX, d->line);
     }

@@ -503,31 +503,45 @@ static bool scan_prefixed(lexer_t *lx, token_t *out) {
 }
 
 /**
- * Scans a string in double quotes. A quote inside it is written twice.
+ * Whether a character ends a line, and so a string not closed before it.
  *
- * @param lx  the lexer, at the opening quote
- * @return    a TOK_STRING_LITERAL whose text is what lies between the quotes, or a
- *            TOK_BAD (SYNTAX) if the line ends before the closing quote
+ * @param c  the character
+ * @return   true if it does
  */
-static token_t scan_string(lexer_t *lx) {
+static bool line_ends(char c) {
+    return c == '\0' || c == '\n' || c == '\r' || c == PP_NEWLINE;
+}
+
+/**
+ * Scans a string in double quotes. A quote inside it is written twice; in
+ * an escaped string (!"...") a backslash also takes the character after
+ * it into the string, so \" is no closing quote (escape.c reads what it
+ * stands for).
+ *
+ * A string the line ends in ends there, as in fbc (which warns).
+ *
+ * @param lx       the lexer, at the opening quote
+ * @param escapes  whether the string is escaped
+ * @return         a TOK_STRING_LITERAL whose text is what lies between the
+ *                 quotes
+ */
+static token_t scan_string(lexer_t *lx, bool escapes) {
     uint32_t start = ++lx->state.pos, line = lx->state.line;
     bool     quotes = false;
 
     for (;;) {
         char c = char_at(lx, 0);
-        if (c == '\0' || c == '\n' || c == '\r' || c == PP_NEWLINE) {
-            return make_error(lx, BASIC_ERR_SYNTAX, start - 1, line);
-        }
-        if (c == '"' && char_at(lx, 1) != '"') {
+        if (line_ends(c) || (c == '"' && char_at(lx, 1) != '"')) {
             break;
         }
         quotes = quotes || c == '"';
-        lx->state.pos += c == '"' ? 2 : 1;
+        lx->state.pos += c == '"' || (escapes && c == '\\' && !line_ends(char_at(lx, 1))) ? 2 : 1;
     }
 
     token_t t = make_token(lx, TOK_STRING_LITERAL, start, line);
     t.quotes  = quotes;
-    lx->state.pos++; /* the closing quote */
+    t.escapes = escapes;
+    lx->state.pos += char_at(lx, 0) == '"'; /* the closing quote */
     return t;
 }
 
@@ -698,14 +712,16 @@ static token_t scan_token(lexer_t *lx) {
     if (is_digit(c) || (c == '.' && is_digit(char_at(lx, 1)))) {
         return scan_decimal(lx);
     }
-    /* A string, also with "$" before it: FreeBASIC's string without
-     * escapes, which every string here is. */
-    if (c == '$' && char_at(lx, 1) == '"') {
+    /* A string, also with "$" before it (FreeBASIC's string without
+     * escapes, as every string is without "!"), or with "!" before it,
+     * escaped. */
+    bool escapes = c == '!' && char_at(lx, 1) == '"';
+    if ((c == '$' || escapes) && char_at(lx, 1) == '"') {
         lx->state.pos++;
         c = '"';
     }
     if (c == '"') {
-        return scan_string(lx);
+        return scan_string(lx, escapes);
     }
 
     /* A newline (a #MACRO's lines are on one: PP_NEWLINE), or an operator
@@ -767,10 +783,12 @@ void lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t fi
  * @param mode  LEXER_COMMANDS and LEXER_FILE_BI
  */
 void lexer_mode(lexer_t *lx, uint32_t mode) {
-    /* A string's text starts after its opening quote. */
-    bool string     = lx->state.next.type == TOK_STRING_LITERAL;
+    /* A string's text starts after its opening quote, an escaped one's
+     * after the "!" before it. */
+    token_t  next   = lx->state.next;
+    uint32_t before = next.type == TOK_STRING_LITERAL ? 1u + next.escapes : 0u;
     lx->mode        = mode;
-    lx->state.pos   = lx->state.next.offset - string;
+    lx->state.pos   = next.offset - before;
     lx->state.line  = lx->state.next.line;
     lx->state.next  = scan_token(lx);
     lx->state.after = scan_token(lx);

@@ -339,24 +339,20 @@ void fill(interp_t *in, const ast_node_t *target, cell_t value) {
 }
 
 /**
- * A string literal's value: its text, with doubled quotes made single.
+ * A string literal's value: its characters, as the parser read them
+ * (escape_string), up to a NUL in them (!"a\0b" is "a"): a literal is a
+ * ZSTRING, as in fbc.
  *
  * @param in    the interpreter
  * @param node  the STRING
  * @return      a new string
  */
 static basic_string_t *literal(interp_t *in, const ast_node_t *node) {
-    basic_string_t *s = string_new(in->heap, node->text, node->length, node->line);
-    if (!(node->flags & AST_QUOTES)) {
-        return s;
+    uint32_t length = 0;
+    while (length < node->length && node->text[length] != '\0') {
+        length++;
     }
-    uint32_t to = 0;
-    for (uint32_t from = 0; from < s->length; from++, to++) {
-        s->text[to] = s->text[from];
-        from += s->text[from] == '"';
-    }
-    s->length = to;
-    return s;
+    return string_new(in->heap, node->text, length, node->line);
 }
 
 /**

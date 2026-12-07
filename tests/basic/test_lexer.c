@@ -173,7 +173,9 @@ static void test_radix(void) {
 }
 
 /**
- * Strings: their text, doubled quotes, and a missing closing quote.
+ * Strings: their text, doubled quotes, a missing closing quote (the line
+ * end closes it, as in fbc), and escaped strings, in which \" is no
+ * closing quote.
  */
 static void test_strings(void) {
     const char *src = "\"HELLO\"";
@@ -185,8 +187,18 @@ static void test_strings(void) {
     t   = first(src);
     CHECK(t.type == TOK_STRING_LITERAL && t.quotes && t.length == 10);
     CHECK(first("\"\"").type == TOK_STRING_LITERAL && first("\"\"").length == 0);
-    CHECK(error_is("\"ABC", BASIC_ERR_SYNTAX));
-    CHECK(error_is("\"ABC\nPRINT", BASIC_ERR_SYNTAX));
+    t = first("\"ABC");
+    CHECK(t.type == TOK_STRING_LITERAL && t.length == 3);
+    CHECK(lexes_to("\"ABC\nPRINT", TOK_STRING_LITERAL, TOK_NEWLINE, TOK_PRINT, TOK_SOURCE_END));
+
+    src = "!\"A\\\"B\"";
+    t   = first(src);
+    CHECK(t.type == TOK_STRING_LITERAL && t.escapes && t.length == 4);
+    CHECK(!first("$\"A\"").escapes && !first("\"A\\\"").escapes);
+    CHECK(lexes_to("\"A\\\" B\"", TOK_STRING_LITERAL, TOK_IDENTIFIER, TOK_STRING_LITERAL,
+                   TOK_SOURCE_END));
+    CHECK(lexes_to("A!\"X\"", TOK_IDENTIFIER, TOK_STRING_LITERAL, TOK_SOURCE_END));
+    CHECK(first("!\"\\").length == 1); /* a backslash at the line end is the last */
     CHECK(lexes_to("\"IT'S\"", TOK_STRING_LITERAL, TOK_SOURCE_END)); /* no comment inside a string */
 }
 

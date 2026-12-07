@@ -14,8 +14,8 @@
  *
  *   Expressions
  *   NUMBER    number
- *   STRING    text (between the quotes, as written; flags QUOTES if it has
- *             doubled quotes)
+ *   STRING    text (its characters: a doubled quote made one, escapes read;
+ *             escape_string)
  *   NAME      text; a: the arguments or indexes, flags PARENS if written
  *             with parentheses (a variable, an array element or a call:
  *             which one is for the semantic analysis to tell); as a
@@ -315,7 +315,6 @@ typedef enum {
 /* Node flags; which apply depends on the kind (see above). */
 enum {
     AST_PARENS      = 1 << 0,
-    AST_QUOTES      = 1 << 1,
     AST_GROUPED     = 1 << 1, /* an ASSIGN whose target is written in parentheses: (n) = 5 */
     AST_ARRAY       = 1 << 2,
     AST_BYREF       = 1 << 3,
