@@ -1259,6 +1259,125 @@ static ast_node_t *mark(ast_node_t *list, uint32_t flags) {
     return list;
 }
 
+/* Where the fields being read go: a TYPE's, or a group of them in it. */
+typedef struct {
+    ast_list_t *list;     /* the TYPE's fields */
+    ast_node_t *group;    /* the UNION or TYPE without a name they are in; NULL: the TYPE */
+    bool        overlaid; /* the group is a UNION's member after its first */
+    bool        is_union; /* the group, or the TYPE, is a UNION */
+    bool        first;    /* no member is read yet */
+    uint32_t    access;   /* PRIVATE and the others */
+} members_t;
+
+static void read_member(parser_t *p, members_t *m);
+
+/**
+ * Checks a field inside a UNION, as fbc does: no STRING (VAR-LEN STRINGS
+ * CANNOT BE PART OF UNION'S ...), and no starting value (FIELDS WITH
+ * CONSTRUCTORS CANNOT BE PART OF UNION'S ...): the members share their
+ * memory. A record of a TYPE that needs a constructor check_types finds.
+ *
+ * @param p     the parser
+ * @param decl  the field's DECL
+ */
+static void expect_union_field(parser_t *p, const ast_node_t *decl) {
+    if (decl->op == TOK_STRING && !decl->c && !(decl->flags & AST_ZSTRING)) {
+        parser_raise(p, BASIC_ERR_STRING_IN_UNION, decl->line);
+    }
+    if (decl->b) {
+        parser_raise(p, BASIC_ERR_CONSTRUCTOR_IN_UNION, decl->line);
+    }
+}
+
+/**
+ * Notes on the fields one statement declares the group they are in (the
+ * DECL's body, which no walk goes into); in a UNION, each after its first
+ * member is OVERLAID: a record's values pass over it.
+ *
+ * @param p     the parser
+ * @param m     where they go
+ * @param list  the fields' DECLs
+ */
+static void group_fields(parser_t *p, members_t *m, ast_node_t *list) {
+    for (ast_node_t *decl = list; decl; decl = decl->next) {
+        decl->body = m->group;
+        if (m->overlaid || (m->is_union && !m->first)) {
+            decl->flags |= AST_OVERLAID;
+        }
+        if (m->group || m->is_union) {
+            expect_union_field(p, decl);
+        }
+        m->first = false;
+    }
+}
+
+/**
+ * Reads a UNION or TYPE without a name among a TYPE's fields, up to its
+ * END UNION or END TYPE: its fields are the TYPE's, laid out together
+ * (size.c), a UNION's on top of each other. A TYPE without a name may
+ * stand only in a UNION (SYNTAX, as fbc says).
+ *
+ * @param p      the parser, at UNION or TYPE
+ * @param outer  where the fields around it go
+ */
+static void field_group(parser_t *p, members_t *outer) {
+    token_t     t     = lexer_next(&p->lx);
+    ast_node_t *group = parser_node(p, AST_TYPE, t.line);
+    group->flags      = t.type == TOK_UNION ? AST_UNION : 0;
+    group->d          = outer->group;
+    members_t m       = {
+        outer->list,         group, outer->overlaid || (outer->is_union && !outer->first),
+        t.type == TOK_UNION, true,  outer->access
+    };
+    for (;;) {
+        parser_skip_separators(p);
+        if (lexer_peek(&p->lx).type == TOK_SOURCE_END) {
+            parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, t.line);
+        }
+        if (lexer_peek(&p->lx).type == TOK_END && lexer_lookahead(&p->lx) == t.type) {
+            break;
+        }
+        read_member(p, &m);
+    }
+    token_t end = lexer_next(&p->lx);
+    lexer_next(&p->lx);
+    if (m.first) {
+        parser_raise(p, BASIC_ERR_EMPTY_TYPE, end.line);
+    }
+    outer->first = false;
+}
+
+/**
+ * Reads one member of a TYPE's or a group's fields: a group of its own,
+ * UNION or TYPE without a name, or a statement of fields.
+ *
+ * @param p  the parser
+ * @param m  where they go
+ */
+static void read_member(parser_t *p, members_t *m) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    bool group = lexer_lookahead(&p->lx) != TOK_AS && lexer_lookahead(&p->lx) != TOK_PAREN_OPEN;
+    if (next == TOK_UNION && group) {
+        field_group(p, m);
+        return;
+    }
+    if (next == TOK_TYPE && group) {
+        if (!m->is_union) {
+            parser_unexpected(p); /* TYPE ... END TYPE outside a UNION */
+        }
+        field_group(p, m);
+        return;
+    }
+    if (next == TOK_END
+        && (lexer_lookahead(&p->lx) == TOK_TYPE || lexer_lookahead(&p->lx) == TOK_UNION)) {
+        token_t end = lexer_next(&p->lx);
+        parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, end.line); /* END TYPE in a UNION */
+    }
+    ast_node_t *list = mark(fields(p), m->access);
+    group_fields(p, m, list);
+    ast_list_add(m->list, list);
+}
+
 /**
  * Whether a TYPE's list holds a field of its records, not only STATIC
  * fields and CONSTs.
@@ -1336,7 +1455,9 @@ static void type_body(parser_t *p, ast_node_t *node) {
     ast_list_init(&list);
     ast_list_init(&methods);
     ast_list_init(&enums);
-    uint32_t flags = 0; /* PUBLIC until said otherwise */
+    uint32_t  flags  = 0; /* PUBLIC until said otherwise */
+    bool      united = node->flags & AST_UNION;
+    members_t m      = { &list, NULL, false, united, true, 0 };
     for (;;) {
         parser_skip_separators(p);
         token_type_t next = lexer_peek(&p->lx).type;
@@ -1358,16 +1479,17 @@ static void type_body(parser_t *p, ast_node_t *node) {
             ast_list_add(&list, mark(type_constants(p), flags));
         } else if (next == TOK_ENUM) {
             ast_list_add(&enums, rule_enum(p));
-        } else if (fields_end(p)) {
+        } else if (!(united && next == TOK_TYPE) && next != TOK_UNION && fields_end(p)) {
             break;
         } else {
-            ast_list_add(&list, mark(fields(p), flags));
+            m.access = flags;
+            read_member(p, &m);
         }
     }
 
-    /* END TYPE, where fbc tells what is wrong with the whole. */
+    /* END TYPE or END UNION, where fbc tells what is wrong with the whole. */
     token_t end = lexer_match(&p->lx, TOK_END);
-    if (lexer_peek(&p->lx).type != TOK_TYPE) {
+    if (lexer_peek(&p->lx).type != (united ? TOK_UNION : TOK_TYPE)) {
         parser_raise(p, BASIC_ERR_EXPECTED_END_TYPE, end.line); /* END IF, END */
     }
     lexer_next(&p->lx);
@@ -1405,6 +1527,30 @@ static void field_alignment(parser_t *p, ast_node_t *node) {
 }
 
 /**
+ * Reads the rest of UNION name [FIELD = n], its members, and END UNION: a
+ * TYPE whose fields share their memory (AST_UNION). A UNION extends
+ * nothing: EXTENDS is FIELDS WITH CONSTRUCTORS CANNOT BE PART OF UNION'S
+ * ..., as fbc says of EXTENDS OBJECT.
+ *
+ * @param p     the parser, after the name
+ * @param node  the TYPE
+ * @return      the TYPE
+ */
+static ast_node_t *union_declaration(parser_t *p, ast_node_t *node) {
+    node->flags |= AST_UNION;
+    if (lexer_peek(&p->lx).type == TOK_EXTENDS) {
+        parser_raise(p, BASIC_ERR_CONSTRUCTOR_IN_UNION, node->line);
+    }
+    field_alignment(p, node);
+    if (!parser_at_statement_end(p)) {
+        parser_unexpected(p);
+    }
+    type_body(p, node);
+    note_type(p, node);
+    return node;
+}
+
+/**
  * Reads TYPE name [EXTENDS base] [FIELD = n], its fields, and END TYPE; or TYPE name
  * AS type, or TYPE AS type name, ..., other names for a type. A TYPE may
  * stand in a block or a procedure, as in FreeBASIC, where only the block
@@ -1421,12 +1567,15 @@ ast_node_t *rule_type_declaration(parser_t *p) {
     if (p->prompt) {
         parser_raise(p, BASIC_ERR_BLOCK_NOT_ALLOWED_AT_READY, t.line);
     }
-    if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+    if (t.type == TOK_TYPE && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         return aliases(p, t.line);
     }
     parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
     ast_node_t *node = rule_type_name(p, AST_TYPE);
     node->line       = t.line;
+    if (t.type == TOK_UNION) {
+        return union_declaration(p, node);
+    }
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         rule_typed(p, node);
         note_type(p, node);

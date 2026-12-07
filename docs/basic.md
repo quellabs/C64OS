@@ -1197,8 +1197,44 @@ map(1).spot.x += 1
   METHODS ERROR`). `OVERRIDE` after a `DECLARE` checks that it overrides
   one (`?NOT OVERRIDING ANY VIRTUAL METHOD ERROR`); an override has the
   same parameters and result type.
-- Not yet: `UNION`, and `IMPLEMENTS` (interfaces, which FreeBASIC does
-  not have yet either).
+- Not yet: `IMPLEMENTS` (interfaces, which FreeBASIC does not have yet
+  either).
+
+### Unions
+
+A `UNION` is a `TYPE` whose fields share their memory, as in FreeBASIC:
+each starts at the record's first byte, and the whole takes as much as
+its largest field. Writing one field changes what the others read.
+
+```
+UNION Word
+    whole AS ULONG
+    TYPE
+        lo AS USHORT
+        hi AS USHORT
+    END TYPE
+END UNION
+DIM w AS Word
+w.whole = &H12345678
+PRINT HEX(w.lo); " "; HEX(w.hi)      ' 5678 1234
+```
+
+- `UNION name [FIELD = n] ... END UNION` stands where a `TYPE` may, with
+  fields, `STATIC` fields, `CONST`s, `ENUM`s and member procedures. A
+  `TYPE` may extend a `UNION`; a `UNION` extends nothing.
+- In a `TYPE`, `UNION ... END UNION` without a name puts a group of
+  fields on top of each other, where the group stands among the
+  `TYPE`'s fields; in a `UNION`, `TYPE ... END TYPE` without a name puts
+  its fields one after another. Their fields are the record's own: `r.n`.
+  Groups may nest.
+- The members share memory, so none may need making or destroying: a
+  `STRING` is `?VAR-LEN STRINGS CANNOT BE PART OF UNION'S OR NESTED
+  TYPE'S ERROR`, an array sized later `?DYNAMIC ARRAYS CANNOT BE PART
+  ...`, and a starting value, a field of a `TYPE` with a constructor
+  (one of its own or one FreeBASIC makes) and `EXTENDS` `?FIELDS WITH
+  CONSTRUCTORS CANNOT BE PART ...`. `STRING * n` and `ZSTRING * n` may.
+- A record's values, `(5)` or `TYPE<u>(5)`, go to the first member of
+  each `UNION` only; more is `?TOO MANY EXPRESSIONS ERROR`.
 
 ### Enumerations
 
@@ -2655,7 +2691,8 @@ EXPRESSION ERROR` for an array.
 | `ARRAY ACCESS, INDEX EXPECTED` | an array without indexes, other than as an argument (*before*) |
 | `ELEMENT NOT DEFINED` | a field its record's `TYPE` does not have (*before*) |
 | `EXPECTED CONSTANT` | a bound of a `TYPE`'s array field that is not a number or `CONST`; nothing that starts a value after a `CONST`'s `=` (`CONST c = ~`); the length of a `STRING * n` or `ZSTRING * n` that is not a constant; a `CONST`'s or `DATA`'s value that is not a constant (see "Data in the program"); the starting value of a `SHARED` or `STATIC` variable that is not a constant; what a `SHARED` or `STATIC` reference refers to, if not a `SHARED` or `STATIC` variable or an element of such an array of fixed bounds at constant indexes (*before*); the bits of `INTEGER<bits>` if not a constant; `TYPE<type> value` in a `CONST` (*before*); a name that is no macro, or a function, in `__FB_EVAL__`, `__FB_IIF__` or `__FB_ARG_EXTRACT__` (*before*) |
-| `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` without fields, an `ENUM` without elements (*before*) |
+| `AN ENUM, TYPE OR UNION CANNOT BE EMPTY` | a `TYPE` or `UNION` without fields, a group of fields without any, an `ENUM` without elements (*before*) |
+| `VAR-LEN STRINGS CANNOT BE PART OF UNION'S OR NESTED TYPE'S`, `DYNAMIC ARRAYS CANNOT BE PART OF UNION'S OR NESTED TYPE'S`, `FIELDS WITH CONSTRUCTORS CANNOT BE PART OF UNION'S OR NESTED TYPE'S` | a `STRING`, an array sized later, or a starting value or field with a constructor in a `UNION` or a group of fields; a `UNION` with `EXTENDS` (*before*) |
 | `TOO MANY EXPRESSIONS` | more values than a record has fields (*before*) |
 | `EXPECTED '{'`, `EXPECTED '}'` | an array's starting values not in braces, a list per dimension; or more values than a dimension has elements (*before*) |
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
@@ -2854,5 +2891,5 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - Sound.
 - A constructor or destructor called by name (`v.Destructor()`), a
   pointer to a member procedure that is not `STATIC`, and what needs
-  fbc's byte layout of values (`UNION`, `LSET` between records of other
-  `TYPE`s): being built now, on the pointers there are.
+  fbc's byte layout of values (`LSET` between records of other `TYPE`s):
+  being built now, on the pointers there are.

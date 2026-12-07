@@ -16,6 +16,12 @@
  * for each dimension. Laying out a TYPE notes the result on it and on its
  * fields: their offsets, sizes and alignments, and a fixed array field's
  * bounds.
+ *
+ * A UNION lays its fields on top of each other, each at its start: it
+ * takes as much as the largest, padded to the largest alignment. Inside
+ * a TYPE, a UNION without a name is laid out so, then placed as a field
+ * would be; inside a UNION, a TYPE without a name is laid out as a record
+ * (a DECL's body is the group it is in, the group's d the one around it).
  */
 #include "basic/interpreter/number.h"
 #include "basic/numeric.h"
@@ -223,6 +229,100 @@ static void note_field(semantic_t *s, symbol_t *field, uint64_t offset) {
 }
 
 /**
+ * Whether a DECL among a TYPE's is a field its records hold, not a STATIC
+ * field or a CONST.
+ *
+ * @param decl  the DECL
+ * @return      true if it is
+ */
+static bool held(const ast_node_t *decl) {
+    return !(decl->flags & (AST_STATIC | AST_CONSTANT));
+}
+
+/**
+ * Whether a field is in a group of fields, or in one inside it.
+ *
+ * @param decl   the field's DECL
+ * @param group  the group; NULL for the TYPE itself
+ * @return       true if it is
+ */
+static bool in_group(const ast_node_t *decl, const ast_node_t *group) {
+    for (const ast_node_t *g = decl->body; g; g = g->d) {
+        if (g == group) {
+            return true;
+        }
+    }
+    return group == NULL;
+}
+
+/**
+ * The group right inside another that a field is in, itself or in one
+ * inside it.
+ *
+ * @param decl   the field's DECL, in the group
+ * @param group  the group; NULL for the TYPE itself
+ * @return       that group; NULL if the field is right in the group
+ */
+static const ast_node_t *inner_group(const ast_node_t *decl, const ast_node_t *group) {
+    const ast_node_t *g = decl->body;
+    if (g == group) {
+        return NULL;
+    }
+    while (g->d != group) {
+        g = g->d;
+    }
+    return g;
+}
+
+/**
+ * Lays out the fields of a group, from a DECL on while they are in it, as
+ * a record its fields (a TYPE without a name) or as a UNION (each at 0),
+ * after what is laid out already; each group inside it is laid out first,
+ * then placed as a field. The fields' offsets are noted from the start
+ * of the group, which the whole is then padded to its alignment.
+ *
+ * @param s       the analysis
+ * @param cursor  the first DECL; moved past the group's
+ * @param group   the group; NULL for the TYPE itself
+ * @param united  whether the group is a UNION
+ * @param whole   what is laid out already (a base)
+ * @param pack    FIELD = n's n, or 0
+ * @return        the group's layout
+ */
+static layout_t group_layout(semantic_t *s, ast_node_t **cursor, const ast_node_t *group,
+                             bool united, layout_t whole, uint32_t pack) {
+    while (*cursor && in_group(*cursor, group)) {
+        ast_node_t       *first = *cursor;
+        const ast_node_t *inner = held(first) ? inner_group(first, group) : NULL;
+        layout_t          part;
+        if (!held(first)) {
+            *cursor = first->next;
+            continue;
+        }
+        if (inner) {
+            bool joined = inner->flags & AST_UNION;
+            part        = group_layout(s, cursor, inner, joined, (layout_t){ 0, 1 }, pack);
+        } else {
+            part = field_layout(s, first);
+            note_field(s, first->symbol, 0);
+            *cursor = first->next;
+        }
+
+        /* Placed as a field, or on top of the others; its fields move with it. */
+        uint64_t at = united ? 0 : place_field(&whole, part, pack);
+        if (united) {
+            whole.size  = part.size > whole.size ? part.size : whole.size;
+            whole.align = part.align > whole.align ? part.align : whole.align;
+        }
+        for (ast_node_t *d = first; d != *cursor; d = d->next) {
+            d->symbol->offset += held(d) ? at : 0;
+        }
+    }
+    whole.size += padding(whole.size, whole.align, pack);
+    return whole;
+}
+
+/**
  * What a record of a TYPE takes: its base, its fields in order, then the
  * padding to its alignment. Its STATIC fields and CONSTs are the TYPE's.
  *
@@ -240,12 +340,8 @@ static layout_t record_layout(semantic_t *s, const symbol_t *type) {
         if (type->base) {
             place_field(&record, record_layout(s, type->base), pack);
         }
-        for (ast_node_t *decl = type->node->a; decl; decl = decl->next) {
-            if (!(decl->flags & (AST_STATIC | AST_CONSTANT))) {
-                note_field(s, decl->symbol, place_field(&record, field_layout(s, decl), pack));
-            }
-        }
-        record.size += padding(record.size, record.align, pack);
+        ast_node_t *decl = type->node->a;
+        record = group_layout(s, &decl, NULL, type->node->flags & AST_UNION, record, pack);
     }
     noted->size  = record.size;
     noted->align = record.align;

@@ -171,6 +171,19 @@ static uint32_t access_flags(const ast_node_t *decl) {
 }
 
 /**
+ * Whether a field of a TYPE shares its memory with others: it is in a
+ * UNION, or in a group of fields (a UNION or TYPE without a name, which
+ * stand in a UNION) in the TYPE.
+ *
+ * @param type  the TYPE
+ * @param decl  the field's DECL
+ * @return      true if it is
+ */
+static bool united(const symbol_t *type, const ast_node_t *decl) {
+    return decl->body || (type->node->flags & AST_UNION);
+}
+
+/**
  * Enters a TYPE's fields in its list, each with its place in a record;
  * its STATIC fields and CONSTs in another, each with a global slot. A
  * CONST's type is known once its value is resolved (resolve_symbols).
@@ -200,13 +213,18 @@ static void add_fields(semantic_t *s, symbol_t *type) {
         pointer_give_type(s, field, decl);
         field->dimensions = ast_list_count(decl->a);
         bool dynamic      = array && (!decl->a || !decl->a->b || (decl->flags & AST_REDIM_FIELD));
-        field->flags      = dynamic ? SYM_DYNAMIC : 0;
+        if (dynamic && united(type, decl)) {
+            semantic_raise(s, BASIC_ERR_DYNAMIC_ARRAY_IN_UNION, decl->line);
+        }
+        field->flags = dynamic ? SYM_DYNAMIC : 0;
         field->flags |= access_flags(decl) | (own ? SYM_STATIC_MEMBER : 0);
         field->flags |= (decl->flags & AST_READONLY) ? SYM_READONLY : 0;
         field->owner = type;
         field->node  = decl;
         if (own) {
             symbols_give_slot(s->symbols, NULL, field);
+        } else if (decl->flags & AST_OVERLAID) {
+            field->slot = UINT32_MAX; /* a record's values pass over it */
         } else {
             field->slot = type->frame++;
         }
@@ -464,7 +482,9 @@ static bool destructs(const symbol_t *type) {
 
 /**
  * Checks that every field of a TYPE with constructors can be made without
- * arguments, as its records are, and that the TYPE may use the
+ * arguments, as its records are (but none is in a UNION, whose members
+ * share their memory: FIELDS WITH CONSTRUCTORS CANNOT BE PART OF UNION'S
+ * ...), and that the TYPE may use the
  * constructor and destructor its record fields are made and destroyed by
  * (... HAS NO PUBLIC ACCESS for a PRIVATE one).
  *
@@ -476,6 +496,9 @@ static void expect_field_records(semantic_t *s, const symbol_t *type) {
     for (const symbol_t *f = type->fields; f; f = f->next) {
         if (!f->record) {
             continue;
+        }
+        if (united(type, f->node) && semantic_constructed(f->record)) {
+            semantic_raise(s, BASIC_ERR_CONSTRUCTOR_IN_UNION, f->line);
         }
         semantic_expect_concrete(s, f->record, f->line);
         const symbol_t *ctor = symbols_default_constructor(f->record);

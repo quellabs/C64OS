@@ -346,6 +346,9 @@ enum {
     AST_SINGLE_LINE = 1 << 8,
     AST_EXTERN      = 1 << 8, /* a DIM that is EXTERN name AS type: it only declares */
     AST_ELSEIF      = 1 << 9,
+    AST_UNION       = 1 << 9,  /* a TYPE written UNION; a group of fields that is a UNION */
+    AST_OVERLAID    = 1 << 9,  /* a field's DECL in a UNION after its first member: it has
+                                  no starting value of its own in a record's values */
     AST_INTO        = 1 << 9,  /* a GOTO to a label in a block not around it (validate_jumps) */
     AST_STARTUP     = 1 << 9,  /* a SUB written name() CONSTRUCTOR: runs before the program */
     AST_SHUTDOWN    = 1 << 10, /* a SUB written name() DESTRUCTOR: runs after it */

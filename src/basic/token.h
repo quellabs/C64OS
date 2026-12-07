@@ -240,6 +240,7 @@
     X(UINTEGER, "UINTEGER")         \
     X(ULONG, "ULONG")               \
     X(ULONGINT, "ULONGINT")         \
+    X(UNION, "UNION")               \
     X(UNSIGNED, "UNSIGNED")         \
     X(UNTIL, "UNTIL")               \
     X(USHORT, "USHORT")             \

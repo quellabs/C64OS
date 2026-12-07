@@ -4656,6 +4656,236 @@ static void test_clear(void) {
 }
 
 /**
+ * Tests UNION: fields that share their memory, alone or as a group in a
+ * TYPE, with a TYPE without a name in it, laid out as fbc lays them out.
+ */
+static void test_unions(void) {
+    CHECK(prints("UNION u\n"
+                 "  i AS LONG\n"
+                 "  b AS UBYTE\n"
+                 "  d AS DOUBLE\n"
+                 "END UNION\n"
+                 "DIM v AS u\n"
+                 "v.i = 258\n"
+                 "PRINT v.b; SIZEOF(u); v.i\n"
+                 "v.d = 1\n"
+                 "PRINT HEX(v.i)\n"
+                 "TYPE t\n"
+                 "  tag AS INTEGER\n"
+                 "  UNION\n"
+                 "    n AS LONG\n"
+                 "    f AS SINGLE\n"
+                 "  END UNION\n"
+                 "  z AS SHORT\n"
+                 "END TYPE\n"
+                 "DIM r AS t\n"
+                 "r.f = 1.5\n"
+                 "PRINT HEX(r.n); SIZEOF(t); OFFSETOF(t, z)\n"
+                 "TYPE w\n"
+                 "  UNION\n"
+                 "    whole AS ULONG\n"
+                 "    TYPE\n"
+                 "      lo AS USHORT\n"
+                 "      hi AS USHORT\n"
+                 "    END TYPE\n"
+                 "  END UNION\n"
+                 "END TYPE\n"
+                 "DIM x AS w\n"
+                 "x.whole = &H12345678\n"
+                 "PRINT HEX(x.lo); \" \"; HEX(x.hi); SIZEOF(w)\n"
+                 "DIM v2 AS u = (5)\n"
+                 "PRINT v2.i\n"
+                 "DIM r2 AS t = (1, 2, 3)\n"
+                 "PRINT r2.tag; r2.n; r2.z",
+                 "2 8 258\n"
+                 "0\n"
+                 "3FC00000 16 12\n"
+                 "5678 1234 4\n"
+                 " 5\n"
+                 " 1 2 3\n"));
+    CHECK(prints("UNION u\n"
+                 "  a(2) AS SHORT\n"
+                 "  l AS LONGINT\n"
+                 "  z AS ZSTRING * 6\n"
+                 "  f AS STRING * 3\n"
+                 "END UNION\n"
+                 "DIM v AS u\n"
+                 "v.l = &H0003000200010000\n"
+                 "PRINT v.a(0); v.a(1); v.a(2); SIZEOF(u)",
+                 " 0 1 2 8\n"));
+    CHECK(prints("UNION u\n"
+                 "  i AS INTEGER\n"
+                 "  STATIC k AS INTEGER\n"
+                 "  CONST c = 3\n"
+                 "END UNION\n"
+                 "DIM u.k AS INTEGER = 7\n"
+                 "PRINT u.k; u.c\n"
+                 "DIM v AS u = (9)\n"
+                 "DIM w AS u = TYPE<u>(8)\n"
+                 "PRINT v.i; w.i",
+                 " 7 3\n"
+                 " 9 8\n"));
+    CHECK(prints("UNION u\n"
+                 "  i AS LONG\n"
+                 "  s AS SHORT\n"
+                 "END UNION\n"
+                 "TYPE t EXTENDS u\n"
+                 "  z AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM a AS t\n"
+                 "a.i = 65537\n"
+                 "PRINT a.s; SIZEOF(t)",
+                 " 1 16\n"));
+    CHECK(prints("TYPE t FIELD = 1\n"
+                 "  b AS BYTE\n"
+                 "  UNION\n"
+                 "    i AS INTEGER\n"
+                 "    s AS SHORT\n"
+                 "  END UNION\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(t); OFFSETOF(t, i)",
+                 " 9 1\n"));
+    CHECK(prints("UNION u\n"
+                 "  i AS INTEGER\n"
+                 "  DECLARE SUB show()\n"
+                 "END UNION\n"
+                 "SUB u.show()\n"
+                 "  PRINT i\n"
+                 "END SUB\n"
+                 "DIM v AS u\n"
+                 "v.i = 4\n"
+                 "v.show()\n"
+                 "DIM w AS u = v\n"
+                 "w.i += 1\n"
+                 "PRINT v.i; w.i",
+                 " 4\n"
+                 " 4 5\n"));
+}
+
+/**
+ * Tests what fbc does not let into a UNION: a STRING, a dynamic array,
+ * a starting value or a field with a constructor, and EXTENDS.
+ */
+static void test_union_errors(void) {
+    CHECK(stops("UNION u\n"
+                "  s AS STRING\n"
+                "  i AS INTEGER\n"
+                "END UNION",
+                BASIC_ERR_STRING_IN_UNION, 2));
+    CHECK(stops("UNION u\n"
+                "  i AS INTEGER = 5\n"
+                "  b AS BYTE\n"
+                "END UNION\n"
+                "DIM v AS u\n"
+                "PRINT v.i",
+                BASIC_ERR_CONSTRUCTOR_IN_UNION, 2));
+    CHECK(stops("UNION u\n"
+                "  i AS INTEGER\n"
+                "  b AS BYTE = 3\n"
+                "END UNION\n"
+                "DIM v AS u\n"
+                "PRINT v.i",
+                BASIC_ERR_CONSTRUCTOR_IN_UNION, 3));
+    CHECK(stops("TYPE p\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR p()\n"
+                "END CONSTRUCTOR\n"
+                "UNION u\n"
+                "  a AS p\n"
+                "  i AS INTEGER\n"
+                "END UNION",
+                BASIC_ERR_CONSTRUCTOR_IN_UNION, 8));
+    CHECK(stops("UNION u\n"
+                "  i AS INTEGER\n"
+                "  DECLARE SUB show()\n"
+                "END UNION\n"
+                "SUB u.show()\n"
+                "  PRINT i\n"
+                "END SUB\n"
+                "DIM v AS u\n"
+                "v.i = 4\n"
+                "v.show()\n"
+                "UNION e\n"
+                "END UNION",
+                BASIC_ERR_EMPTY_TYPE, 12));
+    CHECK(stops("UNION u EXTENDS OBJECT\n"
+                "  i AS INTEGER\n"
+                "END UNION",
+                BASIC_ERR_CONSTRUCTOR_IN_UNION, 1));
+    CHECK(stops("TYPE t\n"
+                "  UNION\n"
+                "    i AS INTEGER\n"
+                "  END UNION\n"
+                "  UNION\n"
+                "  END UNION\n"
+                "END TYPE",
+                BASIC_ERR_EMPTY_TYPE, 6));
+    CHECK(stops("TYPE t\n"
+                "  i AS INTEGER\n"
+                "  TYPE\n"
+                "    j AS INTEGER\n"
+                "  END TYPE\n"
+                "END TYPE",
+                BASIC_ERR_SYNTAX, 3));
+    CHECK(stops("UNION u\n"
+                "  a(ANY) AS INTEGER\n"
+                "  i AS INTEGER\n"
+                "END UNION",
+                BASIC_ERR_DYNAMIC_ARRAY_IN_UNION, 2));
+    CHECK(stops("TYPE s\n"
+                "  t AS STRING\n"
+                "END TYPE\n"
+                "UNION u\n"
+                "  a AS s\n"
+                "  i AS INTEGER\n"
+                "END UNION",
+                BASIC_ERR_CONSTRUCTOR_IN_UNION, 5));
+    CHECK(stops("TYPE s\n"
+                "  t AS INTEGER = 4\n"
+                "END TYPE\n"
+                "UNION u\n"
+                "  i AS INTEGER\n"
+                "  a AS s\n"
+                "END UNION",
+                BASIC_ERR_CONSTRUCTOR_IN_UNION, 6));
+    CHECK(stops("UNION u\n"
+                "  i AS INTEGER\n"
+                "  STATIC k AS INTEGER\n"
+                "  CONST c = 3\n"
+                "END UNION\n"
+                "DIM u.k AS INTEGER = 7\n"
+                "PRINT u.k; u.c\n"
+                "DIM v AS u = (9)\n"
+                "DIM w AS u = TYPE<u>(8)\n"
+                "PRINT v.i; w.i\n"
+                "DIM x AS u = (1, 2)",
+                BASIC_ERR_TOO_MANY_EXPRESSIONS, 11));
+    CHECK(stops("TYPE t FIELD = 1\n"
+                "  b AS BYTE\n"
+                "  UNION\n"
+                "    i AS INTEGER\n"
+                "    s AS SHORT\n"
+                "  END UNION\n"
+                "END TYPE\n"
+                "PRINT SIZEOF(t); OFFSETOF(t, i)\n"
+                "TYPE q\n"
+                "  UNION\n"
+                "    i AS INTEGER\n"
+                "  END UNION\n"
+                "  i AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 13));
+    CHECK(stops("UNION u\n"
+                "  i AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_END_TYPE, 3));
+    CHECK(stops("DIM union AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -27073,6 +27303,8 @@ void test_interpreter(void) {
     test_procedure_pointer_types();
     test_procedure_pointer_errors();
     test_clear();
+    test_unions();
+    test_union_errors();
     test_enums();
     test_enums_names();
     test_enums_scopes();

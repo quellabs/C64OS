@@ -267,6 +267,11 @@ static void test_declarations(void) {
 static void test_records(void) {
     CHECK(tree_is("TYPE Vec\n    x AS DOUBLE\n    y AS INTEGER\nEND TYPE",
                   "(TYPE Vec {(x DOUBLE) (y INTEGER)})"));
+    CHECK(tree_is("UNION u\n    i AS LONG\n    b AS UBYTE\nEND UNION",
+                  "(UNION u {(i LONG) (b UBYTE)})"));
+    CHECK(tree_is("TYPE t\n  UNION\n    i AS LONG\n    TYPE\n      a AS SHORT\n    END TYPE\n"
+                  "  END UNION\nEND TYPE",
+                  "(TYPE t {(i LONG) (a SHORT)})"));
     CHECK(tree_is("TYPE Room: title AS STRING: exits(1 TO 4) AS INTEGER: spot AS Vec: END TYPE",
                   "(TYPE Room {(title STRING) (exits(1 TO 4) INTEGER) (spot Vec)})"));
     CHECK(tree_is("ENUM E EXPLICIT\n    a, b = 5\n    c\nEND ENUM",

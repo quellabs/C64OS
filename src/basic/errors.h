@@ -121,6 +121,10 @@
     X(INVALID_DATA_TYPES, "INVALID DATA TYPES", 0)                                                 \
     X(NO_MATCHING_OVERLOAD, "NO MATCHING OVERLOADED FUNCTION", 0)                                  \
     X(EMPTY_TYPE, "AN ENUM, TYPE OR UNION CANNOT BE EMPTY", 0)                                     \
+    X(STRING_IN_UNION, "VAR-LEN STRINGS CANNOT BE PART OF UNION'S OR NESTED TYPE'S", 0)            \
+    X(DYNAMIC_ARRAY_IN_UNION, "DYNAMIC ARRAYS CANNOT BE PART OF UNION'S OR NESTED TYPE'S", 0)      \
+    X(CONSTRUCTOR_IN_UNION, "FIELDS WITH CONSTRUCTORS CANNOT BE PART OF UNION'S OR NESTED TYPE'S", \
+      0)                                                                                           \
     X(DECLARATION_OUTSIDE_CLASS, "DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS", 0)         \
     X(AMBIGUOUS_OVERLOAD, "AMBIGUOUS CALL TO OVERLOADED FUNCTION", 0)                              \
     X(UNDEFINED_REFERENCE, "UNDEFINED REFERENCE", 0)                                               \

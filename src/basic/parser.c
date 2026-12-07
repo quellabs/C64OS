@@ -653,6 +653,7 @@ static bool declares(const parser_t *p) {
     case TOK_VAR:
     case TOK_CONST:
     case TOK_TYPE:
+    case TOK_UNION:
     case TOK_ENUM:
     case TOK_SUB:
     case TOK_FUNCTION:
@@ -801,6 +802,7 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_CONST:
         return rule_is_const_procedure(p) ? rule_virtual_procedure(p) : rule_const(p);
     case TOK_TYPE:
+    case TOK_UNION:
         return rule_type_declaration(p);
     case TOK_ENUM:
         return rule_enum(p);

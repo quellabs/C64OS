@@ -629,13 +629,14 @@ static void put_namespace(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes a TYPE: (TYPE name {fields} {member procedures} ENUMs).
+ * Writes a TYPE: (TYPE name {fields} {member procedures} ENUMs); a UNION
+ * alike, (UNION name ...), its groups' fields among the others.
  *
  * @param w     the writer
  * @param node  the node
  */
 static void put_type(writer_t *w, const ast_node_t *node) {
-    put_head(w, "TYPE ");
+    put_head(w, (node->flags & AST_UNION) ? "UNION " : "TYPE ");
     put_name(w, node);
     if (!node->a) {
         put(w, " AS ");
