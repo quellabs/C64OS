@@ -120,10 +120,12 @@ static bool prefixed_number(const char *text, uint32_t pos, uint32_t start, uint
  * @param args   gets the arguments
  * @param count  gets their count: one, empty, for "()"
  * @param lines  counts the line continuations taken
- * @return       the place after the ")"
+ * @param open   if not NULL, set if the text ends before the ")" (no line
+ *               end does but a #MACRO's last ones), which is no error then
+ * @return       the place after the ")"; end if open
  */
 static uint32_t read_args(preprocessor_t *pp, const char *text, uint32_t pos, uint32_t end,
-                          pp_text_t *args, uint32_t *count, uint32_t *lines) {
+                          pp_text_t *args, uint32_t *count, uint32_t *lines, bool *open) {
     uint32_t start = ++pos, depth = 0;
     *count = 0;
     while (pos < end && text[pos] != '\n' && text[pos] != PP_NEWLINE) {
@@ -163,6 +165,14 @@ static uint32_t read_args(preprocessor_t *pp, const char *text, uint32_t pos, ui
         depth += c == '(';
         depth -= c == ')';
         pos++;
+    }
+    uint32_t rest = pos;
+    while (rest < end && text[rest] == PP_NEWLINE) {
+        rest++;
+    }
+    if (open && rest == end) {
+        *open = true;
+        return end;
     }
     pp_raise(pp, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, pp->line);
 }
@@ -426,6 +436,7 @@ static void put_unexpanded(preprocessor_t *pp, const char *name, uint32_t length
     pp_put(pp, (char[]){ PP_MARK, 'M' }, 2);
     pp_put(pp, name, length);
     pp->pending_end      = pp->used;
+    pp->pending_open     = false;
     pp->pending_macro    = m;
     pp->pending_function = function;
 }
@@ -460,6 +471,9 @@ static uint32_t paren_after(const char *text, uint32_t pos, uint32_t end) {
     return pos < end && text[pos] == '(' ? pos : end;
 }
 
+static uint32_t go_on_open(preprocessor_t *pp, const char *text, uint32_t pos, uint32_t end,
+                           scan_mode_t mode);
+
 /* The arguments of a macro being replaced. */
 typedef struct {
     pp_text_t args[PP_ARGS_MAX];
@@ -486,26 +500,90 @@ static uint32_t read_expanded(preprocessor_t *pp, const char *text, uint32_t at,
                               scan_mode_t mode, arguments_t *a) {
     uint32_t ignored = 0;
     a->lines         = 0;
-    uint32_t pos     = read_args(pp, text, at, end, a->args, &a->count, &a->lines);
+    uint32_t pos     = read_args(pp, text, at, end, a->args, &a->count, &a->lines, NULL);
 
-    uint64_t from = pp->used;
+    /* Their macros replaced; a call an argument's macro leaves open takes
+     * the ")" that seemed to end them, and they go on to the next one. */
+    uint64_t    from  = pp->used;
+    scan_mode_t inner = mode == SCAN_CONDITION ? SCAN_CONDITION : SCAN_TEXT;
     pp_put_char(pp, '(');
     pp->unmarked++;
-    scan(pp, text, at + 1, pos - 1, mode == SCAN_CONDITION ? SCAN_CONDITION : SCAN_TEXT);
+    for (uint32_t start = at + 1;;) {
+        scan(pp, text, start, pos - 1, inner);
+        if (!pp->pending_open || pp->pending_end != pp->used || pp->pending_start < from) {
+            break;
+        }
+        start = go_on_open(pp, text, pos - 1, end, inner);
+        pos   = read_args(pp, text, start - 1, end, a->args, &a->count, &a->lines, NULL);
+    }
     pp->unmarked--;
     pp_put_char(pp, ')');
     const char *held = pp_hold(pp, from, &a->held);
-    read_args(pp, held, 0, a->held, a->args, &a->count, &ignored);
+    read_args(pp, held, 0, a->held, a->args, &a->count, &ignored, NULL);
     return pos;
 }
 
 static uint32_t expand(preprocessor_t *pp, pp_macro_t *m, int function, const char *text,
                        uint32_t pos, uint32_t end, scan_mode_t mode);
+static uint32_t replace(preprocessor_t *pp, pp_macro_t *m, int function, const char *text,
+                        uint32_t pos, uint32_t end, scan_mode_t mode);
+
+/**
+ * Where the line a place is on ends, past line continuations: as far as a
+ * macro's arguments may go.
+ *
+ * @param text  the text
+ * @param pos   the place
+ * @param end   where the text ends
+ * @return      the place of its line end, or end
+ */
+static uint32_t logical_end(const char *text, uint32_t pos, uint32_t end) {
+    while (pos < end && text[pos] != '\n' && text[pos] != PP_NEWLINE) {
+        uint32_t after = pp_continuation(text, pos, end);
+        pos            = after != pos ? after : pos + 1;
+    }
+    return pos;
+}
+
+/**
+ * Goes on with a call that what a macro stood for ended in, its "(" not
+ * closed there (open_call): its arguments go on in the text after the
+ * macro, as in fbc (#define X F(, then X 3) is F(3)). The call as written
+ * so far and the rest of the line are read as one text; a #MACRO's line
+ * ends after the call come after it still.
+ *
+ * @param pp    the preprocessor
+ * @param text  the text being read
+ * @param pos   the place after the macro
+ * @param end   where the text ends
+ * @param mode  what is being read
+ * @return      the place after what was read
+ */
+static uint32_t go_on_open(preprocessor_t *pp, const char *text, uint32_t pos, uint32_t end,
+                           scan_mode_t mode) {
+    uint32_t stop    = logical_end(text, pos, end);
+    uint32_t written = (uint32_t)(pp->pending_end - pp->pending_start);
+    uint32_t lines   = (uint32_t)(pp->used - pp->pending_end);
+    pp->used         = pp->pending_end;
+    pp_put(pp, text + pos, stop - pos);
+
+    uint32_t    length;
+    const char *joined = pp_hold(pp, pp->pending_start, &length);
+    pp->pending_end    = 0;
+    pp->pending_open   = false;
+    uint32_t at = replace(pp, pp->pending_macro, pp->pending_function, joined, 0, length, mode);
+    pp_release(pp, length);
+    for (uint32_t i = 0; i < lines; i++) {
+        pp_put_char(pp, PP_NEWLINE);
+    }
+    return pos + (at - written);
+}
 
 /**
  * Goes on after what a macro stood for: if it ended in the name of a
  * macro with parameters, left as it is, a "(" after the macro in the text
- * calls that one, as in fbc (#define X F, then X(3) is F(3)).
+ * calls that one, as in fbc (#define X F, then X(3) is F(3)); if it ended
+ * in a call not closed, go_on_open.
  *
  * @param pp    the preprocessor
  * @param from  where what the macro stood for starts in the text written
@@ -524,6 +602,9 @@ static uint32_t go_on(preprocessor_t *pp, uint64_t from, const char *text, uint3
     }
     if (pp->pending_end == 0 || after != pp->used || pp->pending_start < from) {
         return pos;
+    }
+    if (pp->pending_open) {
+        return go_on_open(pp, text, pos, end, mode);
     }
     uint32_t at = paren_after(text, pos, end);
     if (at == end) {
@@ -598,9 +679,57 @@ static uint32_t expand(preprocessor_t *pp, pp_macro_t *m, int function, const ch
 }
 
 /**
+ * Whether a call's "(" in what a macro stands for is not closed before
+ * that text ends: its arguments go on after the macro (go_on_open).
+ *
+ * @param pp    the preprocessor
+ * @param text  the text
+ * @param at    the "("
+ * @param end   where the text ends
+ * @return      true if it is not
+ */
+static bool open_call(preprocessor_t *pp, const char *text, uint32_t at, uint32_t end) {
+    static pp_text_t args[PP_ARGS_MAX];
+    uint32_t         count, lines = 0;
+    bool             open = false;
+    read_args(pp, text, at, end, args, &count, &lines, &open);
+    return open;
+}
+
+/**
+ * Writes a call not closed in what a macro stands for, as it is, its
+ * macros not replaced yet: they are when it is read again with the text
+ * after the macro (go_on_open).
+ *
+ * @param pp        the preprocessor
+ * @param call      the call's name, "(" and what follows to the text's end
+ * @param length    its length
+ * @param m         the macro called, or NULL for one of FreeBASIC's
+ * @param function  which of FreeBASIC's (pp_function)
+ */
+static void put_open(preprocessor_t *pp, const char *call, uint32_t length, pp_macro_t *m,
+                     int function) {
+    uint32_t lines = 0;
+    while (length > 0 && call[length - 1] == PP_NEWLINE) {
+        length--; /* a #MACRO's last line ends, after the call */
+        lines++;
+    }
+    pp->pending_start = pp->used;
+    pp_put(pp, call, length);
+    pp->pending_end      = pp->used;
+    pp->pending_open     = true;
+    pp->pending_macro    = m;
+    pp->pending_function = function;
+    for (uint32_t i = 0; i < lines; i++) {
+        pp_put_char(pp, PP_NEWLINE);
+    }
+}
+
+/**
  * Replaces a macro, or one of FreeBASIC's macros with parameters, its
  * name read: a macro with parameters without "(" after it stays as it
- * is.
+ * is; one whose "(" the text ends in waits for the text after the macro
+ * it is in (put_open).
  *
  * @param pp        the preprocessor
  * @param m         the macro, or NULL for one of FreeBASIC's
@@ -620,6 +749,11 @@ static uint32_t replace(preprocessor_t *pp, pp_macro_t *m, int function, const c
         if (at == end) {
             put_unexpanded(pp, text + start, pos - start, m, function);
             return pos;
+        }
+        bool inside = pp->expanding > 0 || pp->unmarked > 0; /* a macro's text, arguments */
+        if (inside && open_call(pp, text, at, end)) {
+            put_open(pp, text + start, end - start, m, function);
+            return end;
         }
         pos = at;
     }

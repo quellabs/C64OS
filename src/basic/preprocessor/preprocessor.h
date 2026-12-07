@@ -105,6 +105,7 @@ struct preprocessor {
     uint32_t           unmarked;         /* above 0: a macro's name left as it is gets no mark */
     uint64_t           pending_start;    /* a macro's name left as it is, with its mark */
     uint64_t           pending_end;      /* ... ends here in the text written; 0: none */
+    bool               pending_open;     /* ... is a call whose "(" is not closed (go_on_open) */
     pp_macro_t        *pending_macro;    /* its macro, or NULL for one of FreeBASIC's */
     int                pending_function; /* which of FreeBASIC's (pp_function) */
     basic_jump_t       stop;             /* where it stops when checked again */

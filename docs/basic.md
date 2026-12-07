@@ -2128,6 +2128,11 @@ As in FreeBASIC:
   free. After `#undef` it is an ordinary name again.
 - A macro whose text ends in the name of a macro with parameters calls it
   with the `(` that follows: after `#define X F`, `X(3)` is `F(3)`.
+- A call a macro's text leaves open, its `(` not closed there, takes its
+  other arguments from what follows the macro, on its line: after
+  `#define X F(`, `X 3)` is `F(3)`, and `W(X 4))` gives `W` `F(4)`. A
+  `#macro` may end in one too. Without its `)` it is `?EXPECTED ')'
+  ERROR`.
 
 `#if` works out its expression as FreeBASIC does: whole numbers and
 floating point, strings, `TRUE` and `FALSE`, the operators down to

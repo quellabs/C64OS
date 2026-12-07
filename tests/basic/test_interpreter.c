@@ -24911,6 +24911,103 @@ static void test_typeof(void) {
 }
 
 /**
+ * A call that a macro's text leaves open, its "(" not closed there, as
+ * fbc 1.10.1 goes on with it: its arguments go on after the macro (in
+ * the line, a #MACRO's call, another macro's arguments), the macros in
+ * them replaced; none after it is EXPECTED ')'.
+ */
+static void test_preprocessor_open_calls(void) {
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "PRINT X 3)",
+                 " 6\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "PRINT X 3) + 1",
+                 " 7\n"));
+    CHECK(prints("#define G(a, b) a - b\n"
+                 "#define X G(10,\n"
+                 "PRINT X 4)",
+                 " 6\n"));
+    CHECK(prints("#define G(a, b) a - b\n"
+                 "#define X G(\n"
+                 "PRINT X 10, 4)",
+                 " 6\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "#define Y X 3\n"
+                 "PRINT Y)",
+                 " 6\n"));
+    CHECK(stops("#define F(x) x * 2\n"
+                "#define X F(\n"
+                "PRINT X",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+    CHECK(stops("#define F(x) x * 2\n"
+                "#define X F(\n"
+                "PRINT X 3",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+    CHECK(prints("#define X __FB_QUOTE__(\n"
+                 "PRINT X abc)",
+                 "abc\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F((\n"
+                 "PRINT X 3))",
+                 " 6\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "PRINT X (1 + 2))",
+                 " 6\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "PRINT X _\n"
+                 "  5)",
+                 " 10\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "#define N 7\n"
+                 "PRINT X N)",
+                 " 14\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X(a) F(a\n"
+                 "PRINT X(3))",
+                 " 6\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "PRINT X 1); X 2)",
+                 " 2 4\n"));
+    CHECK(prints("#define F(x) #x\n"
+                 "#define X F(\n"
+                 "PRINT X a b)",
+                 "a b\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#macro M\n"
+                 "PRINT F(\n"
+                 "#endmacro\n"
+                 "M 3)",
+                 " 6\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "#define W(v) v\n"
+                 "PRINT W(X 4))",
+                 " 8\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X 1 + F(\n"
+                 "PRINT X 3) + 1",
+                 " 8\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "DIM a AS INTEGER = X 3)\n"
+                 "PRINT a",
+                 " 6\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F(\n"
+                 "#if X 3) = 6\n"
+                 "PRINT \"yes\"\n"
+                 "#endif",
+                 "yes\n"));
+}
+
+/**
  * Replacing macros as fbc does: the name of a macro with parameters, left
  * as it is, is taken; arguments get their macros replaced before they
  * are split, made strings or joined; a macro ending in such a name calls
@@ -25344,6 +25441,7 @@ void test_interpreter(void) {
     test_preprocessor_functions_own();
     test_preprocessor_builtin_macros();
     test_preprocessor_expansion();
+    test_preprocessor_open_calls();
     test_typeof();
     test_escape_strings();
     test_stray_characters();
