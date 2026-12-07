@@ -315,17 +315,18 @@ static basic_string_t *radix_text(interp_t *in, const ast_node_t *node) {
  * @return      the bound
  */
 static double bound(interp_t *in, const ast_node_t *node) {
-    const basic_array_t *a     = array_cell(in, node->a)->array;
-    int64_t              d     = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 1;
-    bool                 lower = node->op == TOK_LBOUND;
-    int64_t              dimensions = a ? a->dimensions : 0;
+    _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
+    const fb_array_t   *a     = array_view(array_place(in, node->a), (fb_array_t *)room);
+    int64_t             d     = argument(node, 1) ? eval_integer(in, required(in, node, 1)) : 1;
+    bool                lower = node->op == TOK_LBOUND;
+    int64_t             dimensions = a->ptr ? a->dimensions : 0;
     if (d == 0) {
         return lower ? 1 : (double)dimensions;
     }
     if (d < 0 || d > dimensions) {
         return lower ? 0 : -1;
     }
-    return (double)(lower ? a->lower[d - 1] : a->upper[d - 1]);
+    return (double)(lower ? a->dims[d - 1].lower : a->dims[d - 1].upper);
 }
 
 /**

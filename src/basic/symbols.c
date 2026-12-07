@@ -483,7 +483,7 @@ void symbols_give_slot(symbols_t *table, symbol_t *procedure, symbol_t *sym) {
  * @param sym  the variable
  * @return     true if it does
  */
-static bool holds_address(const symbol_t *sym) {
+bool symbols_holds_address(const symbol_t *sym) {
     if (sym->node && sym->node->kind == AST_WITH) {
         return true;
     }
@@ -498,7 +498,7 @@ static bool holds_address(const symbol_t *sym) {
  * @return     the bytes
  */
 uint64_t symbols_storage(const symbol_t *sym) {
-    if (holds_address(sym)) {
+    if (symbols_holds_address(sym)) {
         return 8;
     }
     if (sym->kind == SYM_ARRAY) {
@@ -516,7 +516,7 @@ uint64_t symbols_storage(const symbol_t *sym) {
  * @return     the alignment
  */
 uint32_t symbols_storage_align(const symbol_t *sym) {
-    if (holds_address(sym) || sym->kind == SYM_ARRAY) {
+    if (symbols_holds_address(sym) || sym->kind == SYM_ARRAY) {
         return 8;
     }
     return sym->align ? sym->align : 1;

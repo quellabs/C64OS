@@ -60,6 +60,27 @@ static void lay_out_frame(semantic_t *s, symbol_t *proc) {
 }
 
 /**
+ * Notes on a TYPE whether its records hold something in the heap
+ * (SYM_HEAPED): a STRING field, an array field sized as the program runs,
+ * or a field whose records do, its base's included.
+ *
+ * @param type  the TYPE
+ * @return      true if they do
+ */
+static bool heaped(symbol_t *type) {
+    bool held = type->base && heaped((symbol_t *)type->base);
+    for (const symbol_t *f = type->fields; f && !held; f = f->next) {
+        bool string = f->type == TYPE_STRING && !f->width;
+        bool sized  = f->kind == SYM_ARRAY && (f->flags & SYM_DYNAMIC);
+        held        = string || sized || (f->record && heaped((symbol_t *)f->record));
+    }
+    if (held) {
+        type->flags |= SYM_HEAPED;
+    }
+    return held;
+}
+
+/**
  * Lays out what a statement declares: a TYPE's records, a procedure's
  * frame.
  *
@@ -71,6 +92,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     layout_pass_t *pass = (layout_pass_t *)v;
     if (node->kind == AST_TYPE && node->symbol) {
         size_lay_out_type(pass->s, node->symbol);
+        heaped(node->symbol);
     } else if ((node->kind == AST_SUB || node->kind == AST_FUNCTION) && node->symbol) {
         lay_out_frame(pass->s, node->symbol);
     }

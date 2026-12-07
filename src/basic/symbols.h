@@ -134,6 +134,9 @@ enum {
     SYM_LATE          = 1 << 28,  /* a SUB or FUNCTION whose parameters' types wait for
                                     resolve_symbols, which compares them then (TYPEOF(n + 1)) */
     SYM_SLOTTED       = 1u << 29, /* on the list of its frame's or the globals' slots */
+    SYM_HEAPED        = 1u << 30, /* a TYPE whose records hold something in the heap: a
+                                     STRING or an array sized as the program runs, at any
+                                     depth (layout) */
 };
 
 struct symbol {
@@ -239,6 +242,7 @@ bool              symbols_arguments_fit(const symbol_t *proc, const ast_node_t *
 const symbol_t   *symbols_default_constructor(const symbol_t *type);
 uint32_t          symbols_base_level(const symbol_t *type, const symbol_t *base);
 void              symbols_give_slot(symbols_t *table, symbol_t *procedure, symbol_t *sym);
+bool              symbols_holds_address(const symbol_t *sym);
 uint64_t          symbols_storage(const symbol_t *sym);
 uint32_t          symbols_storage_align(const symbol_t *sym);
 

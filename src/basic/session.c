@@ -208,7 +208,7 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
 
     ast_node_t *tree = check_line(s, line, length, &arena, &p, &sem);
     running          = true;
-    interp_run(&s->interp, tree, s->symbols.globals);
+    interp_run(&s->interp, tree, &s->symbols);
 }
 
 /**
@@ -303,7 +303,7 @@ static void run_program(session_t *s) {
 
     interp_enter_program(&s->interp);
     running = true;
-    interp_run(&s->interp, tree, symbols.globals);
+    interp_run(&s->interp, tree, &symbols);
     running = false;
     interp_leave_program(&s->interp);
 }

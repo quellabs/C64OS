@@ -18,7 +18,8 @@
  *
  * Destroying a record runs its TYPE's destructor, then destroys its
  * fields in reverse order. An array of records is destroyed element by
- * element, the last first.
+ * element, the last first. What a record holds in the heap is given back
+ * apart from this, with the memory it lives in (memory_release).
  */
 #include "basic/interpreter/runtime.h"
 
@@ -45,137 +46,149 @@ void list_add(interp_t *in, cell_list_t *list, cell_t *cell, uint32_t line) {
 }
 
 /**
+ * Adds a place to a list, growing it if it is full.
+ *
+ * @param in    the interpreter
+ * @param list  the list
+ * @param p     the place
+ * @param line  the program line, for OUT OF MEMORY
+ */
+static void place_add(interp_t *in, place_list_t *list, place_t p, uint32_t line) {
+    if (list->count == list->room) {
+        uint32_t bigger = list->room ? list->room * 2 : 32;
+        place_t *grown  = heap_alloc(in->heap, bigger * sizeof(place_t), line);
+        for (uint32_t i = 0; i < list->count; i++) {
+            grown[i] = list->places[i];
+        }
+        heap_free(in->heap, list->places);
+        list->places = grown;
+        list->room   = bigger;
+    }
+    list->places[list->count++] = p;
+}
+
+/**
  * Gives back the lists' memory once a run is over; nothing is left on
  * them to destroy.
  *
  * @param in  the interpreter
  */
 void lists_free(interp_t *in) {
-    heap_free(in->heap, in->objects.cells);
+    heap_free(in->heap, in->objects.places);
     heap_free(in->heap, in->temporaries.cells);
-    heap_free(in->heap, in->statics.cells);
-    in->objects     = (cell_list_t){ 0 };
+    heap_free(in->heap, in->statics.places);
+    in->objects     = (place_list_t){ 0 };
     in->temporaries = (cell_list_t){ 0 };
-    in->statics     = (cell_list_t){ 0 };
+    in->statics     = (place_list_t){ 0 };
 }
 
 /**
- * Whether a variable's records have a destructor to run.
+ * Whether the records a place holds have a destructor to run.
  *
- * @param sym  the variable, array or parameter
+ * @param sym  the place's variable, array, field or TYPE
  * @return     true if they do
  */
 static bool destructs(const symbol_t *sym) {
-    return sym->record && (sym->record->flags & SYM_DESTRUCTS);
-}
-
-/**
- * Whether a cell holds a record with a destructor to run, or an array of
- * such records.
- *
- * @param cell  the cell
- * @return      true if it does
- */
-static bool has_destructor(const cell_t *cell) {
-    if (cell->tag == CELL_RECORD) {
-        return cell->record->type && (cell->record->type->flags & SYM_DESTRUCTS);
-    }
-    return cell->tag == CELL_ARRAY && cell->array && cell->array->count > 0
-           && has_destructor(&cell->array->cells[0]);
+    const symbol_t *type = place_record(sym);
+    return type && (type->flags & SYM_DESTRUCTS);
 }
 
 /**
  * Destroys a record: its TYPE's destructor runs, then its fields are
  * destroyed, the last declared first; then its base's part the same way,
- * the record of the base's TYPE by then (VIRTUAL procedures are its).
+ * the record naming the base's TYPE by then (VIRTUAL procedures are its).
  *
- * @param in    the interpreter
- * @param cell  the cell that holds the record
- * @param line  the program line, for errors
+ * @param in     the interpreter
+ * @param bytes  the record
+ * @param type   the TYPE of the place it is in
+ * @param line   the program line, for errors
  */
-static void destroy_record(interp_t *in, cell_t *cell, uint32_t line) {
-    for (const symbol_t *type = cell->record->type; type; type = type->base) {
-        cell->record->type = type;
-        if (type->destructor) {
-            cell_t result = call_procedure(in, type->destructor, cell, NULL, line);
+static void destroy_record(interp_t *in, uint8_t *bytes, const symbol_t *type, uint32_t line) {
+    for (const symbol_t *t = record_type(bytes, type); t; t = t->base) {
+        record_name_type(bytes, t);
+        if (t->destructor) {
+            cell_t result = call_procedure(in, t->destructor, bytes, NULL, line);
             cell_clear(in->heap, &result);
         }
 
         /* A TYPE's fields are listed the last declared first (symbols_add). */
-        for (const symbol_t *f = type->fields; f; f = f->next) {
-            destroy_cell(in, &cell->record->cells[f->slot], line);
+        for (const symbol_t *f = t->fields; f; f = f->next) {
+            place_t field = place_at(bytes + f->offset, f);
+            field.array   = f->kind == SYM_ARRAY;
+            destroy_place(in, field, line);
         }
     }
 }
 
 /**
- * Destroys what a cell holds: a record with a destructor to run, or the
+ * Destroys what a place holds: a record with a destructor to run, or the
  * records of an array, the last element first. Anything else is left.
  *
  * @param in    the interpreter
- * @param cell  the cell
+ * @param p     the place
  * @param line  the program line, for errors
  */
-void destroy_cell(interp_t *in, cell_t *cell, uint32_t line) {
-    if (!has_destructor(cell)) {
+void destroy_place(interp_t *in, place_t p, uint32_t line) {
+    if (!destructs(p.sym)) {
         return;
     }
-    if (cell->tag == CELL_RECORD) {
-        destroy_record(in, cell, line);
+    if (!p.array) {
+        destroy_record(in, p.at, place_record(p.sym), line);
         return;
     }
-    for (uint64_t i = cell->array->count; i-- > 0;) {
-        destroy_cell(in, &cell->array->cells[i], line);
+    _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
+    const fb_array_t   *a = array_view(p, (fb_array_t *)room);
+    for (uint64_t i = array_count(a); i-- > 0;) {
+        uint8_t *element = a->ptr + i * (uint64_t)a->element_len;
+        destroy_record(in, element, place_record(p.sym), line);
     }
 }
 
 /**
- * Notes a variable's or parameter's cell to destroy when its block or
- * procedure ends, if what it holds has a destructor. A cell noted already
- * (DIM run again after a GOTO) is not noted twice.
+ * Notes a variable's or parameter's place to destroy when its block or
+ * procedure ends, if what it holds has a destructor. A place noted
+ * already (DIM run again after a GOTO) is not noted twice.
  *
  * @param in    the interpreter
- * @param cell  the cell
- * @param sym   the variable or array, for its TYPE
+ * @param p     the place
  * @param line  the program line, for OUT OF MEMORY
  */
-void objects_add(interp_t *in, cell_t *cell, const symbol_t *sym, uint32_t line) {
-    if (!destructs(sym)) {
+void objects_add(interp_t *in, place_t p, uint32_t line) {
+    if (!destructs(p.sym)) {
         return;
     }
     for (uint32_t i = 0; i < in->objects.count; i++) {
-        if (in->objects.cells[i] == cell) {
+        if (in->objects.places[i].at == p.at) {
             return;
         }
     }
-    list_add(in, &in->objects, cell, line);
+    place_add(in, &in->objects, p, line);
 }
 
 /**
- * Destroys the cells noted since a mark, the newest first.
+ * Destroys the places noted since a mark, the newest first.
  *
  * @param in    the interpreter
  * @param mark  how many there were at the mark
  */
 void objects_destroy(interp_t *in, uint32_t mark) {
     while (in->objects.count > mark) {
-        cell_t *cell = in->objects.cells[--in->objects.count];
-        destroy_cell(in, cell, 0);
+        place_t p = in->objects.places[--in->objects.count];
+        destroy_place(in, p, 0);
     }
 }
 
 /**
- * Notes a STATIC variable's cell, made the first time its STATIC runs,
+ * Notes a STATIC variable's place, made the first time its STATIC runs,
  * to destroy when the program ends, if what it holds has a destructor.
  *
  * @param in    the interpreter
- * @param cell  the cell
- * @param sym   the variable or array, for its TYPE
+ * @param p     the place
  * @param line  the program line, for OUT OF MEMORY
  */
-void statics_add(interp_t *in, cell_t *cell, const symbol_t *sym, uint32_t line) {
-    if (destructs(sym)) {
-        list_add(in, &in->statics, cell, line);
+void statics_add(interp_t *in, place_t p, uint32_t line) {
+    if (destructs(p.sym)) {
+        place_add(in, &in->statics, p, line);
     }
 }
 
@@ -186,8 +199,8 @@ void statics_add(interp_t *in, cell_t *cell, const symbol_t *sym, uint32_t line)
  */
 void statics_destroy(interp_t *in) {
     while (in->statics.count > 0) {
-        cell_t *cell = in->statics.cells[--in->statics.count];
-        destroy_cell(in, cell, 0);
+        place_t p = in->statics.places[--in->statics.count];
+        destroy_place(in, p, 0);
     }
 }
 
@@ -208,6 +221,19 @@ cell_t *temporary(interp_t *in, cell_t value, uint32_t line) {
 }
 
 /**
+ * Destroys a value in a box: a record with a destructor to run.
+ *
+ * @param in    the interpreter
+ * @param box   the box
+ * @param line  the program line, for errors
+ */
+static void destroy_value(interp_t *in, const cell_t *box, uint32_t line) {
+    if (box->tag == CELL_RECORD) {
+        destroy_place(in, place_at(box->record->bytes, box->record->type), line);
+    }
+}
+
+/**
  * Destroys the temporaries kept since a mark, the newest first, and gives
  * back their boxes.
  *
@@ -218,10 +244,20 @@ cell_t *temporary(interp_t *in, cell_t value, uint32_t line) {
 void temporaries_destroy(interp_t *in, uint32_t mark, uint32_t line) {
     while (in->temporaries.count > mark) {
         cell_t *box = in->temporaries.cells[--in->temporaries.count];
-        destroy_cell(in, box, line);
+        destroy_value(in, box, line);
         cell_clear(in->heap, box);
         heap_free(in->heap, box);
     }
+}
+
+/**
+ * Whether a value is a record with a destructor to run.
+ *
+ * @param value  the value
+ * @return       true if it is
+ */
+static bool has_destructor(const cell_t *value) {
+    return value->tag == CELL_RECORD && destructs(value->record->type);
 }
 
 /**

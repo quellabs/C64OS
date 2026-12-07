@@ -108,7 +108,7 @@ static bool execute(const char *src, bool prompt) {
     ast_node_t *program = check(src, prompt, &arena, &p, &s);
     running             = true;
     interp.in_program = !prompt; /* a program's variables are destroyed when it ends */
-    interp_run(&interp, program, symbols.globals);
+    interp_run(&interp, program, &symbols);
     return true;
 }
 
@@ -3667,115 +3667,6 @@ static void test_references_kept(void) {
                  "r = 6\n"
                  "PRINT v.a(1)",
                  " 6\n"));
-}
-
-/**
- * Tests references into a dynamic array that REDIM, REDIM PRESERVE or
- * ERASE gives back. fbc leaves them pointing to memory given back (its
- * behaviour is undefined); here each goes on with a cell of its own,
- * shared by every reference to that element, and the heap is never
- * written once given back.
- */
-static void test_references_orphaned(void) {
-    CHECK(prints("DIM SHARED a() AS INTEGER\n"
-                 "REDIM a(3)\n"
-                 "SUB p(BYREF x AS INTEGER)\n"
-                 "  REDIM a(1000)\n"
-                 "  x = 5\n"
-                 "  DIM s AS STRING = STRING(5000, \"z\")\n"
-                 "  PRINT LEN(s); x\n"
-                 "END SUB\n"
-                 "p a(2)\n"
-                 "PRINT \"ok\"; a(2)",
-                 " 5000 5\n"
-                 "ok 0\n"));
-    CHECK(prints("DIM a() AS STRING\n"
-                 "REDIM a(3)\n"
-                 "a(2) = \"abc\"\n"
-                 "DIM BYREF r AS STRING = a(2)\n"
-                 "ERASE a\n"
-                 "DIM t AS STRING = STRING(50, \"q\")\n"
-                 "PRINT r\n"
-                 "r = \"zzz\"\n"
-                 "PRINT LEN(t); r",
-                 "abc\n"
-                 " 50zzz\n"));
-    CHECK(prints("DIM a() AS INTEGER\n"
-                 "REDIM a(3)\n"
-                 "a(1) = 7\n"
-                 "DIM BYREF r AS INTEGER = a(1)\n"
-                 "REDIM PRESERVE a(1000)\n"
-                 "r = 9\n"
-                 "PRINT r; a(1)",
-                 " 9 7\n"));
-    CHECK(prints("TYPE t\n"
-                 "  s AS STRING\n"
-                 "END TYPE\n"
-                 "DIM a() AS t\n"
-                 "REDIM a(2)\n"
-                 "a(1).s = \"hi\"\n"
-                 "DIM BYREF r AS STRING = a(1).s\n"
-                 "REDIM a(5)\n"
-                 "r = r + \"!\"\n"
-                 "PRINT r; \"[\"; a(1).s; \"]\"",
-                 "hi![]\n"));
-    CHECK(prints("DIM SHARED a() AS STRING\n"
-                 "REDIM a(2)\n"
-                 "a(0) = \"x\"\n"
-                 "SUB q(BYREF s AS STRING)\n"
-                 "  ERASE a\n"
-                 "  s = s + \"y\"\n"
-                 "  PRINT s\n"
-                 "END SUB\n"
-                 "SUB p(BYREF s AS STRING)\n"
-                 "  q s\n"
-                 "  s = s + \"z\"\n"
-                 "  PRINT s\n"
-                 "END SUB\n"
-                 "p a(0)\n"
-                 "PRINT UBOUND(a)",
-                 "xy\n"
-                 "xyz\n"
-                 "-1\n"));
-    CHECK(prints("DIM i AS INTEGER\n"
-                 "DIM a() AS INTEGER\n"
-                 "again:\n"
-                 "REDIM a(2)\n"
-                 "a(1) = i\n"
-                 "DIM BYREF r AS INTEGER = a(1)\n"
-                 "i += 1\n"
-                 "IF i < 3 THEN GOTO again\n"
-                 "r = 42\n"
-                 "PRINT r; a(1)",
-                 " 42 42\n"));
-    CHECK(prints("DIM SHARED a() AS INTEGER\n"
-                 "REDIM a(2)\n"
-                 "SUB p(BYREF x AS INTEGER)\n"
-                 "  ERASE a\n"
-                 "  ERROR 5\n"
-                 "END SUB\n"
-                 "ON ERROR GOTO h\n"
-                 "p a(1)\n"
-                 "PRINT \"no\"\n"
-                 "END\n"
-                 "h:\n"
-                 "PRINT \"caught\"; ERR\n"
-                 "END",
-                 "caught 0\n"));
-    CHECK(prints("TYPE t\n"
-                 "  x AS INTEGER\n"
-                 "END TYPE\n"
-                 "DIM v AS t\n"
-                 "DIM i AS INTEGER\n"
-                 "again:\n"
-                 "DIM w AS t\n"
-                 "w.x = i\n"
-                 "DIM BYREF r AS INTEGER = w.x\n"
-                 "i += 1\n"
-                 "IF i < 3 THEN GOTO again\n"
-                 "r += 10\n"
-                 "PRINT r; w.x",
-                 " 12 12\n"));
 }
 
 /**
@@ -26097,7 +25988,6 @@ void test_interpreter(void) {
     test_references();
     test_references_more();
     test_references_kept();
-    test_references_orphaned();
     test_enums();
     test_enums_names();
     test_enums_scopes();

@@ -1,15 +1,15 @@
 /*
  * The interpreter's parts, as they use each other (interpreter.h for the
  * whole):
- *   interpreter.c  running a program, the global cells, calls and frames,
- *                  the keyboard and STOP;
+ *   interpreter.c  running a program, the global variables, calls and
+ *                  frames, the keyboard and STOP;
  *   statements.c   statements and blocks: control flow and declarations;
+ *   memory.c       values in memory: reading and writing places, STRING
+ *                  and array descriptors, records' bytes;
  *   expression.c   expressions and operators, variables and array
  *                  elements, putting values into them;
- *   record.c       records: making them, their fields' cells, WITH;
+ *   record.c       records: making them, their fields' places, WITH;
  *   objects.c      destroying records: variables, parameters, temporaries;
- *   references.c   keeping references sound: records filled in place,
- *                  references out of arrays given back;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
  *   print.c        PRINT and INPUT, on the screen and from files;
@@ -45,7 +45,7 @@ typedef enum {
 
 /* interpreter.c */
 __attribute__((noreturn)) void interp_raise(interp_t *in, basic_error_code_t code, uint32_t line);
-cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const ast_node_t *args,
+cell_t call_procedure(interp_t *in, const symbol_t *proc, uint8_t *self, const ast_node_t *args,
                       uint32_t line);
 cell_t call_member(interp_t *in, const ast_node_t *member, const ast_node_t *args);
 void   interp_poll(interp_t *in, uint32_t line);
@@ -54,8 +54,9 @@ int    interp_key(interp_t *in, bool wait, uint32_t line);
 void   interp_sleep(interp_t *in, int64_t ms, uint32_t line);
 const ast_node_t *argument(const ast_node_t *node, uint32_t i);
 const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i);
-void              frame_free(interp_t *in, cell_t *cells, uint32_t count);
-cell_t           *reference(interp_t *in, const ast_node_t *arg);
+void              frame_free(interp_t *in, frame_t *f);
+void              result_store(interp_t *in, cell_t value, uint32_t line);
+bool              reference(interp_t *in, const ast_node_t *arg, place_t *place);
 
 /* handler.c */
 __attribute__((noreturn)) void interp_throw(interp_t *in, int32_t number, uint32_t line);
@@ -69,7 +70,37 @@ void   exec_error(interp_t *in, const ast_node_t *node);
 flow_t exec_block(interp_t *in, const ast_node_t *list);
 void   statics_define(interp_t *in, const ast_node_t *program);
 flow_t exec_statements(interp_t *in, const ast_node_t *list);
-void   array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, uint32_t line);
+void   array_shape(interp_t *in, const ast_node_t *range, array_shape_t *shape, uint32_t line);
+
+/* memory.c */
+place_t         place_at(uint8_t *at, const symbol_t *sym);
+uint8_t        *address_read(const uint8_t *at);
+void            address_write(uint8_t *at, const uint8_t *address);
+const symbol_t *place_record(const symbol_t *sym);
+cell_t          place_read(interp_t *in, place_t p, uint32_t line);
+void            place_write(interp_t *in, place_t p, cell_t value, uint32_t line);
+void            place_swap(place_t a, place_t b);
+void descriptor_set(heap_t *heap, fb_string_t *d, const char *text, uint64_t length, uint32_t line);
+const symbol_t *record_type(const uint8_t *bytes, const symbol_t *type);
+void            record_name_type(uint8_t *bytes, const symbol_t *type);
+cell_t          record_value(heap_t *heap, const symbol_t *type, uint32_t line);
+void            memory_release(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array);
+void     memory_deepen(heap_t *heap, uint8_t *at, const symbol_t *sym, bool array, uint32_t line);
+void     memory_mark(uint8_t *at, const symbol_t *sym, bool array);
+void     cell_clear(heap_t *heap, cell_t *cell);
+void     cell_move(heap_t *heap, cell_t *dst, cell_t value);
+cell_t   cell_clone(heap_t *heap, const cell_t *cell, uint32_t line);
+uint64_t array_count(const fb_array_t *a);
+fb_array_t *array_view(place_t whole, fb_array_t *room);
+uint8_t    *array_element(interp_t *in, const fb_array_t *a, const int64_t *index, uint32_t count,
+                          uint32_t line);
+void array_allocate(interp_t *in, fb_array_t *a, const symbol_t *sym, const array_shape_t *shape,
+                    bool fixed, uint32_t line);
+uint64_t array_reshape(interp_t *in, fb_array_t *a, const symbol_t *sym, const array_shape_t *shape,
+                       uint32_t line);
+
+/* Room for a descriptor of the most dimensions an array can have. */
+#define ARRAY_VIEW_ROOM (sizeof(fb_array_t) + ARRAY_DIMENSIONS_MAX * sizeof(fb_dimension_t))
 
 /* expression.c */
 cell_t          eval(interp_t *in, const ast_node_t *node);
@@ -78,15 +109,14 @@ int64_t         eval_integer(interp_t *in, const ast_node_t *node);
 basic_string_t *eval_string(interp_t *in, const ast_node_t *node);
 basic_string_t *number_text(interp_t *in, cell_t value, uint32_t line);
 cell_t          text_number(token_type_t type, const char *text, uint32_t length);
-cell_t          typed(const symbol_t *sym, cell_t value);
-cell_t         *slot_cell(interp_t *in, const symbol_t *sym);
-cell_t         *variable_cell(interp_t *in, const symbol_t *sym);
-cell_t         *element_cell(interp_t *in, const ast_node_t *name);
+uint8_t        *slot_address(interp_t *in, const symbol_t *sym);
+place_t         variable_place(interp_t *in, const symbol_t *sym);
+place_t         element_place(interp_t *in, const ast_node_t *name);
 uint32_t        eval_indexes(interp_t *in, const ast_node_t *list, int64_t *index, uint32_t line);
-cell_t         *index_array(interp_t *in, basic_array_t *a, const int64_t *index, uint32_t count,
+place_t         index_array(interp_t *in, place_t whole, const int64_t *index, uint32_t count,
                             uint32_t line);
-void            store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line);
 cell_t          fixed_view(interp_t *in, const ast_node_t *node, cell_t value);
+cell_t          read_place(interp_t *in, const ast_node_t *node, place_t p);
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 void            unfilled(interp_t *in, const ast_node_t *target);
 void            fill(interp_t *in, const ast_node_t *target, cell_t value);
@@ -94,44 +124,36 @@ void            fill(interp_t *in, const ast_node_t *target, cell_t value);
 /* record.c */
 cell_t          record_fields(interp_t *in, const symbol_t *type, uint32_t line);
 cell_t          record_make(interp_t *in, const symbol_t *type, uint32_t line);
+void            record_build(interp_t *in, uint8_t *self, const symbol_t *type, uint32_t line);
 cell_t          eval_construct(interp_t *in, const ast_node_t *node);
-void            record_prologue(interp_t *in, cell_t *self, const symbol_t *ctor, uint32_t line);
+void            record_prologue(interp_t *in, uint8_t *self, const symbol_t *ctor, uint32_t line);
 const symbol_t *virtual_target(const symbol_t *proc, const symbol_t *type);
-basic_array_t  *array_make(interp_t *in, const basic_array_t *shape, const symbol_t *record,
-                           uint32_t line);
-void            make_elements(interp_t *in, basic_array_t *a, uint64_t from, const symbol_t *record,
-                              uint32_t line);
-cell_t         *target_cell(interp_t *in, const ast_node_t *node);
-char_place_t    char_place(interp_t *in, const ast_node_t *node);
-cell_t          char_read(interp_t *in, const char_place_t *at);
-void            char_write(interp_t *in, const char_place_t *at, cell_t value);
-cell_t          eval_index(interp_t *in, const ast_node_t *node);
-cell_t          eval_member(interp_t *in, const ast_node_t *node);
-cell_t         *array_cell(interp_t *in, const ast_node_t *node);
-cell_t          eval_record(interp_t *in, const ast_node_t *node);
-void   fill_array(interp_t *in, basic_array_t *a, const ast_node_t *list, const symbol_t *sym);
-flow_t exec_with(interp_t *in, const ast_node_t *node);
+void array_make(interp_t *in, place_t whole, const array_shape_t *shape, bool fixed, uint32_t line);
+void make_elements(interp_t *in, place_t whole, uint64_t from, uint32_t line);
+place_t      target_place(interp_t *in, const ast_node_t *node);
+char_place_t char_place(interp_t *in, const ast_node_t *node);
+cell_t       char_read(interp_t *in, const char_place_t *at);
+void         char_write(interp_t *in, const char_place_t *at, cell_t value);
+cell_t       eval_index(interp_t *in, const ast_node_t *node);
+cell_t       eval_member(interp_t *in, const ast_node_t *node);
+place_t      array_place(interp_t *in, const ast_node_t *node);
+cell_t       eval_record(interp_t *in, const ast_node_t *node);
+void         fill_array(interp_t *in, place_t whole, const ast_node_t *list);
+flow_t       exec_with(interp_t *in, const ast_node_t *node);
+uint8_t     *record_address(interp_t *in, const ast_node_t *node);
 
 /* objects.c */
 void    list_add(interp_t *in, cell_list_t *list, cell_t *cell, uint32_t line);
-void    destroy_cell(interp_t *in, cell_t *cell, uint32_t line);
-void    objects_add(interp_t *in, cell_t *cell, const symbol_t *sym, uint32_t line);
+void    destroy_place(interp_t *in, place_t p, uint32_t line);
+void    objects_add(interp_t *in, place_t p, uint32_t line);
 void    objects_destroy(interp_t *in, uint32_t mark);
-void    statics_add(interp_t *in, cell_t *cell, const symbol_t *sym, uint32_t line);
+void    statics_add(interp_t *in, place_t p, uint32_t line);
 void    statics_destroy(interp_t *in);
 void    lists_free(interp_t *in);
 cell_t *temporary(interp_t *in, cell_t value, uint32_t line);
 void    temporaries_destroy(interp_t *in, uint32_t mark, uint32_t line);
 cell_t  settle(interp_t *in, const ast_node_t *from, cell_t value);
 cell_t  settle_start(interp_t *in, const ast_node_t *from, cell_t value);
-
-/* references.c */
-void references_detach(interp_t *in, const cell_t *owner, bool deep, uint32_t line);
-void fill_cell(interp_t *in, cell_t *dst, cell_t value, uint32_t line);
-void swap_cells(interp_t *in, cell_t *a, cell_t *b, const symbol_t *type, uint32_t line);
-void orphans_release(interp_t *in, cell_t *target, const cell_t *skip);
-void orphans_free(interp_t *in);
-bool references_alive(const interp_t *in, const cell_t *target);
 
 /* functions.c */
 int64_t      to_integer(interp_t *in, double x, uint32_t line);

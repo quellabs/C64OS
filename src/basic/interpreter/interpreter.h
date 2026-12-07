@@ -5,18 +5,20 @@
  * statements one after the other, expressions worked out from their
  * operands.
  *
- * Values live in cells (value.h): the global ones in an array indexed by
- * slot, a SUB's or FUNCTION's own in a frame made for each call. Strings,
- * arrays and frames are taken from the heap.
+ * Values live in memory (value.h), as fbc lays them out: a global
+ * variable in a block of the heap of its own, found by its slot; a SUB's
+ * or FUNCTION's own variables in a frame made for each call, at their
+ * offsets. Strings, arrays and frames are taken from the heap.
  *
  * An error raises (errors.h) from wherever it is found, which leaves the
  * values being worked on and the frames of the calls behind in the heap.
- * interp_recover then keeps what the global cells still hold and frees
- * the rest.
+ * interp_recover then keeps what the global variables still hold and
+ * frees the rest.
  *
  * At READY. the interpreter runs one line at a time, keeping the global
- * cells from line to line. A program run from there gets global cells of
- * its own (interp_enter_program), and the prompt's come back when it ends.
+ * variables from line to line. A program run from there gets global
+ * variables of its own (interp_enter_program), and the prompt's come back
+ * when it ends.
  * What changes the program or the symbols (LOAD, RUN, NEW, CLR) is left to
  * the caller, session.c: the statement stops the line and says what it
  * wants in interp_t.request.
@@ -82,6 +84,19 @@ typedef struct {
     uint32_t count, room;
 } cell_list_t;
 
+/* A list of places, grown on the heap as needed (objects.c). */
+typedef struct {
+    place_t *places;
+    uint32_t count, room;
+} place_list_t;
+
+/* A global variable: where it lives, and its symbol. */
+typedef struct {
+    uint8_t        *at;
+    const symbol_t *sym;
+    uint64_t        size; /* the bytes at it */
+} global_t;
+
 /* The cells of one call of a SUB or FUNCTION. */
 typedef struct frame frame_t;
 
@@ -107,7 +122,7 @@ typedef struct {
 /* A character of a string, s[i], as a place to read or write
  * (characters.c). */
 typedef struct {
-    cell_t  *cell;  /* the string's cell */
+    place_t  place; /* the string's */
     int64_t  index; /* from 0 */
     uint32_t width; /* n for a STRING * n or ZSTRING * n; 0 for a STRING */
     uint32_t line;  /* for errors */
@@ -116,19 +131,29 @@ typedef struct {
 /* A STRING * n passed to a BYREF STRING parameter: the procedure gets a
  * STRING of its own, copied back when the call ends, as in fbc. So does
  * a character of a string, s[i], passed to a BYREF number parameter: it
- * gets a number of its own. */
+ * gets a number of its own. A fixed array field passed for an array
+ * parameter gets a descriptor, as fbc makes one for it, and a value that
+ * is no place's passed BYREF a place of its own. */
+typedef enum {
+    COPY_STRING,    /* a STRING * n's text */
+    COPY_CHARACTER, /* a character's code */
+    COPY_ARRAY,     /* a fixed array field's descriptor */
+    COPY_VALUE,     /* a value that is no place's, passed BYREF */
+} copy_kind_t;
+
 typedef struct copy_back copy_back_t;
 
 struct copy_back {
-    cell_t          box;   /* the STRING or number the parameter refers to */
-    cell_t         *place; /* the STRING * n's cell */
-    const symbol_t *sym;   /* its symbol; NULL for a character */
-    char_place_t    at;    /* the character, for one */
+    copy_kind_t     kind;
+    uint8_t        *box;   /* what the parameter refers to */
+    const symbol_t *param; /* the parameter, for the box's type */
+    place_t         place; /* the STRING * n */
+    char_place_t    at;    /* the character */
     copy_back_t    *next;
 };
 
 struct frame {
-    cell_t         *cells;
+    uint8_t        *bytes;     /* its variables (layout) */
     cell_t          result;    /* a FUNCTION's */
     const symbol_t *procedure; /* the SUB or FUNCTION */
     frame_t        *caller;
@@ -143,7 +168,7 @@ typedef struct {
     heap_t            *heap;
     basic_error_t     *errors;
     basic_io_t        *io;
-    cell_t            *globals;
+    global_t          *globals; /* by slot */
     uint32_t           global_count;
     frame_t           *frame;    /* the call being run; NULL in the main program */
     uint32_t           depth;    /* how many calls deep */
@@ -168,25 +193,23 @@ typedef struct {
     int64_t            work_handle; /* the file or directory DIR reads; 0: none */
     bool               in_program;  /* a program runs, not a line at READY. */
     char               dir_pattern[KERNAL_NAME_MAX + 1];
-    cell_t            *outer_globals; /* the prompt's, while a program runs */
+    global_t          *outer_globals; /* the prompt's, while a program runs */
     uint32_t           outer_count;
     interp_request_t   request;
     char               request_name[KERNAL_NAME_MAX + 1];
-    int32_t            err;           /* ERR: the number of the last error, 0 if none */
-    uint32_t           erl;           /* ERL: the line of the last error ON ERROR took */
-    handler_t          handler;       /* ON ERROR GOTO's */
-    catch_t            main_catch;    /* the main program's */
-    cell_list_t        objects;       /* to destroy as their blocks end (objects.c) */
-    cell_list_t        temporaries;   /* to destroy as their statements end */
-    cell_list_t        statics;       /* STATIC records, to destroy as the program ends */
-    cell_list_t        orphans;       /* cells references were moved to (references.c) */
-    cell_list_t        outer_orphans; /* the prompt's, while a program runs */
-    const ast_node_t  *shutdown;      /* the program whose destructors (SUB name()
+    int32_t            err;         /* ERR: the number of the last error, 0 if none */
+    uint32_t           erl;         /* ERL: the line of the last error ON ERROR took */
+    handler_t          handler;     /* ON ERROR GOTO's */
+    catch_t            main_catch;  /* the main program's */
+    place_list_t       objects;     /* to destroy as their blocks end (objects.c) */
+    cell_list_t        temporaries; /* to destroy as their statements end */
+    place_list_t       statics;     /* STATIC records, to destroy as the program ends */
+    const ast_node_t  *shutdown;    /* the program whose destructors (SUB name()
                                          DESTRUCTOR) are still to run; NULL: none */
 } interp_t;
 
 void    interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *errors);
-void    interp_run(interp_t *in, ast_node_t *program, uint32_t globals);
+void    interp_run(interp_t *in, ast_node_t *program, const symbols_t *symbols);
 void    interp_recover(interp_t *in);
 void    interp_startup(interp_t *in, const ast_node_t *program);
 void    interp_shutdown(interp_t *in);

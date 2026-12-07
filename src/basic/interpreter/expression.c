@@ -11,6 +11,7 @@
 #include "basic/interpreter/runtime.h"
 #include "basic/numeric.h"
 #include "basic/visitors/visitors.h"
+#include "lib/lib.h"
 
 /**
  * A number as text, as STR and & show it.
@@ -27,60 +28,52 @@ basic_string_t *number_text(interp_t *in, cell_t value, uint32_t line) {
 }
 
 /**
- * A value read from where a symbol keeps it, of the symbol's type: a
- * number of the type it was declared with (a cell of zeros is the DOUBLE
- * 0, which becomes the type's 0).
- *
- * @param sym    the variable, field, CONST or FUNCTION
- * @param value  the value
- * @return       it, of the symbol's type
- */
-cell_t typed(const symbol_t *sym, cell_t value) {
-    return sym->type == TYPE_DOUBLE ? numeric_value(value, sym->declared) : value;
-}
-
-/**
- * The cell a variable's value is in: global, or in the frame of the call
- * being run, following a BYREF parameter to the cell it stands for.
+ * Where a variable's slot is: in the frame of the call being run, or a
+ * global one.
  *
  * @param in   the interpreter
- * @param sym  the variable's (or array's, or CONST's) symbol
- * @return     its cell
+ * @param sym  the variable or array
+ * @return     its slot's address
  */
-cell_t *variable_cell(interp_t *in, const symbol_t *sym) {
-    cell_t *c = slot_cell(in, sym);
-    while (c->tag == CELL_REF) {
-        c = c->ref;
+uint8_t *slot_address(interp_t *in, const symbol_t *sym) {
+    if (sym->flags & SYM_LOCAL) {
+        return in->frame->bytes + sym->offset;
     }
-    return c;
+    return in->globals[sym->slot].at;
 }
 
 /**
- * A variable's own slot: in the current frame or a global one. It may
- * hold a reference to the cell the variable stands for (variable_cell).
+ * Where a variable's value lives: its slot, or what the address in it
+ * stands for (a BYREF parameter's, a reference's, THIS, an array
+ * parameter's, a WITH's: symbols_holds_address). An array's is the whole
+ * array.
  *
  * @param in   the interpreter
- * @param sym  the variable
- * @return     its slot
+ * @param sym  the variable's (or array's) symbol
+ * @return     its place
  */
-cell_t *slot_cell(interp_t *in, const symbol_t *sym) {
-    return (sym->flags & SYM_LOCAL) ? &in->frame->cells[sym->slot] : &in->globals[sym->slot];
+place_t variable_place(interp_t *in, const symbol_t *sym) {
+    uint8_t *at = slot_address(in, sym);
+    if (symbols_holds_address(sym)) {
+        at = address_read(at);
+    }
+    return (place_t){ .at = at, .sym = sym, .array = sym->kind == SYM_ARRAY };
 }
 
 /**
- * The cell of an array element.
+ * The place of an array element.
  *
  * @param in    the interpreter
  * @param name  the NAME with its indexes
- * @return      the element's cell; raises the errors of index_array
+ * @return      the element's place; raises the errors of index_array
  */
-cell_t *element_cell(interp_t *in, const ast_node_t *name) {
+place_t element_place(interp_t *in, const ast_node_t *name) {
     int64_t  index[ARRAY_DIMENSIONS_MAX];
     uint32_t count = eval_indexes(in, name->a, index, name->line);
 
     /* The array is looked up after the indexes, which may call a FUNCTION
      * that resizes it. */
-    return index_array(in, variable_cell(in, name->symbol)->array, index, count, name->line);
+    return index_array(in, variable_place(in, name->symbol), index, count, name->line);
 }
 
 /**
@@ -105,66 +98,22 @@ uint32_t eval_indexes(interp_t *in, const ast_node_t *list, int64_t *index, uint
 }
 
 /**
- * The cell of an array's element at the given indexes.
+ * The place of an array's element at the given indexes.
  *
  * @param in     the interpreter
- * @param a      the array; NULL if not sized yet
+ * @param whole  the whole array's place
  * @param index  the indexes
  * @param count  how many
  * @param line   the program line, for the error
- * @return       the element's cell; raises OUT OF BOUNDS ARRAY ACCESS for
+ * @return       the element's place; raises OUT OF BOUNDS ARRAY ACCESS for
  *               an index outside the bounds or an array not sized yet,
  *               WRONG NUMBER OF DIMENSIONS for the wrong number of indexes
  */
-cell_t *index_array(interp_t *in, basic_array_t *a, const int64_t *index, uint32_t count,
+place_t index_array(interp_t *in, place_t whole, const int64_t *index, uint32_t count,
                     uint32_t line) {
-    if (!a) {
-        interp_raise(in, BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, line);
-    }
-    if (a->dimensions != count) {
-        interp_raise(in, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, line);
-    }
-    uint64_t at = 0;
-    for (uint32_t d = 0; d < count; d++) {
-        if (index[d] < a->lower[d] || index[d] > a->upper[d]) {
-            interp_raise(in, BASIC_ERR_OUT_OF_BOUNDS_ARRAY_ACCESS, line);
-        }
-        at = at * (uint64_t)(a->upper[d] - a->lower[d] + 1) + (uint64_t)(index[d] - a->lower[d]);
-    }
-    return &a->cells[at];
-}
-
-/**
- * Puts a record where a record of a TYPE goes when either is of a TYPE
- * that extends that one, as FreeBASIC copies it: only the fields of the
- * TYPE wanted. Into a record already there they are copied, and it keeps its
- * TYPE (a BYREF parameter's record may extend that one too); else the
- * record is cut down to those fields and is of that TYPE.
- *
- * @param in     the interpreter
- * @param type   the TYPE wanted
- * @param dst    the cell
- * @param value  the record, which the cell takes over
- * @param line   the program line, for errors
- */
-static void slice(interp_t *in, const symbol_t *type, cell_t *dst, cell_t value, uint32_t line) {
-    basic_record_t *from = value.record;
-    if (dst->tag == CELL_RECORD) {
-        for (uint32_t i = 0; i < type->frame; i++) {
-            fill_cell(in, &dst->record->cells[i], from->cells[i], line);
-            from->cells[i] = cell_number(0);
-        }
-        cell_clear(in->heap, &value);
-        return;
-    }
-
-    /* The fields of the TYPEs that extend it go, never made in the copy. */
-    for (uint32_t i = type->frame; i < from->count; i++) {
-        cell_clear(in->heap, &from->cells[i]);
-    }
-    from->count = type->frame;
-    from->type  = type;
-    cell_move(in->heap, dst, value);
+    _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
+    const fb_array_t   *a = array_view(whole, (fb_array_t *)room);
+    return place_at(array_element(in, a, index, count, line), whole.sym);
 }
 
 /**
@@ -229,47 +178,16 @@ cell_t fixed_view(interp_t *in, const ast_node_t *node, cell_t value) {
 }
 
 /**
- * Puts a value into a variable's or element's cell, converted to the type
- * it was declared with (a record of a TYPE that extends the one declared is
- * cut down to it: slice). A STRING * n keeps n characters of a string, a
- * ZSTRING * n n - 1 and none from its first NUL on, as fbc's
- * fb_StrAssign copies them (a STRING * n is padded when read whole:
- * fixed_view). The cell takes over the value.
+ * The value a place holds, as a name or member reads it: a STRING * n or
+ * ZSTRING * n as fixed_view gives it.
  *
- * @param in     the interpreter
- * @param sym    the variable's symbol, for its type
- * @param dst    the cell
- * @param value  the value, of the variable's type (a number of any)
- * @param line   the program line, for errors
+ * @param in    the interpreter
+ * @param node  the NAME or MEMBER read
+ * @param p     its place
+ * @return      the value, which the caller owns
  */
-void store(interp_t *in, const symbol_t *sym, cell_t *dst, cell_t value, uint32_t line) {
-    if (sym->type == TYPE_DOUBLE) {
-        value = numeric_value(value, sym->declared);
-    }
-    if (sym->type == TYPE_STRING && sym->width) {
-        bool zstring = sym->flags & SYM_ZSTRING;
-        value        = cut_string(in, value, zstring, sym->width - zstring, line);
-    }
-    bool other = value.tag == CELL_RECORD
-                 && (value.record->type != sym->record
-                     || (dst->tag == CELL_RECORD && dst->record->type != sym->record));
-    if (sym->type == TYPE_RECORD && sym->record && other) {
-        slice(in, sym->record, dst, value, line);
-        return;
-    }
-    if (sym->type == TYPE_RECORD) {
-        fill_cell(in, dst, value, line); /* in place: what refers into it still does */
-        return;
-    }
-
-    /* A string whose ending NUL s[LEN(s)] wrote over is copied, as fbc
-     * copies every string it assigns: the copy ends in a NUL of its own. */
-    if (value.tag == CELL_STRING && value.string && value.string->text[value.string->length]) {
-        basic_string_t *was = value.string;
-        value               = cell_string(string_new(in->heap, was->text, was->length, line));
-        string_release(in->heap, was);
-    }
-    cell_move(in->heap, dst, value);
+cell_t read_place(interp_t *in, const ast_node_t *node, place_t p) {
+    return fixed_view(in, node, place_read(in, p, node->line));
 }
 
 /**
@@ -286,7 +204,7 @@ void assign(interp_t *in, const ast_node_t *target, cell_t value) {
         char_write(in, &at, value);
         return;
     }
-    store(in, target->symbol, target_cell(in, target), value, target->line);
+    place_write(in, target_place(in, target), value, target->line);
 }
 
 /**
@@ -372,12 +290,14 @@ static cell_t eval_name(interp_t *in, const ast_node_t *node) {
     /* A CONST is its value, of its type, wherever it is used: fbc knows
      * it before the program runs, even where a GOTO skipped the CONST. */
     if (sym->kind == SYM_CONST) {
-        cell_t value = cell_number(0);
-        store(in, sym, &value, eval(in, sym->node->b), node->line);
-        return value;
+        cell_t value = eval(in, sym->node->b);
+        if (sym->type != TYPE_DOUBLE) {
+            return value;
+        }
+        return numeric_value(value, sym->declared == TOK_NONE ? TOK_DOUBLE : sym->declared);
     }
-    const cell_t *cell = sym->kind == SYM_ARRAY ? element_cell(in, node) : variable_cell(in, sym);
-    return fixed_view(in, node, typed(sym, cell_clone(in->heap, cell, node->line)));
+    place_t p = sym->kind == SYM_ARRAY ? element_place(in, node) : variable_place(in, sym);
+    return read_place(in, node, p);
 }
 
 /**
@@ -460,9 +380,8 @@ static cell_t binary(interp_t *in, const ast_node_t *node) {
  * @return      true if it is
  */
 static bool eval_is(interp_t *in, const ast_node_t *node) {
-    const cell_t   *cell = symbols_is_place(node->a) ? target_cell(in, node->a)
-                                                     : temporary(in, eval(in, node->a), node->line);
-    const symbol_t *type = cell->tag == CELL_RECORD ? cell->record->type : node->a->symbol->record;
+    const uint8_t  *bytes = record_address(in, node->a);
+    const symbol_t *type  = record_type(bytes, node->a->symbol->record);
     return type == node->symbol || symbols_base_level(type, node->symbol) > 0;
 }
 

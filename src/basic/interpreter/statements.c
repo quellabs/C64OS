@@ -15,6 +15,7 @@
  * it (a FOR's start, a loop's first test, an IF's condition).
  */
 #include "basic/interpreter/runtime.h"
+#include "lib/lib.h"
 
 static flow_t exec_statement(interp_t *in, const ast_node_t *node);
 
@@ -258,7 +259,7 @@ static for_range_t for_start(interp_t *in, const ast_node_t *node, bool enter) {
     r.up        = numeric_unsigned(r.step.kind) || numeric_double(&r.step) >= 0;
     temporaries_destroy(in, mark, node->line);
     if (!enter) {
-        store(in, sym, variable_cell(in, sym), from, node->line);
+        place_write(in, variable_place(in, sym), from, node->line);
     }
     return r;
 }
@@ -287,8 +288,9 @@ static flow_t exec_for(interp_t *in, const ast_node_t *node) {
     flow_t pass = FLOW_NEXT;
     for (;;) {
         interp_poll(in, node->line);
-        cell_t value = typed(sym, *variable_cell(in, sym));
-        cell_t goes =
+        place_t at    = variable_place(in, sym);
+        cell_t  value = place_read(in, at, node->line);
+        cell_t  goes =
             operate(in, r.up ? TOK_LESS_EQUAL : TOK_GREATER_EQUAL, value, r.end, node->line);
         if (!enter && goes.whole == 0) {
             return FLOW_NEXT;
@@ -298,9 +300,10 @@ static flow_t exec_for(interp_t *in, const ast_node_t *node) {
         if (!loop_goes_on(flow, FLOW_EXIT_FOR, FLOW_CONTINUE_FOR, &pass)) {
             return pass;
         }
-        cell_t *cell = variable_cell(in, sym);
-        store(in, sym, cell, operate(in, TOK_PLUS, typed(sym, *cell), r.step, node->line),
-              node->line);
+        at = variable_place(in, sym);
+        place_write(in, at,
+                    operate(in, TOK_PLUS, place_read(in, at, node->line), r.step, node->line),
+                    node->line);
     }
 }
 
@@ -464,7 +467,7 @@ static flow_t exec_select(interp_t *in, const ast_node_t *node) {
  * @param shape  receives the dimensions and bounds
  * @param line   the program line, for the error
  */
-void array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, uint32_t line) {
+void array_shape(interp_t *in, const ast_node_t *range, array_shape_t *shape, uint32_t line) {
     shape->dimensions = 0;
     for (; range; range = range->next) {
         if (shape->dimensions == ARRAY_DIMENSIONS_MAX) {
@@ -480,72 +483,84 @@ void array_shape(interp_t *in, const ast_node_t *range, basic_array_t *shape, ui
  * Destroys the elements REDIM PRESERVE cuts off an array, the last first.
  *
  * @param in     the interpreter
- * @param a      the array
+ * @param whole  the whole array's place, its descriptor
  * @param shape  its new dimensions and bounds
  * @param line   the program line, for errors
  */
-static void cut_elements(interp_t *in, basic_array_t *a, const basic_array_t *shape,
-                         uint32_t line) {
-    uint64_t count = 1;
+static void cut_elements(interp_t *in, place_t whole, const array_shape_t *shape, uint32_t line) {
+    const fb_array_t *a     = (const fb_array_t *)whole.at;
+    uint64_t          count = 1;
     for (uint32_t d = 0; d < shape->dimensions; d++) {
         count *= shape->upper[d] >= shape->lower[d] ? shape->upper[d] - shape->lower[d] + 1 : 0;
     }
-    for (uint64_t i = a->count; i-- > count;) {
-        destroy_cell(in, &a->cells[i], line);
+    for (uint64_t i = array_count(a); i-- > count;) {
+        destroy_place(in, place_at(a->ptr + i * (uint64_t)a->element_len, whole.sym), line);
     }
 }
 
 /**
- * The cell of an array a REDIM sizes: a variable's, or a record's field's
+ * The place of an array a REDIM sizes: a variable's, or a record's field's
  * (REDIM r.list(5)).
  *
  * @param in    the interpreter
  * @param decl  the REDIM's DECL
- * @return      the cell
+ * @return      the whole array's place
  */
-static cell_t *redim_cell(interp_t *in, const ast_node_t *decl) {
+static place_t redim_place(interp_t *in, const ast_node_t *decl) {
     bool field = decl->d && !(decl->symbol->flags & SYM_STATIC_MEMBER);
-    return field ? target_cell(in, decl->d) : variable_cell(in, decl->symbol);
+    return field ? target_place(in, decl->d) : variable_place(in, decl->symbol);
+}
+
+/**
+ * Sizes an array anew (DIM with bounds, REDIM): its new elements are made,
+ * records and all, before the array is looked up (making a record may run
+ * a FUNCTION: a field's starting value), then they take the place of what
+ * it held, which is given back (destroyed before by the caller).
+ *
+ * @param in    the interpreter
+ * @param decl  the DECL, with its bounds
+ * @param shape its dimensions and bounds
+ */
+static void new_array(interp_t *in, const ast_node_t *decl, const array_shape_t *shape) {
+    const symbol_t     *sym                   = decl->symbol;
+    _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM] = { 0 };
+    place_t             made                  = { room, sym, true };
+    array_make(in, made, shape, !(sym->flags & (SYM_DYNAMIC | SYM_VAR_LENGTH)), decl->line);
+    if (decl->b) {
+        fill_array(in, made, decl->b);
+    }
+
+    place_t whole = redim_place(in, decl);
+    memory_release(in->heap, whole.at, sym, true);
+    memcpy(whole.at, room, sizeof(fb_array_t) + shape->dimensions * sizeof(fb_dimension_t));
 }
 
 /**
  * Sizes an array (DIM with bounds, REDIM): a new one, or with PRESERVE
- * the old one reshaped.
+ * the old one reshaped, its records kept, those for new elements made and
+ * those cut off destroyed.
  *
  * @param in        the interpreter
  * @param decl      the DECL, with its bounds
  * @param preserve  whether to keep the elements
  */
 static void size_array(interp_t *in, const ast_node_t *decl, bool preserve) {
-    const symbol_t *record = decl->symbol->record;
-    basic_array_t   shape;
+    array_shape_t shape;
     array_shape(in, decl->a, &shape, decl->line);
-
-    /* A new array is made, records and all, before the cell is looked up:
-     * making a record may run a FUNCTION (a field's starting value). */
-    cell_t value = { .tag = CELL_ARRAY, .array = NULL };
     if (!preserve) {
-        value.array        = array_make(in, &shape, record, decl->line);
-        value.array->fixed = !(decl->symbol->flags & (SYM_DYNAMIC | SYM_VAR_LENGTH));
-        if (decl->b) {
-            fill_array(in, value.array, decl->b, decl->symbol);
-        }
+        new_array(in, decl, &shape);
+        return;
     }
 
-    /* PRESERVE keeps the elements, and makes records for the new ones;
-     * those cut off are destroyed. */
-    cell_t *cell = redim_cell(in, decl);
-    if (preserve && cell->array) {
-        cut_elements(in, cell->array, &shape, decl->line);
-        references_detach(in, cell, false, decl->line); /* its cells move */
-        uint64_t kept = cell->array->count;
-        value.array   = array_resize(in->heap, cell->array, &shape, decl->line);
-        cell->array   = NULL;
-        make_elements(in, value.array, kept, record, decl->line);
-    } else if (preserve) {
-        value.array = array_make(in, &shape, record, decl->line);
+    place_t     whole = redim_place(in, decl);
+    fb_array_t *a     = (fb_array_t *)whole.at;
+    if (!a->ptr) {
+        array_make(in, whole, &shape, false, decl->line);
+        return;
     }
-    cell_move(in->heap, cell, value);
+    cut_elements(in, whole, &shape, decl->line);
+    uint64_t kept = array_reshape(in, a, whole.sym, &shape, decl->line);
+    make_elements(in, whole, kept, decl->line);
 }
 
 /**
@@ -575,11 +590,11 @@ static bool first_time_only(const symbol_t *sym, ast_node_t *decl) {
  * @param decl  its DECL
  */
 static void keep_declared(interp_t *in, const ast_node_t *decl) {
-    cell_t *cell = variable_cell(in, decl->symbol);
+    place_t p = variable_place(in, decl->symbol);
     if ((decl->symbol->flags & SYM_STATIC) && decl->symbol->node == decl) {
-        statics_add(in, cell, decl->symbol, decl->line);
+        statics_add(in, p, decl->line);
     } else {
-        objects_add(in, cell, decl->symbol, decl->line);
+        objects_add(in, p, decl->line);
     }
 }
 
@@ -598,9 +613,7 @@ static void exec_redim(interp_t *in, const ast_node_t *node) {
             continue;
         }
         if (!preserve) {
-            cell_t *cell = redim_cell(in, decl);
-            destroy_cell(in, cell, decl->line);
-            references_detach(in, cell, true, decl->line);
+            destroy_place(in, redim_place(in, decl), decl->line);
         }
         size_array(in, decl, preserve);
         if (!decl->d) {
@@ -612,20 +625,22 @@ static void exec_redim(interp_t *in, const ast_node_t *node) {
 /**
  * Gives a fixed array's elements back as they started, in place, as
  * FreeBASIC clears its memory: numbers 0, strings "", and records made
- * again into the records there (fill_cell), so that what refers into them
- * still does.
+ * again where they are, so that what refers into them still does.
  *
- * @param in      the interpreter
- * @param a       the array, its records destroyed
- * @param record  the elements' TYPE; NULL for an array of no records
- * @param line    the program line, for errors
+ * @param in     the interpreter
+ * @param a      the array's descriptor, its records destroyed
+ * @param sym    the array, for its elements' type
+ * @param line   the program line, for errors
  */
-static void clear_elements(interp_t *in, basic_array_t *a, const symbol_t *record, uint32_t line) {
-    for (uint64_t i = 0; i < a->count; i++) {
+static void clear_elements(interp_t *in, const fb_array_t *a, const symbol_t *sym, uint32_t line) {
+    const symbol_t *record = place_record(sym);
+    uint64_t        count  = array_count(a);
+    for (uint64_t i = 0; i < count; i++) {
+        uint8_t *element = a->ptr + i * (uint64_t)a->element_len;
+        memory_release(in->heap, element, sym, false);
+        memset(element, 0, (size_t)a->element_len);
         if (record) {
-            fill_cell(in, &a->cells[i], record_make(in, record, line), line);
-        } else {
-            cell_clear(in->heap, &a->cells[i]);
+            record_build(in, element, record, line);
         }
     }
 }
@@ -634,46 +649,41 @@ static void clear_elements(interp_t *in, basic_array_t *a, const symbol_t *recor
  * Runs ERASE, as FreeBASIC's fb_ArrayClear and fb_ArrayErase do: an array
  * whose bounds are fixed gets its elements back as they started, its
  * records destroyed and made again where they are; any other is freed,
- * its records destroyed, and has no elements until REDIM sizes it again
- * (references into it go to orphans: references.c).
+ * its records destroyed, and has no elements until REDIM sizes it again.
  *
  * @param in    the interpreter
  * @param node  the ERASE
  */
 static void exec_erase(interp_t *in, const ast_node_t *node) {
     for (const ast_node_t *target = node->a; target; target = target->next) {
-        cell_t *cell = array_cell(in, target);
-        if (cell->tag != CELL_ARRAY || !cell->array) {
+        place_t             whole = array_place(in, target);
+        _Alignas(8) uint8_t room[ARRAY_VIEW_ROOM];
+        const fb_array_t   *a = array_view(whole, (fb_array_t *)room);
+        if (!a->ptr) {
             continue;
         }
-        destroy_cell(in, cell, node->line);
-        basic_array_t *a = cell->array;
-        if (!a->fixed) {
-            references_detach(in, cell, true, node->line);
-            cell_move(in->heap, cell, (cell_t){ .tag = CELL_ARRAY, .array = NULL });
-            continue;
+        destroy_place(in, whole, node->line);
+        if (a->flags & FB_ARRAY_FIXED) {
+            clear_elements(in, a, whole.sym, node->line);
+        } else {
+            memory_release(in->heap, whole.at, whole.sym, true);
         }
-        clear_elements(in, a, target->symbol->record, node->line);
     }
 }
 
 /**
- * Makes a reference (DIM BYREF, VAR BYREF) refer to the cell its starting
+ * Makes a reference (DIM BYREF, VAR BYREF) refer to the place its starting
  * value names, as it is when the declaration runs: its slot holds the
- * reference, which variable_cell follows. What it refers to is not its
+ * address, which variable_place follows. What it refers to is not its
  * own: nothing is destroyed with it.
  *
  * @param in    the interpreter
  * @param decl  the reference's DECL
  */
 static void bind_reference(interp_t *in, const ast_node_t *decl) {
-    cell_t *target = reference(in, decl->b);
-    cell_t *slot   = slot_cell(in, decl->symbol);
-    cell_t  was    = *slot;
-    *slot          = (cell_t){ .tag = CELL_REF, .ref = target };
-    if (was.tag == CELL_REF && in->orphans.count > 0) {
-        orphans_release(in, was.ref, NULL); /* one it referred to before */
-    }
+    place_t target = { 0 };
+    reference(in, decl->b, &target);
+    address_write(slot_address(in, decl->symbol), target.at);
 }
 
 /**
@@ -685,18 +695,16 @@ static void bind_reference(interp_t *in, const ast_node_t *decl) {
  */
 static void dim_start(interp_t *in, const ast_node_t *decl) {
     const symbol_t *sym = decl->symbol;
-    if (sym->kind == SYM_ARRAY) {
-        references_detach(in, variable_cell(in, sym), true, decl->line); /* run again */
-    }
     if (sym->kind == SYM_ARRAY && !(sym->flags & SYM_DYNAMIC)) {
         size_array(in, decl, false);
     } else if (sym->kind == SYM_ARRAY) {
-        cell_clear(in->heap, variable_cell(in, sym));
+        memory_release(in->heap, variable_place(in, sym).at, sym, true);
     } else {
-        cell_t value = decl->b       ? settle_start(in, decl->b, eval(in, decl->b))
-                       : sym->record ? record_make(in, sym->record, decl->line)
-                                     : cell_number(0);
-        store(in, sym, variable_cell(in, sym), value, decl->line);
+        cell_t value = decl->b                    ? settle_start(in, decl->b, eval(in, decl->b))
+                       : sym->record              ? record_make(in, sym->record, decl->line)
+                       : sym->type == TYPE_STRING ? cell_string(NULL)
+                                                  : cell_number(0);
+        place_write(in, variable_place(in, sym), value, decl->line);
     }
 }
 
@@ -753,9 +761,9 @@ static void exec_dim(interp_t *in, ast_node_t *node) {
         }
         dim_start(in, decl);
         if (node->flags & AST_STATIC) {
-            statics_add(in, variable_cell(in, sym), sym, decl->line);
+            statics_add(in, variable_place(in, sym), decl->line);
         } else {
-            objects_add(in, variable_cell(in, sym), sym, decl->line);
+            objects_add(in, variable_place(in, sym), decl->line);
         }
     }
 }
@@ -774,7 +782,7 @@ static bool start_valued(interp_t *in, const ast_node_t *decl) {
         return false;
     }
     cell_t value = settle_start(in, decl->b, eval(in, decl->b));
-    store(in, decl->symbol, variable_cell(in, decl->symbol), value, decl->line);
+    place_write(in, variable_place(in, decl->symbol), value, decl->line);
     return true;
 }
 
@@ -792,7 +800,7 @@ static void static_dim(interp_t *in, const ast_node_t *decl) {
         return;
     }
     dim_start(in, decl);
-    statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+    statics_add(in, variable_place(in, decl->symbol), decl->line);
 }
 
 /**
@@ -805,7 +813,7 @@ static void static_dim(interp_t *in, const ast_node_t *decl) {
 static void static_var(interp_t *in, const ast_node_t *node) {
     for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
         if (start_valued(in, decl)) {
-            statics_add(in, variable_cell(in, decl->symbol), decl->symbol, decl->line);
+            statics_add(in, variable_place(in, decl->symbol), decl->line);
         }
     }
 }
@@ -898,10 +906,6 @@ static cell_t compound(interp_t *in, const ast_node_t *node, cell_t old, cell_t 
         string_release(in->heap, right);
         return result;
     }
-
-    if (node->a->symbol) {
-        old = typed(node->a->symbol, old);
-    }
     return operate(in, node->op, old, add, node->line);
 }
 
@@ -935,10 +939,64 @@ static void exec_assign(interp_t *in, const ast_node_t *node) {
         return;
     }
     if (node->op != TOK_EQUAL) {
-        cell_t old = cell_copy(target_cell(in, node->a));
+        cell_t old = read_place(in, node->a, target_place(in, node->a));
         value      = compound(in, node, old, value);
     }
     assign(in, node->a, value);
+}
+
+/**
+ * One side of a SWAP: a character of a string, s[i], or a place.
+ */
+typedef struct {
+    bool         character;
+    char_place_t at;
+    place_t      place;
+} swapped_t;
+
+/**
+ * Finds one side of a SWAP of characters.
+ *
+ * @param in    the interpreter
+ * @param node  the INDEX, or the NAME or MEMBER
+ * @return      the side
+ */
+static swapped_t swap_side(interp_t *in, const ast_node_t *node) {
+    swapped_t side = { .character = node->kind == AST_INDEX };
+    if (side.character) {
+        side.at = char_place(in, node);
+    } else {
+        side.place = target_place(in, node);
+    }
+    return side;
+}
+
+/**
+ * Reads one side of a SWAP of characters.
+ *
+ * @param in    the interpreter
+ * @param side  the side
+ * @param line  the program line, for errors
+ * @return      its number
+ */
+static cell_t swap_read(interp_t *in, const swapped_t *side, uint32_t line) {
+    return side->character ? char_read(in, &side->at) : place_read(in, side->place, line);
+}
+
+/**
+ * Writes one side of a SWAP of characters.
+ *
+ * @param in     the interpreter
+ * @param side   the side
+ * @param value  the number, fitted to its type
+ * @param line   the program line, for errors
+ */
+static void swap_write(interp_t *in, const swapped_t *side, cell_t value, uint32_t line) {
+    if (side->character) {
+        char_write(in, &side->at, value);
+    } else {
+        place_write(in, side->place, value, line);
+    }
 }
 
 /**
@@ -949,38 +1007,19 @@ static void exec_assign(interp_t *in, const ast_node_t *node) {
  * @param node  the SWAP
  */
 static void swap_characters(interp_t *in, const ast_node_t *node) {
-    char_place_t at_a = { 0 }, at_b = { 0 };
-    cell_t      *a = NULL, *b = NULL;
-    if (node->a->kind == AST_INDEX) {
-        at_a = char_place(in, node->a);
-    } else {
-        a = target_cell(in, node->a);
-    }
-    if (node->b->kind == AST_INDEX) {
-        at_b = char_place(in, node->b);
-    } else {
-        b = target_cell(in, node->b);
-    }
-
-    cell_t was_a = a ? *a : char_read(in, &at_a);
-    cell_t was_b = b ? *b : char_read(in, &at_b);
-    if (a) {
-        store(in, node->a->symbol, a, was_b, node->line);
-    } else {
-        char_write(in, &at_a, was_b);
-    }
-    if (b) {
-        store(in, node->b->symbol, b, was_a, node->line);
-    } else {
-        char_write(in, &at_b, was_a);
-    }
+    swapped_t a     = swap_side(in, node->a);
+    swapped_t b     = swap_side(in, node->b);
+    cell_t    was_a = swap_read(in, &a, node->line);
+    cell_t    was_b = swap_read(in, &b, node->line);
+    swap_write(in, &a, was_b, node->line);
+    swap_write(in, &b, was_a, node->line);
 }
 
 /**
  * Runs SWAP a, b. A number goes into the other variable fitted to its
  * type, as an assignment does, and so does a string into a STRING * n
  * or ZSTRING * n, read up to its first NUL from one (fbc's fb_StrSwap);
- * other strings and records change places.
+ * other strings and records change places, byte by byte.
  *
  * @param in    the interpreter
  * @param node  the SWAP
@@ -990,22 +1029,17 @@ static void exec_swap(interp_t *in, const ast_node_t *node) {
         swap_characters(in, node);
         return;
     }
-    cell_t *a = target_cell(in, node->a);
-    cell_t *b = target_cell(in, node->b);
-    if (node->a->type == TYPE_STRING && (node->a->symbol->width || node->b->symbol->width)) {
-        cell_t was = fixed_view(in, node->a, cell_clone(in->heap, a, node->line));
-        store(in, node->a->symbol, a, fixed_view(in, node->b, cell_clone(in->heap, b, node->line)),
-              node->line);
-        store(in, node->b->symbol, b, was, node->line);
+    place_t a     = target_place(in, node->a);
+    place_t b     = target_place(in, node->b);
+    bool    fixed = node->a->symbol->width || node->b->symbol->width;
+    if (node->a->type == TYPE_DOUBLE || (node->a->type == TYPE_STRING && fixed)) {
+        cell_t was_a = read_place(in, node->a, a);
+        cell_t was_b = read_place(in, node->b, b);
+        place_write(in, a, was_b, node->line);
+        place_write(in, b, was_a, node->line);
         return;
     }
-    if (node->a->type == TYPE_DOUBLE) {
-        cell_t was = *a;
-        store(in, node->a->symbol, a, *b, node->line);
-        store(in, node->b->symbol, b, was, node->line);
-        return;
-    }
-    swap_cells(in, a, b, node->a->symbol->record, node->line);
+    place_swap(a, b);
 }
 
 /**
@@ -1014,12 +1048,12 @@ static void exec_swap(interp_t *in, const ast_node_t *node) {
  *
  * @param in      the interpreter
  * @param target  the NAME or MEMBER it came from
- * @param dst     its cell, or NULL for no place
+ * @param dst     its place, or NULL for no place
  * @param value   the string, which this takes over
  */
-static void put_back(interp_t *in, const ast_node_t *target, cell_t *dst, cell_t value) {
+static void put_back(interp_t *in, const ast_node_t *target, const place_t *dst, cell_t value) {
     if (dst) {
-        store(in, target->symbol, dst, value, target->line);
+        place_write(in, *dst, value, target->line);
     } else {
         cell_clear(in->heap, &value);
     }
@@ -1041,8 +1075,12 @@ static void exec_mid(interp_t *in, const ast_node_t *node) {
     cell_t  text   = eval(in, node->d);
     int64_t length = node->c ? eval_integer(in, node->c) : -1;
     int64_t start  = eval_integer(in, node->b);
-    cell_t *dst    = symbols_is_place(node->a) ? target_cell(in, node->a) : NULL;
-    cell_t  was    = eval(in, node->a);
+    place_t place;
+    bool    is = symbols_is_place(node->a);
+    if (is) {
+        place = target_place(in, node->a);
+    }
+    cell_t was = eval(in, node->a);
 
     /* How many characters go in, as fb_StrAssignMid counts them. */
     int64_t size = string_length(was.string);
@@ -1063,7 +1101,7 @@ static void exec_mid(interp_t *in, const ast_node_t *node) {
         cell_clear(in->heap, &was);
         was = cell_string(out);
     }
-    put_back(in, node->a, dst, was);
+    put_back(in, node->a, is ? &place : NULL, was);
     cell_clear(in->heap, &text);
 }
 
@@ -1112,10 +1150,14 @@ static cell_t lset_text(interp_t *in, cell_t was, const cell_t *text, bool right
  */
 static void exec_lset(interp_t *in, const ast_node_t *node) {
     cell_t  value = settle(in, node->b, eval(in, node->b));
-    cell_t *dst   = symbols_is_place(node->a) ? target_cell(in, node->a) : NULL;
+    place_t place;
+    bool    is = symbols_is_place(node->a);
+    if (is) {
+        place = target_place(in, node->a);
+    }
     if (value.tag == CELL_RECORD) {
-        if (dst) {
-            store(in, node->a->symbol, dst, value, node->line);
+        if (is) {
+            place_write(in, place, value, node->line);
             return;
         }
         temporary(in, value, node->line);
@@ -1124,7 +1166,7 @@ static void exec_lset(interp_t *in, const ast_node_t *node) {
     }
 
     cell_t was = lset_text(in, eval(in, node->a), &value, node->op == TOK_RSET, node->line);
-    put_back(in, node->a, dst, was);
+    put_back(in, node->a, is ? &place : NULL, was);
     cell_clear(in->heap, &value);
 }
 
@@ -1191,11 +1233,9 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         }
         break;
     }
-    case AST_RESULT: {
-        cell_t value = settle(in, node->a, eval(in, node->a));
-        store(in, in->frame->procedure, &in->frame->result, value, node->line);
+    case AST_RESULT:
+        result_store(in, settle(in, node->a, eval(in, node->a)), node->line);
         break;
-    }
     case AST_PSET:
         exec_pset(in, node);
         break;
@@ -1241,8 +1281,7 @@ static flow_t exec_jump(interp_t *in, const ast_node_t *node) {
                                     : FLOW_CONTINUE_WHILE;
     case AST_RETURN:
         if (node->a) {
-            cell_t value = settle_start(in, node->a, eval(in, node->a));
-            store(in, in->frame->procedure, &in->frame->result, value, node->line);
+            result_store(in, settle_start(in, node->a, eval(in, node->a)), node->line);
         }
         return FLOW_RETURN;
     case AST_GOTO:

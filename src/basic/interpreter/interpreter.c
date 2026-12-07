@@ -1,8 +1,9 @@
 /*
  * The interpreter (interpreter.h): running a program or a line, the
- * global cells, calls of SUBs and FUNCTIONs, and the keyboard.
+ * global variables, calls of SUBs and FUNCTIONs, and the keyboard.
  */
 #include "basic/interpreter/runtime.h"
+#include "lib/lib.h"
 #include "shared/keys.h"
 
 #define CALL_DEPTH_MAX 200 /* calls within calls; each takes C stack */
@@ -44,23 +45,49 @@ __attribute__((noreturn)) void interp_raise(interp_t *in, basic_error_code_t cod
 }
 
 /**
- * Makes room for more global cells, keeping the ones there are. At
- * READY. every line may declare new variables.
+ * Gives a global variable memory of its own, of zeros: one new at READY.,
+ * or one a line declared again with a value of another size (what it held
+ * is given up).
  *
- * @param in     the interpreter
- * @param count  how many are needed
+ * @param in   the interpreter
+ * @param sym  the variable, laid out
  */
-static void reserve_globals(interp_t *in, uint32_t count) {
-    if (count <= in->global_count) {
+static void make_global(interp_t *in, const symbol_t *sym) {
+    global_t *g    = &in->globals[sym->slot];
+    uint64_t  size = symbols_storage(sym);
+    if (g->at && g->size == size) {
+        g->sym = sym;
         return;
     }
-    cell_t *cells = heap_alloc_zero(in->heap, count * sizeof(cell_t), 0);
-    for (uint32_t i = 0; i < in->global_count; i++) {
-        cells[i] = in->globals[i];
+    heap_free(in->heap, g->at);
+    g->at   = heap_alloc_zero(in->heap, size ? size : 1, 0);
+    g->sym  = sym;
+    g->size = size;
+}
+
+/**
+ * Makes room for more global variables, keeping the ones there are, and
+ * gives the new ones memory. At READY. every line may declare new
+ * variables.
+ *
+ * @param in       the interpreter
+ * @param symbols  the main program's symbols: how many global slots, and
+ *                 the variables with them
+ */
+static void reserve_globals(interp_t *in, const symbols_t *symbols) {
+    uint32_t count = symbols->globals;
+    if (count > in->global_count) {
+        global_t *table = heap_alloc_zero(in->heap, count * sizeof(global_t), 0);
+        for (uint32_t i = 0; i < in->global_count; i++) {
+            table[i] = in->globals[i];
+        }
+        heap_free(in->heap, in->globals);
+        in->globals      = table;
+        in->global_count = count;
     }
-    heap_free(in->heap, in->globals);
-    in->globals      = cells;
-    in->global_count = count;
+    for (const symbol_t *v = symbols->slotted; v; v = v->slotted) {
+        make_global(in, v);
+    }
 }
 
 /**
@@ -117,10 +144,10 @@ static void finish(interp_t *in) {
  *
  * @param in       the interpreter
  * @param program  its statements, checked by the semantic analysis
- * @param globals  how many global cells it uses (symbols_t.globals)
+ * @param symbols  the main program's symbols, for its global variables
  */
-void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
-    reserve_globals(in, globals);
+void interp_run(interp_t *in, ast_node_t *program, const symbols_t *symbols) {
+    reserve_globals(in, symbols);
     in->frame    = NULL;
     in->depth    = 0;
     in->request  = REQUEST_NONE;
@@ -153,58 +180,25 @@ void interp_run(interp_t *in, ast_node_t *program, uint32_t globals) {
 }
 
 /**
- * Marks a cell's string or array as still in use, and recounts the
- * string's users.
+ * Marks a set of global variables, and what they hold, as still in use.
  *
- * @param cell  the cell
+ * @param globals  the variables, or NULL
+ * @param count    how many
  */
-static void mark_cell(cell_t *cell) {
-    if (cell->tag == CELL_STRING && cell->string) {
-        basic_string_t *s = cell->string;
-        s->refs           = heap_mark(s) ? s->refs + 1 : 1;
-    } else if (cell->tag == CELL_ARRAY && cell->array) {
-        heap_mark(cell->array);
-        for (uint64_t i = 0; i < cell->array->count; i++) {
-            mark_cell(&cell->array->cells[i]);
-        }
-    } else if (cell->tag == CELL_RECORD) {
-        heap_mark(cell->record);
-        for (uint32_t i = 0; i < cell->record->count; i++) {
-            mark_cell(&cell->record->cells[i]);
-        }
-    }
-}
-
-/**
- * Marks a set of global cells, and what they hold, as still in use.
- *
- * @param cells  the cells, or NULL
- * @param count  how many
- */
-static void mark_globals(cell_t *cells, uint32_t count) {
-    if (!cells) {
+static void mark_globals(global_t *globals, uint32_t count) {
+    if (!globals) {
         return;
     }
-    heap_mark(cells);
+    heap_mark(globals);
     for (uint32_t i = 0; i < count; i++) {
-        mark_cell(&cells[i]);
-    }
-}
-
-/**
- * Marks the orphans references were moved to (references.c), and the
- * list of them, as still in use.
- *
- * @param list  the orphans
- */
-static void mark_orphans(cell_list_t *list) {
-    if (!list->cells) {
-        return;
-    }
-    heap_mark(list->cells);
-    for (uint32_t i = 0; i < list->count; i++) {
-        heap_mark(list->cells[i]);
-        mark_cell(list->cells[i]);
+        const global_t *g = &globals[i];
+        if (!g->at) {
+            continue;
+        }
+        heap_mark(g->at);
+        if (!symbols_holds_address(g->sym)) {
+            memory_mark(g->at, g->sym, g->sym->kind == SYM_ARRAY);
+        }
     }
 }
 
@@ -223,21 +217,20 @@ void interp_recover(interp_t *in) {
     in->data_count = 0;
 
     /* Nothing more is destroyed: the lists go with the rest. */
-    in->objects     = (cell_list_t){ 0 };
+    in->objects     = (place_list_t){ 0 };
     in->temporaries = (cell_list_t){ 0 };
-    in->statics     = (cell_list_t){ 0 };
+    in->statics     = (place_list_t){ 0 };
 
-    /* A reference in a global slot (a WITH's the error left too) goes if
-     * what it refers to was in a call's frame; the orphans stay. */
+    /* A reference or WITH in a global slot may hold the address of what
+     * was in a call's frame: it is forgotten. */
     for (uint32_t i = 0; in->globals && i < in->global_count; i++) {
-        if (in->globals[i].tag == CELL_REF && !references_alive(in, in->globals[i].ref)) {
-            in->globals[i] = cell_number(0);
+        global_t *g = &in->globals[i];
+        if (g->at && symbols_holds_address(g->sym)) {
+            memset(g->at, 0, g->size);
         }
     }
     mark_globals(in->globals, in->global_count);
     mark_globals(in->outer_globals, in->outer_count);
-    mark_orphans(&in->orphans);
-    mark_orphans(&in->outer_orphans);
     heap_sweep(in->heap);
 
     /* A directory or file DIR or TYPE was reading when stopped. */
@@ -257,9 +250,12 @@ void interp_recover(interp_t *in) {
  */
 void interp_clear(interp_t *in) {
     for (uint32_t i = 0; i < in->global_count; i++) {
-        cell_clear(in->heap, &in->globals[i]);
+        global_t *g = &in->globals[i];
+        if (g->at && !symbols_holds_address(g->sym)) {
+            memory_release(in->heap, g->at, g->sym, g->sym->kind == SYM_ARRAY);
+        }
+        heap_free(in->heap, g->at);
     }
-    orphans_free(in);
     heap_free(in->heap, in->globals);
     in->globals      = NULL;
     in->global_count = 0;
@@ -275,10 +271,8 @@ void interp_clear(interp_t *in) {
 void interp_enter_program(interp_t *in) {
     in->outer_globals = in->globals;
     in->outer_count   = in->global_count;
-    in->outer_orphans = in->orphans;
     in->globals       = NULL;
     in->global_count  = 0;
-    in->orphans       = (cell_list_t){ 0 };
     in->in_program    = true;
     in->key_count     = 0;
     in->err           = 0;
@@ -299,10 +293,8 @@ void interp_leave_program(interp_t *in) {
     interp_clear(in);
     in->globals       = in->outer_globals;
     in->global_count  = in->outer_count;
-    in->orphans       = in->outer_orphans;
     in->outer_globals = NULL;
     in->outer_count   = 0;
-    in->outer_orphans = (cell_list_t){ 0 };
     in->in_program    = false;
     in->key_count     = 0;
     interp_close_files(in);
@@ -311,32 +303,62 @@ void interp_leave_program(interp_t *in) {
 }
 
 /**
- * The cell a BYREF argument or a reference refers to: a variable, an
+ * The place a BYREF argument or a reference refers to: a variable, an
  * array element or a field of one of them.
  *
- * @param in   the interpreter
- * @param arg  the argument
- * @return     its cell, or NULL if it is some other expression, which is
- *             then passed by value
+ * @param in     the interpreter
+ * @param arg    the argument
+ * @param place  gets the place
+ * @return       true if it is one; false for some other expression, which
+ *               is then passed by value
  */
-cell_t *reference(interp_t *in, const ast_node_t *arg) {
+bool reference(interp_t *in, const ast_node_t *arg, place_t *place) {
     if (arg->kind == AST_MEMBER) {
-        return symbols_is_place(arg) ? target_cell(in, arg) : NULL;
+        if (!symbols_is_place(arg)) {
+            return false;
+        }
+        *place = target_place(in, arg);
+        return true;
     }
     if (arg->kind != AST_NAME) {
-        return NULL;
+        return false;
     }
     if (arg->symbol->kind == SYM_VARIABLE) {
-        return variable_cell(in, arg->symbol);
+        *place = variable_place(in, arg->symbol);
+        return true;
     }
     if (arg->symbol->kind == SYM_ARRAY && arg->a) {
-        return element_cell(in, arg);
+        *place = element_place(in, arg);
+        return true;
     }
-    return NULL;
+    return false;
 }
 
 /**
- * The cell a BYREF STRING parameter refers to when given a STRING * n or
+ * Notes a copy a call's parameter refers to, to put back or let go when
+ * the call ends (copy_back): a box of zeros of the parameter's type.
+ *
+ * @param in     the interpreter
+ * @param f      the new frame
+ * @param kind   what it is a copy of
+ * @param param  the parameter
+ * @param size   the box's bytes
+ * @param line   the program line, for OUT OF MEMORY
+ * @return       the note, its box made
+ */
+static copy_back_t *copy_note(interp_t *in, frame_t *f, copy_kind_t kind, const symbol_t *param,
+                              uint64_t size, uint32_t line) {
+    copy_back_t *copy = heap_alloc_zero(in->heap, sizeof(copy_back_t), line);
+    copy->kind        = kind;
+    copy->param       = param;
+    copy->box         = heap_alloc_zero(in->heap, size, line);
+    copy->next        = f->copies;
+    f->copies         = copy;
+    return copy;
+}
+
+/**
+ * What a BYREF STRING parameter refers to when given a STRING * n or
  * ZSTRING * n, as fbc passes them (hCheckArgForStringParam): a STRING of
  * its own with the text up to the first NUL. A STRING * n gets it back
  * when the call ends (copy_back); what the procedure does to a ZSTRING *
@@ -345,42 +367,58 @@ cell_t *reference(interp_t *in, const ast_node_t *arg) {
  * @param in     the interpreter
  * @param f      the new frame
  * @param arg    the argument, a variable, element or field
- * @param place  its cell
- * @return       the cell to refer to
+ * @param param  the parameter
+ * @param place  the argument's place
+ * @return       the address to refer to
  */
-static cell_t *copy_in(interp_t *in, frame_t *f, const ast_node_t *arg, cell_t *place) {
-    copy_back_t *copy = heap_alloc(in->heap, sizeof(copy_back_t), arg->line);
-    copy->box         = fixed_view(in, arg, cell_clone(in->heap, place, arg->line));
+static uint8_t *copy_in(interp_t *in, frame_t *f, const ast_node_t *arg, const symbol_t *param,
+                        place_t place) {
+    copy_back_t *copy = copy_note(in, f, COPY_STRING, param, sizeof(fb_string_t), arg->line);
     copy->place       = place;
-    copy->sym         = arg->symbol;
-    copy->next        = f->copies;
-    f->copies         = copy;
-    return &copy->box;
+    place_write(in, place_at(copy->box, param), read_place(in, arg, place), arg->line);
+    return copy->box;
 }
 
 /**
- * The cell a BYREF number parameter refers to when given a character of a
+ * What a BYREF number parameter refers to when given a character of a
  * string, s[i]: a number of its own, of the parameter's type, put back in
  * the string when the call ends (copy_back), as fbc's reference to the
  * character changes it.
  *
- * @param in   the interpreter
- * @param f    the new frame
- * @param arg  the argument, an INDEX
- * @param sym  the parameter
- * @return     the cell to refer to
+ * @param in     the interpreter
+ * @param f      the new frame
+ * @param arg    the argument, an INDEX
+ * @param param  the parameter
+ * @return       the address to refer to
  */
-static cell_t *char_copy_in(interp_t *in, frame_t *f, const ast_node_t *arg, const symbol_t *sym) {
-    copy_back_t *copy = heap_alloc(in->heap, sizeof(copy_back_t), arg->line);
-    *copy             = (copy_back_t){ .at = char_place(in, arg), .next = f->copies };
-    copy->box         = numeric_value(char_read(in, &copy->at), sym->declared);
-    f->copies         = copy;
-    return &copy->box;
+static uint8_t *char_copy_in(interp_t *in, frame_t *f, const ast_node_t *arg,
+                             const symbol_t *param) {
+    copy_back_t *copy = copy_note(in, f, COPY_CHARACTER, param, 8, arg->line);
+    copy->at          = char_place(in, arg);
+    place_write(in, place_at(copy->box, param), char_read(in, &copy->at), arg->line);
+    return copy->box;
 }
 
 /**
- * Copies back what a call's procedure made of the STRING * n passed to it
- * BYREF (copy_in), fitted to them, and lets the copies go.
+ * What an array parameter refers to when given a fixed array field, whose
+ * elements are in its record: a descriptor of them, as fbc makes one.
+ *
+ * @param in     the interpreter
+ * @param f      the new frame
+ * @param whole  the field's place
+ * @param line   the program line, for OUT OF MEMORY
+ * @return       the address to refer to
+ */
+static uint8_t *view_in(interp_t *in, frame_t *f, place_t whole, uint32_t line) {
+    copy_back_t *copy = copy_note(in, f, COPY_ARRAY, whole.sym, ARRAY_VIEW_ROOM, line);
+    array_view(whole, (fb_array_t *)copy->box);
+    return copy->box;
+}
+
+/**
+ * Copies back what a call's procedure made of the STRING * n and
+ * characters passed to it BYREF (copy_in, char_copy_in), fitted to them,
+ * and lets the copies go.
  *
  * @param in    the interpreter
  * @param f     the frame of the call that ended
@@ -389,23 +427,75 @@ static cell_t *char_copy_in(interp_t *in, frame_t *f, const ast_node_t *arg, con
 static void copy_back(interp_t *in, frame_t *f, uint32_t line) {
     while (f->copies) {
         copy_back_t *copy = f->copies;
+        place_t      box  = place_at(copy->box, copy->param);
         f->copies         = copy->next;
-        if (!copy->sym) {
-            char_write(in, &copy->at, copy->box);
-        } else if (copy->sym->flags & SYM_ZSTRING) {
-            cell_clear(in->heap, &copy->box);
-        } else {
-            store(in, copy->sym, copy->place, copy->box, line);
+        if (copy->kind == COPY_CHARACTER) {
+            char_write(in, &copy->at, place_read(in, box, line));
+        } else if (copy->kind == COPY_STRING && !(copy->place.sym->flags & SYM_ZSTRING)) {
+            place_write(in, copy->place, place_read(in, box, line), line);
         }
+        if (copy->kind == COPY_STRING || copy->kind == COPY_VALUE) {
+            memory_release(in->heap, copy->box, copy->param, false);
+        }
+        heap_free(in->heap, copy->box);
         heap_free(in->heap, copy);
     }
 }
 
 /**
+ * What a BYREF parameter refers to when given a value that is no place's
+ * (n + 1): a place of its own, given back when the call ends.
+ *
+ * @param in     the interpreter
+ * @param f      the new frame
+ * @param arg    the argument
+ * @param param  the parameter
+ * @return       the address to refer to
+ */
+static uint8_t *value_in(interp_t *in, frame_t *f, const ast_node_t *arg, const symbol_t *param) {
+    copy_back_t *copy = copy_note(in, f, COPY_VALUE, param, param->size, arg->line);
+    place_write(in, place_at(copy->box, param), eval(in, arg), arg->line);
+    return copy->box;
+}
+
+/**
+ * The address a parameter that holds one is given (symbols_holds_address):
+ * of the array or the place an argument names; of a copy for a STRING *
+ * n, a character or a fixed array field (copy_in); of a temporary for a
+ * record passed BYREF that is no variable's, of a place of its own for
+ * any other value (value_in).
+ *
+ * @param in    the interpreter
+ * @param sym   the parameter
+ * @param args  the argument
+ * @param f     the new frame
+ * @return      the address
+ */
+static uint8_t *passed_address(interp_t *in, const symbol_t *sym, const ast_node_t *args,
+                               frame_t *f) {
+    place_t target;
+    if (sym->kind == SYM_ARRAY) {
+        target = array_place(in, args);
+        return target.sym->bounds ? view_in(in, f, target, args->line) : target.at;
+    }
+    if (args->kind == AST_INDEX) {
+        return char_copy_in(in, f, args, sym);
+    }
+    if (reference(in, args, &target)) {
+        bool fixed = sym->type == TYPE_STRING && args->symbol->width;
+        return fixed ? copy_in(in, f, args, sym, target) : target.at;
+    }
+    if (sym->record) {
+        return temporary(in, eval(in, args), args->line)->record->bytes;
+    }
+    return value_in(in, f, args, sym);
+}
+
+/**
  * Fills in the parameters of a new frame from the arguments, worked out
- * while the caller's cells are still the ones seen, the last first, as
- * FreeBASIC does. A BYVAL record is destroyed when the call ends. For an
- * argument left out, or past the last given, the parameter's value is
+ * while the caller's variables are still the ones seen, the last first,
+ * as FreeBASIC does. A BYVAL record is destroyed when the call ends. For
+ * an argument left out, or past the last given, the parameter's value is
  * worked out instead, as an argument would be (symbols_parameter_default).
  *
  * @param in      the interpreter
@@ -425,52 +515,56 @@ static void pass_arguments(interp_t *in, const symbol_t *proc, const ast_node_t 
     const ast_node_t *args =
         given && given->kind != AST_OMITTED ? given : symbols_parameter_default(proc, index);
     const symbol_t *sym  = params->symbol;
-    cell_t         *cell = &f->cells[sym->slot];
+    uint8_t        *slot = f->bytes + sym->offset;
 
-    /* Arrays, and variables passed BYREF, are referred to; a record
-     * passed BYREF that is no variable's is a temporary, a STRING * n a
-     * STRING of its own (copy_in). */
-    cell_t *target = NULL;
-    if (sym->kind == SYM_ARRAY) {
-        target = array_cell(in, args);
-    } else if ((sym->flags & SYM_BYREF) && args->kind == AST_INDEX) {
-        target = char_copy_in(in, f, args, sym);
-    } else if (sym->flags & SYM_BYREF) {
-        target = reference(in, args);
-        if (target && sym->type == TYPE_STRING && args->symbol->width) {
-            target = copy_in(in, f, args, target);
-        }
-        if (!target && sym->record) {
-            target = temporary(in, eval(in, args), args->line);
-        }
-    }
-    if (target) {
-        cell->tag = CELL_REF;
-        cell->ref = target;
+    /* Arrays, and what is passed BYREF, are referred to. */
+    if (symbols_holds_address(sym)) {
+        const uint8_t *target = passed_address(in, sym, args, f);
+        address_write(slot, target);
         return;
     }
-    store(in, sym, cell, settle_start(in, args, eval(in, args)), args->line);
-    objects_add(in, cell, sym, args->line);
+    place_t p = place_at(slot, sym);
+    place_write(in, p, settle_start(in, args, eval(in, args)), args->line);
+    objects_add(in, p, args->line);
 }
 
 /**
- * Gives back a frame's cells once its call is over; the references in it
- * (BYREF parameters, THIS) are not its own, but an orphan one refers to
- * goes if nothing else refers to it.
+ * Gives back a frame's memory once its call is over, with what its
+ * variables hold; the addresses in it (BYREF parameters, THIS) are not
+ * its own.
  *
- * @param in     the interpreter
- * @param cells  the cells
- * @param count  how many
+ * @param in  the interpreter
+ * @param f   the frame
  */
-void frame_free(interp_t *in, cell_t *cells, uint32_t count) {
-    for (uint32_t i = 0; i < count; i++) {
-        if (cells[i].tag != CELL_REF) {
-            cell_clear(in->heap, &cells[i]);
-        } else if (in->orphans.count > 0) {
-            orphans_release(in, cells[i].ref, cells);
+void frame_free(interp_t *in, frame_t *f) {
+    for (const symbol_t *v = f->procedure->locals; v && f->bytes; v = v->slotted) {
+        if (!symbols_holds_address(v)) {
+            memory_release(in->heap, f->bytes + v->offset, v, v->kind == SYM_ARRAY);
         }
     }
-    heap_free(in->heap, cells);
+    heap_free(in->heap, f->bytes);
+    f->bytes = NULL;
+}
+
+/**
+ * Puts a value into the result of the FUNCTION being run (FUNCTION =
+ * value, RETURN value): converted to its type, a record filled in place.
+ *
+ * @param in     the interpreter
+ * @param value  the value, which the result takes over
+ * @param line   the program line, for errors
+ */
+void result_store(interp_t *in, cell_t value, uint32_t line) {
+    const symbol_t *proc   = in->frame->procedure;
+    cell_t         *result = &in->frame->result;
+    if (proc->type == TYPE_RECORD) {
+        place_write(in, place_at(result->record->bytes, proc->record), value, line);
+        return;
+    }
+    if (proc->type == TYPE_DOUBLE) {
+        value = numeric_value(value, proc->declared == TOK_NONE ? TOK_DOUBLE : proc->declared);
+    }
+    cell_move(in->heap, result, value);
 }
 
 /**
@@ -491,10 +585,10 @@ static cell_t new_result(interp_t *in, const symbol_t *proc, uint32_t line) {
 }
 
 /**
- * Calls a SUB or FUNCTION: a new frame for its own cells, the arguments
- * in its parameters, a FUNCTION's result made if it is a record, then the
- * body. A member procedure's first cell, THIS, refers to the record it is
- * called for.
+ * Calls a SUB or FUNCTION: a new frame for its own variables, the
+ * arguments in its parameters, a FUNCTION's result made if it is a
+ * record, then the body. A member procedure's first slot, THIS, holds the
+ * address of the record it is called for.
  *
  * @param in    the interpreter
  * @param proc  its symbol
@@ -503,7 +597,7 @@ static cell_t new_result(interp_t *in, const symbol_t *proc, uint32_t line) {
  * @param line  the line of the call, for errors
  * @return      a FUNCTION's result (a SUB's is 0), which the caller owns
  */
-cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const ast_node_t *args,
+cell_t call_procedure(interp_t *in, const symbol_t *proc, uint8_t *self, const ast_node_t *args,
                       uint32_t line) {
     if (in->depth >= CALL_DEPTH_MAX) {
         interp_raise(in, BASIC_ERR_OUT_OF_MEMORY, line);
@@ -514,11 +608,9 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
         NULL, cell_number(0), proc, in->frame, &c, mark, { NULL, NULL },
               false, NULL
     };
-    if (proc->frame > 0) {
-        f.cells = heap_alloc_zero(in->heap, proc->frame * sizeof(cell_t), line);
-    }
+    f.bytes = heap_alloc_zero(in->heap, proc->size ? proc->size : 1, line);
     if (self) {
-        f.cells[0] = (cell_t){ .tag = CELL_REF, .ref = self }; /* THIS: resolve_symbols */
+        address_write(f.bytes, self); /* THIS: the first slot (resolve_symbols) */
     }
     pass_arguments(in, proc, proc->node->a, 0, args, &f);
     if (proc->type == TYPE_RECORD) {
@@ -536,7 +628,7 @@ cell_t call_procedure(interp_t *in, const symbol_t *proc, cell_t *self, const as
     in->frame = f.caller;
     in->depth--;
 
-    frame_free(in, f.cells, proc->frame);
+    frame_free(in, &f);
     copy_back(in, &f, line);
     return f.result;
 }

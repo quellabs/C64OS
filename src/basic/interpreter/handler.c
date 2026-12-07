@@ -46,7 +46,7 @@ static void unwind(interp_t *in, const catch_t *c) {
     uint32_t objects = in->objects.count;
     for (frame_t *f = in->frame; f && f != c->frame; f = f->caller) {
         objects = f->objects;
-        frame_free(in, f->cells, f->procedure->frame);
+        frame_free(in, f);
         cell_clear(in->heap, &f->result);
     }
     in->objects.count = objects;

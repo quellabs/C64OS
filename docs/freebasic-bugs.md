@@ -287,11 +287,9 @@ as bugs.
   string made afterwards. fbc gives no error, and the result is undefined.
 - **Expected:** a write through a reference never changes memory that
   no longer belongs to what it referred to.
-- **BASIC:** the reference keeps the value the element had, in a place
-  of its own. Every reference to that element shares that place. The
-  array is no longer changed through it: after `DIM BYREF r AS INTEGER
-  = a(1)`, `REDIM PRESERVE a(1000)` and `r = 9`, `r` is 9 and `a(1)`
-  keeps its old value.
+- **BASIC:** a read or write through the reference is `?ILLEGAL
+  ADDRESS ERROR`, as every access to memory the program no longer owns
+  is. (Being built with pointers: until then it is undefined, as in fbc.)
 - **Issue:** none filed.
 
 ### A directive without its name

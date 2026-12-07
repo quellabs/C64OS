@@ -299,7 +299,8 @@ static layout_t symbol_layout(semantic_t *s, const symbol_t *sym) {
     if (sym->record) {
         return record_layout(s, sym->record);
     }
-    if (sym->type == TYPE_STRING && !sym->width && decl && decl->kind == AST_DECL) {
+    if (sym->type == TYPE_STRING && !sym->width && decl && decl->kind == AST_DECL
+        && decl->op == TOK_STRING) {
         return type_layout(s, decl, NULL); /* a field whose TYPE is not checked yet */
     }
     if (sym->type == TYPE_STRING) {
