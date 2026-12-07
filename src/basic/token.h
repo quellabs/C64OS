@@ -299,6 +299,7 @@ typedef struct {
     uint32_t     error;    /* TOK_BAD: a basic_error_code_t */
     bool         suffixed; /* a name written with a type suffix: %, &, !, # or $ */
     bool         quotes;   /* TOK_STRING_LITERAL: it holds doubled quotes */
+    bool         macro;    /* a name the preprocessor marked: a macro's, left as it is */
 } token_t;
 
 token_type_t token_keyword(const char *text, uint32_t length);
@@ -306,6 +307,7 @@ bool         token_reserved(token_type_t type);
 bool         token_operator(token_type_t type);
 bool         token_runtime(token_type_t type);
 bool         token_command_only(token_type_t type);
+bool         token_macro(token_type_t type);
 bool         token_file_bi(token_type_t type);
 bool         token_overloaded(token_type_t type);
 const char  *token_name(token_type_t type);

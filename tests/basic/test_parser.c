@@ -695,7 +695,7 @@ static void test_example(void) {
                   "END\n"
                   "\n"
                   "SUB celebrate (n AS DOUBLE)\n"
-                  "    SixtyFour.Border RGB(255, 0, 0)\n"
+                  "    SixtyFour.Border culng((culng(cubyte(255)) shl 16) or (culng(cubyte(0)) shl 8) or culng(cubyte(0)) or (&hFF000000ul))\n"
                   "    PRINT \"GOT IT IN\"; n; \" TRIES!\"\n"
                   "END SUB\n",
                   "(CONST (TOP = 100)) (DIM (secret DOUBLE) (guess DOUBLE) (tries DOUBLE)) "

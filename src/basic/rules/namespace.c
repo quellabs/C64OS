@@ -24,6 +24,7 @@
  * @param node  the NAMESPACE, whose text it fills in
  */
 static void namespace_name(parser_t *p, ast_node_t *node) {
+    parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
     token_t t = lexer_peek(&p->lx);
     if (t.type >= TOK_KEYWORD_FIRST && (token_reserved(t.type) || t.suffixed)) {
         parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);

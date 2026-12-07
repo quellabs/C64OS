@@ -30,9 +30,12 @@ void pp_init(preprocessor_t *pp, basic_error_t *errors, basic_io_t *io, char *ou
     pp->file_bi          = false;
     pp->depth            = 0;
     pp->expanding        = 0;
+    pp->unmarked         = 0;
+    pp->pending_end      = 0;
     memset(pp->buckets, 0, sizeof pp->buckets);
     memset(pp->included, 0, sizeof pp->included);
     memset(pp->once, 0, sizeof pp->once);
+    pp_define_builtins(pp);
 }
 
 /**
@@ -149,6 +152,9 @@ char *pp_hold(preprocessor_t *pp, uint64_t from, uint32_t *length) {
     }
     pp->limit -= n;
     memmove(pp->out + pp->limit, pp->out + from, n);
+    if (pp->pending_end > from) {
+        pp->pending_end = 0; /* a name left as it is was moved: it ends nothing written */
+    }
     pp->used = from;
     *length  = (uint32_t)n;
     return pp->out + pp->limit;

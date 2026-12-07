@@ -279,7 +279,7 @@ static void test_constant_errors(void) {
     CHECK(fails("CONST k = LEFT(\"abc\", 1)", BASIC_ERR_EXPECTED_CONSTANT, 1));
     CHECK(fails("CONST k = HEX(255)", BASIC_ERR_EXPECTED_CONSTANT, 1));
     CHECK(fails("TYPE T\n    CONST k = SPACE(2)\n    x AS INTEGER\nEND TYPE", BASIC_ERR_EXPECTED_CONSTANT, 2));
-    CHECK(passes("CONST a = 5\nCONST b = a + LEN(\"xy\") * SQR(4)\nCONST c = CHR(65) + STR(b)\nDATA c, ASC(\"A\"), RGB(1, 2, 3)"));
+    CHECK(passes("CONST a = 5\nCONST b = a + LEN(\"xy\") * SQR(4)\nCONST c = CHR(65) + STR(b)\nDATA c, ASC(\"A\"), culng((culng(cubyte(1)) shl 16) or (culng(cubyte(2)) shl 8) or culng(cubyte(3)) or (&hFF000000ul))"));
     CHECK(fails("DIM x AS INTEGER = 3\nPRINT x \\ 0", BASIC_ERR_DIVISION_BY_ZERO, 2));
     CHECK(fails("DIM x AS INTEGER = 3\nPRINT x MOD 0.2", BASIC_ERR_DIVISION_BY_ZERO, 2));
     CHECK(fails("CONST z = 0\nDIM x AS INTEGER = 3\nx \\= z", BASIC_ERR_DIVISION_BY_ZERO, 3));
@@ -966,7 +966,7 @@ static void test_builtins(void) {
     CHECK(passes("PRINT LEN(5)")); /* a number's size, as fbc's SIZEOF */
     CHECK(fails("PRINT INSTR(\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("PRINT INKEY(1)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
-    CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: SixtyFour.Poke32 $1004, RGB(1, 2, 3): CLS"));
+    CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: SixtyFour.Poke32 $1004, culng((culng(cubyte(1)) shl 16) or (culng(cubyte(2)) shl 8) or culng(cubyte(3)) or (&hFF000000ul)): CLS"));
     CHECK(fails("POKE 1", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
     CHECK(fails("POKE , 1", BASIC_ERR_SYNTAX, 1));
     CHECK(ready_fails("BORDER \"RED\"", BASIC_ERR_TYPE_MISMATCH, 1));
@@ -2293,7 +2293,7 @@ static void test_example(void) {
                  "celebrate tries\n"
                  "END\n"
                  "SUB celebrate (n AS DOUBLE)\n"
-                 "    SixtyFour.Border RGB(255, 0, 0)\n"
+                 "    SixtyFour.Border culng((culng(cubyte(255)) shl 16) or (culng(cubyte(0)) shl 8) or culng(cubyte(0)) or (&hFF000000ul))\n"
                  "    PRINT \"GOT IT IN\"; n; \" TRIES!\"\n"
                  "END SUB\n"));
 
@@ -8236,9 +8236,6 @@ static void test_omitted_errors(void) {
                 "PRINT POINT(, 1)",
                 BASIC_ERR_EXPECTED_EXPRESSION, 2));
     CHECK(fails("DIM a(2) AS INTEGER\n"
-                "PRINT RGB(, 1, 2)",
-                BASIC_ERR_EXPECTED_EXPRESSION, 2));
-    CHECK(fails("DIM a(2) AS INTEGER\n"
                 "PRINT EOF(, 1)",
                 BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
     CHECK(fails("DIM a(2) AS INTEGER\n"
@@ -9038,21 +9035,10 @@ static void test_type_names_errors(void) {
  * TYPE's name goes, and names a member procedure may not declare.
  */
 static void test_fbc_corners_errors(void) {
-    CHECK(fails("PRINT RGB(1, 2)",
-                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
-    CHECK(fails("PRINT RGB(1, 2, 3, 4)",
-                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
-    CHECK(fails("FUNCTION rgb(a AS INTEGER) AS INTEGER\n"
-                "  RETURN a\n"
-                "END FUNCTION",
-                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
-    CHECK(fails("SUB rgb\n"
-                "END SUB",
-                BASIC_ERR_DUPLICATED_DEFINITION, 1));
-    CHECK(fails("CONST rgb = 1",
-                BASIC_ERR_DUPLICATED_DEFINITION, 1));
-    CHECK(fails("PRINT RGB",
-                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(ready_fails("PRINT RGB(1, 2)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(ready_fails("PRINT RGB(1, 2, 3, 4)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(ready_fails("CONST rgb = 1", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(ready_fails("PRINT RGB", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("SUB p\n"
                 "  PRINT \"called\"\n"
                 "END SUB\n"

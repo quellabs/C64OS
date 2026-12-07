@@ -172,10 +172,11 @@ static ast_node_t *binary(parser_t *p, token_type_t op, ast_node_t *a, ast_node_
 }
 
 /**
- * Raises fbc's error for one of its macros' names where a name is
- * declared (SUB rgb, CONST rgb): with values in parentheses after it,
- * fbc expands it there, so too few or too many are ARGUMENT COUNT
- * MISMATCH; anything else is DUPLICATED DEFINITION.
+ * Raises fbc's error for RGB or RGBA where a name is declared at READY.
+ * (SUB rgb, CONST rgb), where they are keywords (in a program, they are
+ * the preprocessor's macros: parser_expect_unmarked): with values in
+ * parentheses after it, fbc expands it there, so too few or too many are
+ * ARGUMENT COUNT MISMATCH; anything else is DUPLICATED DEFINITION.
  *
  * @param p  the parser, before the name
  */

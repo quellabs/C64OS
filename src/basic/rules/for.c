@@ -51,6 +51,9 @@ static void expect_counter_name(parser_t *p) {
 static ast_node_t *variable(parser_t *p) {
     expect_counter_name(p);
     parser_expect_free_name(p);
+    if (lexer_lookahead(&p->lx) == TOK_AS) {
+        parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION); /* FOR f AS INTEGER */
+    }
     ast_node_t *node = parser_name(p, AST_NAME);
     while (lexer_peek(&p->lx).type == TOK_DOT && lexer_lookahead(&p->lx) == TOK_IDENTIFIER) {
         lexer_next(&p->lx);

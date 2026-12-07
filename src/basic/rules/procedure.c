@@ -35,6 +35,19 @@ static ast_node_t *qualifier(parser_t *p, const ast_node_t *named, ast_node_t *o
 }
 
 /**
+ * Raises EXPECTED IDENTIFIER, as fbc does, if no name follows SUB,
+ * FUNCTION or DECLARE SUB (SUB (), DECLARE FUNCTION 5).
+ *
+ * @param p  the parser, before the name
+ */
+static void expect_procedure_name(parser_t *p) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.type != TOK_IDENTIFIER && t.type < TOK_KEYWORD_FIRST) {
+        parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
+    }
+}
+
+/**
  * Reads the name of a SUB or FUNCTION: its own, or Type.name for a member
  * procedure, whose TYPE's name then goes to d; Space.name for one of a
  * namespace's, or Space.Type.name, where d has the namespace's NAME in b. One of file.bi's functions,
@@ -51,6 +64,8 @@ static ast_node_t *procedure_name(parser_t *p, token_type_t keyword) {
     if (token_file_bi(t.type)) {
         parser_raise(p, BASIC_ERR_RETURN_TYPE_MISMATCH, t.line); /* SUB filelen */
     }
+    expect_procedure_name(p);
+    parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
     ast_node_t *node = parser_name(p, kind);
     while (lexer_optional_match(&p->lx, TOK_DOT, NULL)) {
         node->d = qualifier(p, node, node->d);
@@ -522,6 +537,8 @@ static ast_node_t *named_declaration(parser_t *p, token_t t) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, name.line);
     }
     rule_expect_unsuffixed(p, t.type);
+    expect_procedure_name(p);
+    parser_expect_unmarked(p, BASIC_ERR_EXPECTED_IDENTIFIER);
     ast_node_t *node = parser_name(p, AST_DECLARE);
     procedure_attributes(p, node);
     node->a = rule_parameters(p);

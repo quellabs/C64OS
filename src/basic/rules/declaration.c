@@ -353,6 +353,7 @@ static bool indexes_follow(parser_t *p) {
  * @return   its DECL node
  */
 static ast_node_t *declared_name(parser_t *p) {
+    parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
     token_t t        = lexer_peek(&p->lx);
     bool    suffixed = token_runtime(t.type) && t.suffixed && lexer_lookahead(&p->lx) == TOK_EQUAL;
     if (t.type >= TOK_KEYWORD_FIRST && !suffixed) {
@@ -752,6 +753,7 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
     do {
         bool byref = kind == AST_VAR && lexer_optional_match(&p->lx, TOK_BYREF, NULL);
         parser_expect_free_name(p);
+        parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
         ast_node_t *decl = kind == AST_VAR ? declared_name(p) : parser_name(p, AST_DECL);
         if (kind == AST_CONST && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
             rule_typed(p, decl);
@@ -852,6 +854,7 @@ static ast_node_t *parameter(parser_t *p) {
 
     /* An array parameter is written with empty parentheses: list(). */
     parser_expect_free_name(p);
+    parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
     ast_node_t *decl = parser_name(p, AST_DECL);
     decl->flags      = flags;
     if (lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
@@ -1036,6 +1039,7 @@ static ast_node_t *aliases(parser_t *p, uint32_t line) {
     ast_list_t list;
     ast_list_init(&list);
     do {
+        parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
         ast_node_t *node = rule_type_name(p, AST_TYPE);
         node->line       = line;
         rule_set_type(node, type, name, readonly);
@@ -1237,6 +1241,7 @@ ast_node_t *rule_type_declaration(parser_t *p) {
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {
         return aliases(p, t.line);
     }
+    parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
     ast_node_t *node = rule_type_name(p, AST_TYPE);
     node->line       = t.line;
     if (lexer_optional_match(&p->lx, TOK_AS, NULL)) {

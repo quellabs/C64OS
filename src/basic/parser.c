@@ -114,6 +114,22 @@ token_t parser_name_token(parser_t *p) {
 }
 
 /**
+ * Raises an error if the next name is one the preprocessor marked: a
+ * macro's, with parameters, written without them. fbc counts it as taken:
+ * declaring it is DUPLICATED DEFINITION, naming it as a label to go to or
+ * a procedure to declare EXPECTED IDENTIFIER.
+ *
+ * @param p     the parser, before the name
+ * @param code  the error
+ */
+void parser_expect_unmarked(parser_t *p, basic_error_code_t code) {
+    token_t t = lexer_peek(&p->lx);
+    if (t.macro) {
+        parser_raise(p, code, t.line);
+    }
+}
+
+/**
  * Raises DUPLICATED DEFINITION, as fbc does, if the name a variable, CONST
  * or parameter is about to be given is a run-time procedure's, or any
  * keyword with "$" (left$, mid$).
@@ -299,7 +315,7 @@ void parser_top_level(parser_t *p, uint32_t line) {
 
 /**
  * Where a preprocessor mark that ends just before a place starts: "\x1F"
- * then "B", or "L", digits and ";" (preprocessor.h).
+ * then "B" or "M", or "L", digits and ";" (preprocessor.h).
  *
  * @param text  the source
  * @param i     the place
@@ -307,7 +323,7 @@ void parser_top_level(parser_t *p, uint32_t line) {
  */
 static uint32_t mark_start(const char *text, uint32_t i) {
     uint32_t j = i;
-    if (j >= 2 && text[j - 1] == 'B' && text[j - 2] == PP_MARK) {
+    if (j >= 2 && (text[j - 1] == 'B' || text[j - 1] == 'M') && text[j - 2] == PP_MARK) {
         return j - 2;
     }
     if (j == 0 || text[j - 1] != ';') {
@@ -503,6 +519,7 @@ static ast_node_t *label(parser_t *p) {
         || !at_line_start(p)) {
         return NULL;
     }
+    parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
     ast_node_t *node = parser_name(p, AST_LABEL);
     lexer_next(&p->lx);
     return node;

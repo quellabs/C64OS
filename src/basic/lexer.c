@@ -128,13 +128,17 @@ static void skip_to_line_end(lexer_t *lx) {
 
 /**
  * Reads a mark the preprocessor left in the text (preprocessor.h): "L",
- * the next line's number and ";", or "B", after which file.bi's functions
- * are keywords.
+ * the next line's number and ";", "B", after which file.bi's functions
+ * are keywords, or "M" before a name (scan_name reads it).
  *
  * @param lx  the lexer, at the mark
  */
 static void skip_mark(lexer_t *lx) {
     lx->state.pos++;
+    if (char_at(lx, 0) == 'M') {
+        lx->state.pos++;
+        return;
+    }
     if (char_at(lx, 0) == 'B') {
         lx->mode |= LEXER_FILE_BI;
         lx->state.pos++;
@@ -560,7 +564,7 @@ static token_t scan_name(lexer_t *lx) {
 
     uint32_t     length = lx->state.pos - start;
     token_type_t type   = token_keyword(lx->source + start, length);
-    if ((token_command_only(type) && !(lx->mode & LEXER_COMMANDS))
+    if (((token_command_only(type) || token_macro(type)) && !(lx->mode & LEXER_COMMANDS))
         || (token_file_bi(type) && !(lx->mode & (LEXER_COMMANDS | LEXER_FILE_BI)))) {
         type = TOK_IDENTIFIER; /* a name in a program (lexer_mode) */
     }
@@ -578,6 +582,7 @@ static token_t scan_name(lexer_t *lx) {
     token_t t  = make_token(lx, type, start, line);
     t.length   = length;
     t.suffixed = suffixed;
+    t.macro    = start >= 2 && lx->source[start - 1] == 'M' && lx->source[start - 2] == PP_MARK;
     return t;
 }
 

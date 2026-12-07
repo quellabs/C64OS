@@ -304,6 +304,18 @@ const char *token_name(token_type_t type) {
 }
 
 /**
+ * Whether a keyword is one of FreeBASIC's macros: a keyword at READY.
+ * only, where there is no preprocessor; in a program an ordinary name,
+ * the preprocessor's macro (preprocessor/intrinsic.c).
+ *
+ * @param type  the token type
+ * @return      true for RGB and RGBA
+ */
+bool token_macro(token_type_t type) {
+    return type == TOK_RGB || type == TOK_RGBA;
+}
+
+/**
  * Whether a keyword is one of SIXTYFOUR OS's own commands, which FreeBASIC
  * does not have: a keyword at READY. only; in a program an ordinary name,
  * the command being SixtyFour.name there (docs/basic.md, "The SixtyFour

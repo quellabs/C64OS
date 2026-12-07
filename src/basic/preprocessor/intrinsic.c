@@ -250,3 +250,74 @@ bool pp_put_intrinsic(preprocessor_t *pp, int which) {
     }
     return true;
 }
+
+/* FreeBASIC's macros with parameters that are ordinary macros, their
+ * text as fbc 1.10.1 defines them for a 64-bit program (rtl-macro.bas):
+ * ASSERT and ASSERTWARN stand for nothing, as without -g or -eassert;
+ * VA_ARG and VA_NEXT may not be used (gcc). */
+static const struct {
+    const char *name;
+    const char *params;
+    const char *body;
+    bool        unsupported;
+} builtins[] = {
+    { "RGB",                "R, G, B",
+     "culng((culng(cubyte(R)) shl 16) or (culng(cubyte(G)) shl 8) or culng(cubyte(B)) or "
+      "(&hFF000000ul))",                                                                                  false },
+    { "RGBA",               "R, G, B, A",
+     "culng((culng(cubyte(R)) shl 16) or (culng(cubyte(G)) shl 8) or culng(cubyte(B)) or "
+      "(culng(cubyte(A)) shl 24))",                                                                       false },
+    { "__FB_MIN_VERSION__", "MAJOR, MINOR, PATCH_LEVEL",
+     "((__FB_VER_MAJOR__ > (MAJOR)) or ((__FB_VER_MAJOR__ = (MAJOR)) and ((__FB_VER_MINOR__ > "
+      "(MINOR)) or (__FB_VER_MINOR__ = (MINOR) and __FB_VER_PATCH__ >= (PATCH_LEVEL)))))",                false },
+    { "LOWORD",             "X",                         "(cuint(X) and &h0000FFFF)",                     false },
+    { "HIWORD",             "X",                         "((cuint(X) and &hFFFF0000u) shr 16)",           false },
+    { "LOBYTE",             "X",                         "(cuint(X) and &h000000FF)",                     false },
+    { "HIBYTE",             "X",                         "((cuint(X) and &h0000FF00) shr 8)",             false },
+    { "BIT",                "X, Y",                      "(((X) and (cast(typeof(X), 1) shl (Y))) <> 0)", false },
+    { "BITSET",             "X, Y",                      "((X) or (cast(typeof(X), 1) shl (Y)))",         false },
+    { "BITRESET",           "X, Y",                      "((X) and not (cast(typeof(X), 1) shl (Y)))",    false },
+    { "OFFSETOF",           "T, F",                      "cint( @cast( T ptr, 0 )->F )",                  false },
+    { "ASSERT",             "E",                         "",                                              false },
+    { "ASSERTWARN",         "E",                         "",                                              false },
+    { "VA_ARG",             "A, T",                      "peek(T,A)",                                     true  },
+    { "VA_NEXT",            "A, T",
+     "(cptr(T ptr, cptr(byte ptr, A) + (sizeof(T) + sizeof(any ptr)-1 and -sizeof(any ptr)) ) )",         true  },
+};
+
+/**
+ * The length of a text that ends in a 0 character.
+ *
+ * @param text  the text
+ * @return      its length
+ */
+static uint32_t text_length(const char *text) {
+    uint32_t n = 0;
+    while (text[n]) {
+        n++;
+    }
+    return n;
+}
+
+/**
+ * Defines FreeBASIC's macros with parameters that are ordinary macros
+ * (RGB, LOBYTE and the others), as a program starts: they may be taken
+ * away (#UNDEF), but never defined again.
+ *
+ * @param pp  the preprocessor
+ */
+void pp_define_builtins(preprocessor_t *pp) {
+    for (uint32_t i = 0; i < sizeof builtins / sizeof builtins[0]; i++) {
+        pp_macro_t m = {
+            .name          = builtins[i].name,
+            .length        = text_length(builtins[i].name),
+            .params        = builtins[i].params,
+            .params_length = text_length(builtins[i].params),
+            .body          = builtins[i].body,
+            .body_length   = text_length(builtins[i].body),
+            .builtin       = true,
+            .unsupported   = builtins[i].unsupported,
+        };
+        pp_define(pp, &m, 0);
+    }
+}

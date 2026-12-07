@@ -23742,6 +23742,464 @@ static void test_preprocessor_functions_more(void) {
 }
 
 /**
+ * FreeBASIC's macros with parameters that are ordinary macros (RGB,
+ * LOBYTE, HIWORD, __FB_MIN_VERSION__ and the others), as fbc 1.10.1
+ * defines them: their values, and their names, taken where they are
+ * declared.
+ */
+static void test_preprocessor_builtin_macros(void) {
+    CHECK(prints("PRINT LOBYTE(258); HIBYTE(258); LOWORD(65537); HIWORD(65537)",
+                 "2111\n"));
+    CHECK(prints("PRINT LOBYTE(-1); HIBYTE(-1); LOWORD(-1); HIWORD(-1)",
+                 "2552556553565535\n"));
+    CHECK(prints("PRINT LOBYTE(2.7); HIWORD(&h123456789)",
+                 "39029\n"));
+    CHECK(prints("DIM n AS LONGINT = &h1234567890\n"
+                 "PRINT HEX(LOWORD(n)); \" \"; HEX(HIWORD(n)); \" \"; HEX(LOBYTE(n)); \" \"; HEX(HIBYTE(n))",
+                 "7890 3456 90 78\n"));
+    CHECK(stops("DIM lobyte AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("PRINT lobyte",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("PRINT LOBYTE(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("#undef LOBYTE\n"
+                 "DIM lobyte AS INTEGER = 4\n"
+                 "PRINT lobyte",
+                 " 4\n"));
+    CHECK(stops("#define LOBYTE(x) x\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("#define LOBYTE(x) (cuint(x) and &h000000FF)\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("#ifdef LOBYTE\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(prints("#ifdef RGB\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(prints("#undef RGB\n"
+                 "DIM rgb AS INTEGER = 2\n"
+                 "PRINT rgb",
+                 " 2\n"));
+    CHECK(prints("#if __FB_MIN_VERSION__(1, 10, 0)\n"
+                 "PRINT \"y\"\n"
+                 "#else\n"
+                 "PRINT \"n\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(prints("#if __FB_MIN_VERSION__(1, 10, 2)\n"
+                 "PRINT \"y\"\n"
+                 "#else\n"
+                 "PRINT \"n\"\n"
+                 "#endif",
+                 "n\n"));
+    CHECK(prints("#if __FB_MIN_VERSION__(2, 0, 0)\n"
+                 "PRINT \"y\"\n"
+                 "#else\n"
+                 "PRINT \"n\"\n"
+                 "#endif",
+                 "n\n"));
+    CHECK(prints("PRINT __FB_MIN_VERSION__(0, 18, 2)",
+                 "-1\n"));
+    CHECK(stops("PRINT __FB_MIN_VERSION__(1, 10)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("#define X LOBYTE\n"
+                 "PRINT X(300)",
+                 "44\n"));
+    CHECK(stops("SUB lobyte\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("PRINT LOBYTE(\"a\")",
+                 "0\n"));
+    CHECK(prints("DIM r AS ULONG = RGB(1, 2, 3)\n"
+                 "PRINT r; RGBA(1, 2, 3, 4)",
+                 "427825613167174915\n"));
+    CHECK(prints("PRINT __FB_QUOTE__(LOBYTE(x))",
+                 "(cuint(x) and &h000000FF)\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "PRINT T(LOBYTE(1))",
+                 "(cuint(1) and &h000000FF)\n"));
+    CHECK(prints("PRINT lobyte (258)",
+                 "2\n"));
+    CHECK(stops("PRINT RGB(1, 2)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("PRINT RGB(1, 2, 3, 4)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("FUNCTION rgb(a AS INTEGER) AS INTEGER\n"
+                "  RETURN a\n"
+                "END FUNCTION",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("SUB rgb\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("CONST rgb = 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("PRINT RGB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("DIM a(2) AS INTEGER\n"
+                "PRINT RGB(, 1, 2)",
+                BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(prints("CONST c = RGB(1, 2, 3)\n"
+                 "PRINT c",
+                 "4278256131\n"));
+    CHECK(prints("DATA RGB(1, 2, 3)\n"
+                 "DIM s AS STRING\n"
+                 "READ s\n"
+                 "PRINT s",
+                 "4278256131\n"));
+    CHECK(prints("PRINT RGB(300, -1, 2.6); RGBA(1, 2, 3, 300)",
+                 "4281138947738263555\n"));
+    CHECK(prints("PRINT LOBYTE(\"12\")",
+                 "12\n"));
+    CHECK(prints("#undef RGB\n"
+                 "FUNCTION rgb(a AS INTEGER) AS INTEGER\n"
+                 "  RETURN a * 2\n"
+                 "END FUNCTION\n"
+                 "PRINT rgb(4)",
+                 " 8\n"));
+    CHECK(prints("#ifdef LOBYTE\n"
+                 "#undef LOBYTE\n"
+                 "#endif\n"
+                 "#ifndef LOBYTE\n"
+                 "PRINT \"gone\"\n"
+                 "#endif",
+                 "gone\n"));
+    CHECK(prints("#if __FB_MIN_VERSION__(1, 9, 9) AND NOT __FB_MIN_VERSION__(1, 10, 2)\n"
+                 "PRINT \"1.10.0 or 1.10.1\"\n"
+                 "#endif",
+                 "1.10.0 or 1.10.1\n"));
+    CHECK(prints("PRINT HIBYTE(LOWORD(&hABCD1234))",
+                 "18\n"));
+    CHECK(prints("ASSERT(1 = 2)\n"
+                 "PRINT \"after\"",
+                 "after\n"));
+    CHECK(prints("#ifdef ASSERT\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(stops("DIM assert AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("ASSERT(1, 2)\n"
+                "PRINT 1",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(prints("ASSERTWARN(0)\n"
+                 "PRINT \"w\"",
+                 "w\n"));
+    CHECK(stops("PRINT VA_ARG(0, INTEGER)",
+                BASIC_ERR_UNSUPPORTED_GCC, 1));
+    CHECK(prints("#ifdef VA_ARG\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(stops("DIM va_next AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("#ifdef OFFSETOF\n"
+                 "PRINT \"y\"\n"
+                 "#endif",
+                 "y\n"));
+    CHECK(stops("ASSERT\n"
+                "PRINT 1",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("PRINT __FB_QUOTE__(ASSERT(x > 1))",
+                 "\n"));
+    CHECK(prints("ASSERT(nope)\n"
+                 "PRINT 2",
+                 " 2\n"));
+}
+
+/**
+ * Replacing macros as fbc does: the name of a macro with parameters, left
+ * as it is, is taken; arguments get their macros replaced before they
+ * are split, made strings or joined; a macro ending in such a name calls
+ * it with the "(" after it.
+ */
+static void test_preprocessor_expansion(void) {
+    CHECK(stops("#define F(x) x\n"
+                "DIM f AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define F(x) x\n"
+                "SUB f\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define F(x) x\n"
+                "CONST f = 3\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define F(x) x\n"
+                "TYPE f\n"
+                "  n AS INTEGER\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("#define F(x) x\n"
+                 "TYPE T\n"
+                 "  f AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.f = 2\n"
+                 "PRINT t.f",
+                 " 2\n"));
+    CHECK(stops("#define F(x) x\n"
+                "SUB p(f AS INTEGER)\n"
+                "PRINT f\n"
+                "END SUB\n"
+                "p 3",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define F(x) x\n"
+                "f:\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define F(x) x\n"
+                "DIM a(2) AS INTEGER\n"
+                "PRINT a(1)\n"
+                "PRINT f",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(stops("#define F(x) x\n"
+                "DIM g AS INTEGER, f AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define F(x) x\n"
+                "DIM AS INTEGER f\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define F(x) x\n"
+                "SCOPE\n"
+                "DIM f AS INTEGER\n"
+                "END SCOPE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(stops("#define F(x) x\n"
+                "FOR f AS INTEGER = 1 TO 2\n"
+                "NEXT\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("#define F(x) x\n"
+                 "ENUM E\n"
+                 "  f\n"
+                 "END ENUM\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(stops("#define F(x) x\n"
+                "DECLARE SUB f()\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("#define F(x) x\n"
+                "DIM SHARED f AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#define F(x) x\n"
+                "VAR f = 3\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("#define F(x) x\n"
+                 "PRINT \"f\"",
+                 "f\n"));
+    CHECK(stops("#define F(x) x\n"
+                "DIM x AS INTEGER\n"
+                "x = f\n"
+                "PRINT 1",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(stops("#define F(x) x\n"
+                "TYPE T\n"
+                "  DECLARE SUB f()\n"
+                "END TYPE\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 3));
+    CHECK(stops("#define F(x) x\n"
+                "NAMESPACE f\n"
+                "END NAMESPACE\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(prints("#define F(x) x\n"
+                 "#undef F\n"
+                 "DIM f AS INTEGER = 2\n"
+                 "PRINT f",
+                 " 2\n"));
+    CHECK(stops("#define F(x) x\n"
+                "GOTO f\n"
+                "f:\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("DIM rgb AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("TYPE T\n"
+                 "  rgb AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("TYPE T\n"
+                 "  lobyte AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.lobyte = 3\n"
+                 "PRINT t.lobyte",
+                 " 3\n"));
+    CHECK(stops("SUB p(lobyte AS INTEGER)\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("DECLARE SUB ()\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DECLARE SUB\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DECLARE FUNCTION 5 () AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("SUB ()\n"
+                "END SUB\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F\n"
+                 "PRINT X(3)",
+                 " 6\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F\n"
+                 "PRINT X (3)",
+                 " 6\n"));
+    CHECK(stops("#define F(x) x * 2\n"
+                "#define X F\n"
+                "PRINT X",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define G(y) F\n"
+                 "PRINT G(1)(4)",
+                 " 8\n"));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#define X F\n"
+                 "#define Y X\n"
+                 "PRINT Y(5)",
+                 " 10\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define A 5\n"
+                 "PRINT T(A)",
+                 "5\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define F(x) x * 2\n"
+                 "PRINT T(F(1))",
+                 "1 * 2\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "PRINT T(LOBYTE(1))",
+                 "(cuint(1) and &h000000FF)\n"));
+    CHECK(prints("#define J(a, b) a##b\n"
+                 "#define F(x) x * 2\n"
+                 "DIM F1 AS INTEGER = 3\n"
+                 "PRINT J(F, 1)",
+                 " 3\n"));
+    CHECK(stops("#define F(x) x * 2\n"
+                "#define X F\n"
+                "DIM X AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 3));
+    CHECK(prints("#define F(x) x * 2\n"
+                 "#macro M\n"
+                 "F\n"
+                 "#endmacro\n"
+                 "PRINT M(2)",
+                 " 4\n"));
+    CHECK(stops("#define F(x) x * 2\n"
+                "PRINT F _\n"
+                "(4)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+    CHECK(stops("#define F(x) x * 2\n"
+                "#define X F\n"
+                "PRINT X _\n"
+                "(3)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 3));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define A 5\n"
+                 "PRINT T(A)",
+                 "5\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define A 5\n"
+                 "PRINT T(A + A)",
+                 "5 + 5\n"));
+    CHECK(prints("#define J(a, b) a##b\n"
+                 "#define A x\n"
+                 "DIM x1 AS INTEGER = 7\n"
+                 "DIM A1 AS INTEGER = 8\n"
+                 "PRINT J(A, 1)",
+                 " 7\n"));
+    CHECK(prints("#define J(a, b) a##b\n"
+                 "#define B 1\n"
+                 "DIM xB AS INTEGER = 7\n"
+                 "DIM x1 AS INTEGER = 8\n"
+                 "PRINT J(x, B)",
+                 " 8\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define A B\n"
+                 "#define B 3\n"
+                 "PRINT T(A)",
+                 "3\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define U(y) T(y)\n"
+                 "#define A 5\n"
+                 "PRINT U(A)",
+                 "5\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "PRINT T(__LINE__)",
+                 "2\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define A \"q\"\n"
+                 "PRINT T(A)",
+                 "\"q\"\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define E\n"
+                 "PRINT \"[\" & T(E) & \"]\"",
+                 "[]\n"));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define F(x) x * 2\n"
+                 "PRINT T(F)",
+                 "F\n"));
+    CHECK(prints("#define S(x) x\n"
+                 "#define A 5\n"
+                 "PRINT S(A)",
+                 " 5\n"));
+    CHECK(stops("#define K(x) #x + x\n"
+                "#define A 5\n"
+                "PRINT K(A)",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(stops("#define J(a, b) a ## b\n"
+                "#define A x\n"
+                "DIM x1 AS INTEGER = 7\n"
+                "PRINT J(A, 1)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 4));
+    CHECK(prints("#define T(x) #x\n"
+                 "#define A 5\n"
+                 "#define C T(A)\n"
+                 "PRINT C",
+                 "5\n"));
+    CHECK(prints("#define ARGS 1, 2\n"
+                 "#define F(a, b) b\n"
+                 "PRINT F(ARGS)",
+                 " 2\n"));
+    CHECK(stops("#define ARGS 1, 2\n"
+                "#define F(a) a\n"
+                "PRINT F(ARGS)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 3));
+    CHECK(prints("#define C ,\n"
+                 "#define F(a, b) a + b\n"
+                 "PRINT F(1 C 2)",
+                 " 3\n"));
+    CHECK(stops("#define P (\n"
+                "#define F(a) a\n"
+                "PRINT F(P 1)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 3));
+}
+
+/**
  * FreeBASIC's macros with parameters, where SIXTYFOUR BASIC knows less than
  * fbc or names things its own way: no variable or CONST in __FB_EVAL__,
  * no __FB_QUERY_SYMBOL__, its own unique names; and a doubled quote in an
@@ -23888,4 +24346,6 @@ void test_interpreter(void) {
     test_preprocessor_functions();
     test_preprocessor_functions_more();
     test_preprocessor_functions_own();
+    test_preprocessor_builtin_macros();
+    test_preprocessor_expansion();
 }

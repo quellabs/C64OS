@@ -47,7 +47,7 @@ pp_macro_t *pp_find(preprocessor_t *pp, const char *name, uint32_t length) {
  */
 bool pp_keyword(const preprocessor_t *pp, const char *name, uint32_t length) {
     token_type_t type = token_keyword(name, length);
-    if (type == TOK_IDENTIFIER || token_command_only(type)) {
+    if (type == TOK_IDENTIFIER || token_command_only(type) || token_macro(type)) {
         return false;
     }
     return !token_file_bi(type) || pp->file_bi;
@@ -118,8 +118,8 @@ static bool same_macro(const pp_macro_t *old, const pp_macro_t *m) {
 
 /**
  * Defines a macro. A keyword or one of FreeBASIC's own macros may not be
- * its name, and a macro defined again must be the same as before: else
- * DUPLICATED DEFINITION, as fbc says.
+ * its name, and a macro defined again must be the same as before (one of
+ * FreeBASIC's, never): else DUPLICATED DEFINITION, as fbc says.
  *
  * @param pp     the preprocessor
  * @param macro  the macro
@@ -132,7 +132,7 @@ void pp_define(preprocessor_t *pp, const pp_macro_t *macro, uint32_t line) {
     }
     const pp_macro_t *old = pp_find(pp, macro->name, macro->length);
     if (old) {
-        if (!same_macro(old, macro)) {
+        if (old->builtin || !same_macro(old, macro)) {
             pp_raise(pp, BASIC_ERR_DUPLICATED_DEFINITION, line);
         }
         return;

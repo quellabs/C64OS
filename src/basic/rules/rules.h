@@ -45,6 +45,7 @@ ast_node_t                    *parser_node(parser_t *p, ast_kind_t kind, uint32_
 ast_node_t                    *parser_name(parser_t *p, ast_kind_t kind);
 token_t                        parser_name_token(parser_t *p);
 void                           parser_expect_free_name(parser_t *p);
+void                           parser_expect_unmarked(parser_t *p, basic_error_code_t code);
 bool               parser_same_name(const ast_node_t *node, const char *text, uint32_t length);
 ast_node_t        *parser_statement(parser_t *p);
 ast_node_t        *parser_body(parser_t *p, uint32_t ends);

@@ -1701,9 +1701,10 @@ numbers, any of 16 million: `RGB(r, g, b)` builds one from 0-255 parts. As
 in FreeBASIC, `RGB` and `RGBA(r, g, b, a)` are macros: each part is cut to
 0-255 (`CUBYTE`), and the result is a `ULONG` `&HAARRGGBB`, `RGB`'s alpha
 byte `&HFF` (`RGB(1, 2, 3)` is `4278256131`). The names are FreeBASIC's
-macros, so a variable, `SUB` or `FUNCTION` named `RGB` is `?DUPLICATED
-DEFINITION ERROR` (with parentheses and the wrong number of values,
-`?ARGUMENT COUNT MISMATCH ERROR`). A 32-bit graphics screen keeps the
+macros (see [The preprocessor](#the-preprocessor)), so a variable, `SUB`
+or `FUNCTION` named `RGB` is `?DUPLICATED DEFINITION ERROR` (with
+parentheses and the wrong number of values, `?ARGUMENT COUNT MISMATCH
+ERROR`), unless `#undef RGB` took the macro away. A 32-bit graphics screen keeps the
 alpha byte as fbc's does: it starts as `&HFF000000`, `COLOR` and `PSET`
 store the colour as given, and `POINT` gives all 32 bits; the screen
 shows only the `RRGGBB`. At 16 bits `POINT` has no alpha byte. In 8-bit
@@ -2057,11 +2058,26 @@ PRINT SQUARE(LIMIT + 1)       ' 121
 
 In a macro's text, `#a` turns the argument `a` into a string and `a##b`
 joins two pieces into one word. A last parameter written `rest...` takes
-all the arguments left, commas included. Arguments are expanded before
-they are put in, except next to `#` or `##`. A macro that uses itself is
+all the arguments left, commas included. A macro that uses itself is
 `?RECURSIVE DEFINE NOT ALLOWED ERROR`; calling one with the wrong number
 of arguments `?ARGUMENT COUNT MISMATCH ERROR`; defining one again with
 other text, or naming one after a keyword, `?DUPLICATED DEFINITION ERROR`.
+
+As in FreeBASIC:
+
+- A macro's arguments get their macros replaced first and are split at
+  the commas only then: after `#define ARGS 1, 2`, `F(ARGS)` gives `F`
+  two arguments. `#` and `##` take them so too: after `#define A 5`,
+  `#a` of `A` is `"5"`.
+- The `(` of a macro's arguments comes after its name on the same line,
+  not after a `_` line continuation. A macro with parameters written
+  without it stays as it is, and its name is taken: declaring it (`DIM
+  f`, `SUB f`, `CONST f`, a parameter, a label, `FOR f AS INTEGER`) is
+  `?DUPLICATED DEFINITION ERROR`, naming it after `GOTO` or `DECLARE`
+  `?EXPECTED IDENTIFIER ERROR`; as a field or an `ENUM`'s member it is
+  free. After `#undef` it is an ordinary name again.
+- A macro whose text ends in the name of a macro with parameters calls it
+  with the `(` that follows: after `#define X F`, `X(3)` is `F(3)`.
 
 `#if` works out its expression as FreeBASIC does: whole numbers and
 floating point, strings, `TRUE` and `FALSE`, the operators down to
@@ -2080,11 +2096,16 @@ checked, as C's does, and knows only its macros: `#ifdef`, `defined()`,
 counts those as defined). A name that is no macro in `__FB_EVAL__` is
 `?EXPECTED CONSTANT ERROR`, a `CONST` too.
 
-Not yet: built-in functions in `#if` and `__FB_EVAL__` (`SIN(0)`,
-`LEN("abc")`, `CHR(65)`, `CINT(2.5)`, which FreeBASIC works out there);
-calling one is `?EXPECTED CONSTANT ERROR`. `__FB_ARGC__` and
-`__FB_ARGV__`, the main program's arguments, are not there either: a
-program is given none, and `__FB_ARGV__` is a pointer.
+`#if`, `#assert` and `__FB_EVAL__` call no functions, conversions
+included: `SIN(0)`, `LEN("abc")`, `CINT(2.5)` and `SIZEOF(INTEGER)`,
+which FreeBASIC works out there, are `?EXPECTED CONSTANT ERROR`. A
+preprocessor expression is made of numbers, strings, macros and
+operators only; `__FB_64BIT__` and the other macros say what a program
+needs to know. So `LOBYTE` and the other macros that stand for
+conversions (below) do not work there either.
+
+`__FB_ARGC__` and `__FB_ARGV__`, the main program's arguments, are not
+there: a program is given none, and `__FB_ARGV__` is a pointer.
 
 A file is included again each time it is named, as in FreeBASIC, unless
 `ONCE` or `#pragma once` says otherwise. `#include "file.bi"` is built in
@@ -2107,11 +2128,31 @@ FreeBASIC's own macros are defined, with fbc 1.10.1's values:
 The Windows macros (`__FB_WIN32__`, `__FB_PCOS__`) are not defined: a
 program sees that it is not running on Windows.
 
-FreeBASIC's macros with parameters are defined too. Their arguments get
-their macros replaced first and are split at the commas only then, so
-`#define LIST a, b` makes `__FB_ARG_COUNT__(LIST)` 2. An empty argument
-counts as left out: `__FB_JOIN__(, x)` is `?ARGUMENT COUNT MISMATCH
-ERROR`, as is a wrong number of arguments.
+FreeBASIC's macros with parameters are defined too. Some are ordinary
+macros, with fbc's text: they may be taken away with `#undef`, but not
+defined again (`?DUPLICATED DEFINITION ERROR`, even with the same text).
+
+| Macro | Stands for |
+|---|---|
+| `RGB(r, g, b)` | `culng((culng(cubyte(r)) shl 16) or (culng(cubyte(g)) shl 8) or culng(cubyte(b)) or (&hFF000000ul))` |
+| `RGBA(r, g, b, a)` | the same with `(culng(cubyte(a)) shl 24)` for the alpha |
+| `LOBYTE(x)`, `HIBYTE(x)` | `(cuint(x) and &h000000FF)`, `((cuint(x) and &h0000FF00) shr 8)` |
+| `LOWORD(x)`, `HIWORD(x)` | `(cuint(x) and &h0000FFFF)`, `((cuint(x) and &hFFFF0000u) shr 16)` |
+| `__FB_MIN_VERSION__(major, minor, patch)` | whether fbc's version is at least that: -1 or 0, of `__FB_VER_MAJOR__` and the others only, so it works in `#if` |
+
+`BIT(x, n)`, `BITSET(x, n)`, `BITRESET(x, n)` and `OFFSETOF(type,
+field)` are defined with fbc's text too, but not yet usable: theirs needs
+`TYPEOF` and pointers. `ASSERT(e)` and `ASSERTWARN(e)` stand for nothing,
+as in fbc without `-g` or `-eassert`. `VA_ARG` and `VA_NEXT` are defined,
+but using one is `?UNSUPPORTED STATEMENT IN -GEN GCC MODE ERROR`, as in a
+64-bit fbc. At `READY.`, where there is no preprocessor, only `RGB` and
+`RGBA` are there, built in.
+
+The others are worked out by the preprocessor itself. Their arguments
+are read as any macro's, so `#define LIST a, b` makes
+`__FB_ARG_COUNT__(LIST)` 2. An empty argument counts as left out:
+`__FB_JOIN__(, x)` is `?ARGUMENT COUNT MISMATCH ERROR`, as is a wrong
+number of arguments.
 
 | Macro | Stands for |
 |---|---|
@@ -2343,7 +2384,7 @@ EXPRESSION ERROR` for an array.
 |---|---|
 | `SYNTAX` | the line cannot be read as BASIC (`x = CLS`); also, *before*: `RETURN value` where there is no result (a `SUB`, a property's setter) or `PROPERTY = value` in a setter, a value put into a `FUNCTION`, a call of something that is no `SUB`, a `SUB` used as a value; a `FUNCTION`, or a member procedure that is not `STATIC`, written `CONSTRUCTOR` or `DESTRUCTOR` after its parameters, and `EXPORT` after that; an `EXTERN` block of a kind fbc does not know; `[` after a `FUNCTION`'s value, a run-time function's, an operation or a property (`f()[0]`, `LEFT(s, 2)[0]`, `(s + "c")[0]`), or a value put into a character of an `IIF`; *before*: what follows the expression in `__FB_EVAL__`, `defined()` in it, a place in `__FB_ARG_EXTRACT__` that is no whole number of 0 or more, `__FB_UNIQUEID_POP__` with no name under its id |
 | `EXPECTED EXPRESSION` | a value missing where one belongs (`x =`, `PRINT 1 +`, `ABS()`); an index left out (`a(, 1)`), or an argument of most built-in functions (`MID(, 1)`); a bare `RETURN` in a `FUNCTION` or a property's getter; `+=` and the like on a property; empty parentheses after a property that is set (*before*) |
-| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`); a sign or nothing where a reference's variable goes (`DIM BYREF r AS INTEGER = -i`) (*before*); `DIM`, `VAR`, `STATIC`, `REDIM` or `EXTERN` without a name (*before*) |
+| `EXPECTED IDENTIFIER` | `AS name` where no `TYPE` seen there has that name; no name after a `.` (`r. = 1`); `ERASE` without an array, or a `,` with none after it; `UBOUND(, 1)`; no name after `FOR` (`FOR (n) = ...`, `FOR 5 = ...`); `INPUT` or `READ` into a property or member `FUNCTION`; a keyword, number or nothing where a `TYPE`'s name goes (`TYPE TO`, `TYPE 5`, `DIM x AS TO`); a sign or nothing where a reference's variable goes (`DIM BYREF r AS INTEGER = -i`) (*before*); `DIM`, `VAR`, `STATIC`, `REDIM` or `EXTERN` without a name (*before*); `SUB`, `FUNCTION` or `DECLARE` without a name; the name of a macro with parameters, written without them, after `GOTO` or `DECLARE` (*before*) |
 | `EXPECTED '('` | a built-in function such as `ABS` or `LEN` without its parentheses; `SPC` or `TAB` without them (*before*) |
 | `EXPECTED ';'` | anything but `;` after `SPC(n)`, `TAB(n)` or `USING`'s format, or between `USING`'s values (*before*) |
 | `EXPECTED FILE NUMBER EXPRESSION` | `#` without a number after it (`WIDTH #`) (*before*) |
@@ -2371,7 +2412,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF` (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*) |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type, or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*); one of FreeBASIC's macros with parameters given the wrong number of arguments, or an empty one (`__FB_JOIN__(, x)`) (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
@@ -2390,6 +2431,7 @@ EXPRESSION ERROR` for an array.
 | `VAR-LEN ARRAYS CANNOT BE INITIALIZED` | starting values for an array sized later, or whose bounds are not known before running (*before*) |
 | `EXPECTED '>'`, `INVALID SIZE` | `CINT<bits>`, `INTEGER<bits>` or `UINTEGER<bits>` without the `>`, or with bits other than 8, 16, 32 or 64 (*before*) |
 | `LIB NAME STRING IS EMPTY` | `LIB ""` in a `DECLARE` or after `EXTERN "C"` (*before*) |
+| `UNSUPPORTED STATEMENT IN -GEN GCC MODE` | `VA_ARG` or `VA_NEXT` used (*before*) |
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array; a name without dimensions in a `REDIM`, or a field in a `REDIM SHARED` (*before*) |
 | `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`); a `REDIM` of an array whose bounds are numbers or `CONST`s, without a type, or of a field that is no array sized later (*before*); an `EXTERN` array a `REDIM` sizes defined with fixed bounds, or the other way round (*before*) |
 | `SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE` | a `.` after a variable or array element that holds no record (`s.x` for a `STRING s`); after a field or a `FUNCTION`'s value it is `EXPECTED END-OF-LINE`, as in fbc (*before*) |

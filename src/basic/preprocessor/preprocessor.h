@@ -31,7 +31,7 @@
 #include "basic/interpreter/io.h"
 
 #define PP_NEWLINE     '\x1E' /* a line end inside one line: between a #MACRO's lines */
-#define PP_MARK        '\x1F' /* "L", a line number (BASIC_LINE) and ";", or "B" for file.bi */
+#define PP_MARK        '\x1F' /* "L", a line number and ";"; "B" for file.bi; "M" (lexer.c) */
 #define PP_MACROS_MAX  2048   /* macros defined at one time, and since */
 #define PP_FILES_MAX   32     /* files, as the program keeps them */
 #define PP_UNIQUES_MAX 256    /* names __FB_UNIQUEID_PUSH__ made, not popped */
@@ -45,9 +45,11 @@ typedef struct {
     uint32_t    params_length;
     const char *body;
     uint32_t    body_length;
-    bool        lines;  /* a #MACRO's: its text is lines */
-    bool        active; /* being replaced: its name in its text is RECURSIVE DEFINE */
-    uint32_t    next;   /* the next of its hash, plus one; 0: none */
+    bool        lines;       /* a #MACRO's: its text is lines */
+    bool        builtin;     /* one of FreeBASIC's: never defined again */
+    bool        unsupported; /* one of FreeBASIC's a 64-bit fbc does not let be used */
+    bool        active;      /* being replaced: its name in its text is RECURSIVE DEFINE */
+    uint32_t    next;        /* the next of its hash, plus one; 0: none */
 } pp_macro_t;
 
 /* A file to preprocess. */
@@ -100,7 +102,12 @@ struct preprocessor {
     const pp_source_t *source;                 /* the file being read */
     uint32_t           line;                   /* the line being read (BASIC_LINE) */
     uint32_t           expanding;              /* macros being replaced, one in another */
-    basic_jump_t       stop;                   /* where it stops when checked again */
+    uint32_t           unmarked;         /* above 0: a macro's name left as it is gets no mark */
+    uint64_t           pending_start;    /* a macro's name left as it is, with its mark */
+    uint64_t           pending_end;      /* ... ends here in the text written; 0: none */
+    pp_macro_t        *pending_macro;    /* its macro, or NULL for one of FreeBASIC's */
+    int                pending_function; /* which of FreeBASIC's (pp_function) */
+    basic_jump_t       stop;             /* where it stops when checked again */
 };
 
 extern const char     pp_file_bi_text[];

@@ -51,6 +51,7 @@ static token_type_t block_kind(parser_t *p, bool exit) {
 static ast_node_t *goto_target(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
     if (t.type != TOK_NUMBER) {
+        parser_expect_unmarked(p, BASIC_ERR_EXPECTED_IDENTIFIER);
         return parser_name(p, AST_GOTO);
     }
     lexer_next(&p->lx);

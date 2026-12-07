@@ -81,6 +81,7 @@ bool pp_evaluate_holds(preprocessor_t *pp, const char *text, uint32_t length);
 /* intrinsic.c */
 int  pp_intrinsic(const preprocessor_t *pp, const char *name, uint32_t length);
 int  pp_intrinsic_function(int which);
+void pp_define_builtins(preprocessor_t *pp);
 bool pp_put_intrinsic(preprocessor_t *pp, int which);
 
 /* function.c */
