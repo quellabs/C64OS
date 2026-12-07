@@ -85,9 +85,14 @@ ast_node_t *rule_with_record(parser_t *p);
 ast_node_t *rule_named(parser_t *p);
 ast_node_t *rule_base(parser_t *p);
 ast_node_t *rule_initializer(parser_t *p);
+ast_node_t *rule_record_values(parser_t *p);
 ast_node_t *rule_expression_list(parser_t *p);
 ast_node_t *rule_expression_above_comparison(parser_t *p);
 ast_node_t *rule_expression_before_equal(parser_t *p);
+
+/* NEW and DELETE (allocate.c). */
+ast_node_t *rule_new(parser_t *p);
+ast_node_t *rule_delete(parser_t *p);
 
 /* Conversions and IIF (conversion.c). */
 token_type_t rule_conversion_type(token_type_t keyword);

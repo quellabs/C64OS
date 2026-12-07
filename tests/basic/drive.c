@@ -28,6 +28,10 @@ static const initial_t initial[] = {
     { "ERRINC.BAS", "PRINT \"NOT RUN\"\n#INCLUDE \"BADINC.BAS\"\n", 0 },
     { "BADINC.BAS", "' A FILE WITH AN ERROR\n\nPRINT nope\n", 0 },
     { "LOOP.BAS", "PRINT 1\nDO\nLOOP\n", 0 },
+    { "LEAK.BAS",
+      "TYPE t\n  s AS STRING\nEND TYPE\nDIM p AS t PTR = NEW t\np->s = STRING(100, \"x\")\n"
+      "DIM q AS ANY PTR = ALLOCATE(1000)\nPRINT \"LEAKED\"\n",
+      0 },
     { "OPENS.BAS", "OPEN \"README.TXT\" FOR INPUT AS #1\nSCREEN 13\nPALETTE 1, 9, 9, 9\n", 0 },
     { "WAIT.BAS", "SLEEP\n", 0 },
     { "FILEBI.BAS",

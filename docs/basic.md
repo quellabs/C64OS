@@ -1399,6 +1399,59 @@ FreeBASIC would then follow whatever those bytes say, here a `STRING`
 whose descriptor is no longer one reads as `""`, such an array as one
 not sized yet, and such a record as of the `TYPE` of its place.
 
+### Memory the program takes
+
+A program can take memory of its own, as in FreeBASIC, and reach it
+through pointers:
+
+| Written | Does |
+|---|---|
+| `ALLOCATE(n)` | takes n bytes, an `ANY PTR` to them |
+| `CALLOCATE(count[, size])` | takes count times size bytes (size 1 if left out) |
+| `REALLOCATE(p, n)` | takes n bytes, with as much of what `p` held as fits, and gives `p` back; `p` of 0 is `ALLOCATE`, n of 0 gives `p` back and is 0 |
+| `DEALLOCATE p` | gives the memory back; `p` of 0 does nothing |
+| `NEW type` | a value of the type, made as a variable without a starting value is (a record by its constructor without arguments); a pointer to it |
+| `NEW type(values)` | made from its starting value: a constructor's arguments or the fields' values for a record (`TYPE<type>(values)`), one value for any other type |
+| `NEW type[count]` | count values, each made; `{ANY}` after it leaves the memory as it is |
+| `NEW(address) type...` | the value(s) made at an address of memory the program has, which is not taken |
+| `DELETE p` | the value `p` points to destroyed (a record's destructor runs; the record's own `TYPE`'s, if its destructor is `VIRTUAL`), then the memory given back |
+| `DELETE[] p` | every value `NEW type[count]` made there destroyed, the last first, then the memory |
+
+```basic
+TYPE node
+    v AS INTEGER
+    nxt AS node PTR
+END TYPE
+DIM head AS node PTR
+FOR i AS INTEGER = 1 TO 3
+    DIM n AS node PTR = NEW node
+    n->v = i: n->nxt = head: head = n
+NEXT
+WHILE head
+    PRINT head->v;                 ' 3 2 1
+    DIM n AS node PTR = head->nxt
+    DELETE head
+    head = n
+WEND
+```
+
+The memory is cleared to zeros (fbc's `ALLOCATE` leaves what was there).
+Asking for more than there is gives a pointer of 0, as in FreeBASIC, not
+an error; so does `NEW type[count]` with a count below 0. `DEALLOCATE`,
+`REALLOCATE` or `DELETE` of anything but such memory, or of memory given
+back already, is `?ILLEGAL ADDRESS ERROR`, as is reaching it after that.
+What a program does not give back goes when it ends, the strings in it
+with it; what a line at `READY.` takes stays until `CLR` or `NEW`.
+
+`NEW` of a `STRING * n` or `ZSTRING * n` is `?THE NEW OPERATOR CANNOT BE
+USED WITH FIXED-LENGTH STRINGS ERROR`, starting values after `NEW
+type[count]` other than `{ANY}` `?THE NEW[] OPERATOR ONLY SUPPORTS THE {
+ANY } INITIALIZATION ERROR`, `NEW type[count]` of a `TYPE` with
+constructors but none without arguments `?TYPE OR CLASS HAS NO DEFAULT
+CONSTRUCTOR ERROR`, and `DELETE` of anything but a pointer `?EXPECTED
+POINTER ERROR`, as in FreeBASIC. A record's constructor or destructor
+cannot be called by name yet (`p->Destructor()`).
+
 ## Control flow
 
 ```basic
@@ -2752,7 +2805,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.
-- `ALLOCATE` and the rest, `NEW` and `DELETE` with the virtual destructor
-  calls they need, procedure pointers, and what needs fbc's byte layout
-  of values (`CLEAR`, `UNION`, `LSET` between records of other `TYPE`s):
-  being built now, on the pointers there are.
+- Procedure pointers, a constructor or destructor called by name
+  (`v.Destructor()`), and what needs fbc's byte layout of values
+  (`CLEAR`, `UNION`, `LSET` between records of other `TYPE`s): being
+  built now, on the pointers there are.

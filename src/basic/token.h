@@ -22,6 +22,7 @@
     X(ABSTRACT, "ABSTRACT")         \
     X(ACOS, "ACOS")                 \
     X(ALIAS, "ALIAS")               \
+    X(ALLOCATE, "ALLOCATE")         \
     X(AND, "AND")                   \
     X(ANDALSO, "ANDALSO")           \
     X(ANY, "ANY")                   \
@@ -37,6 +38,7 @@
     X(BYREF, "BYREF")               \
     X(BYTE, "BYTE")                 \
     X(BYVAL, "BYVAL")               \
+    X(CALLOCATE, "CALLOCATE")       \
     X(CASE, "CASE")                 \
     X(CAST, "CAST")                 \
     X(CBOOL, "CBOOL")               \
@@ -70,8 +72,10 @@
     X(CUSHORT, "CUSHORT")           \
     X(DATA, "DATA")                 \
     X(DATE, "DATE")                 \
+    X(DEALLOCATE, "DEALLOCATE")     \
     X(DECLARE, "DECLARE")           \
     X(DEFINED, "DEFINED")           \
+    X(DELETE, "DELETE")             \
     X(DESTRUCTOR, "DESTRUCTOR")     \
     X(DIM, "DIM")                   \
     X(DIR, "DIR")                   \
@@ -175,6 +179,7 @@
     X(PUBLIC, "PUBLIC")             \
     X(RANDOMIZE, "RANDOMIZE")       \
     X(READ, "READ")                 \
+    X(REALLOCATE, "REALLOCATE")     \
     X(REDIM, "REDIM")               \
     X(REM, "REM")                   \
     X(RESTORE, "RESTORE")           \

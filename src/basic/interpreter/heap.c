@@ -2,6 +2,7 @@
  * The interpreter's heap (heap.h).
  */
 #include "basic/interpreter/heap.h"
+#include "lib/lib.h"
 
 /* Every block starts with this header, 16 bytes, so that the memory after
  * it is 16-byte aligned. Sizes are multiples of 16 and count the header,
@@ -22,7 +23,16 @@ struct heap_block {
 #define USED      ((size_t)1)  /* the block is in use */
 #define MARKED    ((size_t)2)  /* heap_mark found it still in use */
 #define OWNED     ((size_t)4)  /* it is the program's memory (heap_alloc_owned) */
+#define KEPT      ((size_t)8)  /* the program took it itself (heap_alloc_kept) */
 #define FLAGS     ((size_t)15)
+
+/* A used block's check keeps the bytes asked for in its low bits, and for
+ * a kept block whose it is (heap_alloc_kept) in its top byte. */
+#define TAG_SHIFT 56
+#define ASKED     (((uintptr_t)1 << TAG_SHIFT) - 1)
+
+/* How deep heap_mark_kept follows addresses in the memory it marks. */
+#define SCAN_DEPTH 32
 
 /**
  * The check a used block keeps of itself: its address and the bytes asked
@@ -35,6 +45,17 @@ struct heap_block {
  */
 static uintptr_t check_of(const heap_t *heap, const heap_block_t *b, uintptr_t asked) {
     return asked ^ (uintptr_t)b ^ heap->key;
+}
+
+/**
+ * The bytes asked for of a used block, from its check.
+ *
+ * @param heap  the heap
+ * @param b     the block
+ * @return      the bytes
+ */
+static size_t asked_of(const heap_t *heap, const heap_block_t *b) {
+    return check_of(heap, b, b->check) & ASKED;
 }
 
 /**
@@ -68,17 +89,16 @@ void heap_init(heap_t *heap, void *base, size_t size, basic_error_t *errors) {
 }
 
 /**
- * Takes memory from the heap.
+ * Takes a block from the heap, if there is one big enough.
  *
  * @param heap  the heap
  * @param size  how many bytes
- * @param line  the program line, for the error
- * @return      the memory, 16-byte aligned and not cleared; raises OUT OF
- *              MEMORY if no free block is big enough
+ * @return      the memory, 16-byte aligned and not cleared; NULL if no
+ *              free block is big enough
  */
-void *heap_alloc(heap_t *heap, size_t size, uint32_t line) {
+static void *take(heap_t *heap, size_t size) {
     if (size > heap->size) {
-        basic_raise(heap->errors, BASIC_ERR_OUT_OF_MEMORY, line);
+        return NULL;
     }
     size_t need = ((size + FLAGS) & ~FLAGS) + HEADER;
 
@@ -101,7 +121,24 @@ void *heap_alloc(heap_t *heap, size_t size, uint32_t line) {
         b->check = check_of(heap, b, size);
         return (uint8_t *)b + HEADER;
     }
-    basic_raise(heap->errors, BASIC_ERR_OUT_OF_MEMORY, line);
+    return NULL;
+}
+
+/**
+ * Takes memory from the heap.
+ *
+ * @param heap  the heap
+ * @param size  how many bytes
+ * @param line  the program line, for the error
+ * @return      the memory, 16-byte aligned and not cleared; raises OUT OF
+ *              MEMORY if no free block is big enough
+ */
+void *heap_alloc(heap_t *heap, size_t size, uint32_t line) {
+    void *memory = take(heap, size);
+    if (!memory) {
+        basic_raise(heap->errors, BASIC_ERR_OUT_OF_MEMORY, line);
+    }
+    return memory;
 }
 
 /**
@@ -137,6 +174,47 @@ void *heap_alloc_owned(heap_t *heap, size_t size, uint32_t line) {
 }
 
 /**
+ * Takes memory the program asks for itself (ALLOCATE, NEW), cleared to
+ * zeros: the program's own (heap_owns), kept until it gives it back
+ * (heap_free) or heap_free_kept frees whose it is; heap_sweep keeps it,
+ * and what it holds the address of (heap_mark_kept).
+ *
+ * @param heap  the heap
+ * @param size  how many bytes
+ * @param tag   whose it is, 1 to 255 (heap_free_kept)
+ * @return      the memory; NULL if there is not enough
+ */
+void *heap_alloc_kept(heap_t *heap, size_t size, uint8_t tag) {
+    uint8_t *memory = take(heap, size);
+    if (!memory) {
+        return NULL;
+    }
+    for (size_t i = 0; i < size; i++) {
+        memory[i] = 0;
+    }
+    heap_block_t *b = (heap_block_t *)(memory - HEADER);
+    b->size |= OWNED | KEPT;
+    b->check = check_of(heap, b, size | (uintptr_t)tag << TAG_SHIFT);
+    return memory;
+}
+
+/**
+ * Whether memory is a block heap_alloc_kept gave, in use.
+ *
+ * @param heap    the heap
+ * @param memory  the address
+ * @param size    gets the bytes asked for; may be NULL
+ * @return        true if it is
+ */
+bool heap_kept(const heap_t *heap, const void *memory, size_t *size) {
+    if (!heap_block(heap, memory, size)) {
+        return false;
+    }
+    const heap_block_t *b = (const heap_block_t *)((const uint8_t *)memory - HEADER);
+    return b->size & KEPT;
+}
+
+/**
  * Whether memory is a block of the program's memory in use, as
  * heap_alloc_owned gave it: at a block's start, in the heap, its header's
  * check passing.
@@ -152,7 +230,7 @@ bool heap_block(const heap_t *heap, const void *memory, size_t *size) {
         return false;
     }
     const heap_block_t *b     = (const heap_block_t *)(at - HEADER);
-    uintptr_t           asked = check_of(heap, b, b->check);
+    uintptr_t           asked = asked_of(heap, b);
     if ((b->size & (USED | OWNED)) != (USED | OWNED) || asked > block_size(b) - HEADER
         || (const uint8_t *)b + block_size(b) > heap->base + heap->size) {
         return false;
@@ -191,7 +269,7 @@ bool heap_room(heap_t *heap, const void *at, size_t *room) {
     }
     heap->found          = b;
     const uint8_t *start = (const uint8_t *)b + HEADER;
-    size_t         asked = check_of(heap, b, b->check);
+    size_t         asked = asked_of(heap, b);
     if (p < start || (size_t)(p - start) > asked) {
         return false;
     }
@@ -275,6 +353,75 @@ bool heap_mark(void *memory) {
     bool          was = b->size & MARKED;
     b->size |= MARKED;
     return was;
+}
+
+/**
+ * Marks the blocks of the program's memory whose addresses a block holds,
+ * and theirs in turn, down to a depth: what a pointer may need. Anything
+ * that looks like the start of one is taken for one.
+ *
+ * @param heap   the heap
+ * @param b      the block, marked
+ * @param depth  how deep this is
+ */
+static void mark_held(const heap_t *heap, const heap_block_t *b, uint32_t depth) {
+    const uint8_t *start = (const uint8_t *)b + HEADER;
+    size_t         words = asked_of(heap, b) / sizeof(uintptr_t);
+    for (size_t i = 0; i < words; i++) {
+        uintptr_t word;
+        memcpy(&word, start + i * sizeof word, sizeof word);
+        void *held = (void *)word;
+        if (heap_block(heap, held, NULL) && !heap_mark(held) && depth < SCAN_DEPTH) {
+            mark_held(heap, (const heap_block_t *)((uint8_t *)held - HEADER), depth + 1);
+        }
+    }
+}
+
+/**
+ * Marks the memory the program took itself (heap_alloc_kept) as still in
+ * use, and what it holds the address of, as a string's text or a
+ * record's array in it: heap_sweep keeps them.
+ *
+ * @param heap  the heap
+ */
+void heap_mark_kept(heap_t *heap) {
+    const uint8_t *end = heap->base + heap->size;
+    for (uint8_t *p = heap->base; p < end; p += block_size((heap_block_t *)p)) {
+        const heap_block_t *b = (const heap_block_t *)p;
+        if ((b->size & (USED | KEPT)) == (USED | KEPT)) {
+            heap_mark(p + HEADER);
+        }
+    }
+    for (uint8_t *p = heap->base; p < end; p += block_size((heap_block_t *)p)) {
+        const heap_block_t *b = (const heap_block_t *)p;
+        if ((b->size & (USED | KEPT)) == (USED | KEPT)) {
+            mark_held(heap, b, 0);
+        }
+    }
+}
+
+/**
+ * Frees the memory one taker took itself (heap_alloc_kept) and kept: a
+ * program's, as it ends.
+ *
+ * @param heap  the heap
+ * @param tag   whose
+ */
+void heap_free_kept(heap_t *heap, uint8_t tag) {
+    const uint8_t *end = heap->base + heap->size;
+    for (uint8_t *p = heap->base; p < end;) {
+        heap_block_t *b     = (heap_block_t *)p;
+        size_t        size  = block_size(b);
+        bool          kept  = (b->size & (USED | KEPT)) == (USED | KEPT);
+        uint8_t       whose = (uint8_t)(check_of(heap, b, b->check) >> TAG_SHIFT);
+
+        /* Freeing merges it with free neighbours, the header after it left
+         * as it was: the walk goes on past it all the same. */
+        p += size;
+        if (kept && whose == tag) {
+            heap_free(heap, (uint8_t *)b + HEADER);
+        }
+    }
 }
 
 /**

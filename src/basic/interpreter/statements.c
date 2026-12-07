@@ -1197,6 +1197,9 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     case AST_ERASE:
         exec_erase(in, node);
         break;
+    case AST_DELETE:
+        exec_delete(in, node);
+        break;
     case AST_PRINT:
         exec_print(in, node);
         break;

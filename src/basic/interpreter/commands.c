@@ -204,6 +204,9 @@ void exec_command(interp_t *in, const ast_node_t *node) {
     case TOK_POKE32:
         poke(in, node);
         break;
+    case TOK_DEALLOCATE:
+        allocate_free(in, node);
+        break;
     case TOK_HELP:
         in->io->write(in->io, help_text, sizeof help_text - 1);
         break;

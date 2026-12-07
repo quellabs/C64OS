@@ -22,6 +22,11 @@
  * header the program writes itself does not pass: an address taken from
  * memory the program may have changed (a string's text, in its
  * descriptor) is a block's only if heap_block says so.
+ *
+ * Memory the program takes itself (ALLOCATE, NEW) is kept: only the
+ * program frees it, or the heap when the program that took it ends
+ * (heap_free_kept); after an error heap_mark_kept marks it, and what it
+ * holds the addresses of, so that heap_sweep leaves it.
  */
 #ifndef SIXTYFOUR_BASIC_HEAP_H
 #define SIXTYFOUR_BASIC_HEAP_H
@@ -49,6 +54,10 @@ void  *heap_alloc_owned(heap_t *heap, size_t size, uint32_t line);
 bool   heap_owns(heap_t *heap, const void *at, size_t size);
 bool   heap_room(heap_t *heap, const void *at, size_t *room);
 bool   heap_block(const heap_t *heap, const void *memory, size_t *size);
+void  *heap_alloc_kept(heap_t *heap, size_t size, uint8_t tag);
+bool   heap_kept(const heap_t *heap, const void *memory, size_t *size);
+void   heap_mark_kept(heap_t *heap);
+void   heap_free_kept(heap_t *heap, uint8_t tag);
 void   heap_free(heap_t *heap, void *memory);
 size_t heap_available(const heap_t *heap);
 bool   heap_mark(void *memory);

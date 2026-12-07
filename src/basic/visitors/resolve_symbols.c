@@ -2119,6 +2119,7 @@ static void base_init(resolver_t *r, const ast_node_t *node) {
  */
 static void resolve_convert(resolver_t *r, ast_node_t *node) {
     resolve_length(r, node);
+    pointer_target(r->s, node); /* CAST(type PTR, x): its type, where it is written */
     if (node->c && node->op == TOK_IDENTIFIER) {
         ast_node_t *name = node->c;
         symbol_t   *sym  = semantic_type(r->s, name);
@@ -3020,6 +3021,12 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         return false;
     case AST_CONVERT:
         resolve_convert(r, node);
+        return false;
+    case AST_NEW:
+        pointer_target(r->s, node); /* its type, where it is written */
+        ast_walk(&r->base, node->d);
+        ast_walk(&r->base, node->b);
+        ast_walk(&r->base, node->a);
         return false;
     case AST_IIF:
         resolve_iif(r, node);

@@ -51,6 +51,8 @@ static basic_type_t iif_type(semantic_t *s, ast_node_t *node);
 static basic_type_t width_type(semantic_t *s, ast_node_t *node);
 static basic_type_t index_type(semantic_t *s, ast_node_t *node);
 static void         expect_starting_value(semantic_t *s, const ast_node_t *node, basic_type_t from);
+static basic_type_t new_type(semantic_t *s, ast_node_t *node);
+static void         expect_default_made(semantic_t *s, const symbol_t *record, uint32_t line);
 
 /**
  * Checks that an expression has the given type.
@@ -1630,6 +1632,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
         break;
     case AST_BUILTIN:
         type = builtin_type(s, node);
+        if (node->op == TOK_ALLOCATE || node->op == TOK_CALLOCATE || node->op == TOK_REALLOCATE) {
+            node->target = pointer_any(s, node->line); /* ANY PTR */
+        }
         break;
     case AST_UNARY:
         type = unary_type(s, node);
@@ -1642,6 +1647,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
         break;
     case AST_DEREF:
         type = pointer_deref_type(s, node);
+        break;
+    case AST_NEW:
+        type = new_type(s, node);
         break;
     default: /* an argument left out, where a value is needed */
         semantic_raise(s, BASIC_ERR_SYNTAX, node->line);
@@ -2351,16 +2359,86 @@ static void expect_constructible(semantic_t *s, const ast_node_t *node, const as
         semantic_expect_concrete(s, record, decl->line);
     }
     bool makes = node->kind == AST_REDIM || (node->kind == AST_DIM && (!decl->b || decl->a));
-    if (makes && record && record->constructors && !symbols_default_constructor(record)) {
-        semantic_raise(s, BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, decl->line);
-    }
-    if (makes && record) {
-        semantic_access(s, symbols_default_constructor(record),
-                        BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, decl->line);
-        expect_defined(s, symbols_default_constructor(record), decl->line);
+    if (makes) {
+        expect_default_made(s, record, decl->line);
     }
     if (record) {
         expect_defined(s, record->destructor, decl->line);
+    }
+}
+
+/**
+ * Checks that records of a TYPE can be made without a starting value: a
+ * TYPE with constructors must have one without arguments, which may be
+ * used here (THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS for a PRIVATE
+ * one).
+ *
+ * @param s       the analysis
+ * @param record  the TYPE; NULL for a value of another type
+ * @param line    the line, for errors
+ */
+static void expect_default_made(semantic_t *s, const symbol_t *record, uint32_t line) {
+    if (!record) {
+        return;
+    }
+    const symbol_t *ctor = symbols_default_constructor(record);
+    if (record->constructors && !ctor) {
+        semantic_raise(s, BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, line);
+    }
+    semantic_access(s, ctor, BASIC_ERR_NO_ACCESS_TO_DEFAULT_CONSTRUCTOR, line);
+    expect_defined(s, ctor, line);
+}
+
+/**
+ * Checks NEW, as fbc does: what it makes is of a type that can be made
+ * (no fixed-length string: THE NEW OPERATOR CANNOT BE USED WITH
+ * FIXED-LENGTH STRINGS), from its starting value as a variable of the
+ * type starts from it, or as a variable without one; where and how many
+ * are numbers. It gives a pointer to the type.
+ *
+ * @param s     the analysis
+ * @param node  the NEW, its type resolved (resolve_symbols)
+ * @return      its type, a number
+ */
+static basic_type_t new_type(semantic_t *s, ast_node_t *node) {
+    const symbol_t *type = pointer_target(s, node);
+    if (type->type == TYPE_STRING && (type->width || node->c->c)) {
+        semantic_raise(s, BASIC_ERR_NEW_FIXED_STRING, node->line);
+    }
+    pointer_size(s, type);
+    semantic_expect_concrete(s, type->record, node->line);
+    if (type->record) {
+        expect_defined(s, type->record->destructor, node->line);
+    }
+
+    /* Where, how many, and what from. */
+    if ((node->d && check_expression(s, node->d) != TYPE_DOUBLE)
+        || (node->b && check_expression(s, node->b) != TYPE_DOUBLE)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    }
+    if (node->a) {
+        expect_start(s, node->a, type);
+    } else if (!(node->flags & AST_UNMADE)) {
+        expect_default_made(s, type->record, node->line);
+    }
+    node->target = type;
+    return TYPE_DOUBLE;
+}
+
+/**
+ * Checks DELETE: what it is given must be a pointer (EXPECTED POINTER);
+ * a record's destructor must be defined.
+ *
+ * @param s     the analysis
+ * @param node  the DELETE
+ */
+static void check_delete(semantic_t *s, ast_node_t *node) {
+    const symbol_t *target = pointer_expected(s, node->a, node->line);
+    if (target->declared != TOK_ANY) {
+        pointer_size(s, target);
+    }
+    if (target->record) {
+        expect_defined(s, target->record->destructor, node->line);
     }
 }
 
@@ -3499,6 +3577,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_ERASE:
         check_erase(s, node);
+        break;
+    case AST_DELETE:
+        check_delete(s, node);
         break;
     case AST_CALL:
     case AST_COMMAND:

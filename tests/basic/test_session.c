@@ -162,6 +162,24 @@ static void test_pointers(void) {
 }
 
 /**
+ * Tests that what a program took itself (ALLOCATE, NEW) and did not give
+ * back goes when it ends, the strings in it with it; and that what a
+ * line at READY. took stays until CLR.
+ */
+static void test_kept_memory(void) {
+    start();
+    CHECK(gives("LOAD \"LEAK.BAS\"", ""));
+    CHECK(gives("RUN", "LEAKED\n"));
+    CHECK(gives("NEW", ""));
+    CHECK(heap_empty());
+    CHECK(gives("DIM p AS INTEGER PTR = ALLOCATE(8)", ""));
+    CHECK(gives("*p = 5", ""));
+    CHECK(gives("PRINT *p", " 5\n"));
+    CHECK(gives("CLR", ""));
+    CHECK(heap_empty());
+}
+
+/**
  * Runs the session's tests.
  */
 void test_session(void) {
@@ -169,4 +187,5 @@ void test_session(void) {
     test_program_errors();
     test_native();
     test_pointers();
+    test_kept_memory();
 }

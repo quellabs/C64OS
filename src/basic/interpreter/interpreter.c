@@ -205,6 +205,20 @@ static void mark_globals(heap_t *heap, global_t *globals, uint32_t count) {
 }
 
 /**
+ * Frees what nothing uses any more: everything in the heap but what the
+ * global variables hold (the program's and the prompt's) and the memory
+ * the program took itself (ALLOCATE, NEW) and what that holds.
+ *
+ * @param in  the interpreter
+ */
+static void collect(interp_t *in) {
+    mark_globals(in->heap, in->globals, in->global_count);
+    mark_globals(in->heap, in->outer_globals, in->outer_count);
+    heap_mark_kept(in->heap);
+    heap_sweep(in->heap);
+}
+
+/**
  * Cleans up after an error or an END inside calls: keeps what the global
  * cells hold, and frees everything else in the heap (the frames of the
  * calls, the values being worked on, the list of DATA statements).
@@ -231,9 +245,7 @@ void interp_recover(interp_t *in) {
             memset(g->at, 0, g->size);
         }
     }
-    mark_globals(in->heap, in->globals, in->global_count);
-    mark_globals(in->heap, in->outer_globals, in->outer_count);
-    heap_sweep(in->heap);
+    collect(in);
 
     /* A directory or file DIR or TYPE was reading when stopped. */
     if (in->work_handle > 0) {
@@ -261,6 +273,7 @@ void interp_clear(interp_t *in) {
     heap_free(in->heap, in->globals);
     in->globals      = NULL;
     in->global_count = 0;
+    heap_free_kept(in->heap, allocate_taker(in));
     width_forget(in);
 }
 
@@ -302,6 +315,10 @@ void interp_leave_program(interp_t *in) {
     interp_close_files(in);
     graphics_text(in);
     graphics_reset_palette(in);
+
+    /* The text of strings in what it took itself (ALLOCATE, NEW) is not
+     * freed with it: it goes now. */
+    collect(in);
 }
 
 /**

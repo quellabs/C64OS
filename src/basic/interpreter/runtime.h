@@ -10,6 +10,7 @@
  *                  elements, putting values into them;
  *   record.c       records: making them, their fields' places, WITH;
  *   pointer.c      pointers: addresses, what they point to, checked;
+ *   allocate.c     memory the program takes: ALLOCATE, NEW, DELETE;
  *   objects.c      destroying records: variables, parameters, temporaries;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
@@ -123,6 +124,13 @@ cell_t          read_place(interp_t *in, const ast_node_t *node, place_t p);
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 void            unfilled(interp_t *in, const ast_node_t *target);
 void            fill(interp_t *in, const ast_node_t *target, cell_t value);
+
+/* allocate.c */
+uint8_t allocate_taker(const interp_t *in);
+cell_t  allocate_function(interp_t *in, const ast_node_t *node);
+void    allocate_free(interp_t *in, const ast_node_t *node);
+cell_t  eval_new(interp_t *in, const ast_node_t *node);
+void    exec_delete(interp_t *in, const ast_node_t *node);
 
 /* pointer.c */
 void    pointer_check(interp_t *in, uint64_t address, uint64_t size, uint32_t line);

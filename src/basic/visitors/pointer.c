@@ -200,6 +200,23 @@ basic_type_t pointer_address_type(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks an expression that must be a pointer: EXPECTED POINTER, as fbc
+ * says, if it is not one.
+ *
+ * @param s     the analysis
+ * @param node  the expression
+ * @param line  the line, for the error
+ * @return      what it points to
+ */
+const symbol_t *pointer_expected(semantic_t *s, ast_node_t *node, uint32_t line) {
+    check_expression(s, node);
+    if (!node->target) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_POINTER, line);
+    }
+    return node->target;
+}
+
+/**
  * Checks *p, or the p of p->field: p must be a pointer (EXPECTED
  * POINTER), to a type that is known (INCOMPLETE TYPE for ANY PTR, as fbc
  * says). What it points to is a place of that type.
@@ -209,11 +226,7 @@ basic_type_t pointer_address_type(semantic_t *s, ast_node_t *node) {
  * @return      the type pointed to
  */
 basic_type_t pointer_deref_type(semantic_t *s, ast_node_t *node) {
-    check_expression(s, node->a);
-    const symbol_t *target = node->a->target;
-    if (!target) {
-        semantic_raise(s, BASIC_ERR_EXPECTED_POINTER, node->line);
-    }
+    const symbol_t *target = pointer_expected(s, node->a, node->line);
     if (target->declared == TOK_ANY) {
         semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, node->line);
     }
@@ -332,4 +345,22 @@ void pointer_compound(semantic_t *s, ast_node_t *node) {
     }
     a->target = target;
     pointer_size(s, target);
+}
+
+/**
+ * The type ANY PTR points to, what ALLOCATE, CALLOCATE and REALLOCATE give
+ * a pointer to: nothing known, a byte for arithmetic.
+ *
+ * @param s     the analysis
+ * @param line  the line it is used on
+ * @return      the type
+ */
+const symbol_t *pointer_any(semantic_t *s, uint32_t line) {
+    symbol_t *sym = ast_alloc(s->symbols->arena, sizeof(symbol_t), line);
+    *sym          = (symbol_t){ .kind = SYM_VARIABLE, .line = line };
+    sym->type     = TYPE_NONE;
+    sym->declared = TOK_ANY;
+    sym->size     = 1;
+    sym->align    = 1;
+    return sym;
 }

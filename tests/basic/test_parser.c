@@ -199,6 +199,10 @@ static void test_declarations(void) {
                   "(= (* p) (+ (- (+ (@ x) (VARPTR y)) (STRPTR s)) (STRPTR s)))"));
     CHECK(tree_is("p->x = *(*q)", "(= (-> p).x (* (* q)))"));
     CHECK(tree_is("x = CAST(INTEGER PTR, 8)[1]", "(= x (INDEX (INTEGER PTR 8) 1))"));
+    CHECK(tree_is("p = NEW t(1, 2): DELETE p", "(= p (NEW t TYPE<t>(1, 2))) (DELETE p)"));
+    CHECK(tree_is("q = NEW(a) INTEGER[n] {ANY}: DELETE[] q",
+                  "(= q (NEW (a) INTEGER[n] {ANY})) (DELETE[] q)"));
+    CHECK(tree_is("r = NEW STRING(\"x\")", "(= r (NEW STRING \"x\"))"));
     CHECK(tree_is("DIM AS CONST INTEGER a = 1, b = 2",
                   "(DIM (a CONST INTEGER = 1) (b CONST INTEGER = 2))"));
     CHECK(tree_is("SUB p(BYREF a AS CONST STRING)\nEND SUB",

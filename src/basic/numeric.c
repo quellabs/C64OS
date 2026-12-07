@@ -313,6 +313,9 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_PEEK32:
         return TOK_ULONG;
     case TOK_FRE:
+    case TOK_ALLOCATE:
+    case TOK_CALLOCATE:
+    case TOK_REALLOCATE:
         return TOK_UINTEGER;
     case TOK_LOF:
     case TOK_VALLNG:

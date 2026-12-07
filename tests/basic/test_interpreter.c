@@ -3920,6 +3920,295 @@ static void test_pointers_checked(void) {
 }
 
 /**
+ * Tests ALLOCATE, CALLOCATE, REALLOCATE and DEALLOCATE: memory the program
+ * takes itself, cleared, 0 when there is not enough, and ILLEGAL ADDRESS
+ * for memory that is not its to give back or no longer its.
+ */
+static void test_allocate(void) {
+    CHECK(prints("DIM p AS INTEGER PTR = ALLOCATE(3 * SIZEOF(INTEGER))\n"
+                 "p[0] = 1: p[1] = 2: p[2] = 3\n"
+                 "PRINT p[0] + p[1] + p[2]\n"
+                 "p = REALLOCATE(p, 5 * SIZEOF(INTEGER))\n"
+                 "p[4] = 9\n"
+                 "PRINT p[1]; p[4]\n"
+                 "DEALLOCATE(p)\n"
+                 "DIM c AS SHORT PTR = CALLOCATE(4, SIZEOF(SHORT))\n"
+                 "PRINT c[0]; c[3]\n"
+                 "DEALLOCATE c\n"
+                 "DIM z AS ZSTRING PTR = CALLOCATE(10)\n"
+                 "*z = \"hey\"\n"
+                 "PRINT *z; LEN(*z)\n"
+                 "DEALLOCATE z\n"
+                 "DEALLOCATE 0\n"
+                 "DIM q AS ANY PTR = REALLOCATE(0, 4)\n"
+                 "PRINT q <> 0\n"
+                 "q = REALLOCATE(q, 0)\n"
+                 "PRINT q",
+                 " 6\n"
+                 " 2 9\n"
+                 " 0 0\n"
+                 "hey 3\n"
+                 "-1\n"
+                 "0\n"));
+    CHECK(prints("DIM p AS ZSTRING PTR = ALLOCATE(-1)\n"
+                 "PRINT p; ALLOCATE(2^40) = 0\n"
+                 "DIM q AS INTEGER PTR = CALLOCATE(0)\n"
+                 "PRINT q <> 0\n"
+                 "DEALLOCATE q\n"
+                 "DIM r AS ANY PTR = ALLOCATE(SIZEOF(STRING))\n"
+                 "DIM s AS STRING PTR = r\n"
+                 "*s = \"kept\"\n"
+                 "PRINT *s\n"
+                 "*s = \"\"\n"
+                 "DEALLOCATE r",
+                 "0-1\n"
+                 "-1\n"
+                 "kept\n"));
+    CHECK(prints("TYPE t\n"
+                 "  allocate AS INTEGER\n"
+                 "  deallocate AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM v AS t\n"
+                 "v.allocate = 3\n"
+                 "PRINT v.allocate",
+                 " 3\n"));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "DEALLOCATE @x",
+                BASIC_ERR_ILLEGAL_ADDRESS, 2));
+    CHECK(stops("DIM q AS ANY PTR = ALLOCATE(8)\n"
+                "DEALLOCATE q\n"
+                "DEALLOCATE q",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+    CHECK(stops("DIM q AS INTEGER PTR = ALLOCATE(8)\n"
+                "DEALLOCATE q\n"
+                "PRINT *q",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+    CHECK(stops("DIM q AS INTEGER PTR = ALLOCATE(8)\n"
+                "PRINT q[1]",
+                BASIC_ERR_ILLEGAL_ADDRESS, 2));
+    CHECK(stops("DIM c AS ANY PTR = CALLOCATE(2, 3, 4)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
+    CHECK(stops("DIM q AS ANY PTR = ALLOCATE(8)\n"
+                "PRINT DEALLOCATE(q)",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("DIM allocate AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("SUB allocate OVERLOAD (s AS STRING)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
+ * Tests NEW and DELETE as fbc has them: values made by their constructors
+ * or from their starting values, NEW type[n] and DELETE[], {ANY}, NEW at
+ * an address, destructors (VIRTUAL ones by the record's TYPE), and the
+ * errors.
+ */
+static void test_new_delete(void) {
+    CHECK(prints("TYPE t\n"
+                 "  x AS INTEGER\n"
+                 "  s AS STRING\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE CONSTRUCTOR(n AS INTEGER)\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR t()\n"
+                 "  x = 1: PRINT \"ctor\"\n"
+                 "END CONSTRUCTOR\n"
+                 "CONSTRUCTOR t(n AS INTEGER)\n"
+                 "  x = n: PRINT \"ctor\"; n\n"
+                 "END CONSTRUCTOR\n"
+                 "DESTRUCTOR t()\n"
+                 "  PRINT \"dtor\"; x\n"
+                 "END DESTRUCTOR\n"
+                 "DIM p AS t PTR = NEW t\n"
+                 "DIM q AS t PTR = NEW t(5)\n"
+                 "p->s = \"hi\"\n"
+                 "PRINT p->x; q->x; p->s\n"
+                 "DELETE p\n"
+                 "DELETE q\n"
+                 "DIM a AS t PTR = NEW t[3]\n"
+                 "a[1].x = 7\n"
+                 "DELETE[] a\n"
+                 "DIM ip AS INTEGER PTR = NEW INTEGER(42)\n"
+                 "PRINT *ip\n"
+                 "DELETE ip\n"
+                 "DIM ia AS INTEGER PTR = NEW INTEGER[4]\n"
+                 "PRINT ia[3]\n"
+                 "DELETE[] ia\n"
+                 "DIM n AS t PTR = 0\n"
+                 "DELETE n\n"
+                 "PRINT \"end\"",
+                 "ctor\n"
+                 "ctor 5\n"
+                 " 1 5hi\n"
+                 "dtor 1\n"
+                 "dtor 5\n"
+                 "ctor\n"
+                 "ctor\n"
+                 "ctor\n"
+                 "dtor 1\n"
+                 "dtor 7\n"
+                 "dtor 1\n"
+                 " 42\n"
+                 " 0\n"
+                 "end\n"));
+    CHECK(prints("TYPE b EXTENDS OBJECT\n"
+                 "  DECLARE VIRTUAL DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR b()\n"
+                 "  PRINT \"b dtor\"\n"
+                 "END DESTRUCTOR\n"
+                 "TYPE d EXTENDS b\n"
+                 "  s AS STRING\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR d()\n"
+                 "  PRINT \"d dtor\"\n"
+                 "END DESTRUCTOR\n"
+                 "DIM p AS b PTR = NEW d\n"
+                 "CAST(d PTR, p)->s = \"gone\"\n"
+                 "DELETE p\n"
+                 "TYPE pt\n"
+                 "  x AS INTEGER = 3\n"
+                 "  y AS INTEGER = 4\n"
+                 "END TYPE\n"
+                 "DIM r AS pt PTR = NEW pt\n"
+                 "PRINT r->x; r->y\n"
+                 "DELETE r\n"
+                 "TYPE u\n"
+                 "  x AS INTEGER\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR u()\n"
+                 "  PRINT \"u\"; x\n"
+                 "END DESTRUCTOR\n"
+                 "DIM a AS u PTR = NEW u[3]\n"
+                 "a[0].x = 1: a[1].x = 2: a[2].x = 3\n"
+                 "DELETE[] a\n"
+                 "DIM r3 AS pt PTR = NEW pt[2]\n"
+                 "PRINT r3[1].y\n"
+                 "DELETE[] r3\n"
+                 "DIM s AS STRING PTR = NEW STRING(\"abc\")\n"
+                 "PRINT *s\n"
+                 "DELETE s",
+                 "d dtor\n"
+                 "b dtor\n"
+                 " 3 4\n"
+                 "u 3\n"
+                 "u 2\n"
+                 "u 1\n"
+                 " 4\n"
+                 "abc\n"));
+    CHECK(prints("TYPE b EXTENDS OBJECT\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR b()\n"
+                 "  PRINT \"b dtor\"\n"
+                 "END DESTRUCTOR\n"
+                 "TYPE d EXTENDS b\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR d()\n"
+                 "  PRINT \"d dtor\"\n"
+                 "END DESTRUCTOR\n"
+                 "DIM p AS b PTR = NEW d\n"
+                 "DELETE p\n"
+                 "DIM r AS INTEGER PTR = NEW INTEGER[3] {ANY}\n"
+                 "r[2] = 5\n"
+                 "PRINT r[2]\n"
+                 "DELETE[] r",
+                 "b dtor\n"
+                 " 5\n"));
+    CHECK(prints("TYPE pt\n"
+                 "  x AS INTEGER\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM p AS pt PTR = NEW pt(1, 2)\n"
+                 "PRINT p->x; p->y\n"
+                 "DIM q AS INTEGER PTR = NEW INTEGER[3] {ANY}\n"
+                 "DIM r AS pt PTR = NEW pt[2] {ANY}\n"
+                 "DELETE p: DELETE[] q: DELETE[] r\n"
+                 "DIM w AS pt PTR = NEW pt\n"
+                 "DIM v AS pt\n"
+                 "v = *w\n"
+                 "DIM b AS pt PTR = NEW(w) pt(9, 10)\n"
+                 "PRINT b = w; w->x\n"
+                 "DIM z AS pt PTR = NEW(w) pt[1]\n"
+                 "DELETE w\n"
+                 "DIM ip AS INTEGER PTR = NEW INTEGER\n"
+                 "PRINT *ip\n"
+                 "DELETE ip\n"
+                 "DIM sp AS STRING PTR = NEW STRING[2]\n"
+                 "sp[1] = \"two\"\n"
+                 "PRINT sp[1]; LEN(sp[0])\n"
+                 "DELETE[] sp",
+                 " 1 2\n"
+                 "-1 9\n"
+                 " 0\n"
+                 "two 0\n"));
+    CHECK(prints("DIM p AS INTEGER PTR = NEW INTEGER[0]\n"
+                 "PRINT p <> 0\n"
+                 "DELETE[] p\n"
+                 "DIM n AS INTEGER = -1\n"
+                 "DIM q AS INTEGER PTR = NEW INTEGER[n]\n"
+                 "PRINT q\n"
+                 "DIM s AS INTEGER PTR = NEW INTEGER(5)\n"
+                 "DELETE[] s\n"
+                 "PRINT \"ok\"\n"
+                 "DIM a AS ANY PTR = ALLOCATE(4)\n"
+                 "DELETE a\n"
+                 "DIM x AS INTEGER\n"
+                 "DIM y AS INTEGER PTR = NEW(@x) INTEGER(5)\n"
+                 "PRINT x; y = @x",
+                 "-1\n"
+                 "0\n"
+                 "ok\n"
+                 " 5-1\n"));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "DIM q AS INTEGER PTR = NEW(@x) INTEGER[2]",
+                BASIC_ERR_ILLEGAL_ADDRESS, 2));
+    CHECK(stops("DIM x AS INTEGER\n"
+                "DIM p AS INTEGER PTR = @x\n"
+                "DELETE p",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+    CHECK(stops("DIM n AS INTEGER\n"
+                "DELETE n",
+                BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(stops("TYPE pt\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "DIM p AS pt PTR = NEW pt(1, 2)",
+                BASIC_ERR_TOO_MANY_EXPRESSIONS, 4));
+    CHECK(stops("DIM p AS INTEGER PTR = NEW INTEGER ANY",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM q AS INTEGER PTR = NEW INTEGER[3] {1, 2, 3}",
+                BASIC_ERR_NEW_ARRAY_ANY_ONLY, 1));
+    CHECK(stops("DIM p AS STRING PTR = NEW STRING * 5",
+                BASIC_ERR_NEW_FIXED_STRING, 1));
+    CHECK(stops("DIM q AS INTEGER PTR = NEW INTEGER(1, 2)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("DIM p AS ANY PTR = NEW ANY",
+                BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(stops("TYPE u\n"
+                "  x AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(n AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR u(n AS INTEGER)\n"
+                "  x = n\n"
+                "END CONSTRUCTOR\n"
+                "DIM p AS u PTR = NEW u[2]",
+                BASIC_ERR_NO_DEFAULT_CONSTRUCTOR, 8));
+    CHECK(stops("DIM p AS INTEGER PTR\n"
+                "DELETE[] p, p",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 2));
+    CHECK(stops("TYPE t\n"
+                "  delete AS INTEGER\n"
+                "END TYPE",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -9090,7 +9379,7 @@ static void test_drives(void) {
     CHECK(prints("DIR \"*.TXT\": PRINT DIR(); \"|\"", "SCORES.TXT|\n"));
     CHECK(prints("DIM f AS STRING = DIR(\"*.BAS\")\nDO WHILE f <> \"\"\n    PRINT f; \" \";\n"
                  "    f = DIR()\nLOOP",
-                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS OPENS.BAS WAIT.BAS FILEBI.BAS "));
+                 "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS LEAK.BAS OPENS.BAS WAIT.BAS FILEBI.BAS "));
     CHECK(prints("PRINT DIR(\"NOWHERE/*\") = \"\"; DIR() = \"\"", "-1-1\n"));
     CHECK(prints("#include \"file.bi\"\n"
                  "PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
@@ -26331,6 +26620,8 @@ void test_interpreter(void) {
     test_references_orphaned();
     test_pointers();
     test_pointers_checked();
+    test_allocate();
+    test_new_delete();
     test_enums();
     test_enums_names();
     test_enums_scopes();

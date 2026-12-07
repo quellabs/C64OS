@@ -226,6 +226,30 @@ static void put_qualified(writer_t *w, const ast_node_t *node) {
 }
 
 /**
+ * Writes NEW: (NEW (address) type value) or (NEW type[count] {ANY}).
+ *
+ * @param w     the writer
+ * @param node  the NEW
+ */
+static void put_new(writer_t *w, const ast_node_t *node) {
+    put(w, "(NEW");
+    if (node->d) {
+        put(w, " (");
+        put_node(w, node->d);
+        put(w, ")");
+    }
+    put(w, " ");
+    put_type_name(w, node->c);
+    if (node->flags & AST_ARRAY) {
+        put(w, "[");
+        put_node(w, node->b);
+        put(w, (node->flags & AST_UNMADE) ? "] {ANY}" : "]");
+    }
+    put_part(w, node->a);
+    put(w, ")");
+}
+
+/**
  * Writes an expression node.
  *
  * @param w     the writer
@@ -296,6 +320,9 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
         break;
     case AST_OMITTED:
         put(w, "_");
+        break;
+    case AST_NEW:
+        put_new(w, node);
         break;
     case AST_BITS:
         put(w, "(BITS");
@@ -797,6 +824,11 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     case AST_ERASE:
         put_head(w, "ERASE");
         put_operands(w, node);
+        put(w, ")");
+        break;
+    case AST_DELETE:
+        put_head(w, (node->flags & AST_ARRAY) ? "DELETE[]" : "DELETE");
+        put_part(w, node->a);
         put(w, ")");
         break;
     case AST_SWAP:

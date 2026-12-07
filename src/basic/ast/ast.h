@@ -254,6 +254,7 @@ typedef enum {
     AST_INDEX,
     AST_ADDRESS,
     AST_DEREF,
+    AST_NEW,
     AST_OMITTED,
     AST_LABEL,
     AST_PRINT,
@@ -313,6 +314,7 @@ typedef enum {
     AST_BITS,
     AST_TYPEOF,
     AST_POINTEE,
+    AST_DELETE,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). TYPE_DOUBLE stands for
@@ -355,6 +357,7 @@ enum {
     AST_STAY        = 1 << 13, /* an INPUT written INPUT; or LINE INPUT; a WRITE whose
                                   values end with a comma: no line end */
     AST_FILLED      = 1 << 14,
+    AST_UNMADE      = 1 << 14, /* a NEW written type[n] {ANY}: nothing made in the memory */
     AST_VIRTUAL     = 1 << 12, /* a SUB, FUNCTION or DECLARE written VIRTUAL (or ABSTRACT) */
     AST_ABSTRACT    = 1 << 13, /* a SUB, FUNCTION or DECLARE written ABSTRACT */
     AST_OVERRIDE    = 1 << 14, /* a DECLARE written ... OVERRIDE */

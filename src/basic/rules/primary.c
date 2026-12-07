@@ -488,15 +488,25 @@ static ast_node_t *temporary(parser_t *p) {
     if (lexer_optional_match(&p->lx, TOK_PAREN_CLOSE, NULL)) {
         return node;
     }
+    node->a = rule_record_values(p);
+    return node;
+}
 
+/**
+ * Reads the values of a record written TYPE(values), after the "(" and
+ * up to the ")" that ends them, which it takes.
+ *
+ * @param p  the parser, at the first value
+ * @return   the values
+ */
+ast_node_t *rule_record_values(parser_t *p) {
     ast_list_t list;
     ast_list_init(&list);
     do {
         ast_list_add(&list, rule_initializer(p));
     } while (lexer_optional_match(&p->lx, TOK_COMMA, NULL));
     lexer_match(&p->lx, TOK_PAREN_CLOSE);
-    node->a = list.first;
-    return node;
+    return list.first;
 }
 
 /**
@@ -562,6 +572,7 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_PLUS:
     case TOK_NOT:
     case TOK_STAR:
+    case TOK_NEW:
     case TOK_AT:
     case TOK_VARPTR:
     case TOK_STRPTR:
@@ -738,6 +749,9 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     if (t.type == TOK_IIF) {
         return rule_indexes(p, rule_iif(p));
+    }
+    if (t.type == TOK_NEW) {
+        return rule_new(p);
     }
     if (t.type == TOK_RGB || t.type == TOK_RGBA) {
         return rule_colour_macro(p);

@@ -128,6 +128,7 @@ bool token_reserved(token_type_t type) {
     case TOK_CONSTRUCTOR:
     case TOK_CONTINUE:
     case TOK_DECLARE:
+    case TOK_DELETE:
     case TOK_DESTRUCTOR:
     case TOK_DIM:
     case TOK_DO:
@@ -156,6 +157,7 @@ bool token_reserved(token_type_t type) {
     case TOK_LONGINT:
     case TOK_LOOP:
     case TOK_NAMESPACE:
+    case TOK_NEW:
     case TOK_NEXT:
     case TOK_OVERLOAD:
     case TOK_PASCAL:
@@ -211,13 +213,14 @@ bool token_reserved(token_type_t type) {
  * which cannot name even a field.
  *
  * @param type  the token type
- * @return      true for AND, ANDALSO, EQV, IMP, MOD, NEW, NOT, OR, ORELSE,
+ * @return      true for AND, ANDALSO, DELETE, EQV, IMP, MOD, NEW, NOT, OR, ORELSE,
  *              SHL, SHR and XOR
  */
 bool token_operator(token_type_t type) {
     switch (type) {
     case TOK_AND:
     case TOK_ANDALSO:
+    case TOK_DELETE:
     case TOK_EQV:
     case TOK_IMP:
     case TOK_MOD:
@@ -402,12 +405,15 @@ bool token_file_bi(token_type_t type) {
  */
 bool token_runtime(token_type_t type) {
     switch (type) {
+    case TOK_ALLOCATE:
     case TOK_BIN:
+    case TOK_CALLOCATE:
     case TOK_CHDIR:
     case TOK_CLS:
     case TOK_CSRLIN:
     case TOK_CURDIR:
     case TOK_DATE:
+    case TOK_DEALLOCATE:
     case TOK_DIR:
     case TOK_EOF:
     case TOK_ERL:
@@ -423,6 +429,7 @@ bool token_runtime(token_type_t type) {
     case TOK_OCT:
     case TOK_POS:
     case TOK_RANDOMIZE:
+    case TOK_REALLOCATE:
     case TOK_RIGHT:
     case TOK_RMDIR:
     case TOK_RND:
