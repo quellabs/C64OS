@@ -298,6 +298,7 @@ typedef enum {
     AST_USING,
     AST_SIZEOF,
     AST_BITS,
+    AST_TYPEOF,
 } ast_kind_t;
 
 /* The types of values (docs/basic.md, "Types"). TYPE_DOUBLE stands for

@@ -49,7 +49,8 @@ bool rule_is_type_keyword(token_type_t type) {
  * @return      true if it may
  */
 bool rule_starts_type(token_type_t type) {
-    return type == TOK_CONST || is_type_keyword(type) || rule_is_type_name(type);
+    return type == TOK_CONST || type == TOK_TYPEOF || is_type_keyword(type)
+           || rule_is_type_name(type);
 }
 
 /**
@@ -127,6 +128,33 @@ static token_type_t sized_integer(parser_t *p, token_type_t type, ast_node_t **n
 }
 
 /**
+ * Reads TYPEOF(type or expression), the type of what is in parentheses,
+ * as in fbc: a type stands for itself (TYPEOF(INTEGER)); an expression's
+ * type waits in a TYPEOF node for resolve_symbols (resolve_typeof).
+ *
+ * @param p         the parser, after TYPEOF
+ * @param name      gets the TYPEOF node, or what a type gives it
+ * @param readonly  gets whether TYPEOF(CONST type) was written, or NULL
+ * @return          the type's keyword, or TOK_TYPEOF
+ */
+static token_type_t type_of(parser_t *p, ast_node_t **name, bool *readonly) {
+    if (!lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, lexer_line(&p->lx));
+    }
+    token_type_t next = lexer_peek(&p->lx).type;
+    token_type_t type;
+    if (next == TOK_CONST || is_type_keyword(next)) {
+        type = rule_type(p, name, readonly);
+    } else {
+        type       = TOK_TYPEOF;
+        *name      = parser_node(p, AST_TYPEOF, lexer_line(&p->lx));
+        (*name)->a = rule_expression(p);
+    }
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+    return type;
+}
+
+/**
  * Takes the name of a TYPE, or of an ENUM inside one, Type.Enum: its
  * NAME, with the NAME of the TYPE it is inside, if any, in b.
  *
@@ -166,7 +194,17 @@ token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
     }
     token_type_t next = lexer_peek(&p->lx).type;
     token_t      t;
-    if (name && rule_is_type_name(next)) {
+    bool         of = next == TOK_TYPEOF && name && !(readonly && *readonly);
+    if (of) {
+        t      = lexer_next(&p->lx); /* CONST TYPEOF: EXPECTED IDENTIFIER below */
+        t.type = type_of(p, name, readonly);
+        if (t.type == TOK_TYPEOF) {
+            if (lexer_optional_match(&p->lx, TOK_STAR, NULL)) {
+                (*name)->b = fixed_length(p); /* a string's new length */
+            }
+            return TOK_TYPEOF;
+        }
+    } else if (name && rule_is_type_name(next)) {
         *name = qualified_type_name(p); /* TYPE left: no word FreeBASIC reserves */
         t     = (token_t){ .type = TOK_IDENTIFIER, .line = (*name)->line };
     } else {
@@ -193,7 +231,7 @@ token_type_t rule_type(parser_t *p, ast_node_t **name, bool *readonly) {
         if (name) {
             *name = length;
         }
-    } else if (t.type == TOK_ZSTRING && !p->reference) {
+    } else if (t.type == TOK_ZSTRING && !p->reference && !of) {
         parser_raise(p, BASIC_ERR_EXPECTED_POINTER, t.line);
     }
     return t.type;

@@ -347,6 +347,10 @@ static void link_override(semantic_t *s, const symbol_t *type, symbol_t *m,
  * @param decl  its DECLARE
  */
 static void add_method(semantic_t *s, const symbol_t *type, symbol_t **list, ast_node_t *decl) {
+    resolve_typeof_early(s, decl);
+    for (ast_node_t *param = decl->a; param; param = param->next) {
+        resolve_typeof_early(s, param); /* compared below */
+    }
     for (const symbol_t *m = *list; m; m = m->next) {
         if (symbols_named(m, decl->text, decl->length) && clashes(s, m, decl)) {
             semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, decl->line);

@@ -221,6 +221,7 @@
     X(TO, "TO")                     \
     X(TRIM, "TRIM")                 \
     X(TYPE, "TYPE")                 \
+    X(TYPEOF, "TYPEOF")             \
     X(UBOUND, "UBOUND")             \
     X(UBYTE, "UBYTE")               \
     X(UCASE, "UCASE")               \

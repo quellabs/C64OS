@@ -68,6 +68,8 @@ void         collect_procedures(semantic_t *s, ast_node_t *program);
 void         collect_labels(semantic_t *s, ast_node_t *program);
 void         resolve_labels(semantic_t *s, ast_node_t *program);
 void         resolve_symbols(semantic_t *s, ast_node_t *program);
+void         resolve_typeof_early(semantic_t *s, ast_node_t *typed);
+void         resolve_typeof_as(semantic_t *s, ast_node_t *typed, const ast_node_t *decl);
 void         validate_jumps(semantic_t *s, ast_node_t *program);
 void         validate_procedure_jumps(semantic_t *s, ast_node_t *procedure);
 void         check_types(semantic_t *s, ast_node_t *program);

@@ -23915,6 +23915,338 @@ static void test_preprocessor_builtin_macros(void) {
 }
 
 /**
+ * TYPEOF, as in fbc 1.10.1: a type, or the type of an expression, a
+ * variable's as declared, in DIM, CAST, SIZEOF, parameters, results and
+ * fields; and the BIT, BITSET and BITRESET macros, whose text uses it.
+ */
+static void test_typeof(void) {
+    CHECK(prints("DIM x AS TYPEOF(1.5) = 2.5\n"
+                 "PRINT x",
+                 " 2.5\n"));
+    CHECK(prints("PRINT CAST(TYPEOF(300), 3.7)",
+                 " 4\n"));
+    CHECK(prints("DIM b AS BYTE = 5\n"
+                 "DIM c AS TYPEOF(b) = 300\n"
+                 "PRINT c",
+                 " 44\n"));
+    CHECK(prints("DIM s AS STRING = \"hi\"\n"
+                 "DIM t AS TYPEOF(s) = s & \"!\"\n"
+                 "PRINT t",
+                 "hi!\n"));
+    CHECK(prints("DIM b AS UBYTE = 200\n"
+                 "PRINT BIT(b, 7); BIT(b, 0); BITSET(b, 0); BITRESET(b, 7)",
+                 "-1 0 201 72\n"));
+    CHECK(prints("DIM x AS INTEGER = 0\n"
+                 "PRINT BITSET(x, 63)",
+                 "-9223372036854775808\n"));
+    CHECK(prints("DIM x AS SHORT\n"
+                 "PRINT BITSET(x, 15)",
+                 " 32768\n"));
+    CHECK(prints("PRINT BIT(5, 2); BITSET(5, 1); BITRESET(7, 1)",
+                 "-1 7 5\n"));
+    CHECK(prints("TYPE P\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM p AS P\n"
+                 "DIM q AS TYPEOF(p)\n"
+                 "q.a = 4\n"
+                 "PRINT q.a",
+                 " 4\n"));
+    CHECK(prints("DIM x AS TYPEOF(INTEGER) = 7\n"
+                 "PRINT x",
+                 " 7\n"));
+    CHECK(prints("DIM x AS TYPEOF(LONG)\n"
+                 "PRINT SIZEOF(x)",
+                 " 4\n"));
+    CHECK(prints("PRINT SIZEOF(TYPEOF(1.5)); SIZEOF(TYPEOF(1)); SIZEOF(TYPEOF(\"ab\"))",
+                 " 8 8 3\n"));
+    CHECK(stops("DIM x AS TYPEOF(y)\n"
+                "PRINT 1",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("DIM x AS TYPEOF()\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("DIM x AS TYPEOF 1\n"
+                "PRINT 1",
+                BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
+    CHECK(prints("DIM x AS TYPEOF(1 + 1.5) = 1.25\n"
+                 "PRINT x",
+                 " 1.25\n"));
+    CHECK(prints("DIM b AS BYTE\n"
+                 "DIM x AS TYPEOF(b + b) = 300\n"
+                 "PRINT x",
+                 " 300\n"));
+    CHECK(prints("DIM x AS UINTEGER\n"
+                 "PRINT BIT(x, 64)",
+                 " 0\n"));
+    CHECK(prints("SUB f(a AS TYPEOF(1.5))\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "f 2.5",
+                 " 2.5\n"));
+    CHECK(prints("FUNCTION g() AS TYPEOF(1)\n"
+                 "  RETURN 3.7\n"
+                 "END FUNCTION\n"
+                 "PRINT g()",
+                 " 4\n"));
+    CHECK(stops("DIM x AS CONST TYPEOF(1) = 2\n"
+                "PRINT x",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("DIM x AS TYPEOF(CONST INTEGER)\n"
+                "x = 2\n"
+                "PRINT x",
+                BASIC_ERR_EXPECTED_INITIALIZER, 1));
+    CHECK(prints("DIM a(3) AS INTEGER\n"
+                 "DIM x AS TYPEOF(a(1)) = 2.6\n"
+                 "PRINT x",
+                 " 3\n"));
+    CHECK(prints("DIM a(3) AS DOUBLE\n"
+                 "DIM x AS TYPEOF(a) = 2.6\n"
+                 "PRINT x",
+                 " 2.6\n"));
+    CHECK(stops("PRINT TYPEOF(1)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("DIM x AS TYPEOF(\"ab\") * 3\n"
+                 "PRINT 1",
+                 " 1\n"));
+    CHECK(prints("DIM s AS STRING * 4\n"
+                 "DIM t AS TYPEOF(s)\n"
+                 "t = \"abcdef\"\n"
+                 "PRINT t",
+                 "abcd\n"));
+    CHECK(prints("DIM b AS BOOLEAN\n"
+                 "DIM c AS TYPEOF(b) = 5\n"
+                 "PRINT c",
+                 "true\n"));
+    CHECK(stops("PRINT CAST(TYPEOF(\"x\"), 3)",
+                BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(prints("DIM x AS TYPEOF(LEN(\"a\")) = 2.5\n"
+                 "PRINT x",
+                 " 2\n"));
+    CHECK(prints("DIM i AS TYPEOF(1)\n"
+                 "FOR i = 1 TO 2: PRINT i;: NEXT",
+                 " 1 2"));
+    CHECK(prints("PRINT __FB_QUOTE__(TYPEOF(1))",
+                 "TYPEOF(1)\n"));
+    CHECK(prints("ENUM E\n"
+                 " A\n"
+                 " B\n"
+                 "END ENUM\n"
+                 "DIM x AS TYPEOF(B)\n"
+                 "x = B\n"
+                 "PRINT x",
+                 " 1\n"));
+    CHECK(prints("DIM x AS TYPEOF(1.5f) = 1.1\n"
+                 "PRINT x",
+                 " 1.1\n"));
+    CHECK(prints("DIM x AS TYPEOF(&hFFFFFFFFFF) = 1.5\n"
+                 "PRINT x; SIZEOF(x)",
+                 " 2 8\n"));
+    CHECK(stops("DIM typeof AS INTEGER\n"
+                "PRINT 1",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(prints("DIM x AS TYPEOF(\"ab\") * 4 = \"hello\"\n"
+                 "PRINT x",
+                 "hel\n"));
+    CHECK(stops("DIM x AS TYPEOF(1) * 3\n"
+                "PRINT 1",
+                BASIC_ERR_SYNTAX, 1));
+    CHECK(prints("DIM s AS STRING\n"
+                 "DIM x AS TYPEOF(s) * 3 = \"hello\"\n"
+                 "PRINT x",
+                 "hel\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS TYPEOF(1.5)\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.a = 2.5\n"
+                 "PRINT t.a; SIZEOF(T)",
+                 " 2.5 8\n"));
+    CHECK(prints("CONST K = 3\n"
+                 "TYPE T\n"
+                 "  a AS TYPEOF(K)\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.a = 2.6\n"
+                 "PRINT t.a",
+                 " 3\n"));
+    CHECK(prints("DIM SHARED g AS BYTE\n"
+                 "SUB f(a AS TYPEOF(g))\n"
+                 "  PRINT a\n"
+                 "END SUB\n"
+                 "f 300",
+                 " 44\n"));
+    CHECK(prints("DIM SHARED g AS BYTE\n"
+                 "FUNCTION f() AS TYPEOF(g)\n"
+                 "  RETURN 300\n"
+                 "END FUNCTION\n"
+                 "PRINT f()",
+                 " 44\n"));
+    CHECK(stops("SUB f(a AS TYPEOF(1))\n"
+                "  PRINT \"i\"; a\n"
+                "END SUB\n"
+                "SUB f(a AS TYPEOF(1.5))\n"
+                "  PRINT \"d\"; a\n"
+                "END SUB\n"
+                "f 2.5\n"
+                "f 2",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(prints("DECLARE FUNCTION g() AS TYPEOF(1)\n"
+                 "PRINT g()\n"
+                 "FUNCTION g() AS INTEGER\n"
+                 "  RETURN 3.7\n"
+                 "END FUNCTION",
+                 " 4\n"));
+    CHECK(stops("FUNCTION g() AS TYPEOF(h)\n"
+                "  RETURN 1\n"
+                "END FUNCTION\n"
+                "PRINT g()",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("DIM x AS INTEGER\n"
+                 "REDIM a(2) AS TYPEOF(x)\n"
+                 "a(1) = 2.5\n"
+                 "PRINT a(1)",
+                 " 2\n"));
+    CHECK(stops("DIM x AS TYPEOF(x)\n"
+                "PRINT 1",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("VAR v = CAST(TYPEOF(1.5f), 2)\n"
+                 "PRINT v / 3",
+                 " 0.6666666666666666\n"));
+    CHECK(prints("DIM b AS BYTE = 3\n"
+                 "PRINT BIT(b, 1); BIT(b, 2)",
+                 "-1 0\n"));
+    CHECK(prints("DIM b AS LONGINT = 1\n"
+                 "PRINT BITSET(b, 40); BITRESET(-1, 63)",
+                 " 1099511627777 9223372036854775807\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(TYPEOF(T))",
+                 " 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM x AS TYPEOF(T.a) = 2.5\n"
+                 "PRINT x",
+                 " 2\n"));
+    CHECK(prints("DIM p AS STRING * 3\n"
+                 "PRINT SIZEOF(TYPEOF(p)); LEN(TYPEOF(p))",
+                 " 4 4\n"));
+    CHECK(prints("SUB f OVERLOAD(a AS TYPEOF(1))\n"
+                 "  PRINT \"i\"; a\n"
+                 "END SUB\n"
+                 "SUB f(a AS TYPEOF(1.5))\n"
+                 "  PRINT \"d\"; a\n"
+                 "END SUB\n"
+                 "f 2.5\n"
+                 "f 2",
+                 "d 2.5\n"
+                 "i 2\n"));
+    CHECK(prints("TYPE A AS TYPEOF(1.5)\n"
+                 "DIM x AS A = 2.5\n"
+                 "PRINT x",
+                 " 2.5\n"));
+    CHECK(prints("CONST k AS TYPEOF(1) = 2.6\n"
+                 "PRINT k",
+                 " 3\n"));
+    CHECK(stops("TYPE T\n"
+                "  DECLARE FUNCTION f() AS TYPEOF(1)\n"
+                "END TYPE\n"
+                "FUNCTION T.f() AS INTEGER\n"
+                "  RETURN 3.6\n"
+                "END FUNCTION\n"
+                "DIM t AS T\n"
+                "PRINT t.f()",
+                BASIC_ERR_EMPTY_TYPE, 3));
+    CHECK(prints("DIM x AS DOUBLE\n"
+                 "VAR y = CAST(TYPEOF(x), 1) / 4\n"
+                 "PRINT y",
+                 " 0.25\n"));
+    CHECK(prints("STATIC x AS TYPEOF(1.5) = 1.5\n"
+                 "PRINT x",
+                 " 1.5\n"));
+    CHECK(prints("DIM AS TYPEOF(1.5) a, b = 2.5\n"
+                 "PRINT a; b",
+                 " 0 2.5\n"));
+    CHECK(prints("SUB s(BYREF a AS TYPEOF(1))\n"
+                 "  a = 9\n"
+                 "END SUB\n"
+                 "DIM v AS INTEGER\n"
+                 "s v\n"
+                 "PRINT v",
+                 " 9\n"));
+    CHECK(prints("DIM x AS TYPEOF(1), y AS TYPEOF(x)\n"
+                 "y = 2.5\n"
+                 "PRINT y",
+                 " 2\n"));
+    CHECK(stops("FUNCTION f(a AS INTEGER) AS TYPEOF(a)\n"
+                "  RETURN 2.5\n"
+                "END FUNCTION\n"
+                "PRINT f(1)",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(prints("PRINT BIT(1.5, 0)",
+                 " 0\n"));
+    CHECK(stops("DIM s AS STRING = \"a\"\n"
+                "PRINT BIT(s, 0)",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(prints("DIM SHARED gi AS INTEGER, gd AS DOUBLE\n"
+                 "SUB f OVERLOAD(a AS TYPEOF(gi))\n"
+                 "  PRINT \"i\"; a\n"
+                 "END SUB\n"
+                 "SUB f(a AS TYPEOF(gd))\n"
+                 "  PRINT \"d\"; a\n"
+                 "END SUB\n"
+                 "f 2.5\n"
+                 "f 2",
+                 "d 2.5\n"
+                 "i 2\n"));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "DECLARE SUB f(a AS TYPEOF(gi))\n"
+                 "f 2.5\n"
+                 "SUB f(a AS INTEGER)\n"
+                 "  PRINT a\n"
+                 "END SUB",
+                 " 2\n"));
+    CHECK(prints("DIM SHARED gi AS INTEGER\n"
+                 "DECLARE SUB f(a AS INTEGER)\n"
+                 "f 2.5\n"
+                 "SUB f(a AS TYPEOF(gi))\n"
+                 "  PRINT a\n"
+                 "END SUB",
+                 " 2\n"));
+    CHECK(stops("DIM SHARED gi AS INTEGER\n"
+                "SUB f OVERLOAD(a AS TYPEOF(gi))\n"
+                "END SUB\n"
+                "SUB f(a AS INTEGER)\n"
+                "END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("DIM SHARED gd AS DOUBLE\n"
+                "DECLARE SUB f(a AS TYPEOF(gd))\n"
+                "SUB f(a AS INTEGER)\n"
+                "  PRINT a\n"
+                "END SUB",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(prints("DIM b AS BYTE = 5\n"
+                 "PRINT BIT(b, 0); BIT(b, 1); BITSET(b, 1); BITRESET(b, 0)",
+                 "-1 0 7 4\n"));
+    CHECK(prints("PRINT BIT(5, 0); BITSET(0, 3); BITRESET(7, 1); BIT(1, 63); BITSET(0, 63)",
+                 "-1 8 5 0-9223372036854775808\n"));
+    CHECK(prints("PRINT BIT(1.5, 0); BITSET(1.5, 1)",
+                 " 0 2\n"));
+    CHECK(prints("DIM s AS SHORT = 0\n"
+                 "PRINT BITSET(s, 15)",
+                 " 32768\n"));
+    CHECK(stops("PRINT TYPEOF(1)",
+                BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(prints("DIM x AS TYPEOF(1.5) = 2.5\n"
+                 "PRINT x",
+                 " 2.5\n"));
+    CHECK(prints("PRINT CAST(TYPEOF(300), 3.7)",
+                 " 4\n"));
+}
+
+/**
  * Replacing macros as fbc does: the name of a macro with parameters, left
  * as it is, is taken; arguments get their macros replaced before they
  * are split, made strings or joined; a macro ending in such a name calls
@@ -24348,4 +24680,5 @@ void test_interpreter(void) {
     test_preprocessor_functions_own();
     test_preprocessor_builtin_macros();
     test_preprocessor_expansion();
+    test_typeof();
 }

@@ -11,6 +11,7 @@ typedef struct {
     uint32_t used;
 } writer_t;
 
+static void put_type_name(writer_t *w, const ast_node_t *node);
 static void put_node(writer_t *w, const ast_node_t *node);
 
 /**
@@ -255,9 +256,12 @@ static void put_expression(writer_t *w, const ast_node_t *node) {
     case AST_CONVERT:
     case AST_SIZEOF:
         put(w, node->kind == AST_SIZEOF ? "(SIZEOF " : "(");
-        put(w, node->c ? "" : token_name(node->op));
-        if (node->c) {
+        if (node->op == TOK_TYPEOF) {
+            put_type_name(w, node);
+        } else if (node->c) {
             put_name(w, node->c);
+        } else {
+            put(w, token_name(node->op));
         }
         put_part(w, node->a);
         put(w, ")");
@@ -307,6 +311,12 @@ static void put_type_name(writer_t *w, const ast_node_t *node) {
     }
     if (node->op == TOK_IDENTIFIER) {
         put_qualified(w, node->c); /* Type.Enum, Space.Type */
+        return;
+    }
+    if (node->op == TOK_TYPEOF) {
+        put(w, "TYPEOF(");
+        put_node(w, node->c->a);
+        put(w, ")");
         return;
     }
     put(w, (node->flags & AST_ZSTRING) ? "ZSTRING" : token_name(node->op));

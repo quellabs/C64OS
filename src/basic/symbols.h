@@ -211,7 +211,8 @@ symbol_t      *symbols_imported(const scope_t *scope, const char *name, uint32_t
 symbol_t      *symbols_member(const scope_t *scope, const char *name, uint32_t length);
 bool           symbols_is_place(const ast_node_t *node);
 bool           symbols_named(const symbol_t *sym, const char *name, uint32_t length);
-bool           symbols_is_method(const symbol_t *sym);
+bool symbols_same_name(const char *a, uint32_t a_length, const char *b, uint32_t b_length);
+bool symbols_is_method(const symbol_t *sym);
 const ast_node_t *symbols_parameter_default(const symbol_t *proc, uint32_t index);
 bool              symbols_arguments_fit(const symbol_t *proc, const ast_node_t *args);
 const symbol_t   *symbols_default_constructor(const symbol_t *type);

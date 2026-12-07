@@ -162,6 +162,7 @@ bool token_reserved(token_type_t type) {
     case TOK_THEN:
     case TOK_TO:
     case TOK_TYPE:
+    case TOK_TYPEOF:
     case TOK_UBYTE:
     case TOK_UINTEGER:
     case TOK_ULONG:

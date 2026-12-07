@@ -168,6 +168,19 @@ bool symbols_named(const symbol_t *sym, const char *name, uint32_t length) {
 }
 
 /**
+ * Whether two names are the same, as BASIC compares them (case ignored).
+ *
+ * @param a        the one name
+ * @param a_length its length
+ * @param b        the other
+ * @param b_length its length
+ * @return         true if they are
+ */
+bool symbols_same_name(const char *a, uint32_t a_length, const char *b, uint32_t b_length) {
+    return a_length == b_length && same_name(a, b, a_length);
+}
+
+/**
  * Whether a symbol is a TYPE's member procedure.
  *
  * @param sym  the symbol

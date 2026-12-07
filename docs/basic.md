@@ -181,6 +181,30 @@ constant (a `CONST` too; `?EXPECTED CONSTANT ERROR` otherwise) of 8, 16,
 32 or 64 (`?INVALID SIZE ERROR` otherwise), rounded to a whole number
 first.
 
+`TYPEOF(x)` is the type of `x`, wherever a type is written: `DIM y AS
+TYPEOF(x)`, `CAST(TYPEOF(x), 1)`, `SIZEOF(TYPEOF(x))`, a parameter's or
+result's type, a field's. As in FreeBASIC:
+
+- `x` may be a type (`TYPEOF(INTEGER)`, `TYPEOF(T)` of a `TYPE` or
+  `ENUM`); a variable, array (its elements), field or `CONST`, whose
+  type is the one declared (a `STRING * 4` stays one); or any other
+  expression, whose type is its value's: `TYPEOF(1.5)` is a `DOUBLE`,
+  `TYPEOF(b + b)` of a `BYTE` `b` an `INTEGER`, `TYPEOF("ab")` a
+  `ZSTRING * 3`.
+- `TYPEOF(s) * n` of a string type is that string with length n; of any
+  other `?SYNTAX ERROR`. `CONST TYPEOF(...)` is `?EXPECTED IDENTIFIER
+  ERROR`, `TYPEOF(CONST INTEGER)` a `CONST INTEGER`.
+- Names in `x` are looked up where `TYPEOF` is written, so they must be
+  declared above it (`DIM x AS TYPEOF(x)` is `?VARIABLE NOT DECLARED
+  ERROR`). `TYPEOF` alone, as a value, is `?EXPECTED END-OF-LINE ERROR`
+  (`PRINT TYPEOF(1)`), and `TYPEOF` is no name a program may declare.
+
+Not yet: `TYPEOF` of an expression with names in it that is no variable
+alone (`TYPEOF(n + 1)`) in the parameters of overloaded procedures or of
+a `DECLARE`; there, two such parameters count as the same type if they
+are written alike. A variable alone (`TYPEOF(n)`) and expressions
+without names work there as anywhere.
+
 Numbers behave as in FreeBASIC:
 
 - A value put into a whole-number variable is rounded (halves to the even
@@ -2098,7 +2122,9 @@ counts those as defined). A name that is no macro in `__FB_EVAL__` is
 
 `#if`, `#assert` and `__FB_EVAL__` call no functions, conversions
 included: `SIN(0)`, `LEN("abc")`, `CINT(2.5)` and `SIZEOF(INTEGER)`,
-which FreeBASIC works out there, are `?EXPECTED CONSTANT ERROR`. A
+which FreeBASIC works out there, are `?EXPECTED CONSTANT ERROR`; so is
+`TYPEOF(x) = INTEGER`, which needs the program's names, while the
+preprocessor sees only its text. A
 preprocessor expression is made of numbers, strings, macros and
 operators only; `__FB_64BIT__` and the other macros say what a program
 needs to know. So `LOBYTE` and the other macros that stand for
@@ -2139,10 +2165,11 @@ defined again (`?DUPLICATED DEFINITION ERROR`, even with the same text).
 | `LOBYTE(x)`, `HIBYTE(x)` | `(cuint(x) and &h000000FF)`, `((cuint(x) and &h0000FF00) shr 8)` |
 | `LOWORD(x)`, `HIWORD(x)` | `(cuint(x) and &h0000FFFF)`, `((cuint(x) and &hFFFF0000u) shr 16)` |
 | `__FB_MIN_VERSION__(major, minor, patch)` | whether fbc's version is at least that: -1 or 0, of `__FB_VER_MAJOR__` and the others only, so it works in `#if` |
+| `BIT(x, n)` | `(((x) and (cast(typeof(x), 1) shl (n))) <> 0)`: whether bit n of x is set |
+| `BITSET(x, n)`, `BITRESET(x, n)` | `((x) or (cast(typeof(x), 1) shl (n)))`, `((x) and not (cast(typeof(x), 1) shl (n)))` |
 
-`BIT(x, n)`, `BITSET(x, n)`, `BITRESET(x, n)` and `OFFSETOF(type,
-field)` are defined with fbc's text too, but not yet usable: theirs needs
-`TYPEOF` and pointers. `ASSERT(e)` and `ASSERTWARN(e)` stand for nothing,
+`OFFSETOF(type, field)` is defined with fbc's text too, but not yet
+usable: it needs pointers. `ASSERT(e)` and `ASSERTWARN(e)` stand for nothing,
 as in fbc without `-g` or `-eassert`. `VA_ARG` and `VA_NEXT` are defined,
 but using one is `?UNSUPPORTED STATEMENT IN -GEN GCC MODE ERROR`, as in a
 64-bit fbc. At `READY.`, where there is no preprocessor, only `RGB` and

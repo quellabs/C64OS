@@ -582,7 +582,7 @@ static void intrinsic_open(parser_t *p) {
 static bool type_follows(const parser_t *p) {
     token_type_t type = lexer_peek(&p->lx).type;
     token_type_t next = lexer_lookahead(&p->lx);
-    if (type == TOK_ANY || type == TOK_CONST) {
+    if (type == TOK_ANY || type == TOK_CONST || type == TOK_TYPEOF) {
         return true;
     }
     if (!rule_is_type_keyword(type) || next == TOK_PAREN_OPEN || next == TOK_BRACKET_OPEN) {

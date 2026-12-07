@@ -457,6 +457,10 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
     decl->symbol = sym;
 }
 
+static void resolve_typeof(resolver_t *r, ast_node_t *typed);
+static void resolve_result(resolver_t *r, ast_node_t *node);
+static void retype(resolver_t *r, symbol_t *sym, const ast_node_t *node);
+
 /**
  * Resolves the length of a STRING * n or ZSTRING * n, where a type has
  * one: the CONSTs it may name; and the size of an INTEGER<n> the parser
@@ -468,6 +472,9 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
  * @param typed  the DECL, CONVERT or other node with the type
  */
 static void resolve_length(resolver_t *r, ast_node_t *typed) {
+    if (typed->op == TOK_TYPEOF) {
+        resolve_typeof(r, typed);
+    }
     if (typed->op == TOK_STRING && typed->c) {
         ast_walk(&r->base, typed->c);
     }
@@ -610,6 +617,9 @@ static void valued_statement(resolver_t *r, ast_node_t *node) {
     }
     for (ast_node_t *decl = node->a; decl; decl = decl->next) {
         ast_walk(&r->base, decl->b);
+        if (decl->op == TOK_TYPEOF) {
+            resolve_typeof(r, decl); /* CONST k AS TYPEOF(...) */
+        }
         basic_type_t    type   = valued_type(r, decl, node->kind == AST_CONST);
         const symbol_t *record = type == TYPE_RECORD ? decl->b->symbol->record : NULL;
         uint32_t        flags  = (node->flags & AST_STATIC) && r->procedure ? SYM_STATIC : 0;
@@ -1005,6 +1015,7 @@ static void procedure(resolver_t *r, ast_node_t *node) {
         r->s->scope = home;
     }
     parameter_defaults(r, node, node->symbol->owner);
+    resolve_result(r, node);
     r->procedure = node->symbol;
     r->s->within = node->symbol->owner;
     push(r, true, node->line);
@@ -1907,9 +1918,13 @@ static void type_statement(resolver_t *r, const ast_node_t *node) {
             decl->symbol->type = valued_type(r, decl, true);
             semantic_fold_constant(decl->symbol, decl);
         } else {
+            bool of = decl->op == TOK_TYPEOF;
             ast_walk(&r->base, decl->a);
             expect_constant(r->s, decl->a);
             resolve_length(r, decl);
+            if (of) {
+                retype(r, decl->symbol, decl);
+            }
         }
     }
 
@@ -2125,6 +2140,227 @@ static ast_node_t *named_type(resolver_t *r, const ast_node_t *operand, symbol_t
         *field = found;
     }
     return NULL;
+}
+
+/**
+ * Gives a node with a type the one another has as written (op, c and
+ * ZSTRING): a declaration's, an alias's.
+ *
+ * @param typed  the node that gets the type
+ * @param from   the node that has it
+ */
+static void copy_type(ast_node_t *typed, const ast_node_t *from) {
+    typed->op    = from->op;
+    typed->c     = from->c;
+    typed->flags = (typed->flags & ~AST_ZSTRING) | (from->flags & AST_ZSTRING);
+}
+
+/**
+ * Gives a node with a type the one a symbol has: a TYPE's (an ENUM's is
+ * INTEGER with its name, an alias's what it stands for), or a variable's,
+ * array's elements', parameter's or field's as declared.
+ *
+ * @param s      the analysis
+ * @param typed  the node
+ * @param sym    the symbol
+ * @param line   where it is written
+ */
+static void type_of_symbol(semantic_t *s, ast_node_t *typed, const symbol_t *sym, uint32_t line) {
+    bool fixed = sym->node && sym->node->op == TOK_STRING && sym->node->c;
+    if (sym->kind == SYM_TYPE && sym->node && sym->node->kind == AST_TYPE
+        && sym->node->op != TOK_NONE) {
+        copy_type(typed, sym->node); /* an alias */
+    } else if (sym->kind == SYM_TYPE || sym->type == TYPE_RECORD) {
+        ast_node_t *name = ast_new(s->arena, AST_NAME, line);
+        name->symbol     = (symbol_t *)(sym->kind == SYM_TYPE ? sym : sym->record);
+        name->text       = name->symbol->name;
+        name->length     = name->symbol->length;
+        typed->op        = (name->symbol->flags & SYM_ENUM) ? TOK_INTEGER : TOK_IDENTIFIER;
+        typed->c         = name;
+    } else if (fixed || semantic_enum(sym->node)) {
+        copy_type(typed, sym->node); /* STRING * n, ZSTRING * n, an ENUM */
+    } else {
+        typed->op = sym->type == TYPE_STRING    ? TOK_STRING
+                    : sym->declared != TOK_NONE ? sym->declared
+                                                : TOK_DOUBLE;
+        typed->c  = NULL;
+    }
+}
+
+/**
+ * Gives a node with a type the one an expression's value has, checked: a
+ * string literal is a ZSTRING * n of its characters and the NUL, as in
+ * fbc; a record its TYPE; a value of an ENUM that ENUM.
+ *
+ * @param s      the analysis
+ * @param typed  the node
+ * @param value  the expression, resolved
+ */
+static void type_of_value(semantic_t *s, ast_node_t *typed, ast_node_t *value) {
+    basic_type_t    type = check_expression(s, value);
+    const symbol_t *of   = enum_of(value);
+    typed->c             = NULL;
+    if (of) {
+        type_of_symbol(s, typed, of, value->line);
+    } else if (type == TYPE_RECORD) {
+        typed->op        = TOK_IDENTIFIER;
+        typed->c         = ast_new(s->arena, AST_NAME, value->line);
+        typed->c->symbol = (symbol_t *)value->symbol->record;
+        typed->c->text   = value->symbol->record->name;
+        typed->c->length = value->symbol->record->length;
+    } else if (type == TYPE_STRING && value->kind == AST_STRING) {
+        typed->op = TOK_STRING;
+        typed->flags |= AST_ZSTRING;
+        typed->c          = ast_new(s->arena, AST_NUMBER, value->line);
+        typed->c->number  = value->length + 1;
+        typed->c->numeric = TOK_INTEGER;
+    } else {
+        typed->op = type == TYPE_STRING ? TOK_STRING : numeric_keyword(value);
+    }
+}
+
+/**
+ * Gives TYPEOF(s) * n its length: a string of another length, as in fbc
+ * (SYNTAX for any other type).
+ *
+ * @param s       the analysis
+ * @param typed   the node, its TYPEOF resolved
+ * @param length  the length's expression, or NULL
+ */
+static void new_length(semantic_t *s, ast_node_t *typed, ast_node_t *length) {
+    if (length && typed->op != TOK_STRING) {
+        semantic_raise(s, BASIC_ERR_SYNTAX, length->line);
+    }
+    if (length) {
+        typed->c = length;
+    }
+}
+
+/**
+ * Gives a TYPEOF the type a declaration has as written, before
+ * resolve_symbols: TYPEOF(name) in a procedure's signature, of a DIM, VAR
+ * or CONST above it (collect_procedures).
+ *
+ * @param s      the analysis
+ * @param typed  the node, its type TOK_TYPEOF
+ * @param decl   the declaration's DECL, with a type written
+ */
+void resolve_typeof_as(semantic_t *s, ast_node_t *typed, const ast_node_t *decl) {
+    ast_node_t *length = typed->c->b;
+    copy_type(typed, decl);
+    new_length(s, typed, length);
+}
+
+/**
+ * Whether an expression names nothing: literals, operators and
+ * conversions to a keyword's type only.
+ *
+ * @param node  the expression, or NULL
+ * @return      true if it does
+ */
+static bool names_nothing(const ast_node_t *node) {
+    if (!node) {
+        return true;
+    }
+    switch (node->kind) {
+    case AST_NUMBER:
+    case AST_STRING:
+        return true;
+    case AST_UNARY:
+    case AST_BINARY:
+        return names_nothing(node->a) && names_nothing(node->b);
+    case AST_CONVERT:
+        return !node->c && node->op != TOK_TYPEOF && !node->b && names_nothing(node->a);
+    default:
+        return false;
+    }
+}
+
+/**
+ * Resolves a TYPEOF of an expression that names nothing, TYPEOF(1.5),
+ * before resolve_symbols: in parameters, whose types collect_procedures
+ * and collect_types compare. Any other waits for resolve_symbols.
+ *
+ * @param s      the analysis
+ * @param typed  the DECL, FUNCTION or other node with the type
+ */
+void resolve_typeof_early(semantic_t *s, ast_node_t *typed) {
+    if (typed->op != TOK_TYPEOF || !names_nothing(typed->c->a)) {
+        return;
+    }
+    ast_node_t *length = typed->c->b;
+    typed->flags &= ~AST_ZSTRING;
+    type_of_value(s, typed, typed->c->a);
+    new_length(s, typed, length);
+}
+
+/**
+ * Resolves TYPEOF(...): a TYPE's or ENUM's name, Type.field, or a
+ * variable, array (its elements) or field stands for its type as
+ * declared; any other expression for its value's (type_of_value).
+ *
+ * @param r      the pass
+ * @param typed  the DECL, CONVERT or other node, its type TOK_TYPEOF
+ */
+static void resolve_typeof(resolver_t *r, ast_node_t *typed) {
+    ast_node_t       *value  = typed->c->a;
+    ast_node_t       *length = typed->c->b;
+    symbol_t         *field;
+    const ast_node_t *name = named_type(r, value, &field);
+    typed->flags &= ~AST_ZSTRING;
+    if (name || field) {
+        type_of_symbol(r->s, typed, name ? name->symbol : field, value->line);
+    } else {
+        ast_walk(&r->base, value);
+        const symbol_t *sym =
+            value->kind == AST_NAME || value->kind == AST_MEMBER ? value->symbol : NULL;
+        if (sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY)) {
+            type_of_symbol(r->s, typed, sym, value->line);
+        } else {
+            type_of_value(r->s, typed, value);
+        }
+    }
+    new_length(r->s, typed, length);
+}
+
+/**
+ * Gives a symbol the type its node has once a TYPEOF in it is resolved:
+ * a field's, a FUNCTION's result.
+ *
+ * @param r    the pass
+ * @param sym  the symbol
+ * @param node  its DECL, FUNCTION or DECLARE
+ */
+static void retype(resolver_t *r, symbol_t *sym, const ast_node_t *node) {
+    sym->declared = node->op;
+    sym->type     = semantic_keyword_type(node->op);
+    sym->record   = semantic_record(r->s, node);
+}
+
+/**
+ * Resolves a TYPEOF in a SUB's, FUNCTION's or DECLARE's result, which
+ * collect_procedures left as it is: the procedure gets the type, which
+ * must be its DECLARE's (RETURN TYPE HERE DOES NOT MATCH DECLARE
+ * PROTOTYPE, as fbc says).
+ *
+ * @param r     the pass
+ * @param node  the SUB, FUNCTION or DECLARE
+ */
+static void resolve_result(resolver_t *r, ast_node_t *node) {
+    symbol_t *sym = node->symbol;
+    if (node->op != TOK_TYPEOF && (!sym || sym->declared != TOK_TYPEOF)) {
+        return;
+    }
+    if (node->op == TOK_TYPEOF) {
+        resolve_typeof(r, node);
+    }
+    if (sym && sym->prototype && sym->node == node
+        && (sym->declared != node->op || sym->record != semantic_record(r->s, node))) {
+        semantic_raise(r->s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
+    }
+    if (sym) {
+        retype(r, sym, node);
+    }
 }
 
 /**
@@ -2632,6 +2868,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         using_statement(r, node);
         return false;
     case AST_DECLARE:
+        resolve_result(r, node);
         resolve_length(r, node);
         for (ast_node_t *param = node->a; param; param = param->next) {
             resolve_length(r, param);

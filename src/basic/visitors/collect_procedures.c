@@ -175,8 +175,10 @@ static bool defines(semantic_t *s, const symbol_t *m, const ast_node_t *node, bo
         semantic_raise(s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
     }
     expect_same_alias(s, m->node, node);
-    if (m->kind != kind || m->declared != node->op
-        || (!special && m->record != semantic_record(s, node)) || !same_readonly(m, node)) {
+    bool later = m->declared == TOK_TYPEOF || node->op == TOK_TYPEOF; /* resolve_result */
+    if (m->kind != kind || (!later && m->declared != node->op)
+        || (!special && !later && m->record != semantic_record(s, node))
+        || !same_readonly(m, node)) {
         semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
     }
     expect_same_convention(s, m->node, node);
@@ -326,7 +328,9 @@ static void add_member(semantic_t *s, ast_node_t *node) {
 static void match_declare(semantic_t *s, const symbol_t *sym, const ast_node_t *node) {
     symbol_kind_t kind = node->kind == AST_SUB ? SYM_SUB : SYM_FUNCTION;
     expect_same_alias(s, sym->node, node);
-    if (sym->kind != kind || sym->declared != node->op || sym->record != semantic_record(s, node)
+    bool later = sym->declared == TOK_TYPEOF || node->op == TOK_TYPEOF; /* resolve_result */
+    if (sym->kind != kind
+        || (!later && (sym->declared != node->op || sym->record != semantic_record(s, node)))
         || !same_readonly(sym, node)) {
         semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
     }
@@ -513,15 +517,65 @@ static const symbol_t *outside_of(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
+ * The declaration of a name above a statement in its list: the DECL of
+ * the last DIM, STATIC, VAR or CONST of it there.
+ *
+ * @param list  the statements
+ * @param stop  the statement
+ * @param name  the NAME
+ * @return      the DECL, or NULL
+ */
+static const ast_node_t *declared_above(const ast_node_t *list, const ast_node_t *stop,
+                                        const ast_node_t *name) {
+    const ast_node_t *found = NULL;
+    for (const ast_node_t *node = list; node && node != stop; node = node->next) {
+        if (node->kind != AST_DIM && node->kind != AST_VAR && node->kind != AST_CONST) {
+            continue;
+        }
+        for (const ast_node_t *decl = node->a; decl; decl = decl->next) {
+            if (!decl->d && symbols_same_name(decl->text, decl->length, name->text, name->length)) {
+                found = decl;
+            }
+        }
+    }
+    return found;
+}
+
+/**
+ * Resolves TYPEOF in a SUB's, FUNCTION's or DECLARE's signature before its
+ * parameters are compared with others': of an expression that names
+ * nothing, or of a variable or CONST declared above it with a type, as
+ * fbc, reading the program once, sees it. Any other waits for
+ * resolve_symbols.
+ *
+ * @param s      the analysis
+ * @param list   the statements the procedure is in
+ * @param node   the procedure
+ * @param typed  its result or a parameter
+ */
+static void signature_typeof(semantic_t *s, const ast_node_t *list, const ast_node_t *node,
+                             ast_node_t *typed) {
+    resolve_typeof_early(s, typed);
+    if (typed->op != TOK_TYPEOF || typed->c->a->kind != AST_NAME || typed->c->a->b) {
+        return;
+    }
+    const ast_node_t *decl = declared_above(list, node, typed->c->a);
+    if (decl && decl->op != TOK_NONE && decl->op != TOK_TYPEOF) {
+        resolve_typeof_as(s, typed, decl);
+    }
+}
+
+/**
  * Enters a SUB, FUNCTION or DECLARE, or makes a definition the body of
  * the one it defines, looking from where it is declared: a definition
  * outside its namespace (SUB Space.name, SUB Space.Type.name) sees the
  * namespace's TYPEs in its parameters, as one inside does.
  *
  * @param s     the analysis
+ * @param list  the statements it is in
  * @param node  the SUB, FUNCTION or DECLARE
  */
-static void collect_procedure(semantic_t *s, ast_node_t *node) {
+static void collect_procedure(semantic_t *s, const ast_node_t *list, ast_node_t *node) {
     const scope_t  *was   = s->scope;
     const symbol_t *space = outside_of(s, node);
     const symbol_t *owner = node->d && !space ? semantic_type(s, node->d) : NULL;
@@ -529,6 +583,10 @@ static void collect_procedure(semantic_t *s, ast_node_t *node) {
         s->scope = space ? space->members : owner->home;
     }
 
+    signature_typeof(s, list, node, node);
+    for (ast_node_t *param = node->a; param; param = param->next) {
+        signature_typeof(s, list, node, param); /* compared below */
+    }
     expect_parameter_types(s, node);
     if (!(node->flags & (AST_CONSTRUCTOR | AST_DESTRUCTOR))) {
         expect_concrete_records(s, node);
@@ -564,7 +622,7 @@ static void collect_list(semantic_t *s, ast_node_t *program) {
             s->scope = was;
         } else if (node->kind == AST_SUB || node->kind == AST_FUNCTION
                    || node->kind == AST_DECLARE) {
-            collect_procedure(s, node);
+            collect_procedure(s, program, node);
         }
     }
 }
