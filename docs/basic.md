@@ -126,7 +126,8 @@ Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `DATE`, `EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOCATE`, `LOF`,
 `MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
-`SCREENINFO`, `SCREENRES`, `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
+`SCREENINFO`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`, `SCREENUNLOCK`,
+`SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
 `VALINT`, `VALLNG`, `VALUINT` and `VALULNG`. Their
 names are free for fields, member procedures, `TYPE`s and labels; inside
 a `TYPE`'s member procedures such a member hides the built-in
@@ -1979,11 +1980,13 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
 | `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. Coordinates may be off the screen, up to ±65535 |
 | `SixtyFour.Border colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own; `BORDER colour` at READY.) |
-| `SCREENINFO w, h, depth` | puts the graphics mode's width, height and depth into the variables named; any may be left out. 0 in text mode |
+| `SCREENINFO w, h, depth, bpp, pitch, rate, driver` | puts the graphics mode's width, height, bits and bytes per pixel, bytes per row of `SCREENPTR`'s bitmap, the screen's refresh (60) and the driver's name (`"SIXTYFOUR"`) into the variables named, `driver` a `STRING`; any may be left out. 0 and `""` in text mode, but the rate |
+| `SCREENLOCK`, `SCREENUNLOCK` | do nothing: the screen shows the bitmap's memory as it is, so drawing through `SCREENPTR` needs no lock (FreeBASIC programs call them around it) |
 
 | Function | Gives |
 |---|---|
 | `POINT(x, y)` | a pixel's colour (a palette number at 8 bits); -1 off the screen |
+| `SCREENPTR` | an `ANY PTR` to the bitmap shown, its top row's first byte: a pixel is at `y * pitch + x * bpp` (`SCREENINFO`). A pointer may reach the bitmap's bytes, no further (`?ILLEGAL ADDRESS ERROR`); 0 in text mode |
 | `CSRLIN`, `POS` | the cursor's row and column |
 | `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255, alpha `&HFF` |
 | `RGBA(r, g, b, a)` | the same with its alpha part |
@@ -2884,8 +2887,10 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - The old 2-, 4- and 16-colour modes (`SCREEN 1` to `12`) have the full
   256-colour palette; its first 16 colours are the EGA's, so 16-colour
   programs look right, but `SCREEN 1`'s four CGA colours are not set up.
-- No extra pages (`SCREENSET`, `FLIP`, `PCOPY`) yet, and no `SCREENPTR`
-  (it needs pointers).
+- No extra pages (`SCREENSET`, `FLIP`, `PCOPY`) yet: `SCREENPTR` is the
+  bitmap shown.
+- `SCREENINFO` in text mode gives 0 for the size, where FreeBASIC gives
+  the desktop's.
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
   mode only has 16 colours).
 - `LSET` of a record into one of another `TYPE` copies the text of a

@@ -227,6 +227,9 @@ void exec_command(interp_t *in, const ast_node_t *node) {
     case TOK_SCREENINFO:
         exec_graphics_command(in, node);
         break;
+    case TOK_SCREENLOCK:
+    case TOK_SCREENUNLOCK:
+        break; /* the screen shows the bitmap as it is: nothing to hold back */
     case TOK_KILL:
     case TOK_NAME:
     case TOK_MKDIR:

@@ -1014,7 +1014,7 @@ static void expect_memory(semantic_t *s, ast_node_t *arg) {
  *
  * @param s       the analysis
  * @param arg     the argument
- * @param letter  D, S, X, A, V or R (builtins.h)
+ * @param letter  D, S, X, A, V, T or R (builtins.h)
  */
 static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
     switch (letter) {
@@ -1030,6 +1030,11 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
         break;
     case 'V':
         if (check_target(s, arg) != TYPE_DOUBLE) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+        }
+        break;
+    case 'T':
+        if (check_target(s, arg) != TYPE_STRING) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
         }
         break;
@@ -1120,7 +1125,7 @@ static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args,
         if (letter >= 'a' && letter <= 'z') {
             letter = (char)(letter - 'a' + 'A'); /* one that may be left out */
         }
-        if (letter != 'A' && letter != 'V' && letter != 'R'
+        if (letter != 'A' && letter != 'V' && letter != 'T' && letter != 'R'
             && check_expression(s, arg) == TYPE_RECORD) {
             record_argument(s, sig->keyword, i + skip, arg, letter);
         }
@@ -1673,7 +1678,7 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_BUILTIN:
         type = builtin_type(s, node);
         if (node->op == TOK_ALLOCATE || node->op == TOK_CALLOCATE || node->op == TOK_REALLOCATE
-            || node->op == TOK_CLEAR) {
+            || node->op == TOK_CLEAR || node->op == TOK_SCREENPTR) {
             node->target = pointer_any(s, node->line); /* ANY PTR */
         }
         if (node->op == TOK_ERFN || node->op == TOK_ERMN) {

@@ -5123,6 +5123,77 @@ static void test_fb_argv(void) {
 }
 
 /**
+ * Tests SCREENPTR: the address of the bitmap shown, which a pointer may
+ * draw into, 0 in text mode; SCREENINFO's pitch to go with it.
+ */
+static void test_screen_pointer(void) {
+    CHECK(prints("SCREENRES 320, 200, 8\n"
+                 "DIM AS LONG w, h, d, b, p, r\n"
+                 "DIM drv AS STRING\n"
+                 "SCREENINFO w, h, d, b, p, r, drv\n"
+                 "DIM s AS UBYTE PTR = SCREENPTR\n"
+                 "PRINT w; h; d; b; p; r; \"[\"; drv; \"]\"; s <> 0\n"
+                 "SCREENLOCK\n"
+                 "s[0] = 4\n"
+                 "s[p * h - 1] = 7\n"
+                 "SCREENUNLOCK\n"
+                 "PRINT POINT(0, 0); POINT(w - 1, h - 1)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000> 320 200 8 1 320 60[SIXTYFOUR]-1\n"
+                 "47\n"));
+    CHECK(prints("PRINT SCREENPTR\n"
+                 "DIM p AS ANY PTR = SCREENPTR()\n"
+                 "SCREENLOCK()\n"
+                 "SCREENUNLOCK\n"
+                 "SCREENRES 32, 32, 32\n"
+                 "DIM q AS ULONG PTR = SCREENPTR\n"
+                 "*q = &HFF00FF00\n"
+                 "PRINT HEX(POINT(0, 0))\n"
+                 "SCREEN 0\n"
+                 "PRINT SCREENPTR",
+                 "0\n"
+                 "<GFX 32x32x32><MODE 1><FFFFFFFF/FF000000>FF00FF00\n"
+                 "<MODE 0><FFFFFF/000000>0\n"));
+    CHECK(prints("DIM AS DOUBLE w, b, p, r\n"
+                 "DIM drv AS STRING = \"x\"\n"
+                 "SCREENINFO w, , , b, p, r, drv\n"
+                 "PRINT w; b; p; r; \"[\"; drv; \"]\"",
+                 " 0 0 0 60[]\n"));
+    CHECK(stops("SCREENRES 320, 200, 8\n"
+                "DIM AS LONG w, h, d, b, p, r\n"
+                "DIM drv AS STRING\n"
+                "SCREENINFO w, h, d, b, p, r, drv\n"
+                "DIM s AS UBYTE PTR = SCREENPTR\n"
+                "PRINT w; h; d; b; p; r; \"[\"; drv; \"]\"; s <> 0\n"
+                "SCREENLOCK\n"
+                "s[0] = 4\n"
+                "s[p * h - 1] = 7\n"
+                "SCREENUNLOCK\n"
+                "PRINT POINT(0, 0); POINT(w - 1, h - 1)\n"
+                "s[p * h] = 1",
+                BASIC_ERR_ILLEGAL_ADDRESS, 12));
+    CHECK(stops("PRINT SCREENPTR\n"
+                "DIM p AS ANY PTR = SCREENPTR()\n"
+                "SCREENLOCK()\n"
+                "SCREENUNLOCK\n"
+                "SCREENRES 32, 32, 32\n"
+                "DIM q AS ULONG PTR = SCREENPTR\n"
+                "*q = &HFF00FF00\n"
+                "PRINT HEX(POINT(0, 0))\n"
+                "SCREEN 0\n"
+                "PRINT SCREENPTR\n"
+                "*q = 1",
+                BASIC_ERR_ILLEGAL_ADDRESS, 11));
+    CHECK(stops("DIM s AS UBYTE PTR = SCREENPTR\n"
+                "*s = 1",
+                BASIC_ERR_NULL_POINTER_ACCESS, 2));
+    CHECK(stops("DIM n AS DOUBLE\n"
+                "SCREENINFO , , , , , , n",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM screenptr AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -27545,6 +27616,7 @@ void test_interpreter(void) {
     test_lset_other_types();
     test_error_names();
     test_fb_argv();
+    test_screen_pointer();
     test_enums();
     test_enums_names();
     test_enums_scopes();

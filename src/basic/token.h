@@ -201,7 +201,10 @@
     X(SCOPE, "SCOPE")               \
     X(SCREEN, "SCREEN")             \
     X(SCREENINFO, "SCREENINFO")     \
+    X(SCREENLOCK, "SCREENLOCK")     \
+    X(SCREENPTR, "SCREENPTR")       \
     X(SCREENRES, "SCREENRES")       \
+    X(SCREENUNLOCK, "SCREENUNLOCK") \
     X(SELECT, "SELECT")             \
     X(SGN, "SGN")                   \
     X(SHARED, "SHARED")             \

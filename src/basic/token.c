@@ -419,6 +419,7 @@ bool token_runtime(token_type_t type) {
     case TOK_DEALLOCATE:
     case TOK_DIR:
     case TOK_EOF:
+    case TOK_SCREENPTR:
     case TOK_ERFN:
     case TOK_ERL:
     case TOK_ERMN:
@@ -440,7 +441,9 @@ bool token_runtime(token_type_t type) {
     case TOK_RND:
     case TOK_RUN:
     case TOK_SCREENINFO:
+    case TOK_SCREENLOCK:
     case TOK_SCREENRES:
+    case TOK_SCREENUNLOCK:
     case TOK_SLEEP:
     case TOK_SPACE:
     case TOK_STOP:

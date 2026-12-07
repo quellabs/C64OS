@@ -11,10 +11,12 @@
  * 16- and 32-bit modes &HRRGGBB.
  */
 #include "basic/interpreter/runtime.h"
+#include "lib/lib.h"
 
 #define WHITE_RGB   0xFFFFFF
 #define ALPHA       0xFF000000u /* FreeBASIC's alpha byte, which RGB sets */
 #define WHITE_INDEX 15          /* in the default palette */
+#define SCREEN_RATE 60          /* the screen's refresh, in Hz (SCREENINFO) */
 
 /* FreeBASIC's 16 text colours (the EGA's), for COLOR 0 to 15 in text mode. */
 static const uint32_t text_colors[16] = {
@@ -226,20 +228,61 @@ static void palette(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * SCREENINFO w, h, depth: the graphics mode's size and depth into the
- * variables named (any may be left out); 0 in text mode.
+ * SCREENINFO w, h, depth, bpp, pitch, rate, driver: the graphics mode's
+ * size, bits and bytes per pixel, bytes per row of SCREENPTR's bitmap, the
+ * screen's 60 Hz and the driver's name ("SIXTYFOUR") into the variables
+ * named (any may be left out); 0 and "" in text mode, but the rate.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
  */
 static void screen_info(interp_t *in, const ast_node_t *node) {
-    const graphics_t *g         = &in->graphics;
-    const double      values[3] = { g->surface.width, g->surface.height, g->surface.depth };
-    for (uint32_t i = 0; i < 3; i++) {
+    const gfx_surface_t *s         = &in->graphics.surface;
+    bool                 shown     = in->graphics.shown;
+    const double         values[6] = {
+        s->width, s->height, s->depth, s->depth / 8.0, s->pitch, SCREEN_RATE
+    };
+    for (uint32_t i = 0; i < 6; i++) {
         if (argument(node, i)) {
-            assign(in, argument(node, i), cell_number(g->shown ? values[i] : 0));
+            assign(in, argument(node, i), cell_number(shown || i == 5 ? values[i] : 0));
         }
     }
+
+    /* The driver: the screen's own. */
+    if (argument(node, 6)) {
+        const char *driver = shown ? "SIXTYFOUR" : "";
+        assign(in, argument(node, 6),
+               cell_string(string_new(in->heap, driver, strlen(driver), node->line)));
+    }
+}
+
+/**
+ * SCREENPTR: the address of the bitmap shown, its top row's first byte,
+ * where a pointer may draw (graphics_holds); 0 in text mode.
+ *
+ * @param in  the interpreter
+ * @return    the address, a UINTEGER
+ */
+cell_t graphics_pointer(const interp_t *in) {
+    const uint8_t *pixels = in->graphics.shown ? in->graphics.surface.pixels : NULL;
+    return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)pixels);
+}
+
+/**
+ * Whether bytes are all in the bitmap shown, SCREENPTR's: its rows, pitch
+ * bytes each.
+ *
+ * @param in       the interpreter
+ * @param address  the first byte
+ * @param size     how many
+ * @return         true if they are
+ */
+bool graphics_holds(const interp_t *in, uint64_t address, uint64_t size) {
+    const gfx_surface_t *s     = &in->graphics.surface;
+    uint64_t             start = (uint64_t)(uintptr_t)s->pixels;
+    uint64_t             bytes = (uint64_t)s->pitch * s->height;
+    return in->graphics.shown && s->pixels && address >= start && size <= bytes
+           && address - start <= bytes - size;
 }
 
 /**

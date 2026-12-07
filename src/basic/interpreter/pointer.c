@@ -26,7 +26,8 @@ void pointer_check(interp_t *in, uint64_t address, uint64_t size, uint32_t line)
     if (address == 0) {
         interp_raise(in, BASIC_ERR_NULL_POINTER_ACCESS, line);
     }
-    if (!heap_owns(in->heap, (const void *)(uintptr_t)address, size)) {
+    if (!heap_owns(in->heap, (const void *)(uintptr_t)address, size)
+        && !graphics_holds(in, address, size)) {
         interp_raise(in, BASIC_ERR_ILLEGAL_ADDRESS, line);
     }
 }

@@ -9,6 +9,7 @@
  *   D  a number           S  a string           X  either
  *   A  a whole array, written as its name: UBOUND(scores)
  *   V  a numeric variable, which the statement fills (SCREENINFO w, h)
+ *   T  a STRING variable, which the statement fills (SCREENINFO's driver)
  *   R  memory, BYREF AS ANY in fbc: a place of any type, whose address is
  *      passed, or a number that is the address (CLEAR)
  * A letter in small letters is one that may be left out anywhere, its
