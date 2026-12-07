@@ -181,12 +181,13 @@ static void test_kept_memory(void) {
 
 /**
  * Tests ERFN and ERMN in a program: the procedure running and the file it
- * is in, as fbc's -exx programs give them; both "" at READY.
+ * is in, as fbc's -exx programs give them; both "" at READY. The
+ * program's __FB_ARGV__ names its file.
  */
 static void test_error_names(void) {
     start();
     CHECK(gives("LOAD \"NAMES.BAS\"", ""));
-    CHECK(gives("RUN", "[] [NAMES.BAS]\nSHOW NAMESUB.BAS 3\n"));
+    CHECK(gives("RUN", "[] [NAMES.BAS]\nSHOW NAMESUB.BAS 3\nNAMES.BAS\n"));
     CHECK(gives("PRINT \"[\"; *ERFN; *ERMN; \"]\"", "[]\n"));
     CHECK(gives("NEW", ""));
     CHECK(heap_empty());

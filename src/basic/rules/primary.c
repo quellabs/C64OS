@@ -668,8 +668,9 @@ static bool len_of_type(parser_t *p) {
 
 /**
  * Reads SIZEOF(type or expression), or LEN(type), which gives the type's
- * size: its type as a DECL has it, or the expression (a name of a TYPE
- * among them, which resolve_symbols takes for it).
+ * size: its type as a DECL has it (ANY alone 0, ANY PTR a pointer's), or
+ * the expression (a name of a TYPE among them, which resolve_symbols
+ * takes for it).
  *
  * @param p  the parser, at SIZEOF or LEN
  * @return   its SIZEOF node
@@ -679,8 +680,10 @@ static ast_node_t *size_of(parser_t *p) {
     intrinsic_open(p);
     lexer_next(&p->lx);
 
-    ast_node_t *node = parser_node(p, AST_SIZEOF, t.line);
-    if (lexer_optional_match(&p->lx, TOK_ANY, NULL)) {
+    ast_node_t  *node = parser_node(p, AST_SIZEOF, t.line);
+    token_type_t next = lexer_lookahead(&p->lx);
+    if (lexer_peek(&p->lx).type == TOK_ANY && next != TOK_PTR && next != TOK_POINTER) {
+        lexer_next(&p->lx);
         node->op = TOK_ANY;
     } else if (type_follows(p)) {
         p->reference = true; /* SIZEOF(ZSTRING) is a character's */

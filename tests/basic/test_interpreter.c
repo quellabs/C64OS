@@ -5096,6 +5096,33 @@ static void test_error_names(void) {
 }
 
 /**
+ * Tests __FB_ARGV__: a ZSTRING PTR PTR of the main program's to its
+ * arguments, here only its name ("" outside a file), then 0.
+ */
+static void test_fb_argv(void) {
+    CHECK(prints("PRINT *__FB_ARGV__[0]\n"
+                 "PRINT __FB_ARGV__[1] = 0; __FB_ARGV__[__FB_ARGC__] = 0\n"
+                 "PRINT SIZEOF(__FB_ARGV__); SIZEOF(*__FB_ARGV__)\n"
+                 "DIM p AS ZSTRING PTR PTR = __FB_ARGV__\n"
+                 "PRINT LEN(*p[0]) > 0\n"
+                 "__FB_ARGV__ = 0\n"
+                 "PRINT __FB_ARGV__",
+                 "\n"
+                 "-1-1\n"
+                 " 8 8\n"
+                 " 0\n"
+                 "0\n"));
+    CHECK(prints("PRINT SIZEOF(ANY PTR); LEN(ANY PTR PTR); SIZEOF(ANY)",
+                 " 8 8 0\n"));
+    CHECK(stops("DIM __FB_ARGV__ AS INTEGER",
+                BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("SUB s()\n"
+                "  PRINT __FB_ARGV__\n"
+                "END SUB",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 2));
+}
+
+/**
  * Tests that what refers into a record goes on doing so as the record
  * changes, as in fbc, which copies a record's bytes over the other's: a
  * reference or BYREF parameter to a field when the record is assigned,
@@ -27517,6 +27544,7 @@ void test_interpreter(void) {
     test_union_errors();
     test_lset_other_types();
     test_error_names();
+    test_fb_argv();
     test_enums();
     test_enums_names();
     test_enums_scopes();

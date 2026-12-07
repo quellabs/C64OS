@@ -2369,7 +2369,9 @@ is no constant (`CONST c = __FB_ARGC__` is `?EXPECTED CONSTANT ERROR`,
 so is `#if __FB_ARGC__ = 1`), is not seen in a `SUB` (`?VARIABLE NOT
 DECLARED ERROR`), and cannot be declared again or `#define`d
 (`?DUPLICATED DEFINITION ERROR`); `#ifdef __FB_ARGC__` holds.
-`__FB_ARGV__`, a `ZSTRING PTR PTR`, comes with pointers. `defined` is a
+`__FB_ARGV__`, a `ZSTRING PTR PTR` alike, points to the arguments, here
+only the program's name, `*__FB_ARGV__[0]` (its file's, `"GAME.BAS"`),
+and a 0 after it, in memory the program took. `defined` is a
 keyword in a program too, as in FreeBASIC: `DIM defined` is
 `?DUPLICATED DEFINITION ERROR`, `PRINT defined(a)` `?EXPECTED
 END-OF-LINE ERROR`.

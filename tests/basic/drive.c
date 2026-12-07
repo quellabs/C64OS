@@ -33,7 +33,7 @@ static const initial_t initial[] = {
       "DIM q AS ANY PTR = ALLOCATE(1000)\nPRINT \"LEAKED\"\n",
       0 },
     { "NAMES.BAS",
-      "#INCLUDE \"NAMESUB.BAS\"\nPRINT \"[\"; *ERFN; \"] [\"; *ERMN; \"]\"\nshow()\n", 0 },
+      "#INCLUDE \"NAMESUB.BAS\"\nPRINT \"[\"; *ERFN; \"] [\"; *ERMN; \"]\"\nshow()\nPRINT *__FB_ARGV__[0]\n", 0 },
     { "NAMESUB.BAS",
       "SUB show()\n  ON ERROR GOTO h\n  ERROR 3\n  EXIT SUB\nh:\n"
       "  PRINT *ERFN; \" \"; *ERMN; ERL\nEND SUB\n",

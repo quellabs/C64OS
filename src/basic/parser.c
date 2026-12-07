@@ -906,21 +906,30 @@ ast_node_t *parser_parse(parser_t *p) {
 
 /**
  * Reads a whole program, after the variables fbc's main procedure has
- * before it: its parameter __FB_ARGC__, a LONG, which here is 1, as a
- * program is run without arguments (fb-main.bas). It is the program's,
- * not its procedures', and no constant; a DIM of it again is DUPLICATED
- * DEFINITION. (__FB_ARGV__, a ZSTRING PTR PTR, comes with pointers.)
+ * before it: its parameters __FB_ARGC__, a LONG, which here is 1, as a
+ * program is run without arguments, and __FB_ARGV__, a ZSTRING PTR PTR to
+ * the arguments, here the program's name (its file's, ERMN in the main
+ * program) and a 0 after it (fb-main.bas), in memory the program took.
+ * They are the program's, not its procedures', and no constants; a DIM
+ * of one again is DUPLICATED DEFINITION.
  *
  * @param p  the parser
  * @return   the statements, the main procedure's variables first
  */
 ast_node_t *parser_parse_program(parser_t *p) {
-    static const char main_variables[] = "DIM __FB_ARGC__ AS LONG = 1";
-    static parser_t   own;
-    ast_node_t       *program = parser_parse(p);
+    static const char main_variables[] =
+        "DIM __FB_ARGC__ AS LONG = 1\n"
+        "DIM __FB_ARGV__ AS ZSTRING PTR PTR = CALLOCATE(2, SIZEOF(ANY PTR))\n"
+        "*__FB_ARGV__ = ERMN";
+    static parser_t own;
+    ast_node_t     *program = parser_parse(p);
 
     parser_init(&own, main_variables, sizeof main_variables - 1, false, p->arena, p->errors);
-    ast_node_t *dim = parser_parse(&own);
-    dim->next       = program;
-    return dim;
+    ast_node_t *first = parser_parse(&own);
+    ast_node_t *last  = first;
+    while (last->next) {
+        last = last->next;
+    }
+    last->next = program;
+    return first;
 }
