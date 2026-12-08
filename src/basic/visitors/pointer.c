@@ -147,10 +147,11 @@ void pointer_give_type(semantic_t *s, symbol_t *sym, const ast_node_t *typed) {
 
 /**
  * Whether two types as written are the same pointer type, or both no
- * pointer: alike down to what they point to.
+ * pointer: alike down to what they point to, CONST or not included.
  *
  * @param s  the analysis
- * @param a  the one DECL or POINTEE
+ * @param a  the one DECL, POINTEE, or procedure's result (SUB, FUNCTION
+ *           or DECLARE)
  * @param b  the other
  * @return   true if they are
  */
@@ -163,7 +164,7 @@ bool pointer_same(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
         return x->op == y->op && symbols_same_procedure(pointer_target(s, a), pointer_target(s, b));
     }
     if (x->op != y->op || semantic_record(s, x) != semantic_record(s, y)
-        || (x->flags & AST_ZSTRING) != (y->flags & AST_ZSTRING)
+        || (x->flags & (AST_ZSTRING | AST_READONLY)) != (y->flags & (AST_ZSTRING | AST_READONLY))
         || fixed_length(s, x) != fixed_length(s, y)) {
         return false;
     }

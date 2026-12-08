@@ -8488,6 +8488,41 @@ static void test_const_qualifier(void) {
                 "  RETURN 1\n"
                 "END FUNCTION",
                 BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+
+    /* A pointer result is checked against its DECLARE down to what it
+     * points to, CONST or not included. */
+    CHECK(prints("DECLARE FUNCTION g() AS INTEGER PTR\n"
+                 "FUNCTION g() AS INTEGER PTR\n"
+                 "  RETURN 0\n"
+                 "END FUNCTION\n"
+                 "TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE FUNCTION make() AS T PTR\n"
+                 "END TYPE\n"
+                 "FUNCTION T.make() AS T PTR\n"
+                 "  RETURN @this\n"
+                 "END FUNCTION\n"
+                 "DIM v AS T\n"
+                 "PRINT g(); v.make() = @v",
+                 "0-1\n"));
+    CHECK(stops("DECLARE FUNCTION g() AS INTEGER PTR\n"
+                "FUNCTION g() AS SHORT PTR\n"
+                "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE FUNCTION make() AS INTEGER PTR\n"
+                "END TYPE\n"
+                "FUNCTION T.make() AS UINTEGER\n"
+                "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 5));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE FUNCTION make() AS CONST INTEGER PTR\n"
+                "END TYPE\n"
+                "FUNCTION T.make() AS INTEGER PTR\n"
+                "END FUNCTION",
+                BASIC_ERR_RETURN_TYPE_MISMATCH, 5));
     CHECK(stops("SUB p(BYVAL a AS CONST INTEGER)\n"
                 "  a = 1\n"
                 "END SUB",

@@ -177,7 +177,7 @@ static bool defines(semantic_t *s, const symbol_t *m, const ast_node_t *node, bo
     }
     expect_same_alias(s, m->node, node);
     bool later = m->declared == TOK_TYPEOF || node->op == TOK_TYPEOF; /* resolve_result */
-    if (m->kind != kind || (!later && m->declared != node->op)
+    if (m->kind != kind || (!later && !pointer_same(s, m->node, node))
         || (!special && !later && m->record != semantic_record(s, node))
         || !same_readonly(m, node)) {
         semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
@@ -434,7 +434,8 @@ static void match_declare(semantic_t *s, symbol_t *sym, const ast_node_t *node) 
     expect_same_alias(s, sym->node, node);
     bool later = sym->declared == TOK_TYPEOF || node->op == TOK_TYPEOF; /* resolve_result */
     if (sym->kind != kind
-        || (!later && (sym->declared != node->op || sym->record != semantic_record(s, node)))
+        || (!later
+            && (!pointer_same(s, sym->node, node) || sym->record != semantic_record(s, node)))
         || !same_readonly(sym, node)) {
         semantic_raise(s, BASIC_ERR_RETURN_TYPE_MISMATCH, node->line);
     }
