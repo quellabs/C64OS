@@ -258,6 +258,68 @@ static int enum_score(const ast_node_t *arg, const ast_node_t *param) {
 }
 
 /**
+ * How well what one pointer points to fits what another does, the rest
+ * alike, as fbc's typeCalcMatch scores it: the same type fully; with
+ * CONST added a little less (CONST taken away does not fit); a record
+ * of a TYPE extending the one wanted half, as a whole number of the same
+ * size (INTEGER for LONGINT).
+ *
+ * @param s     the analysis
+ * @param want  the parameter's pointer's target
+ * @param have  the argument's
+ * @return      the score; -1 if it does not fit
+ */
+static int target_score(semantic_t *s, const symbol_t *want, const symbol_t *have) {
+    if (symbols_same_type(want, have)) {
+        return CONVERT_FULL;
+    }
+    if ((have->flags & SYM_READONLY) && !(want->flags & SYM_READONLY)) {
+        return -1;
+    }
+    bool alike = want->declared == have->declared && want->record == have->record
+                 && want->width == have->width && !((want->flags ^ have->flags) & SYM_ZSTRING)
+                 && symbols_same_type(want->target, have->target);
+    if (alike) {
+        return CONVERT_TYPE + CONVERT_LEVEL; /* fbc: TYPEMATCH + OvlMatchScore(1, 0) */
+    }
+    if (want->record && have->record && symbols_base_level(have->record, want->record) > 0) {
+        return CONVERT_HALF;
+    }
+    bool whole = semantic_whole_number(want->declared) && semantic_whole_number(have->declared)
+                 && !want->target && !have->target;
+    if (whole && pointer_size(s, want) == pointer_size(s, have)) {
+        return CONVERT_HALF - 10 * convert_rank(want->declared, have->declared);
+    }
+    return -1;
+}
+
+/**
+ * How well a number fits a parameter where either is a pointer, as fbc
+ * scores it (symb-proc.bas, hCalcTypesDiff): a pointer takes a pointer
+ * by what they point to (target_score), any pointer half where either is
+ * an ANY PTR, and a constant 0 as little as anything fits; a pointer
+ * fits no other number.
+ *
+ * @param s      the analysis
+ * @param arg    the argument, a number, checked
+ * @param param  the parameter's DECL, of a number
+ * @return       the score; -1 if it does not fit
+ */
+static int pointer_score(semantic_t *s, const ast_node_t *arg, const ast_node_t *param) {
+    const symbol_t *want = param->op == TOK_PTR ? param->symbol->target : NULL;
+    const symbol_t *have = arg->target;
+    if (!want || !have) {
+        bool zero = want && arg->kind == AST_NUMBER && arg->number == 0
+                    && semantic_whole_number(arg->numeric);
+        return zero ? 1 : -1; /* fbc: FB_OVLPROC_LOWEST_MATCH */
+    }
+    if (want->declared == TOK_ANY || have->declared == TOK_ANY) {
+        return CONVERT_HALF;
+    }
+    return target_score(s, want, have);
+}
+
+/**
  * How well an argument fits a parameter.
  *
  * @param s      the analysis
@@ -301,6 +363,9 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     }
     if (level) {
         return readonly_score(arg, param, CONVERT_FULL - CONVERT_LEVEL * (int)level);
+    }
+    if (type == TYPE_DOUBLE && (param->op == TOK_PTR || arg->target)) {
+        return pointer_score(s, arg, param);
     }
     if (type == TYPE_DOUBLE && (semantic_enum(param) || enum_of(arg))) {
         return enum_score(arg, param);

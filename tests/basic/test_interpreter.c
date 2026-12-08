@@ -17744,6 +17744,76 @@ static void test_boolean(void) {
 }
 
 /**
+ * Tests the choice among overloads by pointer arguments, as fbc scores
+ * them (hCalcTypesDiff): by what they point to, ANY PTR half, a constant
+ * 0 least; and ANY PTR parameters.
+ */
+static void test_pointer_overloads(void) {
+    CHECK(prints("SUB h OVERLOAD (p AS ANY PTR)\n"
+                 "  PRINT \"any\"\n"
+                 "END SUB\n"
+                 "SUB h OVERLOAD (p AS SHORT PTR)\n"
+                 "  PRINT \"short\"\n"
+                 "END SUB\n"
+                 "SUB h OVERLOAD (p AS INTEGER)\n"
+                 "  PRINT \"integer\"\n"
+                 "END SUB\n"
+                 "SUB k OVERLOAD (p AS INTEGER PTR)\n"
+                 "  PRINT \"k int\"\n"
+                 "END SUB\n"
+                 "SUB k OVERLOAD (p AS SHORT PTR)\n"
+                 "  PRINT \"k short\"\n"
+                 "END SUB\n"
+                 "DIM s AS SHORT PTR, l AS LONG PTR, i AS INTEGER PTR\n"
+                 "h(s): h(l): h(0): h(5)\n"
+                 "k(s): k(i)",
+                 "short\nany\ninteger\ninteger\nk short\nk int\n"));
+    CHECK(prints("TYPE B\n"
+                 "  x AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE D EXTENDS B\n"
+                 "  y AS INTEGER\n"
+                 "END TYPE\n"
+                 "SUB h OVERLOAD (p AS B PTR)\n"
+                 "  PRINT \"B\"\n"
+                 "END SUB\n"
+                 "SUB h OVERLOAD (p AS STRING)\n"
+                 "  PRINT \"S\"\n"
+                 "END SUB\n"
+                 "SUB c OVERLOAD (p AS CONST INTEGER PTR)\n"
+                 "  PRINT \"const\"\n"
+                 "END SUB\n"
+                 "SUB c OVERLOAD (p AS DOUBLE)\n"
+                 "  PRINT \"double\"\n"
+                 "END SUB\n"
+                 "SUB w OVERLOAD (p AS LONGINT PTR)\n"
+                 "  PRINT \"longint\"\n"
+                 "END SUB\n"
+                 "SUB w OVERLOAD (p AS STRING)\n"
+                 "  PRINT \"S\"\n"
+                 "END SUB\n"
+                 "DIM d1 AS D, i AS INTEGER PTR\n"
+                 "h(@d1): c(i): c(2): w(i)",
+                 "B\nconst\ndouble\nlongint\n"));
+    static const char two[] = "SUB k OVERLOAD (p AS INTEGER PTR)\n"
+                              "END SUB\n"
+                              "SUB k OVERLOAD (p AS SHORT PTR)\n"
+                              "END SUB\n"
+                              "SUB n OVERLOAD (p AS INTEGER)\n"
+                              "END SUB\n"
+                              "SUB n OVERLOAD (p AS STRING)\n"
+                              "END SUB\n"
+                              "DIM i AS LONG PTR\n";
+    char buf[512];
+    snprintf(buf, sizeof buf, "%sk(0)", two);
+    CHECK(stops(buf, BASIC_ERR_AMBIGUOUS_OVERLOAD, 10));
+    snprintf(buf, sizeof buf, "%sk(i)", two);
+    CHECK(stops(buf, BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+    snprintf(buf, sizeof buf, "%sn(i)", two);
+    CHECK(stops(buf, BASIC_ERR_NO_MATCHING_OVERLOAD, 10));
+}
+
+/**
  * SUBs and FUNCTIONs of one name, the first written OVERLOAD: the one that
  * fits the arguments best runs, by their count and types, SUBs and
  * FUNCTIONs mixed; OVERLOAD on member procedures, constructors and
@@ -28478,6 +28548,7 @@ void test_interpreter(void) {
     test_new_delete();
     test_procedure_pointers();
     test_procedure_pointer_types();
+    test_pointer_overloads();
     test_procedure_pointer_errors();
     test_member_procedure_pointers();
     test_clear();

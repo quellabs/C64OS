@@ -1825,6 +1825,11 @@ PRINT max(3, 7)
   than a value of its own type, as fbc ranks them; this holds for a
   procedure without overloads too. The value is not converted by a second
   constructor to fit the first's parameter (`?TYPE MISMATCH ERROR`). A
+  pointer parameter takes a pointer to the same type best; one to a `TYPE`
+  extending its own, or to a whole number of the same size (`LONGINT PTR`
+  for `INTEGER PTR`), less well; an `ANY PTR` on either side half; and a
+  constant 0 least of all. It takes no other number, and no other number
+  parameter takes a pointer, as fbc ranks them. A
   `SUB` where a value is wanted is `?SYNTAX ERROR`, as in fbc.
   `DECLARE SUB name OVERLOAD (...)` may announce the first, and
   `OVERLOAD` may also be written on member procedures, constructors and

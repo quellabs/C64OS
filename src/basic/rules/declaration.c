@@ -1039,7 +1039,8 @@ static ast_node_t *parameter(parser_t *p, bool signature) {
     }
     lexer_next(&p->lx);
     token_type_t type = lexer_peek(&p->lx).type;
-    if (!rule_starts_type(type) && type != TOK_SUB && type != TOK_FUNCTION) {
+    bool any_ptr      = type == TOK_ANY && lexer_lookahead(&p->lx) == TOK_PTR; /* f(a AS ANY PTR) */
+    if (!rule_starts_type(type) && type != TOK_SUB && type != TOK_FUNCTION && !any_ptr) {
         parser_raise(p, BASIC_ERR_ILLEGAL_SPECIFICATION, decl->line); /* f(a AS TO) */
     }
     rule_typed(p, decl);
