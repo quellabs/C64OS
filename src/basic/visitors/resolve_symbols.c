@@ -155,6 +155,52 @@ static semantic_name_t name_kind(symbol_kind_t kind, uint32_t flags) {
 }
 
 /**
+ * Whether a name declared again at READY. has the type it had, as a line
+ * run again declares it: the same kind of symbol and type, the same
+ * keyword (a VAR's or CONST's from its value, as valued_statement gives
+ * it), what a pointer points to, a fixed string's length, CONST and
+ * BYREF. Its memory is used again only then.
+ *
+ * @param r         the pass
+ * @param existing  the symbol it had
+ * @param decl      the DECL that declares it again
+ * @param kind      what it is now
+ * @param type      its type of value
+ * @param record    its TYPE, for a record; else NULL
+ * @param flags     its flags, SYM_BYREF included
+ * @return          true if the type is the same
+ */
+static bool same_declaration(resolver_t *r, const symbol_t *existing, const ast_node_t *decl,
+                             symbol_kind_t kind, basic_type_t type, const symbol_t *record,
+                             uint32_t flags) {
+    if (existing->kind != kind || existing->type != type || existing->record != record
+        || ((existing->flags ^ flags) & SYM_BYREF)) {
+        return false;
+    }
+
+    /* A number without a type written takes its value's (VAR n = 5). */
+    bool            valued   = decl->op == TOK_NONE && type == TYPE_DOUBLE && decl->b;
+    token_type_t    declared = valued ? numeric_keyword(decl->b) : pointer_declared(decl->op);
+    const symbol_t *target   = valued ? decl->b->target : pointer_target(r->s, decl);
+    if (existing->declared != declared || !symbols_same_type(existing->target, target)) {
+        return false;
+    }
+
+    /* AS CONST type, or a VAR of a CONST value; a CONST's own is apart. */
+    bool readonly = kind == SYM_VARIABLE
+                    && ((decl->flags & AST_READONLY)
+                        || (decl->op == TOK_NONE && decl->b && semantic_readonly(decl->b)));
+    if (kind == SYM_VARIABLE && readonly != !!(existing->flags & SYM_READONLY)) {
+        return false;
+    }
+    uint32_t width = decl->op == TOK_STRING && decl->c ? fixed_length(r->s, decl) : 0;
+    return existing->width == width
+           && (!width
+               || !((existing->flags & SYM_ZSTRING)
+                    ^ (decl->flags & AST_ZSTRING ? SYM_ZSTRING : 0)));
+}
+
+/**
  * Declares a name in the current scope.
  *
  * @param r      the pass
@@ -164,7 +210,7 @@ static semantic_name_t name_kind(symbol_kind_t kind, uint32_t flags) {
  * @param record  its TYPE, for a record; else NULL
  * @param flags   SYM_SHARED and the others
  * @return        its symbol; at READY., the one it had if declared again
- *                with the same type
+ *                with the same type (same_declaration)
  */
 static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, basic_type_t type,
                          const symbol_t *record, uint32_t flags) {
@@ -185,8 +231,8 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
     /* Twice in one scope is an error, but for re-running a line at READY;
      * fbc says it where the second stands, a SUB or FUNCTION's further on. */
     if (existing) {
-        if (!r->s->prompt || !main || existing->kind != kind || existing->type != type
-            || existing->record != record || ((existing->flags ^ flags) & SYM_BYREF)) {
+        if (!r->s->prompt || !main
+            || !same_declaration(r, existing, decl, kind, type, record, flags)) {
             bool later = (existing->kind == SYM_SUB || existing->kind == SYM_FUNCTION)
                          && existing->line > decl->line;
             semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION,

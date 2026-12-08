@@ -208,6 +208,32 @@ static void test_procedure_pointer(void) {
 }
 
 /**
+ * Tests a name declared again at READY.: with the same type it is the
+ * same variable, given its starting value again; with another, even of
+ * the same kind of value (BYTE for INTEGER, another pointer, another
+ * length, CONST added or taken away), DUPLICATED DEFINITION.
+ */
+static void test_declared_again(void) {
+    start();
+    CHECK(gives("DIM n AS INTEGER = 300: DIM f AS STRING * 3 = \"abc\"", ""));
+    CHECK(gives("DIM n AS INTEGER = 4: DIM f AS STRING * 3 = \"xy\": PRINT n; LEN(f)", " 4 3\n"));
+    CHECK(gives("DIM n AS BYTE", "?DUPLICATED DEFINITION ERROR\n"));
+    CHECK(gives("DIM f AS STRING * 9", "?DUPLICATED DEFINITION ERROR\n"));
+    CHECK(gives("DIM f AS ZSTRING * 3", "?DUPLICATED DEFINITION ERROR\n"));
+    CHECK(gives("DIM f AS STRING", "?DUPLICATED DEFINITION ERROR\n"));
+    CHECK(gives("DIM p AS INTEGER PTR = @n: DIM p AS INTEGER PTR = @n: PRINT *p", " 4\n"));
+    CHECK(gives("DIM p AS SHORT PTR", "?DUPLICATED DEFINITION ERROR\n"));
+    CHECK(gives("DIM c AS CONST INTEGER = 1: DIM c AS CONST INTEGER = 2: PRINT c", " 2\n"));
+    CHECK(gives("DIM c AS INTEGER = 3", "?DUPLICATED DEFINITION ERROR\n"));
+    CHECK(gives("VAR v = 5: VAR v = 7: PRINT v", " 7\n"));
+    CHECK(gives("VAR v = 1.5", "?DUPLICATED DEFINITION ERROR\n"));
+    CHECK(gives("VAR q = @n: VAR q = @n: PRINT *q", " 4\n"));
+    CHECK(gives("PRINT n; v", " 4 7\n"));
+    CHECK(gives("CLR", ""));
+    CHECK(heap_empty());
+}
+
+/**
  * Runs the session's tests.
  */
 void test_session(void) {
@@ -218,4 +244,5 @@ void test_session(void) {
     test_kept_memory();
     test_error_names();
     test_procedure_pointer();
+    test_declared_again();
 }
