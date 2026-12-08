@@ -1,6 +1,6 @@
 #include "kernel/panic.h"
 #include "kernel/console.h"
-#include "kernel/kxt.h"
+#include "drivers/kxt.h"
 #include "arch/x86_64/cpu.h"
 #include "drivers/video/video.h"
 

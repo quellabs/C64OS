@@ -3,13 +3,14 @@
  * drivers known (their tags), binding the two by matching, and passing
  * requests to the driver that has the device.
  *
- * At start-up kxt_start registers the drivers, walks PCI and offers each
- * device to the drivers whose match entries fit it, the most specific
- * first. A USB host controller's driver adds the devices on its ports as
- * it finds them (usb.c), and they are offered the same way.
+ * At start-up the KERNAL loads the driver files (kernel/kxt_load.c) and
+ * registers them here; kxt_start then walks PCI and offers each device to
+ * the drivers whose match entries fit it, the most specific first. A USB host
+ * controller's driver adds the devices on its ports as it finds them
+ * (usb.c), and they are offered the same way.
  */
-#ifndef SIXTYFOUR_KXT_KERNEL_H
-#define SIXTYFOUR_KXT_KERNEL_H
+#ifndef SIXTYFOUR_DRIVERS_KXT_H
+#define SIXTYFOUR_DRIVERS_KXT_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -22,10 +23,8 @@ typedef struct {
     uint64_t            base, size;
 } kxt_driver_t;
 
-extern const driver_api_t kxt_api;
-
 const char *kxt_register(const driver_tag_t *tag, uint64_t base, uint64_t size);
-void        kxt_start(void);
+void        kxt_start(const driver_api_t *api);
 
 device_t *kxt_device_add(const device_t *device);
 void      kxt_bind(device_t *device);

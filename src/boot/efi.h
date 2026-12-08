@@ -239,6 +239,17 @@ typedef struct {
     }
 
 #define EFI_FILE_MODE_READ 0x0000000000000001ULL
+#define EFI_FILE_DIRECTORY 0x0000000000000010ULL
+
+/* What reading a directory gives, one entry per Read (UEFI spec, 13.5.16). */
+typedef struct {
+    uint64_t Size; /* of this structure, the name included */
+    uint64_t FileSize;
+    uint64_t PhysicalSize;
+    uint8_t  Times[48]; /* create, last access and modification time (EFI_TIME) */
+    uint64_t Attribute;
+    CHAR16   FileName[]; /* NUL-terminated */
+} EFI_FILE_INFO;
 
 typedef struct EFI_FILE_PROTOCOL EFI_FILE_PROTOCOL;
 

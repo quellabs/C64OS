@@ -11,7 +11,8 @@ not.
 ## Status
 
 - Boots on UEFI PCs (x86-64). A small loader (`BOOTX64.EFI`) loads the kernel
-  (`\KERNAL`), collects the framebuffer, memory map and ACPI RSDP, builds
+  (`\KERNAL`), BASIC (`\BASIC`) and the driver files (`\DRIVERS\*.KXT`),
+  collects the framebuffer, memory map and ACPI RSDP, builds
   page tables (all physical memory + kernel in the upper half), leaves the firmware
   behind (`ExitBootServices`) and jumps to the kernel. The kernel file is named
   after the C64's ROM operating system, famously spelled "KERNAL"
@@ -78,7 +79,15 @@ not.
   docs/kernel-boundary.md. `SHOW DRIVES`, `SHOW PCI` and `SHOW USB` are
   BASIC's, from the kernel's device data (`k_device`); drawing is the
   library `src/gfx`, linked into BASIC and programs
-- NVMe driver (M.2 SSDs): finds every NVMe controller and reads and writes
+- Drivers are files, `\DRIVERS\*.KXT` (KERNAL extensions, docs/drivers.md):
+  PE32+ images the kernel relocates into its own half of the address space,
+  code read-only and data not executable. Each has a tag that names it and
+  lists the hardware it is for; the kernel walks PCI and USB and gives each
+  device to the best match. The kernel asks a driver for work with request
+  messages, as the Amiga did, and a driver reaches the kernel only through a
+  table of entry points. Without the folder the machine still starts, on
+  PS/2, and says so
+- NVMe driver (M.2 SSDs): takes every NVMe controller and reads and writes
   its drives, polled
 - SATA driver (AHCI): takes every AHCI controller over from the firmware and
   reads and writes the disks on its ports (48-bit addressing), polled. NVMe
@@ -132,7 +141,8 @@ devices plugged in later are not seen yet.
 ## Build and run
 
 ```powershell
-# Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI and build\esp\KERNAL
+# Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI, build\esp\KERNAL,
+# build\esp\BASIC and build\esp\DRIVERS\*.KXT
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and boot in QEMU
@@ -168,8 +178,9 @@ and `.\run.ps1` directly.)
 ### On a real PC
 
 1. Format a USB stick (or a small partition on it) as **FAT32**.
-2. Copy the contents of `build\esp` (the `EFI` folder and the files `KERNAL` and `BASIC`) to the root of
-   the stick, so it contains `EFI\BOOT\BOOTX64.EFI`, `KERNAL` and `BASIC`.
+2. Copy the contents of `build\esp` (the `EFI` and `DRIVERS` folders and the files `KERNAL` and
+   `BASIC`) to the root of the stick, so it contains `EFI\BOOT\BOOTX64.EFI`, `DRIVERS\*.KXT`,
+   `KERNAL` and `BASIC`.
 3. In the PC's firmware setup, disable **Secure Boot** and make sure it boots in
    **UEFI** mode (not Legacy/CSM).
 4. Pick the `UEFI: <USB stick>` entry in the boot menu (usually F12, F11, F8 or Esc).
@@ -206,6 +217,8 @@ src/
 │   ├── files.c/h           files and drives for programs: handles, paths, reading
 │   ├── files_write.c       opening for writing, writing, delete, rename, directories
 │   ├── devices.c/h         k_device: the hardware found, as data
+│   ├── kxt_api.c           the driver API: the KERNAL's entry points for drivers
+│   ├── kxt_load.c          loading the driver files (\DRIVERS\*.KXT) into the driver area
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
@@ -231,9 +244,9 @@ src/
 │   ├── keyboard.c/h        key buffer shared by keyboard drivers
 │   ├── ps2kbd.c/h          PS/2 keyboard (US layout)
 │   ├── pci.c/h             PCI bus: find devices, configuration space, BARs
-│   ├── drives.c/h          list of drives (disks) and a common way to read and write them
-│   ├── nvme.c/h            NVMe SSDs
-│   ├── ahci.c/h            SATA disks (AHCI)
+│   ├── kxt.c/h             devices and drivers: matching, requests (docs/drivers.md)
+│   ├── drives.c/h          list of drives (disks); reading and writing them by request
+│   ├── usb/usb.c/h         USB core: devices the host controller finds, offered to drivers
 │   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
 │       ├── video.c/h
 │       └── font8x8.c, font.h
@@ -247,10 +260,17 @@ src/
 │   └── pic.c/h             8259 interrupt controllers
 ├── lib/                  freestanding C library bits (memset, memcpy, ...), PE32+ loader
 ├── gfx/                  drawing into the bitmap (plot, line, box, fill), linked into BASIC and programs
+├── kxt/                  driver files, one folder each, built to \DRIVERS\NAME.KXT
+│   ├── nvme/               NVMe SSDs
+│   ├── ahci/               SATA disks (AHCI)
+│   ├── xhci/               USB host controllers (xHCI)
+│   └── usbhub/, usbkbd/, usbmsc/   USB hubs, keyboards, mass storage
 ├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point), check.c (test helpers)
 └── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
 ├── basic.md              BASIC: the language, its statements and functions, how it differs from FreeBASIC
+├── display.md            planned: real video modes, native bitmaps
+├── drivers.md            driver files (.KXT): tags, matching, requests, the driver API
 ├── kernel-boundary.md    what goes in the kernel and what stays out
 ├── memory-map.md         the address space: what lives where
 └── programs.md           .PRG files, the KERNAL jump table, writing a program

@@ -11,7 +11,8 @@
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/pic.h"
-#include "kernel/kxt.h"
+#include "kernel/extensions.h"
+#include "drivers/kxt.h"
 #include "drivers/ps2kbd.h"
 #include "drivers/timer.h"
 #include "drivers/video/video.h"
@@ -88,7 +89,8 @@ static void init_memory_and_drives(const boot_info_t *info) {
     video_map();
     programs_init();
 
-    kxt_start();
+    kxt_load_files(info);
+    kxt_start(&kxt_api);
     volumes_init();
     files_init();
 }

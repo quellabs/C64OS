@@ -1,4 +1,5 @@
-#include "kernel/kxt.h"
+#include "kernel/extensions.h"
+#include "drivers/kxt.h"
 #include "kernel/pages.h"
 #include "arch/x86_64/paging.h"
 #include "drivers/drives.h"

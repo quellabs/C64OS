@@ -10,10 +10,40 @@
 #define MSR_PAT        0x277
 #define PAT_ENTRY1     0xFF00ULL /* the memory type pages with only PWT set get */
 #define PAT_WC         0x0100ULL /* entry 1 = 01h: write-combining (SDM vol. 3, 13.12.2) */
+#define MSR_EFER       0xC0000080
+#define EFER_NXE       0x800      /* the no-execute bit in page tables is used */
+#define CPUID_NX       0x00100000 /* CPUID 80000001h, EDX bit 20: NX is there */
+#define CR0_WP         0x10000    /* write protect: ring 0 too obeys read-only pages */
 
 static uint64_t          *pml4;
 static uint64_t           pml4_phys;
 static page_table_alloc_t alloc_table;
+static uint64_t           flag_mask = PAGE_WRITABLE | PAGE_USER | PAGE_NOCACHE; /* map_page keeps */
+
+/**
+ * Makes page protection hold for the kernel too: read-only pages are
+ * read-only in ring 0 (CR0.WP), and, where the processor has it, pages
+ * can be marked not executable (EFER.NXE; without it bit 63 of an entry
+ * is reserved, so PAGE_NOEXEC is dropped). Driver files rely on both
+ * (kernel/kxt_load.c).
+ */
+static void enable_protection(void) {
+    uint64_t cr0;
+    __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
+    __asm__ volatile("mov %0, %%cr0" : : "r"(cr0 | CR0_WP) : "memory");
+
+    /* The extended leaves must reach 80000001h before it can be asked. */
+    uint32_t a, b, c, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000000), "c"(0));
+    if (a < 0x80000001) {
+        return;
+    }
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000001), "c"(0));
+    if (d & CPUID_NX) {
+        cpu_write_msr(MSR_EFER, cpu_read_msr(MSR_EFER) | EFER_NXE);
+        flag_mask |= PAGE_NOEXEC;
+    }
+}
 
 /**
  * Index into one level of the page tables for a virtual address.
@@ -72,6 +102,7 @@ void paging_init(uint64_t pml4_address, page_table_alloc_t alloc) {
         pml4[i] = 0;
     }
     load_cr3(pml4_phys); /* flushes the old translations, and those of the old PAT */
+    enable_protection();
 }
 
 /**
@@ -108,7 +139,7 @@ static uint64_t *next_table(uint64_t *table, unsigned index, bool create) {
  *
  * @param virt   page-aligned virtual address
  * @param phys   page-aligned physical address
- * @param flags  PAGE_WRITABLE, PAGE_USER and/or PAGE_NOCACHE
+ * @param flags  PAGE_WRITABLE, PAGE_USER, PAGE_NOCACHE and/or PAGE_NOEXEC
  * @return       false if virt is already mapped or a page table could not be
  *               allocated
  */
@@ -123,8 +154,7 @@ static bool map_page(uint64_t virt, uint64_t phys, uint64_t flags) {
     }
 
     /* Map it, and drop any stale translation the CPU still holds. */
-    table[index_of(virt, 1)] =
-        phys | PTE_PRESENT | (flags & (PAGE_WRITABLE | PAGE_USER | PAGE_NOCACHE));
+    table[index_of(virt, 1)] = phys | PTE_PRESENT | (flags & flag_mask);
     __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
     return true;
 }
@@ -143,6 +173,24 @@ bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags) {
         return false;
     }
     return map_page(virt, phys, flags);
+}
+
+/**
+ * Maps one 4 KiB page in the upper half, for the kernel only: driver
+ * files (kernel/kxt_load.c).
+ *
+ * @param virt   page-aligned virtual address, in the upper half
+ * @param phys   page-aligned physical address
+ * @param flags  PAGE_WRITABLE and/or PAGE_NOEXEC
+ * @return       false if virt is not in the upper half or already mapped,
+ *               an address is unaligned, or a page table could not be
+ *               allocated
+ */
+bool paging_map_kernel(uint64_t virt, uint64_t phys, uint64_t flags) {
+    if (virt < PHYS_WINDOW_BASE || virt % 4096 != 0 || phys % 4096 != 0) {
+        return false;
+    }
+    return map_page(virt, phys, flags & (PAGE_WRITABLE | PAGE_NOEXEC));
 }
 
 /**

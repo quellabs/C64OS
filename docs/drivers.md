@@ -1,30 +1,32 @@
 # Drivers
 
-*Planned. Today every driver is part of the KERNAL image: `kernel.c`
-starts them in a fixed order, they find their hardware themselves
-(`pci_find_class`), call into the kernel directly (`drives_add`,
-`keyboard_push`), and the kernel calls them directly (`drive_t`'s
-`read`). They poll; none uses interrupts yet.*
-
-Drivers become files that are loaded at start-up and bound to the
-hardware they are for. The design mixes two older systems:
+Drivers are files, loaded at start-up and bound to the hardware they are
+for. The design mixes two older systems:
 
 | From | What |
 |---|---|
 | the Amiga | a header in the driver file that names it and its version (the Amiga's *RomTag*); the kernel reached through a table of entry points, not by linking (the Amiga's `SysBase` and library jump tables); drivers served with request messages that are answered when done (the Amiga's *IORequests*) |
 | macOS kexts | binding by matching: every driver lists the hardware it is for, and the kernel gives each device to the best match |
 
-Drivers still run in ring 0. A message can cross a privilege boundary
-where a function call cannot, so drivers can later move to ring 3 without
-being rewritten (see "Protection" below).
+Drivers run in ring 0. A message can cross a privilege boundary where a
+function call cannot, so drivers can later move to ring 3 without being
+rewritten (see "Protection" below). They poll; none uses interrupts yet.
+
+The interface is one header, `src/shared/kxt.h`: the tag, the devices, the
+requests and the driver API. The KERNAL's side is `src/drivers/kxt.c`
+(devices, matching, requests), `src/kernel/kxt_api.c` (the API table) and
+`src/kernel/kxt_load.c` (loading the files); the drivers are in `src/kxt`,
+one folder each.
 
 ## Built in and loaded
 
 As Kickstart had its ROM modules, the KERNAL keeps what has to work before
 any file is loaded, or when loading fails: the interrupt controller, the
 timer, the PS/2 keyboard, the GOP display, PCI enumeration, the real-time
-clock and the panic screen. With a broken or empty driver folder the
-machine still starts and says what is wrong.
+clock and the panic screen. They are part of the KERNAL, not drivers with
+tags. With a broken or empty driver folder the machine still starts and
+says what is wrong: `?NO DRIVERS IN \DRIVERS`, or `?CANNOT LOAD BAD.KXT:
+NO TAG` for each file it refuses, above the banner.
 
 Everything else is a file in `\DRIVERS\` on the boot volume,
 with the extension `.KXT` (KERNAL extension, after macOS's kexts):
@@ -35,43 +37,52 @@ with the extension `.KXT` (KERNAL extension, after macOS's kexts):
 | `AHCI.KXT` | SATA drives |
 | `XHCI.KXT` | USB host controllers |
 | `USBHUB.KXT`, `USBKBD.KXT`, `USBMSC.KXT` | USB hubs, keyboards, mass storage |
-| `BOCHSVBE.KXT` | QEMU's standard VGA (docs/display.md) |
+| `BOCHSVBE.KXT` | QEMU's standard VGA (docs/display.md); planned |
 
 The UEFI loader reads the folder next to the KERNAL and BASIC, while it
-still has the firmware's file access. That way no disk driver is needed
-to load the disk drivers.
+still has the firmware's file access, and passes the files on in the boot
+information (`boot_driver_t`, `src/shared/boot_info.h`). That way no disk
+driver is needed to load the disk drivers. `build.ps1` builds every folder
+of `src/kxt` into one file there.
 
 ## The driver file
 
-A driver is an ELF64 shared object built as position-independent code,
-without imports: it does not link against the kernel, it gets the kernel's
-table of entry points when it starts (below). It links its own copy of
-whatever it uses of `src/lib` (`memcpy` and the rest). So the only
-relocations are `R_X86_64_RELATIVE`, adding the load address, and loading
-a driver takes a short loop. The kernel refuses a file with any other
-relocation or with imports.
+A driver is a PE32+ image, the format of the KERNAL and programs, linked
+with the same toolchain. It has no imports: it does not link against the
+kernel, it gets the kernel's table of entry points when it starts (below).
+It links its own copy of whatever it uses of `src/lib` (`memcpy` and the
+rest). It keeps its base relocations, and they are all 64-bit addresses
+(`IMAGE_REL_BASED_DIR64`), so loading a driver takes a short loop: lay the
+sections out, add the load address minus the link address to each listed
+address. The kernel refuses a file with another kind of relocation, with
+imports, or with sections that are not whole pages.
 
-The ELF entry address points at the driver's **tag**:
+Each file is put in the driver area, at `0xFFFFFFFFC0000000` and up, in
+the kernel's half of the address space, where it is also linked. The PE
+entry point is not code: it points at the driver's **tag**, `kxt_tag`:
 
 ```c
-typedef struct {
-    uint32_t                magic;    /* "S64D" */
-    uint16_t                api;      /* the version of the driver API it was built for */
-    uint16_t                priority; /* breaks ties between equal matches */
-    const char             *name;     /* "NVME" */
-    uint16_t                version, revision;
-    const driver_match_t   *matches;  /* what it is for, ended by an empty entry */
+struct driver_tag {
+    uint32_t              magic;    /* KXT_MAGIC, "S64D" */
+    uint16_t              api;      /* the KXT_API_VERSION it was built for */
+    uint16_t              priority; /* breaks ties between equal matches */
+    const char           *name;     /* "NVME" */
+    uint16_t              version, revision;
+    const driver_match_t *matches;  /* what it is for, ended by an empty entry */
     bool (*probe)(const driver_api_t *api, const device_t *device);
     bool (*start)(const driver_api_t *api, device_t *device);
     void (*stop)(device_t *device);
     void (*begin_io)(io_request_t *request);
-} driver_tag_t;
+};
 ```
 
-The built-in drivers have tags too, linked into the KERNAL, so the kernel
-treats both kinds the same way. A file with the same name and a higher
-version replaces the built-in driver, as a newer library in the Amiga's
-`LIBS:` replaced the one in ROM.
+`probe` may be `NULL` (the driver takes every device it matches), and so
+may `begin_io`, for a driver no one sends requests to, such as the hub's.
+`stop` is not called yet: nothing is unplugged or unloaded.
+
+Two files with the same name in the tag are one driver: the higher
+version is kept, as a newer library in the Amiga's `LIBS:` replaced the
+one in ROM.
 
 ## Matching
 
@@ -82,17 +93,22 @@ Each entry of `matches` describes hardware, with 0 for "any":
 | PCI | class, subclass, programming interface, vendor, device |
 | USB | class, subclass, protocol, vendor, product |
 
-The kernel walks PCI at start-up, and the USB core reports devices as they
-are plugged in. Each device is offered to the drivers whose entries match
+A USB device matches on its own class or on any of its interfaces', so a
+keyboard that is the second interface of a device is found. The kernel
+walks PCI at start-up; a host controller's driver adds the devices it
+finds (`api->usb_add`), and the USB core (`src/drivers/usb/usb.c`) reads
+what they are and offers them the same way. Devices are found once, at
+start-up: nothing is plugged in later yet. Each device is offered to the drivers whose entries match
 it, the most specific match first: vendor and device beat class alone.
 Between equal matches the higher priority wins, then the higher version.
 `probe` may still decline, after looking at the device, and the next match
 gets it; `start` takes it over. A device no driver takes stays listed, as
 unclaimed.
 
-A device's ID is its unique string where it has one (a serial number),
-otherwise where it sits (`PCI 00:1F.2`, `USB 1-3.2`). `SHOW DEVICES` lists each device with
-the driver that took it, its name and version.
+A device's ID is its unique string where it has one (a USB serial
+number), otherwise where it sits (`PCI 00:1F.2`, `USB 1-3.2`). A planned
+`SHOW DEVICES` will list each device with its ID and the driver that took
+it, its name and version.
 
 ## The driver API
 
@@ -100,17 +116,19 @@ the driver that took it, its name and version.
 the kernel, like the Amiga's `SysBase`. It has a version (`api` in the
 tag): entries are only ever added at the end, like the KERNAL jump table,
 and the kernel refuses a driver built for a version it does not have.
+Version 1 has:
 
 | Group | Entries |
 |---|---|
-| memory | allocate and free pages; DMA memory (physically contiguous, its physical address); map device registers uncached |
-| PCI | read and write configuration space, a BAR's address, enable a device |
-| time | ticks, wait a while, a function to call on every tick (polling) |
-| requests | reply to a request (below) |
-| subsystems | add or remove a unit: a drive, a keyboard, a display, a USB device |
-| messages | write a line to the kernel log (`SHOW LOG`, later) |
+| memory | `page_alloc` (zeroed, physically contiguous: DMA memory), `page_free`, `phys_to_virt`, `map_registers` (uncached) |
+| PCI | `pci_read32`, `pci_write32`, `pci_bar`, `pci_enable` (memory access and bus mastering) |
+| time | `ticks` (60 a second), `delay_ms`, `add_tick_hook` (polling) |
+| requests | `begin_io`, `do_io`, `reply` (below) |
+| block | `drive_add`; `bounce_io`, which serves a read or write through the driver's bounce buffer, chunk by chunk |
+| input | `keyboard_add`, `keyboard_push` |
+| USB | `usb_add` (for host controller drivers); `usb_control`, `usb_request`, `usb_read_config` (control transfers, for class drivers) |
 
-Interrupts join the table when drivers stop polling.
+Writing to the kernel log (`SHOW LOG`) and interrupts join the table later.
 
 ## Requests
 
@@ -119,42 +137,53 @@ have it do something, it fills in a **request** and passes it to
 `begin_io`:
 
 ```c
-typedef struct io_request {
-    device_t *device;   /* the unit it is for */
-    uint32_t  command;  /* CMD_READ, CMD_WRITE, ... */
-    int32_t   error;    /* 0, or what went wrong; set by the driver */
-    uint64_t  offset;   /* a sector, a mode number: as the command says */
+struct io_request {
+    device_t *device;  /* the device it is for */
+    void     *unit;    /* the driver's own: which drive, which USB device */
+    uint32_t  command; /* CMD_READ, CMD_WRITE, ... */
+    int32_t   error;   /* IO_OK, or what went wrong; set by the driver */
+    uint64_t  offset;  /* a sector, a SETUP packet: as the command says */
     uint64_t  length;
-    void     *data;     /* kernel memory the command reads or fills */
-    uint64_t  actual;   /* how much was done; set by the driver */
+    void     *data;    /* kernel memory the command reads or fills */
+    uint64_t  actual;  /* how much was done; set by the driver */
     volatile bool done;
-    void (*reply)(struct io_request *request); /* called when done; may be NULL */
-} io_request_t;
+    void (*reply)(io_request_t *request); /* called when done; may be NULL */
+    void *user;                           /* the sender's own */
+};
 ```
+
+A device can hold several units: an NVMe controller's namespaces, an AHCI
+controller's ports. The `unit` says which; the driver set it when it added
+the drive.
 
 The driver either does the work at once and replies, or starts it (an NVMe
 command, a USB transfer) and replies when it finishes; replying sets
 `done` and calls `reply`. A caller that needs the result now uses
 `do_io`, which calls `begin_io` and waits for `done`; others go on and
-take the reply when it comes. Today's code waits everywhere, which is
-`do_io`.
+take the reply when it comes. Since the drivers poll, nearly every
+request is done before `begin_io` returns. The one that waits is a USB
+keyboard's: it keeps a `CMD_USB_INTERRUPT_IN` waiting at the host
+controller, which replies to it with each report that comes in, and the
+reply sends it again.
 
 Requests carry everything the driver needs: no pointers into another
 driver's or the kernel's data except `data`. A driver never calls another
-driver's code: a USB keyboard driver sends its transfers to the host
-controller as requests, through the USB core.
+driver's code: a USB class driver sends its transfers to its own device,
+and the kernel passes every USB command for a USB device on to the host
+controller the device is on, with the host's handle for it as the unit.
 
 Every subsystem has its commands:
 
 | Subsystem | Commands to the driver | What the driver tells the subsystem |
 |---|---|---|
-| block (`drives.c`) | `CMD_READ`, `CMD_WRITE`, `CMD_FLUSH` | a drive was added or removed, with its size and model |
-| input | none yet (later: keyboard lights) | key presses, as `keyboard_push` does now |
-| display (docs/display.md) | `CMD_MODES`, `CMD_SETMODE`, `CMD_PALETTE` | where VRAM is and how large |
-| USB | `CMD_TRANSFER` (control, bulk, interrupt) to a host controller | a device was plugged in or out |
+| block (`drives.c`) | `CMD_READ`, `CMD_WRITE`, `CMD_FLUSH` | a drive was added, with its size and model |
+| input | none yet (later: keyboard lights) | a keyboard was found; key presses |
+| USB, to a host controller | `CMD_USB_CONTROL`, `CMD_USB_BULK_OPEN`, `CMD_USB_BULK_IN`, `CMD_USB_BULK_OUT`, `CMD_USB_INTERRUPT_OPEN`, `CMD_USB_INTERRUPT_IN`; from a hub's driver `CMD_USB_SET_HUB`, `CMD_USB_ATTACH` (set up the device on a hub port) | a device was given an address |
+| display (docs/display.md, planned) | `CMD_MODES`, `CMD_SETMODE`, `CMD_PALETTE` | where VRAM is and how large |
 
-`drive_t`'s `read`, `write` and `flush` become the block commands; the
-rest of the subsystems is new.
+Drives are numbered NVMe first, then SATA, then USB, each kind in the
+order found, so a disk of a later kind does not move the letters of the
+others.
 
 ## Protection
 
@@ -162,11 +191,12 @@ A driver in ring 0 can do anything; a bad one can crash the machine. The
 kernel limits the damage it can do by accident, not by design:
 
 - it loads drivers only from `\DRIVERS\` on the boot volume;
-- it refuses a driver built for another API version;
+- it refuses a driver built for a newer API version;
 - it maps a driver's code read-only and executable, its data writable and
-  not executable;
-- a crash in a driver's code shows the driver's name and version on the
-  panic screen.
+  not executable (read-only pages hold in ring 0 too, CR0.WP; not
+  executable needs a processor with NX, which all recent ones have);
+- a crash in a driver's code shows the driver's name, version and the
+  offset in its image on the panic screen: `IN NVME 1.0 AT +00001234`.
 
 Moving drivers to ring 3, as macOS did with DriverKit, needs what the
 openness design leaves for later: device registers mapped into programs,
@@ -177,25 +207,21 @@ would get the same requests through the same `begin_io`.
 
 ## Your own driver
 
-The SDK will have a driver template: a tag, a match table and the four
-functions, built with the same toolchain as a `.PRG`. A driver is
-installed by copying it into `\DRIVERS\` and restarting; one with
-a known name and a higher version replaces the old one. `SHOW DEVICES`
-shows whether it took its device.
+A driver is a folder in `src/kxt` with a tag, a match table and the
+functions, built with the same toolchain as a `.PRG`; the six drivers
+there are the examples, `usbhub` the smallest. (The SDK will get a
+template.) A driver is installed by copying it into `\DRIVERS\` and
+restarting; one with a known name and a higher version replaces the old
+one.
 
 ## Order of work
 
-1. **Requests inside the KERNAL.** The block, input, display and USB
-   subsystems with their commands; the drivers serve requests but are
-   still linked in and started by `kernel.c`.
-2. **Tags and matching.** Built-in drivers get tags; the kernel walks PCI
-   and USB and binds by matching instead of the fixed start-up order.
-3. **The driver API.** Drivers call the kernel only through the table.
-4. **Driver files.** The loader reads `\DRIVERS\`; the kernel
-   relocates and binds the files; the drivers move out one at a time, the
-   Bochs VBE driver first as a new one.
-5. **Later:** loading a driver while the machine runs, interrupts, and
-   ring-3 drivers.
-
-Steps 1 to 3 change no behaviour and tidy the code on their own; they are
-worth doing even before any driver is a file.
+1. **Requests**: done. The block and USB subsystems with their commands.
+2. **Tags and matching**: done. The kernel walks PCI and USB and binds by
+   matching instead of a fixed start-up order.
+3. **The driver API**: done. Drivers call the kernel only through the
+   table.
+4. **Driver files**: done for the six drivers. The Bochs VBE driver comes
+   as a new one (docs/display.md).
+5. **Later:** `SHOW DEVICES`, devices plugged in while the machine runs,
+   loading a driver then, interrupts, the kernel log, and ring-3 drivers.

@@ -1,5 +1,5 @@
 #include "drivers/usb/usb.h"
-#include "kernel/kxt.h"
+#include "drivers/kxt.h"
 #include "lib/lib.h"
 
 /* Standard requests and descriptor types (USB 2.0 spec, 9.4 and table 9-5). */

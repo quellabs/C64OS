@@ -37,8 +37,22 @@ typedef struct __attribute__((packed)) {
     uint32_t win32_version_value;
     uint32_t size_of_image;
     uint32_t size_of_headers;
-    /* checksum, subsystem, stack/heap sizes, data directories: not needed */
+    uint32_t checksum;
+    uint16_t subsystem, dll_characteristics;
+    uint64_t stack_reserve, stack_commit, heap_reserve, heap_commit;
+    uint32_t loader_flags;
+    uint32_t number_of_rva_and_sizes; /* data directories that follow */
+
+    struct {
+        uint32_t rva, size;
+    } directories[16];
 } optional_header_t;
+
+#define DIRECTORY_IMPORT       1
+#define DIRECTORY_RELOC        5
+#define RELOC_ABSOLUTE         0  /* padding: nothing to do */
+#define RELOC_DIR64            10 /* a 64-bit address */
+#define IMPORT_DESCRIPTOR_SIZE 20
 
 typedef struct __attribute__((packed)) {
     char     name[8];
@@ -156,9 +170,21 @@ const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out)
         return error;
     }
 
-    out->image_base = opt->image_base;
-    out->image_size = image_size;
-    out->entry_rva  = opt->address_of_entry_point;
+    out->image_base        = opt->image_base;
+    out->image_size        = image_size;
+    out->entry_rva         = opt->address_of_entry_point;
+    out->section_alignment = opt->section_alignment;
+    out->reloc_rva = out->reloc_size = out->import_rva = out->import_size = 0;
+    if (opt->number_of_rva_and_sizes > DIRECTORY_RELOC) {
+        out->import_rva  = opt->directories[DIRECTORY_IMPORT].rva;
+        out->import_size = opt->directories[DIRECTORY_IMPORT].size;
+        out->reloc_rva   = opt->directories[DIRECTORY_RELOC].rva;
+        out->reloc_size  = opt->directories[DIRECTORY_RELOC].size;
+    }
+    if ((uint64_t)out->reloc_rva + out->reloc_size > image_size
+        || (uint64_t)out->import_rva + out->import_size > image_size) {
+        return "relocations or imports outside the image";
+    }
     return NULL;
 }
 
@@ -190,4 +216,117 @@ void pe_load(const uint8_t *file, const pe_image_t *image, uint8_t *dest) {
             memcpy(dest + sec[i].virtual_address, file + sec[i].pointer_to_raw_data, n);
         }
     }
+}
+
+/**
+ * Applies one block of base relocations: the fixups of one 4 KiB page.
+ * Only 64-bit addresses are expected in an x86-64 image.
+ *
+ * @param dest   the loaded image
+ * @param image  what pe_inspect returned for it
+ * @param block  the block: page RVA, block size, then 16-bit entries
+ * @param delta  what to add to each address
+ * @return       NULL on success, or an error message
+ */
+static const char *relocate_block(uint8_t *dest, const pe_image_t *image, const uint8_t *block,
+                                  uint64_t delta) {
+    uint32_t page, size;
+    memcpy(&page, block, 4);
+    memcpy(&size, block + 4, 4);
+
+    /* Each entry: the type in the top 4 bits, the offset in the page below. */
+    for (uint32_t off = 8; off + 2 <= size; off += 2) {
+        uint16_t entry;
+        memcpy(&entry, block + off, 2);
+        uint64_t at = (uint64_t)page + (entry & 0xFFF);
+        if (entry >> 12 == RELOC_ABSOLUTE) {
+            continue;
+        }
+        if (entry >> 12 != RELOC_DIR64 || at + 8 > image->image_size) {
+            return "unsupported relocation";
+        }
+        uint64_t value;
+        memcpy(&value, dest + at, 8);
+        value += delta;
+        memcpy(dest + at, &value, 8);
+    }
+    return NULL;
+}
+
+/**
+ * Moves a loaded image to another address: adds the difference to every
+ * address its base relocation table lists.
+ *
+ * @param dest   the image, as pe_load laid it out
+ * @param image  what pe_inspect returned for it
+ * @param base   the address it will run at
+ * @return       NULL on success, or an error message
+ */
+const char *pe_relocate(uint8_t *dest, const pe_image_t *image, uint64_t base) {
+    uint64_t delta = base - image->image_base;
+    if (image->reloc_size == 0) {
+        return delta ? "no relocations" : NULL;
+    }
+
+    /* Blocks follow each other; each gives its own size. */
+    const uint8_t *table = dest + image->reloc_rva;
+    for (uint32_t off = 0; off + 8 <= image->reloc_size;) {
+        uint32_t size;
+        memcpy(&size, table + off + 4, 4);
+        if (size < 8 || off + size > image->reloc_size) {
+            return "bad relocation table";
+        }
+        const char *error = relocate_block(dest, image, table + off, delta);
+        if (error) {
+            return error;
+        }
+        off += size;
+    }
+    return NULL;
+}
+
+/**
+ * The characteristics of the section that holds an address of the image,
+ * for mapping its pages: executable, writable.
+ *
+ * @param file  the file's contents, already checked by pe_inspect
+ * @param rva   an address in the image, relative to its base
+ * @return      the section's characteristics, or 0 for the headers and gaps
+ */
+uint32_t pe_section_flags(const uint8_t *file, uint64_t rva) {
+    const pe_header_t       *pe;
+    const optional_header_t *opt;
+    const section_header_t  *sec;
+    headers(file, (uint64_t)-1, &pe, &opt, &sec); /* already validated */
+
+    for (int i = 0; i < pe->number_of_sections; i++) {
+        uint64_t start = sec[i].virtual_address;
+        if (rva >= start && rva < start + sec[i].virtual_size) {
+            return sec[i].characteristics;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether a loaded image imports functions from another image. The
+ * linker leaves an import table even when nothing is imported: then its
+ * first descriptor, which would name the first DLL, is empty.
+ *
+ * @param dest   the image, as pe_load laid it out
+ * @param image  what pe_inspect returned for it
+ * @return       true if it imports anything
+ */
+bool pe_imports(const uint8_t *dest, const pe_image_t *image) {
+    if (image->import_size == 0) {
+        return false;
+    }
+    if (image->import_size < IMPORT_DESCRIPTOR_SIZE) {
+        return true; /* not a table that can be read: take it as imports */
+    }
+
+    /* The descriptor's Name field (offset 12) is the DLL's name. */
+    uint32_t name;
+    memcpy(&name, dest + image->import_rva + 12, 4);
+    return name != 0;
 }

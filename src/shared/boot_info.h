@@ -20,7 +20,7 @@
 #include <stdint.h>
 
 #define BOOT_INFO_MAGIC   0x4F464E4953363443ULL /* "C64SINFO" */
-#define BOOT_INFO_VERSION 3
+#define BOOT_INFO_VERSION 4
 
 /* Where the kernel is linked and mapped (top 2 GiB of the address space). */
 #define KERNEL_VIRT_BASE 0xFFFFFFFF80000000ULL
@@ -77,6 +77,19 @@ typedef struct {
     pixel_format_t format;
 } framebuffer_t;
 
+/* ---- Driver files --------------------------------------------------------- */
+
+#define BOOT_MAX_DRIVERS 32 /* files read from \DRIVERS */
+#define BOOT_DRIVER_NAME 16 /* longest file name kept, such as "USBHUB.KXT" */
+
+/* A driver file (\DRIVERS\*.KXT) as read from the disk, in LOADER_DATA
+ * pages of its own, for the kernel to load. */
+typedef struct {
+    uint64_t phys;                   /* where the file's bytes are */
+    uint64_t size;                   /* bytes */
+    char     name[BOOT_DRIVER_NAME]; /* NUL-terminated */
+} boot_driver_t;
+
 /* ---- Boot information ------------------------------------------------------ */
 
 typedef struct {
@@ -104,6 +117,9 @@ typedef struct {
 
     uint64_t basic_phys; /* \BASIC as read from the disk (LOADER_DATA pages) */
     uint64_t basic_size; /* its size in bytes; 0 if there is none */
+
+    uint64_t drivers;      /* a page of boot_driver_t (LOADER_DATA); 0 if there are none */
+    uint64_t driver_count; /* how many */
 } boot_info_t;
 
 #endif

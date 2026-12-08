@@ -35,7 +35,7 @@ Everything else stays out, in particular:
 
 | In the KERNAL | Outside it |
 |---|---|
-| `src/arch`, `src/drivers`, `src/fs` | BASIC (`src/basic`): the shell |
+| `src/arch`, `src/drivers`, `src/fs`; the driver files (`src/kxt`, loaded from `\DRIVERS`) run in ring 0 with it | BASIC (`src/basic`): the shell |
 | memory: pages, heap, the public map | drawing: `src/gfx`, a library linked into BASIC and programs |
 | files, drives, programs, the jump table | the tables DIR and SHOW print |
 | the screen: text output, cursor, colours, the line editor, the display mode and bitmap size | |

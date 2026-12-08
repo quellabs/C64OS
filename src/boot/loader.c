@@ -3,8 +3,10 @@
  *
  *  1. Finds the GOP framebuffer and the ACPI RSDP.
  *  2. Loads \KERNAL (a PE32+ image) from the volume it was started
- *     from, into fresh pages, and \BASIC (BASIC's "ROM") as it is,
- *     for the kernel to map.
+ *     from, into fresh pages, \BASIC (BASIC's "ROM") as it is, for the
+ *     kernel to map, and the driver files in \DRIVERS (*.KXT) as they
+ *     are, for the kernel to load: no disk driver is needed to read the
+ *     disk drivers.
  *  3. Builds page tables: physical memory identity-mapped and again at
  *     PHYS_WINDOW_BASE, plus the kernel at its link address.
  *  4. Calls ExitBootServices, switches to the new page tables and jumps to
@@ -18,6 +20,8 @@
 
 #define KERNEL_PATH u"\\KERNAL"
 #define BASIC_PATH  u"\\BASIC"
+#define DRIVER_DIR  u"\\DRIVERS"
+#define INFO_SIZE   512 /* room for a directory entry and its name */
 #define PAGE_SIZE   4096ULL
 #define MAP_SLACK   32 /* extra descriptors: allocations grow the map */
 
@@ -309,6 +313,25 @@ static EFI_STATUS load_kernel(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe)
 }
 
 /**
+ * Copies a file in pool memory into pages of its own, which the kernel
+ * keeps (LOADER_DATA), and frees the pool memory.
+ *
+ * @param data  the file's contents
+ * @param size  its size in bytes
+ * @param phys  receives the pages' physical address
+ * @return      false if memory ran out
+ */
+static bool keep_in_pages(uint8_t *data, uint64_t size, uint64_t *phys) {
+    uint64_t pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
+    if (EFI_ERROR(bs->AllocatePages(AllocateAnyPages, EfiLoaderData, pages, phys))) {
+        return false;
+    }
+    memcpy((void *)(uintptr_t)*phys, data, size);
+    bs->FreePool(data);
+    return true;
+}
+
+/**
  * Reads BASIC's "ROM" into fresh pages, which the kernel keeps: it maps
  * the image itself (and again whenever BASIC starts afresh). Without the
  * file the kernel keeps its own prompt, so it is not an error.
@@ -325,14 +348,109 @@ static EFI_STATUS load_basic(EFI_HANDLE image, boot_info_t *bi) {
     }
 
     uint64_t phys;
-    uint64_t pages = (file_size + PAGE_SIZE - 1) / PAGE_SIZE;
-    if (EFI_ERROR(bs->AllocatePages(AllocateAnyPages, EfiLoaderData, pages, &phys))) {
+    if (!keep_in_pages(file, file_size, &phys)) {
         return fail("out of memory for BASIC", NULL);
     }
-    memcpy((void *)(uintptr_t)phys, file, file_size);
-    bs->FreePool(file);
     bi->basic_phys = phys;
     bi->basic_size = file_size;
+    return EFI_SUCCESS;
+}
+
+/**
+ * Whether a directory entry is a driver file: a file whose name ends in
+ * .KXT, in any case, and is short enough to keep.
+ *
+ * @param info  the entry
+ * @return      true if it is one
+ */
+static bool is_driver_file(const EFI_FILE_INFO *info) {
+    size_t n = 0;
+    while (info->FileName[n]) {
+        n++;
+    }
+    if ((info->Attribute & EFI_FILE_DIRECTORY) || n < 5 || n >= BOOT_DRIVER_NAME) {
+        return false;
+    }
+
+    /* The last four characters, upper-cased, must be ".KXT". */
+    const CHAR16 *end = info->FileName + n - 4;
+    for (size_t i = 0; i < 4; i++) {
+        CHAR16 c = end[i] >= u'a' && end[i] <= u'z' ? (CHAR16)(end[i] - 32) : end[i];
+        if (c != (CHAR16) ".KXT"[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Reads one driver file into pages of its own and records it.
+ *
+ * @param dir    the driver folder
+ * @param info   the file's directory entry
+ * @param entry  receives where it is, its size and its name
+ * @return       false if it could not be read
+ */
+static bool keep_driver(EFI_FILE_PROTOCOL *dir, const EFI_FILE_INFO *info, boot_driver_t *entry) {
+    EFI_FILE_PROTOCOL *file;
+    uint8_t           *data;
+    if (EFI_ERROR(dir->Open(dir, &file, info->FileName, EFI_FILE_MODE_READ, 0))) {
+        return false;
+    }
+    const char *error = read_whole(file, &data, &entry->size);
+    file->Close(file);
+    if (error || !keep_in_pages(data, entry->size, &entry->phys)) {
+        return false;
+    }
+
+    /* The name in ASCII; is_driver_file made sure it fits. */
+    size_t i = 0;
+    for (; info->FileName[i]; i++) {
+        entry->name[i] = (char)info->FileName[i];
+    }
+    entry->name[i] = '\0';
+    return true;
+}
+
+/**
+ * Reads the driver files (\DRIVERS\*.KXT) into pages the kernel keeps, and
+ * lists them in the boot information. Without the folder there are none:
+ * the kernel starts without drivers and says so. A file that cannot be
+ * read is left out.
+ *
+ * @param image  the loader's image handle
+ * @param bi     the boot information; receives the list
+ * @return       EFI_SUCCESS, or the status fail gave after reporting
+ */
+static EFI_STATUS load_drivers(EFI_HANDLE image, boot_info_t *bi) {
+    EFI_FILE_PROTOCOL *root, *dir;
+    uint64_t           table;
+    if (open_boot_volume(image, &root) != NULL) {
+        return EFI_SUCCESS;
+    }
+    bool have_dir = !EFI_ERROR(root->Open(root, &dir, DRIVER_DIR, EFI_FILE_MODE_READ, 0));
+    root->Close(root);
+    if (!have_dir) {
+        return EFI_SUCCESS;
+    }
+    if (EFI_ERROR(bs->AllocatePages(AllocateAnyPages, EfiLoaderData, 1, &table))) {
+        return fail("out of memory for the drivers", NULL);
+    }
+
+    /* Each Read of a directory gives the next entry; size 0 at the end. */
+    boot_driver_t *list = (boot_driver_t *)(uintptr_t)table;
+    uint64_t       info[INFO_SIZE / 8];
+    uint64_t       size = sizeof info;
+    while (bi->driver_count < BOOT_MAX_DRIVERS && !EFI_ERROR(dir->Read(dir, &size, info))
+           && size > 0) {
+        const EFI_FILE_INFO *entry = (const EFI_FILE_INFO *)info;
+        if (is_driver_file(entry) && keep_driver(dir, entry, &list[bi->driver_count])) {
+            bi->driver_count++;
+        }
+        size = sizeof info;
+    }
+    dir->Close(dir);
+    bi->drivers = table;
     return EFI_SUCCESS;
 }
 
@@ -391,7 +509,8 @@ static bool exit_boot_services(EFI_HANDLE image, memory_map_t *map) {
 
 /**
  * Gathers everything the kernel needs while the firmware can still help:
- * the framebuffer, ACPI, the kernel image, the memory map and page tables.
+ * the framebuffer, ACPI, the kernel image, BASIC, the driver files, the
+ * memory map and page tables.
  *
  * @param image  the loader's image handle
  * @param bi     the boot information, filled in
@@ -408,6 +527,9 @@ static EFI_STATUS prepare(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe, mem
     EFI_STATUS status = load_kernel(image, bi, pe);
     if (status == EFI_SUCCESS) {
         status = load_basic(image, bi);
+    }
+    if (status == EFI_SUCCESS) {
+        status = load_drivers(image, bi);
     }
     if (status != EFI_SUCCESS) {
         return status;

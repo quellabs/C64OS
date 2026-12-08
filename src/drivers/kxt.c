@@ -1,4 +1,4 @@
-#include "kernel/kxt.h"
+#include "drivers/kxt.h"
 #include "drivers/pci.h"
 #include "lib/lib.h"
 
@@ -13,15 +13,11 @@
 #define WEIGHT_SUBCLASS 2
 #define WEIGHT_PROG_IF  1
 
-/* The drivers linked into the KERNAL, with tags like a file's. */
-extern const driver_tag_t        nvme_tag, ahci_tag, xhci_tag, usbhub_tag, usbkbd_tag, usbmsc_tag;
-static const driver_tag_t *const builtin[] = { &nvme_tag,   &ahci_tag,   &xhci_tag,
-                                               &usbhub_tag, &usbkbd_tag, &usbmsc_tag };
-
-static kxt_driver_t drivers[MAX_DRIVERS];
-static size_t       driver_total;
-static device_t     devices[MAX_DEVICES];
-static size_t       device_total;
+static const driver_api_t *api; /* what drivers get in probe and start */
+static kxt_driver_t        drivers[MAX_DRIVERS];
+static size_t              driver_total;
+static device_t            devices[MAX_DEVICES];
+static size_t              device_total;
 
 /**
  * Whether one tag is a newer edition of a driver than another: a higher
@@ -217,11 +213,11 @@ void kxt_bind(device_t *device) {
         }
         const driver_tag_t *tag = drivers[i].tag;
         tried[i]                = true;
-        if (tag->probe && !tag->probe(&kxt_api, device)) {
+        if (tag->probe && !tag->probe(api, device)) {
             continue;
         }
         device->driver = tag;
-        if (!tag->start(&kxt_api, device)) {
+        if (!tag->start(api, device)) {
             device->driver      = NULL;
             device->driver_data = NULL;
         }
@@ -290,14 +286,15 @@ static void add_pci(const pci_device_t *pci, void *context) {
 }
 
 /**
- * Takes in the built-in drivers, lists the PCI devices and offers each to
- * the drivers. A USB host controller's driver adds the devices on its
- * ports while it starts, and they are offered as they come.
+ * Lists the PCI devices and offers each to the drivers registered so far.
+ * A USB host controller's driver adds the devices on its ports while it
+ * starts, and they are offered as they come.
+ *
+ * @param driver_api  the KERNAL's entry points, for the drivers' probe and
+ *                    start (the KERNAL's table: drivers sit below it)
  */
-void kxt_start(void) {
-    for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++) {
-        kxt_register(builtin[i], 0, 0);
-    }
+void kxt_start(const driver_api_t *driver_api) {
+    api = driver_api;
     pci_enumerate(add_pci, NULL);
 
     size_t pci_total = device_total;
