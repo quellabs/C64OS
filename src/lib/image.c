@@ -2,10 +2,8 @@
 #include "lib/pe.h"
 
 /*
- * Each function hands the work to the image's format, in a switch rather
- * than through a table of function pointers: the boot loader links this
- * file too, and BOOTX64.EFI has no base relocations, so it must not hold
- * absolute addresses.
+ * Each function hands the work to the image's format: a switch with one
+ * case per format, the format's loader in lib/.
  */
 
 /**

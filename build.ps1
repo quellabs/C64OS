@@ -1,6 +1,7 @@
 # Builds the boot images into build/esp (the root of the boot volume):
 #   EFI/BOOT/BOOTX64.EFI  loader: src/boot + src/lib, a UEFI application
-#                         (PE32+, subsystem 10), entry efi_main
+#                         (PE32+, subsystem 10, with base relocations),
+#                         entry efi_main
 #   KERNAL                kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib,
 #                         src/gfx's pixels.c and font8x8.c,
 #                         PE32+ linked at KERNEL_VIRT_BASE, entry kernel_entry
@@ -172,9 +173,14 @@ function Link-Image($path, $objects, $ldflags) {
     Write-Host "Built $path ($((Get-Item $path).Length) bytes)"
 }
 
+# The loader keeps its base relocations: the firmware loads it wherever it
+# finds room, and without them any absolute address in it (a table of
+# pointers) would still point at the link address. Current binutils write
+# them by default; the flag keeps them if that default changes. While the
+# loader has no absolute addresses, the table is empty.
 $loader = Build-Objects @('boot', 'lib')
 Link-Image (Join-Path $esp 'EFI\BOOT\BOOTX64.EFI') $loader @(
-    '-Wl,--subsystem,10', '-e', 'efi_main')
+    '-Wl,--subsystem,10', '-e', 'efi_main', '-Wl,--enable-reloc-section')
 
 # Of src/gfx the KERNAL takes only the pixel formats (pixels.c) and the font
 # (font8x8.c), for its video driver: drawing is for BASIC and programs
