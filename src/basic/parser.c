@@ -802,6 +802,7 @@ ast_node_t *parser_statement(parser_t *p) {
     case TOK_LINE:
         return lexer_lookahead(&p->lx) == TOK_INPUT ? rule_input(p) : rule_line(p);
     case TOK_PSET:
+    case TOK_PRESET:
         return rule_pset(p);
     case TOK_OPEN:
         return rule_open(p);

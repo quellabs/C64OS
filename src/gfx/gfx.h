@@ -43,6 +43,10 @@ bool    gfx_line(const gfx_surface_t *s, int32_t x0, int32_t y0, int32_t x1, int
                  uint32_t colour);
 bool    gfx_box(const gfx_surface_t *s, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
                 uint32_t colour);
+bool    gfx_line_styled(const gfx_surface_t *s, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                        uint32_t colour, uint32_t style);
+bool    gfx_box_styled(const gfx_surface_t *s, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                       uint32_t colour, uint32_t style);
 bool    gfx_fill(const gfx_surface_t *s, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
                  uint32_t colour);
 void    gfx_clear(const gfx_surface_t *s, uint32_t colour);

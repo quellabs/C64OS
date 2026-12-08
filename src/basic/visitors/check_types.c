@@ -3092,6 +3092,9 @@ static void check_graphics(semantic_t *s, const ast_node_t *node) {
     if (node->c) {
         expect(s, node->c, TYPE_DOUBLE);
     }
+    if (node->d) {
+        expect(s, node->d, TYPE_DOUBLE); /* LINE's style */
+    }
 }
 
 /**

@@ -2040,11 +2040,12 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT`; `SPC`, `TAB` and `USING` are below |
 | `WIDTH` | see below: the screen keeps its size |
-| `CLS` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it) |
+| `CLS [mode]` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it). In a graphics mode, as in FreeBASIC, the last point (for `STEP` and `LINE -(x, y)`) moves to the middle of the screen, unless `mode` is 2 |
 | `LOCATE row, col, cursor` | moves the cursor (from 1); either may be left out (or 0: stays). As in FreeBASIC, a place off the screen does nothing, and is no error. `cursor` 0 hides the cursor in text mode, 1 shows it again (a program's end shows it too); FreeBASIC's fourth and fifth numbers, the cursor's shape, change nothing. As a function, `LOCATE(...)` gives where the cursor is then: column + row * 256, plus `&H10000` if the cursor showed before; in a graphics mode column + row * 256 + `&H101` |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
-| `LINE (x1, y1)-(x2, y2), colour, B` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. Coordinates may be off the screen, up to ±65535 |
+| `PRESET (x, y), colour` | the same, but a colour left out is the background colour |
+| `LINE (x1, y1)-(x2, y2), colour, B, style` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. `style`, a 16-bit pattern, draws a line or box's outline dotted or dashed: its top bit is for the first pixel, each pixel takes the next, and after 16 it starts over (`&HF0F0`: 4 drawn, 4 left alone); a box's pattern runs on along its bottom edge, its top edge, then its right and left edges, as in FreeBASIC. Any part may be left out, with its comma: `LINE -(9, 9), , , &HAAAA` |
 | `SixtyFour.Border colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own; `BORDER colour` at READY.) |
 | `SCREENINFO w, h, depth, bpp, pitch, rate, driver` | puts the graphics mode's width, height, bits and bytes per pixel, bytes per row of `SCREENPTR`'s bitmap, the screen's refresh (60) and the driver's name (`"SIXTYFOUR"`) into the variables named, `driver` a `STRING`; any may be left out. 0 and `""` in text mode, but the rate |
 | `SCREENLOCK`, `SCREENUNLOCK` | do nothing: the screen shows the bitmap's memory as it is, so drawing through `SCREENPTR` needs no lock (FreeBASIC programs call them around it) |
@@ -2056,6 +2057,15 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `CSRLIN`, `POS` | the cursor's row and column |
 | `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255, alpha `&HFF` |
 | `RGBA(r, g, b, a)` | the same with its alpha part |
+
+Coordinates are `SINGLE`s, as in FreeBASIC: a pixel is the one nearest to
+them, a half rounded away from 0 (`PSET (2.5, -0.5)` sets the pixel at
+3, -1). They may be off the screen, up to ±65535; further is `?ILLEGAL
+FUNCTION CALL ERROR`. `STEP (x, y)` is relative: to where the last drawing
+ended, or, as `LINE`'s second point, to its first (`LINE (5, 5)-STEP(10,
+0)`). Each drawing statement ends at its last point, which `STEP` and
+`LINE -(x, y)` take from: `PSET`'s point, `LINE`'s second; `LINE STEP
+-(x, y)` starts there too.
 
 FreeBASIC's mode numbers:
 

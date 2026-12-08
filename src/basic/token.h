@@ -177,6 +177,7 @@
     X(POKE32, "POKE32")             \
     X(POS, "POS")                   \
     X(PRESERVE, "PRESERVE")         \
+    X(PRESET, "PRESET")             \
     X(PRINT, "PRINT")               \
     X(PRIVATE, "PRIVATE")           \
     X(PROCPTR, "PROCPTR")           \

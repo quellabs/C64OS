@@ -377,6 +377,8 @@ enum {
                                   CONST */
     AST_LINE_INPUT  = 1 << 12,
     AST_BOX         = 1 << 13,
+    AST_STEP        = 1 << 13, /* a POINT written STEP (x, y): relative */
+    AST_PRESET      = 1 << 12, /* a PSET written PRESET */
     AST_STAY        = 1 << 13, /* an INPUT written INPUT; or LINE INPUT; a WRITE whose
                                   values end with a comma: no line end */
     AST_FILLED      = 1 << 14,

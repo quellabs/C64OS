@@ -5242,6 +5242,40 @@ static void test_fb_argv(void) {
 }
 
 /**
+ * Tests drawing's points as FreeBASIC takes them: SINGLEs rounded to the
+ * nearest pixel, STEP relative to the last point, PRESET's background
+ * colour, LINE's style, and CLS moving the last point to the middle.
+ */
+static void test_graphics_points(void) {
+    CHECK(prints("SCREENRES 16, 16\n"
+                 "DIM o AS STRING\n"
+                 "PSET (2.5, 3.5), 4\n"
+                 "o = STR(POINT(3, 4)) & STR(POINT(2.6, 3.5))\n"
+                 "LINE (0, 0)-(15, 0), 2, , &HA000\n"
+                 "o &= STR(POINT(0, 0)) & STR(POINT(1, 0)) & STR(POINT(2, 0))\n"
+                 "COLOR 3, 5\n"
+                 "PRESET (1, 1)\n"
+                 "o &= STR(POINT(1, 1))\n"
+                 "PSET (5, 5), 1\n"
+                 "PSET STEP(1, 1), 2\n"
+                 "LINE STEP(1, 1)-STEP(2, 0), 6\n"
+                 "o &= STR(POINT(6, 6)) & STR(POINT(7, 7)) & STR(POINT(9, 7)) & STR(POINT(10, 7))\n"
+                 "CLS\n"
+                 "LINE -(8, 15), 7\n"
+                 "o &= STR(POINT(8, 8)) & STR(POINT(8, 15))\n"
+                 "LINE (1, 1)-(4, 3), 8, B, &HC000\n"
+                 "o &= STR(POINT(1, 3)) & STR(POINT(2, 3)) & STR(POINT(3, 3)) & STR(POINT(1, 1))\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 16x16x8><MODE 1><00000F/000000><000003/000005><CLS><MODE 0>"
+                 "<FFFFFF/000000>4420252660778855\n"));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "PSET (65535.4, 0)\n"
+                "PSET (65535.6, 0)",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
+}
+
+/**
  * Tests SCREEN's and SCREENRES's arguments past the depth: pages, flags
  * and rate are worked out and change nothing, and may be left out.
  */
@@ -28781,6 +28815,7 @@ void test_interpreter(void) {
     test_fb_argv();
     test_screen_pointer();
     test_screen_arguments();
+    test_graphics_points();
     test_file_names_at();
     test_binary_files();
     test_random_files();

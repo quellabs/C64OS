@@ -629,6 +629,13 @@ static void test_graphics(void) {
     CHECK(fails("LINE (0, 0)-(9, 9), ~", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("PSET 10, 20", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("LINE (0, 0), (9, 9)", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(tree_is("PRESET STEP (1, 2): PRESET (3, 4), 5",
+                  "(PRESET STEP (1, 2)) (PRESET (3, 4) 5)"));
+    CHECK(tree_is("LINE STEP (1, 1)-STEP (2, 2), 3, B, 255",
+                  "(LINE STEP (1, 1) STEP (2, 2) 3 B 255)"));
+    CHECK(tree_is("LINE -(9, 9), , , 255", "(LINE _ (9, 9) _ _ 255)"));
+    CHECK(tree_is("LINE STEP -(9, 9), 1, BF", "(LINE _ (9, 9) 1 BF)"));
+    CHECK(tree_is("LINE (0, 0)-(9, 9), , , s", "(LINE (0, 0) (9, 9) _ _ s)"));
 }
 
 /**

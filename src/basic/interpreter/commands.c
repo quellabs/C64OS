@@ -170,6 +170,23 @@ __attribute__((noreturn)) static void stop_program(interp_t *in, const ast_node_
 }
 
 /**
+ * Runs CLS [mode]: clears the screen. In a graphics mode the last point
+ * moves to its middle, unless the mode is 2 (FreeBASIC's text viewport
+ * only).
+ *
+ * @param in    the interpreter
+ * @param node  the COMMAND
+ */
+static void cls(interp_t *in, const ast_node_t *node) {
+    const ast_node_t *mode = argument(node, 0);
+    bool              text = mode && eval_integer(in, mode) == 2;
+    in->io->clear(in->io);
+    if (!text) {
+        graphics_cleared(in);
+    }
+}
+
+/**
  * Runs a command statement.
  *
  * @param in    the interpreter
@@ -183,7 +200,7 @@ void exec_command(interp_t *in, const ast_node_t *node) {
     }
     switch (node->op) {
     case TOK_CLS:
-        in->io->clear(in->io);
+        cls(in, node);
         break;
     case TOK_COLOR:
         color(in, node);

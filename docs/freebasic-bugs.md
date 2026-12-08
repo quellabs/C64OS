@@ -411,6 +411,21 @@ as bugs.
 - **BASIC:** gives 4, 3 and 0.
 - **Issue:** none filed.
 
+### A LINE starting off the screen loses pixels where it is halfway
+
+- **fbc:** a slanted `LINE` whose start is off the screen can draw
+  different pixels from the same line drawn on a larger screen, where
+  all of it fits. Where the true line passes exactly halfway between two
+  pixels, the run-time library brings the start onto the screen and then
+  works out how far to skip along the line, and that sum rounds the
+  other way: on an 80 x 60 screen `LINE (98, 52)-(61, 14)` leaves
+  (79, 33) out, and `LINE (83, 62)-(-25, 8)` (78, 59), though on a
+  160 x 100 screen both are drawn.
+- **Expected:** a line has the same pixels whatever the screen's size;
+  only those off the screen are missing.
+- **BASIC:** draws (79, 33) and (78, 59) on both.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

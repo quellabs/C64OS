@@ -683,15 +683,16 @@ static void put_input(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes a graphics statement or a point: (x, y), (PSET point colour),
- * (LINE from to colour B); a LINE without a start point has "_" there.
+ * Writes a graphics statement or a point: (x, y), STEP (x, y),
+ * (PSET point colour), (PRESET point), (LINE from to colour B style); a
+ * part of LINE left out before one that is there has "_" in its place.
  *
  * @param w     the writer
  * @param node  the node
  */
 static void put_graphics(writer_t *w, const ast_node_t *node) {
     if (node->kind == AST_POINT) {
-        put(w, "(");
+        put(w, (node->flags & AST_STEP) ? "STEP (" : "(");
         put_node(w, node->a);
         put(w, ", ");
         put_node(w, node->b);
@@ -699,13 +700,15 @@ static void put_graphics(writer_t *w, const ast_node_t *node) {
         return;
     }
 
-    put_head(w, node->kind == AST_PSET ? "PSET" : "LINE");
+    bool box = node->kind == AST_LINE && (node->flags & AST_BOX);
+    put_head(w, node->kind == AST_LINE ? "LINE" : (node->flags & AST_PRESET) ? "PRESET" : "PSET");
     put(w, node->kind == AST_LINE && !node->a ? " _" : "");
     put_part(w, node->a);
     put_part(w, node->b);
-    put(w, !node->c && (node->flags & AST_BOX) ? " _" : "");
+    put(w, !node->c && (box || node->d) ? " _" : "");
     put_part(w, node->c);
-    put(w, (node->flags & AST_FILLED) ? " BF" : (node->flags & AST_BOX) ? " B" : "");
+    put(w, (node->flags & AST_FILLED) ? " BF" : box ? " B" : node->d ? " _" : "");
+    put_part(w, node->d);
     put(w, ")");
 }
 

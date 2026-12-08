@@ -81,7 +81,7 @@ typedef struct {
 typedef struct {
     bool          shown;            /* a graphics mode (SCREEN, SCREENRES) is shown */
     gfx_surface_t surface;          /* its bitmap: where, its size and depth */
-    int64_t       x, y;             /* where drawing ended, for LINE -(x, y) */
+    float         x, y;             /* where drawing ended, for STEP and LINE -(x, y) */
     uint32_t      text_fg, text_bg; /* text mode's colours, while graphics are shown */
     uint32_t      palette[256];     /* the default palette, for PALETTE on its own */
 } graphics_t;

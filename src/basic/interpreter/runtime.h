@@ -259,6 +259,7 @@ void     graphics_colors(interp_t *in);
 void     exec_graphics_command(interp_t *in, const ast_node_t *node);
 void     exec_pset(interp_t *in, const ast_node_t *node);
 void     exec_line(interp_t *in, const ast_node_t *node);
+void     graphics_cleared(interp_t *in);
 double   graphics_point(interp_t *in, const ast_node_t *node);
 
 /* data.c */

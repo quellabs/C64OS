@@ -333,80 +333,138 @@ void exec_graphics_command(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * A coordinate: rounded, and within what src/gfx takes.
+ * A coordinate's pixel, as FreeBASIC finds it: the SINGLE rounded to the
+ * nearest whole number, halves away from 0; within what src/gfx takes.
  *
  * @param in    the interpreter
- * @param node  its expression
- * @return      it
+ * @param v     the coordinate
+ * @param line  the program line, for errors
+ * @return      the pixel's column or row
  */
-static int coordinate(interp_t *in, const ast_node_t *node) {
-    int64_t n = eval_integer(in, node);
-    if (n < -GFX_COORD_MAX || n > GFX_COORD_MAX) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+static int pixel(interp_t *in, float v, uint32_t line) {
+    if (!(v > -GFX_COORD_MAX - 1 && v < GFX_COORD_MAX + 1)) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, line);
     }
-    return (int)n;
+    int n = v > 0 ? (int)(v + 0.5f) : (int)(v - 0.5f);
+    if (n < -GFX_COORD_MAX || n > GFX_COORD_MAX) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, line);
+    }
+    return n;
 }
 
 /**
- * The colour PSET and LINE draw in: the one given, or the text colour.
- * Drawing needs a graphics mode.
+ * Works out a point (x, y) as FreeBASIC does, in SINGLE; one written
+ * STEP (x, y) is relative to another.
  *
  * @param in      the interpreter
- * @param colour  the colour's expression, or NULL
- * @param line    the program line, for errors
- * @return        the colour, in the bitmap's form
+ * @param point   the POINT
+ * @param from_x  what a STEP point's x is relative to
+ * @param from_y  and its y
+ * @param x       receives the x
+ * @param y       receives the y
  */
-static uint32_t pen(interp_t *in, const ast_node_t *colour, uint32_t line) {
+static void place(interp_t *in, const ast_node_t *point, float from_x, float from_y, float *x,
+                  float *y) {
+    *x = (float)eval_number(in, point->a);
+    *y = (float)eval_number(in, point->b);
+    if (point->flags & AST_STEP) {
+        *x += from_x;
+        *y += from_y;
+    }
+}
+
+/**
+ * The colour PSET and LINE draw in: the one given, or the text colour
+ * (the background colour for PRESET). Drawing needs a graphics mode.
+ *
+ * @param in          the interpreter
+ * @param colour      the colour's expression, or NULL
+ * @param background  whether one left out is the background colour
+ * @param line        the program line, for errors
+ * @return            the colour, in the bitmap's form
+ */
+static uint32_t pen(interp_t *in, const ast_node_t *colour, bool background, uint32_t line) {
     if (!in->graphics.shown) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, line);
     }
-    return colour ? colour_value(in, colour) : in->fg;
+    if (colour) {
+        return colour_value(in, colour);
+    }
+    return background ? in->bg : in->fg;
 }
 
 /**
- * Runs PSET (x, y) [, colour].
+ * Runs PSET [STEP] (x, y) [, colour], or PRESET the same.
  *
  * @param in    the interpreter
  * @param node  the PSET
  */
 void exec_pset(interp_t *in, const ast_node_t *node) {
-    int      x      = coordinate(in, node->a->a);
-    int      y      = coordinate(in, node->a->b);
-    uint32_t colour = pen(in, node->c, node->line);
+    float x, y;
+    place(in, node->a, in->graphics.x, in->graphics.y, &x, &y);
+    uint32_t colour = pen(in, node->c, node->flags & AST_PRESET, node->line);
 
-    gfx_plot(&in->graphics.surface, x, y, colour);
     in->graphics.x = x;
     in->graphics.y = y;
+    gfx_plot(&in->graphics.surface, pixel(in, x, node->line), pixel(in, y, node->line), colour);
 }
 
 /**
- * Runs LINE [(x1, y1)] - (x2, y2) [, colour [, B | BF]]: a line, a box or
- * a filled box. Without a start it starts where drawing last ended. The
- * coordinates are within src/gfx's range, so it always draws.
+ * The style a LINE draws in: 16 bits, of which only the low ones count.
+ *
+ * @param in     the interpreter
+ * @param style  the style's expression, or NULL for a solid line
+ * @return       the pattern
+ */
+static uint32_t line_style(interp_t *in, const ast_node_t *style) {
+    return style ? (uint32_t)eval_integer(in, style) & 0xFFFF : 0xFFFF;
+}
+
+/**
+ * Runs LINE [[STEP] (x1, y1)] - [STEP] (x2, y2) [, colour [, B | BF
+ * [, style]]]: a line, a box or a filled box. Without a start it starts
+ * where drawing last ended, where the end becomes the last point. A
+ * filled box takes no style.
  *
  * @param in    the interpreter
  * @param node  the LINE
  */
 void exec_line(interp_t *in, const ast_node_t *node) {
-    int x0 = (int)in->graphics.x, y0 = (int)in->graphics.y;
+    float x0 = in->graphics.x, y0 = in->graphics.y, x1, y1;
     if (node->a) {
-        x0 = coordinate(in, node->a->a);
-        y0 = coordinate(in, node->a->b);
+        place(in, node->a, x0, y0, &x0, &y0);
     }
-    int      x1     = coordinate(in, node->b->a);
-    int      y1     = coordinate(in, node->b->b);
-    uint32_t colour = pen(in, node->c, node->line);
+    place(in, node->b, x0, y0, &x1, &y1);
+    uint32_t colour = pen(in, node->c, false, node->line);
+    uint32_t style  = line_style(in, node->d);
+    in->graphics.x  = x1;
+    in->graphics.y  = y1;
 
+    /* The points' pixels, then the shape between them. */
+    int                  l = node->line;
+    int                  a = pixel(in, x0, l), b = pixel(in, y0, l);
+    int                  c = pixel(in, x1, l), d = pixel(in, y1, l);
     const gfx_surface_t *s = &in->graphics.surface;
     if (node->flags & AST_FILLED) {
-        gfx_fill(s, x0, y0, x1, y1, colour);
+        gfx_fill(s, a, b, c, d, colour);
     } else if (node->flags & AST_BOX) {
-        gfx_box(s, x0, y0, x1, y1, colour);
+        gfx_box_styled(s, a, b, c, d, colour, style);
     } else {
-        gfx_line(s, x0, y0, x1, y1, colour);
+        gfx_line_styled(s, a, b, c, d, colour, style);
     }
-    in->graphics.x = x1;
-    in->graphics.y = y1;
+}
+
+/**
+ * Moves the last point to the middle of the screen, as FreeBASIC's CLS
+ * does in a graphics mode.
+ *
+ * @param in  the interpreter
+ */
+void graphics_cleared(interp_t *in) {
+    if (in->graphics.shown) {
+        in->graphics.x = (float)(in->graphics.surface.width / 2);
+        in->graphics.y = (float)(in->graphics.surface.height / 2);
+    }
 }
 
 /**
@@ -418,8 +476,8 @@ void exec_line(interp_t *in, const ast_node_t *node) {
  * @return      the colour
  */
 double graphics_point(interp_t *in, const ast_node_t *node) {
-    int x = coordinate(in, node->a);
-    int y = coordinate(in, required(in, node, 1));
+    int x = pixel(in, (float)eval_number(in, node->a), node->line);
+    int y = pixel(in, (float)eval_number(in, required(in, node, 1)), node->line);
     if (!in->graphics.shown) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
