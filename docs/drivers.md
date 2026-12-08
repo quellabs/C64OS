@@ -27,15 +27,15 @@ clock and the panic screen. With a broken or empty driver folder the
 machine still starts and says what is wrong.
 
 Everything else is a file in `\SIXTYFOUR\DRIVERS\` on the boot volume,
-with the extension `.DRV`:
+with the extension `.KXT` (KERNAL extension, after macOS's kexts):
 
 | File | Is for |
 |---|---|
-| `NVME.DRV` | NVMe drives |
-| `AHCI.DRV` | SATA drives |
-| `XHCI.DRV` | USB host controllers |
-| `USBHUB.DRV`, `USBKBD.DRV`, `USBMSC.DRV` | USB hubs, keyboards, mass storage |
-| `BOCHSVBE.DRV` | QEMU's standard VGA (docs/display.md) |
+| `NVME.KXT` | NVMe drives |
+| `AHCI.KXT` | SATA drives |
+| `XHCI.KXT` | USB host controllers |
+| `USBHUB.KXT`, `USBKBD.KXT`, `USBMSC.KXT` | USB hubs, keyboards, mass storage |
+| `BOCHSVBE.KXT` | QEMU's standard VGA (docs/display.md) |
 
 The UEFI loader reads the folder next to the KERNAL and BASIC, while it
 still has the firmware's file access. That way no disk driver is needed
