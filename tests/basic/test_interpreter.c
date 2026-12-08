@@ -11080,6 +11080,300 @@ static void test_member_procedures(void) {
 }
 
 /**
+ * Tests a record's constructor and destructor called by name, as
+ * FreeBASIC has them: v.Constructor(arguments), p->Destructor(), and a
+ * constructor's CONSTRUCTOR(arguments), with fbc's errors.
+ */
+static void test_remake(void) {
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE CONSTRUCTOR(x AS INTEGER)\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "  n = 1: PRINT \"ctor\"\n"
+                 "END CONSTRUCTOR\n"
+                 "CONSTRUCTOR T(x AS INTEGER)\n"
+                 "  n = x: PRINT \"ctor\"; x\n"
+                 "END CONSTRUCTOR\n"
+                 "DESTRUCTOR T()\n"
+                 "  PRINT \"dtor\"; n\n"
+                 "END DESTRUCTOR\n"
+                 "DIM v AS T\n"
+                 "v.Constructor(5)\n"
+                 "PRINT v.n\n"
+                 "v.Destructor()\n"
+                 "v.constructor\n"
+                 "PRINT v.n\n"
+                 "DIM p AS T PTR = @v\n"
+                 "p->Destructor()\n"
+                 "p->Constructor 9\n"
+                 "WITH v\n"
+                 "  .Constructor()\n"
+                 "END WITH\n"
+                 "PRINT \"end\"",
+                 "ctor\n"
+                 "ctor 5\n"
+                 " 5\n"
+                 "dtor 5\n"
+                 "ctor\n"
+                 " 1\n"
+                 "dtor 1\n"
+                 "ctor 9\n"
+                 "ctor\n"
+                 "end\n"
+                 "dtor 1\n"));
+
+    /* The constructor starts from zeros, leaving what was there; the
+     * destructor leaves zeros. */
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  m AS INTEGER = 4\n"
+                 "  s AS STRING\n"
+                 "  DIM d(ANY) AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "  PRINT \"c\"; n; m; LEN(s)\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM v AS T\n"
+                 "v.n = 7: v.m = 8: v.s = \"abc\"\n"
+                 "REDIM v.d(3)\n"
+                 "v.Constructor()\n"
+                 "PRINT v.n; v.m; LEN(v.s); UBOUND(v.d)\n"
+                 "v.s = \"x\"\n"
+                 "REDIM v.d(2)\n"
+                 "v.Destructor()\n"
+                 "PRINT LEN(v.s); UBOUND(v.d)",
+                 "c 0 4 0\n"
+                 "c 0 4 0\n"
+                 " 0 4 0-1\n"
+                 " 0-1\n"));
+
+    /* FreeBASIC's own constructor and destructor, and its copy one. */
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  s AS STRING\n"
+                 "END TYPE\n"
+                 "DIM v AS T, w AS T\n"
+                 "v.s = \"hi\": v.n = 3\n"
+                 "v.Destructor()\n"
+                 "PRINT LEN(v.s); v.n\n"
+                 "w.s = \"hey\"\n"
+                 "v.Constructor(w)\n"
+                 "PRINT v.s\n"
+                 "v.Constructor\n"
+                 "PRINT LEN(v.s)",
+                 " 0 3\n"
+                 "hey\n"
+                 " 0\n"));
+
+    /* A VIRTUAL destructor runs the record's TYPE's, as DELETE does. */
+    CHECK(prints("TYPE B EXTENDS OBJECT\n"
+                 "  DECLARE VIRTUAL DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR B()\n"
+                 "  PRINT \"dB\"\n"
+                 "END DESTRUCTOR\n"
+                 "TYPE D EXTENDS B\n"
+                 "  s AS STRING\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "DESTRUCTOR D()\n"
+                 "  PRINT \"dD\"\n"
+                 "END DESTRUCTOR\n"
+                 "DIM d1 AS D\n"
+                 "DIM p AS B PTR = @d1\n"
+                 "p->Destructor()\n"
+                 "PRINT \"x\"",
+                 "dD\n"
+                 "dB\n"
+                 "x\n"
+                 "dD\n"
+                 "dB\n"));
+
+    /* On a FUNCTION's result or a record made on the spot, a temporary
+     * that is destroyed when the statement ends. */
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE DESTRUCTOR()\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "  PRINT \"c\"\n"
+                 "END CONSTRUCTOR\n"
+                 "DESTRUCTOR T()\n"
+                 "  PRINT \"d\"\n"
+                 "END DESTRUCTOR\n"
+                 "FUNCTION f() AS T\n"
+                 "  RETURN T()\n"
+                 "END FUNCTION\n"
+                 "f().Destructor()\n"
+                 "PRINT \"e\"\n"
+                 "T().Constructor()\n"
+                 "PRINT \"f\"",
+                 "c\nd\nd\ne\nc\nc\nd\nf\n"));
+
+    /* CONSTRUCTOR(arguments) makes the record by another constructor,
+     * base's part and fields included. */
+    CHECK(prints("TYPE B\n"
+                 "  m AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE CONSTRUCTOR(x AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR B()\n"
+                 "  PRINT \"b0\"\n"
+                 "END CONSTRUCTOR\n"
+                 "CONSTRUCTOR B(x AS INTEGER)\n"
+                 "  m = x: PRINT \"b1\"; x\n"
+                 "END CONSTRUCTOR\n"
+                 "TYPE T EXTENDS B\n"
+                 "  n AS INTEGER = 9\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE CONSTRUCTOR(x AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "  Constructor 3\n"
+                 "  PRINT \"c0\"; m; n\n"
+                 "END CONSTRUCTOR\n"
+                 "CONSTRUCTOR T(x AS INTEGER)\n"
+                 "  BASE(x * 2)\n"
+                 "  PRINT \"c1\"; m; n\n"
+                 "  n = x\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM v AS T\n"
+                 "PRINT v.m; v.n\n"
+                 "v.Constructor(4)\n"
+                 "PRINT v.m; v.n",
+                 "b1 6\n"
+                 "c1 6 9\n"
+                 "c0 6 3\n"
+                 " 6 3\n"
+                 "b1 8\n"
+                 "c1 8 9\n"
+                 " 8 4\n"));
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE CONSTRUCTOR()\n"
+                 "  DECLARE CONSTRUCTOR(x AS INTEGER)\n"
+                 "END TYPE\n"
+                 "CONSTRUCTOR T()\n"
+                 "  this.Constructor(5)\n"
+                 "  n += 1\n"
+                 "END CONSTRUCTOR\n"
+                 "CONSTRUCTOR T(x AS INTEGER)\n"
+                 "  n = x\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM v AS T\n"
+                 "PRINT v.n",
+                 " 6\n"));
+}
+
+/**
+ * Tests fbc's errors for a record's constructor and destructor called by
+ * name.
+ */
+static void test_remake_errors(void) {
+    static const char ctor[] = "TYPE T\n"
+                               "  n AS INTEGER\n"
+                               "  DECLARE CONSTRUCTOR()\n"
+                               "END TYPE\n"
+                               "CONSTRUCTOR T()\n"
+                               "END CONSTRUCTOR\n"
+                               "DIM v AS T\n";
+    char buf[512];
+    snprintf(buf, sizeof buf, "%sPRINT v.Constructor()", ctor);
+    CHECK(stops(buf, BASIC_ERR_SYNTAX, 8));
+    snprintf(buf, sizeof buf, "%sDIM f AS SUB = @v.Constructor", ctor);
+    CHECK(stops(buf, BASIC_ERR_SYNTAX, 8));
+    snprintf(buf, sizeof buf, "%sv.Constructor(1)", ctor);
+    CHECK(stops(buf, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 8));
+    snprintf(buf, sizeof buf, "%sT.Constructor()", ctor);
+    CHECK(stops(buf, BASIC_ERR_EXPECTED_IDENTIFIER, 8));
+    snprintf(buf, sizeof buf, "%sv.Destructor()", ctor);
+    CHECK(stops(buf, BASIC_ERR_ELEMENT_NOT_DEFINED, 8));
+    snprintf(buf, sizeof buf, "%sSUB f()\n  Constructor()\nEND SUB", ctor);
+    CHECK(stops(buf, BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR, 9));
+    CHECK(stops("DIM x AS INTEGER\nx.Constructor()", BASIC_ERR_NOT_A_TYPE, 2));
+    CHECK(stops("TYPE T\n  n AS INTEGER\nEND TYPE\nDIM v AS T\nv.Constructor()",
+                BASIC_ERR_ELEMENT_NOT_DEFINED, 5));
+    CHECK(stops("TYPE T\n  s AS STRING\nEND TYPE\nDIM v AS T\nv.Constructor(1)",
+                BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR(x AS INTEGER)\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T(x AS INTEGER)\n"
+                "END CONSTRUCTOR\n"
+                "DIM v AS T = 1\n"
+                "v.Constructor()",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 8));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM v AS T\n"
+                "v.Destructor(1)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 8));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  PRIVATE:\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM p AS T PTR = CALLOCATE(8)\n"
+                "p->Constructor()",
+                BASIC_ERR_NO_ACCESS_TO_CONSTRUCTOR, 12));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  PRIVATE:\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "DESTRUCTOR T()\n"
+                "END DESTRUCTOR\n"
+                "DIM p AS T PTR = CALLOCATE(8)\n"
+                "p->Destructor()",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 9));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  DECLARE CONSTRUCTOR()\n"
+                "  DECLARE DESTRUCTOR()\n"
+                "END TYPE\n"
+                "CONSTRUCTOR T()\n"
+                "END CONSTRUCTOR\n"
+                "DESTRUCTOR T()\n"
+                "  Destructor()\n"
+                "END DESTRUCTOR",
+                BASIC_ERR_ILLEGAL_INSIDE_FUNCTIONS, 9));
+
+    /* CONSTRUCTOR(arguments): first, and with arguments a constructor takes. */
+    static const char two[] = "TYPE T\n"
+                              "  n AS INTEGER\n"
+                              "  DECLARE CONSTRUCTOR()\n"
+                              "  DECLARE CONSTRUCTOR(x AS INTEGER)\n"
+                              "END TYPE\n"
+                              "CONSTRUCTOR T(x AS INTEGER)\n"
+                              "END CONSTRUCTOR\n"
+                              "CONSTRUCTOR T()\n";
+    snprintf(buf, sizeof buf, "%s  n = 1\n  Constructor(5)\nEND CONSTRUCTOR", two);
+    CHECK(stops(buf, BASIC_ERR_CHAIN_NOT_FIRST, 10));
+    snprintf(buf, sizeof buf, "%s  DIM k AS INTEGER = 3\n  Constructor(k)\nEND CONSTRUCTOR",
+             two);
+    CHECK(stops(buf, BASIC_ERR_CHAIN_NOT_FIRST, 10));
+    snprintf(buf, sizeof buf, "%s  Constructor(\"a\")\nEND CONSTRUCTOR", two);
+    CHECK(stops(buf, BASIC_ERR_NO_MATCHING_OVERLOAD, 9));
+    snprintf(buf, sizeof buf, "%s  Constructor()\nEND CONSTRUCTOR\nDIM v AS T", two);
+    CHECK(stops(buf, BASIC_ERR_OUT_OF_MEMORY, 9));
+}
+
+/**
  * Constructors and destructors, in the order FreeBASIC runs them (the
  * outputs are fbc's).
  */
@@ -27975,6 +28269,8 @@ void test_interpreter(void) {
     test_records();
     test_member_procedures();
     test_constructors();
+    test_remake();
+    test_remake_errors();
     test_properties();
     test_operators();
     test_casts();

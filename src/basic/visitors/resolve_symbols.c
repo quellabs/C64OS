@@ -1158,6 +1158,24 @@ static symbol_t *find_member(const symbol_t *type, const ast_node_t *node) {
 }
 
 /**
+ * Whether a member's name is CONSTRUCTOR or DESTRUCTOR, which a record's
+ * TYPE has when it has one, its own or of FreeBASIC's making, though it
+ * is no member found by name (find_member).
+ *
+ * @param type  the TYPE
+ * @param node  the node with the name
+ * @return      TOK_CONSTRUCTOR or TOK_DESTRUCTOR if it has the one named;
+ *              else TOK_NONE
+ */
+static token_type_t special_member(const symbol_t *type, const ast_node_t *node) {
+    token_type_t which = token_keyword(node->text, node->length);
+    if (which == TOK_CONSTRUCTOR && semantic_initialized(type)) {
+        return which;
+    }
+    return which == TOK_DESTRUCTOR && semantic_destructed(type) ? which : TOK_NONE;
+}
+
+/**
  * The field, STATIC field, CONST or member procedure a name stands for
  * inside a member procedure, when no local name hides it (x for THIS.x),
  * or in its TYPE's body: its TYPE's own, or one it inherits.
@@ -1881,6 +1899,9 @@ static void resolve_member(resolver_t *r, ast_node_t *node, bool qualifier) {
     const symbol_t *type   = qualified ? base : base->record;
     symbol_t       *field  = find_member(type, node);
     bool            method = field && symbols_is_method(field);
+    if (!field && !qualified && special_member(type, node) != TOK_NONE) {
+        semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line); /* PRINT v.Constructor(), as fbc */
+    }
     if (!field) {
         semantic_raise_early(r->s, missing_member(type, qualified), node->line);
     }
@@ -2200,6 +2221,23 @@ static const ast_node_t *first_code(const ast_node_t *list) {
 }
 
 /**
+ * The constructor being resolved, for a statement only a constructor may
+ * have, BASE(arguments) or CONSTRUCTOR(arguments): ILLEGAL OUTSIDE A
+ * CONSTRUCTOR BLOCK anywhere else.
+ *
+ * @param r     the pass
+ * @param node  the statement
+ * @return      the constructor
+ */
+static const symbol_t *own_constructor(const resolver_t *r, const ast_node_t *node) {
+    const symbol_t *proc = r->procedure;
+    if (!proc || !(proc->flags & SYM_CONSTRUCTOR)) {
+        semantic_raise(r->s, BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR, node->line);
+    }
+    return proc;
+}
+
+/**
  * Resolves a constructor's BASE(arguments): only in a constructor
  * (ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK) of a TYPE with a base (CLASS, TYPE
  * OR UNION NOT DERIVED), before anything else it does (BASE() INITIALIZER
@@ -2210,10 +2248,7 @@ static const ast_node_t *first_code(const ast_node_t *list) {
  * @param node  the BASE_INIT
  */
 static void base_init(resolver_t *r, const ast_node_t *node) {
-    const symbol_t *proc = r->procedure;
-    if (!proc || !(proc->flags & SYM_CONSTRUCTOR)) {
-        semantic_raise(r->s, BASIC_ERR_ILLEGAL_OUTSIDE_CONSTRUCTOR, node->line);
-    }
+    const symbol_t *proc = own_constructor(r, node);
     if (!proc->owner->base) {
         semantic_raise(r->s, BASIC_ERR_CLASS_NOT_DERIVED, node->line);
     }
@@ -2223,6 +2258,69 @@ static void base_init(resolver_t *r, const ast_node_t *node) {
     if (!(node->flags & AST_PARENS)) {
         semantic_raise(r->s, BASIC_ERR_SYNTAX, node->line);
     }
+}
+
+/**
+ * Resolves a constructor's CONSTRUCTOR(arguments), which makes its record
+ * by another of its TYPE's constructors (the one they fit: check_types):
+ * only in a constructor (ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK), before
+ * anything else it does (CONSTRUCTOR() CHAIN CALL NOT AT TOP OF
+ * CONSTRUCTOR), as fbc checks. It becomes a REMAKE without a record.
+ *
+ * @param r     the pass
+ * @param node  the CALL
+ */
+static void chain_call(resolver_t *r, ast_node_t *node) {
+    const symbol_t *proc = own_constructor(r, node);
+    if (first_code(proc->node->body) != node) {
+        semantic_raise(r->s, BASIC_ERR_CHAIN_NOT_FIRST, node->line);
+    }
+    node->kind   = AST_REMAKE;
+    node->op     = TOK_CONSTRUCTOR;
+    node->b      = NULL;
+    node->target = proc->owner;
+    ast_walk(&r->base, node->a);
+}
+
+/**
+ * Resolves a call of a record's constructor or destructor by name,
+ * v.Constructor(arguments) or p->Destructor(), if the CALL's MEMBER is
+ * one: it becomes a REMAKE of the record. One after a TYPE's name is
+ * EXPECTED IDENTIFIER, one the TYPE does not have ELEMENT NOT DEFINED, as
+ * fbc says.
+ *
+ * @param r     the pass
+ * @param node  the CALL, of a member procedure
+ * @return      true if it was one
+ */
+static bool special_call(resolver_t *r, ast_node_t *node) {
+    ast_node_t  *member = node->b;
+    token_type_t which  = token_keyword(member->text, member->length);
+    if (which != TOK_CONSTRUCTOR && which != TOK_DESTRUCTOR) {
+        return false;
+    }
+    if (member->b->kind == AST_BASE) {
+        resolve_base(r, member->b);
+    } else if (type_name(r, member->b)) {
+        semantic_raise(r->s, BASIC_ERR_EXPECTED_IDENTIFIER, node->line); /* T.Constructor() */
+    } else {
+        ast_walk(&r->base, member->b);
+    }
+    operated_record(r, member->b, true);
+    const symbol_t *base = member->b->symbol;
+    if (!base || !base->record) {
+        not_a_record(r, member);
+    }
+    if (special_member(base->record, member) != which) {
+        semantic_raise(r->s, BASIC_ERR_ELEMENT_NOT_DEFINED, node->line);
+    }
+
+    ast_walk(&r->base, node->a);
+    node->kind   = AST_REMAKE;
+    node->op     = which;
+    node->b      = member->b;
+    node->target = base->record;
+    return true;
 }
 
 /**
@@ -3104,13 +3202,17 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         ast_walk(v, node->a);
         return false;
     case AST_CALL:
+        if (!node->b && token_keyword(node->text, node->length) == TOK_CONSTRUCTOR) {
+            chain_call(r, node);
+            return false;
+        }
         if (!node->b && own_member(r, node)) {
             node->b         = ast_new(r->s->arena, AST_MEMBER, node->line);
             node->b->text   = node->text;
             node->b->length = node->length;
             node->b->b      = owner_node(r, node->line);
         }
-        if (node->b && space_call(r, node)) {
+        if (node->b && (space_call(r, node) || special_call(r, node))) {
             return false;
         }
         if (node->b) {

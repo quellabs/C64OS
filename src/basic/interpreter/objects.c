@@ -145,6 +145,41 @@ void destroy_place(interp_t *in, place_t p, uint32_t line) {
 }
 
 /**
+ * The TYPE a record is destroyed as, by DELETE or by name: its own, if a
+ * VIRTUAL destructor says so (a pointer to a base may point to it); else
+ * the TYPE it is used as, as fbc calls that TYPE's destructor.
+ *
+ * @param at    the record
+ * @param type  the TYPE it is used as
+ * @return      the TYPE
+ */
+static const symbol_t *destroyed_type(const uint8_t *at, const symbol_t *type) {
+    for (const symbol_t *t = type; t; t = t->base) {
+        if (t->destructor && (t->destructor->flags & SYM_VIRTUAL)) {
+            return record_type(at, type);
+        }
+    }
+    return type;
+}
+
+/**
+ * Destroys a record where it stays, as DELETE and v.Destructor() do: its
+ * destructors run (destroy_place), then its strings and arrays go,
+ * leaving zeros.
+ *
+ * @param in    the interpreter
+ * @param at    the record
+ * @param type  the TYPE it is used as
+ * @param line  the program line, for errors
+ */
+void destroy_object(interp_t *in, uint8_t *at, const symbol_t *type, uint32_t line) {
+    const symbol_t *record = destroyed_type(at, type);
+    record_name_type(at, record);
+    destroy_place(in, place_at(at, record), line);
+    memory_release(in->heap, at, record, false);
+}
+
+/**
  * Notes a variable's or parameter's place to destroy when its block or
  * procedure ends, if what it holds has a destructor. A place noted
  * already (DIM run again after a GOTO) is not noted twice.

@@ -760,7 +760,13 @@ ast_node_t *parser_statement(parser_t *p) {
     if (parser_declarations_only(p) && !declares(p)) {
         parser_raise(p, parser_declarations_only(p), t.line);
     }
-    if (parser_own_field(p, t)) {
+    /* In a procedure, CONSTRUCTOR(arguments) calls another constructor
+     * (resolve_symbols); DESTRUCTOR starts one there, as for fbc (ILLEGAL
+     * INSIDE FUNCTIONS), even in a member procedure that sees its own. */
+    if (p->procedure && t.type == TOK_CONSTRUCTOR) {
+        return rule_assignment(p);
+    }
+    if (parser_own_field(p, t) && t.type != TOK_DESTRUCTOR) {
         return rule_assignment(p);
     }
     if (rule_at_sixtyfour(p)) {

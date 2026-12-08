@@ -96,6 +96,7 @@ void semantic_access(semantic_t *s, const symbol_t *member, basic_error_code_t c
 bool semantic_constructed(const symbol_t *type);
 bool semantic_initialized(const symbol_t *type);
 bool semantic_copy_made(const symbol_t *type);
+bool semantic_destructed(const symbol_t *type);
 void semantic_expect_concrete(semantic_t *s, const symbol_t *type, uint32_t line);
 
 #endif

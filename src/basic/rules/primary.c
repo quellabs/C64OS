@@ -313,8 +313,8 @@ ast_node_t *rule_reference(parser_t *p) {
     if (at_word(p, t, "__FUNCTION_NQ__", 15)) {
         return function_name(p, AST_NAME);
     }
-    if (t.type != TOK_THIS && !parser_own_field(p, t)) {
-        return parser_name(p, AST_NAME);
+    if (t.type != TOK_THIS && t.type != TOK_CONSTRUCTOR && !parser_own_field(p, t)) {
+        return parser_name(p, AST_NAME); /* CONSTRUCTOR: parser_statement chose it */
     }
     lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_NAME, t.line);

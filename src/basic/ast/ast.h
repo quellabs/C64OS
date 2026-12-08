@@ -100,6 +100,14 @@
  *   BASE_INIT a constructor's BASE(arguments), which makes the base part
  *             of its record: a: the arguments; flags PARENS if they were
  *             in parentheses; symbol: the base's constructor, if any
+ *   REMAKE    a record's constructor or destructor called by name, made
+ *             of a CALL by resolve_symbols: v.Constructor(arguments),
+ *             p->Destructor(), or a constructor's CONSTRUCTOR(arguments),
+ *             which makes its record by another of its constructors; op:
+ *             TOK_CONSTRUCTOR or TOK_DESTRUCTOR; a: the arguments; b: the
+ *             record (NULL for CONSTRUCTOR(arguments)); target: its TYPE;
+ *             symbol: the constructor that runs (check_types; NULL for
+ *             FreeBASIC's own); flags COPY if it copies its one argument
  *   INPUT     a: the prompt, if any (a STRING; LINE INPUT's any string);
  *             op: the separator after it (LINE INPUT may have one without
  *             a prompt); b: what is filled (rule_target), a list; c: the
@@ -314,6 +322,7 @@ typedef enum {
     AST_IS,
     AST_BASE,
     AST_BASE_INIT,
+    AST_REMAKE,
     AST_NAMESPACE,
     AST_USING,
     AST_SIZEOF,

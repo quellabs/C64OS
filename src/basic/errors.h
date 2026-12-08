@@ -235,6 +235,7 @@
     X(ABSTRACT_UNIMPLEMENTED, "UDT HAS UNIMPLEMENTED ABSTRACT METHODS", 0)                         \
     X(CALL_TO_ABSTRACT, "NON-VIRTUAL CALL TO ABSTRACT METHOD", 0)                                  \
     X(BASE_INIT_NOT_FIRST, "BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR", 0)                      \
+    X(CHAIN_NOT_FIRST, "CONSTRUCTOR() CHAIN CALL NOT AT TOP OF CONSTRUCTOR", 0)                    \
     X(NEED_DEFAULT_CONSTRUCTOR,                                                                    \
       "MISSING DEFAULT CONSTRUCTOR IMPLEMENTATION (BASE UDT WITHOUT DEFAULT CONSTRUCTOR REQUIRES " \
       "MANUAL INITIALIZATION)",                                                                    \

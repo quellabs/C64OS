@@ -1187,6 +1187,26 @@ map(1).spot.x += 1
   or flattened, `TYPE<Derived>(1, 2, 3)`; a record field without its own
   parentheses takes the values that follow too.
 
+  A constructor may start with `CONSTRUCTOR(arguments)` instead of
+  `BASE(arguments)`: another constructor of its `TYPE`, the one the
+  arguments fit, then makes the whole record, base's part and fields
+  included, before the rest of the body runs. It too must come first
+  (`?CONSTRUCTOR() CHAIN CALL NOT AT TOP OF CONSTRUCTOR ERROR`), and
+  outside a constructor it is `?ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK
+  ERROR`.
+
+  As in FreeBASIC, a record's constructor and destructor can also be
+  called by name. `v.Constructor(arguments)` makes the record again
+  where it is, starting from zeros, by the constructor the arguments fit
+  (or FreeBASIC's own); `v.Destructor()` destroys it, leaving zeros. The
+  record is still destroyed when its block ends, so a `Destructor()` is
+  usually followed by a `Constructor()`. Through a pointer,
+  `p->Constructor()` makes a record in memory the program has taken, and
+  `p->Destructor()` runs the destructor of the record's own `TYPE` if it
+  is `VIRTUAL`. Neither gives a value (`?SYNTAX ERROR` in an expression),
+  and a `TYPE` without one, its own or FreeBASIC's, has no such member
+  (`?ELEMENT NOT DEFINED ERROR`).
+
   A name in the `TYPE` hides the same name in its base, overloads
   included. `TYPE name EXTENDS OBJECT` gives records that know their
   `TYPE` at run time; only those (and the `TYPE`s extending them) may
@@ -1491,8 +1511,7 @@ type[count]` other than `{ANY}` `?THE NEW[] OPERATOR ONLY SUPPORTS THE {
 ANY } INITIALIZATION ERROR`, `NEW type[count]` of a `TYPE` with
 constructors but none without arguments `?TYPE OR CLASS HAS NO DEFAULT
 CONSTRUCTOR ERROR`, and `DELETE` of anything but a pointer `?EXPECTED
-POINTER ERROR`, as in FreeBASIC. A record's constructor or destructor
-cannot be called by name yet (`p->Destructor()`).
+POINTER ERROR`, as in FreeBASIC.
 
 ### Procedure pointers
 
@@ -2854,6 +2873,7 @@ EXPRESSION ERROR` for an array.
 | `STATIC MEMBER VARIABLE IN NESTED UDT (ONLY ALLOWED IN TOPLEVEL UDTS)` | a `STATIC` field in a `TYPE` in a block or procedure (*before*) |
 | `ARRAY OUT-OF-BOUNDS` | a constant index outside the constant bounds of an array that is not dynamic (`DIM a(2)`: `a(5)`), as fbc finds it when it checks bounds (*before*) |
 | `BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR` | `BASE(...)` after anything that runs, or twice (*before*) |
+| `CONSTRUCTOR() CHAIN CALL NOT AT TOP OF CONSTRUCTOR` | `CONSTRUCTOR(...)` in a constructor after anything that runs (*before*) |
 | `EXPECTED A CLASS, TYPE OR UNION SYMBOL TYPE`, `SYMBOL TYPE HAS NO RUN-TIME TYPE INFO (RTTI)`, `TYPES HAVE NO HIERARCHICAL RELATION` | `IS` on something that is no record, or of a `TYPE` that does not extend `OBJECT`; `IS` with a `TYPE` that does not extend the record's (*before*) |
 | `METHOD DECLARED VIRTUAL, BUT UDT DOES NOT EXTEND OBJECT`, `METHOD DECLARED ABSTRACT, BUT UDT DOES NOT EXTEND OBJECT` | `VIRTUAL` or `ABSTRACT` in a `TYPE` whose records do not know their `TYPE` (*before*) |
 | `VIRTUAL USED ON NON-MEMBER PROCEDURE`, `ABSTRACT USED ON NON-MEMBER PROCEDURE` | `VIRTUAL SUB` or `ABSTRACT SUB` outside a `TYPE` (*before*) |
@@ -2979,6 +2999,8 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `STRING` that lands on a `STRING`, where FreeBASIC's copy shares it
   with the record it came from, so that changing one changes or breaks
   the other.
+- `v.Constructor()` gives back the strings and arrays the record held
+  before it starts from zeros. FreeBASIC's leaves them taken.
 - `GET #` into a record with `STRING` fields reads the descriptors, as
   FreeBASIC does, but then copies the text they point to if it is the
   program's, and takes them as `""` if it is not. FreeBASIC's record
@@ -2995,7 +3017,6 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.
-- A constructor or destructor called by name (`v.Destructor()`), a
-  pointer to a member procedure that is not `STATIC`, and what needs
+- A pointer to a member procedure that is not `STATIC`, and what needs
   fbc's byte layout of values: being built now, on the pointers there
   are.

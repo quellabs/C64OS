@@ -264,10 +264,59 @@ static void base_init(interp_t *in, uint8_t *self, const symbol_t *base, const a
 }
 
 /**
- * Starts a constructor's run, its arguments passed: the base's part of
- * the record first, by BASE(arguments) if the body starts with it (after
- * labels and DIMs, check_types made sure) or as the base's constructor
- * without arguments makes it; then the TYPE's own fields.
+ * Makes a record where it is, in memory of zeros, by a constructor called
+ * by name: the one the arguments fit, as a copy of the one record given,
+ * or as FreeBASIC's constructor makes it.
+ *
+ * @param in    the interpreter
+ * @param self  the record
+ * @param node  the REMAKE
+ */
+static void remake(interp_t *in, uint8_t *self, const ast_node_t *node) {
+    const symbol_t *type = node->target;
+    if (node->symbol) {
+        cell_t result = call_procedure(in, node->symbol, self, node->a, node->line);
+        cell_clear(in->heap, &result);
+    } else if (node->flags & AST_COPY) {
+        cell_t value = settle_start(in, node->a, eval(in, node->a));
+        place_write(in, place_at(self, type), value, node->line);
+    } else {
+        record_build(in, self, type, node->line);
+    }
+}
+
+/**
+ * Runs a record's constructor or destructor called by name (REMAKE): a
+ * destructor destroys the record where it stays; a constructor makes it
+ * anew from zeros, as fbc's does. Its strings and arrays are given back
+ * first (only blocks they hold as BASIC makes them: memory_release),
+ * where fbc's leaves them taken. A constructor's CONSTRUCTOR(arguments)
+ * has made its record already (record_prologue).
+ *
+ * @param in    the interpreter
+ * @param node  the REMAKE
+ */
+void exec_remake(interp_t *in, const ast_node_t *node) {
+    if (!node->b) {
+        return;
+    }
+    uint8_t *self = record_address(in, node->b);
+    if (node->op == TOK_DESTRUCTOR) {
+        destroy_object(in, self, node->target, node->line);
+        return;
+    }
+    memory_release(in->heap, self, node->target, false);
+    memset(self, 0, (size_t)node->target->size);
+    remake(in, self, node);
+}
+
+/**
+ * Starts a constructor's run, its arguments passed: if the body starts
+ * with CONSTRUCTOR(arguments) (after labels and DIMs, resolve_symbols
+ * made sure), the constructor they fit makes the whole record; else the
+ * base's part first, by BASE(arguments) if the body starts with it or as
+ * the base's constructor without arguments makes it, then the TYPE's own
+ * fields.
  *
  * @param in    the interpreter
  * @param self  the record, THIS
@@ -280,6 +329,10 @@ void record_prologue(interp_t *in, uint8_t *self, const symbol_t *ctor, uint32_t
     while (first
            && (first->kind == AST_LABEL || first->kind == AST_DATA || first->kind == AST_DIM)) {
         first = first->next;
+    }
+    if (first && first->kind == AST_REMAKE && !first->b) {
+        remake(in, self, first); /* CONSTRUCTOR(arguments): another makes it all */
+        return;
     }
     if (first && first->kind == AST_BASE_INIT) {
         base_init(in, self, type->base, first);

@@ -220,24 +220,6 @@ cell_t eval_new(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * The TYPE a record DELETE destroys is of: its own, if a VIRTUAL
- * destructor says so (a pointer to a base may point to it); else the
- * TYPE the pointer points to, as fbc calls that TYPE's destructor.
- *
- * @param at    the record
- * @param type  the TYPE the pointer points to
- * @return      the TYPE
- */
-static const symbol_t *deleted_type(const uint8_t *at, const symbol_t *type) {
-    for (const symbol_t *t = type; t; t = t->base) {
-        if (t->destructor && (t->destructor->flags & SYM_VIRTUAL)) {
-            return record_type(at, type);
-        }
-    }
-    return type;
-}
-
-/**
  * Destroys one value DELETE gives back: a record's destructor runs, and
  * the strings and arrays in it go.
  *
@@ -251,10 +233,7 @@ static void delete_one(interp_t *in, uint8_t *at, const symbol_t *type, uint32_t
         memory_release(in->heap, at, type, false);
         return;
     }
-    const symbol_t *record = deleted_type(at, type->record);
-    record_name_type(at, record);
-    destroy_place(in, place_at(at, record), line);
-    memory_release(in->heap, at, record, false);
+    destroy_object(in, at, type->record, line);
 }
 
 /**

@@ -3204,6 +3204,62 @@ static void check_base_init(const checker_t *c, ast_node_t *node) {
 }
 
 /**
+ * Checks the arguments of a record's constructor called by name: the
+ * constructor they fit (as for TYPE<T>(arguments): constructor_type), or
+ * one record of the TYPE, copied, for a TYPE with a copy constructor of
+ * FreeBASIC's making; with FreeBASIC's constructors alone any other is NO
+ * MATCHING OVERLOADED FUNCTION, as fbc says.
+ *
+ * @param s     the analysis
+ * @param node  the REMAKE
+ */
+static void check_remake_arguments(semantic_t *s, ast_node_t *node) {
+    const symbol_t *type = node->target;
+    if (!type->constructors && !node->a) {
+        return;
+    }
+    ast_node_t *record = ast_new(s->arena, AST_RECORD, node->line);
+    record->symbol     = (symbol_t *)type;
+    record->a          = node->a;
+    record->flags      = AST_PARENS;
+    if (type->constructors) {
+        constructor_type(s, record);
+        node->symbol = record->kind == AST_CONSTRUCT ? record->symbol : NULL;
+        node->a      = record->a;
+        node->flags |= record->flags & AST_COPY;
+        return;
+    }
+    if (!semantic_copy_made(type) || !is_copy(s, record)) {
+        semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, node->line);
+    }
+    node->flags |= AST_COPY;
+}
+
+/**
+ * Checks a record's constructor or destructor called by name (REMAKE):
+ * the record, then the constructor's arguments; a destructor takes none
+ * (EXPECTED ')', as fbc says) and may be PRIVATE only where its TYPE's
+ * members may be used (ILLEGAL MEMBER ACCESS).
+ *
+ * @param s     the analysis
+ * @param node  the REMAKE
+ */
+static void check_remake(semantic_t *s, ast_node_t *node) {
+    if (node->b) {
+        check_expression(s, node->b);
+    }
+    if (node->op == TOK_CONSTRUCTOR) {
+        check_remake_arguments(s, node);
+        return;
+    }
+    if (node->a) {
+        semantic_raise(s, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, node->line);
+    }
+    semantic_access(s, node->target->destructor, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
+    expect_defined(s, node->target->destructor, node->line);
+}
+
+/**
  * Checks the starting value of DIM Type.name, a TYPE's STATIC field, of a
  * SHARED variable, or of a STATIC variable (STATIC, or DIM and VAR in a
  * procedure written ... STATIC), which it has before the program runs
@@ -3819,6 +3875,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_BASE_INIT:
         check_base_init(c, node);
+        break;
+    case AST_REMAKE:
+        check_remake(s, node);
         break;
     case AST_END:
         if (node->a) {

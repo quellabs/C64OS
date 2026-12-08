@@ -682,6 +682,31 @@ bool semantic_copy_made(const symbol_t *type) {
 }
 
 /**
+ * Whether a TYPE has a destructor, its own or of FreeBASIC's making, as
+ * FreeBASIC gives one to a TYPE with a STRING field (not a STRING * n),
+ * an array field sized later, or a field of such a TYPE, and to one that
+ * extends a TYPE with one: v.Destructor() calls it.
+ *
+ * @param type  the TYPE
+ * @return      true if it has
+ */
+bool semantic_destructed(const symbol_t *type) {
+    if (type->destructor || (type->base && semantic_destructed(type->base))) {
+        return true;
+    }
+    for (const symbol_t *f = type->fields; f; f = f->next) {
+        bool fixed = f->node->op == TOK_STRING && f->node->c; /* STRING * n: no STRING */
+        bool own   = !(f->flags & SYM_STATIC_MEMBER) && f->kind != SYM_CONST;
+        if (own
+            && ((f->type == TYPE_STRING && !fixed) || (f->flags & SYM_DYNAMIC)
+                || (f->record && semantic_destructed(f->record)))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * How many ABSTRACT member procedures of a TYPE and its bases nothing
  * overrides, as fbc counts them (abstractcount): each ABSTRACT one adds
  * one, each that overrides an ABSTRACT one takes one away.

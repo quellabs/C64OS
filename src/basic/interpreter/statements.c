@@ -1304,7 +1304,10 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
         break;
     case AST_BASE_INIT:
         break; /* the constructor made the base's part first (record_prologue) */
-    default:   /* LABEL, DATA, SUB, FUNCTION: nothing to do here */
+    case AST_REMAKE:
+        exec_remake(in, node);
+        break;
+    default: /* LABEL, DATA, SUB, FUNCTION: nothing to do here */
         break;
     }
 }

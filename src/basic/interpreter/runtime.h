@@ -156,6 +156,7 @@ cell_t          record_make(interp_t *in, const symbol_t *type, uint32_t line);
 void            record_build(interp_t *in, uint8_t *self, const symbol_t *type, uint32_t line);
 cell_t          eval_construct(interp_t *in, const ast_node_t *node);
 void            record_prologue(interp_t *in, uint8_t *self, const symbol_t *ctor, uint32_t line);
+void            exec_remake(interp_t *in, const ast_node_t *node);
 const symbol_t *virtual_target(const symbol_t *proc, const symbol_t *type);
 void array_make(interp_t *in, place_t whole, const array_shape_t *shape, bool fixed, uint32_t line);
 void make_elements(interp_t *in, place_t whole, uint64_t from, uint32_t line);
@@ -174,6 +175,7 @@ uint8_t     *record_address(interp_t *in, const ast_node_t *node);
 /* objects.c */
 void    list_add(interp_t *in, cell_list_t *list, cell_t *cell, uint32_t line);
 void    destroy_place(interp_t *in, place_t p, uint32_t line);
+void    destroy_object(interp_t *in, uint8_t *at, const symbol_t *type, uint32_t line);
 void    objects_add(interp_t *in, place_t p, uint32_t line);
 void    objects_destroy(interp_t *in, uint32_t mark);
 void    statics_add(interp_t *in, place_t p, uint32_t line);
