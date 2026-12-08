@@ -461,6 +461,9 @@ basic_type_t pointer_deref_type(semantic_t *s, ast_node_t *node) {
     pointer_size(s, target);
     node->symbol = (symbol_t *)target;
     node->target = target->target;
+    if ((node->flags & AST_BYTE) && pointer_byte(s, node)) {
+        return TYPE_DOUBLE; /* taken as a number before, checked again */
+    }
     return target->type;
 }
 
@@ -505,6 +508,35 @@ bool pointer_index(semantic_t *s, ast_node_t *node) {
     node->a         = sum;
     node->b         = NULL;
     node->type      = pointer_deref_type(s, node);
+    return true;
+}
+
+/**
+ * Makes what a ZSTRING PTR points to (*z, z[i]) its first character, a
+ * UBYTE, where it meets a number: fbc takes a ZSTRING a pointer reaches as
+ * a UBYTE then (ast-node-bop.bas, astNewBOP; astNewASSIGN), so z[0] = 65
+ * puts in an "A" and z[1] + 0 is its code; AST_BYTE keeps it so when it
+ * is checked again. Anything else is left as it is.
+ *
+ * @param s     the analysis
+ * @param node  the expression, checked
+ * @return      true if it was one, now a number
+ */
+bool pointer_byte(semantic_t *s, ast_node_t *node) {
+    const symbol_t *target = node->kind == AST_DEREF ? node->symbol : NULL;
+    if (!target || target->type != TYPE_STRING || !(target->flags & SYM_ZSTRING) || target->width) {
+        return false;
+    }
+    symbol_t *byte = ast_alloc(s->symbols->arena, sizeof(symbol_t), node->line);
+    *byte          = (symbol_t){ .kind = SYM_VARIABLE, .line = node->line };
+    byte->type     = TYPE_DOUBLE;
+    byte->declared = TOK_UBYTE;
+    byte->flags    = target->flags & SYM_READONLY;
+    byte->size     = 1;
+    byte->align    = 1;
+    node->symbol   = byte;
+    node->type     = TYPE_DOUBLE;
+    node->flags |= AST_BYTE;
     return true;
 }
 

@@ -17910,6 +17910,46 @@ static void test_literal_addresses(void) {
 }
 
 /**
+ * Tests a character a ZSTRING PTR reaches (*z, z[i]) where it meets a
+ * number, as fbc takes it: its code, a UBYTE, given a number (rounded and
+ * wrapped), worked out with, compared, and taken by the math functions;
+ * with a string still the text.
+ */
+static void test_zstring_pointer_bytes(void) {
+    CHECK(prints("DIM s AS STRING = \"hello\"\n"
+                 "DIM z AS ZSTRING PTR = STRPTR(s)\n"
+                 "z[0] = 65: PRINT s\n"
+                 "*z = 66.7: PRINT s\n"
+                 "z[4] += 1: z[0] = 300: PRINT s\n"
+                 "z[1] = \"XY\": PRINT ASC(s, 4); LEN(s)\n"
+                 "PRINT z[1] + 0; -*z; *z = 44; z[2] & \"!\"; z[1] + \"x\"",
+                 "Aello\nCello\n,ellp\n0 5\n 88-44-1Y!XYx\n"));
+    CHECK(prints("DIM s AS STRING = \"12\"\n"
+                 "DIM z AS ZSTRING PTR = STRPTR(s)\n"
+                 "DIM n AS INTEGER = z[1]\n"
+                 "PRINT n; ABS(*z); SGN(*z); INT(*z); SQR(*z); CINT(*z); LEN(*z)\n"
+                 "DIM i AS INTEGER\n"
+                 "s = \"hello\"\n"
+                 "z = STRPTR(s)\n"
+                 "WHILE z[i] <> 0\n"
+                 "  z[i] -= 32\n"
+                 "  i += 1\n"
+                 "WEND\n"
+                 "PRINT s; i",
+                 " 50 49 1 49 7 12 2\nHELLO 5\n"));
+    CHECK(stops("DIM s AS STRING = \"hello\"\n"
+                "DIM c AS CONST ZSTRING PTR = STRPTR(s)\n"
+                "c[0] = 65",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM s AS STRING = \"hello\"\n"
+                "DIM z AS ZSTRING PTR = STRPTR(s)\n"
+                "SUB f(n AS INTEGER)\n"
+                "END SUB\n"
+                "f(*z)",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+}
+
+/**
  * SUBs and FUNCTIONs of one name, the first written OVERLOAD: the one that
  * fits the arguments best runs, by their count and types, SUBs and
  * FUNCTIONs mixed; OVERLOAD on member procedures, constructors and
@@ -28647,6 +28687,7 @@ void test_interpreter(void) {
     test_pointer_overloads();
     test_typeof_pointers();
     test_literal_addresses();
+    test_zstring_pointer_bytes();
     test_fixed_string_pointers();
     test_procedure_pointer_errors();
     test_member_procedure_pointers();

@@ -395,6 +395,8 @@ enum {
     AST_COPY        = 1 << 17, /* a RECORD that copies its one value (check_types) */
     AST_FULL        = 1 << 17, /* a NAME or MEMBER of a STRING * n read whole, its padding
                                   included, as fbc's run-time functions read it */
+    AST_BYTE        = 1 << 17, /* a DEREF of a ZSTRING PTR taken as its first character, a
+                                  UBYTE, where it meets a number (pointer_byte) */
     AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value; a CONVERT
                                   written TYPE<type> value, which converts as a starting value */
     AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */

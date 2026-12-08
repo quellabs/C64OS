@@ -1439,6 +1439,12 @@ PRINT *zp; zp[1]                      ' helloello
 A `ZSTRING PTR` points to text ended by a 0 byte: `*zp` is the text up
 to it, `zp[i]` the text from `i` on (`(*zp)[i]` is a character's
 code). Writing `*zp = "text"` puts the text and the 0 after it there.
+Where `*zp` or `zp[i]` meets a number, it is its first character's
+code, a `UBYTE`, as in FreeBASIC: `zp[0] = 65` puts in an "A" (a number
+is rounded and wrapped as for a `UBYTE`), `zp[i] -= 32`, `zp[i] <> 0`,
+`n = zp[1]` and `ABS(*zp)` (the math functions) work with codes; with a
+string, `zp[1] + "x"` or `zp[1] & "!"`, it is still the text. It is not
+passed to a number parameter (`?TYPE MISMATCH ERROR`, as in fbc).
 Pointers compare with each other and with numbers. A pointer of one type
 may be given another's value, or a number's, as fbc allows with a
 warning. `p + q`, `n - p`, `p * 2` or `p - q` of different types are

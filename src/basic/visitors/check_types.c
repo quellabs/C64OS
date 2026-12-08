@@ -593,6 +593,9 @@ static void expect_start(semantic_t *s, ast_node_t *value, const symbol_t *sym) 
     if (sym->type == TYPE_RECORD && (!record || other)) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, value->line);
     }
+    if (sym->type == TYPE_DOUBLE && !sym->target) {
+        pointer_byte(s, value); /* AS INTEGER = z[1]: the character's code */
+    }
     if (sym->type != TYPE_RECORD && value->kind != AST_RECORD) {
         convert(s, value, symbol_keyword(sym), BASIC_ERR_INVALID_DATA_TYPES);
         /* fbc's errors: a number for a string CONST is a TYPE MISMATCH. */
@@ -1401,8 +1404,8 @@ static basic_type_t unary_type(semantic_t *s, ast_node_t *node) {
         convert(s, node->a, TOK_NONE, BASIC_ERR_TYPE_MISMATCH);
         type = check_expression(s, node->a);
     }
-    if (type != TYPE_DOUBLE) {
-        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+    if (type != TYPE_DOUBLE && !pointer_byte(s, node->a)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line); /* -*z is the code's */
     }
     expect_boolean_operator(s, node);
     return TYPE_DOUBLE;
@@ -1521,8 +1524,11 @@ static basic_type_t builtin_type(semantic_t *s, ast_node_t *node) {
         }
         convert(s, arg, TOK_NONE, BASIC_ERR_INVALID_DATA_TYPES);
     }
-    if (token_operator_function(node->op) && arg && !arg->next
-        && check_expression(s, arg) == TYPE_DOUBLE && operator_on_number(s, node)) {
+    bool operand = token_operator_function(node->op) && arg && !arg->next;
+    if (operand && node->op != TOK_LEN && check_expression(s, arg) == TYPE_STRING) {
+        pointer_byte(s, arg); /* ABS(*z): a character's code, as fbc's operators take it */
+    }
+    if (operand && check_expression(s, arg) == TYPE_DOUBLE && operator_on_number(s, node)) {
         return TYPE_DOUBLE;
     }
     const builtin_t *sig = builtin_function(node->op);
@@ -1600,6 +1606,16 @@ static basic_type_t binary_type(semantic_t *s, ast_node_t *node) {
         convert_operands(s, node);
         left  = check_expression(s, node->a);
         right = check_expression(s, node->b);
+    }
+
+    /* A character a ZSTRING PTR reaches, with a number: its code (*z + 1). */
+    if (node->op != TOK_AMPERSAND && left == TYPE_STRING && right == TYPE_DOUBLE
+        && pointer_byte(s, node->a)) {
+        left = TYPE_DOUBLE;
+    }
+    if (node->op != TOK_AMPERSAND && right == TYPE_STRING && left == TYPE_DOUBLE
+        && pointer_byte(s, node->b)) {
+        right = TYPE_DOUBLE;
     }
     if (left == TYPE_DOUBLE && right == TYPE_DOUBLE && node->op != TOK_AMPERSAND) {
         expect_boolean_operator(s, node); /* TRUE + 1; TRUE & 1 joins texts */
@@ -2408,6 +2424,15 @@ static void check_assign(semantic_t *s, ast_node_t *node) {
     }
     convert_value(s, node, target);
     basic_type_t value = value_type(s, node->b);
+
+    /* A character a ZSTRING PTR reaches, and a number: its code (z[0] = 65). */
+    if (target == TYPE_STRING && value == TYPE_DOUBLE && node->op != TOK_AMPERSAND
+        && pointer_byte(s, node->a)) {
+        target = TYPE_DOUBLE;
+    }
+    if (target == TYPE_DOUBLE && value == TYPE_STRING && pointer_byte(s, node->b)) {
+        value = TYPE_DOUBLE;
+    }
 
     bool ok;
     switch (node->op) {

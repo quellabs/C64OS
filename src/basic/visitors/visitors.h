@@ -102,6 +102,7 @@ void         operator_assign(semantic_t *s, ast_node_t *node, symbol_t *op);
 uint32_t     fixed_length(semantic_t *s, const ast_node_t *typed);
 void         fixed_declare(semantic_t *s, const ast_node_t *decl, symbol_t *sym);
 void         fixed_declare_early(semantic_t *s, const ast_node_t *decl, symbol_t *sym);
+bool         pointer_byte(semantic_t *s, ast_node_t *node);
 void         fixed_expect_passable(semantic_t *s, const ast_node_t *param);
 void         fixed_read_whole(ast_node_t *node);
 bool         fixed_reads_whole(token_type_t op);
