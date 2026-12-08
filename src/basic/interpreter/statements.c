@@ -1022,8 +1022,9 @@ static void swap_characters(interp_t *in, const ast_node_t *node) {
 /**
  * Runs SWAP a, b. A number goes into the other variable fitted to its
  * type, as an assignment does, and so does a string into a STRING * n
- * or ZSTRING * n, read up to its first NUL from one (fbc's fb_StrSwap);
- * other strings and records change places, byte by byte.
+ * or ZSTRING * n, or what a ZSTRING PTR points to, read up to its first
+ * NUL from one (fbc's fb_StrSwap); other strings and records change
+ * places, byte by byte.
  *
  * @param in    the interpreter
  * @param node  the SWAP
@@ -1035,7 +1036,8 @@ static void exec_swap(interp_t *in, const ast_node_t *node) {
     }
     place_t a     = target_place(in, node->a);
     place_t b     = target_place(in, node->b);
-    bool    fixed = node->a->symbol->width || node->b->symbol->width;
+    bool    fixed = node->a->symbol->width || node->b->symbol->width
+                    || ((node->a->symbol->flags | node->b->symbol->flags) & SYM_ZSTRING);
     if (node->a->type == TYPE_DOUBLE || (node->a->type == TYPE_STRING && fixed)) {
         cell_t was_a = read_place(in, node->a, a);
         cell_t was_b = read_place(in, node->b, b);

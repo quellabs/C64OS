@@ -17950,6 +17950,40 @@ static void test_zstring_pointer_bytes(void) {
 }
 
 /**
+ * Tests SWAP of what pointers point to: *p and p[i], numbers and the
+ * text ZSTRING PTRs reach (each put into the other's memory with its NUL,
+ * as fbc's fb_StrSwap does); not through a CONST pointer.
+ */
+static void test_swap_pointers(void) {
+    CHECK(prints("DIM a AS INTEGER = 1, b AS INTEGER = 2\n"
+                 "DIM p AS INTEGER PTR = @a, q AS INTEGER PTR = @b\n"
+                 "SWAP *p, *q: PRINT a; b\n"
+                 "SWAP *p, b: PRINT a; b\n"
+                 "SWAP p[0], q[0]: PRINT a; b",
+                 " 2 1\n 1 2\n 2 1\n"));
+    CHECK(prints("DIM a AS STRING = \"hello\"\n"
+                 "DIM b AS STRING = \"world\"\n"
+                 "DIM p AS ZSTRING PTR = STRPTR(a)\n"
+                 "DIM q AS ZSTRING PTR = STRPTR(b)\n"
+                 "SWAP *p, *q: PRINT a; \" \"; b\n"
+                 "b = \"hi   \": q = STRPTR(b): q[2] = 0\n"
+                 "SWAP *p, *q\n"
+                 "PRINT ASC(a, 3); ASC(a, 4); \" \"; b\n"
+                 "DIM f AS ZSTRING * 8 = \"one\", g AS ZSTRING * 8 = \"three\"\n"
+                 "DIM r AS ZSTRING PTR = @f, t AS ZSTRING PTR = @g\n"
+                 "SWAP *r, *t: PRINT f; \" \"; g",
+                 "world hello\n0108 world\nthree one\n"));
+    CHECK(stops("DIM a AS INTEGER = 1, b AS INTEGER = 2\n"
+                "DIM c AS CONST INTEGER PTR = @a\n"
+                "SWAP *c, b",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 3));
+    CHECK(stops("DIM s AS STRING = \"hello\"\n"
+                "DIM z AS ZSTRING PTR = STRPTR(s)\n"
+                "SWAP z[0], z[1]",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+}
+
+/**
  * SUBs and FUNCTIONs of one name, the first written OVERLOAD: the one that
  * fits the arguments best runs, by their count and types, SUBs and
  * FUNCTIONs mixed; OVERLOAD on member procedures, constructors and
@@ -28688,6 +28722,7 @@ void test_interpreter(void) {
     test_typeof_pointers();
     test_literal_addresses();
     test_zstring_pointer_bytes();
+    test_swap_pointers();
     test_fixed_string_pointers();
     test_procedure_pointer_errors();
     test_member_procedure_pointers();

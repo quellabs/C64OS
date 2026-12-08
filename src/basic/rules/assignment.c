@@ -320,7 +320,7 @@ static ast_node_t *swap_operand(parser_t *p) {
     if (parser_at_statement_end(p)) {
         parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, lexer_line(&p->lx));
     }
-    return rule_primary(p);
+    return lexer_peek(&p->lx).type == TOK_STAR ? rule_prefixed(p) : rule_primary(p); /* *p */
 }
 
 /**

@@ -3601,6 +3601,15 @@ static basic_type_t swap_operand(semantic_t *s, ast_node_t *node) {
     if (node->kind == AST_INDEX) {
         return index_target(s, node);
     }
+
+    /* What a pointer points to, *p: a place, unless it is CONST. */
+    if (node->kind == AST_DEREF) {
+        basic_type_t type = check_expression(s, node);
+        if (node->symbol->flags & SYM_READONLY) {
+            semantic_raise(s, BASIC_ERR_CANNOT_MODIFY_CONSTANT, node->line);
+        }
+        return type;
+    }
     expect_converted_variable(s, node);
     const symbol_t *sym = node->symbol;
     if (node->kind == AST_NAME && sym && sym->kind == SYM_ARRAY) {
