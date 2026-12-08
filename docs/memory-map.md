@@ -112,10 +112,13 @@ a bitmap at the full resolution of an 8K screen later.
   A program picks its size (8 to 4096 pixels each way) and depth with
   `k_gfx_set`, like FreeBASIC's `SCREENRES`; it starts at 8x8 pixels per
   text cell, 32 bits. A pixel is, by depth: 32 bits `0x00RRGGBB`; 16 bits
-  RGB565; 8 bits an index into the palette. The kernel scales the bitmap up
-  to fill the text area, by a whole factor where it fits (320x200 shows
-  3 times as large on a 1280x800 screen), and shrinks one larger than the
-  screen; the border fills the rest.
+  RGB565; 8 bits an index into the palette. Today the kernel scales the
+  bitmap up to fill the text area, by a whole factor where it fits (320x200
+  shows 3 times as large on a 1280x800 screen), and shrinks one larger than
+  the screen; the border fills the rest. Planned: where the graphics card
+  can show the bitmap's size and depth, the bitmap gets a real video mode
+  of its own and fills the whole screen, and its pitch is the card's, which
+  may be more than the bytes of one row of pixels (docs/display.md).
 
 There is one text mode and any number of graphics modes. The mode register
 picks which of text memory and the bitmap is shown; the other keeps its
@@ -123,17 +126,21 @@ contents and can still be written. While the bitmap is shown, text printed
 through the KERNAL is drawn into it with the 8x8 font, as FreeBASIC prints
 in its graphics modes. Only as much as the screen needs is mapped; the rest
 of the room for text memory (960 KiB) and the bitmap (256 MiB) stays empty.
+How screen memory gets onto the monitor, and how `SCREEN` changes the real
+video mode, is in [display.md](display.md).
 
 ### Framebuffer: `0xE0000000`
 
 The screen's pixels, as the graphics card shows them, mapped write-combining
 (writes are gathered and sent in bursts, many times faster than uncached).
-**Only the kernel uses it**: programs draw in text memory and the bitmap,
-which the kernel scans 60 times a second and draws here. A program writing
-the framebuffer itself would fight that (the kernel redraws only what it
-thinks changed), so the page is not user-accessible and touching it gives
+**Only the kernel uses this address**: programs draw in text memory and the
+bitmap, which the kernel draws here. A program writing the framebuffer
+itself would fight that (the kernel redraws only what it thinks changed),
+so the page is not user-accessible and touching it gives
 `?ILLEGAL ADDRESS ERROR`. It stays at a fixed address so the kernel can map
-it with its own caching type.
+it with its own caching type. With a display driver that sets modes, this
+is all of the card's memory (VRAM); a bitmap shown in a mode of its own
+reaches its part of it through `0xD0000000` (docs/display.md).
 
 ### Device registers: `0xF0000000`
 
