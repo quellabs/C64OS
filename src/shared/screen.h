@@ -23,7 +23,8 @@
 #include <stdint.h>
 
 /* Registers and text memory sit low, so their addresses are short to type;
- * the bitmap sits high, with room for a full-resolution bitmap later. */
+ * the bitmap sits high, with room for four pages of the largest bitmap
+ * (4096x4096 at 32 bits, 64 MiB each), for SCREENSET and FLIP later. */
 #define SCREEN_REGS_BASE   0x00001000ULL /* screen_regs_t, in a 4 KiB page */
 #define SCREEN_TEXT_BASE   0x00010000ULL /* screen_cell_t[rows * cols], row by row */
 #define SCREEN_TEXT_ROOM   0x000F0000ULL /* 960 KiB, up to 0x00100000 */

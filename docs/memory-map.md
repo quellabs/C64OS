@@ -93,7 +93,9 @@ no call needed. The layout is in `src/shared/screen.h`; text colours are
 `0x00RRGGBB`, so any colour can be used. The registers and text
 memory sit low so their addresses are short to type (`POKE $10000,65` puts
 an A in the top-left corner); the bitmap sits high, where there is room for
-a bitmap at the full resolution of an 8K screen later.
+four pages of the largest bitmap (4096x4096 at 32 bits, 64 MiB each), for
+`SCREENSET` and `FLIP` later. It is address space only: just the pages the
+current bitmap uses are mapped.
 
 - **Registers** (`0x00001000`, 32-bit each): `+0x00` mode (0 text, 1
   bitmap), `+0x04` border colour, `+0x08`/`+0x0C` cursor column and row,
