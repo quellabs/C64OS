@@ -1419,6 +1419,7 @@ INTEGER PTR` points to an `INTEGER` that cannot be changed through it
 |---|---|
 | `@x`, `VARPTR(x)` | the address of a variable, an element, a field, or what a pointer points to; of a `ZSTRING * n` a `ZSTRING PTR` |
 | `STRPTR(s)`, `SADD(s)` | the address of a string's text, a `ZSTRING PTR`; 0 for an empty `STRING` |
+| `@"text"` | the address of a string in quotes' text, a `ZSTRING PTR` (also `VARPTR`, `STRPTR`, `SADD`) |
 | `*p` | what `p` points to: read, written, passed `BYREF`, as a variable is |
 | `p->x`, `p->show()` | a field or member procedure of the record `p` points to: `(*p).x` |
 | `p[i]` | what lies `i` values further on: `*(p + i)` |
@@ -1443,7 +1444,7 @@ may be given another's value, or a number's, as fbc allows with a
 warning. `p + q`, `n - p`, `p * 2` or `p - q` of different types are
 `?TYPE MISMATCH ERROR`, `*n` of a number `?EXPECTED POINTER ERROR`, `*p`
 of an `ANY PTR` `?INCOMPLETE TYPE ERROR` and `@` of anything but a
-place `?INVALID DATA TYPES ERROR`, as in FreeBASIC. `SIZEOF(*zp)` of a
+place or a string in quotes `?INVALID DATA TYPES ERROR`, as in FreeBASIC. `SIZEOF(*zp)` of a
 `ZSTRING PTR` is 1, a character's.
 
 FreeBASIC does not check what a pointer reaches: past what it points
@@ -3037,6 +3038,10 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   program's, and takes them as `""` if it is not. FreeBASIC's record
   shares the text, or points at memory that is gone, so a file written by
   an earlier run crashes it.
+- Text written through the address of a string in quotes (`DIM z AS
+  ZSTRING PTR = @"hi": *z = "yo"`) changes a copy of it, which the next
+  `@"hi"` there puts back. FreeBASIC's program crashes, as the text is in
+  memory that cannot be written.
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
 - Only what this document lists exists; anything else from FreeBASIC is a
   `?SYNTAX ERROR` at `RUN`.

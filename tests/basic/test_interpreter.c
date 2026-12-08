@@ -17884,6 +17884,32 @@ static void test_fixed_string_pointers(void) {
 }
 
 /**
+ * Tests the address of a string in quotes: a ZSTRING PTR to its text,
+ * by @, VARPTR, STRPTR and SADD, in VAR, an argument, a loop; what is
+ * written through it is put back the next time.
+ */
+static void test_literal_addresses(void) {
+    CHECK(prints("DIM z AS ZSTRING PTR = @\"hi\"\n"
+                 "PRINT *z; LEN(*z); SIZEOF(*z)\n"
+                 "PRINT *STRPTR(\"abc\"); *VARPTR(\"x\"); *SADD(\"q\"); *@\"ab\"\n"
+                 "VAR w = @\"yo\"\n"
+                 "PRINT *w",
+                 "hi 2 1\nabcxqab\nyo\n"));
+    CHECK(prints("SUB f(BYVAL p AS ZSTRING PTR)\n"
+                 "  PRINT *p;\n"
+                 "END SUB\n"
+                 "f(@\"arg\")\n"
+                 "FOR i AS INTEGER = 1 TO 2\n"
+                 "  DIM z AS ZSTRING PTR = @\"loop\"\n"
+                 "  PRINT *z;\n"
+                 "  *z = \"LOOP\"\n"
+                 "  PRINT *z;\n"
+                 "NEXT",
+                 "argloopLOOPloopLOOP"));
+    CHECK(stops("PRINT PROCPTR(\"x\")", BASIC_ERR_UNDEFINED_SYMBOL, 1));
+}
+
+/**
  * SUBs and FUNCTIONs of one name, the first written OVERLOAD: the one that
  * fits the arguments best runs, by their count and types, SUBs and
  * FUNCTIONs mixed; OVERLOAD on member procedures, constructors and
@@ -28620,6 +28646,7 @@ void test_interpreter(void) {
     test_procedure_pointer_types();
     test_pointer_overloads();
     test_typeof_pointers();
+    test_literal_addresses();
     test_fixed_string_pointers();
     test_procedure_pointer_errors();
     test_member_procedure_pointers();

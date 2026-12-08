@@ -76,7 +76,8 @@ static bool unreached(interp_t *in, const ast_node_t *node, uint64_t *address) {
  * Works out @x, VARPTR(x), STRPTR(s), SADD(s) or PROCPTR(f): the address
  * of a place, or of a string's text (0 for an empty STRING, which has
  * none); of a SUB or FUNCTION, its symbol's, which only a procedure
- * pointer uses (procedure_at).
+ * pointer uses (procedure_at). A literal's place (literal_place) gets
+ * its text again first, whatever was written through a pointer to it.
  *
  * @param in    the interpreter
  * @param node  the ADDRESS
@@ -93,6 +94,9 @@ cell_t pointer_address(interp_t *in, const ast_node_t *node) {
     }
     place_t        p  = target_place(in, node->a);
     const uint8_t *at = p.at;
+    if (p.sym->flags & SYM_LITERAL) {
+        memcpy(p.at, p.sym->node->text, p.sym->node->length); /* @"hi": its text */
+    }
     if (node->op == TOK_STRPTR && !p.sym->width && !(p.sym->flags & SYM_ZSTRING)) {
         at = (const uint8_t *)descriptor_at(in->heap, p.at)->data;
     }

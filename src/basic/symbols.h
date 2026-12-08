@@ -117,7 +117,8 @@ enum {
     SYM_RTTI          = 1 << 18,  /* a TYPE whose records know their TYPE: OBJECT, or one
                                     extending it */
     SYM_LITERAL       = 1 << 19,  /* TRUE or FALSE, FreeBASIC's own CONSTs: only a CONST may
-                                    take the name */
+                                    take the name; or the place of a string literal whose
+                                    address is taken, its text in node */
     SYM_OVERLOADED    = 1 << 20,  /* a SUB or FUNCTION of the program that others of its name
                                     may overload: the first written OVERLOAD, and those */
     SYM_VAR_LENGTH    = 1 << 21,  /* an array DIM sizes with bounds known only as it runs: as

@@ -36,6 +36,7 @@
 #include "basic/numeric.h"
 #include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
+#include "lib/lib.h"
 
 typedef struct {
     ast_visitor_t base;
@@ -505,6 +506,7 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
 }
 
 static void resolve_typeof(resolver_t *r, ast_node_t *typed);
+static void literal_place(resolver_t *r, ast_node_t *node);
 static void resolve_result(resolver_t *r, ast_node_t *node);
 static void retype(resolver_t *r, symbol_t *sym, const ast_node_t *node);
 static void parameter_defaults(resolver_t *r, const ast_node_t *node, const symbol_t *owner);
@@ -3398,8 +3400,14 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         expect_no_sub_index(r, node);
         return true;
     case AST_ADDRESS:
+        if (node->a->kind == AST_STRING && node->op != TOK_PROCPTR) {
+            literal_place(r, node);
+            return false;
+        }
         r->addressed = node->op == TOK_STRPTR ? NULL : node->a;
-        if (node->op == TOK_PROCPTR && node->a->kind == AST_NAME && !lookup(r, node->a)) {
+        bool named   = node->a->kind == AST_NAME || node->a->kind == AST_STRING; /* PROCPTR("f") */
+        if (node->op == TOK_PROCPTR && named
+            && (node->a->kind == AST_STRING || !lookup(r, node->a))) {
             semantic_raise(r->s, BASIC_ERR_UNDEFINED_SYMBOL, node->line); /* as fbc says */
         }
         return true;
@@ -3409,6 +3417,41 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     default:
         return true;
     }
+}
+
+/**
+ * Gives a string literal whose address is taken (@"hi", STRPTR("hi")) a
+ * place to be at, as fbc keeps a literal's text in the program: a global
+ * ZSTRING * n of its characters and the NUL, of no name, which holds a
+ * copy of the text (SYM_LITERAL) that pointer_address puts in it. The
+ * ADDRESS takes its address instead, a ZSTRING PTR.
+ *
+ * @param r     the pass
+ * @param node  the ADDRESS, of a STRING
+ */
+static void literal_place(resolver_t *r, ast_node_t *node) {
+    const ast_node_t *literal = node->a;
+    ast_arena_t      *arena   = r->s->symbols->arena; /* kept as the symbol is (at READY.) */
+
+    /* The text, copied: a line typed at READY. goes, its globals stay. */
+    ast_node_t *text = ast_new(arena, AST_STRING, literal->line);
+    char       *at   = ast_alloc(arena, literal->length + 1, literal->line);
+    memcpy(at, literal->text, literal->length);
+    at[literal->length] = '\0';
+    text->text          = at;
+    text->length        = literal->length;
+
+    symbol_t *sym = ast_alloc(arena, sizeof(symbol_t), literal->line);
+    *sym          = (symbol_t){ .kind = SYM_VARIABLE, .line = literal->line };
+    sym->type     = TYPE_STRING;
+    sym->declared = TOK_STRING;
+    sym->width    = literal->length + 1;
+    sym->flags    = SYM_ZSTRING | SYM_LITERAL;
+    sym->node     = text;
+    symbols_give_slot(r->s->symbols, NULL, sym);
+
+    node->a         = ast_new(r->s->arena, AST_NAME, literal->line);
+    node->a->symbol = sym;
 }
 
 /**

@@ -150,7 +150,8 @@ static void test_native(void) {
 
 /**
  * Tests pointers at READY.: one line's pointer used on another, to a
- * variable kept, and to a string's text a line gave back.
+ * variable kept, to a string's text a line gave back, and to a string
+ * in quotes, whose text stays with the line gone.
  */
 static void test_pointers(void) {
     start();
@@ -159,6 +160,8 @@ static void test_pointers(void) {
     CHECK(gives("*p += 2: PRINT x; *p", " 7 7\n"));
     CHECK(gives("DIM s AS STRING = \"abc\": DIM z AS ZSTRING PTR = STRPTR(s)", ""));
     CHECK(gives("s = STRING(100, \"x\"): PRINT *z", "?ILLEGAL ADDRESS ERROR\n"));
+    CHECK(gives("DIM t AS ZSTRING PTR = @\"kept\"", ""));
+    CHECK(gives("PRINT *t; LEN(*t)", "kept 4\n"));
 }
 
 /**
