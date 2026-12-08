@@ -33,7 +33,7 @@ not.
   modes of any size (8 to 4096 pixels each way) at 8 bits (with a
   256-colour palette), 16 or 32 bits, scaled up to fill the screen. On
   QEMU's standard VGA a bitmap set with `SCREEN` or `SCREENRES` becomes a
-  real video mode where the card can show it (Bochs VBE driver,
+  real video mode where the card can show it (`BOCHSVBE.KXT`,
   docs/display.md): `SCREEN 13` is 320x200 at 8 bits on the card, drawn
   straight into its memory. The bitmap shows instead of the text (the text
   stays and comes back), is drawn on by the program itself, with the drawing
@@ -82,21 +82,22 @@ not.
   docs/kernel-boundary.md. `SHOW DRIVES`, `SHOW PCI` and `SHOW USB` are
   BASIC's, from the kernel's device data (`k_device`); drawing is the
   library `src/gfx`, linked into BASIC and programs
-- Drivers are KERNAL extensions, files in `\EXTENSIONS\*.KXT` (docs/extensions.md):
+- KERNAL extensions: files in `\EXTENSIONS\*.KXT` (docs/extensions.md),
   PE32+ images the kernel relocates into its own half of the address space,
   code read-only and data not executable. Each has a tag that names it and
   lists the hardware it is for; the kernel walks PCI and USB and gives each
-  device to the best match. The kernel asks a driver for work with request
-  messages, as the Amiga did, and a driver reaches the kernel only through a
-  table of entry points. Without the folder the machine still starts, on
-  PS/2, and says so
-- NVMe driver (M.2 SSDs): takes every NVMe controller and reads and writes
+  device to the best match. The kernel asks an extension for work with
+  request messages, as the Amiga did, and an extension reaches the kernel
+  only through a table of entry points. Without the folder the machine
+  still starts, on PS/2, and says so. The extensions so far:
+- `NVME.KXT` (M.2 SSDs): takes every NVMe controller and reads and writes
   its drives, polled
-- SATA driver (AHCI): takes every AHCI controller over from the firmware and
+- `AHCI.KXT` (SATA): takes every AHCI controller over from the firmware and
   reads and writes the disks on its ports (48-bit addressing), polled. NVMe
   drives are found first, so a SATA disk does not move their letters
-- USB driver (xHCI): takes every xHCI controller over from the firmware and
-  finds the devices on its ports and behind hubs (hubs in hubs too), with
+- `XHCI.KXT`, `USBHUB.KXT`, `USBKBD.KXT`, `USBMSC.KXT` (USB): take every
+  xHCI controller over from the firmware and find the devices on its ports
+  and behind hubs (hubs in hubs too), with
   their descriptors. Polled, 60 times a second. USB keyboards work (boot
   protocol, US layout, with key repeat), next to a PS/2 one. USB sticks,
   card readers and external disks (Bulk-Only Transport, SCSI) are drives
@@ -220,7 +221,7 @@ src/
 │   ├── files.c/h           files and drives for programs: handles, paths, reading
 │   ├── files_write.c       opening for writing, writing, delete, rename, directories
 │   ├── devices.c/h         k_device: the hardware found, as data
-│   ├── kxt_api.c           the extension API: the KERNAL's entry points for drivers
+│   ├── kxt_api.c           the extension API: the KERNAL's entry points for extensions
 │   ├── kxt_load.c          loading the KERNAL extensions (\EXTENSIONS\*.KXT) into the extension area
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
@@ -242,18 +243,18 @@ src/
 │   ├── fat32_write.c       FAT32: creating, writing, deleting, renaming
 │   ├── fat32_internal.h    what the two FAT32 files share
 │   └── volumes.c/h         drive letters, selected drive, current directories, paths
-├── drivers/              hardware drivers
+├── drivers/              the hardware the KERNAL handles itself, and the core extensions plug into
 │   ├── timer.c/h           8254 PIT at 60 Hz
-│   ├── keyboard.c/h        key buffer shared by keyboard drivers
+│   ├── keyboard.c/h        key buffer shared by the PS/2 keyboard and USBKBD.KXT
 │   ├── ps2kbd.c/h          PS/2 keyboard (US layout)
 │   ├── pci.c/h             PCI bus: find devices, configuration space, BARs
-│   ├── kxt.c/h             devices and drivers: matching, requests (docs/extensions.md)
+│   ├── kxt.c/h             devices and extensions: matching, requests (docs/extensions.md)
 │   ├── drives.c/h          list of drives (disks); reading and writing them by request
-│   ├── usb/usb.c/h         USB core: devices the host controller finds, offered to drivers
+│   ├── usb/usb.c/h         USB core: devices the host controller finds, offered to extensions
 │   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
 │       ├── video.c/h       text memory, the border and the refresh
 │       ├── bitmap.c        the bitmap: offscreen in RAM, or native in the card's memory
-│       └── display.c       the graphics card a display driver added: its modes and palette
+│       └── display.c       the graphics card an extension added: its modes and palette
 ├── arch/x86_64/          CPU-specific code
 │   ├── entry.asm           kernel_entry: kernel stack, calls kernel_main
 │   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, ring 3 entry/exit, syscall entry
