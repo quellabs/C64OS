@@ -6,7 +6,7 @@
  * based on Marcel Sondaar's font8x8 and the IBM public-domain VGA fonts.
  * License: Public Domain.
  */
-#include "drivers/video/font.h"
+#include "gfx/font.h"
 
 const uint8_t font8x8[128][8] = {
     { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, // U+0000 (nul)

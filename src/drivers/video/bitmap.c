@@ -1,5 +1,5 @@
 #include "drivers/video/video_internal.h"
-#include "drivers/video/font.h"
+#include "gfx/font.h"
 #include "gfx/gfx.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/paging.h"

@@ -1,5 +1,5 @@
-#ifndef SIXTYFOUR_FONT_H
-#define SIXTYFOUR_FONT_H
+#ifndef SIXTYFOUR_GFX_FONT_H
+#define SIXTYFOUR_GFX_FONT_H
 
 #include <stdint.h>
 

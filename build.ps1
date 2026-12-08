@@ -1,7 +1,8 @@
 # Builds the two boot images into build/esp (the root of the boot volume):
 #   EFI/BOOT/BOOTX64.EFI  loader: src/boot + src/lib, a UEFI application
 #                         (PE32+, subsystem 10), entry efi_main
-#   SIXTYFOUR/KERNAL          kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib, src/gfx's pixels.c,
+#   SIXTYFOUR/KERNAL          kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib, src/gfx's pixels.c
+#                         and font8x8.c,
 #                         PE32+ linked at KERNEL_VIRT_BASE, entry kernel_entry
 # src/shared holds headers used by both (boot_info.h).
 #
@@ -147,9 +148,10 @@ $loader = Build-Objects @('boot', 'lib')
 Link-Image (Join-Path $esp 'EFI\BOOT\BOOTX64.EFI') $loader @(
     '-Wl,--subsystem,10', '-e', 'efi_main')
 
-# Of src/gfx the KERNAL takes only the pixel formats (pixels.c), for its
-# video driver: drawing is for BASIC and programs (docs/kernel-boundary.md).
-$pixels = @(Build-Objects @('gfx') | Where-Object { $_ -like '*\pixels.c.o' })
+# Of src/gfx the KERNAL takes only the pixel formats (pixels.c) and the font
+# (font8x8.c), for its video driver: drawing is for BASIC and programs
+# (docs/kernel-boundary.md).
+$pixels = @(Build-Objects @('gfx') | Where-Object { $_ -like '*\pixels.c.o' -or $_ -like '*\font8x8.c.o' })
 $kernel = @(Build-Objects @('kernel', 'fs', 'drivers', 'arch', 'lib')) + $pixels
 Link-Image (Join-Path $esp 'SIXTYFOUR\KERNAL') $kernel @(
     '-Wl,--subsystem,native', '-e', 'kernel_entry', "-Wl,--image-base,$kernelBase")
