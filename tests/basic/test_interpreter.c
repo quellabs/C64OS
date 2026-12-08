@@ -19989,8 +19989,8 @@ static void test_fixed_strings(void) {
 }
 
 /**
- * STRING * n and ZSTRING * n where fbc is wrong (docs/freebasic-bugs.md):
- * an array parameter of ZSTRING * n holds what is stored in it.
+ * STRING * n and ZSTRING * n where fbc is wrong (fbc's SourceForge bug
+ * 650): an array parameter of ZSTRING * n holds what is stored in it.
  */
 static void test_fixed_strings_more(void) {
     CHECK(prints("SUB p (a() AS ZSTRING * 3)\n"

@@ -147,8 +147,8 @@ bool fixed_reads_whole(token_type_t op) {
  * Checks that an array given to an array parameter of ZSTRING * n is one
  * of ZSTRING * n too, of the same n, and one given to an array parameter
  * of STRING is of STRING (TYPE MISMATCH else). fbc takes a ZSTRING * n of
- * any n, and its elements then overlap: a bug not copied
- * (docs/freebasic-bugs.md).
+ * any n, and its elements then overlap: a bug not copied (fbc's
+ * SourceForge bugs 650 and 1011).
  *
  * @param s      the analysis
  * @param param  the parameter's symbol
