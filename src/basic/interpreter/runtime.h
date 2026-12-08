@@ -22,6 +22,8 @@
  *   file_manage.c  KILL, NAME, MKDIR, RMDIR and FILECOPY;
  *   drives.c       DIR, CD, DRIVE, SHOW and the drive functions;
  *   graphics.c     graphics modes, drawing and colours;
+ *   image.c        images: IMAGECREATE, GET and the others;
+ *   put.c          PUT, and how it puts pixels;
  *   data.c         DATA, READ and RESTORE.
  */
 #ifndef SIXTYFOUR_BASIC_RUNTIME_H
@@ -47,13 +49,14 @@ typedef enum {
 
 /* interpreter.c */
 __attribute__((noreturn)) void interp_raise(interp_t *in, basic_error_code_t code, uint32_t line);
-cell_t call_typed(interp_t *in, const symbol_t *proc, const symbol_t *type, uint8_t *self,
-                  const ast_node_t *args, uint32_t line);
-cell_t eval_indirect(interp_t *in, const ast_node_t *node);
-cell_t allocate_clear(interp_t *in, const ast_node_t *node);
-cell_t interp_error_name(interp_t *in, bool module);
-cell_t graphics_pointer(const interp_t *in);
-bool   graphics_holds(const interp_t *in, uint64_t address, uint64_t size);
+cell_t          call_typed(interp_t *in, const symbol_t *proc, const symbol_t *type, uint8_t *self,
+                           const ast_node_t *args, uint32_t line);
+cell_t          eval_indirect(interp_t *in, const ast_node_t *node);
+const symbol_t *procedure_at(interp_t *in, uint64_t address, const symbol_t *type, uint32_t line);
+cell_t          allocate_clear(interp_t *in, const ast_node_t *node);
+cell_t          interp_error_name(interp_t *in, bool module);
+cell_t          graphics_pointer(const interp_t *in);
+bool            graphics_holds(const interp_t *in, uint64_t address, uint64_t size);
 cell_t call_procedure(interp_t *in, const symbol_t *proc, uint8_t *self, const ast_node_t *args,
                       uint32_t line);
 cell_t call_member(interp_t *in, const ast_node_t *member, const ast_node_t *args);
@@ -271,6 +274,32 @@ void     exec_paint(interp_t *in, const ast_node_t *node);
 void     graphics_draw(interp_t *in, const char *text, size_t length, int nested, uint32_t line);
 void     exec_draw(interp_t *in, const ast_node_t *node);
 double   graphics_point(interp_t *in, const ast_node_t *node);
+
+/* image.c */
+void     image_read(interp_t *in, uint64_t address, gfx_surface_t *s, uint32_t line);
+uint64_t image_address(interp_t *in, const ast_node_t *node, uint64_t *end);
+void     image_target(interp_t *in, const ast_node_t *image, gfx_surface_t *s, uint32_t line);
+cell_t   image_create(interp_t *in, const ast_node_t *node);
+void     image_destroy(interp_t *in, const ast_node_t *node);
+cell_t   image_info(interp_t *in, const ast_node_t *node);
+void     exec_image_get(interp_t *in, const ast_node_t *node);
+
+/* put.c: how put_block puts pixels, a PUT mode and what it takes. */
+typedef struct {
+    interp_t       *in;
+    put_mode_t      mode;
+    uint32_t        alpha;   /* ALPHA's or ADD's value, as given */
+    bool            mask;    /* ALPHA of an 8-bit image on 32 bits: an alpha mask */
+    const symbol_t *blender; /* CUSTOM's FUNCTION */
+    const symbol_t *type;    /* the procedure type it is called as */
+    uint64_t        param;   /* its parameter */
+    uint32_t        line;
+} putter_t;
+
+void put_mode(interp_t *in, const ast_node_t *mode, putter_t *p, uint32_t line);
+void put_block(const putter_t *p, const gfx_surface_t *src, uint32_t sx, uint32_t sy,
+               const gfx_surface_t *dst, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h);
+void exec_image_put(interp_t *in, const ast_node_t *node);
 
 /* data.c */
 void data_init(interp_t *in, ast_node_t *program);

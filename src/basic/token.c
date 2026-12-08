@@ -426,6 +426,8 @@ bool token_runtime(token_type_t type) {
     case TOK_FRE:
     case TOK_FREEFILE:
     case TOK_HEX:
+    case TOK_IMAGEDESTROY:
+    case TOK_IMAGEINFO:
     case TOK_INKEY:
     case TOK_KILL:
     case TOK_LEFT:
@@ -469,14 +471,15 @@ bool token_runtime(token_type_t type) {
  * procedure's name is DUPLICATED DEFINITION.
  *
  * @param type  the token type
- * @return      true for BIN, DIR, HEX, LEFT, OCT, POS, RIGHT, SCREENINFO,
- *              SLEEP and the VAL functions
+ * @return      true for BIN, DIR, HEX, IMAGEINFO, LEFT, OCT, POS, RIGHT,
+ *              SCREENINFO, SLEEP and the VAL functions
  */
 bool token_overloaded(token_type_t type) {
     switch (type) {
     case TOK_BIN:
     case TOK_DIR:
     case TOK_HEX:
+    case TOK_IMAGEINFO:
     case TOK_LEFT:
     case TOK_OCT:
     case TOK_POS:

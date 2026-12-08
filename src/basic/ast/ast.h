@@ -307,6 +307,14 @@ typedef enum {
     AST_CIRCLE,
     AST_PAINT,
     AST_DRAW,
+    AST_DRAW_STRING, /* DRAW STRING [a,] b, c, d: a the image drawn on or NULL, b the POINT,
+                        c the text, d a PUT_MODE (a the colour or NULL, d the font or NULL) */
+    AST_IMAGE_GET,   /* GET [a,] b - b->next, c: a the image read or NULL, b the POINTs,
+                        c the image to fill */
+    AST_IMAGE_PUT,   /* PUT [a,] b, c, d: a the image drawn on or NULL, b the POINT, c the
+                        image to put, d a PUT_MODE (a the part's POINTs or NULL) */
+    AST_PUT_MODE,    /* how PUT and DRAW STRING draw: whole the put_mode_t, b ALPHA's or
+                        ADD's value or CUSTOM's FUNCTION, c CUSTOM's parameter */
     AST_OPEN,
     AST_CLOSE,
     AST_GET,  /* GET #a, b, c, d: a the number, b the place or NULL, c what to fill, d the
@@ -346,6 +354,21 @@ typedef enum {
     TYPE_STRING,
     TYPE_RECORD,
 } basic_type_t;
+
+/* How PUT puts an image's pixels on what is under them (AST_PUT_MODE), as
+ * FreeBASIC's PUT modes do. BLEND is ALPHA with a value. */
+typedef enum {
+    PUT_PSET,
+    PUT_PRESET,
+    PUT_AND,
+    PUT_OR,
+    PUT_XOR,
+    PUT_TRANS,
+    PUT_ALPHA,
+    PUT_BLEND,
+    PUT_ADD,
+    PUT_CUSTOM,
+} put_mode_t;
 
 /* What an OPEN's ACCESS lets a file FOR BINARY or FOR RANDOM do (its number). */
 #define OPEN_READ  1

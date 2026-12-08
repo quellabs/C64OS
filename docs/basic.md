@@ -126,7 +126,8 @@ operators (`DECLARE FUNCTION get`, `SUB T.open`, then `v.get()`);
 
 Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
-`DATE`, `EOF`, `FRE`, `FREEFILE`, `HEX`, `INKEY`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
+`DATE`, `EOF`, `FRE`, `FREEFILE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`, `KILL`,
+`LEFT`, `LOC`, `LOCATE`, `LOF`,
 `MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
 `SCREENINFO`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`, `SCREENUNLOCK`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
@@ -134,7 +135,7 @@ rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 names are free for fields, member procedures, `TYPE`s and labels; inside
 a `TYPE`'s member procedures such a member hides the built-in
 (`left` is the field). A variable, `CONST` or parameter of such a name
-is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `HEX`, `LEFT`, `OCT`,
+is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `HEX`, `IMAGEINFO`, `LEFT`, `OCT`,
 `POS`, `RIGHT`, `SCREENINFO`, `SLEEP` and the `VAL` functions are
 overloaded: a `SUB` or
 `FUNCTION` of the program of that name is one more overload, which a call
@@ -2049,6 +2050,9 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `CIRCLE (x, y), radius, colour, start, end, aspect, F` | an ellipse around `(x, y)`; `F` fills it. `aspect` is its height over its width: above 1 the width is `radius / aspect`, otherwise the height is `radius * aspect`. Left out (or 0) it is 1 after `SCREENRES`, and after `SCREEN` what makes a circle round on a 4:3 screen (`SCREEN 13`: 0.83), as in FreeBASIC. `start` and `end`, angles in radians (0 to the right, counter-clockwise), draw an arc between them instead, which is never filled; a negative angle also draws a line from the centre to that end of the arc, for a pie slice. Any part after the radius may be left out, with its comma: `CIRCLE (40, 30), 10, , , , 0.5`. A radius of 0 or less draws nothing; one above 131070, or an angle beyond ±65535, is `?ILLEGAL FUNCTION CALL ERROR`. The pixels are FreeBASIC's |
 | `PAINT (x, y), colour, border` | fills the area around `(x, y)`: every pixel reached going left, right, up and down without crossing the `border` colour (left out: the fill colour) or the screen's edge. Nothing happens if `(x, y)` is off the screen or of the border colour. With a string in place of the colour, the area gets its pattern: 8 by 8 pixels, each as many bytes as a pixel has (1, 2 or 4), row by row, the pixel at column `x AND 7` of row `y AND 7`; a short string ends in 0 bytes. As in FreeBASIC, a pattern's border left out is `&HFFFF0000`, which at 8 bits is 0 |
 | `DRAW commands` | moves a pen by the commands of a string, drawing as it goes: see below |
+| `GET (x1, y1)-(x2, y2), image` | copies a rectangle of the screen into an image: see "Images" below |
+| `PUT (x, y), image, mode` | puts an image on the screen: see "Images" below |
+| `IMAGEDESTROY image` | gives an image's memory back |
 | `SixtyFour.Border colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own; `BORDER colour` at READY.) |
 | `SCREENINFO w, h, depth, bpp, pitch, rate, driver` | puts the graphics mode's width, height, bits and bytes per pixel, bytes per row of `SCREENPTR`'s bitmap, the screen's refresh (60) and the driver's name (`"SIXTYFOUR"`) into the variables named, `driver` a `STRING`; any may be left out. 0 and `""` in text mode, but the rate |
 | `SCREENLOCK`, `SCREENUNLOCK` | do nothing: the screen shows the bitmap's memory as it is, so drawing through `SCREENPTR` needs no lock (FreeBASIC programs call them around it) |
@@ -2056,6 +2060,8 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | Function | Gives |
 |---|---|
 | `POINT(x, y)` | a pixel's colour (a palette number at 8 bits); -1 off the screen |
+| `IMAGECREATE(width, height, colour, depth)` | a new image, as an `ANY PTR`: see "Images" below |
+| `IMAGEINFO(image, width, height, bpp, pitch, pixels, size)` | an image's facts: see "Images" below |
 | `SCREENPTR` | an `ANY PTR` to the bitmap shown, its top row's first byte: a pixel is at `y * pitch + x * bpp` (`SCREENINFO`). A pointer may reach the bitmap's bytes, no further (`?ILLEGAL ADDRESS ERROR`); 0 in text mode |
 | `CSRLIN`, `POS` | the cursor's row and column |
 | `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255, alpha `&HFF` |
@@ -2068,8 +2074,8 @@ FUNCTION CALL ERROR`. `STEP (x, y)` is relative: to where the last drawing
 ended, or, as `LINE`'s second point, to its first (`LINE (5, 5)-STEP(10,
 0)`). Each drawing statement ends at its last point, which `STEP` and
 `LINE -(x, y)` take from: `PSET`'s point, `LINE`'s second, `CIRCLE`'s
-centre, `PAINT`'s point, where `DRAW`'s pen ends; `LINE STEP -(x, y)`
-starts there too.
+centre, `PAINT`'s point, where `DRAW`'s pen ends, `GET`'s second point,
+`PUT`'s point; `LINE STEP -(x, y)` starts there too.
 
 `DRAW` moves a pen by the commands of a string, as in FreeBASIC. The pen
 starts at the last point and leaves it where it ends. Letters may be
@@ -2096,6 +2102,59 @@ alone) ends the string there, and the pen's place is then not kept as
 the last point; it is no error. A move to beyond ±65535 is `?ILLEGAL
 FUNCTION CALL ERROR`. `DRAW STRING`, FreeBASIC's drawing of text, is not
 there yet.
+
+### Images
+
+An image is a rectangle of pixels in the program's memory, laid out as
+FreeBASIC lays it out, so that a program may read and write it through
+pointers: a header of 32 bytes, eight `ULONG`s (7, the bytes per pixel,
+the width, the height, the bytes per row, then 0s), then the rows of
+pixels, top first, each padded to a multiple of 16 bytes. Its pixels
+have the form the screen's have at that depth. An image with QB's older
+header is read too: one `ULONG` whose low 3 bits are the bytes per pixel
+(0: the screen's), the next 13 the width and the top 16 the height,
+followed by rows that are not padded.
+
+| Statement or function | Does |
+|---|---|
+| `IMAGECREATE(width, height [, [colour] [, depth]])` | makes an image, filled with `colour`, of the screen's depth unless `depth` gives another (8, 16 or 32 bits); an `ANY PTR` to it. A colour left out is the one `TRANS` leaves out: 0 at 8 bits, `&HF81F` (`RGB(255, 0, 255)`) at 16, `&HFFFF00FF` at 32. As in FreeBASIC, a width or height of 0 or less, another depth, no graphics mode or too little memory gives 0, and no error |
+| `IMAGEDESTROY image` | gives the image's memory back; 0 does nothing. Memory `IMAGECREATE` did not give is `?ILLEGAL ADDRESS ERROR` |
+| `IMAGEINFO(image [, width [, height [, bpp [, pitch [, pixels [, size]]]]]])` | puts the image's width, height, bytes per pixel and per row, the address of its pixels and its bytes, header and all, into the variables given, and gives 0. For an image of 0, or a header of 0, they are -1 (`pixels` 0) and it gives 1, with no error, as in FreeBASIC. Also a statement |
+| `GET [image,] (x1, y1)-(x2, y2), dest` | copies the rectangle between the two corners, both on it, into an image at `dest`: its header, then its rows. A corner off the screen is `?ILLEGAL FUNCTION CALL ERROR`. `dest` must have room for it |
+| `PUT [image,] (x, y), source [, [(x1, y1)-(x2, y2)] [, mode]]` | puts the image at `source` with its top left corner at `(x, y)`; with corners, only that part of it (kept on the image). What falls off the screen is not put. The image must have the screen's depth (`?ILLEGAL FUNCTION CALL ERROR`), but for `ALPHA`'s alpha mask; a `source` of 0 is `?ILLEGAL FUNCTION CALL ERROR` too |
+
+An image is an `ANY PTR` (or any pointer), or an array: as its name alone,
+the image is in the array's memory from its first element on, as an
+element (`a(10)`), from that element on, so `DIM a(99) AS LONG: GET (0,
+0)-(9, 9), a` works as in QB. `GET` into an array the image does not fit
+is `?ILLEGAL FUNCTION CALL ERROR`, the header written already. Anything
+else is `?EXPECTED POINTER ERROR`. Every byte of an image is checked as
+a pointer's are: outside the program's memory it is `?ILLEGAL ADDRESS
+ERROR` (where FreeBASIC's result is undefined), and so are bytes per
+pixel other than 1, 2 or 4 (`?ILLEGAL FUNCTION CALL ERROR`).
+
+`GET`, `PUT` (and `DRAW STRING`) may take an image before their point to
+read or draw on instead of the screen: `PUT img, (0, 0), sprite, PSET`.
+An image of 0 is the screen, as in FreeBASIC. Either needs a graphics
+mode. `STEP` and the last point work as for the other statements:
+`GET`'s second corner is relative to its first; so is `PUT`'s part's.
+
+`PUT`'s mode says how each pixel of the image (`src`) is put on the one
+under it (`dst`); `XOR` if left out:
+
+| Mode | Puts |
+|---|---|
+| `PSET` | `src` |
+| `PRESET` | `NOT src`: every bit turned over |
+| `AND`, `OR`, `XOR` | `src AND dst`, `src OR dst`, `src XOR dst` |
+| `TRANS` | `src`, but nothing where `src` is the colour `IMAGECREATE` fills with: 0 at 8 bits, `&HF81F` at 16, `&HFF00FF` at 32 (with any alpha byte); at 32 bits `src`'s alpha byte becomes 0 |
+| `ALPHA` | at 32 bits, each part of `dst` (alpha included) moved towards `src`'s by `src`'s alpha / 256; at 8 and 16 bits `PSET`. An 8-bit image put so on a 32-bit screen is an alpha mask: each of its pixels becomes the alpha byte of the one under it |
+| `ALPHA, a` | each part of `dst` moved towards `src`'s by (a + 1) / 256, at 16 bits by ((a + 7) \ 8) / 32; `TRANS`'s colour left out. `a` is taken modulo 256, but 0 puts nothing. At 8 bits `TRANS` |
+| `ADD [, a]` | each part of `src` times `a` / 256 (`a` 255 if left out; at 16 bits as for `ALPHA, a`) added to `dst`'s, at most its largest; `TRANS`'s colour left out. At 8 bits `OR` |
+| `CUSTOM, f [, p]` | what `f(src, dst, p)` gives: `f` a pointer to a `FUNCTION` of `BYVAL ULONG`, `BYVAL ULONG` and `BYVAL ANY PTR` (or another pointer) that gives a `ULONG`, any other `?TYPE MISMATCH ERROR`; `p` is passed as given (0 if left out). At 16 bits the pixels go in and out as `&HRRGGBB`, as `POINT` gives them |
+
+The parts move by rounding down, as FreeBASIC's do, so the pixels are
+FreeBASIC's, but for its errors (docs/freebasic-bugs.md).
 
 FreeBASIC's mode numbers:
 
@@ -2860,7 +2919,7 @@ EXPRESSION ERROR` for an array.
 | `LOCAL SYMBOLS CAN'T BE REFERENCED` | a variable of the main program's own, not `SHARED`, in a parameter's value or a field's starting value; a `STATIC` variable of the main program for a `DIM SHARED BYREF` (*before*) |
 | `REFERENCE NOT INITIALIZED` | a `DIM BYREF` or `STATIC BYREF` without `= variable` (*before*) |
 | `ARRAY OF REFERENCES - NOT SUPPORTED YET` | dimensions after a reference's name, `DIM BYREF r(2) ...`, `REDIM BYREF r(2)` (*before*) |
-| `EXPECTED POINTER` | `*` before something that is no pointer; `ZSTRING` without a length anywhere but before `PTR`; `[` after a number variable, a record or another `s[i]` (`n[0]`, `s[0][0]`) (*before*) |
+| `EXPECTED POINTER` | `*` before something that is no pointer; an image that is no pointer or array (`PUT (0, 0), n`); `ZSTRING` without a length anywhere but before `PTR`; `[` after a number variable, a record or another `s[i]` (`n[0]`, `s[0][0]`) (*before*) |
 | `INVALID CHARACTER` | a `SUB` named with `$` (*before*) |
 | `ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a line number, `RESUME` or `LPRINT`, which only FreeBASIC's older dialects have (*before*) |
 | `ONLY VALID IN -LANG FBLITE OR QB` | `GOSUB`, also in `ON n GOSUB` (*before*) |
@@ -2868,7 +2927,7 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED END-OF-LINE` | more after a whole statement (`PRINT 1 2`, `x = 1 y = 2`, `f() = 5`, `f() + 1`), after a block's first line, after a `TYPE`'s field or member `DECLARE`; what starts no statement (`)`, `~`); a character BASIC does not use (`~`, `|`, `` ` ``, a lone `!` or `$`) where no other error is expected (`PRINT 1 ~ 2`), and `LINE`'s colour or box that cannot start there (`LINE (0, 0)-(9, 9), ~`); arguments without parentheses to a `SUB` without parameters; more after arguments in parentheses that leave one out (`p (, 5) + 1`); `ERASE a()`; `ANY`, `BYVAL` or `BYREF` as a statement; `[` after a literal, a `CONST`, a `SUB`, `MID`, an `IIF` of numbers, or a field of a `FUNCTION`'s value (`"abc"[1]`, `f().s[0]`) (*before*); `END` followed by what starts no value (`END = 3`); a field of a literal in parentheses, `(3).x` (*before*) |
 | `FUNCTION RESULT ASSIGNMENT OUTSIDE OF THE FUNCTION` | a run-time procedure's name assigned to, as a statement: `LEFT = 1`, `CLS = 3`, `STOP = 3` (*before*) |
 | `EXPECTED ',' OR ';'` | no `,` or `;` after `INPUT`'s prompt (`INPUT "N" n`), or nothing, or nothing that starts a value, after `LINE INPUT` (`LINE INPUT )`) (*before*) |
-| `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
+| `EXPECTED 'THEN'`, `EXPECTED 'TO'`, `EXPECTED ','`, `EXPECTED '-'` | the token named missing; a `(` after a `CONST`, a field or a variable without indexes, or the `()` of a whole array, ends it there, as in fbc, so the error is the one for what should have followed (`IF c(1) THEN`: `EXPECTED 'THEN'`; `PRINT c(1)`: `EXPECTED END-OF-LINE`) (*before*) |
 | `ARRAY NOT DIMENSIONED` | indexes after a variable that is no array: `x(1)` (*before*) |
 | `EXPECTED SCALAR COUNTER` | a `FOR` loop's variable written with indexes or a field: `FOR a(1) = ...`, `FOR r.n = ...`, `FOR .n = ...`, a member procedure's own field; a function called there (`FOR CINT(n) = ...`, `FOR LEN(s) = ...`); a string variable (`FOR s = ...`); a variable declared `AS CONST type`; a reference or a `BYREF` parameter; a character of a string (`FOR s[0] = ...`) (*before*) |
 | `EXPECTED RELATIONAL OPERATOR ( =, >, <, <>, <=, >= )` | anything else after `CASE IS`, `=>` too (*before*) |
@@ -3103,7 +3162,9 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
-- More graphics statements: `DRAW STRING`, `GET`/`PUT`,
-  `VIEW`/`WINDOW`, and extra pages.
+- More graphics statements: `DRAW STRING`, `VIEW`/`WINDOW`, extra pages,
+  and drawing with `PSET`, `LINE`, `CIRCLE`, `PAINT` and `DRAW` on an
+  image (`PSET img, (x, y)`), or reading it with `POINT(x, y, img)`.
+- An image given as a record whose `CAST` gives an `ANY PTR`.
 - Sound.
 - `PROCPTR(name, type)`, which picks a procedure by a type written in it.

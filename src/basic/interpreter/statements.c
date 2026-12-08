@@ -1288,6 +1288,12 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     case AST_CIRCLE:
         exec_circle(in, node);
         break;
+    case AST_IMAGE_GET:
+        exec_image_get(in, node);
+        break;
+    case AST_IMAGE_PUT:
+        exec_image_put(in, node);
+        break;
     case AST_PAINT:
         exec_paint(in, node);
         break;

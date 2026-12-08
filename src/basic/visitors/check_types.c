@@ -1080,12 +1080,17 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
  * The error for a call of a built-in with too few or too many arguments:
  * ARGUMENT COUNT MISMATCH; for CHR, ERR and a run-time procedure of
  * FreeBASIC's without parameters EXPECTED ')', and for an overloaded one NO MATCHING
- * OVERLOADED FUNCTION, as fbc says.
+ * OVERLOADED FUNCTION, as fbc says. fbc reads IMAGECREATE's by its own
+ * rule: EXPECTED ',' for too few, EXPECTED ')' for too many.
  *
- * @param sig  the built-in's signature
- * @return     the error
+ * @param sig    the built-in's signature
+ * @param count  how many arguments it was given
+ * @return       the error
  */
-static basic_error_code_t count_error(const builtin_t *sig) {
+static basic_error_code_t count_error(const builtin_t *sig, uint32_t count) {
+    if (sig->keyword == TOK_IMAGECREATE) {
+        return count < sig->min ? BASIC_ERR_EXPECTED_COMMA : BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS;
+    }
     if (sig->keyword == TOK_CHR) {
         return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS; /* fbc reads 32 codes at most */
     }
@@ -1139,10 +1144,10 @@ static void expect_overload_fits(semantic_t *s, const builtin_t *sig, const ast_
 static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args, uint32_t line) {
     uint32_t count = ast_list_count(args);
     if ((count < sig->min || count > sig->max) && token_runtime(sig->keyword)) {
-        semantic_raise_early(s, count_error(sig), line); /* fbc's at the list's end */
+        semantic_raise_early(s, count_error(sig, count), line); /* fbc's at the list's end */
     }
     if (count < sig->min || count > sig->max) {
-        semantic_raise(s, count_error(sig), line);
+        semantic_raise(s, count_error(sig, count), line);
     }
 
     /* INSTR(s, find) leaves out its first argument, INSTR(start, s, find). */
@@ -1729,7 +1734,7 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_BUILTIN:
         type = builtin_type(s, node);
         if (node->op == TOK_ALLOCATE || node->op == TOK_CALLOCATE || node->op == TOK_REALLOCATE
-            || node->op == TOK_CLEAR || node->op == TOK_SCREENPTR) {
+            || node->op == TOK_CLEAR || node->op == TOK_SCREENPTR || node->op == TOK_IMAGECREATE) {
             node->target = pointer_any(s, node->line); /* ANY PTR */
         }
         if (node->op == TOK_ERFN || node->op == TOK_ERMN) {
@@ -3124,6 +3129,128 @@ static void check_paint(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Checks an image a graphics statement takes, as fbc does: a pointer,
+ * whose value is the image's address; or an array, as its name alone or
+ * one of its elements, the image then in the array's memory from there
+ * on (an element that is a pointer is a pointer). Anything else is
+ * EXPECTED POINTER, before a parse error after it on its line.
+ *
+ * @param s      the analysis
+ * @param image  the image's expression
+ */
+static void expect_image(semantic_t *s, ast_node_t *image) {
+    if (whole_array(s, image)) {
+        return;
+    }
+    check_expression(s, image);
+    if (image->flags & AST_HALTED) {
+        return; /* past a parse error: that error stands */
+    }
+    bool element = symbols_is_place(image) && image->symbol && image->symbol->kind == SYM_ARRAY;
+    if (!image->target && !element) {
+        /* fbc says so as it reads the image, before what follows it. */
+        semantic_raise_early(s, BASIC_ERR_EXPECTED_POINTER, image->line);
+    }
+}
+
+/**
+ * Checks points: their coordinates are numbers.
+ *
+ * @param s      the analysis
+ * @param point  the first POINT, the others following it
+ */
+static void check_points(semantic_t *s, const ast_node_t *point) {
+    for (; point; point = point->next) {
+        expect(s, point->a, TYPE_DOUBLE);
+        expect(s, point->b, TYPE_DOUBLE);
+    }
+}
+
+/**
+ * Whether a parameter is a BYVAL one of a type, as PUT's CUSTOM FUNCTION
+ * must have them.
+ *
+ * @param param  the parameter, or NULL
+ * @param type   the type keyword (TOK_PTR for any pointer)
+ * @return       true if it is
+ */
+static bool byval_of(const ast_node_t *param, token_type_t type) {
+    return param && param->op == type && !semantic_byref(param);
+}
+
+/**
+ * Checks CUSTOM's FUNCTION, as fbc does: a pointer to a FUNCTION of
+ * three BYVAL parameters, two ULONGs and a pointer, that gives a ULONG.
+ * Anything else is TYPE MISMATCH.
+ *
+ * @param s     the analysis
+ * @param func  the FUNCTION's expression
+ */
+static void expect_blender(semantic_t *s, ast_node_t *func) {
+    check_expression(s, func);
+    const symbol_t   *f      = func->target;
+    const ast_node_t *params = f && f->kind == SYM_FUNCTION ? f->node->a : NULL;
+    bool fits = params && f->declared == TOK_ULONG && byval_of(params, TOK_ULONG)
+                && byval_of(params->next, TOK_ULONG) && byval_of(params->next->next, TOK_PTR)
+                && !params->next->next->next;
+    if (!fits) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, func->line);
+    }
+}
+
+/**
+ * Checks a PUT_MODE: ALPHA's or ADD's value is a number, CUSTOM's
+ * FUNCTION one that blends (expect_blender), its parameter a number or
+ * pointer. DRAW STRING's colour is a number, its font an image.
+ *
+ * @param s     the analysis
+ * @param mode  the PUT_MODE
+ */
+static void check_put_mode(semantic_t *s, ast_node_t *mode) {
+    if (mode->a && mode->a->kind != AST_POINT) {
+        expect(s, mode->a, TYPE_DOUBLE);
+    }
+    check_points(s, mode->a && mode->a->kind == AST_POINT ? mode->a : NULL);
+    if (mode->d) {
+        expect_image(s, mode->d);
+    }
+    if (mode->whole == PUT_CUSTOM) {
+        expect_blender(s, mode->b);
+    } else if (mode->b) {
+        expect(s, mode->b, TYPE_DOUBLE);
+    }
+    if (mode->c) {
+        expect(s, mode->c, TYPE_DOUBLE);
+    }
+}
+
+/**
+ * Checks GET, PUT or DRAW STRING, the graphics statements with images:
+ * the image drawn on, the points, the image put or filled (DRAW STRING's
+ * text, a string), and how it draws.
+ *
+ * @param s     the analysis
+ * @param node  the IMAGE_GET, IMAGE_PUT or DRAW_STRING
+ */
+static void check_image_statement(semantic_t *s, ast_node_t *node) {
+    if (node->a) {
+        expect_image(s, node->a);
+    }
+    if (!node->b) {
+        return; /* cut short after the image, for a parse error (image_in_front) */
+    }
+    check_points(s, node->b);
+    if (node->kind == AST_DRAW_STRING) {
+        expect(s, node->c, TYPE_STRING);
+    } else {
+        expect_image(s, node->c);
+    }
+    if (node->d) {
+        check_put_mode(s, node->d);
+    }
+}
+
+/**
  * Checks a command statement. One named as an overloaded run-time
  * procedure is the program's SUB or FUNCTION of that name if the
  * arguments fit it; a run-time FUNCTION's call there (left("A", 1)) gives
@@ -4009,6 +4136,11 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_DRAW:
         expect(s, node->a, TYPE_STRING);
+        break;
+    case AST_DRAW_STRING:
+    case AST_IMAGE_GET:
+    case AST_IMAGE_PUT:
+        check_image_statement(s, node);
         break;
     case AST_OPEN:
         expect(s, node->a, TYPE_STRING);

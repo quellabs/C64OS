@@ -713,6 +713,63 @@ static void put_graphics(writer_t *w, const ast_node_t *node) {
 }
 
 /**
+ * Writes a PUT_MODE, as written: its word, and its value, or CUSTOM's
+ * FUNCTION and parameter.
+ *
+ * @param w     the writer
+ * @param mode  the PUT_MODE
+ */
+static void put_mode(writer_t *w, const ast_node_t *mode) {
+    static const char *const words[] = { "PSET",  "PRESET", "AND",   "OR",  "XOR",
+                                         "TRANS", "ALPHA",  "ALPHA", "ADD", "CUSTOM" };
+    put(w, " ");
+    put(w, words[mode->whole]);
+    put_part(w, mode->b);
+    put_part(w, mode->c);
+}
+
+/**
+ * Writes GET, PUT or DRAW STRING: (GET [image] point - point image),
+ * (PUT [image] point image [point - point] mode), (DRAW STRING [image]
+ * point text colour font mode), a part left out before one that is there
+ * as "_".
+ *
+ * @param w     the writer
+ * @param node  the IMAGE_GET, IMAGE_PUT or DRAW_STRING
+ */
+static void put_image_statement(writer_t *w, const ast_node_t *node) {
+    const ast_node_t *mode = node->d;
+    put_head(w, node->kind == AST_IMAGE_GET   ? "GET"
+                : node->kind == AST_IMAGE_PUT ? "PUT"
+                                              : "DRAW STRING");
+    if (node->a) {
+        put(w, " [");
+        put_node(w, node->a);
+        put(w, "]");
+    }
+    put_part(w, node->b);
+    if (node->kind == AST_IMAGE_GET && node->b) {
+        put(w, " -");
+        put_part(w, node->b->next);
+    }
+    put_part(w, node->c);
+    if (mode && node->kind == AST_IMAGE_PUT && mode->a) {
+        put_part(w, mode->a);
+        put(w, " -");
+        put_part(w, mode->a->next);
+    }
+    if (mode && node->kind == AST_DRAW_STRING) {
+        put(w, !mode->a && mode->d ? " _" : "");
+        put_part(w, mode->a);
+        put_part(w, mode->d);
+    }
+    if (mode) {
+        put_mode(w, mode);
+    }
+    put(w, ")");
+}
+
+/**
  * Writes CIRCLE: (CIRCLE centre colour radius start end aspect F), a
  * part left out before one that is there as "_".
  *
@@ -1000,6 +1057,11 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         put_part(w, node->c);
         put_part(w, node->d);
         put(w, ")");
+        break;
+    case AST_DRAW_STRING:
+    case AST_IMAGE_GET:
+    case AST_IMAGE_PUT:
+        put_image_statement(w, node);
         break;
     case AST_DRAW:
         put_head(w, "DRAW");

@@ -890,6 +890,8 @@ static basic_error_code_t expected_error(token_type_t type) {
         return BASIC_ERR_EXPECTED_TO;
     case TOK_COMMA:
         return BASIC_ERR_EXPECTED_COMMA;
+    case TOK_MINUS:
+        return BASIC_ERR_EXPECTED_MINUS;
     case TOK_IDENTIFIER:
         return BASIC_ERR_EXPECTED_IDENTIFIER;
     default:

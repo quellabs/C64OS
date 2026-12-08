@@ -199,8 +199,7 @@ void zstring_write(interp_t *in, uint8_t *at, const basic_string_t *s, uint32_t 
  * @param line     the program line, for the error
  * @return         the SUB or FUNCTION
  */
-static const symbol_t *procedure_at(interp_t *in, uint64_t address, const symbol_t *type,
-                                    uint32_t line) {
+const symbol_t *procedure_at(interp_t *in, uint64_t address, const symbol_t *type, uint32_t line) {
     if (!address) {
         interp_raise(in, BASIC_ERR_NULL_POINTER_ACCESS, line);
     }

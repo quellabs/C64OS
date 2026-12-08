@@ -6,12 +6,16 @@
  *   CIRCLE [STEP] (x, y), radius [, [colour] [, [start] [, [end] [, [aspect] [, F]]]]]
  *   PAINT [STEP] (x, y) [, [colour | pattern] [, border]]
  *   DRAW commands
+ *   GET [image,] [STEP] (x1, y1) - [STEP] (x2, y2), image
+ *   PUT [image,] [STEP] (x, y), image [, [(x1, y1) - [STEP] (x2, y2)] [, mode]]
  * A point written STEP is relative: to where the last drawing ended, or
  * for LINE's second point to its first. LINE without a start point (or
  * with STEP alone) starts where the last drawing ended, as in FreeBASIC.
- * B, BF and F are plain words, not keywords.
+ * B, BF and F are plain words, not keywords; so are PUT's modes TRANS,
+ * ALPHA, ADD and CUSTOM.
  */
 #include "basic/rules/rules.h"
+#include "lib/lib.h"
 
 /**
  * Reads a point: (x, y).
@@ -215,6 +219,135 @@ ast_node_t *rule_paint(parser_t *p) {
 }
 
 /**
+ * Reads the image a statement draws on or reads, if one comes before its
+ * point: "image," where no "(" or STEP comes. A number or a string
+ * cannot be one: EXPECTED POINTER, as fbc says, at once. Where the source
+ * was stopped for a parse error right after it (lexer_halted), the
+ * statement ends there, so that the analysis checks the image first, as
+ * fbc does (PUT n: EXPECTED POINTER for an n that is no pointer).
+ *
+ * @param p  the parser
+ * @return   the image's expression, or NULL for the screen
+ */
+static ast_node_t *image_in_front(parser_t *p) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    if (next == TOK_PAREN_OPEN || next == TOK_STEP || lexer_halted(&p->lx)) {
+        return NULL;
+    }
+    ast_node_t *image   = rule_expression(p);
+    bool        literal = image->kind == AST_NUMBER || image->kind == AST_STRING;
+    if (literal && !(image->flags & AST_HALTED)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_POINTER, image->line);
+    }
+    if (!lexer_halted(&p->lx)) {
+        lexer_match(&p->lx, TOK_COMMA);
+    }
+    return image;
+}
+
+/**
+ * Whether a statement ends after the image in front of its point, the
+ * source stopped there (image_in_front).
+ *
+ * @param p     the parser
+ * @param node  the statement, its image read
+ * @return      true if it does
+ */
+static bool cut_after_image(const parser_t *p, const ast_node_t *node) {
+    return node->a && lexer_halted(&p->lx);
+}
+
+/**
+ * Whether a token is one of PUT's mode words, written in any letters.
+ *
+ * @param p     the parser
+ * @param t     the token
+ * @param word  the word, in capitals
+ * @return      true if it is
+ */
+static bool mode_word(const parser_t *p, token_t t, const char *word) {
+    ast_node_t name = { .text = p->lx.source + t.offset, .length = t.length };
+    return t.type == TOK_IDENTIFIER && parser_same_name(&name, word, (uint32_t)strlen(word));
+}
+
+/**
+ * Reads the value ALPHA or ADD may have after a comma.
+ *
+ * @param p     the parser
+ * @param mode  the PUT_MODE: gets the value as b, and BLEND for ALPHA's
+ */
+static void mode_value(parser_t *p, ast_node_t *mode) {
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        mode->b = rule_expression(p);
+        if (mode->whole == PUT_ALPHA) {
+            mode->whole = PUT_BLEND;
+        }
+    }
+}
+
+/**
+ * Reads a PUT mode: PSET, PRESET, AND, OR, XOR, TRANS, ALPHA [, alpha],
+ * ADD [, alpha] or CUSTOM, function [, parameter]. Anything else is
+ * SYNTAX, as in fbc.
+ *
+ * @param p     the parser
+ * @param mode  the PUT_MODE, which gets it
+ */
+static void put_mode(parser_t *p, ast_node_t *mode) {
+    static const struct {
+        const char *word;
+        put_mode_t  mode;
+    } words[] = {
+        { "TRANS",  PUT_TRANS  },
+        { "ALPHA",  PUT_ALPHA  },
+        { "ADD",    PUT_ADD    },
+        { "CUSTOM", PUT_CUSTOM },
+    };
+
+    static const token_type_t keywords[] = { TOK_PSET, TOK_PRESET, TOK_AND, TOK_OR, TOK_XOR };
+    token_t                   t          = lexer_next(&p->lx);
+    for (int i = 0; i < 5; i++) {
+        if (t.type == keywords[i]) {
+            mode->whole = PUT_PSET + i; /* in put_mode_t's order */
+            return;
+        }
+    }
+    int i = 0;
+    while (i < 4 && !mode_word(p, t, words[i].word)) {
+        i++;
+    }
+    if (i == 4) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    }
+
+    /* CUSTOM names its FUNCTION, and may give it a parameter. */
+    mode->whole = words[i].mode;
+    if (mode->whole != PUT_CUSTOM) {
+        mode_value(p, mode);
+        return;
+    }
+    lexer_match(&p->lx, TOK_COMMA);
+    mode->b = rule_expression(p);
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        mode->c = rule_expression(p);
+    }
+}
+
+/**
+ * Makes a PUT_MODE node.
+ *
+ * @param p     the parser
+ * @param mode  the mode it starts with
+ * @param line  its line
+ * @return      the node
+ */
+static ast_node_t *mode_node(parser_t *p, put_mode_t mode, uint32_t line) {
+    ast_node_t *node = parser_node(p, AST_PUT_MODE, line);
+    node->whole      = mode;
+    return node;
+}
+
+/**
  * Reads DRAW commands. DRAW STRING, FreeBASIC's text drawing, is not
  * there yet: SYNTAX.
  *
@@ -229,4 +362,81 @@ ast_node_t *rule_draw(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_DRAW, t.line);
     node->a          = rule_expression(p);
     return node;
+}
+
+/**
+ * Reads two points with "-" between them, the second of which may be
+ * written STEP: GET's, and the part of an image PUT puts.
+ *
+ * @param p      the parser
+ * @param first  the first point
+ * @return       it, with the second as next
+ */
+static ast_node_t *point_pair(parser_t *p, ast_node_t *first) {
+    lexer_match(&p->lx, TOK_MINUS);
+    first->next = point(p, step(p));
+    return first;
+}
+
+/**
+ * Reads GET [image,] [STEP] (x1, y1) - [STEP] (x2, y2), image: the
+ * graphics statement, GET taken.
+ *
+ * @param p     the parser
+ * @param line  GET's line
+ * @return      its IMAGE_GET node
+ */
+static ast_node_t *image_get(parser_t *p, uint32_t line) {
+    ast_node_t *node = parser_node(p, AST_IMAGE_GET, line);
+    node->a          = image_in_front(p);
+    if (cut_after_image(p, node)) {
+        return node;
+    }
+    node->b = point_pair(p, point(p, step(p)));
+    lexer_match(&p->lx, TOK_COMMA);
+    node->c = rule_expression(p);
+    return node;
+}
+
+/**
+ * Reads PUT [image,] [STEP] (x, y), image [, [(x1, y1) - [STEP] (x2, y2)]
+ * [, mode]]: the graphics statement, PUT taken. The mode is XOR if not
+ * given; after the part, its comma may end the statement.
+ *
+ * @param p     the parser
+ * @param line  PUT's line
+ * @return      its IMAGE_PUT node
+ */
+static ast_node_t *image_put(parser_t *p, uint32_t line) {
+    ast_node_t *node = parser_node(p, AST_IMAGE_PUT, line);
+    node->a          = image_in_front(p);
+    if (cut_after_image(p, node)) {
+        return node;
+    }
+    node->b = point(p, step(p));
+    lexer_match(&p->lx, TOK_COMMA);
+    node->c = rule_expression(p);
+    node->d = mode_node(p, PUT_XOR, line);
+    if (!lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        return node;
+    }
+    if (lexer_peek(&p->lx).type == TOK_PAREN_OPEN) {
+        node->d->a = point_pair(p, point(p, false));
+        if (!lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+            return node;
+        }
+    }
+    put_mode(p, node->d);
+    return node;
+}
+
+/**
+ * Reads the graphics GET or PUT, which has no "#" after it, as in fbc.
+ *
+ * @param p  the parser, at GET or PUT
+ * @return   its IMAGE_GET or IMAGE_PUT node
+ */
+ast_node_t *rule_image_get_put(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    return t.type == TOK_GET ? image_get(p, t.line) : image_put(p, t.line);
 }

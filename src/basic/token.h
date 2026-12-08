@@ -125,6 +125,9 @@
     X(HEX, "HEX")                   \
     X(IF, "IF")                     \
     X(IIF, "IIF")                   \
+    X(IMAGECREATE, "IMAGECREATE")   \
+    X(IMAGEDESTROY, "IMAGEDESTROY") \
+    X(IMAGEINFO, "IMAGEINFO")       \
     X(IMP, "IMP")                   \
     X(IMPLEMENTS, "IMPLEMENTS")     \
     X(INKEY, "INKEY")               \

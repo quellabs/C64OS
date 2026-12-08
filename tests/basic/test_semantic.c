@@ -991,6 +991,21 @@ static void test_builtins(void) {
     CHECK(fails("SCREENINFO 1", BASIC_ERR_SYNTAX, 1));
     CHECK(passes("PSET (1, 2), 3: LINE -(4, 5), , B"));
     CHECK(fails("PSET (1, \"2\")", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(passes("DIM p AS ANY PTR, a(9) AS LONG\n"
+                 "GET (0, 0)-(1, 1), a(2): PUT (0, 0), a: PUT p, (0, 0), p"));
+    CHECK(fails("DIM x AS LONG\nPUT (1, 2), x", BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(fails("DIM x AS LONG\nPUT x", BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(fails("DIM p AS ANY PTR\nPUT p", BASIC_ERR_EXPECTED_COMMA, 2));
+    CHECK(fails("DIM p AS ANY PTR\nPUT (1, 2), p, CUSTOM, 5", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(fails("FUNCTION f(BYVAL a AS ULONG, BYVAL b AS ULONG, BYVAL c AS INTEGER) AS ULONG\n"
+                "  RETURN 0\n"
+                "END FUNCTION\n"
+                "DIM p AS ANY PTR\n"
+                "PUT (1, 2), p, CUSTOM, @f",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("DIM p AS ANY PTR = IMAGECREATE(1)", BASIC_ERR_EXPECTED_COMMA, 1));
+    CHECK(fails("DIM p AS ANY PTR = IMAGECREATE(1, 2, 3, 4, 5)",
+                BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
     CHECK(passes("DIM s AS STRING\nOPEN \"F\" FOR INPUT AS #1\nLINE INPUT #1, s\nCLOSE #1"));
     CHECK(fails("OPEN 1 FOR INPUT AS #1", BASIC_ERR_TYPE_MISMATCH, 1));
 }

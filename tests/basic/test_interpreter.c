@@ -5305,6 +5305,117 @@ static void test_circle(void) {
 }
 
 /**
+ * Tests images: IMAGECREATE and IMAGEINFO, GET into an image and into an
+ * array, PUT in its modes, of a part, on an image of 0 (the screen);
+ * CUSTOM's FUNCTION; the 32-bit blends; the pixels checked against
+ * fbc's.
+ */
+static void test_images(void) {
+    CHECK(prints("SCREENRES 16, 16\n"
+                 "DIM o AS STRING\n"
+                 "DIM p AS ANY PTR = IMAGECREATE(3, 2, 5)\n"
+                 "DIM AS LONG w, h, b, pi, sz\n"
+                 "DIM d AS ANY PTR\n"
+                 "o = STR(IMAGEINFO(p, w, h, b, pi, d, sz)) & STR(w) & STR(h) & STR(b) & STR(pi)"
+                 " & STR(d - p) & STR(sz)\n"
+                 "PUT (1, 1), p, PSET\n"
+                 "LINE (5, 5)-(7, 7), 9, BF\n"
+                 "PSET (6, 6), 2\n"
+                 "DIM q AS ANY PTR = IMAGECREATE(3, 3)\n"
+                 "GET (5, 5)-STEP(2, 2), q\n"
+                 "PUT (10, 1), q, TRANS\n"
+                 "PUT (0, 10), q, (1, 1)-(2, 2), XOR\n"
+                 "PUT STEP (3, 0), p, OR\n"
+                 "DIM z AS ANY PTR\n"
+                 "PUT z, (12, 12), p\n"
+                 "o &= STR(POINT(1, 1)) & STR(POINT(11, 2)) & STR(POINT(0, 10)) & STR(POINT(1, 11))"
+                 " & STR(POINT(3, 10)) & STR(POINT(12, 12))\n"
+                 "IMAGEDESTROY p\n"
+                 "IMAGEDESTROY q\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 16x16x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000>"
+                 "0321163264522955\n"));
+    CHECK(prints("SCREENRES 16, 16\n"
+                 "DIM a(0 TO 23) AS LONG\n"
+                 "LINE (0, 0)-(3, 3), 4, BF\n"
+                 "PSET (1, 2), 7\n"
+                 "GET (0, 0)-(3, 3), a\n"
+                 "PUT (6, 6), a, PSET\n"
+                 "PUT (10, 6), a(0), (1, 1)-STEP(1, 1), PSET\n"
+                 "PRINT a(0); a(1); a(2); a(3); a(4); a(8); POINT(7, 8); POINT(10, 7)",
+                 "<GFX 16x16x8><MODE 1><00000F/000000> 7 1 4 4 16 6737203677\n"));
+    CHECK(prints("FUNCTION mix(BYVAL s AS ULONG, BYVAL d AS ULONG, BYVAL p AS ANY PTR) AS ULONG\n"
+                 "  RETURN s + d * 2 + *CAST(INTEGER PTR, p)\n"
+                 "END FUNCTION\n"
+                 "SCREENRES 16, 16\n"
+                 "DIM k AS INTEGER = 1\n"
+                 "DIM p AS ANY PTR = IMAGECREATE(2, 2, 3)\n"
+                 "LINE (0, 0)-(5, 5), 1, BF\n"
+                 "PUT (1, 1), p, CUSTOM, @mix, @k\n"
+                 "PUT (3, 3), p, ADD\n"
+                 "PRINT POINT(1, 1); POINT(3, 3); POINT(4, 4)",
+                 "<GFX 16x16x8><MODE 1><00000F/000000>633\n"));
+    CHECK(prints("SCREENRES 16, 16, 32\n"
+                 "DIM p AS ANY PTR = IMAGECREATE(1, 1, &H80FF8040)\n"
+                 "LINE (0, 0)-(7, 7), &HFF204060, BF\n"
+                 "PUT (0, 0), p, ALPHA\n"
+                 "PUT (1, 0), p, ALPHA, 64\n"
+                 "PUT (2, 0), p, ADD, 128\n"
+                 "PUT (3, 0), p, PRESET\n"
+                 "PUT (4, 0), p, TRANS\n"
+                 "PRINT HEX(POINT(0, 0)); \" \"; HEX(POINT(1, 0)); \" \"; HEX(POINT(2, 0)); \" \";"
+                 " HEX(POINT(3, 0)); \" \"; HEX(POINT(4, 0))",
+                 "<GFX 16x16x32><MODE 1><FFFFFFFF/FF000000>"
+                 "BF8F6050 DE585057 FF9F8080 7F007FBF FF8040\n"));
+}
+
+/**
+ * Tests what GET, PUT and the image functions take: no graphics mode,
+ * a rectangle off the screen, an array too small, depths that differ, an
+ * image of 0, memory that is no image's; IMAGECREATE's and IMAGEINFO's
+ * answers without an error, as fbc's.
+ */
+static void test_image_errors(void) {
+    CHECK(prints("DIM AS LONG w = 5\n"
+                 "PRINT IMAGECREATE(2, 2); IMAGEINFO(0, w); w",
+                 "0 1-1\n"));
+    CHECK(prints("SCREENRES 16, 16\n"
+                 "PRINT IMAGECREATE(0, 2); IMAGECREATE(2, 2, , 24)",
+                 "<GFX 16x16x8><MODE 1><00000F/000000>00\n"));
+    CHECK(stops("DIM p AS ANY PTR\n"
+                "PUT (0, 0), p",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 2));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "DIM p AS ANY PTR = IMAGECREATE(4, 4)\n"
+                "GET (0, 0)-(16, 1), p",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "DIM a(0 TO 22) AS LONG\n"
+                "GET (0, 0)-(3, 3), a",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "DIM p AS ANY PTR = IMAGECREATE(2, 2, , 32)\n"
+                "PUT (0, 0), p",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "DIM p AS ANY PTR\n"
+                "PUT (0, 0), p",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "DIM p AS ANY PTR\n"
+                "GET (0, 0)-(1, 1), p",
+                BASIC_ERR_NULL_POINTER_ACCESS, 3));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "DIM n AS LONG = 7\n"
+                "PUT (0, 0), @n",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+    CHECK(stops("DIM n AS LONG\n"
+                "IMAGEDESTROY @n",
+                BASIC_ERR_ILLEGAL_ADDRESS, 2));
+}
+
+/**
  * Tests PAINT and DRAW: a fill as far as a border, around it to the
  * screen's edges, with a pattern; DRAW's moves, N and B, and a command
  * without its number ending the string; the pixels checked against
@@ -28889,6 +29000,8 @@ void test_interpreter(void) {
     test_graphics_points();
     test_circle();
     test_paint_draw();
+    test_images();
+    test_image_errors();
     test_file_names_at();
     test_binary_files();
     test_random_files();

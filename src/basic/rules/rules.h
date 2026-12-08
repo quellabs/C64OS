@@ -136,6 +136,7 @@ ast_node_t *rule_line(parser_t *p);
 ast_node_t *rule_circle(parser_t *p);
 ast_node_t *rule_paint(parser_t *p);
 ast_node_t *rule_draw(parser_t *p);
+ast_node_t *rule_image_get_put(parser_t *p);
 ast_node_t *rule_file_number(parser_t *p);
 ast_node_t *rule_open(parser_t *p);
 ast_node_t *rule_close(parser_t *p);

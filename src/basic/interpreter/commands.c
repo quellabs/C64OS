@@ -224,6 +224,12 @@ void exec_command(interp_t *in, const ast_node_t *node) {
     case TOK_DEALLOCATE:
         allocate_free(in, node);
         break;
+    case TOK_IMAGEDESTROY:
+        image_destroy(in, node);
+        break;
+    case TOK_IMAGEINFO:
+        image_info(in, node); /* the LONG it gives is let go */
+        break;
     case TOK_HELP:
         in->io->write(in->io, help_text, sizeof help_text - 1);
         break;

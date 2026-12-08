@@ -628,7 +628,7 @@ static void test_graphics(void) {
     CHECK(tree_is("LINE (0, 0)-(9, 9), 1,", "(LINE (0, 0) (9, 9) 1)"));
     CHECK(fails("LINE (0, 0)-(9, 9), ~", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("PSET 10, 20", false, BASIC_ERR_SYNTAX, 1));
-    CHECK(fails("LINE (0, 0), (9, 9)", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("LINE (0, 0), (9, 9)", false, BASIC_ERR_EXPECTED_MINUS, 1));
     CHECK(tree_is("PRESET STEP (1, 2): PRESET (3, 4), 5",
                   "(PRESET STEP (1, 2)) (PRESET (3, 4) 5)"));
     CHECK(tree_is("LINE STEP (1, 1)-STEP (2, 2), 3, B, 255",
@@ -644,6 +644,19 @@ static void test_graphics(void) {
     CHECK(fails("CIRCLE (1, 2)", false, BASIC_ERR_EXPECTED_COMMA, 1));
     CHECK(tree_is("PAINT (1, 2): PAINT STEP (1, 2), 3, 4", "(PAINT (1, 2)) (PAINT STEP (1, 2) 3 4)"));
     CHECK(tree_is("PAINT (1, 2), , 4", "(PAINT (1, 2) _ 4)"));
+    CHECK(tree_is("GET (1, 2)-STEP(3, 4), p", "(GET (1, 2) - STEP (3, 4) p)"));
+    CHECK(tree_is("GET q, STEP (1, 2)-(3, 4), p", "(GET [q] STEP (1, 2) - (3, 4) p)"));
+    CHECK(tree_is("PUT (1, 2), q", "(PUT (1, 2) q XOR)"));
+    CHECK(tree_is("PUT p, STEP (1, 2), q, (0, 0)-(1, 1), ALPHA, 9",
+                  "(PUT [p] STEP (1, 2) q (0, 0) - (1, 1) ALPHA 9)"));
+    CHECK(tree_is("PUT (1, 2), q, (0, 0)-STEP(1, 1)", "(PUT (1, 2) q (0, 0) - STEP (1, 1) XOR)"));
+    CHECK(tree_is("PUT (1, 2), q, trans: PUT (1, 2), q, Add", "(PUT (1, 2) q TRANS) (PUT (1, 2) q ADD)"));
+    CHECK(tree_is("PUT (1, 2), q, PRESET: PUT (1, 2), q, AND", "(PUT (1, 2) q PRESET) (PUT (1, 2) q AND)"));
+    CHECK(tree_is("PUT (1, 2), q, CUSTOM, f, 3", "(PUT (1, 2) q CUSTOM f 3)"));
+    CHECK(fails("PUT (1, 2), q, FOO", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PUT (1, 2), q, (0, 0)-(1, 1),", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("GET (1, 2) (3, 4), q", false, BASIC_ERR_EXPECTED_MINUS, 1));
+    CHECK(fails("PUT 5, (1, 2), q", false, BASIC_ERR_EXPECTED_POINTER, 1));
     CHECK(tree_is("DRAW \"U5\" + s", "(DRAW (+ \"U5\" s))"));
     CHECK(fails("DRAW STRING (1, 2), \"A\"", false, BASIC_ERR_SYNTAX, 1));
 }

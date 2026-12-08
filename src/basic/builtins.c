@@ -75,6 +75,8 @@ static const builtin_t builtins[] = {
     { TOK_ERFN,         D, 0, 0,  "",                                 0                      },
     { TOK_ERMN,         D, 0, 0,  "",                                 0                      },
     { TOK_SCREENPTR,    D, 0, 0,  "",                                 0                      },
+    { TOK_IMAGECREATE,  D, 2, 4,  "DDdd",                             BUILTIN_OMIT           },
+    { TOK_IMAGEINFO,    D, 1, 7,  "DVVVVVV",                          BUILTIN_OMIT           },
 
     /* Files and drives. */
     { TOK_CURDIR,       S, 0, 0,  "",                                 0                      },
@@ -123,6 +125,8 @@ static const builtin_t commands[] = {
     { TOK_FILELEN,      N, 1, 1, "Z",       0            },
     { TOK_FILESETEOF,   N, 1, 1, "D",       0            },
     { TOK_HELP,         N, 0, 0, "",        0            },
+    { TOK_IMAGEDESTROY, N, 1, 1, "D",       0            },
+    { TOK_IMAGEINFO,    N, 1, 7, "DVVVVVV", BUILTIN_OMIT },
     { TOK_KILL,         N, 1, 1, "S",       0            },
     { TOK_LOAD,         N, 1, 1, "S",       0            },
     { TOK_LOCATE,       N, 0, 5, "DDDDD",   BUILTIN_OMIT },

@@ -320,6 +320,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_ERFN:
     case TOK_ERMN:
     case TOK_SCREENPTR:
+    case TOK_IMAGECREATE:
         return TOK_UINTEGER;
     case TOK_LOF:
     case TOK_LOC:
@@ -333,6 +334,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_ASC:
         return TOK_ULONG;
     case TOK_VALINT:
+    case TOK_IMAGEINFO:
         return TOK_LONG;
     case TOK_FILEATTR:
     case TOK_LEN:

@@ -814,6 +814,9 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_open(p);
     case TOK_GET:
     case TOK_PUT:
+        if (lexer_lookahead(&p->lx) != TOK_HASH) {
+            return rule_image_get_put(p); /* the graphics statement */
+        }
         return rule_get_put(p, false);
     case TOK_SEEK:
         return rule_seek(p);

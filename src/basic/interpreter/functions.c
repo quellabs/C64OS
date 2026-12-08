@@ -651,6 +651,12 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_SCREENPTR) {
         return graphics_pointer(in);
     }
+    if (node->op == TOK_IMAGECREATE) {
+        return image_create(in, node);
+    }
+    if (node->op == TOK_IMAGEINFO) {
+        return image_info(in, node);
+    }
     if (node->op == TOK_ERFN || node->op == TOK_ERMN) {
         return interp_error_name(in, node->op == TOK_ERMN);
     }

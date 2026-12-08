@@ -479,6 +479,43 @@ as bugs.
 - **BASIC:** does.
 - **Issue:** none filed.
 
+### PUT's ALPHA blends and the alpha byte
+
+- **fbc:** at 32 bits `PUT`'s `ALPHA` and `ALPHA, a` blend the alpha
+  byte with the colour's other parts, but where the image's alpha is
+  below the screen's (or equal, with less green) the result is the blend
+  plus the blend's factor, cut to 8 bits: `ALPHA` with an image pixel of
+  alpha `&H80` on `&HFF204060` leaves alpha `&H3F`, not `&HBF`, and
+  `ALPHA, 64` leaves `&H1F`, not `&HDE`. Its blend works on two parts
+  at a time, and the borrow of the lower pair runs into the alpha byte.
+- **Expected:** the alpha byte blended as the colour's parts are.
+- **BASIC:** does: `&HBF` and `&HDE`.
+- **Issue:** none filed.
+
+### PUT's ADD at 16 bits drops green's lowest bit
+
+- **fbc:** at 16 bits `PUT`'s `ADD` adds the parts of the pixels with
+  green cut to 5 bits, so the result's green always has its lowest bit
+  0: green at its largest comes out as `&HFB`, not `&HFF`, as `POINT`
+  gives it.
+- **Expected:** green added at its 6 bits, as red and blue are at
+  theirs.
+- **BASIC:** does.
+- **Issue:** none filed.
+
+### GET into an array checks its size from element 0
+
+- **fbc:** `GET` into an array checks that the image fits by where the
+  array's element 0 would be, not where its first element is: into
+  `a(1 TO 52) AS LONG`, 208 bytes, an image of 208 bytes is `Illegal
+  function call`, and into `a(-1 TO 49)`, 204 bytes, it is written past
+  the array's end.
+- **Expected:** the image fits if the array's elements from the one
+  given on have room for it.
+- **BASIC:** checks so: the first fits, the second is `?ILLEGAL FUNCTION
+  CALL ERROR`.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:
