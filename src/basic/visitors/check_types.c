@@ -3105,6 +3105,25 @@ static void check_graphics(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
+ * Checks PAINT: its point and border are numbers, its colour a number or
+ * a string, which is a pattern.
+ *
+ * @param s     the analysis
+ * @param node  the PAINT
+ */
+static void check_paint(semantic_t *s, ast_node_t *node) {
+    expect(s, node->a->a, TYPE_DOUBLE);
+    expect(s, node->a->b, TYPE_DOUBLE);
+    basic_type_t colour = node->c ? check_expression(s, node->c) : TYPE_DOUBLE;
+    if (colour != TYPE_DOUBLE && colour != TYPE_STRING) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->c->line);
+    }
+    if (node->d) {
+        expect(s, node->d, TYPE_DOUBLE);
+    }
+}
+
+/**
  * Checks a command statement. One named as an overloaded run-time
  * procedure is the program's SUB or FUNCTION of that name if the
  * arguments fit it; a run-time FUNCTION's call there (left("A", 1)) gives
@@ -3984,6 +4003,12 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_LINE:
     case AST_CIRCLE:
         check_graphics(s, node);
+        break;
+    case AST_PAINT:
+        check_paint(s, node);
+        break;
+    case AST_DRAW:
+        expect(s, node->a, TYPE_STRING);
         break;
     case AST_OPEN:
         expect(s, node->a, TYPE_STRING);

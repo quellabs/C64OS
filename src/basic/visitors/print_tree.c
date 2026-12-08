@@ -993,6 +993,19 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     case AST_CIRCLE:
         put_circle(w, node);
         break;
+    case AST_PAINT:
+        put_head(w, "PAINT");
+        put_part(w, node->a);
+        put(w, !node->c && node->d ? " _" : "");
+        put_part(w, node->c);
+        put_part(w, node->d);
+        put(w, ")");
+        break;
+    case AST_DRAW:
+        put_head(w, "DRAW");
+        put_part(w, node->a);
+        put(w, ")");
+        break;
     case AST_OPEN:
         put_open(w, node);
         break;

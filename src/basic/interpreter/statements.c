@@ -1288,6 +1288,12 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     case AST_CIRCLE:
         exec_circle(in, node);
         break;
+    case AST_PAINT:
+        exec_paint(in, node);
+        break;
+    case AST_DRAW:
+        exec_draw(in, node);
+        break;
     case AST_OPEN:
         exec_open(in, node);
         in->err = 0;

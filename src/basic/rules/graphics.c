@@ -4,6 +4,8 @@
  *   PSET [STEP] (x, y) [, colour]       (PRESET the same)
  *   LINE [[STEP] (x1, y1)] - [STEP] (x2, y2) [, [colour] [, [B | BF] [, style]]]
  *   CIRCLE [STEP] (x, y), radius [, [colour] [, [start] [, [end] [, [aspect] [, F]]]]]
+ *   PAINT [STEP] (x, y) [, [colour | pattern] [, border]]
+ *   DRAW commands
  * A point written STEP is relative: to where the last drawing ended, or
  * for LINE's second point to its first. LINE without a start point (or
  * with STEP alone) starts where the last drawing ended, as in FreeBASIC.
@@ -187,5 +189,44 @@ ast_node_t *rule_circle(parser_t *p) {
     lexer_match(&p->lx, TOK_COMMA);
     node->b = rule_expression(p);
     circle_options(p, node);
+    return node;
+}
+
+/**
+ * Reads PAINT [STEP] (x, y) [, [colour | pattern] [, border]].
+ *
+ * @param p  the parser
+ * @return   its PAINT node: a the point, c the colour or pattern, d the
+ *           border
+ */
+ast_node_t *rule_paint(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_PAINT, t.line);
+    node->a          = point(p, step(p));
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        if (rule_starts_operand(p)) {
+            node->c = rule_expression(p);
+        }
+        if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+            node->d = rule_expression(p);
+        }
+    }
+    return node;
+}
+
+/**
+ * Reads DRAW commands. DRAW STRING, FreeBASIC's text drawing, is not
+ * there yet: SYNTAX.
+ *
+ * @param p  the parser
+ * @return   its DRAW node: a the commands
+ */
+ast_node_t *rule_draw(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    if (lexer_peek(&p->lx).type == TOK_STRING) {
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    }
+    ast_node_t *node = parser_node(p, AST_DRAW, t.line);
+    node->a          = rule_expression(p);
     return node;
 }

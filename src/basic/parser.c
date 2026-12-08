@@ -806,6 +806,10 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_pset(p);
     case TOK_CIRCLE:
         return rule_circle(p);
+    case TOK_PAINT:
+        return rule_paint(p);
+    case TOK_DRAW:
+        return rule_draw(p);
     case TOK_OPEN:
         return rule_open(p);
     case TOK_GET:

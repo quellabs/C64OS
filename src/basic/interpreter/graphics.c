@@ -413,6 +413,21 @@ uint32_t graphics_pen(interp_t *in, const ast_node_t *colour, uint32_t line) {
 }
 
 /**
+ * A colour given as a number to a drawing command, as the graphics mode
+ * takes it: its low byte at 8 bits. Drawing needs a graphics mode.
+ *
+ * @param in      the interpreter
+ * @param colour  the colour
+ * @return        it, as programs give colours at the mode's depth
+ */
+uint32_t graphics_mask(interp_t *in, uint32_t colour) {
+    if (!in->graphics.shown) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, in->line);
+    }
+    return in->graphics.surface.depth == 8 ? colour & 0xFF : colour;
+}
+
+/**
  * Works out a drawing statement's point, relative to the last one if
  * written STEP, and makes it the last point.
  *

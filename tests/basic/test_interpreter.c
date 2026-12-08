@@ -5305,6 +5305,48 @@ static void test_circle(void) {
 }
 
 /**
+ * Tests PAINT and DRAW: a fill as far as a border, around it to the
+ * screen's edges, with a pattern; DRAW's moves, N and B, and a command
+ * without its number ending the string; the pixels checked against
+ * fbc's.
+ */
+static void test_paint_draw(void) {
+    CHECK(prints("SCREENRES 16, 16\n"
+                 "DIM o AS STRING\n"
+                 "LINE (2, 2)-(10, 10), 15, B\n"
+                 "PAINT (5, 5), 4, 15\n"
+                 "o = STR(POINT(5, 5)) & STR(POINT(2, 2)) & STR(POINT(12, 12))\n"
+                 "PAINT (12, 12), 2, 15\n"
+                 "o &= STR(POINT(0, 0)) & STR(POINT(5, 5))\n"
+                 "DIM p AS STRING\n"
+                 "FOR i AS INTEGER = 0 TO 63\n"
+                 "  p &= CHR(i MOD 7 + 1)\n"
+                 "NEXT\n"
+                 "PAINT STEP (-7, -7), p, 15\n"
+                 "o &= STR(POINT(3, 3)) & STR(POINT(4, 3)) & STR(POINT(9, 9)) & STR(POINT(0, 0))\n"
+                 "DRAW \"BM1,14 C5 R3 U2 NR2 E1 B D5\"\n"
+                 "o &= STR(POINT(4, 14)) & STR(POINT(4, 12)) & STR(POINT(6, 12)) & STR(POINT(5, 11))\n"
+                 "DRAW \"C\"\n"
+                 "LINE -(15, 0), 6\n"
+                 "o &= STR(POINT(15, 0)) & STR(POINT(14, 0))\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 16x16x8><MODE 1><00000F/000000><000005/000000><MODE 0><FFFFFF/000000>"
+                 "4150247132555562\n"));
+    CHECK(prints("SCREENRES 16, 16\n"
+                 "DIM s AS STRING = \"R3 D2\"\n"
+                 "DRAW \"BM1,1 C9 X\" & VARPTR(s) & \" L1\"\n"
+                 "PRINT POINT(4, 1); POINT(4, 3); POINT(3, 3); POINT(2, 3)",
+                 "<GFX 16x16x8><MODE 1><00000F/000000><000009/000000>9990\n"));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "DIM s AS STRING\n"
+                "s = \"X\" & VARPTR(s)\n"
+                "DRAW s",
+                BASIC_ERR_OUT_OF_MEMORY, 4));
+    CHECK(stops("DRAW \"R5\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+}
+
+/**
  * Tests SCREEN's and SCREENRES's arguments past the depth: pages, flags
  * and rate are worked out and change nothing, and may be left out.
  */
@@ -28846,6 +28888,7 @@ void test_interpreter(void) {
     test_screen_arguments();
     test_graphics_points();
     test_circle();
+    test_paint_draw();
     test_file_names_at();
     test_binary_files();
     test_random_files();

@@ -443,6 +443,42 @@ as bugs.
   after it starts at the centre.
 - **Issue:** none filed.
 
+### PAINT with a pattern leaves short runs out
+
+- **fbc:** `PAINT` with a pattern string paints nothing in a run of a
+  row that starts at a column divisible by 8 and ends before the next
+  such column: inside `LINE (7, 8)-(11, 20), 15, B`,
+  `PAINT (9, 10), STRING(64, 5), 15` leaves columns 8 to 10 as they were,
+  and the same inside `LINE (23, 8)-(31, 20), 15, B` (columns 24 to 30).
+  The run-time library copies the pattern in pieces of 8 pixels and
+  skips such a run's only piece.
+- **Expected:** every pixel of the area gets its pattern pixel, as with
+  any other run.
+- **BASIC:** paints them.
+- **Issue:** none filed.
+
+### DRAW's M cuts the pen's place
+
+- **fbc:** `DRAW`'s `M` draws its line between the pen's places cut to
+  whole pixels, where every other move rounds them, though the pen keeps
+  its fraction. Where a scale or an angle gives fractions, the line `M`
+  draws stops short of where the next move's line starts:
+  `DRAW "BM40,30 TA20 M+10,5"` draws to (48, 34) but leaves the pen at
+  about (49.1, 33.3), and an `R` after it starts at (49, 33).
+- **Expected:** `M` rounds as the other moves do, so lines join.
+- **BASIC:** rounds.
+- **Issue:** none filed.
+
+### DRAW's P at 16 bits
+
+- **fbc:** in a 16-bit mode `DRAW`'s `P` cuts its colours to their low 16
+  bits before taking them as `&HRRGGBB` colours, so their red part is
+  lost: `P &HFF0000` paints black, and as a border `&HFF0000` stops at
+  black. `C` and `PAINT` take the same colours whole.
+- **Expected:** `P` takes colours as `C` and `PAINT` do.
+- **BASIC:** does.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

@@ -305,6 +305,8 @@ typedef enum {
     AST_PSET,
     AST_LINE,
     AST_CIRCLE,
+    AST_PAINT,
+    AST_DRAW,
     AST_OPEN,
     AST_CLOSE,
     AST_GET,  /* GET #a, b, c, d: a the number, b the place or NULL, c what to fill, d the

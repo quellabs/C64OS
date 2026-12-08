@@ -642,6 +642,10 @@ static void test_graphics(void) {
     CHECK(tree_is("CIRCLE (1, 2), r, , a", "(CIRCLE (1, 2) _ r a)"));
     CHECK(fails("CIRCLE (1, 2), 3, 4, , , , G", false, BASIC_ERR_SYNTAX, 1));
     CHECK(fails("CIRCLE (1, 2)", false, BASIC_ERR_EXPECTED_COMMA, 1));
+    CHECK(tree_is("PAINT (1, 2): PAINT STEP (1, 2), 3, 4", "(PAINT (1, 2)) (PAINT STEP (1, 2) 3 4)"));
+    CHECK(tree_is("PAINT (1, 2), , 4", "(PAINT (1, 2) _ 4)"));
+    CHECK(tree_is("DRAW \"U5\" + s", "(DRAW (+ \"U5\" s))"));
+    CHECK(fails("DRAW STRING (1, 2), \"A\"", false, BASIC_ERR_SYNTAX, 1));
 }
 
 /**

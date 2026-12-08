@@ -25,7 +25,8 @@ void interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *erro
     in->fg     = io->fg;
     in->bg     = io->bg;
     random_init(&in->random);
-    in->countdown = POLL_EVERY;
+    in->countdown           = POLL_EVERY;
+    in->graphics.draw_scale = 1;
 
     /* The palette as the kernel set it up, for PALETTE on its own. */
     for (uint32_t i = 0; i < 256; i++) {
@@ -295,6 +296,8 @@ void interp_enter_program(interp_t *in) {
     in->err           = 0;
     in->erl           = 0;
     random_init(&in->random); /* as a FreeBASIC program starts */
+    in->graphics.draw_scale = 1;
+    in->graphics.draw_angle = 0;
     interp_close_files(in);
     width_forget(in);
 }

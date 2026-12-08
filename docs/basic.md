@@ -2047,6 +2047,8 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `PRESET (x, y), colour` | the same, but a colour left out is the background colour |
 | `LINE (x1, y1)-(x2, y2), colour, B, style` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. `style`, a 16-bit pattern, draws a line or box's outline dotted or dashed: its top bit is for the first pixel, each pixel takes the next, and after 16 it starts over (`&HF0F0`: 4 drawn, 4 left alone); a box's pattern runs on along its bottom edge, its top edge, then its right and left edges, as in FreeBASIC. Any part may be left out, with its comma: `LINE -(9, 9), , , &HAAAA` |
 | `CIRCLE (x, y), radius, colour, start, end, aspect, F` | an ellipse around `(x, y)`; `F` fills it. `aspect` is its height over its width: above 1 the width is `radius / aspect`, otherwise the height is `radius * aspect`. Left out (or 0) it is 1 after `SCREENRES`, and after `SCREEN` what makes a circle round on a 4:3 screen (`SCREEN 13`: 0.83), as in FreeBASIC. `start` and `end`, angles in radians (0 to the right, counter-clockwise), draw an arc between them instead, which is never filled; a negative angle also draws a line from the centre to that end of the arc, for a pie slice. Any part after the radius may be left out, with its comma: `CIRCLE (40, 30), 10, , , , 0.5`. A radius of 0 or less draws nothing; one above 131070, or an angle beyond ±65535, is `?ILLEGAL FUNCTION CALL ERROR`. The pixels are FreeBASIC's |
+| `PAINT (x, y), colour, border` | fills the area around `(x, y)`: every pixel reached going left, right, up and down without crossing the `border` colour (left out: the fill colour) or the screen's edge. Nothing happens if `(x, y)` is off the screen or of the border colour. With a string in place of the colour, the area gets its pattern: 8 by 8 pixels, each as many bytes as a pixel has (1, 2 or 4), row by row, the pixel at column `x AND 7` of row `y AND 7`; a short string ends in 0 bytes. As in FreeBASIC, a pattern's border left out is `&HFFFF0000`, which at 8 bits is 0 |
+| `DRAW commands` | moves a pen by the commands of a string, drawing as it goes: see below |
 | `SixtyFour.Border colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own; `BORDER colour` at READY.) |
 | `SCREENINFO w, h, depth, bpp, pitch, rate, driver` | puts the graphics mode's width, height, bits and bytes per pixel, bytes per row of `SCREENPTR`'s bitmap, the screen's refresh (60) and the driver's name (`"SIXTYFOUR"`) into the variables named, `driver` a `STRING`; any may be left out. 0 and `""` in text mode, but the rate |
 | `SCREENLOCK`, `SCREENUNLOCK` | do nothing: the screen shows the bitmap's memory as it is, so drawing through `SCREENPTR` needs no lock (FreeBASIC programs call them around it) |
@@ -2066,7 +2068,34 @@ FUNCTION CALL ERROR`. `STEP (x, y)` is relative: to where the last drawing
 ended, or, as `LINE`'s second point, to its first (`LINE (5, 5)-STEP(10,
 0)`). Each drawing statement ends at its last point, which `STEP` and
 `LINE -(x, y)` take from: `PSET`'s point, `LINE`'s second, `CIRCLE`'s
-centre; `LINE STEP -(x, y)` starts there too.
+centre, `PAINT`'s point, where `DRAW`'s pen ends; `LINE STEP -(x, y)`
+starts there too.
+
+`DRAW` moves a pen by the commands of a string, as in FreeBASIC. The pen
+starts at the last point and leaves it where it ends. Letters may be
+capitals or not; blanks and anything that is no command are passed over.
+
+| Command | Does |
+|---|---|
+| `U n`, `D n`, `L n`, `R n` | draws up, down, left or right, `n` steps (1 if left out) |
+| `E n`, `F n`, `G n`, `H n` | draws on a slant: up and right, down and right, down and left, up and left |
+| `M x,y` | draws to the point `(x, y)`; with a sign before `x` (`M+5,-3`), by that much from the pen |
+| `B` | before a move: moves without drawing |
+| `N` | before a move: draws, then goes back |
+| `C n` | the colour to draw in; as `COLOR n`, it stays the foreground colour after `DRAW` |
+| `S n` | the scale: a step is `n / 4` pixels (`S4`, 1, at first) |
+| `A n` | turns every move by `n` quarter turns counter-clockwise (0 to 3) |
+| `TA n` | turns every move by `n` degrees counter-clockwise |
+| `P n, b` | paints at the pen as `PAINT` does: colour `n`, as far as colour `b` (`n` if left out) |
+| `X n` | runs the commands of the `STRING` at address `n`, from the pen's place: `DRAW "X" & VARPTR(s)`. The address is checked as a pointer's is (`?ILLEGAL ADDRESS ERROR`); strings run within each other more than 64 deep are `?OUT OF MEMORY ERROR` |
+
+The scale and the angle stay for the next `DRAW` until the program ends.
+`A` and `TA` turn `M`'s offsets too, and the scale sizes them, but not
+`M` to a point. As in FreeBASIC, a command without its number (`C`
+alone) ends the string there, and the pen's place is then not kept as
+the last point; it is no error. A move to beyond ±65535 is `?ILLEGAL
+FUNCTION CALL ERROR`. `DRAW STRING`, FreeBASIC's drawing of text, is not
+there yet.
 
 FreeBASIC's mode numbers:
 
@@ -3074,7 +3103,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
-- More graphics statements: `PAINT`, `DRAW`, `GET`/`PUT`,
+- More graphics statements: `DRAW STRING`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.
 - `PROCPTR(name, type)`, which picks a procedure by a type written in it.

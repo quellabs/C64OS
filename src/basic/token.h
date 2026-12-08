@@ -85,6 +85,7 @@
     X(DIR, "DIR")                   \
     X(DO, "DO")                     \
     X(DOUBLE, "DOUBLE")             \
+    X(DRAW, "DRAW")                 \
     X(DRIVE, "DRIVE")               \
     X(ELSE, "ELSE")                 \
     X(ELSEIF, "ELSEIF")             \
@@ -168,6 +169,7 @@
     X(ORELSE, "ORELSE")             \
     X(OUTPUT, "OUTPUT")             \
     X(OVERLOAD, "OVERLOAD")         \
+    X(PAINT, "PAINT")               \
     X(PALETTE, "PALETTE")           \
     X(PASCAL, "PASCAL")             \
     X(PEEK, "PEEK")                 \

@@ -264,6 +264,12 @@ uint32_t graphics_pen(interp_t *in, const ast_node_t *colour, uint32_t line);
 void     graphics_place(interp_t *in, const ast_node_t *point, float *x, float *y);
 int32_t  graphics_pixel(interp_t *in, float v, uint32_t line);
 void     exec_circle(interp_t *in, const ast_node_t *node);
+uint32_t graphics_mask(interp_t *in, uint32_t colour);
+void     graphics_paint(interp_t *in, int32_t x, int32_t y, uint32_t colour, uint32_t border,
+                        const uint8_t *pattern, uint32_t line);
+void     exec_paint(interp_t *in, const ast_node_t *node);
+void     graphics_draw(interp_t *in, const char *text, size_t length, int nested, uint32_t line);
+void     exec_draw(interp_t *in, const ast_node_t *node);
 double   graphics_point(interp_t *in, const ast_node_t *node);
 
 /* data.c */

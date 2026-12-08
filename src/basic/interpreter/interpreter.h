@@ -83,6 +83,8 @@ typedef struct {
     gfx_surface_t surface;          /* its bitmap: where, its size and depth */
     float         x, y;             /* where drawing ended, for STEP and LINE -(x, y) */
     float         aspect;           /* CIRCLE's aspect when none is given */
+    float         draw_scale;       /* DRAW's S: pixels a step */
+    int           draw_angle;       /* DRAW's A and TA: degrees, 0 to 359 */
     uint32_t      text_fg, text_bg; /* text mode's colours, while graphics are shown */
     uint32_t      palette[256];     /* the default palette, for PALETTE on its own */
 } graphics_t;
