@@ -38,6 +38,25 @@ uint32_t fixed_length(semantic_t *s, const ast_node_t *typed) {
 }
 
 /**
+ * Gives a symbol declared as STRING * n or ZSTRING * n its width as soon
+ * as its DIM is resolved, for what lines below learn of it before
+ * check_types (VAR q = @f): only a length known already and 1 or more,
+ * leaving any error to fixed_declare.
+ *
+ * @param s     the analysis
+ * @param decl  the DECL, its length resolved
+ * @param sym   its symbol
+ */
+void fixed_declare_early(semantic_t *s, const ast_node_t *decl, symbol_t *sym) {
+    double length;
+    if (decl->op != TOK_STRING || !decl->c || !semantic_fold(decl->c, &length)
+        || number_round(length) < 1) {
+        return;
+    }
+    fixed_declare(s, decl, sym);
+}
+
+/**
  * Gives a symbol declared as STRING * n or ZSTRING * n its width, from the
  * DECL that declares it.
  *

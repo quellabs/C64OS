@@ -17857,6 +17857,33 @@ static void test_typeof_pointers(void) {
 }
 
 /**
+ * Tests pointers to fixed-length strings: @ of a ZSTRING * n is a ZSTRING
+ * PTR, of a STRING * n one to it, its length kept (fbc loses it: see
+ * docs/freebasic-bugs.md), a VAR's too; SIZEOF through a string pointer.
+ */
+static void test_fixed_string_pointers(void) {
+    CHECK(prints("DIM f AS STRING * 3 = \"abc\"\n"
+                 "VAR q = @f\n"
+                 "PRINT *q; LEN(*q); SIZEOF(*q); q - @f\n"
+                 "*q = \"xyzw\"\n"
+                 "PRINT f",
+                 "abc 3 4 0\nxyz\n"));
+    CHECK(prints("DIM f AS ZSTRING * 4 = \"abc\"\n"
+                 "VAR q = @f\n"
+                 "PRINT *q; LEN(*q); SIZEOF(*q)\n"
+                 "*q = \"xy\"\n"
+                 "DIM z AS ZSTRING PTR = q\n"
+                 "DIM t AS TYPEOF(@f) = @f\n"
+                 "PRINT f; *z; *t",
+                 "abc 3 1\nxyxyxy\n"));
+    CHECK(prints("DIM s AS STRING = \"abc\"\n"
+                 "DIM z AS ZSTRING PTR = STRPTR(s)\n"
+                 "DIM p AS STRING PTR = @s\n"
+                 "PRINT SIZEOF(*z); SIZEOF(*p)",
+                 " 1 24\n"));
+}
+
+/**
  * SUBs and FUNCTIONs of one name, the first written OVERLOAD: the one that
  * fits the arguments best runs, by their count and types, SUBs and
  * FUNCTIONs mixed; OVERLOAD on member procedures, constructors and
@@ -28593,6 +28620,7 @@ void test_interpreter(void) {
     test_procedure_pointer_types();
     test_pointer_overloads();
     test_typeof_pointers();
+    test_fixed_string_pointers();
     test_procedure_pointer_errors();
     test_member_procedure_pointers();
     test_clear();

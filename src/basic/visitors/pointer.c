@@ -190,7 +190,8 @@ uint64_t pointer_size(semantic_t *s, const symbol_t *target) {
 
 /**
  * The symbol of a value's type, of a place's: what a pointer to it points
- * to.
+ * to. Of a ZSTRING * n it is a ZSTRING of any length, as fbc's @ gives a
+ * ZSTRING PTR; a STRING * n keeps its length.
  *
  * @param s      the analysis
  * @param place  the place, checked: a variable, an element, a field, or
@@ -201,6 +202,11 @@ static const symbol_t *value_of(semantic_t *s, const ast_node_t *place) {
     const symbol_t *from = place->symbol;
     if (place->kind == AST_DEREF) {
         return from;
+    }
+    if (from->width && (from->flags & SYM_ZSTRING)) {
+        symbol_t *z = (symbol_t *)pointer_zstring(s, place->line);
+        z->flags |= from->flags & SYM_READONLY;
+        return z;
     }
     symbol_t *sym = ast_alloc(s->symbols->arena, sizeof(symbol_t), place->line);
     *sym          = (symbol_t){ .kind = SYM_VARIABLE, .line = place->line };

@@ -648,6 +648,9 @@ static void dim_statement(resolver_t *r, ast_node_t *node) {
 
         symbol_t *sym   = dim_symbol(r, node, decl, flags);
         sym->dimensions = ast_list_count(decl->a);
+        if (sym->node == decl) {
+            fixed_declare_early(r->s, decl, sym);
+        }
 
         /* A reference always refers to something, as fbc checks once it
          * has declared it. */

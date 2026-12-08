@@ -399,6 +399,18 @@ as bugs.
 - **BASIC:** writes it: `LOF(1)` is 8.
 - **Issue:** none filed.
 
+### What a pointer to a STRING * n points to
+
+- **fbc:** `@f` of a `DIM f AS STRING * 3` is a pointer to a fixed-length
+  string whose length is lost: with `VAR q = @f`, `SIZEOF(*q)` is 0,
+  `LEN(*q)` is -1, and `q - @f` is a TYPE MISMATCH, though `*q` reads and
+  writes `f` (`*q = "xyzw"` puts in `xyz`).
+- **Expected:** the length of what it points to, as for `f`: `SIZEOF(*q)`
+  4 (3 characters and a NUL), `LEN(*q)` 3, and `q - @f` 0, as for any two
+  pointers of one type.
+- **BASIC:** gives 4, 3 and 0.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

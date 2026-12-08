@@ -487,7 +487,8 @@ static bool constant_length(const ast_node_t *node, uint64_t *length) {
  * The size of an expression's value, SIZEOF's, without working it out: a
  * number's type's; a record's TYPE's; a STRING's descriptor, but for a
  * STRING * n or ZSTRING * n variable's and a string fbc knows beforehand,
- * a literal of its characters and a NUL. A whole array is one element's.
+ * a literal of its characters and a NUL; what a string pointer points to
+ * (a ZSTRING's is 1). A whole array is one element's.
  *
  * @param s     the analysis
  * @param node  the expression, checked (a whole array need not be)
@@ -498,6 +499,9 @@ uint64_t size_of_value(semantic_t *s, const ast_node_t *node) {
     bool            place = node->kind == AST_NAME || node->kind == AST_MEMBER;
     if (place && sym && (sym->kind == SYM_ARRAY || sym->kind == SYM_VARIABLE)) {
         return size_of_symbol(s, sym); /* a whole array, an element, a variable */
+    }
+    if (node->kind == AST_DEREF && sym && sym->type == TYPE_STRING) {
+        return size_of_symbol(s, sym); /* *z of a ZSTRING PTR: one character */
     }
     if (node->type == TYPE_RECORD) {
         return record_layout(s, sym->record).size;
