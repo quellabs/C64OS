@@ -477,9 +477,29 @@ static void procedure_type(resolver_t *r, const ast_node_t *typed) {
     while (pointee && pointee->op == TOK_PTR) {
         pointee = pointee->c;
     }
-    if (pointee && (pointee->op == TOK_SUB || pointee->op == TOK_FUNCTION)) {
+    if (pointee && pointee->body && (pointee->op == TOK_SUB || pointee->op == TOK_FUNCTION)) {
         parameter_defaults(r, pointee->body, NULL);
         resolve_length(r, pointee->body);
+    }
+}
+
+/**
+ * Resolves a TYPEOF in what a type written with PTR points to, TYPEOF(n)
+ * PTR, at any depth: the type it stands for, before the pointer's target
+ * is made of it (pointer_target).
+ *
+ * @param r      the pass
+ * @param typed  the node with the type, of TOK_PTR
+ */
+static void pointee_typeof(resolver_t *r, const ast_node_t *typed) {
+    for (ast_node_t *pointee = typed->c; pointee; pointee = pointee->c) {
+        if (pointee->op == TOK_TYPEOF) {
+            resolve_typeof(r, pointee);
+            pointee->symbol = NULL; /* made again, of the type now known */
+        }
+        if (pointee->op != TOK_PTR) {
+            return;
+        }
     }
 }
 
@@ -498,6 +518,7 @@ static void resolve_length(resolver_t *r, ast_node_t *typed) {
         resolve_typeof(r, typed);
     }
     if (typed->op == TOK_PTR) {
+        pointee_typeof(r, typed);
         procedure_type(r, typed);
     }
     if (typed->op == TOK_STRING && typed->c) {
@@ -2428,10 +2449,46 @@ static void copy_type(ast_node_t *typed, const ast_node_t *from) {
     typed->flags = (typed->flags & ~AST_ZSTRING) | (from->flags & AST_ZSTRING);
 }
 
+static void type_of_symbol(semantic_t *s, ast_node_t *typed, const symbol_t *sym, uint32_t line);
+
+/**
+ * Gives a node with a type a pointer type: one to a target known already
+ * (a pointer variable's, a pointer value's), which its POINTEE holds, and
+ * is described by as written for comparisons (pointer_same).
+ *
+ * @param s       the analysis
+ * @param typed   the node
+ * @param target  what the pointer points to
+ * @param line    where it is written
+ */
+static void type_of_target(semantic_t *s, ast_node_t *typed, const symbol_t *target,
+                           uint32_t line) {
+    ast_node_t *pointee = ast_new(s->arena, AST_POINTEE, line);
+    if (target->kind == SYM_SUB || target->kind == SYM_FUNCTION) {
+        pointee->op = target->kind == SYM_SUB ? TOK_SUB : TOK_FUNCTION;
+    } else if (target->target) {
+        type_of_target(s, pointee, target->target, line); /* PTR PTR */
+    } else if (target->width) {
+        pointee->op         = TOK_STRING; /* STRING * n, ZSTRING * n */
+        pointee->c          = ast_new(s->arena, AST_NUMBER, line);
+        pointee->c->number  = target->width;
+        pointee->c->whole   = target->width;
+        pointee->c->numeric = TOK_INTEGER;
+    } else {
+        type_of_symbol(s, pointee, target, line);
+    }
+    pointee->flags |= (target->flags & SYM_ZSTRING ? AST_ZSTRING : 0)
+                      | (target->flags & SYM_READONLY ? AST_READONLY : 0);
+    pointee->symbol = (symbol_t *)target;
+    typed->op       = TOK_PTR;
+    typed->c        = pointee;
+}
+
 /**
  * Gives a node with a type the one a symbol has: a TYPE's (an ENUM's is
  * INTEGER with its name, an alias's what it stands for), or a variable's,
- * array's elements', parameter's or field's as declared.
+ * array's elements', parameter's or field's as declared (a pointer's:
+ * type_of_target).
  *
  * @param s      the analysis
  * @param typed  the node
@@ -2440,8 +2497,10 @@ static void copy_type(ast_node_t *typed, const ast_node_t *from) {
  */
 static void type_of_symbol(semantic_t *s, ast_node_t *typed, const symbol_t *sym, uint32_t line) {
     bool fixed = sym->node && sym->node->op == TOK_STRING && sym->node->c;
-    if (sym->kind == SYM_TYPE && sym->node && sym->node->kind == AST_TYPE
-        && sym->node->op != TOK_NONE) {
+    if (sym->kind != SYM_TYPE && sym->target) {
+        type_of_target(s, typed, sym->target, line);
+    } else if (sym->kind == SYM_TYPE && sym->node && sym->node->kind == AST_TYPE
+               && sym->node->op != TOK_NONE) {
         copy_type(typed, sym->node); /* an alias */
     } else if (sym->kind == SYM_TYPE || sym->type == TYPE_RECORD) {
         ast_node_t *name = ast_new(s->arena, AST_NAME, line);
@@ -2450,7 +2509,7 @@ static void type_of_symbol(semantic_t *s, ast_node_t *typed, const symbol_t *sym
         name->length     = name->symbol->length;
         typed->op        = (name->symbol->flags & SYM_ENUM) ? TOK_INTEGER : TOK_IDENTIFIER;
         typed->c         = name;
-    } else if (fixed || semantic_enum(sym->node)) {
+    } else if (fixed || (sym->node && semantic_enum(sym->node))) {
         copy_type(typed, sym->node); /* STRING * n, ZSTRING * n, an ENUM */
     } else {
         typed->op = sym->type == TYPE_STRING    ? TOK_STRING
@@ -2475,6 +2534,8 @@ static void type_of_value(semantic_t *s, ast_node_t *typed, ast_node_t *value) {
     typed->c             = NULL;
     if (of) {
         type_of_symbol(s, typed, of, value->line);
+    } else if (value->target) {
+        type_of_target(s, typed, value->target, value->line); /* TYPEOF(@n) */
     } else if (type == TYPE_RECORD) {
         typed->op        = TOK_IDENTIFIER;
         typed->c         = ast_new(s->arena, AST_NAME, value->line);

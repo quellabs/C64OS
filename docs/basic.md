@@ -198,6 +198,9 @@ result's type, a field's. As in FreeBASIC:
   expression, whose type is its value's: `TYPEOF(1.5)` is a `DOUBLE`,
   `TYPEOF(b + b)` of a `BYTE` `b` an `INTEGER`, `TYPEOF("ab")` a
   `ZSTRING * 3`.
+- Of a pointer (`TYPEOF(p)`, `TYPEOF(@n)`) it is a pointer to the same
+  type, `CONST` kept; `TYPEOF(x) PTR` points to `x`'s type, so with `p`
+  an `INTEGER PTR` it is an `INTEGER PTR PTR`.
 - `TYPEOF(s) * n` of a string type is that string with length n; of any
   other `?SYNTAX ERROR`. `CONST TYPEOF(...)` is `?EXPECTED IDENTIFIER
   ERROR`, `TYPEOF(CONST INTEGER)` a `CONST INTEGER`.

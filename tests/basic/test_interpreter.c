@@ -17814,6 +17814,49 @@ static void test_pointer_overloads(void) {
 }
 
 /**
+ * Tests TYPEOF of pointers: of a pointer variable or value a pointer to
+ * the same target, CONST kept; and TYPEOF(...) PTR, a pointer to the
+ * type it stands for.
+ */
+static void test_typeof_pointers(void) {
+    CHECK(prints("DIM x AS INTEGER PTR\n"
+                 "DIM y AS TYPEOF(x) PTR\n"
+                 "DIM n AS INTEGER = 5\n"
+                 "x = @n: y = @x\n"
+                 "PRINT **y\n"
+                 "DIM z AS TYPEOF(x) = @n\n"
+                 "DIM w AS TYPEOF(n) PTR = @n\n"
+                 "DIM v AS TYPEOF(*x) PTR = @n\n"
+                 "DIM t AS TYPEOF(@n) = x\n"
+                 "PRINT *z; *w; *v; *t; SIZEOF(TYPEOF(x)); SIZEOF(*z)",
+                 " 5\n 5 5 5 5 8 8\n"));
+    CHECK(prints("TYPE T\n"
+                 "  a AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM r AS T\n"
+                 "r.a = 9\n"
+                 "DIM p AS T PTR = @r\n"
+                 "DIM pp AS TYPEOF(p) PTR = @p\n"
+                 "PRINT (*pp)->a\n"
+                 "DIM i AS INTEGER PTR PTR\n"
+                 "DIM j AS TYPEOF(i) = i\n"
+                 "SUB hello(n AS INTEGER)\n"
+                 "  PRINT \"hello\"; n\n"
+                 "END SUB\n"
+                 "DIM g AS SUB(AS INTEGER) = @hello\n"
+                 "DIM g2 AS TYPEOF(g) = g\n"
+                 "DIM g3 AS TYPEOF(g) PTR = @g\n"
+                 "g2(3): (*g3)(4)",
+                 " 9\nhello 3\nhello 4\n"));
+    CHECK(stops("DIM c AS CONST INTEGER PTR\n"
+                "DIM d AS TYPEOF(c)\n"
+                "DIM n AS INTEGER\n"
+                "d = @n\n"
+                "*d = 2",
+                BASIC_ERR_CANNOT_MODIFY_CONSTANT, 5));
+}
+
+/**
  * SUBs and FUNCTIONs of one name, the first written OVERLOAD: the one that
  * fits the arguments best runs, by their count and types, SUBs and
  * FUNCTIONs mixed; OVERLOAD on member procedures, constructors and
@@ -28549,6 +28592,7 @@ void test_interpreter(void) {
     test_procedure_pointers();
     test_procedure_pointer_types();
     test_pointer_overloads();
+    test_typeof_pointers();
     test_procedure_pointer_errors();
     test_member_procedure_pointers();
     test_clear();
