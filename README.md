@@ -74,7 +74,9 @@ not.
   `.BAS` programs and other text files. It starts on an empty text;
   Ctrl+O opens a file dialog (folders, files and drives; type a new name to
   start a new file), Ctrl+S saves, Ctrl+W saves as, Ctrl+N starts a new
-  text, Ctrl+Q quits. It asks before dropping unsaved changes, and puts the
+  text, Ctrl+Q quits, INSERT switches between inserting and overwriting,
+  F1 shows the keys. A status bar shows the file, the line and column and
+  the typing mode. It asks before dropping unsaved changes, and puts the
   screen back as it was when it quits
 - No prompt in the kernel: BASIC is the shell, and without
   `\BASIC` the kernel says `?BASIC NOT FOUND ERROR` and stops.

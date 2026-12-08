@@ -1,8 +1,9 @@
 /*
  * The file dialog, for opening and for saving under a name. It fills the
- * screen: a title line with the directory shown, the list of what is in it
+ * page: a title bar with the directory shown, the list of what is in it
  * (the directory above, directories, files, then the drives), a line where
- * a file name can be typed, and a help line.
+ * a file name can be typed, and a help bar, with empty rows between them.
+ * The entry chosen is shown in the bar's colours.
  *
  * The arrow keys choose from the list; choosing a file puts its name in the
  * name line. RETURN takes the name typed, or the entry chosen if nothing is
@@ -273,13 +274,16 @@ static void draw_entry(const dialog_t *d, uint32_t row, size_t i) {
     screen_text(0, row, line, screen_cols(), i == d->selected && i < d->count);
 }
 
+#define LIST_ROW 2 /* the list's first row, under the title bar and an empty row */
+
 /**
- * How many rows the list has: all but the title, name and help lines.
+ * How many rows the list has: all but the title bar, the name line, the
+ * help bar and the empty rows after each of the first two and the list.
  *
  * @return  rows
  */
 static uint32_t list_rows(void) {
-    return screen_rows() - 3;
+    return screen_rows() - 6;
 }
 
 /**
@@ -295,19 +299,23 @@ static void draw(const dialog_t *d) {
     text_append(title, sizeof title, drive);
     text_append(title, sizeof title, d->dir);
     screen_text(0, 0, title, screen_cols(), true);
+    screen_text(0, 1, "", screen_cols(), false);
 
     for (uint32_t row = 0; row < list_rows(); row++) {
-        draw_entry(d, row + 1, d->first + row);
+        draw_entry(d, LIST_ROW + row, d->first + row);
     }
+    screen_text(0, LIST_ROW + list_rows(), "", screen_cols(), false);
 
     /* The name line, then help or an error. */
-    char name[PATH_SIZE + 16] = "FILE NAME: ";
+    uint32_t name_row             = screen_rows() - 3;
+    char     name[PATH_SIZE + 16] = "FILE NAME: ";
     text_append(name, sizeof name, d->name);
-    screen_text(0, screen_rows() - 2, name, screen_cols(), false);
+    screen_text(0, name_row, name, screen_cols(), false);
+    screen_text(0, name_row + 1, "", screen_cols(), false);
     screen_text(0, screen_rows() - 1, d->error[0] ? d->error : HELP, screen_cols(), true);
 
     size_t col = strlen(name);
-    screen_cursor(col < screen_cols() ? (uint32_t)col : screen_cols() - 1, screen_rows() - 2);
+    screen_cursor(col < screen_cols() ? (uint32_t)col : screen_cols() - 1, name_row);
 }
 
 /**

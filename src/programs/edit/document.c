@@ -201,7 +201,7 @@ bool document_exists(char drive, const char *path) {
 }
 
 /**
- * The file's name for the title line: drive and path, or NEW FILE.
+ * The file's name for the status bar: drive and path, or UNTITLED.
  *
  * @param ed  the editor
  * @return    the name (valid until the next call)
@@ -209,7 +209,7 @@ bool document_exists(char drive, const char *path) {
 const char *document_name(const editor_t *ed) {
     static char name[PATH_SIZE + 2];
     if (!ed->path[0]) {
-        return "NEW FILE";
+        return "UNTITLED";
     }
     name[0] = ed->drive;
     name[1] = ':';

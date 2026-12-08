@@ -4,7 +4,7 @@
  *   buffer.c   the text, in a gap buffer on the program's heap
  *   text.c     lines and columns in the text
  *   screen.c   drawing into text memory
- *   view.c     the editing screen: title, text and status line
+ *   view.c     the editing screen: text, status bar and help
  *   document.c the file being edited: new, load, save
  *   dialog.c   the file dialog for opening and saving
  *   commands.c the file commands (CTRL+O, CTRL+S, ...)
@@ -64,8 +64,8 @@ size_t text_indent(const buffer_t *b, size_t line);
 void     screen_init(void);
 uint32_t screen_cols(void);
 uint32_t screen_rows(void);
-void     screen_put(uint32_t col, uint32_t row, char c, bool reverse);
-void     screen_text(uint32_t col, uint32_t row, const char *s, uint32_t width, bool reverse);
+void     screen_put(uint32_t col, uint32_t row, char c, bool bar);
+void     screen_text(uint32_t col, uint32_t row, const char *s, uint32_t width, bool bar);
 void     screen_cursor(uint32_t col, uint32_t row);
 void     screen_restore(void);
 size_t   format_number(char *out, uint64_t value);
@@ -80,6 +80,7 @@ typedef struct {
     size_t   left;            /* first column on screen */
     size_t   col;             /* the cursor's column; at a line's end it may be past it */
     bool     changed;         /* changed since loaded or saved */
+    bool     overwrite;       /* typing replaces the character at the cursor */
     char     drive;           /* the file's drive letter */
     char     path[PATH_SIZE]; /* the file's path from the drive's root; "" for a new text */
     char     message[128];    /* shown in the status line until the next key */
@@ -91,6 +92,7 @@ uint32_t view_text_rows(void);
 size_t   view_cursor_column(const editor_t *ed);
 void     view_draw(editor_t *ed);
 int      view_ask(editor_t *ed, const char *question);
+void     view_help(void);
 
 /* ---- document.c ---- */
 

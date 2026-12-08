@@ -360,12 +360,14 @@ static double peek(interp_t *in, const ast_node_t *node) {
  * @return      the key as a string; "" if none was pressed
  */
 static basic_string_t *inkey(interp_t *in, const ast_node_t *node) {
-    /* FreeBASIC's codes for KEY_UP to KEY_PAGE_DOWN; 0 for keys it has none for. */
-    static const char codes[] = { 72, 80, 75, 77, 71, 79, 83, 0, 0, 73, 81 };
+    /* FreeBASIC's codes for KEY_UP to KEY_F12 (fb_event.h); 0 for keys it
+     * has none for. */
+    static const char codes[] = { 72, 80, 75, 77, 71, 79, 83, 0,  0,  73, 81, 82,
+                                  59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70 };
     int               key     = interp_key(in, false, node->line);
 
     /* Keys with a FreeBASIC extended code: CHR(255) and the code. */
-    if (key >= KEY_UP && key <= KEY_PAGE_DOWN && codes[key - KEY_UP]) {
+    if (key >= KEY_UP && key <= KEY_F12 && codes[key - KEY_UP]) {
         const char text[2] = { (char)255, codes[key - KEY_UP] };
         return string_new(in->heap, text, 2, node->line);
     }

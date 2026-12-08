@@ -7,9 +7,10 @@
  * Keys: the arrows, HOME and END (the line), PAGE UP and PAGE DOWN move;
  * the cursor can go past a line's end, and typing there fills the line with
  * spaces up to it; RETURN starts a new line indented like the one before;
- * TAB inserts spaces to the next tab stop; BACKSPACE and DELETE delete.
+ * TAB inserts spaces to the next tab stop; BACKSPACE and DELETE delete;
+ * INSERT switches between inserting and overwriting what is typed.
  * CTRL+O opens, CTRL+S saves, CTRL+W saves as, CTRL+N starts a new text,
- * CTRL+Q quits.
+ * CTRL+Q quits, F1 shows the keys.
  */
 #include "edit.h"
 #include "lib/lib.h"
@@ -217,6 +218,22 @@ static bool move_key(editor_t *ed, int key) {
 }
 
 /**
+ * Types a character at the cursor. Past a line's end the line is filled
+ * with spaces up to the cursor first; when overwriting, the character
+ * replaces the one at the cursor, but never the line's end.
+ *
+ * @param ed  the editor
+ * @param c   the character
+ */
+static void type_char(editor_t *ed, char c) {
+    fill_to_cursor(ed);
+    if (ed->overwrite && ed->cursor < text_line_end(&ed->text, ed->cursor)) {
+        buffer_delete(&ed->text, ed->cursor, 1);
+    }
+    insert(ed, &c, 1);
+}
+
+/**
  * Handles a key that changes the text. Typing past a line's end fills the
  * line with spaces up to the cursor first; RETURN there does not.
  *
@@ -234,9 +251,7 @@ static void edit_key(editor_t *ed, int key) {
     } else if (key == KEY_DELETE) {
         delete_char(ed);
     } else if (key >= 0x20 && key < 0x7F) {
-        const char c = (char)key;
-        fill_to_cursor(ed);
-        insert(ed, &c, 1);
+        type_char(ed, (char)key);
     } else {
         return;
     }
@@ -266,6 +281,12 @@ static bool handle_key(editor_t *ed, int key) {
         break;
     case KEY_CTRL('Q'):
         return !command_quit(ed);
+    case KEY_INSERT:
+        ed->overwrite = !ed->overwrite;
+        break;
+    case KEY_F1:
+        view_help();
+        break;
     default:
         if (!move_key(ed, key)) {
             edit_key(ed, key);

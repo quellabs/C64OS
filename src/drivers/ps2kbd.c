@@ -35,6 +35,10 @@ static const char keymap_shift[] =
 #define SC_LSHIFT   0x2A
 #define SC_RSHIFT   0x36
 #define SC_CAPSLOCK 0x3A
+#define SC_F1       0x3B /* F1-F10 are 0x3B-0x44 */
+#define SC_F10      0x44
+#define SC_F11      0x57
+#define SC_F12      0x58
 #define SC_RELEASE  0x80
 
 static bool shift_left, shift_right, caps_lock;
@@ -117,6 +121,8 @@ static int extended_key(uint8_t code) {
         return KEY_PAGE_UP;
     case 0x51:
         return KEY_PAGE_DOWN;
+    case 0x52:
+        return KEY_INSERT;
     case 0x1C:
         return KEY_RETURN; /* keypad Enter */
     case 0x35:
@@ -210,6 +216,22 @@ static int key_character(uint8_t code) {
 }
 
 /**
+ * The function key a plain scancode stands for.
+ *
+ * @param code  the scancode, without the release bit
+ * @return      KEY_F1 to KEY_F12, or KEY_NONE if it is no function key
+ */
+static int function_key(uint8_t code) {
+    if (code >= SC_F1 && code <= SC_F10) {
+        return KEY_F1 + (code - SC_F1);
+    }
+    if (code == SC_F11 || code == SC_F12) {
+        return KEY_F1 + 10 + (code - SC_F11);
+    }
+    return KEY_NONE;
+}
+
+/**
  * Processes one byte from the keyboard: tracks Shift, Caps Lock and prefix
  * bytes, and pushes a key into the key buffer for each key press.
  *
@@ -236,13 +258,15 @@ static void handle_scancode(uint8_t sc) {
         return;
     }
 
-    /* A plain key: only presses count. F-keys, the keypad and others above
-     * the map are not mapped yet. */
+    /* A plain key: only presses count. The keypad and others above the map
+     * are not mapped yet, apart from the function keys. */
     if (track_modifier(code, released) || released) {
         return;
     }
     if (code == SC_ESC) {
         keyboard_push(ctrl_left || ctrl_right ? KEY_STOP : KEY_CLEAR);
+    } else if (function_key(code) != KEY_NONE) {
+        keyboard_push(function_key(code));
     } else if (code < sizeof keymap_normal - 1) {
         int key = key_character(code);
         if (key != KEY_NONE) {

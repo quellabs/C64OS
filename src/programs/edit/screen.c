@@ -1,7 +1,12 @@
 /*
  * Drawing into text memory (shared/screen.h) directly: a cell written shows
  * within one frame. The editor uses the colours the screen had when it
- * started, and their reverse for its title and status lines.
+ * started; its bars (the status line, the dialog's title, the entry chosen)
+ * are grey with text in the background colour.
+ *
+ * The editor draws on a page inset from the screen's edges by an empty
+ * margin, so its text does not run into the border. Columns and rows here
+ * count on that page: column 0 is the page's first.
  *
  * The screen the editor started on is put aside and put back when it quits,
  * with the cursor where it was, so BASIC goes on where it left off.
@@ -9,17 +14,36 @@
 #include "edit.h"
 #include "lib/lib.h"
 
-#define MAX_CELLS (SCREEN_TEXT_ROOM / sizeof(screen_cell_t))
+#define MAX_CELLS   (SCREEN_TEXT_ROOM / sizeof(screen_cell_t))
+#define MARGIN_COLS 2        /* empty columns left and right of the page */
+#define MARGIN_ROWS 1        /* empty rows above and below the page */
+#define BAR_COLOUR  0xAAAAAA /* light grey */
 
-static uint32_t      cols, rows;
+static uint32_t      cols, rows; /* the whole screen's size */
 static uint32_t      text_fg, text_bg;
 static screen_cell_t saved[MAX_CELLS]; /* the screen as the editor found it */
 static int           saved_col, saved_row;
 
 /**
- * Takes the screen's size, puts its text and cursor aside, and takes the
- * colours of the cell under the cursor as the editor's colours. The editor
- * works in text mode; the KERNAL gives BASIC its own mode back at the end.
+ * Writes one cell of the whole screen, margins included.
+ *
+ * @param x    column on the screen
+ * @param y    row on the screen
+ * @param c    the character
+ * @param bar  draw it in the bar's colours
+ */
+static void put_cell(uint32_t x, uint32_t y, char c, bool bar) {
+    volatile screen_cell_t *cell = &K_SCREEN_TEXT[y * cols + x];
+    cell->ch                     = (unsigned char)c;
+    cell->fg                     = bar ? text_bg : text_fg;
+    cell->bg                     = bar ? BAR_COLOUR : text_bg;
+}
+
+/**
+ * Takes the screen's size, puts its text and cursor aside, takes the colours
+ * of the cell under the cursor as the editor's colours, and clears the
+ * screen in them. The editor works in text mode; the KERNAL gives BASIC its
+ * own mode back at the end.
  */
 void screen_init(void) {
     k_gfx_mode(SCREEN_MODE_TEXT);
@@ -36,68 +60,70 @@ void screen_init(void) {
     const screen_cell_t *cell = &saved[(uint32_t)saved_row * cols + (uint32_t)saved_col];
     text_fg                   = cell->fg;
     text_bg                   = cell->bg;
+
+    /* Only the page is drawn on from here on: the margins stay empty. */
+    for (uint32_t i = 0; i < cols * rows && i < MAX_CELLS; i++) {
+        put_cell(i % cols, i / cols, ' ', false);
+    }
 }
 
 /**
- * The number of text columns.
+ * The number of columns on the page.
  *
  * @return  columns
  */
 uint32_t screen_cols(void) {
-    return cols;
+    return cols - 2 * MARGIN_COLS;
 }
 
 /**
- * The number of text rows.
+ * The number of rows on the page.
  *
  * @return  rows
  */
 uint32_t screen_rows(void) {
-    return rows;
+    return rows - 2 * MARGIN_ROWS;
 }
 
 /**
- * Writes one character cell.
+ * Writes one character cell of the page.
  *
- * @param col      column
- * @param row      row
- * @param c        the character
- * @param reverse  draw it with the colours swapped
+ * @param col  column on the page
+ * @param row  row on the page
+ * @param c    the character
+ * @param bar  draw it in the bar's colours
  */
-void screen_put(uint32_t col, uint32_t row, char c, bool reverse) {
-    if (col >= cols || row >= rows) {
+void screen_put(uint32_t col, uint32_t row, char c, bool bar) {
+    if (col >= screen_cols() || row >= screen_rows()) {
         return;
     }
-    volatile screen_cell_t *cell = &K_SCREEN_TEXT[row * cols + col];
-    cell->ch                     = (unsigned char)c;
-    cell->fg                     = reverse ? text_bg : text_fg;
-    cell->bg                     = reverse ? text_fg : text_bg;
+    put_cell(col + MARGIN_COLS, row + MARGIN_ROWS, c, bar);
 }
 
 /**
  * Writes a string into a run of cells, padded with spaces or cut short to
  * fill exactly width cells.
  *
- * @param col      first column
- * @param row      row
- * @param s        the string
- * @param width    cells to fill
- * @param reverse  draw it with the colours swapped
+ * @param col    first column on the page
+ * @param row    row on the page
+ * @param s      the string
+ * @param width  cells to fill
+ * @param bar    draw it in the bar's colours
  */
-void screen_text(uint32_t col, uint32_t row, const char *s, uint32_t width, bool reverse) {
+void screen_text(uint32_t col, uint32_t row, const char *s, uint32_t width, bool bar) {
     for (uint32_t i = 0; i < width; i++) {
-        screen_put(col + i, row, *s ? *s++ : ' ', reverse);
+        screen_put(col + i, row, *s ? *s++ : ' ', bar);
     }
 }
 
 /**
  * Moves the blinking cursor.
  *
- * @param col  column
- * @param row  row
+ * @param col  column on the page
+ * @param row  row on the page
  */
 void screen_cursor(uint32_t col, uint32_t row) {
-    k_cursor_set((int)col, (int)row);
+    k_cursor_set((int)(col + MARGIN_COLS), (int)(row + MARGIN_ROWS));
 }
 
 /**

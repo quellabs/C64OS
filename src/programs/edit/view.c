@@ -1,20 +1,51 @@
 /*
- * The editing screen: a title line at the top (the file, whether it has
- * changed, the cursor's line and column), the text below it, and a status
- * line at the bottom with the command keys or a message.
+ * The editing screen: the text fills the page down to an empty row and the
+ * status bar under it. The bar shows the file, a star if it has changed, the
+ * cursor's line and column, INS or OVR for the typing mode and where help
+ * is; or a message or question instead. F1 shows the keys in place of the
+ * text.
  */
 #include "edit.h"
 #include "lib/lib.h"
 
-#define HELP "^O OPEN  ^S SAVE  ^W SAVE AS  ^N NEW  ^Q QUIT"
+/* The help screen, one line per row; an empty string is an empty row. */
+static const char *const HELP_LINES[] = {
+    "MOVING",
+    "  ARROWS          MOVE THE CURSOR; IT MAY GO PAST A LINE'S END",
+    "  HOME / END      START / END OF THE LINE",
+    "  PGUP / PGDN     A SCREEN UP / DOWN",
+    "",
+    "EDITING",
+    "  RETURN          NEW LINE, INDENTED LIKE THE ONE BEFORE",
+    "  TAB             SPACES UP TO THE NEXT TAB STOP",
+    "  BACKSPACE / DEL DELETE BEFORE / AT THE CURSOR",
+    "  INSERT          SWITCH BETWEEN INSERT (INS) AND OVERWRITE (OVR)",
+    "",
+    "FILES",
+    "  CTRL+O          OPEN",
+    "  CTRL+S          SAVE",
+    "  CTRL+W          SAVE AS",
+    "  CTRL+N          NEW",
+    "  CTRL+Q          QUIT",
+    "  F1              THIS HELP",
+};
 
 /**
- * How many rows show text: all but the title and status lines.
+ * How many rows show text: all but the empty row and the status bar.
  *
  * @return  rows
  */
 uint32_t view_text_rows(void) {
     return screen_rows() - 2;
+}
+
+/**
+ * Draws the status bar on the page's last row.
+ *
+ * @param s  what it says
+ */
+static void draw_bar(const char *s) {
+    screen_text(0, screen_rows() - 1, s, screen_cols(), true);
 }
 
 /**
@@ -94,53 +125,72 @@ static void draw_line(const editor_t *ed, uint32_t row, size_t start) {
 }
 
 /**
- * Draws the title line: the drive and path of the file (or NEW FILE), a
- * star if it has changed, and the cursor's line and column on the right.
+ * Appends a field of the status bar: the text, then spaces up to a width.
  *
- * @param ed  the editor
+ * @param bar    the bar's text so far
+ * @param size   size of bar in bytes
+ * @param text   the field
+ * @param width  the cells it takes at least, the spaces after it included
  */
-static void draw_title(const editor_t *ed) {
-    char title[PATH_SIZE + 16] = " EDIT  ";
-    text_append(title, sizeof title, document_name(ed));
-    text_append(title, sizeof title, ed->changed ? " *" : "");
-    screen_text(0, 0, title, screen_cols(), true);
-
-    /* LINE n COL n, right-aligned, over whatever the title left free. */
-    char place[64] = "LINE ";
-    char number[21];
-    format_number(number, text_line_number(&ed->text, ed->cursor));
-    text_append(place, sizeof place, number);
-    text_append(place, sizeof place, "  COL ");
-    format_number(number, view_cursor_column(ed) + 1);
-    text_append(place, sizeof place, number);
-    text_append(place, sizeof place, " ");
-
-    uint32_t width = (uint32_t)strlen(place);
-    if (strlen(title) + width < screen_cols()) {
-        screen_text(screen_cols() - width, 0, place, width, true);
+static void add_field(char *bar, size_t size, const char *text, size_t width) {
+    size_t end = strlen(bar) + width;
+    text_append(bar, size, text);
+    for (size_t len = strlen(bar); len < end && len + 1 < size; len++) {
+        bar[len]     = ' ';
+        bar[len + 1] = 0;
     }
 }
 
 /**
+ * Draws the status bar with the file's name and a star if it has changed,
+ * the cursor's line (L:) and column (C:), the typing mode and the help key.
+ *
+ * @param ed  the editor
+ */
+static void draw_status(const editor_t *ed) {
+    char bar[PATH_SIZE + 64] = "";
+    char name[PATH_SIZE + 2] = "";
+    text_append(name, sizeof name, document_name(ed));
+    text_append(name, sizeof name, ed->changed ? "*" : "");
+    add_field(bar, sizeof bar, name, strlen(name) + 4 > 20 ? strlen(name) + 4 : 20);
+
+    /* L:n and C:n count from 1. */
+    char field[24] = "L:";
+    format_number(field + 2, text_line_number(&ed->text, ed->cursor));
+    add_field(bar, sizeof bar, field, 10);
+    format_number(field + 2, view_cursor_column(ed) + 1);
+    field[0] = 'C';
+    add_field(bar, sizeof bar, field, 8);
+
+    add_field(bar, sizeof bar, ed->overwrite ? "OVR" : "INS", 8);
+    add_field(bar, sizeof bar, "F1 = HELP", 0);
+    draw_bar(bar);
+}
+
+/**
  * Draws the whole screen and puts the cursor at its place in the text. The
- * status line shows the message if there is one, the command keys if not.
+ * status bar shows the message if there is one, the status fields if not.
  *
  * @param ed  the editor
  */
 void view_draw(editor_t *ed) {
     scroll(ed);
-    draw_title(ed);
 
     /* The text, one line per row, from the window's first line. */
     size_t line = ed->top;
     for (uint32_t row = 0; row < view_text_rows(); row++) {
-        draw_line(ed, row + 1, line);
+        draw_line(ed, row, line);
         line = line == NO_POSITION ? line : text_next_line(&ed->text, line);
     }
+    screen_text(0, view_text_rows(), "", screen_cols(), false);
 
-    screen_text(0, screen_rows() - 1, ed->message[0] ? ed->message : HELP, screen_cols(), true);
+    if (ed->message[0]) {
+        draw_bar(ed->message);
+    } else {
+        draw_status(ed);
+    }
     size_t col = view_cursor_column(ed) - ed->left;
-    size_t row = text_lines_between(&ed->text, ed->top, ed->cursor) + 1;
+    size_t row = text_lines_between(&ed->text, ed->top, ed->cursor);
     screen_cursor((uint32_t)col, (uint32_t)row);
 }
 
@@ -156,9 +206,25 @@ int view_ask(editor_t *ed, const char *question) {
     view_draw(ed);
 
     uint32_t width = (uint32_t)strlen(question) + 1;
-    screen_text(0, screen_rows() - 1, question, screen_cols(), true);
+    draw_bar(question);
     screen_cursor(width < screen_cols() ? width : screen_cols() - 1, screen_rows() - 1);
 
     int key = k_getkey();
     return key >= 'a' && key <= 'z' ? key - 'a' + 'A' : key;
+}
+
+/**
+ * F1: shows the keys in place of the text until a key is pressed. The key
+ * only closes the help; it does nothing else.
+ */
+void view_help(void) {
+    const char    *bar   = "HELP: PRESS ANY KEY TO GO BACK";
+    const uint32_t count = sizeof HELP_LINES / sizeof HELP_LINES[0];
+
+    for (uint32_t row = 0; row < view_text_rows(); row++) {
+        screen_text(0, row, row < count ? HELP_LINES[row] : "", screen_cols(), false);
+    }
+    draw_bar(bar);
+    screen_cursor((uint32_t)strlen(bar) + 1, screen_rows() - 1);
+    k_getkey();
 }

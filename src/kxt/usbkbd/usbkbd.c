@@ -82,8 +82,8 @@ static size_t           keyboard_count;
 static bool             caps_lock; /* shared by all keyboards, as by the PS/2 one */
 
 /**
- * The key for a usage ID outside the character map: the cursor block and
- * the keypad (HID usage tables, 10).
+ * The key for a usage ID outside the character map: the function keys, the
+ * cursor block and the keypad (HID usage tables, 10).
  *
  * @param usage  the usage ID
  * @return       an ASCII character or KEY_* code, or KEY_NONE
@@ -94,6 +94,13 @@ static int special_key(uint8_t usage) {
                                          KEY_RIGHT, KEY_LEFT,    KEY_DOWN,   KEY_UP };
     static const char keypad[]       = "/*-+\r1234567890."; /* usages 0x54-0x63 */
 
+    /* F1-F12 are usages 0x3A-0x45, INSERT 0x49. */
+    if (usage >= 0x3A && usage <= 0x45) {
+        return KEY_F1 + (usage - 0x3A);
+    }
+    if (usage == 0x49) {
+        return KEY_INSERT;
+    }
     if (usage >= 0x4A && usage <= 0x52) {
         return cursor_block[usage - 0x4A];
     }

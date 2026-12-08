@@ -21,6 +21,9 @@ enum {
     KEY_STOP,  /* CTRL+ESC: the C64's RUN/STOP; ends a running .PRG */
     KEY_PAGE_UP,
     KEY_PAGE_DOWN,
+    KEY_INSERT,
+    KEY_F1, /* KEY_F1 + n - 1 for Fn, up to KEY_F12 */
+    KEY_F12 = KEY_F1 + 11,
 };
 
 /* CTRL with a letter: KEY_CTRL('S') for CTRL+S. These are codes of their own,
