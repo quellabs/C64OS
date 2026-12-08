@@ -1,5 +1,5 @@
 /*
- * Key codes, shared by the keyboard drivers and programs (sdk/sixtyfour.h):
+ * Key codes, shared by the PS/2 keyboard, USBKBD.KXT and programs (sdk/sixtyfour.h):
  * printable keys are their ASCII code, the others these values.
  */
 #ifndef SIXTYFOUR_SHARED_KEYS_H

@@ -11,7 +11,7 @@
 #include "lib/lib.h"
 
 /**
- * Allocates physically contiguous pages, zeroed, for a driver's queues and
+ * Allocates physically contiguous pages, zeroed, for an extension's queues and
  * buffers (the API's page_alloc).
  *
  * @param count  number of pages
@@ -91,7 +91,7 @@ static void api_pci_enable(const device_t *device) {
 }
 
 /**
- * Serves a read or write request through a driver's bounce buffer, as many
+ * Serves a read or write request through an extension's bounce buffer, as many
  * sectors per command as it holds, and replies to it (the API's bounce_io).
  *
  * @param request      the request
@@ -118,7 +118,7 @@ static bool api_bounce_io(io_request_t *request, const drive_t *drive, void *bou
     return true;
 }
 
-/* The table every driver gets when it starts. Entries are only ever added
+/* The table every extension gets when it starts. Entries are only ever added
  * at the end (shared/kxt.h). */
 const kxt_api_t kxt_api = {
     .version         = KXT_API_VERSION,

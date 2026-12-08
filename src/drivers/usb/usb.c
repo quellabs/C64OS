@@ -13,7 +13,7 @@
 #define STRING_MAX 255 /* a string descriptor's largest size */
 
 /**
- * The number of host controllers a driver took.
+ * The number of host controllers an extension took.
  *
  * @return  the count
  */
@@ -22,7 +22,7 @@ size_t usb_controller_count(void) {
     for (size_t i = 0; i < kxt_device_count(); i++) {
         const device_t *d = kxt_device_get(i);
         count += d->bus == DEVICE_PCI && d->class_code == CLASS_SERIAL_BUS
-                 && d->subclass == SUBCLASS_USB && d->driver;
+                 && d->subclass == SUBCLASS_USB && d->extension;
     }
     return count;
 }
@@ -142,7 +142,7 @@ bool usb_read_config(device_t *device, uint8_t *buf, uint16_t *total) {
 }
 
 /**
- * Reads the classes of the device's interfaces, for matching drivers to
+ * Reads the classes of the device's interfaces, for matching extensions to
  * it; a device that says its class is defined per interface (device class
  * 0, as most do) takes its first interface's class as its own.
  *
@@ -261,13 +261,13 @@ static bool describe(device_t *device) {
 }
 
 /**
- * Takes in a device a host controller's driver gave an address: reads
- * what it is, lists it and offers it to the drivers. A hub is listed
- * before its driver adds the devices behind it, so it comes first.
+ * Takes in a device a host controller's extension gave an address: reads
+ * what it is, lists it and offers it to the extensions. A hub is listed
+ * before its extension adds the devices behind it, so it comes first.
  *
  * @param host   the host controller
  * @param place  where the device is plugged in
- * @param unit   the host controller driver's handle for it
+ * @param unit   the host controller extension's handle for it
  * @return       the listed device, or NULL if it could not be read or the
  *               list is full
  */

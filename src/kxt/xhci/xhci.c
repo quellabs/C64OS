@@ -1,14 +1,14 @@
 /*
- * xHCI driver (XHCI.KXT): USB host controllers of the eXtensible Host
+ * xHCI extension (XHCI.KXT): USB host controllers of the eXtensible Host
  * Controller Interface (the USB 3 controller of every modern PC; it runs
  * USB 1 and 2 devices too).
  *
  * Takes each controller it is offered over from the firmware, resets it,
  * and finds the devices on its root ports: resets each port that has one,
  * gives the device a slot and an address, and adds it to the KERNAL's
- * devices (api->usb_add), which offers it to the class drivers. Their
+ * devices (api->usb_add), which offers it to the class extensions. Their
  * requests come back here (begin_io): control and bulk transfers, opening
- * endpoints, and the hub driver's CMD_USB_ATTACH for the devices behind a
+ * endpoints, and the hub extension's CMD_USB_ATTACH for the devices behind a
  * hub, which are set up with their route and, if they need one, a hub's
  * TT. Everything is polled, without interrupts: during setup one command
  * or transfer at a time, afterwards on every timer tick, which replies to
@@ -170,7 +170,7 @@ typedef struct {
 } bulk_t;
 
 /* A device: where it is plugged in, its slot, its contexts, its control
- * endpoint's ring, and the interrupt endpoint a class driver opened, if
+ * endpoint's ring, and the interrupt endpoint a class extension opened, if
  * any. A full- or low-speed device behind a high-speed hub is reached
  * through that hub's transaction translator (TT), which the controller
  * must be told about (4.5.2). */
@@ -1172,8 +1172,8 @@ static int bulk_transfer(usbdev_t *d, bool in, void *data, uint32_t length, uint
 /**
  * Sets up a device whose place and speed are known: gets it a slot,
  * addresses it, fixes its packet size, and adds it to the KERNAL's
- * devices, which reads its descriptors and offers it to the class drivers
- * (a hub's driver comes back here for the devices behind it).
+ * devices, which reads its descriptors and offers it to the class extensions
+ * (a hub's extension comes back here for the devices behind it).
  *
  * @param c      the controller
  * @param place  the device's root port, route, tier, speed and TT
@@ -1193,7 +1193,7 @@ static void setup_device(controller_t *c, const usbdev_t *place) {
     device_count++;
     c->by_slot[d->slot] = d;
 
-    /* The controller's part is done; the descriptors and class drivers are the KERNAL's business. */
+    /* The controller's part is done; the descriptors and class extensions are the KERNAL's business. */
     usb_place_t where = { .controller = c->number,
                           .port       = (uint8_t)d->root_port,
                           .route      = d->route,
@@ -1202,7 +1202,7 @@ static void setup_device(controller_t *c, const usbdev_t *place) {
 }
 
 /**
- * Sets up the device on a hub's port, which the hub driver has reset.
+ * Sets up the device on a hub's port, which the hub extension has reset.
  * Its route is the hub's plus this port; a full- or low-speed device
  * directly behind a high-speed hub uses that hub's TT, one further down
  * the TT the hub itself uses. (CMD_USB_ATTACH.)
@@ -1389,7 +1389,7 @@ static bool start(const kxt_api_t *kernal, device_t *device) {
     if (controller_count++ == 0) {
         api->add_tick_hook(poll);
     }
-    device->driver_data = c;
+    device->extension_data = c;
     return true;
 }
 

@@ -13,7 +13,7 @@
 # it in the VM are kept.
 #
 # The graphics card is QEMU's standard VGA with 64 MiB of memory, which the
-# Bochs VBE driver (BOCHSVBE.KXT) uses for real video modes (docs/display.md).
+# Bochs VBE extension (BOCHSVBE.KXT) uses for real video modes (docs/display.md).
 # The window scales each mode to its size (zoom-to-fit), so SCREEN 13's
 # 320x200 is not a tiny window.
 #

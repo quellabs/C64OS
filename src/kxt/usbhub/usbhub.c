@@ -1,12 +1,12 @@
 /*
- * USB hubs (USBHUB.KXT): the class driver that finds the devices plugged
+ * USB hubs (USBHUB.KXT): the class extension that finds the devices plugged
  * into a hub (USB 2.0 spec, chapter 11; USB 3.2 spec, chapter 10).
  *
  * It selects the hub's configuration, reads its hub descriptor, tells the
  * host controller the device is a hub, powers the ports, and resets each
  * port that has a device on it. The host controller then sets up that
  * device like one on a root port (CMD_USB_ATTACH), and the KERNAL offers
- * it to the drivers: it may be a hub again. This happens once, at
+ * it to the extensions: it may be a hub again. This happens once, at
  * start-up; the hub's status change endpoint is not used, so devices
  * plugged in later are not seen.
  *

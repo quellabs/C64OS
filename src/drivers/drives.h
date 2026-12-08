@@ -1,7 +1,7 @@
 /*
- * Drives: the list of block devices (disks) the disk drivers added, and a
+ * Drives: the list of block devices (disks) the disk extensions added, and a
  * common way to read and write them, whatever the controller (NVMe, SATA
- * via AHCI, and USB mass storage): a request to the drive's driver
+ * via AHCI, and USB mass storage): a request to the drive's extension
  * (CMD_READ, CMD_WRITE, CMD_FLUSH; shared/kxt.h). Drives are numbered 0,
  * 1, ...: NVMe drives first, then SATA, then USB, each kind in the order
  * they were found, so that adding a disk of a later kind does not move

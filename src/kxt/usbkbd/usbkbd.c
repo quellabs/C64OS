@@ -1,5 +1,5 @@
 /*
- * USB keyboards (USBKBD.KXT): the HID class driver for keyboards, in the
+ * USB keyboards (USBKBD.KXT): the HID class extension for keyboards, in the
  * boot protocol (HID spec 1.11, appendix B), which every USB keyboard
  * offers so that a PC's firmware can read it without understanding report
  * descriptors.
@@ -8,7 +8,7 @@
  * the controller replies to it with each report that comes in, and the
  * reply sends it again. Each report lists the modifier keys and up to six
  * keys held down; a key that was not in the last report has just been
- * pressed. Keys go to the KERNAL's key buffer as the PS/2 driver puts
+ * pressed. Keys go to the KERNAL's key buffer as the PS/2 extension puts
  * them there: a US layout with Shift and Caps Lock, ESC as KEY_CLEAR,
  * Ctrl with a letter as KEY_CTRL. USB keyboards do not repeat keys
  * themselves, so a held key is repeated here, on the timer tick: after
@@ -317,7 +317,7 @@ static bool start(const kxt_api_t *kernal, device_t *device) {
     if (keyboard_count++ == 0) {
         api->add_tick_hook(tick);
     }
-    device->driver_data = k;
+    device->extension_data = k;
     api->keyboard_add();
     return true;
 }

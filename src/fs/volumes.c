@@ -45,7 +45,7 @@ static void add_partition(uint64_t start, uint64_t sectors, void *context) {
 
 /**
  * Finds the FAT32 filesystems on all drives and gives them letters. Drive A,
- * if there is one, becomes the selected drive. Call after the disk drivers.
+ * if there is one, becomes the selected drive. Call after the disk extensions have started.
  */
 void volumes_init(void) {
     for (size_t i = 0; i < drives_count(); i++) {

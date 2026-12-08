@@ -8,8 +8,8 @@ static const drive_t *drives[MAX_DRIVES];
 static size_t         drive_total;
 
 /**
- * Reads or writes sectors through a driver's bounce buffer, as many per
- * command as it holds: the read and write functions of drivers whose
+ * Reads or writes sectors through an extension's bounce buffer, as many per
+ * command as it holds: the read and write functions of extensions whose
  * device cannot reach the caller's buffer. Exactly one of in and out is
  * given.
  *
@@ -66,10 +66,10 @@ static int rank(const drive_t *drive) {
 
 /**
  * Adds a drive to the list, after the drives of its kind and earlier
- * kinds. The driver keeps the drive_t alive for good.
+ * kinds. The extension keeps the drive_t alive for good.
  *
- * @param device  the device the drive is on: requests for it go to its driver
- * @param drive   the drive, filled in by its driver; its device is set
+ * @param device  the device the drive is on: requests for it go to its extension
+ * @param drive   the drive, filled in by its extension; its device is set
  * @return        false if the list is full
  */
 bool drives_add(device_t *device, drive_t *drive) {
@@ -121,14 +121,14 @@ static bool in_range(const drive_t *drive, uint64_t lba, uint32_t count) {
 }
 
 /**
- * Sends a command to a drive's driver and waits until it is done.
+ * Sends a command to a drive's extension and waits until it is done.
  *
  * @param drive    the drive
  * @param command  CMD_READ, CMD_WRITE or CMD_FLUSH
  * @param lba      first sector number
  * @param count    number of sectors
  * @param buffer   the data, or NULL
- * @return         false if the driver reported an error
+ * @return         false if the extension reported an error
  */
 static bool drive_io(const drive_t *drive, uint32_t command, uint64_t lba, uint32_t count,
                      void *buffer) {

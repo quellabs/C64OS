@@ -1,5 +1,5 @@
 /*
- * AHCI driver (AHCI.KXT): SATA disks and SSDs, on the AHCI controller that
+ * AHCI extension (AHCI.KXT): SATA disks and SSDs, on the AHCI controller that
  * PC chipsets have for their SATA ports.
  *
  * Takes each AHCI controller it is offered, takes it over from the

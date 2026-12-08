@@ -1,19 +1,19 @@
 /*
  * USB: the devices on the USB host controllers.
  *
- * A host controller's driver (XHCI.KXT) finds what is plugged into its
+ * A host controller's extension (XHCI.KXT) finds what is plugged into its
  * ports, gives each device an address and adds it here (usb_add). The
  * core reads the device's descriptors, through control transfers sent to
  * the host controller as requests, lists the device (for SHOW USB) and
- * offers it to the drivers, which match it by class or IDs: keyboards,
- * hubs and storage such as USB sticks. The hub driver has the host
+ * offers it to the extensions, which match it by class or IDs: keyboards,
+ * hubs and storage such as USB sticks. The hub extension has the host
  * controller set up the devices on a hub's ports (CMD_USB_ATTACH), which
  * come back here the same way, so hubs behind hubs work too. All of this
  * happens once, at start-up: devices plugged in later are not seen.
  *
- * Class drivers talk to their device only through requests (shared/kxt.h):
+ * Class extensions talk to their device only through requests (shared/kxt.h):
  * the KERNAL passes a USB command for a USB device on to its host
- * controller's driver.
+ * controller's extension.
  */
 #ifndef SIXTYFOUR_USB_H
 #define SIXTYFOUR_USB_H

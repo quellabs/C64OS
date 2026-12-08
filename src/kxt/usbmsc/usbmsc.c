@@ -1,5 +1,5 @@
 /*
- * USB mass storage (USBMSC.KXT): the class driver for USB sticks, card
+ * USB mass storage (USBMSC.KXT): the class extension for USB sticks, card
  * readers and external disks that use the Bulk-Only Transport (USB Mass
  * Storage Class Bulk-Only Transport 1.0) with SCSI commands, which nearly
  * all do.
@@ -7,7 +7,7 @@
  * Every command goes out as a Command Block Wrapper on the bulk OUT
  * endpoint, its data (if any) follows on one of the bulk endpoints, and a
  * Command Status Wrapper comes back on bulk IN; each is a request to the
- * host controller. The driver asks the device what it is (INQUIRY), waits
+ * host controller. The extension asks the device what it is (INQUIRY), waits
  * until it is ready (TEST UNIT READY), reads its size (READ CAPACITY) and
  * adds it as a "USB" drive, so its FAT32 partitions get drive letters
  * like any other disk. Reads and writes; only the first LUN is used.
@@ -551,7 +551,7 @@ static bool start(const kxt_api_t *kernal, device_t *device) {
     s->drive.type = "USB";
     s->drive.unit = s;
     stick_count++;
-    device->driver_data = s;
+    device->extension_data = s;
     return api->drive_add(device, &s->drive);
 }
 

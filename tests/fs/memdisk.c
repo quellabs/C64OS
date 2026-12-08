@@ -12,7 +12,7 @@ typedef struct {
 } memdisk_t;
 
 /**
- * Serves a drive request on the image, as a disk driver would: the
+ * Serves a drive request on the image, as a disk extension would: the
  * KERNAL's kxt_do_io, which drive_read, drive_write and drive_flush send
  * their requests to.
  *

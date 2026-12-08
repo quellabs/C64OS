@@ -5,8 +5,8 @@
  *  2. Loads \KERNAL (a PE32+ image) from the volume it was started
  *     from, into fresh pages, \BASIC (BASIC's "ROM") as it is, for the
  *     kernel to map, and the KERNAL extensions in \EXTENSIONS (*.KXT) as they
- *     are, for the kernel to load: no disk driver is needed to read the
- *     disk drivers.
+ *     are, for the kernel to load: no disk extension is needed to read the
+ *     disk extensions.
  *  3. Builds page tables: physical memory identity-mapped and again at
  *     PHYS_WINDOW_BASE, plus the kernel at its link address.
  *  4. Calls ExitBootServices, switches to the new page tables and jumps to

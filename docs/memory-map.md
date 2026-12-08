@@ -115,7 +115,7 @@ a bitmap at the full resolution of an 8K screen later.
   RGB565; 8 bits an index into the palette. Today the kernel scales the
   bitmap up to fill the text area, by a whole factor where it fits (320x200
   shows 3 times as large on a 1280x800 screen), and shrinks one larger than
-  the screen; the border fills the rest. With a display driver (QEMU's
+  the screen; the border fills the rest. With a display extension (QEMU's
   standard VGA), a bitmap set with `SCREEN` or `SCREENRES` that the card
   can show is a real video mode of its own: it fills the whole screen, and
   `0xD0000000` is the card's memory, write-combining (docs/display.md).
@@ -138,7 +138,7 @@ bitmap, which the kernel draws here. A program writing the framebuffer
 itself would fight that (the kernel redraws only what it thinks changed),
 so the page is not user-accessible and touching it gives
 `?ILLEGAL ADDRESS ERROR`. It stays at a fixed address so the kernel can map
-it with its own caching type. With a display driver that sets modes, this
+it with its own caching type. With a display extension that sets modes, this
 is all of the card's memory (VRAM); a bitmap shown in a mode of its own
 reaches its part of it through `0xD0000000` (docs/display.md).
 
@@ -161,7 +161,7 @@ user-accessible.
 | Address | What |
 |---|---|
 | `0xFFFF800000000000` | All physical memory: physical address + this base. The kernel's only way to reach RAM and the loader's data (and the framebuffer, until it is mapped at `0xE0000000`) |
-| `0xFFFFC00000000000` | Device registers (MMIO), mapped uncached for drivers (`map_registers` in the extension API, `paging_map_mmio`), one after another. A device's registers may lie above the physical memory window, so drivers never reach them through it |
+| `0xFFFFC00000000000` | Device registers (MMIO), mapped uncached for extensions (`map_registers` in the extension API, `paging_map_mmio`), one after another. A device's registers may lie above the physical memory window, so extensions never reach them through it |
 | `0xFFFFFFFF80000000` | The kernel image (`KERNAL`), as linked |
 | `0xFFFFFFFFC0000000` | KERNAL extensions (`\EXTENSIONS\*.KXT`, docs/extensions.md), one after another, up to `0xFFFFFFFFE0000000`: code read-only, data not executable |
 

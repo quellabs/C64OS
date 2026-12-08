@@ -111,30 +111,30 @@ static void put_general_registers(const interrupt_frame_t *f) {
 }
 
 /**
- * Names the driver a crash happened in, if its code is in an extension file:
+ * Names the extension a crash happened in, if its code is in an extension file:
  * "IN NVME 1.0", on a line of its own.
  *
  * @param rip  where it happened
  */
-static void put_driver(uint64_t rip) {
-    const kxt_extension_t *driver = kxt_extension_at(rip);
-    if (!driver) {
+static void put_extension(uint64_t rip) {
+    const kxt_extension_t *extension = kxt_extension_at(rip);
+    if (!extension) {
         return;
     }
     console_puts("IN ");
-    console_puts(driver->tag->name);
+    console_puts(extension->tag->name);
     console_puts(" ");
-    console_put_uint(driver->tag->version);
+    console_put_uint(extension->tag->version);
     console_puts(".");
-    console_put_uint(driver->tag->revision);
+    console_put_uint(extension->tag->revision);
     console_puts(" AT +");
-    console_put_hex(rip - driver->base, 8);
+    console_put_hex(rip - extension->base, 8);
     console_puts("\n\n ");
 }
 
 /**
  * Handler for CPU exceptions: shows a red panic screen with the exception's
- * name, the driver it happened in if any, the faulting address for page
+ * name, the extension it happened in if any, the faulting address for page
  * faults, and all registers, then stops.
  *
  * @param f  the registers saved when the exception happened
@@ -146,7 +146,7 @@ void panic_exception(const interrupt_frame_t *f) {
     console_puts(" ERROR  (EXCEPTION ");
     console_put_hex(f->vector, 2);
     console_puts(")\n\n ");
-    put_driver(f->rip);
+    put_extension(f->rip);
 
     /* Where it happened, and for a page fault, the address it touched. */
     reg("RIP", f->rip);

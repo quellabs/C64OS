@@ -1,17 +1,17 @@
 /*
- * The driver interface: what a driver (a .KXT file, a KERNAL extension) and
+ * The extension interface: what a KERNAL extension (a .KXT file) and
  * the KERNAL know of each other. Shared by both; must not depend on any
  * other header in the project. docs/extensions.md explains the design.
  *
- * A driver has a tag (kxt_tag_t) that names it, says which hardware it
+ * An extension has a tag (kxt_tag_t) that names it, says which hardware it
  * is for (kxt_match_t) and holds its four entry points. The KERNAL
- * offers it each device (device_t) that matches; a driver that takes one
+ * offers it each device (device_t) that matches; an extension that takes one
  * is then sent requests (io_request_t) for it, through begin_io. The
- * driver reaches the KERNAL only through the table of entry points it gets
+ * extension reaches the KERNAL only through the table of entry points it gets
  * when it starts (kxt_api_t), never by linking against it.
  *
  * Entries are only ever added at the end of kxt_api_t, and each
- * addition raises KXT_API_VERSION: a driver built for an older version
+ * addition raises KXT_API_VERSION: an extension built for an older version
  * still works, one built for a newer version is refused.
  */
 #ifndef SIXTYFOUR_KXT_H
@@ -46,7 +46,7 @@ enum {
     USB_SPEED_SUPER_PLUS /* 10 Gbit/s, USB 3.1 */
 };
 
-/* Where a USB device is plugged in: what a host controller driver tells
+/* Where a USB device is plugged in: what a host controller extension tells
  * the KERNAL about each device it gave an address (api->usb_add). */
 typedef struct {
     uint8_t  controller; /* which host controller, from 1 */
@@ -59,8 +59,8 @@ typedef struct kxt_tag kxt_tag_t;
 typedef struct device  device_t;
 
 /* A device the KERNAL found: a PCI function, or a USB device a host
- * controller driver reported. The KERNAL owns it; drivers only read it,
- * except driver_data. */
+ * controller extension reported. The KERNAL owns it; extensions only read it,
+ * except extension_data. */
 struct device {
     uint8_t  bus;                      /* DEVICE_PCI or DEVICE_USB */
     char     id[DEVICE_ID_MAX + 1];    /* a serial number, or where it sits: "PCI 00:1F.2" */
@@ -79,16 +79,16 @@ struct device {
     uint8_t     interfaces[DEVICE_INTERFACES_MAX][3];
 
     device_t        *host;      /* USB: the host controller it is on */
-    void            *host_unit; /* USB: the host controller driver's handle for it */
-    const kxt_tag_t *driver;    /* the driver that took it; NULL: none */
-    void            *driver_data;
+    void            *host_unit; /* USB: the host controller extension's handle for it */
+    const kxt_tag_t *extension; /* the extension that took it; NULL: none */
+    void            *extension_data;
 };
 
 /* ---- Requests ----------------------------------------------------------- */
 
 /* Commands. Block devices: offset is the first sector, length the number
  * of sectors. USB commands go to a USB device and reach its host
- * controller's driver (the KERNAL routes them, setting unit). */
+ * controller's extension (the KERNAL routes them, setting unit). */
 enum {
     CMD_READ = 1, /* data receives length sectors */
     CMD_WRITE,    /* data holds length sectors */
@@ -110,24 +110,24 @@ enum {
 /* What went wrong with a request (its error). */
 enum {
     IO_OK = 0,
-    IO_FAILED,     /* the device reported an error or did not answer */
-    IO_STALL,      /* USB: the endpoint stalled (reset on the controller's side) */
-    IO_NO_COMMAND, /* the driver does not know the command */
-    IO_NO_DRIVER,  /* the device has no driver */
+    IO_FAILED,       /* the device reported an error or did not answer */
+    IO_STALL,        /* USB: the endpoint stalled (reset on the controller's side) */
+    IO_NO_COMMAND,   /* the extension does not know the command */
+    IO_NO_EXTENSION, /* the device has no extension */
 };
 
 typedef struct io_request io_request_t;
 
-/* A request: what a driver is asked to do for one of its devices. */
+/* A request: what an extension is asked to do for one of its devices. */
 struct io_request {
     device_t     *device;  /* the device it is for */
-    void         *unit;    /* the driver's own: which drive, which USB device */
+    void         *unit;    /* the extension's own: which drive, which USB device */
     uint32_t      command; /* CMD_* */
-    int32_t       error;   /* IO_*: set by the driver */
+    int32_t       error;   /* IO_*: set by the extension */
     uint64_t      offset;  /* a sector, a SETUP packet: as the command says */
     uint64_t      length;
     void         *data;   /* kernel memory the command reads or fills */
-    uint64_t      actual; /* how much was done; set by the driver */
+    uint64_t      actual; /* how much was done; set by the extension */
     volatile bool done;
     void          (*reply)(io_request_t *request); /* called when done; may be NULL */
     void         *user;                            /* the sender's own */
@@ -136,20 +136,20 @@ struct io_request {
 /* ---- Subsystems --------------------------------------------------------- */
 
 #define DRIVE_MODEL_MAX  40
-#define DRIVE_SECTOR_MAX 4096 /* largest sector size a driver may report */
+#define DRIVE_SECTOR_MAX 4096 /* largest sector size an extension may report */
 
-/* A drive (block device), as its driver adds it (api->drive_add). The
- * driver keeps it alive for good. */
+/* A drive (block device), as its extension adds it (api->drive_add). The
+ * extension keeps it alive for good. */
 typedef struct {
     const char *type;                       /* "NVME", "SATA", "USB" */
     char        model[DRIVE_MODEL_MAX + 1]; /* as the drive reports it */
     uint32_t    sector_size;                /* bytes per sector */
     uint64_t    sector_count;
     device_t   *device; /* set by drive_add */
-    void       *unit;   /* the driver's own: passed in each request */
+    void       *unit;   /* the extension's own: passed in each request */
 } drive_t;
 
-/* For drivers that move data through a bounce buffer: moves n sectors
+/* For extensions that move data through a bounce buffer: moves n sectors
  * between the drive and the bounce buffer, from it when writing, into it
  * when reading. */
 typedef bool (*drive_chunk_t)(const drive_t *drive, uint64_t lba, uint32_t n, bool write);
@@ -189,7 +189,7 @@ typedef struct {
     uint64_t start;         /* the top-left pixel's offset in VRAM */
 } display_mode_t;
 
-/* A graphics card, as its driver adds it (api->display_add). The driver
+/* A graphics card, as its extension adds it (api->display_add). The extension
  * keeps it alive for good. */
 typedef struct {
     uint64_t  vram_phys, vram_size; /* the card's memory: its physical address, bytes */
@@ -198,14 +198,14 @@ typedef struct {
     uint32_t  width_step;     /* a mode's width is a multiple of this */
     uint32_t  max_start_rows; /* a mode's start is at most this many of its rows in */
     device_t *device;         /* set by display_add */
-    void     *unit;           /* the driver's own: passed in each request */
+    void     *unit;           /* the extension's own: passed in each request */
 } display_t;
 
 /* ---- The extension API ----------------------------------------------------- */
 
 typedef void (*tick_hook_t)(void);
 
-/* The KERNAL's entry points for drivers, like the Amiga's SysBase. */
+/* The KERNAL's entry points for extensions, like the Amiga's SysBase. */
 typedef struct {
     uint32_t version; /* KXT_API_VERSION of the KERNAL */
 
@@ -247,9 +247,9 @@ typedef struct {
     void (*keyboard_add)(void);
     void (*keyboard_push)(int key);
 
-    /* USB: a host controller driver adds a device it gave an address (the
-     * KERNAL reads what it is and offers it to the drivers); class
-     * drivers run control transfers and read the configuration. */
+    /* USB: a host controller extension adds a device it gave an address (the
+     * KERNAL reads what it is and offers it to the extensions); class
+     * extensions run control transfers and read the configuration. */
     device_t *(*usb_add)(device_t *host, const usb_place_t *place, void *unit);
     bool      (*usb_control)(device_t *device, const usb_setup_t *setup, void *data);
     bool      (*usb_request)(device_t *device, uint8_t type, uint8_t request, uint16_t value,
@@ -264,7 +264,7 @@ typedef struct {
 
 /* ---- The tag ------------------------------------------------------------ */
 
-/* Hardware a driver is for; 0 in a field means "any". */
+/* Hardware an extension is for; 0 in a field means "any". */
 typedef struct {
     uint8_t  bus; /* DEVICE_PCI or DEVICE_USB; 0 ends the list */
     uint8_t  class_code, subclass, prog_if;
@@ -281,7 +281,7 @@ struct kxt_tag {
     const kxt_match_t *matches; /* what it is for, ended by an empty entry */
 
     /* May it have the device (NULL: yes)? Take it over; stop using it;
-     * start a request (NULL for a driver that takes none, such as a hub's). */
+     * start a request (NULL for an extension that takes none, such as a hub's). */
     bool (*probe)(const kxt_api_t *api, const device_t *device);
     bool (*start)(const kxt_api_t *api, device_t *device);
     void (*stop)(device_t *device);

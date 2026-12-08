@@ -1,5 +1,5 @@
 /*
- * The graphics card, when a display driver has added one (docs/display.md).
+ * The graphics card, when a display extension has added one (docs/display.md).
  * Without one the screen stays the framebuffer the firmware set up, in its
  * one mode, and nothing here does anything.
  *
@@ -22,7 +22,7 @@ static uint32_t       shown_palette[256];
 static bool           palette_sent; /* false: shown_palette is not in the card yet */
 
 /**
- * Sends the card's driver a request and waits for it.
+ * Sends the card's extension a request and waits for it.
  *
  * @param command  CMD_DISPLAY_*
  * @param offset   as the command says
@@ -43,12 +43,12 @@ static int32_t send(uint32_t command, uint64_t offset, uint64_t length, void *da
 }
 
 /**
- * Takes a graphics card a display driver found (api->display_add): moves
+ * Takes a graphics card a display extension found (api->display_add): moves
  * the text screen to its part of the card's memory. Only the first card is
  * taken, and only if it holds the firmware's framebuffer.
  *
  * @param device   the card
- * @param display  what the driver knows of it; kept for good
+ * @param display  what the extension knows of it; kept for good
  * @return         false if the screen stays where it is
  */
 bool video_display_add(device_t *device, display_t *display) {
@@ -94,7 +94,7 @@ uint8_t *display_vram(void) {
 }
 
 /**
- * Has the card show a mode, unless it shows it already. A mode the driver
+ * Has the card show a mode, unless it shows it already. A mode the extension
  * refuses is not asked for again until another one has been.
  *
  * @param want  the mode

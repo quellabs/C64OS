@@ -1,13 +1,12 @@
 /*
  * KERNAL extensions and devices (docs/extensions.md): the list of devices
  * found, the extensions known (their tags), binding the two by matching,
- * and passing requests to the driver that has the device. Drivers are the
- * extensions whose tags list hardware.
+ * and passing requests to the extension that has the device.
  *
  * At start-up the KERNAL loads the extension files (kernel/kxt_load.c) and
  * registers them here; kxt_start then walks PCI and offers each device to
- * the drivers whose match entries fit it, the most specific first. A USB host
- * controller's driver adds the devices on its ports as it finds them
+ * the extensions whose match entries fit it, the most specific first. A USB host
+ * controller's extension adds the devices on its ports as it finds them
  * (usb.c), and they are offered the same way.
  */
 #ifndef SIXTYFOUR_DRIVERS_KXT_H
@@ -18,7 +17,7 @@
 #include <stdint.h>
 #include "shared/kxt.h"
 
-/* A driver the KERNAL knows: its tag, and where its image is (0 for none). */
+/* An extension the KERNAL knows: its tag, and where its image is (0 for none). */
 typedef struct {
     const kxt_tag_t *tag;
     uint64_t         base, size;

@@ -1,20 +1,20 @@
 # KERNAL extensions
 
 A KERNAL extension (a `.KXT` file, after macOS's kexts) is code that the
-KERNAL loads at start-up and runs as part of itself, in ring 0. Drivers
-are one kind of extension, the only kind there is so far: an extension
-that lists hardware is bound to it and serves it. Others can come later
-(a filesystem, for one) through the same file format, tag and API.
+KERNAL loads at start-up and runs as part of itself, in ring 0. So far
+every extension serves hardware: it lists the hardware it is for, is
+bound to it and serves it. Extensions of other kinds can come later (a
+filesystem, for one) through the same file format, tag and API.
 
 The design mixes two older systems:
 
 | From | What |
 |---|---|
-| the Amiga | a header in the file that names it and its version (the Amiga's *RomTag*); the kernel reached through a table of entry points, not by linking (the Amiga's `SysBase` and library jump tables); drivers served with request messages that are answered when done (the Amiga's *IORequests*) |
-| macOS kexts | binding by matching: every driver lists the hardware it is for, and the kernel gives each device to the best match |
+| the Amiga | a header in the file that names it and its version (the Amiga's *RomTag*); the kernel reached through a table of entry points, not by linking (the Amiga's `SysBase` and library jump tables); extensions served with request messages that are answered when done (the Amiga's *IORequests*) |
+| macOS kexts | binding by matching: every extension lists the hardware it is for, and the kernel gives each device to the best match |
 
 Extensions run in ring 0. A message can cross a privilege boundary where
-a function call cannot, so drivers can later move to ring 3 without being
+a function call cannot, so extensions can later move to ring 3 without being
 rewritten (see "Protection" below). They poll; none uses interrupts yet.
 
 The interface is one header, `src/shared/kxt.h`: the tag, the devices, the
@@ -34,7 +34,7 @@ says what is wrong: `?NO EXTENSIONS IN \EXTENSIONS`, or `?CANNOT LOAD BAD.KXT:
 NO TAG` for each file it refuses, above the banner.
 
 Everything else is a file in `\EXTENSIONS\` on the boot volume, with the
-extension `.KXT`. Today these are all drivers:
+extension `.KXT`. Today they all serve hardware:
 
 | File | Is for |
 |---|---|
@@ -47,7 +47,7 @@ extension `.KXT`. Today these are all drivers:
 The UEFI loader reads the folder next to the KERNAL and BASIC, while it
 still has the firmware's file access, and passes the files on in the boot
 information (`boot_extension_t`, `src/shared/boot_info.h`). That way no disk
-driver is needed to load the disk drivers. `build.ps1` builds every folder
+extension is needed to load the disk extensions. `build.ps1` builds every folder
 of `src/kxt` into one file there.
 
 ## The extension file
@@ -81,8 +81,8 @@ struct kxt_tag {
 };
 ```
 
-`probe` may be `NULL` (the driver takes every device it matches), and so
-may `begin_io`, for a driver no one sends requests to, such as the hub's.
+`probe` may be `NULL` (the extension takes every device it matches), and so
+may `begin_io`, for an extension no one sends requests to, such as the hub's.
 `stop` is not called yet: nothing is unplugged or unloaded.
 
 Two files with the same name in the tag are one extension: the higher
@@ -100,19 +100,19 @@ Each entry of `matches` describes hardware, with 0 for "any":
 
 A USB device matches on its own class or on any of its interfaces', so a
 keyboard that is the second interface of a device is found. The kernel
-walks PCI at start-up; a host controller's driver adds the devices it
+walks PCI at start-up; a host controller's extension adds the devices it
 finds (`api->usb_add`), and the USB core (`src/drivers/usb/usb.c`) reads
 what they are and offers them the same way. Devices are found once, at
-start-up: nothing is plugged in later yet. Each device is offered to the drivers whose entries match
+start-up: nothing is plugged in later yet. Each device is offered to the extensions whose entries match
 it, the most specific match first: vendor and device beat class alone.
 Between equal matches the higher priority wins, then the higher version.
 `probe` may still decline, after looking at the device, and the next match
-gets it; `start` takes it over. A device no driver takes stays listed, as
+gets it; `start` takes it over. A device no extension takes stays listed, as
 unclaimed.
 
 A device's ID is its unique string where it has one (a USB serial
 number), otherwise where it sits (`PCI 00:1F.2`, `USB 1-3.2`). A planned
-`SHOW DEVICES` will list each device with its ID and the driver that took
+`SHOW DEVICES` will list each device with its ID and the extension that took
 it, its name and version.
 
 ## The extension API
@@ -129,29 +129,29 @@ Version 2 has:
 | PCI | `pci_read32`, `pci_write32`, `pci_bar`, `pci_enable` (memory access and bus mastering) |
 | time | `ticks` (60 a second), `delay_ms`, `add_tick_hook` (polling) |
 | requests | `begin_io`, `do_io`, `reply` (below) |
-| block | `drive_add`; `bounce_io`, which serves a read or write through the driver's bounce buffer, chunk by chunk |
+| block | `drive_add`; `bounce_io`, which serves a read or write through the extension's bounce buffer, chunk by chunk |
 | input | `keyboard_add`, `keyboard_push` |
-| USB | `usb_add` (for host controller drivers); `usb_control`, `usb_request`, `usb_read_config` (control transfers, for class drivers) |
+| USB | `usb_add` (for host controller extensions); `usb_control`, `usb_request`, `usb_read_config` (control transfers, for class extensions) |
 | display (version 2) | `display_add`: the KERNAL shows its screen on the card from then on |
 
 Writing to the kernel log (`SHOW LOG`) and interrupts join the table later.
 
 ## Requests
 
-The kernel never calls into a driver's code except through its tag. To
+The kernel never calls into an extension's code except through its tag. To
 have it do something, it fills in a **request** and passes it to
 `begin_io`:
 
 ```c
 struct io_request {
     device_t *device;  /* the device it is for */
-    void     *unit;    /* the driver's own: which drive, which USB device */
+    void     *unit;    /* the extension's own: which drive, which USB device */
     uint32_t  command; /* CMD_READ, CMD_WRITE, ... */
-    int32_t   error;   /* IO_OK, or what went wrong; set by the driver */
+    int32_t   error;   /* IO_OK, or what went wrong; set by the extension */
     uint64_t  offset;  /* a sector, a SETUP packet: as the command says */
     uint64_t  length;
     void     *data;    /* kernel memory the command reads or fills */
-    uint64_t  actual;  /* how much was done; set by the driver */
+    uint64_t  actual;  /* how much was done; set by the extension */
     volatile bool done;
     void (*reply)(io_request_t *request); /* called when done; may be NULL */
     void *user;                           /* the sender's own */
@@ -159,32 +159,32 @@ struct io_request {
 ```
 
 A device can hold several units: an NVMe controller's namespaces, an AHCI
-controller's ports. The `unit` says which; the driver set it when it added
+controller's ports. The `unit` says which; the extension set it when it added
 the drive.
 
-The driver either does the work at once and replies, or starts it (an NVMe
+The extension either does the work at once and replies, or starts it (an NVMe
 command, a USB transfer) and replies when it finishes; replying sets
 `done` and calls `reply`. A caller that needs the result now uses
 `do_io`, which calls `begin_io` and waits for `done`; others go on and
-take the reply when it comes. Since the drivers poll, nearly every
+take the reply when it comes. Since the extensions poll, nearly every
 request is done before `begin_io` returns. The one that waits is a USB
 keyboard's: it keeps a `CMD_USB_INTERRUPT_IN` waiting at the host
 controller, which replies to it with each report that comes in, and the
 reply sends it again.
 
-Requests carry everything the driver needs: no pointers into another
-driver's or the kernel's data except `data`. A driver never calls another
-driver's code: a USB class driver sends its transfers to its own device,
+Requests carry everything the extension needs: no pointers into another
+extension's or the kernel's data except `data`. An extension never calls another
+extension's code: a USB class extension sends its transfers to its own device,
 and the kernel passes every USB command for a USB device on to the host
 controller the device is on, with the host's handle for it as the unit.
 
 Every subsystem has its commands:
 
-| Subsystem | Commands to the driver | What the driver tells the subsystem |
+| Subsystem | Commands to the extension | What the extension tells the subsystem |
 |---|---|---|
 | block (`drives.c`) | `CMD_READ`, `CMD_WRITE`, `CMD_FLUSH` | a drive was added, with its size and model |
 | input | none yet (later: keyboard lights) | a keyboard was found; key presses |
-| USB, to a host controller | `CMD_USB_CONTROL`, `CMD_USB_BULK_OPEN`, `CMD_USB_BULK_IN`, `CMD_USB_BULK_OUT`, `CMD_USB_INTERRUPT_OPEN`, `CMD_USB_INTERRUPT_IN`; from a hub's driver `CMD_USB_SET_HUB`, `CMD_USB_ATTACH` (set up the device on a hub port) | a device was given an address |
+| USB, to a host controller | `CMD_USB_CONTROL`, `CMD_USB_BULK_OPEN`, `CMD_USB_BULK_IN`, `CMD_USB_BULK_OUT`, `CMD_USB_INTERRUPT_OPEN`, `CMD_USB_INTERRUPT_IN`; from a hub's extension `CMD_USB_SET_HUB`, `CMD_USB_ATTACH` (set up the device on a hub port) | a device was given an address |
 | display (docs/display.md) | `CMD_DISPLAY_SET_MODE`, `CMD_DISPLAY_PALETTE` | a card was found: where VRAM is, how large, the largest mode |
 
 Drives are numbered NVMe first, then SATA, then USB, each kind in the
@@ -204,17 +204,17 @@ kernel limits the damage it can do by accident, not by design:
 - a crash in an extension's code shows its name, version and the
   offset in its image on the panic screen: `IN NVME 1.0 AT +00001234`.
 
-Moving drivers to ring 3, as macOS did with DriverKit, needs what the
+Moving extensions to ring 3, as macOS did with DriverKit, needs what the
 openness design leaves for later: device registers mapped into programs,
 interrupts delivered to ring 3, an IOMMU to keep DMA in bounds, and
 multitasking. The requests are made for that day: a request can be copied
-into another address space and its reply copied back, so a ring-3 driver
+into another address space and its reply copied back, so a ring-3 extension
 would get the same requests through the same `begin_io`.
 
 ## Your own extension
 
 An extension is a folder in `src/kxt` with a tag, a match table and the
-functions, built with the same toolchain as a `.PRG`; the seven drivers
+functions, built with the same toolchain as a `.PRG`; the seven extensions
 there are the examples, `usbhub` and `bochsvbe` the smallest. (The SDK will get a
 template.) An extension is installed by copying it into `\EXTENSIONS\` and
 restarting; one with a known name and a higher version replaces the old
@@ -227,8 +227,8 @@ one.
    matching instead of a fixed start-up order.
 3. **The extension API**: done. Extensions call the kernel only through the
    table.
-4. **Extension files**: done for the six drivers, and the Bochs VBE
-   driver came as a seventh (docs/display.md).
+4. **Extension files**: done for the six extensions, and the Bochs VBE
+   extension came as a seventh (docs/display.md).
 5. **Later:** `SHOW DEVICES`, devices plugged in while the machine runs,
-   loading an extension then, interrupts, the kernel log, ring-3 drivers,
-   and extensions that are not drivers.
+   loading an extension then, interrupts, the kernel log, ring-3 extensions,
+   and extensions that serve no hardware.

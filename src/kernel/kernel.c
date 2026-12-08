@@ -75,9 +75,9 @@ static bool init_cpu(void) {
 
 /**
  * Sets up memory management, screen memory, programs, and the devices with
- * their drivers. Memory management comes after init_cpu: the firmware's
+ * their extensions. Memory management comes after init_cpu: the firmware's
  * tables were in boot-services memory, which the page allocator hands out,
- * and identity-mapped, which memmap_init removes. The drivers need memory
+ * and identity-mapped, which memmap_init removes. The extensions need memory
  * (queues, buffers) and the timer; the drive letters need the drives.
  *
  * @param info  the boot info

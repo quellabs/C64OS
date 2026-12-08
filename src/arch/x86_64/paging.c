@@ -176,7 +176,7 @@ bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags) {
 }
 
 /**
- * Maps one 4 KiB page in the upper half, for the kernel only: driver
+ * Maps one 4 KiB page in the upper half, for the kernel only: extension
  * files (kernel/kxt_load.c).
  *
  * @param virt   page-aligned virtual address, in the upper half

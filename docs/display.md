@@ -1,6 +1,6 @@
 # The display
 
-*Partly built. The Bochs VBE driver (`src/kxt/bochsvbe`, `BOCHSVBE.KXT`)
+*Partly built. The Bochs VBE extension (`src/kxt/bochsvbe`, `BOCHSVBE.KXT`)
 and native bitmaps work: a bitmap the card can show is a real video mode in
 its memory. Still to come: tracking written pages for offscreen bitmaps
 (they are still compared row by row on every tick), `SCREENLIST`,
@@ -13,14 +13,14 @@ This document is about the other side: how that memory gets onto the
 monitor, and how `SCREEN` and `SCREENRES` change the graphics card's real
 video mode.
 
-## Why a display driver
+## Why a display extension
 
 The loader takes the framebuffer UEFI's Graphics Output Protocol (GOP)
 leaves behind. GOP can switch modes (`SetMode`), but only before
-`ExitBootServices`; after that the firmware is gone, and only a driver that
+`ExitBootServices`; after that the firmware is gone, and only an extension that
 knows the graphics card can change its resolution or depth. So the KERNAL
-gets display drivers, KERNAL extensions like the others (docs/extensions.md),
-behind one small interface. The driver hands the KERNAL the card
+gets display extensions, `.KXT` files like the others (docs/extensions.md),
+behind one small interface. The extension hands the KERNAL the card
 (`api->display_add` with a `display_t`: where its memory (VRAM) is, how
 large, the largest mode, the width step and how far into VRAM a mode may
 start), and is then sent two commands:
@@ -32,10 +32,10 @@ start), and is then sent two commands:
 Which modes the card can show is worked out in the KERNAL from the
 `display_t` for now; a command that lists them comes with `SCREENLIST`.
 
-The video code above it (text, bitmap, the tick) does not know which driver
-it talks to. Two drivers are planned:
+The video code above it (text, bitmap, the tick) does not know which extension
+it talks to. There are two ways to the monitor:
 
-| Driver | Where | Modes |
+| Display | Where | Modes |
 |---|---|---|
 | **Bochs VBE** | QEMU's standard VGA (`-vga std`, the q35 default, what `run.ps1` uses), Bochs | any size, 8, 16 and 32 bits, a real 8-bit palette |
 | **GOP** | everything else | the one mode set at boot; part of the KERNAL (`src/drivers/video`), not a file |
@@ -45,19 +45,19 @@ modesetting for real hardware (Intel's display engine is documented) would
 be a milestone of its own. virtio-gpu (QEMU, 32-bit only, explicit flushes)
 may come later.
 
-## The Bochs VBE driver
+## The Bochs VBE extension
 
 QEMU's standard VGA is PCI device `1234:1111`, class `0300`. Its registers
 are the Bochs "DISPI" interface, documented in Bochs' `vbe.h` and QEMU's
 `hw/display/vga.c`:
 
-- **BAR 0** is VRAM, 16 MiB by default (`vgamem_mb`). Once the driver
+- **BAR 0** is VRAM, 16 MiB by default (`vgamem_mb`). Once the extension
   has added the card, the whole of it is the framebuffer at `0xE0000000`,
   mapped write-combining for the kernel.
 - **BAR 2** holds the registers: the DISPI registers at `0x500`, 16 bits
   each at `0x500 + index * 2`, and the VGA ports `0x3C0`-`0x3DF` at `0x400`.
   The same registers are also at I/O ports `0x1CE` (index) and `0x1CF`
-  (data); the driver uses the BAR.
+  (data); the extension uses the BAR.
 
 | Index | Register | Use |
 |---|---|---|
@@ -73,13 +73,13 @@ are the Bochs "DISPI" interface, documented in Bochs' `vbe.h` and QEMU's
 
 Setting a mode: `ENABLE` off, `XRES`, `YRES`, `BPP`, then `ENABLE` with on,
 linear framebuffer, keep-VRAM and 8-bit DAC, then `VIRT_WIDTH` and the
-offsets. The driver reads all of them back: the card may refuse or round a
+offsets. The extension reads all of them back: the card may refuse or round a
 size (QEMU rounds the width down to a multiple of 8). The KERNAL only asks
 for widths that are a multiple of 8 and sizes within the largest mode,
-which the driver reads at start-up (`ENABLE` with `0x02`); any other
+which the extension reads at start-up (`ENABLE` with `0x02`); any other
 bitmap is offscreen (see below).
 
-The driver takes only a VGA-compatible card (PCI class 03, subclass 00).
+The extension takes only a VGA-compatible card (PCI class 03, subclass 00).
 QEMU's `bochs-display` has the same IDs but subclass 80 and no VGA ports,
 so no DAC: it keeps the GOP screen.
 
@@ -113,7 +113,7 @@ VRAM  0                      the bitmap (e.g. 320x200x1 = 63 KiB)
 
 The bitmap starts at VRAM's first byte, so `0xD0000000` maps exactly onto
 its first pixel and its mode needs no offsets. The text screen goes as high
-as the card can show it from. When the driver adds the card, the KERNAL
+as the card can show it from. When the extension adds the card, the KERNAL
 moves the text screen there and redraws it; until then it is where the
 firmware put it, at the start. The text screen sits on top rather than
 first because a mode can start at most 12000 rows into VRAM (QEMU keeps
@@ -188,7 +188,7 @@ When a program ends, its caller's mode and bitmap come back the same way.
 - `SCREEN` and `SCREENRES` set a real mode where the card can show it, and
   fall back to an offscreen bitmap where it cannot, so every size from 8 to
   4096 pixels each way keeps working.
-- `SCREENLIST` lists the real modes the driver offers for a depth: a fixed
+- `SCREENLIST` lists the real modes the extension offers for a depth: a fixed
   list of common sizes (320x200 to 1920x1080) that fit in VRAM. With the
   GOP driver, only the screen's own size.
 - `SCREENLOCK` and `SCREENUNLOCK` hold back the drawing of an offscreen

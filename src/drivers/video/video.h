@@ -23,7 +23,7 @@
  * graphics modes. Bitmap colours are in the bitmap's form: a palette index
  * at 8 bits, otherwise 0x00RRGGBB.
  *
- * With a display driver (docs/display.md) the screen moves into the
+ * With a display extension (docs/display.md) the screen moves into the
  * graphics card's memory, and a bitmap the card can show as a mode of its
  * own (a native bitmap) is that memory: shown, the card switches to its
  * size and depth, without a border, and nothing is copied or scanned.

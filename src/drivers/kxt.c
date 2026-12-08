@@ -20,7 +20,7 @@ static device_t         devices[MAX_DEVICES];
 static size_t           device_total;
 
 /**
- * Whether one tag is a newer edition of a driver than another: a higher
+ * Whether one tag is a newer edition of an extension than another: a higher
  * version, or the same version with a higher revision.
  *
  * @param a  one tag
@@ -32,7 +32,7 @@ static bool newer(const kxt_tag_t *a, const kxt_tag_t *b) {
 }
 
 /**
- * Checks a tag before the driver is taken in.
+ * Checks a tag before the extension is taken in.
  *
  * @param tag  the tag
  * @return     NULL if it is usable, or why not
@@ -51,7 +51,7 @@ static const char *check_tag(const kxt_tag_t *tag) {
 }
 
 /**
- * Takes in a driver. One with the name of a known driver replaces it if
+ * Takes in an extension. One with the name of a known extension replaces it if
  * it is newer, as a newer library in the Amiga's LIBS: replaced the one in
  * ROM, and is left out if not.
  *
@@ -67,7 +67,7 @@ const char *kxt_register(const kxt_tag_t *tag, uint64_t base, uint64_t size) {
         return error;
     }
 
-    /* The same driver: keep the newer one. */
+    /* The same extension: keep the newer one. */
     kxt_extension_t entry = { tag, base, size };
     for (size_t i = 0; i < extension_total; i++) {
         if (strcmp(extensions[i].tag->name, tag->name) == 0) {
@@ -139,13 +139,13 @@ static int match_score(const kxt_match_t *m, const device_t *device) {
 }
 
 /**
- * How well a driver fits a device: its best match entry.
+ * How well an extension fits a device: its best match entry.
  *
- * @param tag     the driver's tag
+ * @param tag     the extension's tag
  * @param device  the device
  * @return        the weight, or -1 if no entry fits
  */
-static int driver_score(const kxt_tag_t *tag, const device_t *device) {
+static int extension_score(const kxt_tag_t *tag, const device_t *device) {
     int best = -1;
     for (const kxt_match_t *m = tag->matches; m->bus; m++) {
         int score = match_score(m, device);
@@ -155,10 +155,10 @@ static int driver_score(const kxt_tag_t *tag, const device_t *device) {
 }
 
 /**
- * Whether one driver comes before another for a device: the better match,
+ * Whether one extension comes before another for a device: the better match,
  * then the higher priority, then the newer one.
  *
- * @param a        one driver's tag
+ * @param a        one extension's tag
  * @param a_score  its match weight
  * @param b        the other's tag
  * @param b_score  its match weight
@@ -175,16 +175,16 @@ static bool ranks_before(const kxt_tag_t *a, int a_score, const kxt_tag_t *b, in
 }
 
 /**
- * The best driver for a device that has not been tried yet.
+ * The best extension for a device that has not been tried yet.
  *
  * @param device  the device
- * @param tried   which drivers were tried, by number
- * @return        the driver's number, or -1 if none is left that fits
+ * @param tried   which extensions were tried, by number
+ * @return        the extension's number, or -1 if none is left that fits
  */
 static int best_driver(const device_t *device, const bool tried[MAX_EXTENSIONS]) {
     int best = -1, best_score = -1;
     for (size_t i = 0; i < extension_total; i++) {
-        int score = tried[i] ? -1 : driver_score(extensions[i].tag, device);
+        int score = tried[i] ? -1 : extension_score(extensions[i].tag, device);
         if (score >= 0
             && (best < 0
                 || ranks_before(extensions[i].tag, score, extensions[best].tag, best_score))) {
@@ -196,18 +196,18 @@ static int best_driver(const device_t *device, const bool tried[MAX_EXTENSIONS])
 }
 
 /**
- * Offers a device to the drivers that fit it, best first, until one takes
+ * Offers a device to the extensions that fit it, best first, until one takes
  * it: probe may decline after looking, start takes it over. A device no
- * driver takes stays listed without one. The driver is set while start
+ * extension takes stays listed without one. The extension is set while start
  * runs: a USB host controller's devices send their requests through it
  * before its start is done.
  *
- * @param device  a listed device without a driver
+ * @param device  a listed device without an extension
  */
 void kxt_bind(device_t *device) {
     bool tried[MAX_EXTENSIONS] = { false };
 
-    while (!device->driver) {
+    while (!device->extension) {
         int i = best_driver(device, tried);
         if (i < 0) {
             return;
@@ -217,16 +217,16 @@ void kxt_bind(device_t *device) {
         if (tag->probe && !tag->probe(api, device)) {
             continue;
         }
-        device->driver = tag;
+        device->extension = tag;
         if (!tag->start(api, device)) {
-            device->driver      = NULL;
-            device->driver_data = NULL;
+            device->extension      = NULL;
+            device->extension_data = NULL;
         }
     }
 }
 
 /**
- * Adds a device to the list, without a driver yet.
+ * Adds a device to the list, without an extension yet.
  *
  * @param device  what the device is; copied
  * @return        the listed device, or NULL if the list is full
@@ -235,10 +235,10 @@ device_t *kxt_device_add(const device_t *device) {
     if (device_total == MAX_DEVICES) {
         return NULL;
     }
-    device_t *listed    = &devices[device_total++];
-    *listed             = *device;
-    listed->driver      = NULL;
-    listed->driver_data = NULL;
+    device_t *listed       = &devices[device_total++];
+    *listed                = *device;
+    listed->extension      = NULL;
+    listed->extension_data = NULL;
     return listed;
 }
 
@@ -287,15 +287,15 @@ static void add_pci(const pci_device_t *pci, void *context) {
 }
 
 /**
- * Lists the PCI devices and offers each to the drivers registered so far.
- * A USB host controller's driver adds the devices on its ports while it
+ * Lists the PCI devices and offers each to the extensions registered so far.
+ * A USB host controller's extension adds the devices on its ports while it
  * starts, and they are offered as they come.
  *
- * @param driver_api  the KERNAL's entry points, for the drivers' probe and
- *                    start (the KERNAL's table: drivers sit below it)
+ * @param kernal_api  the KERNAL's entry points, for the extensions' probe and
+ *                    start (the KERNAL's table: extensions sit below it)
  */
-void kxt_start(const kxt_api_t *driver_api) {
-    api = driver_api;
+void kxt_start(const kxt_api_t *kernal_api) {
+    api = kernal_api;
     pci_enumerate(add_pci, NULL);
 
     size_t pci_total = device_total;
@@ -324,7 +324,7 @@ device_t *kxt_device_get(size_t index) {
 }
 
 /**
- * The number of drivers known.
+ * The number of extensions known.
  *
  * @return  the count
  */
@@ -333,21 +333,21 @@ size_t kxt_extension_count(void) {
 }
 
 /**
- * A known driver.
+ * A known extension.
  *
  * @param index  its number, from 0
- * @return       the driver, or NULL past the last
+ * @return       the extension, or NULL past the last
  */
 const kxt_extension_t *kxt_extension_get(size_t index) {
     return index < extension_total ? &extensions[index] : NULL;
 }
 
 /**
- * The driver whose image holds an address: for the panic screen, to name
- * the driver a crash happened in.
+ * The extension whose image holds an address: for the panic screen, to name
+ * the extension a crash happened in.
  *
  * @param address  a code address
- * @return         the driver, or NULL if no extension file holds it
+ * @return         the extension, or NULL if no extension file holds it
  */
 const kxt_extension_t *kxt_extension_at(uint64_t address) {
     for (size_t i = 0; i < extension_total; i++) {
@@ -359,10 +359,10 @@ const kxt_extension_t *kxt_extension_at(uint64_t address) {
 }
 
 /**
- * Hands a request to the driver of its device. A USB command for a USB
+ * Hands a request to the extension of its device. A USB command for a USB
  * device goes to the host controller the device is on, with the host's
- * handle for the device as the unit. Without a driver the request is
- * replied to at once, with IO_NO_DRIVER; a driver that takes no requests
+ * handle for the device as the unit. Without an extension the request is
+ * replied to at once, with IO_NO_EXTENSION; an extension that takes no requests
  * (no begin_io) gives IO_NO_COMMAND.
  *
  * @param request  the request; done, error and actual are reset
@@ -377,21 +377,21 @@ void kxt_begin_io(io_request_t *request) {
         request->unit = target->host_unit;
         target        = target->host;
     }
-    if (!target || !target->driver) {
-        request->error = IO_NO_DRIVER;
+    if (!target || !target->extension) {
+        request->error = IO_NO_EXTENSION;
         kxt_reply(request);
         return;
     }
-    if (!target->driver->begin_io) {
+    if (!target->extension->begin_io) {
         request->error = IO_NO_COMMAND;
         kxt_reply(request);
         return;
     }
-    target->driver->begin_io(request);
+    target->extension->begin_io(request);
 }
 
 /**
- * Sends a request and waits until it is done (the Amiga's DoIO). Drivers
+ * Sends a request and waits until it is done (the Amiga's DoIO). Extensions
  * that poll reply at once; for the others the timer's tick hooks keep
  * running while this waits.
  *

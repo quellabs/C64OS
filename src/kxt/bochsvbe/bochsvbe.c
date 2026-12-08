@@ -187,7 +187,7 @@ static bool probe(const kxt_api_t *kernal, const device_t *device) {
  *
  * @param kernal  the extension API
  * @param device  the card
- * @return        false if it is not a card this driver knows, or the
+ * @return        false if it is not a card this extension knows, or the
  *                KERNAL keeps its screen where it is
  */
 static bool start(const kxt_api_t *kernal, device_t *device) {

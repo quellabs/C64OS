@@ -1,5 +1,5 @@
 /*
- * NVMe driver (NVME.KXT): SSDs on the PCI Express bus (M.2 and U.2 drives).
+ * NVMe extension (NVME.KXT): SSDs on the PCI Express bus (M.2 and U.2 drives).
  *
  * Takes each NVMe controller it is offered, sets up one admin and one I/O
  * queue pair on it, and adds each namespace (normally one per drive) as a
@@ -573,7 +573,7 @@ static bool start(const kxt_api_t *kernal, device_t *device) {
         return false;
     }
     controller_count++;
-    device->driver_data = c;
+    device->extension_data = c;
     add_namespaces(c);
     return true;
 }
