@@ -182,6 +182,9 @@ struct symbol {
     uint32_t          length;
     symbol_t         *addressed; /* the next procedure whose address the program takes, in
                                     symbols_t's list (procedure pointers) */
+    symbol_t         *paired;    /* a member procedure that is not STATIC: its type as a
+                                    pointer to it has it, THIS its first parameter; and that
+                                    type: the member procedure (visitors/pointer.c) */
     char              name[BASIC_NAME_MAX + 1];
     struct scope     *members; /* a NAMESPACE's: what is declared in it */
     struct scope     *home;    /* the NAMESPACE's scope a SUB, FUNCTION or TYPE is declared

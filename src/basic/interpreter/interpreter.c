@@ -653,7 +653,9 @@ cell_t call_typed(interp_t *in, const symbol_t *proc, const symbol_t *type, uint
     if (self) {
         address_write(f.bytes, self); /* THIS: the first slot (resolve_symbols) */
     }
-    pass_arguments(in, type, proc->node->a, 0, args, &f);
+    /* Through a pointer, a member procedure's parameters follow THIS's. */
+    bool pointed = type != proc && symbols_is_method(proc) && !(proc->flags & SYM_STATIC_MEMBER);
+    pass_arguments(in, type, proc->node->a, pointed ? 1 : 0, args, &f);
     if (proc->type == TYPE_RECORD) {
         f.result = new_result(in, proc, line);
     }

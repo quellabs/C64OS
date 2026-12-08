@@ -18,6 +18,20 @@ all entries were last checked against both on 2026-12-06.
 BASIC copied the first four at first, and undid them once they were known
 as bugs.
 
+### @Type.name of member procedures that others of the name overload
+
+- **fbc:** `@Type.name` of an overloaded member procedure that is not
+  `STATIC` is always the first one declared, whatever the pointer it is
+  given to: with `DECLARE SUB show(x AS INTEGER)` declared before
+  `DECLARE SUB show()`, `DIM g AS SUB(BYREF AS T) = @T.show` only warns
+  (argument count mismatch) and `g(v)` calls `show(x)` with a stray value
+  for `x`. For procedures that are not members, fbc picks the overload
+  alike to the pointer.
+- **Expected:** the overload alike to the pointer's type, `this` being
+  its first parameter: `show()`.
+- **BASIC:** picks `show()`.
+- **Issue:** none filed.
+
 ### A doubled quote in an argument of FreeBASIC's macros with parameters
 
 - **fbc:** `__FB_QUOTE__(__FB_EVAL__("a""b"))` and

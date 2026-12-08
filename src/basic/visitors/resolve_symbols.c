@@ -951,6 +951,8 @@ static bool has_this(const resolver_t *r) {
     return r->procedure && r->procedure->owner && !(r->procedure->flags & SYM_STATIC_MEMBER);
 }
 
+static ast_node_t *type_node(resolver_t *r, uint32_t line);
+
 /**
  * Makes a node for the record a member is used on when only its name is
  * written: THIS in a member procedure, else (a STATIC one, or the TYPE's
@@ -964,6 +966,18 @@ static ast_node_t *owner_node(resolver_t *r, uint32_t line) {
     if (has_this(r)) {
         return this_node(r, AST_NAME, line);
     }
+    return type_node(r, line);
+}
+
+/**
+ * Makes a node of the name of the TYPE whose member procedure or body is
+ * being resolved, as Type.name would be written.
+ *
+ * @param r     the pass
+ * @param line  the line it is on
+ * @return      the NAME
+ */
+static ast_node_t *type_node(resolver_t *r, uint32_t line) {
     const symbol_t *type = r->s->within;
     ast_node_t     *node = ast_new(r->s->arena, AST_NAME, line);
     node->text           = type->name;
@@ -2147,8 +2161,8 @@ static bool own_name(resolver_t *r, ast_node_t *node) {
     if (!method && !has_this(r)) {
         semantic_raise(r->s, BASIC_ERR_ONLY_STATIC_MEMBERS, node->line);
     }
-    node->kind = AST_MEMBER;
-    node->b    = owner_node(r, node->line);
+    node->kind = AST_MEMBER; /* @name of a member procedure: Type.name, as fbc takes it */
+    node->b = method && node == r->addressed ? type_node(r, node->line) : owner_node(r, node->line);
     return true;
 }
 

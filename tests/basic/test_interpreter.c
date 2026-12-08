@@ -4425,6 +4425,125 @@ static void test_procedure_pointers(void) {
 }
 
 /**
+ * Tests pointers to member procedures that are not STATIC, as fbc gives
+ * them: @Type.name points to a procedure whose first parameter is BYREF
+ * AS Type, the record a call through it passes for THIS.
+ */
+static void test_member_procedure_pointers(void) {
+    static const char shows[] = "TYPE T\n"
+                                "  n AS INTEGER\n"
+                                "  DECLARE SUB show(x AS INTEGER)\n"
+                                "  DECLARE FUNCTION twice() AS INTEGER\n"
+                                "  DECLARE FUNCTION add(x AS INTEGER = 5) AS INTEGER\n"
+                                "  DECLARE PROPERTY p() AS INTEGER\n"
+                                "END TYPE\n"
+                                "SUB T.show(x AS INTEGER)\n"
+                                "  PRINT \"show\"; n; x\n"
+                                "END SUB\n"
+                                "FUNCTION T.twice() AS INTEGER\n"
+                                "  RETURN n * 2\n"
+                                "END FUNCTION\n"
+                                "FUNCTION T.add(x AS INTEGER = 5) AS INTEGER\n"
+                                "  RETURN n + x\n"
+                                "END FUNCTION\n"
+                                "PROPERTY T.p() AS INTEGER\n"
+                                "  RETURN -n\n"
+                                "END PROPERTY\n"
+                                "DIM v AS T\n"
+                                "v.n = 4\n";
+    char buf[1024];
+    snprintf(buf, sizeof buf,
+             "%s"
+             "DIM f AS SUB(BYREF AS T, AS INTEGER) = @T.show\n"
+             "f(v, 7)\n"
+             "DIM g AS FUNCTION(BYREF AS T) AS INTEGER = PROCPTR(T.twice)\n"
+             "PRINT g(v)\n"
+             "PRINT @T.show = PROCPTR(T.show); @T.show = @T.twice\n"
+             "VAR q = @T.add\n"
+             "PRINT q(v); q(v, 2)\n"
+             "g = @T.p\n"
+             "PRINT g(v)\n"
+             "DIM a(1) AS FUNCTION(BYREF AS T) AS INTEGER\n"
+             "a(1) = @T.twice\n"
+             "PRINT a(1)(TYPE<T>(10))",
+             shows);
+    CHECK(prints(buf, "show 4 7\n 8\n-1 0\n 9 6\n-4\n 20\n"));
+    snprintf(buf, sizeof buf, "%sDIM f AS SUB(BYREF AS T, AS INTEGER) = @v.show", shows);
+    CHECK(stops(buf, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 22)); /* the call v.show(), as for fbc */
+    snprintf(buf, sizeof buf, "%sDIM f AS FUNCTION(BYREF AS T) AS INTEGER = @v.twice", shows);
+    CHECK(stops(buf, BASIC_ERR_INVALID_DATA_TYPES, 22));
+    snprintf(buf, sizeof buf, "%sVAR q = @T.show\nq()", shows);
+    CHECK(stops(buf, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 23));
+
+    /* Another type, as fbc only warns of: ILLEGAL ADDRESS when called. */
+    snprintf(buf, sizeof buf, "%sDIM h AS SUB(BYVAL AS T PTR, AS INTEGER) = @T.show\nh(@v, 1)",
+             shows);
+    CHECK(stops(buf, BASIC_ERR_ILLEGAL_ADDRESS, 23));
+
+    /* A VIRTUAL one is called as it is, not as the record's TYPE has it. */
+    CHECK(prints("TYPE B EXTENDS OBJECT\n"
+                 "  DECLARE VIRTUAL SUB show()\n"
+                 "END TYPE\n"
+                 "SUB B.show()\n"
+                 "  PRINT \"B\"\n"
+                 "END SUB\n"
+                 "TYPE D EXTENDS B\n"
+                 "  DECLARE SUB show() OVERRIDE\n"
+                 "END TYPE\n"
+                 "SUB D.show()\n"
+                 "  PRINT \"D\"\n"
+                 "END SUB\n"
+                 "DIM f AS SUB(BYREF AS B) = @B.show\n"
+                 "DIM d1 AS D\n"
+                 "f(d1)\n"
+                 "DIM g AS SUB(BYREF AS D) = @D.show\n"
+                 "g(d1)",
+                 "B\nD\n"));
+
+    /* Of those of a name, the one alike to the pointer (THIS first); in a
+     * member procedure its name alone; CONST ones take a CONST record. */
+    CHECK(prints("TYPE T\n"
+                 "  n AS INTEGER\n"
+                 "  DECLARE SUB show(x AS INTEGER)\n"
+                 "  DECLARE SUB show()\n"
+                 "  DECLARE CONST SUB look()\n"
+                 "  DECLARE SUB run()\n"
+                 "END TYPE\n"
+                 "SUB T.show(x AS INTEGER)\n"
+                 "  PRINT \"b\"; x\n"
+                 "END SUB\n"
+                 "SUB T.show()\n"
+                 "  PRINT \"a\"; n\n"
+                 "END SUB\n"
+                 "SUB T.look()\n"
+                 "  PRINT \"p\"; n\n"
+                 "END SUB\n"
+                 "SUB T.run()\n"
+                 "  DIM f AS SUB(BYREF AS T) = @show\n"
+                 "  f(this)\n"
+                 "END SUB\n"
+                 "DIM v AS T\n"
+                 "v.n = 8\n"
+                 "DIM g AS SUB(BYREF AS T) = @T.show\n"
+                 "g(v)\n"
+                 "DIM h AS SUB(BYREF AS T, AS INTEGER) = @T.show\n"
+                 "h(v, 1)\n"
+                 "v.run()\n"
+                 "DIM c AS SUB(BYREF AS CONST T) = @T.look\n"
+                 "c(v)",
+                 "a 8\nb 1\na 8\np 8\n"));
+    CHECK(stops("TYPE T\n"
+                "  n AS INTEGER\n"
+                "  PRIVATE:\n"
+                "  DECLARE SUB show()\n"
+                "END TYPE\n"
+                "SUB T.show()\n"
+                "END SUB\n"
+                "DIM f AS SUB(BYREF AS T) = @T.show",
+                BASIC_ERR_ILLEGAL_MEMBER_ACCESS, 8));
+}
+
+/**
  * Tests what a procedure pointer may hold: the overload alike to its
  * type, an address through ANY PTR or CAST; and ILLEGAL ADDRESS for one
  * that is no procedure the program took the address of, or of
@@ -28325,6 +28444,7 @@ void test_interpreter(void) {
     test_procedure_pointers();
     test_procedure_pointer_types();
     test_procedure_pointer_errors();
+    test_member_procedure_pointers();
     test_clear();
     test_unions();
     test_union_errors();

@@ -211,6 +211,8 @@ static const symbol_t *procedure_at(interp_t *in, uint64_t address, const symbol
 /**
  * Works out a call through a procedure pointer: the procedure it holds
  * (procedure_at), called with the arguments as one of the pointer's type.
+ * One that holds a member procedure that is not STATIC takes its record
+ * as the first argument, THIS.
  *
  * @param in    the interpreter
  * @param node  the INDIRECT
@@ -219,5 +221,10 @@ static const symbol_t *procedure_at(interp_t *in, uint64_t address, const symbol
 cell_t eval_indirect(interp_t *in, const ast_node_t *node) {
     cell_t          pointer = numeric_value(eval(in, node->b), TOK_UINTEGER);
     const symbol_t *proc    = procedure_at(in, (uint64_t)pointer.whole, node->symbol, node->line);
+    if (proc->paired && !proc->owner) {
+        /* A member procedure's type: the first argument is THIS's record. */
+        uint8_t *self = record_address(in, node->a);
+        return call_typed(in, proc->paired, node->symbol, self, node->a->next, node->line);
+    }
     return call_typed(in, proc, node->symbol, NULL, node->a, node->line);
 }

@@ -11,6 +11,7 @@
  * DEREF has that symbol, so that it is a place of that type.
  */
 #include "basic/visitors/visitors.h"
+#include "lib/lib.h"
 
 /**
  * The type keyword a symbol of a type has as declared: a pointer's is
@@ -234,7 +235,9 @@ const symbol_t *pointer_zstring(semantic_t *s, uint32_t line) {
 /**
  * Whether a name stands for a SUB or FUNCTION itself, not its call: a NAME
  * without arguments (f or f(), as fbc takes them after @), or a TYPE's
- * STATIC member procedure, Type.name.
+ * member procedure after the TYPE's name, Type.name (or its name alone in
+ * one of the TYPE's member procedures: resolve_symbols). After a record
+ * (r.name) it is no such name.
  *
  * @param node  the operand, resolved
  * @return      the procedure, or NULL if it is no such name
@@ -247,15 +250,85 @@ static symbol_t *procedure_named(const ast_node_t *node) {
     if (node->kind == AST_NAME) {
         return sym;
     }
-    bool member = node->kind == AST_MEMBER && (sym->flags & SYM_STATIC_MEMBER);
+    const ast_node_t *base = node->b;
+    bool              qualified =
+        base && base->kind == AST_NAME && base->symbol && base->symbol->kind == SYM_TYPE;
+    bool member = node->kind == AST_MEMBER && ((sym->flags & SYM_STATIC_MEMBER) || qualified);
     return member ? sym : NULL;
 }
 
 /**
+ * Makes the parameter list of a member procedure's type as a pointer to it
+ * has it: THIS first, then the procedure's own.
+ *
+ * @param s     the analysis
+ * @param node  the procedure's node (or DECLARE), whose parameters follow
+ * @param self  THIS's symbol
+ * @return      a SIGNATURE with the list
+ */
+static ast_node_t *this_first(semantic_t *s, const ast_node_t *node, symbol_t *self) {
+    ast_node_t *name  = ast_new(s->arena, AST_NAME, node->line);
+    name->text        = self->record->name;
+    name->length      = self->record->length;
+    name->symbol      = (symbol_t *)self->record;
+    ast_node_t *param = ast_new(s->arena, AST_DECL, node->line);
+    param->op         = TOK_IDENTIFIER;
+    param->c          = name;
+    param->flags      = AST_BYREF | (self->flags & SYM_READONLY ? AST_READONLY : 0);
+    param->symbol     = self;
+    param->next       = node->a;
+    ast_node_t *list  = ast_new(s->arena, AST_SIGNATURE, node->line);
+    list->a           = param;
+    return list;
+}
+
+/**
+ * The procedure that @ of a procedure points to: the procedure itself, or
+ * for a member procedure that is not STATIC its type as fbc gives it, a
+ * SUB or FUNCTION whose first parameter is BYREF THIS AS the TYPE (CONST
+ * for a CONST one), then the procedure's: made once, the procedure's
+ * pair (symbol_t.paired).
+ *
+ * @param s     the analysis
+ * @param proc  the SUB or FUNCTION
+ * @return      what is pointed to
+ */
+static symbol_t *pointed_procedure(semantic_t *s, symbol_t *proc) {
+    if (!symbols_is_method(proc) || (proc->flags & SYM_STATIC_MEMBER) || proc->paired) {
+        return proc->paired ? proc->paired : proc;
+    }
+    symbol_t *self = ast_alloc(s->symbols->arena, sizeof(symbol_t), proc->line);
+    *self          = (symbol_t){ .kind = SYM_VARIABLE, .type = TYPE_RECORD, .line = proc->line };
+    self->declared = TOK_IDENTIFIER;
+    self->record   = proc->owner;
+    self->flags    = SYM_BYREF | (proc->flags & SYM_CONST_SELF ? SYM_READONLY : 0);
+
+    /* A procedure type, as AS SUB(...) makes one (procedure_type). */
+    symbol_t *type   = ast_alloc(s->symbols->arena, sizeof(symbol_t), proc->line);
+    *type            = (symbol_t){ .kind = proc->kind, .type = proc->type, .line = proc->line };
+    type->declared   = proc->declared;
+    type->record     = proc->record;
+    type->target     = proc->target;
+    type->width      = proc->width;
+    type->flags      = proc->flags & (SYM_ZSTRING | SYM_READONLY);
+    type->size       = 1;
+    type->align      = 1;
+    type->node       = this_first(s, proc->node, self);
+    type->prototype  = proc->prototype ? this_first(s, proc->prototype, self) : NULL;
+    type->parameters = proc->parameters + 1;
+    memcpy(type->name, proc->name, sizeof type->name);
+    type->length = proc->length;
+    type->paired = proc;
+    proc->paired = type;
+    return type;
+}
+
+/**
  * Checks @f or PROCPTR(f) of a SUB or FUNCTION: its address, a pointer to
- * it, which the program may then call through (symbols_address). Of one
- * that others of its name overload, the first, unless the pointer it is
- * given to picks another (pointer_choose).
+ * it (pointed_procedure), which the program may then call through
+ * (symbols_address). Of one that others of its name overload, the first,
+ * unless the pointer it is given to picks another (pointer_choose). A
+ * PRIVATE member procedure is ILLEGAL MEMBER ACCESS outside its TYPE's.
  *
  * @param s     the analysis
  * @param node  the ADDRESS
@@ -266,8 +339,10 @@ bool pointer_procedure_address(semantic_t *s, ast_node_t *node) {
     if (!proc) {
         return false;
     }
-    symbols_address(s->symbols, proc);
-    node->target = proc;
+    semantic_access(s, proc, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
+    symbol_t *pointed = pointed_procedure(s, proc);
+    symbols_address(s->symbols, pointed);
+    node->target = pointed;
     node->type   = TYPE_DOUBLE;
     return true;
 }
@@ -275,7 +350,8 @@ bool pointer_procedure_address(semantic_t *s, ast_node_t *node) {
 /**
  * Picks among the procedures of a name the one whose address a procedure
  * pointer of a type takes, as fbc does: the one alike to the type
- * (symbols_same_procedure). Else the address stays the first's, which
+ * (symbols_same_procedure; for a member procedure that is not STATIC,
+ * THIS is its first parameter). Else the address stays the first's, which
  * fbc gives too (with a warning); a call through it is then ILLEGAL
  * ADDRESS.
  *
@@ -284,18 +360,25 @@ bool pointer_procedure_address(semantic_t *s, ast_node_t *node) {
  * @param target  what the pointer points to, or NULL for no pointer
  */
 void pointer_choose(semantic_t *s, ast_node_t *value, const symbol_t *target) {
-    if (!target || (target->kind != SYM_SUB && target->kind != SYM_FUNCTION)
-        || value->kind != AST_ADDRESS || !value->target
-        || !(value->target->flags & SYM_OVERLOADED)) {
+    /* Member procedures of a name overload each other without OVERLOAD. */
+    const symbol_t *first = value->kind == AST_ADDRESS ? value->a->symbol : NULL;
+    if (!target || (target->kind != SYM_SUB && target->kind != SYM_FUNCTION) || !value->target
+        || !first || !(first->owner || (first->flags & SYM_OVERLOADED))) {
         return;
     }
-    const symbol_t *first = value->target;
-    symbol_t       *m     = first->home ? first->home->symbols : s->symbols->main.symbols;
+    symbol_t *m = first->owner  ? first->owner->methods
+                  : first->home ? first->home->symbols
+                                : s->symbols->main.symbols;
     for (; m; m = m->next) {
-        if ((m->flags & SYM_OVERLOADED) && symbols_named(m, first->name, first->length)
-            && symbols_same_procedure(m, target)) {
-            symbols_address(s->symbols, m);
-            value->target    = m;
+        bool overloads = m->owner || (m->flags & SYM_OVERLOADED);
+        if (!overloads || !symbols_named(m, first->name, first->length)
+            || (m->flags & SYM_PROPERTY) != (first->flags & SYM_PROPERTY)) {
+            continue;
+        }
+        symbol_t *pointed = pointed_procedure(s, m);
+        if (symbols_same_procedure(pointed, target)) {
+            symbols_address(s->symbols, pointed);
+            value->target    = pointed;
             value->a->symbol = m;
             return;
         }

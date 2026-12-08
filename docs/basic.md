@@ -1522,7 +1522,7 @@ FUNCTION to call, as in FreeBASIC:
 |---|---|
 | `AS SUB(parameters)` | a pointer to a SUB that takes those parameters |
 | `AS FUNCTION(parameters) AS type` | a pointer to a FUNCTION that takes them and gives the type |
-| `@name`, `PROCPTR(name)` | the address of a SUB or FUNCTION (`Type.name` for a `STATIC` member procedure) |
+| `@name`, `PROCPTR(name)` | the address of a SUB or FUNCTION (`Type.name` for a member procedure) |
 | `p(arguments)` | a call through `p`; `p()` with none |
 
 The parameters are written as a SUB's are, but may leave out their names
@@ -1534,6 +1534,28 @@ that is a procedure pointer: an element, `arr(1)(4)`; a FUNCTION's
 result, `pick()(6)`; or `(*p)(x)` for a pointer to one. `TYPE name AS
 FUNCTION(...) AS type` gives the type a name. Of procedures of one name
 (`OVERLOAD`), `@name` is the one alike to the pointer it is given to.
+
+`@Type.name` of a member procedure that is not `STATIC` points to it as
+FreeBASIC types it: its first parameter is `BYREF AS Type` (`BYREF AS
+CONST Type` for a `CONST` one), the record a call passes as `this`, and
+its own parameters follow. In one of the `TYPE`'s member procedures,
+`@name` alone is the same. A call through it runs that procedure even
+if it is `VIRTUAL`. `@r.name` of a record is the call `r.name()`, as in
+FreeBASIC.
+
+```basic
+TYPE Counter
+    n AS INTEGER
+    DECLARE SUB add(BYVAL k AS INTEGER)
+END TYPE
+SUB Counter.add(BYVAL k AS INTEGER)
+    n += k
+END SUB
+DIM c AS Counter
+DIM bump AS SUB(BYREF AS Counter, BYVAL AS INTEGER) = @Counter.add
+bump(c, 5): bump(c, 2)
+PRINT c.n                                       ' 7
+```
 
 ```basic
 FUNCTION up(a AS INTEGER, b AS INTEGER) AS INTEGER
@@ -3017,6 +3039,4 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.
-- A pointer to a member procedure that is not `STATIC`, and what needs
-  fbc's byte layout of values: being built now, on the pointers there
-  are.
+- `PROCPTR(name, type)`, which picks a procedure by a type written in it.
