@@ -380,6 +380,8 @@ void graphics_draw(interp_t *in, const char *text, size_t length, int nested, ui
 void exec_draw(interp_t *in, const ast_node_t *node) {
     basic_string_t *text = eval_string(in, node->a);
     graphics_pen(in, NULL, node->line);
-    graphics_draw(in, text->text, text->length, 0, node->line);
+    if (text) {
+        graphics_draw(in, text->text, text->length, 0, node->line);
+    }
     string_release(in->heap, text);
 }

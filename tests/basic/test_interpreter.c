@@ -5423,6 +5423,10 @@ static void test_image_errors(void) {
  */
 static void test_paint_draw(void) {
     CHECK(prints("SCREENRES 16, 16\n"
+                 "DRAW \"\"\n"
+                 "PRINT POINT(0, 0)",
+                 "<GFX 16x16x8><MODE 1><00000F/000000>0\n"));
+    CHECK(prints("SCREENRES 16, 16\n"
                  "DIM o AS STRING\n"
                  "LINE (2, 2)-(10, 10), 15, B\n"
                  "PAINT (5, 5), 4, 15\n"
