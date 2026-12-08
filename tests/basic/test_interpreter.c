@@ -5242,6 +5242,23 @@ static void test_fb_argv(void) {
 }
 
 /**
+ * Tests SCREEN's and SCREENRES's arguments past the depth: pages, flags
+ * and rate are worked out and change nothing, and may be left out.
+ */
+static void test_screen_arguments(void) {
+    CHECK(prints("FUNCTION f(n AS INTEGER) AS INTEGER\n"
+                 "  PRINT n;\n"
+                 "  RETURN n\n"
+                 "END FUNCTION\n"
+                 "SCREENRES 32, 32, 8, , f(-1)\n"
+                 "PSET (1, 1), 3\n"
+                 "SCREEN 13, , f(2), , f(60)\n"
+                 "PRINT POINT(0, 0)",
+                 "-1<GFX 32x32x8><MODE 1><00000F/000000> 2 60<GFX 320x200x8><MODE 1>"
+                 "<00000F/000000>0\n"));
+}
+
+/**
  * Tests SCREENPTR: the address of the bitmap shown, which a pointer may
  * draw into, 0 in text mode; SCREENINFO's pitch to go with it.
  */
@@ -28763,6 +28780,7 @@ void test_interpreter(void) {
     test_error_names();
     test_fb_argv();
     test_screen_pointer();
+    test_screen_arguments();
     test_file_names_at();
     test_binary_files();
     test_random_files();

@@ -2035,8 +2035,8 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | Statement | Does |
 |---|---|
 | `SCREEN 0` | shows text mode |
-| `SCREEN mode [, depth]` | opens a FreeBASIC graphics mode, from the table below, at 8 bits unless `depth` (8, 16 or 32) says otherwise |
-| `SCREENRES width, height [, depth]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise |
+| `SCREEN mode [, depth [, pages [, flags [, rate]]]]` | opens a FreeBASIC graphics mode, from the table below, at 8 bits unless `depth` (8, 16 or 32) says otherwise. `pages`, `flags` and `rate` are worked out and change nothing: there is one page, the screen is no window (FreeBASIC's `GFX_NULL` and other flags), and it shows 60 times a second |
+| `SCREENRES width, height [, depth [, pages [, flags [, rate]]]]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise; the rest as for `SCREEN` |
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT`; `SPC`, `TAB` and `USING` are below |
 | `WIDTH` | see below: the screen keeps its size |

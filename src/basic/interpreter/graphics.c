@@ -162,7 +162,25 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
 }
 
 /**
- * SCREEN mode [, depth]: text mode for 0, else one of FreeBASIC's modes.
+ * Works out the arguments past the size and depth, which change nothing:
+ * the pages (there is one), the flags (fbc's window and driver choices)
+ * and the refresh rate (60).
+ *
+ * @param in    the interpreter
+ * @param node  the COMMAND
+ * @param from  the first of them, from 0
+ */
+static void ignored_arguments(interp_t *in, const ast_node_t *node, uint32_t from) {
+    for (uint32_t i = from; i < from + 3; i++) {
+        if (argument(node, i)) {
+            eval_integer(in, argument(node, i));
+        }
+    }
+}
+
+/**
+ * SCREEN mode [, depth [, pages [, flags [, rate]]]]: text mode for 0,
+ * else one of FreeBASIC's modes.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
@@ -170,6 +188,7 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
 static void screen(interp_t *in, const ast_node_t *node) {
     int64_t mode  = eval_integer(in, required(in, node, 0));
     int64_t depth = argument(node, 1) ? eval_integer(in, argument(node, 1)) : 8;
+    ignored_arguments(in, node, 2);
     if (mode == 0) {
         graphics_text(in);
         return;
@@ -296,11 +315,14 @@ void exec_graphics_command(interp_t *in, const ast_node_t *node) {
     case TOK_SCREEN:
         screen(in, node);
         break;
-    case TOK_SCREENRES:
-        open_mode(in, eval_integer(in, required(in, node, 0)),
-                  eval_integer(in, required(in, node, 1)),
-                  argument(node, 2) ? eval_integer(in, argument(node, 2)) : 8, node->line);
+    case TOK_SCREENRES: {
+        int64_t width  = eval_integer(in, required(in, node, 0));
+        int64_t height = eval_integer(in, required(in, node, 1));
+        int64_t depth  = argument(node, 2) ? eval_integer(in, argument(node, 2)) : 8;
+        ignored_arguments(in, node, 3);
+        open_mode(in, width, height, depth, node->line);
         break;
+    }
     case TOK_PALETTE:
         palette(in, node);
         break;
