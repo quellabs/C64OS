@@ -48,7 +48,9 @@ not.
   `DRIVE`), graphics (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE`
   and `SHOW` are BASIC statements. Like the C64's BASIC ROM it comes with
   the system: the loader reads `\SIXTYFOUR\BASIC` and the kernel runs it in
-  ring 3 at `0x02000000`, outside the program area
+  ring 3 at `0x02000000`, outside the program area. Where it differs from
+  FreeBASIC, and the bugs in FreeBASIC's compiler it does not copy, is
+  listed under "Known differences from FreeBASIC" in docs/basic.md
 - Programs ([docs/programs.md](docs/programs.md)): `LOAD "HELLO.PRG"` and
   `RUN` load `HELLO.PRG` (a PE32+ file) into the program area at
   `0x04000000` and run it in ring 3, one program at a time, then come back
@@ -245,6 +247,8 @@ src/
 ├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point), check.c (test helpers)
 └── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
+├── basic.md              BASIC: the language, its statements and functions, how it differs from FreeBASIC
+├── kernel-boundary.md    what goes in the kernel and what stays out
 ├── memory-map.md         the address space: what lives where
 └── programs.md           .PRG files, the KERNAL jump table, writing a program
 tests/

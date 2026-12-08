@@ -2256,7 +2256,7 @@ static void test_chr_codes(void) {
  * CAST, a conversion to the same type the value itself, IIF working out
  * one value. The outputs are fbc's, but for its bugs not copied: CSIGN
  * and CAST(STRING, ...) of a string in quotes, a conversion of a call as
- * a statement (docs/freebasic-bugs.md).
+ * a statement (docs/basic.md).
  */
 static void test_conversions(void) {
     CHECK(prints("DIM n AS INTEGER = 7, d AS DOUBLE = 2.5, s AS STRING = \"12\", u AS ULONG = 5\n"
@@ -3153,7 +3153,7 @@ static void test_references(void) {
  * Tests more of references, as in fbc: what a reference refers to
  * written in other ways, SHARED and STATIC ones, ZSTRING and record
  * ones, the BYREF number types; and the fbc bugs not copied (see
- * docs/freebasic-bugs.md): a starting value that names what it
+ * docs/basic.md): a starting value that names what it
  * declares, text that does not fit what a reference refers to.
  */
 static void test_references_more(void) {
@@ -9044,7 +9044,7 @@ static void test_const_qualifier(void) {
  * Tests more of the CONST qualifier, as in fbc: properties, operators and
  * CASTs on CONST records, DECLAREs that differ by CONST, overloads chosen
  * by it, VAR of a CONST value. An operation's result is not CONST here,
- * where fbc keeps its left operand's (docs/freebasic-bugs.md). The
+ * where fbc keeps its left operand's (docs/basic.md). The
  * outputs and errors come from fbc.
  */
 static void test_const_qualifier_more(void) {
@@ -10728,7 +10728,7 @@ static void test_record_conversions(void) {
                 BASIC_ERR_TYPE_MISMATCH, 21));
 
     /* fbc chooses p(DOUBLE) for a string in quotes, and then says TYPE
-     * MISMATCH (docs/freebasic-bugs.md). */
+     * MISMATCH (docs/basic.md). */
     CHECK(stops("SUB p OVERLOAD (v AS DOUBLE)\nEND SUB\nSUB p(v AS LONG)\nEND SUB\np \"x\"",
                 BASIC_ERR_NO_MATCHING_OVERLOAD, 5));
 }
@@ -18152,7 +18152,7 @@ static void test_typeof_pointers(void) {
 /**
  * Tests pointers to fixed-length strings: @ of a ZSTRING * n is a ZSTRING
  * PTR, of a STRING * n one to it, its length kept (fbc loses it: see
- * docs/freebasic-bugs.md), a VAR's too; SIZEOF through a string pointer.
+ * docs/basic.md), a VAR's too; SIZEOF through a string pointer.
  */
 static void test_fixed_string_pointers(void) {
     CHECK(prints("DIM f AS STRING * 3 = \"abc\"\n"
@@ -20196,7 +20196,7 @@ static void test_mid_and_redim(void) {
 
 /**
  * LSET and RSET, with fbc's results; a record's STRING field is copied
- * as a value, where fbc shares it (docs/freebasic-bugs.md).
+ * as a value, where fbc shares it (docs/basic.md).
  */
 static void test_lset(void) {
     CHECK(prints("DIM s AS STRING = \"abcdef\"\n"
@@ -21875,7 +21875,7 @@ static void test_namespaces_more(void) {
  * (-a).x when an OPERATOR makes the record, a member procedure called on
  * it, WITH a + b; fbc's errors after an operation on numbers and for a
  * field the record does not have. ABS(r).x is a field of the record the
- * OPERATOR makes, where fbc fails (docs/freebasic-bugs.md).
+ * OPERATOR makes, where fbc fails (docs/basic.md).
  */
 static void test_operator_results(void) {
     CHECK(prints("TYPE T\n"
@@ -23149,7 +23149,7 @@ static void test_print_using_mixed(void) {
                  "  RETURN 2\nEND FUNCTION\nWRITE 1, f()",
                  "1,[f]2\n"));
 
-    /* Where fbc goes wrong (docs/freebasic-bugs.md): 0 characters in & and
+    /* Where fbc goes wrong (docs/basic.md): 0 characters in & and
      * !, and more than 2048 characters of text before a field. */
     CHECK(prints("OPEN \"T.TXT\" FOR OUTPUT AS #1\n"
                  "PRINT #1, USING \"&|!|\\ \\|\"; \"a\" + CHR(0) + \"b\"; CHR(0) + \"c\"; \"d\" + "

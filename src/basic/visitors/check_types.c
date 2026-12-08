@@ -1813,7 +1813,7 @@ static void convert_record(semantic_t *s, ast_node_t *node) {
  * The type CSIGN or CUNSG converts a value to: the signed or unsigned
  * type of its size; a floating-point number or a string stays as it is.
  * fbc reads a string in quotes, a ZSTRING, into a BYTE for CSIGN, a bug
- * not copied (docs/freebasic-bugs.md).
+ * not copied (docs/basic.md).
  *
  * @param s     the analysis
  * @param node  the CONVERT, its value checked
@@ -1854,7 +1854,7 @@ static bool converts_nothing(const ast_node_t *node) {
  * Checks a conversion and gives it its type (CSIGN and CUNSG as
  * signedness_type). A string converts to a string, one in quotes too
  * (where fbc, which keeps it as a ZSTRING, says TYPE MISMATCH: a bug not
- * copied, docs/freebasic-bugs.md); or it is read into a number as READ
+ * copied, docs/basic.md); or it is read into a number as READ
  * reads it. A number cannot become a string (TYPE
  * MISMATCH). A record converts to its own TYPE or by its CAST
  * (convert_record). A conversion that converts nothing becomes its value
@@ -2101,7 +2101,7 @@ static void expect_converted_variable(semantic_t *s, ast_node_t *node) {
  * is assigned to (without "=": EXPECTED '='); a call in parentheses, or
  * one an IIF picks, is made (with more after it: EXPECTED END-OF-LINE);
  * anything else, (n + 1) = 5, is INVALID DATA TYPES. fbc takes a conversion of a call as the call too, a
- * bug not copied (docs/freebasic-bugs.md).
+ * bug not copied (docs/basic.md).
  *
  * @param s     the analysis
  * @param node  the ASSIGN; its target becomes the variable

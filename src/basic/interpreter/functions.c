@@ -226,7 +226,7 @@ static char char_code(interp_t *in, const ast_node_t *node) {
  * run-time library does (fb_CHR). Constant codes give the same: fbc,
  * which works them out before the program runs (cStrCHR), counts one
  * past 255 as 255 and ends the text at a 0, a bug not copied
- * (docs/freebasic-bugs.md).
+ * (docs/basic.md).
  *
  * @param in    the interpreter
  * @param node  the BUILTIN

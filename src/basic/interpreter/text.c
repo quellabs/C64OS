@@ -8,7 +8,7 @@
  * in the rows below, in order. Its characters are put as PUT puts images,
  * in a mode, TRANS if none is given.
  *
- * The pixels are fbc's, but where fbc's errors (docs/freebasic-bugs.md)
+ * The pixels are fbc's, but where fbc's errors (docs/basic.md)
  * go against FreeBASIC's documentation: there the font's mode and value
  * never change the 8x8 font's colour, and the value is the one given.
  */

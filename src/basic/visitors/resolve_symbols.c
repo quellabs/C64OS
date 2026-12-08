@@ -1921,7 +1921,7 @@ static void inner_enum_name(resolver_t *r, ast_node_t *node, symbol_t *inner, bo
  * WITH a + b: one on records is the call of the OPERATOR that fits
  * (check_types), whose result is the record. Its type is checked again
  * with the rest. (fbc ends ABS(a) before the ".", a bug that is not
- * copied: docs/freebasic-bugs.md.)
+ * copied: docs/basic.md.)
  *
  * @param r     the pass
  * @param base  the operation, resolved

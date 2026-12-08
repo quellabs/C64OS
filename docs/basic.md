@@ -383,7 +383,7 @@ not to change it. A field `AS CONST type` needs no starting value, and a
 whole record with one may still be assigned. `VAR b = limit` makes `b`
 `CONST` too, and so does a `FUNCTION f() AS CONST INTEGER` or
 `CAST(CONST INTEGER, x)`; the result of an operation never is (fbc keeps
-its left operand's, a bug not copied: docs/freebasic-bugs.md). A type
+its left operand's, a bug not copied: see "Where fbc has a bug"). A type
 alias may be `CONST`: `TYPE Fixed AS CONST INTEGER`. A definition's
 parameters and result must be `CONST` where its `DECLARE`'s are, and
 only there (`?TYPE MISMATCH ERROR`, `?RETURN TYPE HERE DOES NOT MATCH
@@ -2155,7 +2155,7 @@ under it (`dst`); `XOR` if left out:
 | `CUSTOM, f [, p]` | what `f(src, dst, p)` gives: `f` a pointer to a `FUNCTION` of `BYVAL ULONG`, `BYVAL ULONG` and `BYVAL ANY PTR` (or another pointer) that gives a `ULONG`, any other `?TYPE MISMATCH ERROR`; `p` is passed as given (0 if left out). At 16 bits the pixels go in and out as `&HRRGGBB`, as `POINT` gives them |
 
 The parts move by rounding down, as FreeBASIC's do, so the pixels are
-FreeBASIC's, but for its errors (docs/freebasic-bugs.md).
+FreeBASIC's, but for its errors (see "Where fbc has a bug").
 
 ### Drawing text
 
@@ -2797,7 +2797,7 @@ an infinity and a NaN, `"0x10"` is `0`. Without a number it is `0`.
 `CHR(code, ...)` gives a character for each of up to 32 codes, each cut
 to its lowest byte (`CHR(300)` is `CHR(44)`), as is the code of
 `STRING(n, code)`. (fbc counts a constant code past 255 as 255, a bug;
-see [freebasic-bugs.md](freebasic-bugs.md).) `ASC` gives a `ULONG`, which prints without a space in
+see "Where fbc has a bug".) `ASC` gives a `ULONG`, which prints without a space in
 front.
 
 `CINT(x)` and its kin convert a value to a type: `CBYTE` to `BYTE`,
@@ -3192,6 +3192,99 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
 - Only what this document lists exists; anything else from FreeBASIC is a
   `?SYNTAX ERROR` at `RUN`.
+
+### Where fbc has a bug
+
+Where fbc 1.10.1 has a bug, BASIC does not copy it but does what
+FreeBASIC means to do. These bugs have been reported to FreeBASIC
+(<https://github.com/freebasic/fbc/issues>):
+
+- `PRINT USING` with a value the format has no field for (`PRINT USING
+  "#"; 5; "x"`) prints nothing for it, then the line end. fbc prints
+  bytes from freed memory after the line end.
+- `PRINT USING` prints any length of text before the first field;
+  fbc's output goes wrong past 2048 characters of it.
+- Text put into a `ZSTRING` reference is cut to the `ZSTRING * n` or
+  `STRING * n` it refers to, and `LEN` of a reference is its variable's.
+  fbc writes past the variable's end, and gives -1 for `LEN` of a `VAR
+  BYREF` to a `STRING * n`.
+- `GET` into an array checks that the image fits from the element given
+  on. fbc counts from element 0, so it refuses images that fit, or
+  writes past the array's end.
+- `DRAW STRING` checks a font's widths by the font's own bytes per
+  pixel; fbc uses the screen's.
+- `@Type.name` of an overloaded member procedure picks the overload that
+  fits the pointer's type; fbc always takes the first one declared.
+- `PUT #` after a `GET #` that read up to the end of the file writes;
+  fbc's is FILE I/O ERROR and writes nothing.
+- The `WIDTH` statement forms that ask for a width (`WIDTH #1`, `WIDTH
+  "LPT1:"`) do nothing; fbc's program stops with a run-time error under
+  `-e`.
+- `CHR(300)` is `CHR(44)`, constant code or not; fbc gives `CHR(255)`
+  for a constant.
+- `CSIGN` of a string in quotes leaves the string as it is; fbc reads it
+  into a `BYTE`.
+- A record's starting value with a string for a numeric field, such as
+  `DIM v AS Vec = ("A", 2)` or `= ("A")`, is `?INVALID DATA TYPES
+  ERROR`. fbc gives other errors, or drops the string.
+- `PRINT USING`'s `&` field prints all of a string and `!` its first
+  character, `CHR(0)` included; fbc stops at the first `CHR(0)`.
+- An escaped string with a 0 character, `!"a\0b"`, is `"a"` everywhere:
+  `LEN` gives 1. fbc's is `"a"` where it is assigned, passed or joined,
+  but `LEN` gives 3.
+- `SIZEOF` of an `ENUM` declared inside a `TYPE` is 8, as for any
+  `ENUM`; fbc gives 0.
+- A pointer to a `STRING * n` keeps the length: with `VAR q = @f`,
+  `SIZEOF(*q)`, `LEN(*q)` and `q - @f` work as for `f`. fbc gives 0, -1
+  and TYPE MISMATCH.
+- `DIM i AS INTEGER = i` is `?VARIABLE NOT DECLARED ERROR`, as `VAR i =
+  i` is in fbc; fbc's `DIM` starts `i` from whatever its memory held.
+- `PAINT` with a pattern paints every run; fbc leaves out a run that
+  starts on a multiple of 8 and ends before the next one.
+- `DRAW`'s `P` in a 16-bit mode takes its colours whole; fbc loses their
+  red part.
+- `DRAW STRING` without a font draws in its colour whatever the method;
+  fbc draws in the `ALPHA` or `ADD` value, or black for `ALPHA` at 16
+  bits.
+- `DRAW STRING` with a font blends by the `ALPHA` or `ADD` value as
+  `PUT` does; fbc ignores the value when the colour is left out.
+- `CIRCLE STEP`'s pie-slice lines start at the centre the arc is drawn
+  around; fbc's start at the point before `STEP` is added.
+- `DRAW`'s `M` rounds the pen's place, as the other moves do; fbc's cuts
+  it, so its line does not join the next one.
+- `PUT`'s `ADD` in a 16-bit mode adds green at its 6 bits; fbc drops its
+  lowest bit.
+- A `LINE` whose start is off the screen has the same pixels as on a
+  larger screen; fbc's can leave out one where the line passes halfway
+  between two pixels.
+- `DRAW STRING` moves on by the font's whole height for a character the
+  font has not, also when the text is cut off at the top or bottom; fbc
+  moves on by the part on the screen.
+- An operation on a `CONST` value is not `CONST`: `VAR b = a + n` makes
+  an ordinary variable. fbc's result keeps the left operand's `CONST`.
+- `CAST(STRING, ...)` of a string in quotes, a string `CONST` or a
+  `STRING * n` works; fbc's is TYPE MISMATCH.
+- A field after a math function an `OPERATOR` overloads, `ABS(r).x`,
+  reads the field; fbc's is INVALID DATA TYPES.
+- `LIB` in a member procedure's `DECLARE` is accepted; fbc's breaks the
+  `TYPE`.
+- A doubled quote in an argument of `__FB_EVAL__` or `__FB_UNQUOTE__` is
+  read as one quote; fbc's is EXPECTED ')'.
+- `TYPE Z AS ZSTRING` is `?EXPECTED POINTER ERROR`, as `DIM z AS
+  ZSTRING` is; fbc accepts the alias and a `DIM` of it.
+- A conversion of a call as a statement, `CINT(f())`, is `?INVALID DATA
+  TYPES ERROR`; fbc accepts it.
+- A string in quotes fits no numeric parameter among overloads: `?NO
+  MATCHING OVERLOADED FUNCTION ERROR`. fbc chooses a `SINGLE` or
+  `DOUBLE` one and then reports TYPE MISMATCH.
+- A field as a `FOR` loop's counter, `.x` in a `WITH` block or a
+  `TYPE`'s own field in a member procedure too, is `?EXPECTED SCALAR
+  COUNTER ERROR`; fbc reports UNDEFINED SYMBOL or VARIABLE NOT DECLARED
+  for those two.
+- `#define`, `#ifdef` or `#ifndef` without a name is `?EXPECTED
+  IDENTIFIER ERROR` on its own line; fbc reports it on the next line.
+- `REDIM` alone is `?EXPECTED IDENTIFIER ERROR` on its own line; fbc
+  reports EXPECTED VAR-LEN ARRAY in the next line.
 
 ## Not in the first version
 

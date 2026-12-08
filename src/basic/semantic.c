@@ -525,7 +525,7 @@ bool semantic_same_parameters(semantic_t *s, const ast_node_t *a, const ast_node
  * block's record if it is, the result of a FUNCTION declared AS CONST
  * type, and CAST(CONST type, x). Such a value may be read, never changed.
  * An operation's result is not, though fbc gives one the CONST of its
- * left operand (docs/freebasic-bugs.md).
+ * left operand (docs/basic.md).
  *
  * @param node  the expression, resolved
  * @return      true if it is
