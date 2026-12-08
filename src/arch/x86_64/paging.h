@@ -4,7 +4,7 @@
  * The kernel keeps the loader's tables and edits them:
  *   upper half   physical memory window (PHYS_WINDOW_BASE) and kernel image,
  *                from the loader; device registers (MMIO_BASE), mapped
- *                uncached with paging_map_mmio; driver files (KXT_BASE in kernel/extensions.h),
+ *                uncached with paging_map_mmio; KERNAL extensions (KXT_BASE in kernel/extensions.h),
  *                with paging_map_kernel; all supervisor-only
  *   lower half   the public memory map (docs/memory-map.md), built with
  *                paging_map in 4 KiB pages

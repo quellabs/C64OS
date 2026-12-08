@@ -16,7 +16,7 @@ The loader takes the framebuffer UEFI's Graphics Output Protocol (GOP)
 leaves behind. GOP can switch modes (`SetMode`), but only before
 `ExitBootServices`; after that the firmware is gone, and only a driver that
 knows the graphics card can change its resolution or depth. So the KERNAL
-gets display drivers, driver files like the others (docs/drivers.md),
+gets display drivers, KERNAL extensions like the others (docs/extensions.md),
 behind one small interface (display commands to the driver):
 
 - which modes the card can show (size, depth),

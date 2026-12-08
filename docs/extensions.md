@@ -1,35 +1,40 @@
-# Drivers
+# KERNAL extensions
 
-Drivers are files, loaded at start-up and bound to the hardware they are
-for. The design mixes two older systems:
+A KERNAL extension (a `.KXT` file, after macOS's kexts) is code that the
+KERNAL loads at start-up and runs as part of itself, in ring 0. Drivers
+are one kind of extension, the only kind there is so far: an extension
+that lists hardware is bound to it and serves it. Others can come later
+(a filesystem, for one) through the same file format, tag and API.
+
+The design mixes two older systems:
 
 | From | What |
 |---|---|
-| the Amiga | a header in the driver file that names it and its version (the Amiga's *RomTag*); the kernel reached through a table of entry points, not by linking (the Amiga's `SysBase` and library jump tables); drivers served with request messages that are answered when done (the Amiga's *IORequests*) |
+| the Amiga | a header in the file that names it and its version (the Amiga's *RomTag*); the kernel reached through a table of entry points, not by linking (the Amiga's `SysBase` and library jump tables); drivers served with request messages that are answered when done (the Amiga's *IORequests*) |
 | macOS kexts | binding by matching: every driver lists the hardware it is for, and the kernel gives each device to the best match |
 
-Drivers run in ring 0. A message can cross a privilege boundary where a
-function call cannot, so drivers can later move to ring 3 without being
+Extensions run in ring 0. A message can cross a privilege boundary where
+a function call cannot, so drivers can later move to ring 3 without being
 rewritten (see "Protection" below). They poll; none uses interrupts yet.
 
 The interface is one header, `src/shared/kxt.h`: the tag, the devices, the
-requests and the driver API. The KERNAL's side is `src/drivers/kxt.c`
+requests and the extension API. The KERNAL's side is `src/drivers/kxt.c`
 (devices, matching, requests), `src/kernel/kxt_api.c` (the API table) and
-`src/kernel/kxt_load.c` (loading the files); the drivers are in `src/kxt`,
-one folder each.
+`src/kernel/kxt_load.c` (loading the files); the extensions are in
+`src/kxt`, one folder each.
 
 ## Built in and loaded
 
 As Kickstart had its ROM modules, the KERNAL keeps what has to work before
 any file is loaded, or when loading fails: the interrupt controller, the
 timer, the PS/2 keyboard, the GOP display, PCI enumeration, the real-time
-clock and the panic screen. They are part of the KERNAL, not drivers with
-tags. With a broken or empty driver folder the machine still starts and
-says what is wrong: `?NO DRIVERS IN \DRIVERS`, or `?CANNOT LOAD BAD.KXT:
+clock and the panic screen. They are part of the KERNAL, not extensions
+with tags. With a broken or empty extensions folder the machine still starts and
+says what is wrong: `?NO EXTENSIONS IN \EXTENSIONS`, or `?CANNOT LOAD BAD.KXT:
 NO TAG` for each file it refuses, above the banner.
 
-Everything else is a file in `\DRIVERS\` on the boot volume,
-with the extension `.KXT` (KERNAL extension, after macOS's kexts):
+Everything else is a file in `\EXTENSIONS\` on the boot volume, with the
+extension `.KXT`. Today these are all drivers:
 
 | File | Is for |
 |---|---|
@@ -41,36 +46,36 @@ with the extension `.KXT` (KERNAL extension, after macOS's kexts):
 
 The UEFI loader reads the folder next to the KERNAL and BASIC, while it
 still has the firmware's file access, and passes the files on in the boot
-information (`boot_driver_t`, `src/shared/boot_info.h`). That way no disk
+information (`boot_extension_t`, `src/shared/boot_info.h`). That way no disk
 driver is needed to load the disk drivers. `build.ps1` builds every folder
 of `src/kxt` into one file there.
 
-## The driver file
+## The extension file
 
-A driver is a PE32+ image, the format of the KERNAL and programs, linked
+An extension is a PE32+ image, the format of the KERNAL and programs, linked
 with the same toolchain. It has no imports: it does not link against the
 kernel, it gets the kernel's table of entry points when it starts (below).
 It links its own copy of whatever it uses of `src/lib` (`memcpy` and the
 rest). It keeps its base relocations, and they are all 64-bit addresses
-(`IMAGE_REL_BASED_DIR64`), so loading a driver takes a short loop: lay the
+(`IMAGE_REL_BASED_DIR64`), so loading an extension takes a short loop: lay the
 sections out, add the load address minus the link address to each listed
 address. The kernel refuses a file with another kind of relocation, with
 imports, or with sections that are not whole pages.
 
-Each file is put in the driver area, at `0xFFFFFFFFC0000000` and up, in
+Each file is put in the extension area, at `0xFFFFFFFFC0000000` and up, in
 the kernel's half of the address space, where it is also linked. The PE
-entry point is not code: it points at the driver's **tag**, `kxt_tag`:
+entry point is not code: it points at the extension's **tag**, `kxt_tag`:
 
 ```c
-struct driver_tag {
-    uint32_t              magic;    /* KXT_MAGIC, "S64D" */
+struct kxt_tag {
+    uint32_t              magic;    /* KXT_MAGIC, "S64X" */
     uint16_t              api;      /* the KXT_API_VERSION it was built for */
     uint16_t              priority; /* breaks ties between equal matches */
     const char           *name;     /* "NVME" */
     uint16_t              version, revision;
-    const driver_match_t *matches;  /* what it is for, ended by an empty entry */
-    bool (*probe)(const driver_api_t *api, const device_t *device);
-    bool (*start)(const driver_api_t *api, device_t *device);
+    const kxt_match_t *matches;  /* what it is for, ended by an empty entry */
+    bool (*probe)(const kxt_api_t *api, const device_t *device);
+    bool (*start)(const kxt_api_t *api, device_t *device);
     void (*stop)(device_t *device);
     void (*begin_io)(io_request_t *request);
 };
@@ -80,7 +85,7 @@ struct driver_tag {
 may `begin_io`, for a driver no one sends requests to, such as the hub's.
 `stop` is not called yet: nothing is unplugged or unloaded.
 
-Two files with the same name in the tag are one driver: the higher
+Two files with the same name in the tag are one extension: the higher
 version is kept, as a newer library in the Amiga's `LIBS:` replaced the
 one in ROM.
 
@@ -110,12 +115,12 @@ number), otherwise where it sits (`PCI 00:1F.2`, `USB 1-3.2`). A planned
 `SHOW DEVICES` will list each device with its ID and the driver that took
 it, its name and version.
 
-## The driver API
+## The extension API
 
-`start` gets a pointer to the **driver API**, a table of entry points into
+`start` gets a pointer to the **extension API**, a table of entry points into
 the kernel, like the Amiga's `SysBase`. It has a version (`api` in the
 tag): entries are only ever added at the end, like the KERNAL jump table,
-and the kernel refuses a driver built for a version it does not have.
+and the kernel refuses an extension built for a version it does not have.
 Version 1 has:
 
 | Group | Entries |
@@ -187,15 +192,15 @@ others.
 
 ## Protection
 
-A driver in ring 0 can do anything; a bad one can crash the machine. The
+An extension in ring 0 can do anything; a bad one can crash the machine. The
 kernel limits the damage it can do by accident, not by design:
 
-- it loads drivers only from `\DRIVERS\` on the boot volume;
-- it refuses a driver built for a newer API version;
-- it maps a driver's code read-only and executable, its data writable and
+- it loads extensions only from `\EXTENSIONS\` on the boot volume;
+- it refuses an extension built for a newer API version;
+- it maps an extension's code read-only and executable, its data writable and
   not executable (read-only pages hold in ring 0 too, CR0.WP; not
   executable needs a processor with NX, which all recent ones have);
-- a crash in a driver's code shows the driver's name, version and the
+- a crash in an extension's code shows its name, version and the
   offset in its image on the panic screen: `IN NVME 1.0 AT +00001234`.
 
 Moving drivers to ring 3, as macOS did with DriverKit, needs what the
@@ -205,12 +210,12 @@ multitasking. The requests are made for that day: a request can be copied
 into another address space and its reply copied back, so a ring-3 driver
 would get the same requests through the same `begin_io`.
 
-## Your own driver
+## Your own extension
 
-A driver is a folder in `src/kxt` with a tag, a match table and the
+An extension is a folder in `src/kxt` with a tag, a match table and the
 functions, built with the same toolchain as a `.PRG`; the six drivers
 there are the examples, `usbhub` the smallest. (The SDK will get a
-template.) A driver is installed by copying it into `\DRIVERS\` and
+template.) An extension is installed by copying it into `\EXTENSIONS\` and
 restarting; one with a known name and a higher version replaces the old
 one.
 
@@ -219,9 +224,10 @@ one.
 1. **Requests**: done. The block and USB subsystems with their commands.
 2. **Tags and matching**: done. The kernel walks PCI and USB and binds by
    matching instead of a fixed start-up order.
-3. **The driver API**: done. Drivers call the kernel only through the
+3. **The extension API**: done. Extensions call the kernel only through the
    table.
-4. **Driver files**: done for the six drivers. The Bochs VBE driver comes
+4. **Extension files**: done for the six drivers. The Bochs VBE driver comes
    as a new one (docs/display.md).
 5. **Later:** `SHOW DEVICES`, devices plugged in while the machine runs,
-   loading a driver then, interrupts, the kernel log, and ring-3 drivers.
+   loading an extension then, interrupts, the kernel log, ring-3 drivers,
+   and extensions that are not drivers.

@@ -11,7 +11,7 @@ not.
 ## Status
 
 - Boots on UEFI PCs (x86-64). A small loader (`BOOTX64.EFI`) loads the kernel
-  (`\KERNAL`), BASIC (`\BASIC`) and the driver files (`\DRIVERS\*.KXT`),
+  (`\KERNAL`), BASIC (`\BASIC`) and the KERNAL extensions (`\EXTENSIONS\*.KXT`),
   collects the framebuffer, memory map and ACPI RSDP, builds
   page tables (all physical memory + kernel in the upper half), leaves the firmware
   behind (`ExitBootServices`) and jumps to the kernel. The kernel file is named
@@ -79,7 +79,7 @@ not.
   docs/kernel-boundary.md. `SHOW DRIVES`, `SHOW PCI` and `SHOW USB` are
   BASIC's, from the kernel's device data (`k_device`); drawing is the
   library `src/gfx`, linked into BASIC and programs
-- Drivers are files, `\DRIVERS\*.KXT` (KERNAL extensions, docs/drivers.md):
+- Drivers are KERNAL extensions, files in `\EXTENSIONS\*.KXT` (docs/extensions.md):
   PE32+ images the kernel relocates into its own half of the address space,
   code read-only and data not executable. Each has a tag that names it and
   lists the hardware it is for; the kernel walks PCI and USB and gives each
@@ -142,7 +142,7 @@ devices plugged in later are not seen yet.
 
 ```powershell
 # Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI, build\esp\KERNAL,
-# build\esp\BASIC and build\esp\DRIVERS\*.KXT
+# build\esp\BASIC and build\esp\EXTENSIONS\*.KXT
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and boot in QEMU
@@ -178,8 +178,8 @@ and `.\run.ps1` directly.)
 ### On a real PC
 
 1. Format a USB stick (or a small partition on it) as **FAT32**.
-2. Copy the contents of `build\esp` (the `EFI` and `DRIVERS` folders and the files `KERNAL` and
-   `BASIC`) to the root of the stick, so it contains `EFI\BOOT\BOOTX64.EFI`, `DRIVERS\*.KXT`,
+2. Copy the contents of `build\esp` (the `EFI` and `EXTENSIONS` folders and the files `KERNAL` and
+   `BASIC`) to the root of the stick, so it contains `EFI\BOOT\BOOTX64.EFI`, `EXTENSIONS\*.KXT`,
    `KERNAL` and `BASIC`.
 3. In the PC's firmware setup, disable **Secure Boot** and make sure it boots in
    **UEFI** mode (not Legacy/CSM).
@@ -217,8 +217,8 @@ src/
 │   ├── files.c/h           files and drives for programs: handles, paths, reading
 │   ├── files_write.c       opening for writing, writing, delete, rename, directories
 │   ├── devices.c/h         k_device: the hardware found, as data
-│   ├── kxt_api.c           the driver API: the KERNAL's entry points for drivers
-│   ├── kxt_load.c          loading the driver files (\DRIVERS\*.KXT) into the driver area
+│   ├── kxt_api.c           the extension API: the KERNAL's entry points for drivers
+│   ├── kxt_load.c          loading the KERNAL extensions (\EXTENSIONS\*.KXT) into the extension area
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
 │   ├── console.c/h         screen editor
 │   ├── pages.c/h           physical page allocator
@@ -244,7 +244,7 @@ src/
 │   ├── keyboard.c/h        key buffer shared by keyboard drivers
 │   ├── ps2kbd.c/h          PS/2 keyboard (US layout)
 │   ├── pci.c/h             PCI bus: find devices, configuration space, BARs
-│   ├── kxt.c/h             devices and drivers: matching, requests (docs/drivers.md)
+│   ├── kxt.c/h             devices and drivers: matching, requests (docs/extensions.md)
 │   ├── drives.c/h          list of drives (disks); reading and writing them by request
 │   ├── usb/usb.c/h         USB core: devices the host controller finds, offered to drivers
 │   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
@@ -260,7 +260,7 @@ src/
 │   └── pic.c/h             8259 interrupt controllers
 ├── lib/                  freestanding C library bits (memset, memcpy, ...), PE32+ loader
 ├── gfx/                  drawing into the bitmap (plot, line, box, fill), linked into BASIC and programs
-├── kxt/                  driver files, one folder each, built to \DRIVERS\NAME.KXT
+├── kxt/                  KERNAL extensions, one folder each, built to \EXTENSIONS\NAME.KXT
 │   ├── nvme/               NVMe SSDs
 │   ├── ahci/               SATA disks (AHCI)
 │   ├── xhci/               USB host controllers (xHCI)
@@ -270,7 +270,7 @@ src/
 docs/
 ├── basic.md              BASIC: the language, its statements and functions, how it differs from FreeBASIC
 ├── display.md            planned: real video modes, native bitmaps
-├── drivers.md            driver files (.KXT): tags, matching, requests, the driver API
+├── extensions.md         KERNAL extensions (.KXT): tags, matching, requests, the extension API
 ├── kernel-boundary.md    what goes in the kernel and what stays out
 ├── memory-map.md         the address space: what lives where
 └── programs.md           .PRG files, the KERNAL jump table, writing a program

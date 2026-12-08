@@ -24,7 +24,7 @@ static uint64_t           flag_mask = PAGE_WRITABLE | PAGE_USER | PAGE_NOCACHE; 
  * Makes page protection hold for the kernel too: read-only pages are
  * read-only in ring 0 (CR0.WP), and, where the processor has it, pages
  * can be marked not executable (EFER.NXE; without it bit 63 of an entry
- * is reserved, so PAGE_NOEXEC is dropped). Driver files rely on both
+ * is reserved, so PAGE_NOEXEC is dropped). KERNAL extensions rely on both
  * (kernel/kxt_load.c).
  */
 static void enable_protection(void) {

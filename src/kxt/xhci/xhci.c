@@ -191,11 +191,11 @@ struct usbdev {
     uint64_t      bulk_buffer; /* BULK_PAGES contiguous pages, once bulk endpoints are open */
 };
 
-static const driver_api_t *api;
-static controller_t        controllers[MAX_CONTROLLERS];
-static int                 controller_count;
-static usbdev_t            devices[MAX_DEVICES];
-static size_t              device_count;
+static const kxt_api_t *api;
+static controller_t     controllers[MAX_CONTROLLERS];
+static int              controller_count;
+static usbdev_t         devices[MAX_DEVICES];
+static size_t           device_count;
 
 static void handle_event(controller_t *c, const trb_t *e);
 
@@ -1371,11 +1371,11 @@ static void begin_io(io_request_t *request) {
  * devices on its root ports. The first one starts polling on the timer
  * tick.
  *
- * @param kernal  the driver API
+ * @param kernal  the extension API
  * @param device  the controller's PCI device
  * @return        false if it could not be started
  */
-static bool start(const driver_api_t *kernal, device_t *device) {
+static bool start(const kxt_api_t *kernal, device_t *device) {
     api = kernal;
     if (controller_count == MAX_CONTROLLERS) {
         return false;
@@ -1394,7 +1394,7 @@ static bool start(const driver_api_t *kernal, device_t *device) {
 }
 
 /* What it is for: serial bus, USB, xHCI. */
-static const driver_match_t matches[] = {
+static const kxt_match_t matches[] = {
     { .bus        = DEVICE_PCI,
      .class_code = CLASS_SERIAL_BUS,
      .subclass   = SUBCLASS_USB,
@@ -1403,7 +1403,7 @@ static const driver_match_t matches[] = {
 };
 
 /* The tag: the file's PE entry point points here (build.ps1 links with -e kxt_tag). */
-const driver_tag_t kxt_tag = {
+const kxt_tag_t kxt_tag = {
     .magic    = KXT_MAGIC,
     .api      = KXT_API_VERSION,
     .name     = "XHCI",

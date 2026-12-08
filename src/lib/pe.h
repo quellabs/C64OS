@@ -1,5 +1,5 @@
 /* Minimal PE32+ image loader (x86-64, no imports): the boot loader uses it
- * for the kernel, the kernel for programs (.PRG) and for driver files
+ * for the kernel, the kernel for programs (.PRG) and for KERNAL extensions
  * (.KXT), which it also relocates. */
 #ifndef SIXTYFOUR_PE_H
 #define SIXTYFOUR_PE_H

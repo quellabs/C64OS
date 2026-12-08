@@ -4,7 +4,7 @@
  *  1. Finds the GOP framebuffer and the ACPI RSDP.
  *  2. Loads \KERNAL (a PE32+ image) from the volume it was started
  *     from, into fresh pages, \BASIC (BASIC's "ROM") as it is, for the
- *     kernel to map, and the driver files in \DRIVERS (*.KXT) as they
+ *     kernel to map, and the KERNAL extensions in \EXTENSIONS (*.KXT) as they
  *     are, for the kernel to load: no disk driver is needed to read the
  *     disk drivers.
  *  3. Builds page tables: physical memory identity-mapped and again at
@@ -18,12 +18,12 @@
 #include "lib/lib.h"
 #include "shared/boot_info.h"
 
-#define KERNEL_PATH u"\\KERNAL"
-#define BASIC_PATH  u"\\BASIC"
-#define DRIVER_DIR  u"\\DRIVERS"
-#define INFO_SIZE   512 /* room for a directory entry and its name */
-#define PAGE_SIZE   4096ULL
-#define MAP_SLACK   32 /* extra descriptors: allocations grow the map */
+#define KERNEL_PATH   u"\\KERNAL"
+#define BASIC_PATH    u"\\BASIC"
+#define EXTENSION_DIR u"\\EXTENSIONS"
+#define INFO_SIZE     512 /* room for a directory entry and its name */
+#define PAGE_SIZE     4096ULL
+#define MAP_SLACK     32 /* extra descriptors: allocations grow the map */
 
 typedef __attribute__((ms_abi, noreturn)) void (*kernel_entry_t)(uint64_t boot_info);
 
@@ -357,18 +357,18 @@ static EFI_STATUS load_basic(EFI_HANDLE image, boot_info_t *bi) {
 }
 
 /**
- * Whether a directory entry is a driver file: a file whose name ends in
+ * Whether a directory entry is an extension file: a file whose name ends in
  * .KXT, in any case, and is short enough to keep.
  *
  * @param info  the entry
  * @return      true if it is one
  */
-static bool is_driver_file(const EFI_FILE_INFO *info) {
+static bool is_extension_file(const EFI_FILE_INFO *info) {
     size_t n = 0;
     while (info->FileName[n]) {
         n++;
     }
-    if ((info->Attribute & EFI_FILE_DIRECTORY) || n < 5 || n >= BOOT_DRIVER_NAME) {
+    if ((info->Attribute & EFI_FILE_DIRECTORY) || n < 5 || n >= BOOT_EXTENSION_NAME) {
         return false;
     }
 
@@ -384,14 +384,15 @@ static bool is_driver_file(const EFI_FILE_INFO *info) {
 }
 
 /**
- * Reads one driver file into pages of its own and records it.
+ * Reads one extension file into pages of its own and records it.
  *
- * @param dir    the driver folder
+ * @param dir    the extensions folder
  * @param info   the file's directory entry
  * @param entry  receives where it is, its size and its name
  * @return       false if it could not be read
  */
-static bool keep_driver(EFI_FILE_PROTOCOL *dir, const EFI_FILE_INFO *info, boot_driver_t *entry) {
+static bool keep_extension(EFI_FILE_PROTOCOL *dir, const EFI_FILE_INFO *info,
+                           boot_extension_t *entry) {
     EFI_FILE_PROTOCOL *file;
     uint8_t           *data;
     if (EFI_ERROR(dir->Open(dir, &file, info->FileName, EFI_FILE_MODE_READ, 0))) {
@@ -403,7 +404,7 @@ static bool keep_driver(EFI_FILE_PROTOCOL *dir, const EFI_FILE_INFO *info, boot_
         return false;
     }
 
-    /* The name in ASCII; is_driver_file made sure it fits. */
+    /* The name in ASCII; is_extension_file made sure it fits. */
     size_t i = 0;
     for (; info->FileName[i]; i++) {
         entry->name[i] = (char)info->FileName[i];
@@ -413,44 +414,44 @@ static bool keep_driver(EFI_FILE_PROTOCOL *dir, const EFI_FILE_INFO *info, boot_
 }
 
 /**
- * Reads the driver files (\DRIVERS\*.KXT) into pages the kernel keeps, and
+ * Reads the KERNAL extensions (\EXTENSIONS\*.KXT) into pages the kernel keeps, and
  * lists them in the boot information. Without the folder there are none:
- * the kernel starts without drivers and says so. A file that cannot be
+ * the kernel starts without extensions and says so. A file that cannot be
  * read is left out.
  *
  * @param image  the loader's image handle
  * @param bi     the boot information; receives the list
  * @return       EFI_SUCCESS, or the status fail gave after reporting
  */
-static EFI_STATUS load_drivers(EFI_HANDLE image, boot_info_t *bi) {
+static EFI_STATUS load_extensions(EFI_HANDLE image, boot_info_t *bi) {
     EFI_FILE_PROTOCOL *root, *dir;
     uint64_t           table;
     if (open_boot_volume(image, &root) != NULL) {
         return EFI_SUCCESS;
     }
-    bool have_dir = !EFI_ERROR(root->Open(root, &dir, DRIVER_DIR, EFI_FILE_MODE_READ, 0));
+    bool have_dir = !EFI_ERROR(root->Open(root, &dir, EXTENSION_DIR, EFI_FILE_MODE_READ, 0));
     root->Close(root);
     if (!have_dir) {
         return EFI_SUCCESS;
     }
     if (EFI_ERROR(bs->AllocatePages(AllocateAnyPages, EfiLoaderData, 1, &table))) {
-        return fail("out of memory for the drivers", NULL);
+        return fail("out of memory for the extensions", NULL);
     }
 
     /* Each Read of a directory gives the next entry; size 0 at the end. */
-    boot_driver_t *list = (boot_driver_t *)(uintptr_t)table;
-    uint64_t       info[INFO_SIZE / 8];
-    uint64_t       size = sizeof info;
-    while (bi->driver_count < BOOT_MAX_DRIVERS && !EFI_ERROR(dir->Read(dir, &size, info))
+    boot_extension_t *list = (boot_extension_t *)(uintptr_t)table;
+    uint64_t          info[INFO_SIZE / 8];
+    uint64_t          size = sizeof info;
+    while (bi->extension_count < BOOT_MAX_EXTENSIONS && !EFI_ERROR(dir->Read(dir, &size, info))
            && size > 0) {
         const EFI_FILE_INFO *entry = (const EFI_FILE_INFO *)info;
-        if (is_driver_file(entry) && keep_driver(dir, entry, &list[bi->driver_count])) {
-            bi->driver_count++;
+        if (is_extension_file(entry) && keep_extension(dir, entry, &list[bi->extension_count])) {
+            bi->extension_count++;
         }
         size = sizeof info;
     }
     dir->Close(dir);
-    bi->drivers = table;
+    bi->extensions = table;
     return EFI_SUCCESS;
 }
 
@@ -509,7 +510,7 @@ static bool exit_boot_services(EFI_HANDLE image, memory_map_t *map) {
 
 /**
  * Gathers everything the kernel needs while the firmware can still help:
- * the framebuffer, ACPI, the kernel image, BASIC, the driver files, the
+ * the framebuffer, ACPI, the kernel image, BASIC, the KERNAL extensions, the
  * memory map and page tables.
  *
  * @param image  the loader's image handle
@@ -529,7 +530,7 @@ static EFI_STATUS prepare(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe, mem
         status = load_basic(image, bi);
     }
     if (status == EFI_SUCCESS) {
-        status = load_drivers(image, bi);
+        status = load_extensions(image, bi);
     }
     if (status != EFI_SUCCESS) {
         return status;

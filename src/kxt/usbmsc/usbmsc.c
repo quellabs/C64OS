@@ -89,9 +89,9 @@ typedef struct {
 
 _Static_assert(sizeof(cbw_t) == CBW_SIZE && sizeof(csw_t) == CSW_SIZE, "wrapper sizes");
 
-static const driver_api_t *api;
-static stick_t             sticks[MAX_STICKS];
-static size_t              stick_count;
+static const kxt_api_t *api;
+static stick_t          sticks[MAX_STICKS];
+static size_t           stick_count;
 
 /**
  * Moves data through one of the stick's bulk endpoints: a request to the
@@ -521,11 +521,11 @@ static bool open_endpoints(const stick_t *s, const usb_endpoint_t *in, const usb
  * selects its configuration, opens the bulk endpoints, checks it is a
  * disk that is ready, reads its size and adds it as a drive.
  *
- * @param kernal  the driver API
+ * @param kernal  the extension API
  * @param device  the USB device
  * @return        true if it is now a drive
  */
-static bool start(const driver_api_t *kernal, device_t *device) {
+static bool start(const kxt_api_t *kernal, device_t *device) {
     static uint8_t config[USB_CONFIG_MAX];
     uint16_t       total;
     usb_endpoint_t in, out;
@@ -556,7 +556,7 @@ static bool start(const driver_api_t *kernal, device_t *device) {
 }
 
 /* What it is for: mass storage, SCSI, Bulk-Only. */
-static const driver_match_t matches[] = {
+static const kxt_match_t matches[] = {
     { .bus        = DEVICE_USB,
      .class_code = CLASS_STORAGE,
      .subclass   = SUBCLASS_SCSI,
@@ -565,7 +565,7 @@ static const driver_match_t matches[] = {
 };
 
 /* The tag: the file's PE entry point points here (build.ps1 links with -e kxt_tag). */
-const driver_tag_t kxt_tag = {
+const kxt_tag_t kxt_tag = {
     .magic    = KXT_MAGIC,
     .api      = KXT_API_VERSION,
     .name     = "USBMSC",

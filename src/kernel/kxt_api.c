@@ -119,7 +119,7 @@ static bool api_bounce_io(io_request_t *request, const drive_t *drive, void *bou
 
 /* The table every driver gets when it starts. Entries are only ever added
  * at the end (shared/kxt.h). */
-const driver_api_t kxt_api = {
+const kxt_api_t kxt_api = {
     .version         = KXT_API_VERSION,
     .page_alloc      = api_page_alloc,
     .page_free       = page_free,

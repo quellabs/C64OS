@@ -96,11 +96,11 @@ typedef struct {
     uint32_t      nsid;
 } namespace_t;
 
-static const driver_api_t *api;
-static controller_t        controllers[MAX_CONTROLLERS];
-static size_t              controller_count;
-static namespace_t         namespaces[MAX_CONTROLLERS * MAX_NAMESPACES];
-static size_t              namespace_count;
+static const kxt_api_t *api;
+static controller_t     controllers[MAX_CONTROLLERS];
+static size_t           controller_count;
+static namespace_t      namespaces[MAX_CONTROLLERS * MAX_NAMESPACES];
+static size_t           namespace_count;
 
 /**
  * Reads a 32-bit controller register.
@@ -556,11 +556,11 @@ static void add_namespaces(controller_t *c) {
  * Takes an NVMe controller (the tag's start): starts it and adds its
  * active namespaces as drives.
  *
- * @param kernal  the driver API
+ * @param kernal  the extension API
  * @param device  the controller's PCI device
  * @return        false if it could not be started
  */
-static bool start(const driver_api_t *kernal, device_t *device) {
+static bool start(const kxt_api_t *kernal, device_t *device) {
     api = kernal;
     if (controller_count == MAX_CONTROLLERS) {
         return false;
@@ -579,7 +579,7 @@ static bool start(const driver_api_t *kernal, device_t *device) {
 }
 
 /* What it is for: mass storage, non-volatile memory, NVMe. */
-static const driver_match_t matches[] = {
+static const kxt_match_t matches[] = {
     { .bus        = DEVICE_PCI,
      .class_code = CLASS_STORAGE,
      .subclass   = SUBCLASS_NVM,
@@ -588,7 +588,7 @@ static const driver_match_t matches[] = {
 };
 
 /* The tag: the file's PE entry point points here (build.ps1 links with -e kxt_tag). */
-const driver_tag_t kxt_tag = {
+const kxt_tag_t kxt_tag = {
     .magic    = KXT_MAGIC,
     .api      = KXT_API_VERSION,
     .name     = "NVME",

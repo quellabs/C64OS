@@ -111,13 +111,13 @@ static void put_general_registers(const interrupt_frame_t *f) {
 }
 
 /**
- * Names the driver a crash happened in, if its code is in a driver file:
+ * Names the driver a crash happened in, if its code is in an extension file:
  * "IN NVME 1.0", on a line of its own.
  *
  * @param rip  where it happened
  */
 static void put_driver(uint64_t rip) {
-    const kxt_driver_t *driver = kxt_driver_at(rip);
+    const kxt_extension_t *driver = kxt_extension_at(rip);
     if (!driver) {
         return;
     }

@@ -76,10 +76,10 @@ typedef struct {
     usb_endpoint_t endpoint;  /* its interrupt IN endpoint */
 } boot_keyboard_t;
 
-static const driver_api_t *api;
-static keyboard_t          keyboards[MAX_KEYBOARDS];
-static size_t              keyboard_count;
-static bool                caps_lock; /* shared by all keyboards, as by the PS/2 one */
+static const kxt_api_t *api;
+static keyboard_t       keyboards[MAX_KEYBOARDS];
+static size_t           keyboard_count;
+static bool             caps_lock; /* shared by all keyboards, as by the PS/2 one */
 
 /**
  * The key for a usage ID outside the character map: the cursor block and
@@ -288,11 +288,11 @@ static bool listen(device_t *device, keyboard_t *k, usb_endpoint_t *endpoint) {
  * reports only when something changes, and listens to its interrupt
  * endpoint. The first keyboard starts the key repeat on the timer tick.
  *
- * @param kernal  the driver API
+ * @param kernal  the extension API
  * @param device  the USB device
  * @return        true if it is now a keyboard in use
  */
-static bool start(const driver_api_t *kernal, device_t *device) {
+static bool start(const kxt_api_t *kernal, device_t *device) {
     static uint8_t  buf[USB_CONFIG_MAX];
     uint16_t        total;
     boot_keyboard_t found;
@@ -323,7 +323,7 @@ static bool start(const driver_api_t *kernal, device_t *device) {
 }
 
 /* What it is for: a HID interface that is a boot keyboard. */
-static const driver_match_t matches[] = {
+static const kxt_match_t matches[] = {
     { .bus        = DEVICE_USB,
      .class_code = CLASS_HID,
      .subclass   = SUBCLASS_BOOT,
@@ -332,7 +332,7 @@ static const driver_match_t matches[] = {
 };
 
 /* The tag: the file's PE entry point points here (build.ps1 links with -e kxt_tag). */
-const driver_tag_t kxt_tag = {
+const kxt_tag_t kxt_tag = {
     .magic    = KXT_MAGIC,
     .api      = KXT_API_VERSION,
     .name     = "USBKBD",

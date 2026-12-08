@@ -2,8 +2,8 @@
 #include "drivers/pci.h"
 #include "lib/lib.h"
 
-#define MAX_DRIVERS 32
-#define MAX_DEVICES 128
+#define MAX_EXTENSIONS 32
+#define MAX_DEVICES    128
 
 /* How much a match entry's fields weigh: a vendor and product name one
  * piece of hardware, a class a whole kind. */
@@ -13,11 +13,11 @@
 #define WEIGHT_SUBCLASS 2
 #define WEIGHT_PROG_IF  1
 
-static const driver_api_t *api; /* what drivers get in probe and start */
-static kxt_driver_t        drivers[MAX_DRIVERS];
-static size_t              driver_total;
-static device_t            devices[MAX_DEVICES];
-static size_t              device_total;
+static const kxt_api_t *api; /* what extensions get in probe and start */
+static kxt_extension_t  extensions[MAX_EXTENSIONS];
+static size_t           extension_total;
+static device_t         devices[MAX_DEVICES];
+static size_t           device_total;
 
 /**
  * Whether one tag is a newer edition of a driver than another: a higher
@@ -27,7 +27,7 @@ static size_t              device_total;
  * @param b  the other, with the same name
  * @return   true if a is newer than b
  */
-static bool newer(const driver_tag_t *a, const driver_tag_t *b) {
+static bool newer(const kxt_tag_t *a, const kxt_tag_t *b) {
     return a->version != b->version ? a->version > b->version : a->revision > b->revision;
 }
 
@@ -37,9 +37,9 @@ static bool newer(const driver_tag_t *a, const driver_tag_t *b) {
  * @param tag  the tag
  * @return     NULL if it is usable, or why not
  */
-static const char *check_tag(const driver_tag_t *tag) {
+static const char *check_tag(const kxt_tag_t *tag) {
     if (tag->magic != KXT_MAGIC) {
-        return "NOT A DRIVER";
+        return "NOT AN EXTENSION";
     }
     if (tag->api > KXT_API_VERSION) {
         return "NEEDS A NEWER KERNAL";
@@ -61,27 +61,27 @@ static const char *check_tag(const driver_tag_t *tag) {
  * @return      NULL if it was taken in or an equal or newer one is known,
  *              else why it was refused
  */
-const char *kxt_register(const driver_tag_t *tag, uint64_t base, uint64_t size) {
+const char *kxt_register(const kxt_tag_t *tag, uint64_t base, uint64_t size) {
     const char *error = check_tag(tag);
     if (error) {
         return error;
     }
 
     /* The same driver: keep the newer one. */
-    kxt_driver_t entry = { tag, base, size };
-    for (size_t i = 0; i < driver_total; i++) {
-        if (strcmp(drivers[i].tag->name, tag->name) == 0) {
-            if (newer(tag, drivers[i].tag)) {
-                drivers[i] = entry;
+    kxt_extension_t entry = { tag, base, size };
+    for (size_t i = 0; i < extension_total; i++) {
+        if (strcmp(extensions[i].tag->name, tag->name) == 0) {
+            if (newer(tag, extensions[i].tag)) {
+                extensions[i] = entry;
             }
             return NULL;
         }
     }
 
-    if (driver_total == MAX_DRIVERS) {
-        return "TOO MANY DRIVERS";
+    if (extension_total == MAX_EXTENSIONS) {
+        return "TOO MANY EXTENSIONS";
     }
-    drivers[driver_total++] = entry;
+    extensions[extension_total++] = entry;
     return NULL;
 }
 
@@ -92,7 +92,7 @@ const char *kxt_register(const driver_tag_t *tag, uint64_t base, uint64_t size) 
  * @param triple    class, subclass and programming interface (or protocol)
  * @return          true if every field given is equal
  */
-static bool class_fits(const driver_match_t *m, const uint8_t triple[3]) {
+static bool class_fits(const kxt_match_t *m, const uint8_t triple[3]) {
     return (!m->class_code || m->class_code == triple[0])
            && (!m->subclass || m->subclass == triple[1])
            && (!m->prog_if || m->prog_if == triple[2]);
@@ -107,7 +107,7 @@ static bool class_fits(const driver_match_t *m, const uint8_t triple[3]) {
  * @param device  the device
  * @return        true if they fit
  */
-static bool class_matches(const driver_match_t *m, const device_t *device) {
+static bool class_matches(const kxt_match_t *m, const device_t *device) {
     uint8_t own[3] = { device->class_code, device->subclass, device->prog_if };
     if (class_fits(m, own)) {
         return true;
@@ -128,7 +128,7 @@ static bool class_matches(const driver_match_t *m, const device_t *device) {
  * @param device  the device
  * @return        its weight, or -1 if it does not fit
  */
-static int match_score(const driver_match_t *m, const device_t *device) {
+static int match_score(const kxt_match_t *m, const device_t *device) {
     if (m->bus != device->bus || (m->vendor && m->vendor != device->vendor)
         || (m->product && m->product != device->product) || !class_matches(m, device)) {
         return -1;
@@ -145,9 +145,9 @@ static int match_score(const driver_match_t *m, const device_t *device) {
  * @param device  the device
  * @return        the weight, or -1 if no entry fits
  */
-static int driver_score(const driver_tag_t *tag, const device_t *device) {
+static int driver_score(const kxt_tag_t *tag, const device_t *device) {
     int best = -1;
-    for (const driver_match_t *m = tag->matches; m->bus; m++) {
+    for (const kxt_match_t *m = tag->matches; m->bus; m++) {
         int score = match_score(m, device);
         best      = score > best ? score : best;
     }
@@ -164,7 +164,7 @@ static int driver_score(const driver_tag_t *tag, const device_t *device) {
  * @param b_score  its match weight
  * @return         true if a comes first
  */
-static bool ranks_before(const driver_tag_t *a, int a_score, const driver_tag_t *b, int b_score) {
+static bool ranks_before(const kxt_tag_t *a, int a_score, const kxt_tag_t *b, int b_score) {
     if (a_score != b_score) {
         return a_score > b_score;
     }
@@ -181,12 +181,13 @@ static bool ranks_before(const driver_tag_t *a, int a_score, const driver_tag_t 
  * @param tried   which drivers were tried, by number
  * @return        the driver's number, or -1 if none is left that fits
  */
-static int best_driver(const device_t *device, const bool tried[MAX_DRIVERS]) {
+static int best_driver(const device_t *device, const bool tried[MAX_EXTENSIONS]) {
     int best = -1, best_score = -1;
-    for (size_t i = 0; i < driver_total; i++) {
-        int score = tried[i] ? -1 : driver_score(drivers[i].tag, device);
+    for (size_t i = 0; i < extension_total; i++) {
+        int score = tried[i] ? -1 : driver_score(extensions[i].tag, device);
         if (score >= 0
-            && (best < 0 || ranks_before(drivers[i].tag, score, drivers[best].tag, best_score))) {
+            && (best < 0
+                || ranks_before(extensions[i].tag, score, extensions[best].tag, best_score))) {
             best       = (int)i;
             best_score = score;
         }
@@ -204,15 +205,15 @@ static int best_driver(const device_t *device, const bool tried[MAX_DRIVERS]) {
  * @param device  a listed device without a driver
  */
 void kxt_bind(device_t *device) {
-    bool tried[MAX_DRIVERS] = { false };
+    bool tried[MAX_EXTENSIONS] = { false };
 
     while (!device->driver) {
         int i = best_driver(device, tried);
         if (i < 0) {
             return;
         }
-        const driver_tag_t *tag = drivers[i].tag;
-        tried[i]                = true;
+        const kxt_tag_t *tag = extensions[i].tag;
+        tried[i]             = true;
         if (tag->probe && !tag->probe(api, device)) {
             continue;
         }
@@ -293,7 +294,7 @@ static void add_pci(const pci_device_t *pci, void *context) {
  * @param driver_api  the KERNAL's entry points, for the drivers' probe and
  *                    start (the KERNAL's table: drivers sit below it)
  */
-void kxt_start(const driver_api_t *driver_api) {
+void kxt_start(const kxt_api_t *driver_api) {
     api = driver_api;
     pci_enumerate(add_pci, NULL);
 
@@ -327,8 +328,8 @@ device_t *kxt_device_get(size_t index) {
  *
  * @return  the count
  */
-size_t kxt_driver_count(void) {
-    return driver_total;
+size_t kxt_extension_count(void) {
+    return extension_total;
 }
 
 /**
@@ -337,8 +338,8 @@ size_t kxt_driver_count(void) {
  * @param index  its number, from 0
  * @return       the driver, or NULL past the last
  */
-const kxt_driver_t *kxt_driver_get(size_t index) {
-    return index < driver_total ? &drivers[index] : NULL;
+const kxt_extension_t *kxt_extension_get(size_t index) {
+    return index < extension_total ? &extensions[index] : NULL;
 }
 
 /**
@@ -346,12 +347,12 @@ const kxt_driver_t *kxt_driver_get(size_t index) {
  * the driver a crash happened in.
  *
  * @param address  a code address
- * @return         the driver, or NULL if no driver file holds it
+ * @return         the driver, or NULL if no extension file holds it
  */
-const kxt_driver_t *kxt_driver_at(uint64_t address) {
-    for (size_t i = 0; i < driver_total; i++) {
-        if (drivers[i].size && address - drivers[i].base < drivers[i].size) {
-            return &drivers[i];
+const kxt_extension_t *kxt_extension_at(uint64_t address) {
+    for (size_t i = 0; i < extension_total; i++) {
+        if (extensions[i].size && address - extensions[i].base < extensions[i].size) {
+            return &extensions[i];
         }
     }
     return NULL;

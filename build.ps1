@@ -4,7 +4,7 @@
 #   KERNAL                kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib,
 #                         src/gfx's pixels.c and font8x8.c,
 #                         PE32+ linked at KERNEL_VIRT_BASE, entry kernel_entry
-#   DRIVERS/NAME.KXT      a driver: each folder of src/kxt, with lib.c,
+#   EXTENSIONS/NAME.KXT      a driver: each folder of src/kxt, with lib.c,
 #                         PE32+ with base relocations, entry its tag (kxt_tag)
 # src/shared holds headers shared between them (boot_info.h, kxt.h).
 #
@@ -158,16 +158,16 @@ $kernel = @(Build-Objects @('kernel', 'fs', 'drivers', 'arch', 'lib')) + $pixels
 Link-Image (Join-Path $esp 'KERNAL') $kernel @(
     '-Wl,--subsystem,native', '-e', 'kernel_entry', "-Wl,--image-base,$kernelBase")
 
-# Drivers: every folder in src/kxt becomes \DRIVERS\NAME.KXT on the boot
-# volume (docs/drivers.md): a PE32+ image without imports, linked with
+# Drivers: every folder in src/kxt becomes \EXTENSIONS\NAME.KXT on the boot
+# volume (docs/extensions.md): a PE32+ image without imports, linked with
 # lib.c, whose entry point is its tag, kxt_tag (src/shared/kxt.h). It keeps
-# its base relocations: the kernel moves it into the driver area (KXT_BASE
+# its base relocations: the kernel moves it into the extension area (KXT_BASE
 # in src/kernel/extensions.h), where it is also linked.
 $kxtBase = '0xFFFFFFFFC0000000'
 $libOnly = @(Build-Objects @('lib') | Where-Object { $_ -like '*\lib.c.o' })
 foreach ($dir in Get-ChildItem (Join-Path $src 'kxt') -Directory) {
     $objects = Build-Objects @("kxt\$($dir.Name)")
-    Link-Image (Join-Path $esp "DRIVERS\$($dir.Name.ToUpper()).KXT") (@($objects) + $libOnly) @(
+    Link-Image (Join-Path $esp "EXTENSIONS\$($dir.Name.ToUpper()).KXT") (@($objects) + $libOnly) @(
         '-Wl,--subsystem,native', '-e', 'kxt_tag', "-Wl,--image-base,$kxtBase",
         '-Wl,--enable-reloc-section')
 }

@@ -1,16 +1,16 @@
 /*
  * The driver interface: what a driver (a .KXT file, a KERNAL extension) and
  * the KERNAL know of each other. Shared by both; must not depend on any
- * other header in the project. docs/drivers.md explains the design.
+ * other header in the project. docs/extensions.md explains the design.
  *
- * A driver has a tag (driver_tag_t) that names it, says which hardware it
- * is for (driver_match_t) and holds its four entry points. The KERNAL
+ * A driver has a tag (kxt_tag_t) that names it, says which hardware it
+ * is for (kxt_match_t) and holds its four entry points. The KERNAL
  * offers it each device (device_t) that matches; a driver that takes one
  * is then sent requests (io_request_t) for it, through begin_io. The
  * driver reaches the KERNAL only through the table of entry points it gets
- * when it starts (driver_api_t), never by linking against it.
+ * when it starts (kxt_api_t), never by linking against it.
  *
- * Entries are only ever added at the end of driver_api_t, and each
+ * Entries are only ever added at the end of kxt_api_t, and each
  * addition raises KXT_API_VERSION: a driver built for an older version
  * still works, one built for a newer version is refused.
  */
@@ -21,7 +21,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define KXT_MAGIC       0x44343653u /* "S64D", in the tag */
+#define KXT_MAGIC       0x58343653u /* "S64X", in the tag */
 #define KXT_API_VERSION 1
 #define KXT_TICKS_HZ    60 /* timer ticks per second (api->ticks) */
 
@@ -55,8 +55,8 @@ typedef struct {
     uint8_t  speed;      /* USB_SPEED_* */
 } usb_place_t;
 
-typedef struct driver_tag driver_tag_t;
-typedef struct device     device_t;
+typedef struct kxt_tag kxt_tag_t;
+typedef struct device  device_t;
 
 /* A device the KERNAL found: a PCI function, or a USB device a host
  * controller driver reported. The KERNAL owns it; drivers only read it,
@@ -78,10 +78,10 @@ struct device {
     uint8_t     interface_count;
     uint8_t     interfaces[DEVICE_INTERFACES_MAX][3];
 
-    device_t           *host;      /* USB: the host controller it is on */
-    void               *host_unit; /* USB: the host controller driver's handle for it */
-    const driver_tag_t *driver;    /* the driver that took it; NULL: none */
-    void               *driver_data;
+    device_t        *host;      /* USB: the host controller it is on */
+    void            *host_unit; /* USB: the host controller driver's handle for it */
+    const kxt_tag_t *driver;    /* the driver that took it; NULL: none */
+    void            *driver_data;
 };
 
 /* ---- Requests ----------------------------------------------------------- */
@@ -178,7 +178,7 @@ typedef struct {
     uint8_t  interval;   /* bInterval: how often to poll, in the speed's units */
 } usb_endpoint_t;
 
-/* ---- The driver API ----------------------------------------------------- */
+/* ---- The extension API ----------------------------------------------------- */
 
 typedef void (*tick_hook_t)(void);
 
@@ -232,7 +232,7 @@ typedef struct {
     bool      (*usb_request)(device_t *device, uint8_t type, uint8_t request, uint16_t value,
                              uint16_t index);
     bool      (*usb_read_config)(device_t *device, uint8_t *buf, uint16_t *total);
-} driver_api_t;
+} kxt_api_t;
 
 /* ---- The tag ------------------------------------------------------------ */
 
@@ -241,21 +241,21 @@ typedef struct {
     uint8_t  bus; /* DEVICE_PCI or DEVICE_USB; 0 ends the list */
     uint8_t  class_code, subclass, prog_if;
     uint16_t vendor, product;
-} driver_match_t;
+} kxt_match_t;
 
-/* What a driver file starts with (its PE entry point points here). */
-struct driver_tag {
-    uint32_t              magic;    /* KXT_MAGIC */
-    uint16_t              api;      /* the KXT_API_VERSION it was built for */
-    uint16_t              priority; /* breaks ties between equal matches */
-    const char           *name;     /* "NVME" */
-    uint16_t              version, revision;
-    const driver_match_t *matches; /* what it is for, ended by an empty entry */
+/* What an extension file starts with (its PE entry point points here). */
+struct kxt_tag {
+    uint32_t           magic;    /* KXT_MAGIC */
+    uint16_t           api;      /* the KXT_API_VERSION it was built for */
+    uint16_t           priority; /* breaks ties between equal matches */
+    const char        *name;     /* "NVME" */
+    uint16_t           version, revision;
+    const kxt_match_t *matches; /* what it is for, ended by an empty entry */
 
     /* May it have the device (NULL: yes)? Take it over; stop using it;
      * start a request (NULL for a driver that takes none, such as a hub's). */
-    bool (*probe)(const driver_api_t *api, const device_t *device);
-    bool (*start)(const driver_api_t *api, device_t *device);
+    bool (*probe)(const kxt_api_t *api, const device_t *device);
+    bool (*start)(const kxt_api_t *api, device_t *device);
     void (*stop)(device_t *device);
     void (*begin_io)(io_request_t *request);
 };

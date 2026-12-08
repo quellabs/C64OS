@@ -52,7 +52,7 @@
 #define RESET_TIMEOUT  500 /* ms */
 #define RESET_RECOVERY 10  /* ms after a reset before the device is spoken to (USB 2.0, 7.1.7.5) */
 
-static const driver_api_t *api;
+static const kxt_api_t *api;
 
 /* What a hub descriptor says (USB 2.0 spec, table 11-13). */
 typedef struct {
@@ -205,11 +205,11 @@ static bool host_command(device_t *dev, uint32_t command, uint64_t offset) {
 /**
  * Takes a hub (the tag's start), and has the devices on its ports set up.
  *
- * @param kernal  the driver API
+ * @param kernal  the extension API
  * @param dev     the hub
  * @return        true if it is a hub now in use
  */
-static bool start(const driver_api_t *kernal, device_t *dev) {
+static bool start(const kxt_api_t *kernal, device_t *dev) {
     hub_t hub;
     api = kernal;
     if (!hub_setup(dev, &hub)) {
@@ -236,13 +236,13 @@ static bool start(const driver_api_t *kernal, device_t *dev) {
 }
 
 /* What it is for: hubs, of any speed. */
-static const driver_match_t matches[] = {
+static const kxt_match_t matches[] = {
     { .bus = DEVICE_USB, .class_code = CLASS_HUB },
     { 0 },
 };
 
 /* The tag: the file's PE entry point points here (build.ps1 links with -e kxt_tag). */
-const driver_tag_t kxt_tag = {
+const kxt_tag_t kxt_tag = {
     .magic    = KXT_MAGIC,
     .api      = KXT_API_VERSION,
     .name     = "USBHUB",

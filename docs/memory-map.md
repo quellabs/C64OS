@@ -161,9 +161,9 @@ user-accessible.
 | Address | What |
 |---|---|
 | `0xFFFF800000000000` | All physical memory: physical address + this base. The kernel's only way to reach RAM and the loader's data (and the framebuffer, until it is mapped at `0xE0000000`) |
-| `0xFFFFC00000000000` | Device registers (MMIO), mapped uncached for drivers (`map_registers` in the driver API, `paging_map_mmio`), one after another. A device's registers may lie above the physical memory window, so drivers never reach them through it |
+| `0xFFFFC00000000000` | Device registers (MMIO), mapped uncached for drivers (`map_registers` in the extension API, `paging_map_mmio`), one after another. A device's registers may lie above the physical memory window, so drivers never reach them through it |
 | `0xFFFFFFFF80000000` | The kernel image (`KERNAL`), as linked |
-| `0xFFFFFFFFC0000000` | Driver files (`\DRIVERS\*.KXT`, docs/drivers.md), one after another, up to `0xFFFFFFFFE0000000`: code read-only, data not executable |
+| `0xFFFFFFFFC0000000` | KERNAL extensions (`\EXTENSIONS\*.KXT`, docs/extensions.md), one after another, up to `0xFFFFFFFFE0000000`: code read-only, data not executable |
 
 ## How it is built
 

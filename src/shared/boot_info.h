@@ -77,18 +77,18 @@ typedef struct {
     pixel_format_t format;
 } framebuffer_t;
 
-/* ---- Driver files --------------------------------------------------------- */
+/* ---- KERNAL extensions --------------------------------------------------------- */
 
-#define BOOT_MAX_DRIVERS 32 /* files read from \DRIVERS */
-#define BOOT_DRIVER_NAME 16 /* longest file name kept, such as "USBHUB.KXT" */
+#define BOOT_MAX_EXTENSIONS 32 /* files read from \EXTENSIONS */
+#define BOOT_EXTENSION_NAME 16 /* longest file name kept, such as "USBHUB.KXT" */
 
-/* A driver file (\DRIVERS\*.KXT) as read from the disk, in LOADER_DATA
+/* A extension file (\EXTENSIONS\*.KXT) as read from the disk, in LOADER_DATA
  * pages of its own, for the kernel to load. */
 typedef struct {
-    uint64_t phys;                   /* where the file's bytes are */
-    uint64_t size;                   /* bytes */
-    char     name[BOOT_DRIVER_NAME]; /* NUL-terminated */
-} boot_driver_t;
+    uint64_t phys;                      /* where the file's bytes are */
+    uint64_t size;                      /* bytes */
+    char     name[BOOT_EXTENSION_NAME]; /* NUL-terminated */
+} boot_extension_t;
 
 /* ---- Boot information ------------------------------------------------------ */
 
@@ -118,8 +118,8 @@ typedef struct {
     uint64_t basic_phys; /* \BASIC as read from the disk (LOADER_DATA pages) */
     uint64_t basic_size; /* its size in bytes; 0 if there is none */
 
-    uint64_t drivers;      /* a page of boot_driver_t (LOADER_DATA); 0 if there are none */
-    uint64_t driver_count; /* how many */
+    uint64_t extensions;      /* a page of boot_extension_t (LOADER_DATA); 0 if there are none */
+    uint64_t extension_count; /* how many */
 } boot_info_t;
 
 #endif

@@ -5,12 +5,12 @@
 #include "arch/x86_64/paging.h"
 #include "lib/pe.h"
 
-static uint64_t next_base = KXT_BASE; /* where the next driver goes */
+static uint64_t next_base = KXT_BASE; /* where the next extension goes */
 
 /**
- * Checks what a driver file's PE header says, beyond what pe_inspect
+ * Checks what an extension file's PE header says, beyond what pe_inspect
  * checks: whole-page sections (each mapped with its own rights), a tag
- * inside the image, and room in the driver area.
+ * inside the image, and room in the extension area.
  *
  * @param pe  what pe_inspect returned
  * @return    NULL if it can be loaded, or why not
@@ -19,7 +19,7 @@ static const char *check_image(const pe_image_t *pe) {
     if (pe->section_alignment != PAGE_SIZE) {
         return "SECTIONS NOT PAGE-ALIGNED";
     }
-    if (pe->entry_rva + sizeof(driver_tag_t) > pe->image_size) {
+    if (pe->entry_rva + sizeof(kxt_tag_t) > pe->image_size) {
         return "NO TAG";
     }
     if (pe->image_size > KXT_END - next_base) {
@@ -52,13 +52,13 @@ static bool map_image(const uint8_t *file, const pe_image_t *pe, uint64_t phys, 
 }
 
 /**
- * Loads one driver file into the driver area: lays the image out in fresh
+ * Loads one extension file into the extension area: lays the image out in fresh
  * pages, relocates it to its address there, maps it and takes in its tag.
  *
  * @param file  the file, as the loader read it
  * @return      NULL on success, or why it was refused
  */
-static const char *load_file(const boot_driver_t *file) {
+static const char *load_file(const boot_extension_t *file) {
     const uint8_t *data = phys_to_virt(file->phys);
     pe_image_t     pe;
     const char    *error = pe_inspect(data, file->size, &pe);
@@ -73,7 +73,7 @@ static const char *load_file(const boot_driver_t *file) {
     if (!phys) {
         return "OUT OF MEMORY";
     }
-    /* No imports: a driver reaches the KERNAL through the driver API. */
+    /* No imports: an extension reaches the KERNAL through the extension API. */
     uint64_t base = next_base;
     pe_load(data, &pe, phys_to_virt(phys));
     if (pe_imports(phys_to_virt(phys), &pe)) {
@@ -90,12 +90,11 @@ static const char *load_file(const boot_driver_t *file) {
     if (!map_image(data, &pe, phys, base)) {
         return "CANNOT MAP IT";
     }
-    return kxt_register((const driver_tag_t *)(uintptr_t)(base + pe.entry_rva), base,
-                        pe.image_size);
+    return kxt_register((const kxt_tag_t *)(uintptr_t)(base + pe.entry_rva), base, pe.image_size);
 }
 
 /**
- * Prints why a driver file was refused, in capitals: "?CANNOT LOAD
+ * Prints why an extension file was refused, in capitals: "?CANNOT LOAD
  * NVME.KXT: NO TAG".
  *
  * @param name   the file's name
@@ -117,7 +116,7 @@ static void put_refused(const char *name, const char *error) {
 }
 
 /**
- * Loads the driver files the loader read from \DRIVERS, and gives their
+ * Loads the KERNAL extensions the loader read from \EXTENSIONS, and gives their
  * pages back: each image was copied. A file that cannot be loaded is
  * named on the screen; without any the machine still starts, without
  * drives or USB, and says so.
@@ -125,18 +124,18 @@ static void put_refused(const char *name, const char *error) {
  * @param info  the boot info, with the list of files
  */
 void kxt_load_files(const boot_info_t *info) {
-    if (!info->drivers || info->driver_count == 0) {
-        console_puts("?NO DRIVERS IN \\DRIVERS\n");
+    if (!info->extensions || info->extension_count == 0) {
+        console_puts("?NO EXTENSIONS IN \\EXTENSIONS\n");
         return;
     }
 
-    const boot_driver_t *files = phys_to_virt(info->drivers);
-    for (uint64_t i = 0; i < info->driver_count && i < BOOT_MAX_DRIVERS; i++) {
+    const boot_extension_t *files = phys_to_virt(info->extensions);
+    for (uint64_t i = 0; i < info->extension_count && i < BOOT_MAX_EXTENSIONS; i++) {
         const char *error = load_file(&files[i]);
         if (error) {
             put_refused(files[i].name, error);
         }
         page_free(files[i].phys, (files[i].size + PAGE_SIZE - 1) / PAGE_SIZE);
     }
-    page_free(info->drivers, 1);
+    page_free(info->extensions, 1);
 }

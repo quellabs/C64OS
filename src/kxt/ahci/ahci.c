@@ -121,9 +121,9 @@ typedef struct {
     uint64_t                   bounce; /* physical address of BOUNCE_PAGES pages */
 } port_t;
 
-static const driver_api_t *api;
-static port_t              ports[MAX_DRIVES];
-static size_t              port_count;
+static const kxt_api_t *api;
+static port_t           ports[MAX_DRIVES];
+static size_t           port_count;
 
 /**
  * Reads a 32-bit register.
@@ -540,17 +540,17 @@ static bool controller_start(device_t *d) {
  * Takes an AHCI controller (the tag's start): starts it and adds the disks
  * on its ports as drives.
  *
- * @param kernal  the driver API
+ * @param kernal  the extension API
  * @param device  the controller's PCI device
  * @return        false if it could not be used
  */
-static bool start(const driver_api_t *kernal, device_t *device) {
+static bool start(const kxt_api_t *kernal, device_t *device) {
     api = kernal;
     return controller_start(device);
 }
 
 /* What it is for: mass storage, SATA, AHCI. */
-static const driver_match_t matches[] = {
+static const kxt_match_t matches[] = {
     { .bus        = DEVICE_PCI,
      .class_code = CLASS_STORAGE,
      .subclass   = SUBCLASS_SATA,
@@ -559,7 +559,7 @@ static const driver_match_t matches[] = {
 };
 
 /* The tag: the file's PE entry point points here (build.ps1 links with -e kxt_tag). */
-const driver_tag_t kxt_tag = {
+const kxt_tag_t kxt_tag = {
     .magic    = KXT_MAGIC,
     .api      = KXT_API_VERSION,
     .name     = "AHCI",
