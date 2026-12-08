@@ -9,7 +9,12 @@
 #                         PE32+ with base relocations, entry its tag (kxt_tag)
 # src/shared holds headers shared between them (boot_info.h, kxt.h).
 #
-# Static analysis runs before every compile, and any finding stops the build:
+#   powershell -ExecutionPolicy Bypass -File .\build.ps1 [-Quick]
+#
+# -Quick only compiles and links: no static analysis, no -fanalyzer and no
+# tests, for trying a change quickly. Build without it before committing.
+#
+# Static analysis runs before every full build, and any finding stops it:
 #   1. tools/check-style.py  code style rules from CLAUDE.md (e.g. braces)
 #   2. clang-format          layout as in .clang-format (tools/format.ps1 fixes
 #                            it); skipped with a warning if not installed
@@ -23,6 +28,9 @@
 #                            if clang is not installed
 #   6. GCC -fanalyzer        path-sensitive bug finding, while compiling;
 #                            compiler warnings are errors too (-Werror)
+param(
+    [switch]$Quick
+)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $src  = Join-Path $root 'src'
@@ -58,86 +66,96 @@ $cflags = @(
     '-fanalyzer',               # static analysis while compiling
     '-Werror'                   # any warning or analyser finding stops the build
 )
+if ($Quick) {
+    $cflags = $cflags | Where-Object { $_ -ne '-fanalyzer' }
+}
 
 function Invoke-Tool($exe, $toolArgs) {
     & $exe @toolArgs
     if ($LASTEXITCODE -ne 0) { throw "$(Split-Path $exe -Leaf) failed ($LASTEXITCODE)" }
 }
 
-Write-Host 'Checking code style...'
-Invoke-Tool $python @('-I', (Join-Path $root 'tools\check-style.py'), $src)
+# -Quick skips every check before compiling.
+if (-not $Quick) {
+    Write-Host 'Checking code style...'
+    Invoke-Tool $python @('-I', (Join-Path $root 'tools\check-style.py'), $src)
 
-$clangFormat = Get-Command 'clang-format' -ErrorAction SilentlyContinue
-$llvmFormat  = 'C:\Program Files\LLVM\bin\clang-format.exe'
-if ($clangFormat) {
-    $clangFormat = $clangFormat.Source
-} elseif (Test-Path $llvmFormat) {
-    $clangFormat = $llvmFormat
-}
-if ($clangFormat) {
-    Write-Host 'Checking layout...'
-    $sources = Get-ChildItem $src -Recurse -Include '*.c', '*.h'
-    & $clangFormat --dry-run -Werror --style=file @($sources.FullName)
-    if ($LASTEXITCODE -ne 0) { throw 'layout differs from .clang-format: run tools\format.ps1' }
-} else {
-    Write-Warning 'clang-format not found: layout not checked (winget install LLVM.LLVM)'
-}
-
-Write-Host 'Running cppcheck...'
-Invoke-Tool $cppcheck @(
-    '--enable=warning,style,performance,portability',
-    '--std=c11', '--platform=win64', '--check-level=exhaustive',
-    '--inline-suppr', '--quiet', '--error-exitcode=1',
-    # Structs that mirror hardware layouts (IDT, UEFI tables, ...) have fields
-    # only the CPU or firmware reads; this check reports all of them.
-    '--suppress=unusedStructMember',
-    # A callback's parameters are fixed by the function-pointer type it is
-    # stored in (BASIC's visitor hooks): one that only reads a node cannot
-    # take a const one.
-    '--suppress=constParameterCallback',
-    '-I', $src, $src
-)
-
-# Copied code: the clones that were there when the baseline was made are
-# accepted, any new one stops the build. To accept one on purpose, run
-# 'jscpd --update-baseline' from the root.
-$jscpd = Get-Command 'jscpd' -ErrorAction SilentlyContinue
-if ($jscpd) {
-    Write-Host 'Looking for copied code...'
-    Push-Location $root
-    try {
-        & $jscpd.Source --config (Join-Path $root '.jscpd.json') | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'copied code found: run jscpd from the root to see where' }
-    } finally {
-        Pop-Location
+    $clangFormat = Get-Command 'clang-format' -ErrorAction SilentlyContinue
+    $llvmFormat  = 'C:\Program Files\LLVM\bin\clang-format.exe'
+    if ($clangFormat) {
+        $clangFormat = $clangFormat.Source
+    } elseif (Test-Path $llvmFormat) {
+        $clangFormat = $llvmFormat
     }
-} else {
-    Write-Warning 'jscpd not found: copied code not checked (npm install -g jscpd)'
+    if ($clangFormat) {
+        Write-Host 'Checking layout...'
+        $sources = Get-ChildItem $src -Recurse -Include '*.c', '*.h'
+        & $clangFormat --dry-run -Werror --style=file @($sources.FullName)
+        if ($LASTEXITCODE -ne 0) { throw 'layout differs from .clang-format: run tools\format.ps1' }
+    } else {
+        Write-Warning 'clang-format not found: layout not checked (winget install LLVM.LLVM)'
+    }
+
+    Write-Host 'Running cppcheck...'
+    Invoke-Tool $cppcheck @(
+        '--enable=warning,style,performance,portability',
+        '--std=c11', '--platform=win64', '--check-level=exhaustive',
+        '--inline-suppr', '--quiet', '--error-exitcode=1',
+        # Structs that mirror hardware layouts (IDT, UEFI tables, ...) have fields
+        # only the CPU or firmware reads; this check reports all of them.
+        '--suppress=unusedStructMember',
+        # A callback's parameters are fixed by the function-pointer type it is
+        # stored in (BASIC's visitor hooks): one that only reads a node cannot
+        # take a const one.
+        '--suppress=constParameterCallback',
+        '-I', $src, $src
+    )
+
+    # Copied code: the clones that were there when the baseline was made are
+    # accepted, any new one stops the build. To accept one on purpose, run
+    # 'jscpd --update-baseline' from the root.
+    $jscpd = Get-Command 'jscpd' -ErrorAction SilentlyContinue
+    if ($jscpd) {
+        Write-Host 'Looking for copied code...'
+        Push-Location $root
+        try {
+            & $jscpd.Source --config (Join-Path $root '.jscpd.json') | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'copied code found: run jscpd from the root to see where' }
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Warning 'jscpd not found: copied code not checked (npm install -g jscpd)'
+    }
+
+    # Calling conventions: under MinGW the KXT_CALL and ASM_CALL marks change
+    # nothing, so a missing one would only show with another compiler. clang
+    # reads the sources as if for an ELF target (System V by default), where
+    # storing a function without the mark in a marked pointer is an error.
+    $clang     = Get-Command 'clang' -ErrorAction SilentlyContinue
+    $llvmClang = 'C:\Program Files\LLVM\bin\clang.exe'
+    if ($clang) {
+        $clang = $clang.Source
+    } elseif (Test-Path $llvmClang) {
+        $clang = $llvmClang
+    }
+    if ($clang) {
+        Write-Host 'Checking calling conventions...'
+        $sources = Get-ChildItem $src -Recurse -Include '*.c'
+        Invoke-Tool $clang (@(
+            '-target', 'x86_64-unknown-none-elf', '-std=c11', '-ffreestanding', '-fsyntax-only',
+            '-I', $src, '-Wno-everything', '-Werror=incompatible-function-pointer-types'
+        ) + @($sources.FullName))
+    } else {
+        Write-Warning 'clang not found: calling conventions not checked (winget install LLVM.LLVM)'
+    }
 }
 
-# Calling conventions: under MinGW the KXT_CALL and ASM_CALL marks change
-# nothing, so a missing one would only show with another compiler. clang
-# reads the sources as if for an ELF target (System V by default), where
-# storing a function without the mark in a marked pointer is an error.
-$clang     = Get-Command 'clang' -ErrorAction SilentlyContinue
-$llvmClang = 'C:\Program Files\LLVM\bin\clang.exe'
-if ($clang) {
-    $clang = $clang.Source
-} elseif (Test-Path $llvmClang) {
-    $clang = $llvmClang
-}
-if ($clang) {
-    Write-Host 'Checking calling conventions...'
-    $sources = Get-ChildItem $src -Recurse -Include '*.c'
-    Invoke-Tool $clang (@(
-        '-target', 'x86_64-unknown-none-elf', '-std=c11', '-ffreestanding', '-fsyntax-only',
-        '-I', $src, '-Wno-everything', '-Werror=incompatible-function-pointer-types'
-    ) + @($sources.FullName))
+if ($Quick) {
+    Write-Host 'Compiling (quick: no checks, no tests)...'
 } else {
-    Write-Warning 'clang not found: calling conventions not checked (winget install LLVM.LLVM)'
+    Write-Host 'Compiling (with GCC -fanalyzer)...'
 }
-
-Write-Host 'Compiling (with GCC -fanalyzer)...'
 
 # Compiles every .asm/.c file under the given src/ subdirectories (once, even
 # if several images use them) and returns the object paths. Objects mirror the
@@ -226,6 +244,12 @@ $romBase      = '0x02000000'
 $basicObjects = Build-Objects @('basic')
 Link-Image (Join-Path $esp 'BASIC') (@($startup) + @($basicObjects) + @($libObject)) @(
     '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$romBase")
+
+# The host-side tests; -Quick stops before them.
+if ($Quick) {
+    Write-Host 'Quick build: checks and tests skipped. Run build.ps1 without -Quick before committing.'
+    return
+}
 
 Write-Host 'Running BASIC tests...'
 & (Join-Path $root 'tools\test-basic.ps1')

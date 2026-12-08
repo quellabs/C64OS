@@ -153,6 +153,14 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and boot in QEMU
 powershell -ExecutionPolicy Bypass -File .\run.ps1
+
+# Quicker: compile only, without the checks and tests (do a full build
+# before committing)
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Quick
+powershell -ExecutionPolicy Bypass -File .\run.ps1 -Quick
+
+# Boot what was built last, without building
+powershell -ExecutionPolicy Bypass -File .\run.ps1 -NoBuild
 ```
 
 In QEMU, SIXTYFOUR OS gets an NVMe drive, `build\disk.img`, which shows up as drive A.

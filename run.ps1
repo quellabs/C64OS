@@ -1,6 +1,9 @@
 # Builds, then boots the image in QEMU with OVMF (UEFI) firmware.
 #
-#   powershell -ExecutionPolicy Bypass -File .\run.ps1 [-NewDisk] [extra QEMU arguments]
+#   powershell -ExecutionPolicy Bypass -File .\run.ps1 [-NoBuild] [-Quick] [-NewDisk] [extra QEMU arguments]
+#
+# -NoBuild boots what was built last, without building. -Quick builds with
+# build.ps1 -Quick: compiling only, no checks and no tests.
 #
 # build/esp is exposed to the VM as a FAT drive to boot from, so no boot image
 # is needed. QEMU puts that drive on the SATA (AHCI) controller; SIXTYFOUR OS
@@ -23,12 +26,19 @@
 # To add a SATA disk (ports ide.1 to ide.5 are free; it gets the next letter):
 #   .\run.ps1 -drive "file=build/sata.img,if=none,id=s0,format=raw" -device "ide-hd,drive=s0,bus=ide.2"
 param(
+    [switch]$NoBuild,
+    [switch]$Quick,
     [switch]$NewDisk,
     [Parameter(ValueFromRemainingArguments = $true)] $QemuArgs
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-& (Join-Path $root 'build.ps1')
+if (-not $NoBuild) {
+    & (Join-Path $root 'build.ps1') -Quick:$Quick
+}
+if (-not (Test-Path (Join-Path $root 'build\esp\EFI\BOOT\BOOTX64.EFI'))) {
+    throw 'nothing built yet: run without -NoBuild first'
+}
 
 $disk = Join-Path $root 'build\disk.img'
 if ($NewDisk -or -not (Test-Path $disk)) {
