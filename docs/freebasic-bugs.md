@@ -516,6 +516,52 @@ as bugs.
   CALL ERROR`.
 - **Issue:** none filed.
 
+### DRAW STRING's mode changes the 8x8 font's colour
+
+- **fbc:** without a font, `DRAW STRING` draws in the value of `ALPHA, a`
+  or `ADD, a` instead of its colour (`DRAW STRING (0, 0), "A", 5, ,
+  ADD, 9` draws in colour 9), and with plain `ALPHA` it writes the
+  colour as given, not as the mode's pixels take it: at 16 bits
+  `RGB(255, 0, 0)` draws black.
+- **Expected:** the wiki's DRAW STRING page: without a font the method,
+  alpha and blender "are ignored", and the text is drawn in the colour.
+- **BASIC:** draws in the colour.
+- **Issue:** none filed.
+
+### DRAW STRING's alpha value with a font
+
+- **fbc:** with a font, `ALPHA, a` and `ADD, a` blend by the colour's
+  low byte where the colour is left out (the foreground colour's, so
+  `ALPHA, 64` puts the characters whole), and at 16 bits a given value
+  is first made a 16-bit colour, so `ALPHA, 64` blends by 1/32 where
+  `PUT`'s `ALPHA, 64` blends by 8/32. Where `ADD` has no value, at 16
+  bits the colour given is taken as its value.
+- **Expected:** the wiki: with a font the colour is ignored, and the
+  alpha value is as `PUT`'s.
+- **BASIC:** blends by the value given, as `PUT` does, and by 255 for
+  `ADD` without one.
+- **Issue:** none filed.
+
+### DRAW STRING's missing characters near the top or bottom edge
+
+- **fbc:** a character the font has not moves the text on by the font's
+  height, but by the part of it that is on the screen when the text is
+  cut off at the top or bottom edge, so the characters after it move
+  left.
+- **Expected:** text drawn in the same places wherever it is.
+- **BASIC:** moves on by the font's whole height.
+- **Issue:** none filed.
+
+### DRAW STRING's font width check
+
+- **fbc:** checks that a font's widths fit in its row by the screen's
+  bytes per pixel, not the font's, so on an image of another depth than
+  the screen a font that fits is `Illegal function call`, or one that
+  does not is read past its rows.
+- **Expected:** the font's own bytes per pixel.
+- **BASIC:** uses them.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

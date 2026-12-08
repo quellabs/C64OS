@@ -5371,6 +5371,62 @@ static void test_images(void) {
 }
 
 /**
+ * Tests DRAW STRING: the 8x8 font in a colour, its point the last point,
+ * nothing in text mode; a font of the program's in its modes, with
+ * widths, a character it has not and the mask colour left out; the
+ * errors of a font that does not fit, as fbc's.
+ */
+static void test_draw_string(void) {
+    CHECK(prints("SCREENRES 16, 16\n"
+                 "DIM AS INTEGER n, x, y\n"
+                 "DRAW STRING (0, 0), \"A\", 4\n"
+                 "FOR y = 0 TO 7: FOR x = 0 TO 7: n -= POINT(x, y) = 4: NEXT: NEXT\n"
+                 "DRAW STRING (10, 5), \"\"\n"
+                 "PSET STEP (1, 1), 9\n"
+                 "DRAW STRING STEP (-11, 4), \"B\"\n"
+                 "n = n * 100 + POINT(11, 6)\n"
+                 "SCREEN 0\n"
+                 "DRAW STRING (1, 1), \"A\"\n"
+                 "PRINT n",
+                 "<GFX 16x16x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000> 2809\n"));
+    CHECK(prints("SCREENRES 16, 16, 32\n"
+                 "DIM f AS ANY PTR = IMAGECREATE(4, 4, &HFF00FF)\n"
+                 "DIM b AS UBYTE PTR = f + 32: b[0] = 0: b[1] = 65: b[2] = 66: b[3] = 1: b[4] = 2\n"
+                 "DIM q AS ULONG PTR = f + 48: q[0] = &H80808080: q[1] = &HFF00FF: q[2] = &HFF102030\n"
+                 "LINE (0, 0)-(15, 15), &HFF204060, BF\n"
+                 "DRAW STRING (0, 0), \"A\", , f, ADD\n"
+                 "DRAW STRING (1, 0), \"A\", 1, f, ALPHA, 64\n"
+                 "DRAW STRING (2, 0), \"BxA\", , f\n"
+                 "DRAW STRING (0, 5), \"AB\", , f, PSET\n"
+                 "PRINT HEX(POINT(0, 0)); \" \"; HEX(POINT(1, 0)); \" \"; HEX(POINT(2, 0)); \" \";"
+                 " HEX(POINT(3, 0)); \" \"; HEX(POINT(7, 0)); \" \"; HEX(POINT(1, 5)); \" \";"
+                 " HEX(POINT(2, 5))",
+                 "<GFX 16x16x32><MODE 1><FFFFFFFF/FF000000>"
+                 "FF9FBFDF DE385068 FF204060 102030 808080 FF00FF FF102030\n"));
+    CHECK(stops("SCREENRES 16, 16, 32\n"
+                "DIM f AS ANY PTR = IMAGECREATE(4, 4, , 8)\n"
+                "DRAW STRING (0, 0), \"A\", , f",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
+    CHECK(stops("SCREENRES 16, 16, 32\n"
+                "DIM f AS ANY PTR = IMAGECREATE(4, 4)\n"
+                "DIM b AS UBYTE PTR = f + 32: b[0] = 1: b[1] = 65: b[2] = 65: b[3] = 1\n"
+                "DRAW STRING (0, 0), \"A\", , f",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 4));
+    CHECK(stops("SCREENRES 16, 16, 32\n"
+                "DIM f AS ANY PTR = IMAGECREATE(4, 4)\n"
+                "DIM b AS UBYTE PTR = f + 32: b[0] = 0: b[1] = 65: b[2] = 66: b[3] = 3: b[4] = 2\n"
+                "DRAW STRING (0, 0), \"A\", , f",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 4));
+    CHECK(prints("SCREENRES 16, 16, 32\n"
+                 "DIM f AS ANY PTR = IMAGECREATE(4, 4)\n"
+                 "DIM b AS UBYTE PTR = f + 32: b[0] = 1\n"
+                 "DRAW STRING (0, 20), \"A\", , f\n"
+                 "DRAW STRING (0, 0), \"A\", , IMAGECREATE(4, 1)\n"
+                 "PRINT \"ok\"",
+                 "<GFX 16x16x32><MODE 1><FFFFFFFF/FF000000>ok\n"));
+}
+
+/**
  * Tests what GET, PUT and the image functions take: no graphics mode,
  * a rectangle off the screen, an array too small, depths that differ, an
  * image of 0, memory that is no image's; IMAGECREATE's and IMAGEINFO's
@@ -29006,6 +29062,7 @@ void test_interpreter(void) {
     test_paint_draw();
     test_images();
     test_image_errors();
+    test_draw_string();
     test_file_names_at();
     test_binary_files();
     test_random_files();

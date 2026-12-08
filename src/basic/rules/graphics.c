@@ -348,16 +348,68 @@ static ast_node_t *mode_node(parser_t *p, put_mode_t mode, uint32_t line) {
 }
 
 /**
- * Reads DRAW commands. DRAW STRING, FreeBASIC's text drawing, is not
- * there yet: SYNTAX.
+ * Reads the start PUT and DRAW STRING share: [image,] [STEP] (x, y),
+ * then what is put or drawn, into a node of theirs with a PUT_MODE of
+ * the mode they draw in if none is given. Cut short after the image
+ * (no b) for a parse error (cut_after_image).
+ *
+ * @param p     the parser
+ * @param kind  the node's kind
+ * @param mode  the mode if none is given
+ * @param line  the statement's line
+ * @return      the node: a the image, b the POINT, c what is put, d the mode
+ */
+static ast_node_t *image_drawing(parser_t *p, ast_kind_t kind, put_mode_t mode, uint32_t line) {
+    ast_node_t *node = parser_node(p, kind, line);
+    node->a          = image_in_front(p);
+    if (cut_after_image(p, node)) {
+        return node;
+    }
+    node->b = point(p, step(p));
+    lexer_match(&p->lx, TOK_COMMA);
+    node->c = rule_expression(p);
+    node->d = mode_node(p, mode, line);
+    return node;
+}
+
+/**
+ * Reads DRAW STRING [image,] [STEP] (x, y), text [, [colour] [, [font]
+ * [, mode]]], DRAW and STRING taken. The mode is TRANS if not given.
+ *
+ * @param p     the parser
+ * @param line  DRAW's line
+ * @return      its DRAW_STRING node
+ */
+static ast_node_t *draw_string(parser_t *p, uint32_t line) {
+    ast_node_t *node = image_drawing(p, AST_DRAW_STRING, PUT_TRANS, line);
+    if (!node->b || !lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        return node;
+    }
+    if (rule_starts_operand(p)) {
+        node->d->a = rule_expression(p);
+    }
+    if (!lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        return node;
+    }
+    if (rule_starts_operand(p)) {
+        node->d->d = rule_expression(p);
+    }
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        put_mode(p, node->d);
+    }
+    return node;
+}
+
+/**
+ * Reads DRAW commands, or DRAW STRING, FreeBASIC's drawing of text.
  *
  * @param p  the parser
- * @return   its DRAW node: a the commands
+ * @return   its DRAW node: a the commands; or a DRAW_STRING
  */
 ast_node_t *rule_draw(parser_t *p) {
     token_t t = lexer_next(&p->lx);
-    if (lexer_peek(&p->lx).type == TOK_STRING) {
-        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    if (lexer_optional_match(&p->lx, TOK_STRING, NULL)) {
+        return draw_string(p, t.line);
     }
     ast_node_t *node = parser_node(p, AST_DRAW, t.line);
     node->a          = rule_expression(p);
@@ -408,16 +460,8 @@ static ast_node_t *image_get(parser_t *p, uint32_t line) {
  * @return      its IMAGE_PUT node
  */
 static ast_node_t *image_put(parser_t *p, uint32_t line) {
-    ast_node_t *node = parser_node(p, AST_IMAGE_PUT, line);
-    node->a          = image_in_front(p);
-    if (cut_after_image(p, node)) {
-        return node;
-    }
-    node->b = point(p, step(p));
-    lexer_match(&p->lx, TOK_COMMA);
-    node->c = rule_expression(p);
-    node->d = mode_node(p, PUT_XOR, line);
-    if (!lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+    ast_node_t *node = image_drawing(p, AST_IMAGE_PUT, PUT_XOR, line);
+    if (!node->b || !lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
         return node;
     }
     if (lexer_peek(&p->lx).type == TOK_PAREN_OPEN) {

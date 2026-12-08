@@ -229,6 +229,34 @@ void put_block(const putter_t *p, const gfx_surface_t *src, uint32_t sx, uint32_
 }
 
 /**
+ * Puts a rectangle of an image at a place on a surface, as much of it as
+ * falls on the surface.
+ *
+ * @param p    the putter
+ * @param src  the image
+ * @param r    the rectangle: x, y, width and height on the image
+ * @param dst  the surface
+ * @param dx   where its left edge goes
+ * @param dy   where its top edge goes
+ */
+void put_clipped(const putter_t *p, const gfx_surface_t *src, const int64_t r[4],
+                 const gfx_surface_t *dst, int64_t dx, int64_t dy) {
+    int64_t sx = r[0], sy = r[1], w = r[2], h = r[3];
+    if (dx < 0) {
+        sx -= dx, w += dx, dx = 0;
+    }
+    if (dy < 0) {
+        sy -= dy, h += dy, dy = 0;
+    }
+    w = dx + w > dst->width ? (int64_t)dst->width - dx : w;
+    h = dy + h > dst->height ? (int64_t)dst->height - dy : h;
+    if (w > 0 && h > 0) {
+        put_block(p, src, (uint32_t)sx, (uint32_t)sy, dst, (uint32_t)dx, (uint32_t)dy, (uint32_t)w,
+                  (uint32_t)h);
+    }
+}
+
+/**
  * Works out a PUT_MODE's values: ALPHA's or ADD's (ADD's is 255 if left
  * out), CUSTOM's FUNCTION, from its pointer, and parameter.
  *
@@ -321,18 +349,8 @@ void exec_image_put(interp_t *in, const ast_node_t *node) {
     if (node->d->a) {
         put_part(in, node->d->a, &src, part);
     }
-    int64_t dx = graphics_pixel(in, x, node->line), dy = graphics_pixel(in, y, node->line);
-    int64_t sx = part[0], sy = part[1], w = part[2] - part[0] + 1, h = part[3] - part[1] + 1;
-    if (dx < 0) {
-        sx -= dx, w += dx, dx = 0;
-    }
-    if (dy < 0) {
-        sy -= dy, h += dy, dy = 0;
-    }
-    w = dx + w > dst.width ? (int64_t)dst.width - dx : w;
-    h = dy + h > dst.height ? (int64_t)dst.height - dy : h;
-    if (w > 0 && h > 0) {
-        put_block(&p, &src, (uint32_t)sx, (uint32_t)sy, &dst, (uint32_t)dx, (uint32_t)dy,
-                  (uint32_t)w, (uint32_t)h);
-    }
+    int64_t rect[4] = { part[0], part[1], (int64_t)part[2] - part[0] + 1,
+                        (int64_t)part[3] - part[1] + 1 };
+    put_clipped(&p, &src, rect, &dst, graphics_pixel(in, x, node->line),
+                graphics_pixel(in, y, node->line));
 }

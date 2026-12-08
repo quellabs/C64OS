@@ -658,7 +658,14 @@ static void test_graphics(void) {
     CHECK(fails("GET (1, 2) (3, 4), q", false, BASIC_ERR_EXPECTED_MINUS, 1));
     CHECK(fails("PUT 5, (1, 2), q", false, BASIC_ERR_EXPECTED_POINTER, 1));
     CHECK(tree_is("DRAW \"U5\" + s", "(DRAW (+ \"U5\" s))"));
-    CHECK(fails("DRAW STRING (1, 2), \"A\"", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(tree_is("DRAW STRING (1, 2), \"A\"", "(DRAW STRING (1, 2) \"A\" TRANS)"));
+    CHECK(tree_is("DRAW STRING p, STEP (1, 2), t, 5", "(DRAW STRING [p] STEP (1, 2) t 5 TRANS)"));
+    CHECK(tree_is("DRAW STRING (1, 2), t, , f, ALPHA, 9",
+                  "(DRAW STRING (1, 2) t _ f ALPHA 9)"));
+    CHECK(tree_is("DRAW STRING (1, 2), t, 3, f, CUSTOM, g, 4",
+                  "(DRAW STRING (1, 2) t 3 f CUSTOM g 4)"));
+    CHECK(fails("DRAW STRING (1, 2), t, , f, FOO", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("DRAW STRING (1, 2) t", false, BASIC_ERR_EXPECTED_COMMA, 1));
 }
 
 /**

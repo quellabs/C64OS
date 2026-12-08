@@ -2050,6 +2050,7 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `CIRCLE (x, y), radius, colour, start, end, aspect, F` | an ellipse around `(x, y)`; `F` fills it. `aspect` is its height over its width: above 1 the width is `radius / aspect`, otherwise the height is `radius * aspect`. Left out (or 0) it is 1 after `SCREENRES`, and after `SCREEN` what makes a circle round on a 4:3 screen (`SCREEN 13`: 0.83), as in FreeBASIC. `start` and `end`, angles in radians (0 to the right, counter-clockwise), draw an arc between them instead, which is never filled; a negative angle also draws a line from the centre to that end of the arc, for a pie slice. Any part after the radius may be left out, with its comma: `CIRCLE (40, 30), 10, , , , 0.5`. A radius of 0 or less draws nothing; one above 131070, or an angle beyond ±65535, is `?ILLEGAL FUNCTION CALL ERROR`. The pixels are FreeBASIC's |
 | `PAINT (x, y), colour, border` | fills the area around `(x, y)`: every pixel reached going left, right, up and down without crossing the `border` colour (left out: the fill colour) or the screen's edge. Nothing happens if `(x, y)` is off the screen or of the border colour. With a string in place of the colour, the area gets its pattern: 8 by 8 pixels, each as many bytes as a pixel has (1, 2 or 4), row by row, the pixel at column `x AND 7` of row `y AND 7`; a short string ends in 0 bytes. As in FreeBASIC, a pattern's border left out is `&HFFFF0000`, which at 8 bits is 0 |
 | `DRAW commands` | moves a pen by the commands of a string, drawing as it goes: see below |
+| `DRAW STRING (x, y), text, colour` | draws text with its top left corner at `(x, y)`: see "Drawing text" below |
 | `GET (x1, y1)-(x2, y2), image` | copies a rectangle of the screen into an image: see "Images" below |
 | `PUT (x, y), image, mode` | puts an image on the screen: see "Images" below |
 | `IMAGEDESTROY image` | gives an image's memory back |
@@ -2075,7 +2076,8 @@ ended, or, as `LINE`'s second point, to its first (`LINE (5, 5)-STEP(10,
 0)`). Each drawing statement ends at its last point, which `STEP` and
 `LINE -(x, y)` take from: `PSET`'s point, `LINE`'s second, `CIRCLE`'s
 centre, `PAINT`'s point, where `DRAW`'s pen ends, `GET`'s second point,
-`PUT`'s point; `LINE STEP -(x, y)` starts there too.
+`PUT`'s point, `DRAW STRING`'s point; `LINE STEP -(x, y)` starts there
+too.
 
 `DRAW` moves a pen by the commands of a string, as in FreeBASIC. The pen
 starts at the last point and leaves it where it ends. Letters may be
@@ -2100,8 +2102,7 @@ The scale and the angle stay for the next `DRAW` until the program ends.
 `M` to a point. As in FreeBASIC, a command without its number (`C`
 alone) ends the string there, and the pen's place is then not kept as
 the last point; it is no error. A move to beyond ±65535 is `?ILLEGAL
-FUNCTION CALL ERROR`. `DRAW STRING`, FreeBASIC's drawing of text, is not
-there yet.
+FUNCTION CALL ERROR`.
 
 ### Images
 
@@ -2133,7 +2134,7 @@ a pointer's are: outside the program's memory it is `?ILLEGAL ADDRESS
 ERROR` (where FreeBASIC's result is undefined), and so are bytes per
 pixel other than 1, 2 or 4 (`?ILLEGAL FUNCTION CALL ERROR`).
 
-`GET`, `PUT` (and `DRAW STRING`) may take an image before their point to
+`GET`, `PUT` and `DRAW STRING` may take an image before their point to
 read or draw on instead of the screen: `PUT img, (0, 0), sprite, PSET`.
 An image of 0 is the screen, as in FreeBASIC. Either needs a graphics
 mode. `STEP` and the last point work as for the other statements:
@@ -2155,6 +2156,40 @@ under it (`dst`); `XOR` if left out:
 
 The parts move by rounding down, as FreeBASIC's do, so the pixels are
 FreeBASIC's, but for its errors (docs/freebasic-bugs.md).
+
+### Drawing text
+
+`DRAW STRING [image,] [STEP] (x, y), text [, [colour] [, [font] [,
+mode]]]` draws text with the top left corner of its first character at
+`(x, y)`, on the screen or on an image, as FreeBASIC's does: the
+characters one after another, without wrapping, control characters drawn
+as any other, and the pixels between their strokes left as they are.
+`(x, y)` becomes the last point. In text mode it does nothing, and is no
+error, as in FreeBASIC.
+
+Without `font` (or with one of 0) the text is drawn in the 8x8 font of
+the text screen, in `colour`, or the `COLOR` colour if it is left out;
+`mode` changes nothing. It is FreeBASIC's 8x8 font for letters, digits
+and most signs, but SIXTYFOUR OS's own: `!`, `"`, `E`, `F`, `L`, `T`
+and `Z` are drawn a little differently, codes 1-31 and 127 are blank,
+and codes from 128 on are drawn as `?`, as the text screen shows them.
+FreeBASIC uses an 8x14 or 8x16 font in `SCREEN` 9 to 12 and 16 to 21;
+`DRAW STRING` here always uses the 8x8 one.
+
+`font` is an image (see above) that holds a font, laid out as
+FreeBASIC's: its first row holds, a byte each, 0 (the version), the
+first and the last character's code, then each character's width in
+pixels; the characters lie side by side in the rows below, in order,
+the first at the left. A character is as tall as the image less its
+first row. Each is put as `PUT` puts an image, in `mode`: `TRANS` if left
+out, so that the pixels of the colour `TRANS` leaves out are not drawn.
+`ALPHA, a`, `ADD, a` and `CUSTOM, f, p` take their values as for `PUT`;
+`colour` changes nothing. A character the font has not moves on by the
+characters' height and draws nothing. A font of another depth than the
+image or screen drawn on, of another version, without a row of
+characters, or whose widths add up to more than a row holds is
+`?ILLEGAL FUNCTION CALL ERROR`, unless the text would be drawn wholly
+above or below it, as in FreeBASIC.
 
 FreeBASIC's mode numbers:
 
@@ -3162,7 +3197,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
-- More graphics statements: `DRAW STRING`, `VIEW`/`WINDOW`, extra pages,
+- More graphics statements: `VIEW`/`WINDOW`, extra pages,
   and drawing with `PSET`, `LINE`, `CIRCLE`, `PAINT` and `DRAW` on an
   image (`PSET img, (x, y)`), or reading it with `POINT(x, y, img)`.
 - An image given as a record whose `CAST` gives an `ANY PTR`.

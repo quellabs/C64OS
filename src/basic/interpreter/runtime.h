@@ -24,6 +24,7 @@
  *   graphics.c     graphics modes, drawing and colours;
  *   image.c        images: IMAGECREATE, GET and the others;
  *   put.c          PUT, and how it puts pixels;
+ *   text.c         DRAW STRING;
  *   data.c         DATA, READ and RESTORE.
  */
 #ifndef SIXTYFOUR_BASIC_RUNTIME_H
@@ -299,7 +300,12 @@ typedef struct {
 void put_mode(interp_t *in, const ast_node_t *mode, putter_t *p, uint32_t line);
 void put_block(const putter_t *p, const gfx_surface_t *src, uint32_t sx, uint32_t sy,
                const gfx_surface_t *dst, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h);
+void put_clipped(const putter_t *p, const gfx_surface_t *src, const int64_t r[4],
+                 const gfx_surface_t *dst, int64_t dx, int64_t dy);
 void exec_image_put(interp_t *in, const ast_node_t *node);
+
+/* text.c: DRAW STRING. */
+void exec_draw_string(interp_t *in, const ast_node_t *node);
 
 /* data.c */
 void data_init(interp_t *in, ast_node_t *program);

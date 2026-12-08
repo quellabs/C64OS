@@ -1003,6 +1003,13 @@ static void test_builtins(void) {
                 "DIM p AS ANY PTR\n"
                 "PUT (1, 2), p, CUSTOM, @f",
                 BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(passes("DIM p AS ANY PTR\nDRAW STRING p, (1, 2), \"A\", 3, p, ALPHA, 4"));
+    CHECK(fails("DRAW STRING (1, 2), 5", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DRAW STRING (1, 2), \"A\", \"red\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(fails("DIM n AS LONG\nDRAW STRING (1, 2), \"A\", , n", BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(fails("DIM n AS LONG\nDRAW STRING n, (1, 2), \"A\"", BASIC_ERR_EXPECTED_POINTER, 2));
+    CHECK(fails("DIM p AS ANY PTR\nDRAW STRING (1, 2), \"A\", , p, CUSTOM, 5",
+                BASIC_ERR_TYPE_MISMATCH, 2));
     CHECK(fails("DIM p AS ANY PTR = IMAGECREATE(1)", BASIC_ERR_EXPECTED_COMMA, 1));
     CHECK(fails("DIM p AS ANY PTR = IMAGECREATE(1, 2, 3, 4, 5)",
                 BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
