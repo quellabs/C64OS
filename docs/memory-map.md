@@ -55,7 +55,7 @@ most BASIC programs; a BASIC-style way to get more memory may come later.
 ### BASIC's "ROM": `0x02000000`, 32 MiB
 
 BASIC itself, the `READY.` prompt. Like the C64's BASIC ROM it comes with
-the system: the loader reads `\SIXTYFOUR\BASIC` from the boot volume next to
+the system: the loader reads `\BASIC` from the boot volume next to
 the KERNAL, and the kernel maps it here and runs it in ring 3 at start-up,
 with a 1 MiB stack at the top of the area (an unmapped guard page below
 it). It uses only the KERNAL jump table, like any program, but lives

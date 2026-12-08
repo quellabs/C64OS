@@ -1,7 +1,7 @@
 # Builds the two boot images into build/esp (the root of the boot volume):
 #   EFI/BOOT/BOOTX64.EFI  loader: src/boot + src/lib, a UEFI application
 #                         (PE32+, subsystem 10), entry efi_main
-#   SIXTYFOUR/KERNAL          kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib, src/gfx's pixels.c
+#   KERNAL                    kernel: src/kernel, src/fs, src/drivers, src/arch, src/lib, src/gfx's pixels.c
 #                         and font8x8.c,
 #                         PE32+ linked at KERNEL_VIRT_BASE, entry kernel_entry
 # src/shared holds headers used by both (boot_info.h).
@@ -153,7 +153,7 @@ Link-Image (Join-Path $esp 'EFI\BOOT\BOOTX64.EFI') $loader @(
 # (docs/kernel-boundary.md).
 $pixels = @(Build-Objects @('gfx') | Where-Object { $_ -like '*\pixels.c.o' -or $_ -like '*\font8x8.c.o' })
 $kernel = @(Build-Objects @('kernel', 'fs', 'drivers', 'arch', 'lib')) + $pixels
-Link-Image (Join-Path $esp 'SIXTYFOUR\KERNAL') $kernel @(
+Link-Image (Join-Path $esp 'KERNAL') $kernel @(
     '-Wl,--subsystem,native', '-e', 'kernel_entry', "-Wl,--image-base,$kernelBase")
 
 # Programs: every folder in src/programs becomes build/programs/NAME.PRG,
@@ -170,13 +170,13 @@ foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
         '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$programBase")
 }
 
-# BASIC: src/basic becomes BASIC's "ROM", \SIXTYFOUR\BASIC next to the KERNAL,
+# BASIC: src/basic becomes BASIC's "ROM", \BASIC next to the KERNAL,
 # linked like a program but at MEMMAP_ROM_BASE (src/kernel/memmap.h); the
 # loader reads it and the kernel runs it. Its host-side tests (tests/basic)
 # run after it is built.
 $romBase      = '0x02000000'
 $basicObjects = Build-Objects @('basic')
-Link-Image (Join-Path $esp 'SIXTYFOUR\BASIC') (@($startup) + @($basicObjects) + @($libObject)) @(
+Link-Image (Join-Path $esp 'BASIC') (@($startup) + @($basicObjects) + @($libObject)) @(
     '-Wl,--subsystem,native', '-e', '_start', "-Wl,--image-base,$romBase")
 
 Write-Host 'Running BASIC tests...'

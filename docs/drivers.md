@@ -26,7 +26,7 @@ timer, the PS/2 keyboard, the GOP display, PCI enumeration, the real-time
 clock and the panic screen. With a broken or empty driver folder the
 machine still starts and says what is wrong.
 
-Everything else is a file in `\SIXTYFOUR\DRIVERS\` on the boot volume,
+Everything else is a file in `\DRIVERS\` on the boot volume,
 with the extension `.KXT` (KERNAL extension, after macOS's kexts):
 
 | File | Is for |
@@ -161,7 +161,7 @@ rest of the subsystems is new.
 A driver in ring 0 can do anything; a bad one can crash the machine. The
 kernel limits the damage it can do by accident, not by design:
 
-- it loads drivers only from `\SIXTYFOUR\DRIVERS\` on the boot volume;
+- it loads drivers only from `\DRIVERS\` on the boot volume;
 - it refuses a driver built for another API version;
 - it maps a driver's code read-only and executable, its data writable and
   not executable;
@@ -179,7 +179,7 @@ would get the same requests through the same `begin_io`.
 
 The SDK will have a driver template: a tag, a match table and the four
 functions, built with the same toolchain as a `.PRG`. A driver is
-installed by copying it into `\SIXTYFOUR\DRIVERS\` and restarting; one with
+installed by copying it into `\DRIVERS\` and restarting; one with
 a known name and a higher version replaces the old one. `SHOW DEVICES`
 shows whether it took its device.
 
@@ -191,7 +191,7 @@ shows whether it took its device.
 2. **Tags and matching.** Built-in drivers get tags; the kernel walks PCI
    and USB and binds by matching instead of the fixed start-up order.
 3. **The driver API.** Drivers call the kernel only through the table.
-4. **Driver files.** The loader reads `\SIXTYFOUR\DRIVERS\`; the kernel
+4. **Driver files.** The loader reads `\DRIVERS\`; the kernel
    relocates and binds the files; the drivers move out one at a time, the
    Bochs VBE driver first as a new one.
 5. **Later:** loading a driver while the machine runs, interrupts, and

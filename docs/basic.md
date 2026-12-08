@@ -3116,7 +3116,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 ## How it works
 
 - **BASIC is a "ROM"**: a program loaded with the KERNAL at start-up
-  (`\SIXTYFOUR\BASIC` on the boot volume), at its own address, `0x02000000`
+  (`\BASIC` on the boot volume), at its own address, `0x02000000`
   (see [memory-map.md](memory-map.md)), using only the KERNAL jump table,
   like any `.PRG`. The kernel knows nothing of the language. Because BASIC
   is outside the program area, `RUN` can start a `.PRG` there and come back.

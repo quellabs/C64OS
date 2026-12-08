@@ -2,8 +2,8 @@
  * SIXTYFOUR OS loader (BOOTX64.EFI): the only code that talks to the firmware.
  *
  *  1. Finds the GOP framebuffer and the ACPI RSDP.
- *  2. Loads \SIXTYFOUR\KERNAL (a PE32+ image) from the volume it was started
- *     from, into fresh pages, and \SIXTYFOUR\BASIC (BASIC's "ROM") as it is,
+ *  2. Loads \KERNAL (a PE32+ image) from the volume it was started
+ *     from, into fresh pages, and \BASIC (BASIC's "ROM") as it is,
  *     for the kernel to map.
  *  3. Builds page tables: physical memory identity-mapped and again at
  *     PHYS_WINDOW_BASE, plus the kernel at its link address.
@@ -16,8 +16,8 @@
 #include "lib/lib.h"
 #include "shared/boot_info.h"
 
-#define KERNEL_PATH u"\\SIXTYFOUR\\KERNAL"
-#define BASIC_PATH  u"\\SIXTYFOUR\\BASIC"
+#define KERNEL_PATH u"\\KERNAL"
+#define BASIC_PATH  u"\\BASIC"
 #define PAGE_SIZE   4096ULL
 #define MAP_SLACK   32 /* extra descriptors: allocations grow the map */
 
@@ -282,7 +282,7 @@ static EFI_STATUS load_kernel(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe)
     uint64_t    file_size;
     const char *error = read_file(image, KERNEL_PATH, &file, &file_size);
     if (error) {
-        return fail("cannot load \\SIXTYFOUR\\KERNAL", error);
+        return fail("cannot load \\KERNAL", error);
     }
 
     /* It must be a PE32+ image linked at the kernel's address. */

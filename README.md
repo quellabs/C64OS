@@ -11,7 +11,7 @@ not.
 ## Status
 
 - Boots on UEFI PCs (x86-64). A small loader (`BOOTX64.EFI`) loads the kernel
-  (`SIXTYFOUR\KERNAL`), collects the framebuffer, memory map and ACPI RSDP, builds
+  (`\KERNAL`), collects the framebuffer, memory map and ACPI RSDP, builds
   page tables (all physical memory + kernel in the upper half), leaves the firmware
   behind (`ExitBootServices`) and jumps to the kernel. The kernel file is named
   after the C64's ROM operating system, famously spelled "KERNAL"
@@ -50,7 +50,7 @@ not.
   `TYPE ... END TYPE`. Files, drives (`DIR`, `CD`,
   `DRIVE`), graphics (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE`
   and `SHOW` are BASIC statements. Like the C64's BASIC ROM it comes with
-  the system: the loader reads `\SIXTYFOUR\BASIC` and the kernel runs it in
+  the system: the loader reads `\BASIC` and the kernel runs it in
   ring 3 at `0x02000000`, outside the program area. Where it differs from
   FreeBASIC, and the bugs in FreeBASIC's compiler it does not copy, is
   listed under "Known differences from FreeBASIC" in docs/basic.md
@@ -73,7 +73,7 @@ not.
   text, Ctrl+Q quits. It asks before dropping unsaved changes, and puts the
   screen back as it was when it quits
 - No prompt in the kernel: BASIC is the shell, and without
-  `\SIXTYFOUR\BASIC` the kernel says `?BASIC NOT FOUND ERROR` and stops.
+  `\BASIC` the kernel says `?BASIC NOT FOUND ERROR` and stops.
   What goes in the kernel and what stays out is set in
   docs/kernel-boundary.md. `SHOW DRIVES`, `SHOW PCI` and `SHOW USB` are
   BASIC's, from the kernel's device data (`k_device`); drawing is the
@@ -132,7 +132,7 @@ devices plugged in later are not seen yet.
 ## Build and run
 
 ```powershell
-# Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI and build\esp\SIXTYFOUR\KERNAL
+# Build only: produces build\esp\EFI\BOOT\BOOTX64.EFI and build\esp\KERNAL
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and boot in QEMU
@@ -168,8 +168,8 @@ and `.\run.ps1` directly.)
 ### On a real PC
 
 1. Format a USB stick (or a small partition on it) as **FAT32**.
-2. Copy the contents of `build\esp` (the `EFI` and `SIXTYFOUR` folders) to the root of
-   the stick, so it contains `EFI\BOOT\BOOTX64.EFI` and `SIXTYFOUR\KERNAL`.
+2. Copy the contents of `build\esp` (the `EFI` folder and the files `KERNAL` and `BASIC`) to the root of
+   the stick, so it contains `EFI\BOOT\BOOTX64.EFI`, `KERNAL` and `BASIC`.
 3. In the PC's firmware setup, disable **Secure Boot** and make sure it boots in
    **UEFI** mode (not Legacy/CSM).
 4. Pick the `UEFI: <USB stick>` entry in the boot menu (usually F12, F11, F8 or Esc).
@@ -213,7 +213,7 @@ src/
 │   ├── memmap.c/h          public memory map (BASIC area, framebuffer)
 │   ├── selftest.c/h        boot-time checks of memory management
 │   └── panic.c/h           panic screen
-├── basic/                BASIC, the READY. prompt (\SIXTYFOUR\BASIC, at 0x02000000)
+├── basic/                BASIC, the READY. prompt (\BASIC, at 0x02000000)
 │   ├── lexer, parser, rules/, ast/   reading a program into a syntax tree
 │   ├── semantic, visitors/, symbols  checking it before it runs
 │   ├── interpreter/        running the tree: values, heap, statements, files, graphics

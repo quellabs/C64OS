@@ -102,7 +102,7 @@ typedef struct {
 
     uint64_t page_tables; /* PML4 the loader built; page-table pages are LOADER_DATA */
 
-    uint64_t basic_phys; /* \SIXTYFOUR\BASIC as read from the disk (LOADER_DATA pages) */
+    uint64_t basic_phys; /* \BASIC as read from the disk (LOADER_DATA pages) */
     uint64_t basic_size; /* its size in bytes; 0 if there is none */
 } boot_info_t;
 
