@@ -40,8 +40,11 @@ not.
   whole, from any of its rows (the C64's line link table); typing past the edge of
   a row with another line below moves that line down
 - CPU exceptions in the kernel show a red panic screen with the register contents
-- BASIC ([docs/basic.md](docs/basic.md)) is the `READY.` prompt: a subset
-  of FreeBASIC, structured and without line numbers. A line typed runs at
+- BASIC ([docs/basic.md](docs/basic.md)) is the `READY.` prompt:
+  FreeBASIC (`-lang fb`), structured and without line numbers, with a few
+  additions of its own (`$` hex, the prompt's commands, `POKE32`/`PEEK32`).
+  FreeBASIC code runs unchanged; what is not there yet is listed under "Not
+  in the first version" in docs/basic.md. A line typed runs at
   once; programs are `.BAS` text files, run with `LOAD "GUESS.BAS"` and
   `RUN`, checked as a whole before they start. Records are declared with
   `TYPE ... END TYPE`. Files, drives (`DIR`, `CD`,

@@ -1,13 +1,14 @@
 # SIXTYFOUR OS BASIC
 
 SIXTYFOUR OS BASIC is the language of the `READY.` prompt. It is not the C64's
-BASIC V2: it is a small dialect of **FreeBASIC** (whose roots are in
-QuickBASIC), so that FreeBASIC code written within its limits runs here
-too. What it takes from the C64 is the feel: switch on, get `READY.`, type
+BASIC V2: it is **FreeBASIC** (whose roots are in QuickBASIC), its own
+`-lang fb` dialect, so that FreeBASIC code runs here unchanged, with a few
+additions of its own. What it takes from the C64 is the feel: switch on, get `READY.`, type
 something, see it happen at once.
 
-This document is the specification to build against. Nothing here is built
-yet; the last sections list the design rules and what is left for later.
+This document describes the language as it is built. The last sections
+list the design rules, where it differs from FreeBASIC, and what is left
+for later.
 
 ## The prompt and programs
 
@@ -3137,8 +3138,9 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 
 ## Design rules
 
-- SIXTYFOUR OS BASIC is a subset of FreeBASIC's own dialect (`-lang fb`), so
-  FreeBASIC code within its limits loads and runs unchanged; where both
+- SIXTYFOUR OS BASIC is FreeBASIC's own dialect (`-lang fb`), so FreeBASIC
+  code loads and runs unchanged; what is not there yet is listed under "Not
+  in the first version". Where both
   FreeBASIC and QuickBASIC have a form, FreeBASIC's wins. From
   FreeBASIC come: declared, typed variables without type marks (`DIM ... AS`,
   `VAR`), string functions without `$`, `RETURN value`, no `GOSUB`, passing
@@ -3149,10 +3151,10 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   (`-lang qb`), it is left out: no `LET`, no `CALL`, no `GOSUB`, no assigning
   a `FUNCTION`'s result to its name.
 - SIXTYFOUR OS's own additions are kept few, and never take away a FreeBASIC form:
-  `$` and `0x` hex next to `&H`, the prompt's commands (`CD`, `BORDER`,
-  `DRIVE`, `SHOW`, `HELP`, `CLR`, `LOAD`, `RUN`, `NEW`), which a program
-  does not see, and the `SixtyFour` namespace, which is what a program
-  uses of them.
+  `$` and `0x` hex next to `&H`, `POKE32` and `PEEK32`, the prompt's
+  commands (`CD`, `BORDER`, `DRIVE`, `SHOW`, `HELP`, `CLR`, `LOAD`, `RUN`,
+  `NEW`), which a program does not see, and the `SixtyFour` namespace,
+  which is what a program uses of them.
 - `TIMER` counts from start-up, not from midnight.
 
 ## Known differences from FreeBASIC
@@ -3189,8 +3191,8 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   `@"hi"` there puts back. FreeBASIC's program crashes, as the text is in
   memory that cannot be written.
 - STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
-- Only what this document lists exists; anything else from FreeBASIC is a
-  `?SYNTAX ERROR` at `RUN`.
+- What FreeBASIC has that is not built yet is listed under "Not in the
+  first version"; a program that uses it stops with an error at `RUN`.
 
 ### Where fbc has a bug
 
