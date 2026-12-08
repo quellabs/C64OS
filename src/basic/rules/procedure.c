@@ -852,6 +852,34 @@ static void startup_attribute(parser_t *p, ast_node_t *node, token_type_t kind) 
 }
 
 /**
+ * Checks that a CONSTRUCTOR, DESTRUCTOR or PROPERTY outside a TYPE goes on
+ * with a name: the TYPE's, then after a "." each a name too (a member
+ * keyword after the last, PROPERTY T.len). fbc reads no such procedure
+ * without a TYPE to own it (EXPECTED CLASS OR UDT IDENTIFIER: CONSTRUCTOR(),
+ * CONSTRUCTOR print, PROPERTY x.()).
+ *
+ * @param p     the parser, just past the keyword
+ * @param type  the keyword
+ */
+static void expect_class_name(parser_t *p, token_type_t type) {
+    if (type != TOK_CONSTRUCTOR && type != TOK_DESTRUCTOR && type != TOK_PROPERTY) {
+        return;
+    }
+    lexer_state_t at    = lexer_save(&p->lx);
+    token_t       first = lexer_next(&p->lx);
+    bool          named = first.type == TOK_IDENTIFIER;
+    while (named && lexer_peek(&p->lx).type == TOK_DOT) {
+        lexer_next(&p->lx);
+        named = lexer_peek(&p->lx).type == TOK_IDENTIFIER || parser_at_member_keyword(p);
+        lexer_next(&p->lx);
+    }
+    lexer_restore(&p->lx, at);
+    if (!named) {
+        parser_raise(p, BASIC_ERR_EXPECTED_CLASS_IDENTIFIER, first.line);
+    }
+}
+
+/**
  * Reads a SUB, FUNCTION, CONSTRUCTOR, DESTRUCTOR, PROPERTY or OPERATOR, up
  * to its END SUB or the like. One written STATIC, VIRTUAL or ABSTRACT
  * must be a member procedure, and gets the flag.
@@ -864,6 +892,7 @@ static void startup_attribute(parser_t *p, ast_node_t *node, token_type_t kind) 
 static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
     token_t t = lexer_next(&p->lx);
     parser_top_level(p, t.line);
+    expect_class_name(p, t.type);
 
     /* The name, the parameters, and a FUNCTION's result type. */
     ast_node_t *node;
