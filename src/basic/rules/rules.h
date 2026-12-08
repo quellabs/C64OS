@@ -133,6 +133,7 @@ ast_node_t *rule_targets(parser_t *p);
 ast_node_t *rule_string(parser_t *p);
 ast_node_t *rule_pset(parser_t *p);
 ast_node_t *rule_line(parser_t *p);
+ast_node_t *rule_circle(parser_t *p);
 ast_node_t *rule_file_number(parser_t *p);
 ast_node_t *rule_open(parser_t *p);
 ast_node_t *rule_close(parser_t *p);

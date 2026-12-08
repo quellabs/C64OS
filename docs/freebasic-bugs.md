@@ -426,6 +426,23 @@ as bugs.
 - **BASIC:** draws (79, 33) and (78, 59) on both.
 - **Issue:** none filed.
 
+### CIRCLE's pie-slice lines
+
+- **fbc:** the lines a negative start or end angle draws from the centre
+  to the arc start at the point as written, before `STEP` is added:
+  after `PSET (10, 10)`, `CIRCLE STEP (30, 20), 15, 4, -0.5, -2` draws
+  the arc around (40, 30) but its two lines from (30, 20). Their far
+  ends are the written point plus the arc point's offset, cut rather
+  than rounded, so with a centre such as (30.6, 20) they miss the arc by
+  a pixel. And because the run-time library draws them with its own
+  `LINE`, the last point afterwards is the end of the last line drawn,
+  not the centre, which `CIRCLE` otherwise leaves as the last point.
+- **Expected:** the lines join the centre the arc is drawn around to the
+  arc's ends, and the centre is the last point, as for any `CIRCLE`.
+- **BASIC:** draws them from (40, 30), ending on the arc; `LINE -(x, y)`
+  after it starts at the centre.
+- **Issue:** none filed.
+
 ## Open fbc issues for features BASIC does not have yet
 
 To check when the feature comes:

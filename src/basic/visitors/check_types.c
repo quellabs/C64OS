@@ -3082,7 +3082,7 @@ static void check_select(semantic_t *s, ast_node_t *node) {
  * @param node  the statement
  */
 static void check_graphics(semantic_t *s, const ast_node_t *node) {
-    const ast_node_t *points[] = { node->a, node->b };
+    const ast_node_t *points[] = { node->a, node->kind == AST_CIRCLE ? NULL : node->b };
     for (int i = 0; i < 2; i++) {
         if (points[i]) {
             expect(s, points[i]->a, TYPE_DOUBLE);
@@ -3094,6 +3094,13 @@ static void check_graphics(semantic_t *s, const ast_node_t *node) {
     }
     if (node->d) {
         expect(s, node->d, TYPE_DOUBLE); /* LINE's style */
+    }
+
+    /* CIRCLE's radius, angles and aspect. */
+    for (ast_node_t *v = node->kind == AST_CIRCLE ? node->b : NULL; v; v = v->next) {
+        if (v->kind != AST_OMITTED) {
+            expect(s, v, TYPE_DOUBLE);
+        }
     }
 }
 
@@ -3975,6 +3982,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         break;
     case AST_PSET:
     case AST_LINE:
+    case AST_CIRCLE:
         check_graphics(s, node);
         break;
     case AST_OPEN:

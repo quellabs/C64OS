@@ -636,6 +636,12 @@ static void test_graphics(void) {
     CHECK(tree_is("LINE -(9, 9), , , 255", "(LINE _ (9, 9) _ _ 255)"));
     CHECK(tree_is("LINE STEP -(9, 9), 1, BF", "(LINE _ (9, 9) 1 BF)"));
     CHECK(tree_is("LINE (0, 0)-(9, 9), , , s", "(LINE (0, 0) (9, 9) _ _ s)"));
+    CHECK(tree_is("CIRCLE (1, 2), 3", "(CIRCLE (1, 2) _ 3)"));
+    CHECK(tree_is("CIRCLE STEP (1, 2), 3, 4, , 1.5, 2, f",
+                  "(CIRCLE STEP (1, 2) 4 3 _ 1.5 2 F)"));
+    CHECK(tree_is("CIRCLE (1, 2), r, , a", "(CIRCLE (1, 2) _ r a)"));
+    CHECK(fails("CIRCLE (1, 2), 3, 4, , , , G", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("CIRCLE (1, 2)", false, BASIC_ERR_EXPECTED_COMMA, 1));
 }
 
 /**

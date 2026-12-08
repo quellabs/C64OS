@@ -3,10 +3,11 @@
  * with coordinates in parentheses:
  *   PSET [STEP] (x, y) [, colour]       (PRESET the same)
  *   LINE [[STEP] (x1, y1)] - [STEP] (x2, y2) [, [colour] [, [B | BF] [, style]]]
+ *   CIRCLE [STEP] (x, y), radius [, [colour] [, [start] [, [end] [, [aspect] [, F]]]]]
  * A point written STEP is relative: to where the last drawing ended, or
  * for LINE's second point to its first. LINE without a start point (or
  * with STEP alone) starts where the last drawing ended, as in FreeBASIC.
- * B and BF are plain words, not keywords.
+ * B, BF and F are plain words, not keywords.
  */
 #include "basic/rules/rules.h"
 
@@ -120,5 +121,71 @@ ast_node_t *rule_line(parser_t *p) {
     lexer_match(&p->lx, TOK_MINUS);
     node->b = point(p, step(p));
     line_options(p, node);
+    return node;
+}
+
+/**
+ * Reads one of CIRCLE's values that may be left out, after its comma:
+ * the expression, or an OMITTED in its place.
+ *
+ * @param p  the parser
+ * @return   the node
+ */
+static ast_node_t *circle_value(parser_t *p) {
+    if (rule_starts_operand(p)) {
+        return rule_expression(p);
+    }
+    return parser_node(p, AST_OMITTED, lexer_line(&p->lx));
+}
+
+/**
+ * Reads what may follow CIRCLE's radius: ", colour, start, end, aspect,
+ * F", each but F left out as it may be.
+ *
+ * @param p     the parser
+ * @param node  the CIRCLE: gets the colour (c), the angles and the
+ *              aspect after the radius, and AST_FILLED for F
+ */
+static void circle_options(parser_t *p, ast_node_t *node) {
+    if (!lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        return;
+    }
+    if (rule_starts_operand(p)) {
+        node->c = rule_expression(p);
+    }
+
+    /* The start and end angles and the aspect, in a list after the radius. */
+    ast_node_t *last = node->b;
+    for (int i = 0; i < 3 && lexer_optional_match(&p->lx, TOK_COMMA, NULL); i++) {
+        last->next = circle_value(p);
+        last       = last->next;
+    }
+
+    /* After the aspect's comma only F may come. */
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        token_t     word = lexer_match(&p->lx, TOK_IDENTIFIER);
+        const char *s    = p->lx.source + word.offset;
+        if (word.length != 1 || (s[0] | 0x20) != 'f') {
+            parser_raise(p, BASIC_ERR_SYNTAX, word.line);
+        }
+        node->flags = AST_FILLED;
+    }
+}
+
+/**
+ * Reads CIRCLE [STEP] (x, y), radius [, [colour] [, [start] [, [end]
+ * [, [aspect] [, F]]]]].
+ *
+ * @param p  the parser
+ * @return   its CIRCLE node: a the centre, b the radius followed by the
+ *           angles and aspect given, c the colour
+ */
+ast_node_t *rule_circle(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, AST_CIRCLE, t.line);
+    node->a          = point(p, step(p));
+    lexer_match(&p->lx, TOK_COMMA);
+    node->b = rule_expression(p);
+    circle_options(p, node);
     return node;
 }

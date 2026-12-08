@@ -260,6 +260,10 @@ void     exec_graphics_command(interp_t *in, const ast_node_t *node);
 void     exec_pset(interp_t *in, const ast_node_t *node);
 void     exec_line(interp_t *in, const ast_node_t *node);
 void     graphics_cleared(interp_t *in);
+uint32_t graphics_pen(interp_t *in, const ast_node_t *colour, uint32_t line);
+void     graphics_place(interp_t *in, const ast_node_t *point, float *x, float *y);
+int32_t  graphics_pixel(interp_t *in, float v, uint32_t line);
+void     exec_circle(interp_t *in, const ast_node_t *node);
 double   graphics_point(interp_t *in, const ast_node_t *node);
 
 /* data.c */

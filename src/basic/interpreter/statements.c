@@ -1285,6 +1285,9 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     case AST_LINE:
         exec_line(in, node);
         break;
+    case AST_CIRCLE:
+        exec_circle(in, node);
+        break;
     case AST_OPEN:
         exec_open(in, node);
         in->err = 0;

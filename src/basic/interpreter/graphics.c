@@ -197,6 +197,11 @@ static void screen(interp_t *in, const ast_node_t *node) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
     open_mode(in, mode_sizes[mode][0], mode_sizes[mode][1], depth, node->line);
+
+    /* CIRCLE's aspect, as fbc's: a mode's pixels are as tall as a 4:3
+     * screen makes them. */
+    in->graphics.aspect =
+        (float)(4.0 / 3.0 * ((float)mode_sizes[mode][1] / (float)mode_sizes[mode][0]));
 }
 
 /**
@@ -321,6 +326,7 @@ void exec_graphics_command(interp_t *in, const ast_node_t *node) {
         int64_t depth  = argument(node, 2) ? eval_integer(in, argument(node, 2)) : 8;
         ignored_arguments(in, node, 3);
         open_mode(in, width, height, depth, node->line);
+        in->graphics.aspect = 1; /* square pixels, as fbc's SCREENRES */
         break;
     }
     case TOK_PALETTE:
@@ -391,6 +397,46 @@ static uint32_t pen(interp_t *in, const ast_node_t *colour, bool background, uin
         return colour_value(in, colour);
     }
     return background ? in->bg : in->fg;
+}
+
+/**
+ * The colour a drawing statement draws in: the one given, or the text
+ * colour. Drawing needs a graphics mode.
+ *
+ * @param in      the interpreter
+ * @param colour  the colour's expression, or NULL
+ * @param line    the program line, for errors
+ * @return        the colour, in the bitmap's form
+ */
+uint32_t graphics_pen(interp_t *in, const ast_node_t *colour, uint32_t line) {
+    return pen(in, colour, false, line);
+}
+
+/**
+ * Works out a drawing statement's point, relative to the last one if
+ * written STEP, and makes it the last point.
+ *
+ * @param in     the interpreter
+ * @param point  the POINT
+ * @param x      receives the x
+ * @param y      receives the y
+ */
+void graphics_place(interp_t *in, const ast_node_t *point, float *x, float *y) {
+    place(in, point, in->graphics.x, in->graphics.y, x, y);
+    in->graphics.x = *x;
+    in->graphics.y = *y;
+}
+
+/**
+ * A coordinate's pixel, as FreeBASIC finds it (pixel).
+ *
+ * @param in    the interpreter
+ * @param v     the coordinate
+ * @param line  the program line, for errors
+ * @return      the pixel's column or row
+ */
+int32_t graphics_pixel(interp_t *in, float v, uint32_t line) {
+    return pixel(in, v, line);
 }
 
 /**

@@ -82,6 +82,7 @@ typedef struct {
     bool          shown;            /* a graphics mode (SCREEN, SCREENRES) is shown */
     gfx_surface_t surface;          /* its bitmap: where, its size and depth */
     float         x, y;             /* where drawing ended, for STEP and LINE -(x, y) */
+    float         aspect;           /* CIRCLE's aspect when none is given */
     uint32_t      text_fg, text_bg; /* text mode's colours, while graphics are shown */
     uint32_t      palette[256];     /* the default palette, for PALETTE on its own */
 } graphics_t;

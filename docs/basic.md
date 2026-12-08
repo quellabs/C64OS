@@ -2046,6 +2046,7 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
 | `PRESET (x, y), colour` | the same, but a colour left out is the background colour |
 | `LINE (x1, y1)-(x2, y2), colour, B, style` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. `style`, a 16-bit pattern, draws a line or box's outline dotted or dashed: its top bit is for the first pixel, each pixel takes the next, and after 16 it starts over (`&HF0F0`: 4 drawn, 4 left alone); a box's pattern runs on along its bottom edge, its top edge, then its right and left edges, as in FreeBASIC. Any part may be left out, with its comma: `LINE -(9, 9), , , &HAAAA` |
+| `CIRCLE (x, y), radius, colour, start, end, aspect, F` | an ellipse around `(x, y)`; `F` fills it. `aspect` is its height over its width: above 1 the width is `radius / aspect`, otherwise the height is `radius * aspect`. Left out (or 0) it is 1 after `SCREENRES`, and after `SCREEN` what makes a circle round on a 4:3 screen (`SCREEN 13`: 0.83), as in FreeBASIC. `start` and `end`, angles in radians (0 to the right, counter-clockwise), draw an arc between them instead, which is never filled; a negative angle also draws a line from the centre to that end of the arc, for a pie slice. Any part after the radius may be left out, with its comma: `CIRCLE (40, 30), 10, , , , 0.5`. A radius of 0 or less draws nothing; one above 131070, or an angle beyond ±65535, is `?ILLEGAL FUNCTION CALL ERROR`. The pixels are FreeBASIC's |
 | `SixtyFour.Border colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own; `BORDER colour` at READY.) |
 | `SCREENINFO w, h, depth, bpp, pitch, rate, driver` | puts the graphics mode's width, height, bits and bytes per pixel, bytes per row of `SCREENPTR`'s bitmap, the screen's refresh (60) and the driver's name (`"SIXTYFOUR"`) into the variables named, `driver` a `STRING`; any may be left out. 0 and `""` in text mode, but the rate |
 | `SCREENLOCK`, `SCREENUNLOCK` | do nothing: the screen shows the bitmap's memory as it is, so drawing through `SCREENPTR` needs no lock (FreeBASIC programs call them around it) |
@@ -2064,8 +2065,8 @@ them, a half rounded away from 0 (`PSET (2.5, -0.5)` sets the pixel at
 FUNCTION CALL ERROR`. `STEP (x, y)` is relative: to where the last drawing
 ended, or, as `LINE`'s second point, to its first (`LINE (5, 5)-STEP(10,
 0)`). Each drawing statement ends at its last point, which `STEP` and
-`LINE -(x, y)` take from: `PSET`'s point, `LINE`'s second; `LINE STEP
--(x, y)` starts there too.
+`LINE -(x, y)` take from: `PSET`'s point, `LINE`'s second, `CIRCLE`'s
+centre; `LINE STEP -(x, y)` starts there too.
 
 FreeBASIC's mode numbers:
 
@@ -3073,7 +3074,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
-- More graphics statements: `CIRCLE`, `PAINT`, `DRAW`, `GET`/`PUT`,
+- More graphics statements: `PAINT`, `DRAW`, `GET`/`PUT`,
   `VIEW`/`WINDOW`, and extra pages.
 - Sound.
 - `PROCPTR(name, type)`, which picks a procedure by a type written in it.

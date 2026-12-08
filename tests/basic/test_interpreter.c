@@ -5276,6 +5276,35 @@ static void test_graphics_points(void) {
 }
 
 /**
+ * Tests CIRCLE: a circle's outline, a filled ellipse, an arc with its
+ * pie-slice lines, the centre as the last point, a radius of 0, and
+ * clipping; the pixels checked against fbc's.
+ */
+static void test_circle(void) {
+    CHECK(prints("SCREENRES 16, 16\n"
+                 "DIM o AS STRING\n"
+                 "CIRCLE (8, 8), 5, 2\n"
+                 "o = STR(POINT(8, 3)) & STR(POINT(13, 8)) & STR(POINT(10, 4)) & STR(POINT(8, 8))\n"
+                 "CIRCLE (8, 8), 3, 4, , , 0.5, F\n"
+                 "o &= STR(POINT(8, 8)) & STR(POINT(11, 8)) & STR(POINT(8, 7)) & STR(POINT(8, 6))\n"
+                 "CIRCLE (8, 8), 6, 6, -0.001, -1.5708\n"
+                 "o &= STR(POINT(11, 8)) & STR(POINT(8, 5)) & STR(POINT(14, 8)) & STR(POINT(2, 8))\n"
+                 "LINE -STEP(0, 7), 7\n"
+                 "o &= STR(POINT(8, 15))\n"
+                 "CIRCLE (8, 8), 0, 9\n"
+                 "CIRCLE STEP (0, 0), 40, 9\n"
+                 "o &= STR(POINT(0, 0))\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 16x16x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000>22204440666070\n"));
+    CHECK(stops("SCREENRES 16, 16\n"
+                "CIRCLE (8, 8), 131070, 1\n"
+                "CIRCLE (8, 8), 131071, 1",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
+    CHECK(stops("CIRCLE (8, 8), 3", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+}
+
+/**
  * Tests SCREEN's and SCREENRES's arguments past the depth: pages, flags
  * and rate are worked out and change nothing, and may be left out.
  */
@@ -28816,6 +28845,7 @@ void test_interpreter(void) {
     test_screen_pointer();
     test_screen_arguments();
     test_graphics_points();
+    test_circle();
     test_file_names_at();
     test_binary_files();
     test_random_files();

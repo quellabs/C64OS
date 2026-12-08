@@ -713,6 +713,25 @@ static void put_graphics(writer_t *w, const ast_node_t *node) {
 }
 
 /**
+ * Writes CIRCLE: (CIRCLE centre colour radius start end aspect F), a
+ * part left out before one that is there as "_".
+ *
+ * @param w     the writer
+ * @param node  the CIRCLE
+ */
+static void put_circle(writer_t *w, const ast_node_t *node) {
+    put_head(w, "CIRCLE");
+    put_part(w, node->a);
+    put(w, node->c ? "" : " _");
+    put_part(w, node->c);
+    for (const ast_node_t *v = node->b; v; v = v->next) {
+        put(w, v->kind == AST_OMITTED ? " _" : "");
+        put_part(w, v->kind == AST_OMITTED ? NULL : v);
+    }
+    put(w, (node->flags & AST_FILLED) ? " F)" : ")");
+}
+
+/**
  * Writes OPEN: (OPEN name MODE [ACCESS READ WRITE] #number [LEN n]).
  *
  * @param w     the writer
@@ -970,6 +989,9 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     case AST_PSET:
     case AST_LINE:
         put_graphics(w, node);
+        break;
+    case AST_CIRCLE:
+        put_circle(w, node);
         break;
     case AST_OPEN:
         put_open(w, node);
