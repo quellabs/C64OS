@@ -443,7 +443,8 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
  * @param a4      fourth argument
  * @return        the function's result; FAILED for an unknown function
  */
-uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3,
+                                   uint64_t a4) {
     (void)a4; /* the jump table passes four; no call takes a fourth yet */
 
     if (number <= KERNAL_TICKS) {

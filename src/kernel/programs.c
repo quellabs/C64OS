@@ -13,7 +13,7 @@
 #include "drivers/keyboard.h"
 #include "fs/volumes.h"
 #include "lib/lib.h"
-#include "lib/pe.h"
+#include "lib/image.h"
 #include <stdbool.h>
 
 #define STACK_TOP  (MEMMAP_PROGRAM_BASE + MEMMAP_PROGRAM_SIZE)
@@ -278,13 +278,14 @@ static bool read_program(const char *path, file_buffer_t *file, program_result_t
  * the image in.
  *
  * @param file   the file's contents
- * @param image  receives what the PE header says
+ * @param image  receives what the image header says
  * @return       PROGRAM_EXITED if it is ready to run (a placeholder for
  *               "fine"), else why not
  */
-static program_result_t load_image(const file_buffer_t *file, pe_image_t *image) {
-    /* It must be a PE32+ image linked for the program area. */
-    if (pe_inspect(file->data, file->length, image) || image->image_base != MEMMAP_PROGRAM_BASE) {
+static program_result_t load_image(const file_buffer_t *file, image_t *image) {
+    /* It must be an image linked for the program area. */
+    if (image_inspect(file->data, file->length, image)
+        || image->image_base != MEMMAP_PROGRAM_BASE) {
         return PROGRAM_NOT_A_PROGRAM;
     }
     if (image->image_size > IMAGE_MAX) {
@@ -299,7 +300,7 @@ static program_result_t load_image(const file_buffer_t *file, pe_image_t *image)
         unmap_range(MEMMAP_PROGRAM_BASE, image->image_size);
         return PROGRAM_OUT_OF_MEMORY;
     }
-    pe_load(file->data, image, (uint8_t *)(uintptr_t)MEMMAP_PROGRAM_BASE);
+    image_load(file->data, image, (uint8_t *)(uintptr_t)MEMMAP_PROGRAM_BASE);
     return PROGRAM_EXITED;
 }
 
@@ -327,7 +328,7 @@ static void basic_set_user(bool user) {
  *
  * @param image  the loaded image
  */
-static void start_program(const pe_image_t *image) {
+static void start_program(const image_t *image) {
     program.running    = true;
     program.cursor     = console_show_cursor(1);
     program.heap_start = page_up(MEMMAP_PROGRAM_BASE + image->image_size);
@@ -347,7 +348,7 @@ static void start_program(const pe_image_t *image) {
  *
  * @param image  the image it was loaded from
  */
-static void end_program(const pe_image_t *image) {
+static void end_program(const image_t *image) {
     basic_set_user(true);
     files_close_all();
     files_resume();
@@ -371,7 +372,7 @@ static void end_program(const pe_image_t *image) {
  */
 program_result_t program_run(const char *path, uint64_t *exit_code) {
     file_buffer_t    file;
-    pe_image_t       image;
+    image_t          image;
     program_result_t result;
 
     if (program.running) {
@@ -409,12 +410,12 @@ program_result_t program_run(const char *path, uint64_t *exit_code) {
  *
  * @param file   the file, as the loader read it
  * @param size   its size
- * @param image  receives what the PE header says
+ * @param image  receives what the image header says
  * @return       PROGRAM_EXITED if it is ready to run (a placeholder for
  *               "fine"), else why not
  */
-static program_result_t load_rom(const uint8_t *file, uint64_t size, pe_image_t *image) {
-    if (pe_inspect(file, size, image) || image->image_base != MEMMAP_ROM_BASE) {
+static program_result_t load_rom(const uint8_t *file, uint64_t size, image_t *image) {
+    if (image_inspect(file, size, image) || image->image_base != MEMMAP_ROM_BASE) {
         return PROGRAM_NOT_A_PROGRAM;
     }
     if (image->image_size > ROM_IMAGE_MAX) {
@@ -427,7 +428,7 @@ static program_result_t load_rom(const uint8_t *file, uint64_t size, pe_image_t 
         unmap_range(MEMMAP_ROM_BASE, image->image_size);
         return PROGRAM_OUT_OF_MEMORY;
     }
-    pe_load(file, image, (uint8_t *)(uintptr_t)MEMMAP_ROM_BASE);
+    image_load(file, image, (uint8_t *)(uintptr_t)MEMMAP_ROM_BASE);
     return PROGRAM_EXITED;
 }
 
@@ -443,7 +444,7 @@ static program_result_t load_rom(const uint8_t *file, uint64_t size, pe_image_t 
  *              why it could not start
  */
 program_result_t programs_run_basic(const uint8_t *file, uint64_t size) {
-    pe_image_t       image;
+    image_t          image;
     program_result_t result = load_rom(file, size, &image);
     if (result != PROGRAM_EXITED) {
         return result;

@@ -1283,7 +1283,7 @@ static bool controller_start(controller_t *c) {
  * skips a controller that is in the middle of a command or control
  * transfer (that one passes the events on itself while it waits).
  */
-static void poll(void) {
+static KXT_CALL void poll(void) {
     for (int i = 0; i < controller_count; i++) {
         controller_t *c = &controllers[i];
         trb_t         event;
@@ -1356,7 +1356,7 @@ static int32_t run_request(usbdev_t *d, io_request_t *request) {
  *
  * @param request  the request
  */
-static void begin_io(io_request_t *request) {
+static KXT_CALL void begin_io(io_request_t *request) {
     usbdev_t *d = request->unit;
     if (request->command == CMD_USB_INTERRUPT_IN) {
         wait_report(d, request);
@@ -1375,7 +1375,7 @@ static void begin_io(io_request_t *request) {
  * @param device  the controller's PCI device
  * @return        false if it could not be started
  */
-static bool start(const kxt_api_t *kernal, device_t *device) {
+static KXT_CALL bool start(const kxt_api_t *kernal, device_t *device) {
     api = kernal;
     if (controller_count == MAX_CONTROLLERS) {
         return false;

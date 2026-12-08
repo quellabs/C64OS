@@ -204,7 +204,7 @@ static void keyboard_report(keyboard_t *k, const uint8_t *data, uint64_t length)
  *
  * @param request  the request (its user is the keyboard)
  */
-static void report_came(io_request_t *request) {
+static KXT_CALL void report_came(io_request_t *request) {
     keyboard_t *k = request->user;
     if (request->error != IO_OK) {
         return;
@@ -216,7 +216,7 @@ static void report_came(io_request_t *request) {
 /**
  * Repeats held keys whose time has come. Runs on every timer tick.
  */
-static void tick(void) {
+static KXT_CALL void tick(void) {
     uint64_t now = api->ticks();
 
     for (size_t i = 0; i < keyboard_count; i++) {
@@ -292,7 +292,7 @@ static bool listen(device_t *device, keyboard_t *k, usb_endpoint_t *endpoint) {
  * @param device  the USB device
  * @return        true if it is now a keyboard in use
  */
-static bool start(const kxt_api_t *kernal, device_t *device) {
+static KXT_CALL bool start(const kxt_api_t *kernal, device_t *device) {
     static uint8_t  buf[USB_CONFIG_MAX];
     uint16_t        total;
     boot_keyboard_t found;

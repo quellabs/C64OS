@@ -136,7 +136,7 @@ static bool set_palette(uint64_t first, uint64_t count, const uint32_t *colours)
  *
  * @param request  the request
  */
-static void begin_io(io_request_t *request) {
+static KXT_CALL void begin_io(io_request_t *request) {
     bool ok;
     switch (request->command) {
     case CMD_DISPLAY_SET_MODE:
@@ -176,7 +176,7 @@ static void read_maxima(void) {
  * @param device  the card
  * @return        true for a VGA-compatible card
  */
-static bool probe(const kxt_api_t *kernal, const device_t *device) {
+static KXT_CALL bool probe(const kxt_api_t *kernal, const device_t *device) {
     (void)kernal;
     return device->subclass == SUBCLASS_VGA;
 }
@@ -190,7 +190,7 @@ static bool probe(const kxt_api_t *kernal, const device_t *device) {
  * @return        false if it is not a card this extension knows, or the
  *                KERNAL keeps its screen where it is
  */
-static bool start(const kxt_api_t *kernal, device_t *device) {
+static KXT_CALL bool start(const kxt_api_t *kernal, device_t *device) {
     api = kernal;
     if (regs) {
         return false;

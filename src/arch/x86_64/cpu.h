@@ -2,9 +2,10 @@
 #ifndef SIXTYFOUR_CPU_H
 #define SIXTYFOUR_CPU_H
 
+#include "shared/abi.h"
 #include <stdint.h>
 
-void gdt_init(void);
+ASM_CALL void gdt_init(void);
 
 /**
  * Writes a byte to an I/O port.

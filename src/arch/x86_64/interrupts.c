@@ -1,6 +1,7 @@
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/pic.h"
+#include "shared/abi.h"
 
 typedef struct __attribute__((packed)) {
     uint16_t offset_low;
@@ -91,7 +92,7 @@ void exception_set_handler(exception_handler_t handler) {
  *
  * @param frame  the registers saved on entry, including the vector number
  */
-void interrupt_dispatch(const interrupt_frame_t *frame) {
+ASM_CALL void interrupt_dispatch(const interrupt_frame_t *frame) {
     /* An exception. With no handler, or if it returned, stop here:
      * interrupts are disabled, so the halt never wakes. */
     if (frame->vector < IRQ_BASE_VECTOR) {

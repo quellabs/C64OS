@@ -209,7 +209,7 @@ static bool host_command(device_t *dev, uint32_t command, uint64_t offset) {
  * @param dev     the hub
  * @return        true if it is a hub now in use
  */
-static bool start(const kxt_api_t *kernal, device_t *dev) {
+static KXT_CALL bool start(const kxt_api_t *kernal, device_t *dev) {
     hub_t hub;
     api = kernal;
     if (!hub_setup(dev, &hub)) {

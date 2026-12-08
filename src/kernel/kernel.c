@@ -168,7 +168,7 @@ __attribute__((noreturn)) static void run_basic(const boot_info_t *info) {
  *
  * @param boot_info_phys  physical address of the boot info from the loader
  */
-void kernel_main(uint64_t boot_info_phys) {
+ASM_CALL void kernel_main(uint64_t boot_info_phys) {
     const boot_info_t *info = phys_to_virt(boot_info_phys);
 
     /* Without valid boot info or a screen there is nowhere to report errors. */

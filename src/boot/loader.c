@@ -14,8 +14,9 @@
  */
 #include "boot/efi.h"
 #include "boot/paging.h"
-#include "lib/pe.h"
+#include "lib/image.h"
 #include "lib/lib.h"
+#include "shared/abi.h"
 #include "shared/boot_info.h"
 
 #define KERNEL_PATH   u"\\KERNAL"
@@ -25,7 +26,8 @@
 #define PAGE_SIZE     4096ULL
 #define MAP_SLACK     32 /* extra descriptors: allocations grow the map */
 
-typedef __attribute__((ms_abi, noreturn)) void (*kernel_entry_t)(uint64_t boot_info);
+/* kernel_entry, in entry.asm. */
+typedef ASM_CALL __attribute__((noreturn)) void (*kernel_entry_t)(uint64_t boot_info);
 
 /* The UEFI memory map, in a buffer that is kept for the kernel. */
 typedef struct {
@@ -276,12 +278,12 @@ static boot_info_t *new_boot_info(void) {
 /**
  * Loads the kernel image into fresh pages and records where it is.
  *
- * @param image  the loader's image handle
- * @param bi     the boot information; receives the kernel's addresses
- * @param pe     receives what the kernel's PE header says
- * @return       EFI_SUCCESS, or the status fail gave after reporting
+ * @param image         the loader's image handle
+ * @param bi            the boot information; receives the kernel's addresses
+ * @param kernel_image  receives what the kernel's image header says
+ * @return              EFI_SUCCESS, or the status fail gave after reporting
  */
-static EFI_STATUS load_kernel(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe) {
+static EFI_STATUS load_kernel(EFI_HANDLE image, boot_info_t *bi, image_t *kernel_image) {
     uint8_t    *file;
     uint64_t    file_size;
     const char *error = read_file(image, KERNEL_PATH, &file, &file_size);
@@ -289,26 +291,26 @@ static EFI_STATUS load_kernel(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe)
         return fail("cannot load \\KERNAL", error);
     }
 
-    /* It must be a PE32+ image linked at the kernel's address. */
-    if ((error = pe_inspect(file, file_size, pe)) != NULL) {
+    /* It must be an image linked at the kernel's address. */
+    if ((error = image_inspect(file, file_size, kernel_image)) != NULL) {
         return fail("bad kernel image", error);
     }
-    if (pe->image_base != KERNEL_VIRT_BASE) {
+    if (kernel_image->image_base != KERNEL_VIRT_BASE) {
         return fail("bad kernel image", "not linked at KERNEL_VIRT_BASE");
     }
 
     /* Copy its sections into pages of their own; the file is done with. */
     uint64_t phys;
-    if (EFI_ERROR(bs->AllocatePages(AllocateAnyPages, EfiLoaderData, pe->image_size / PAGE_SIZE,
-                                    &phys))) {
+    if (EFI_ERROR(bs->AllocatePages(AllocateAnyPages, EfiLoaderData,
+                                    kernel_image->image_size / PAGE_SIZE, &phys))) {
         return fail("out of memory for the kernel", NULL);
     }
-    pe_load(file, pe, (uint8_t *)(uintptr_t)phys);
+    image_load(file, kernel_image, (uint8_t *)(uintptr_t)phys);
     bs->FreePool(file);
 
     bi->kernel_phys_base = phys;
-    bi->kernel_virt_base = pe->image_base;
-    bi->kernel_size      = pe->image_size;
+    bi->kernel_virt_base = kernel_image->image_base;
+    bi->kernel_size      = kernel_image->image_size;
     return EFI_SUCCESS;
 }
 
@@ -513,19 +515,20 @@ static bool exit_boot_services(EFI_HANDLE image, memory_map_t *map) {
  * the framebuffer, ACPI, the kernel image, BASIC, the KERNAL extensions, the
  * memory map and page tables.
  *
- * @param image  the loader's image handle
- * @param bi     the boot information, filled in
- * @param pe     receives what the kernel's PE header says
- * @param map    receives the memory map
- * @return       EFI_SUCCESS, or the status fail gave after reporting
+ * @param image         the loader's image handle
+ * @param bi            the boot information, filled in
+ * @param kernel_image  receives what the kernel's image header says
+ * @param map           receives the memory map
+ * @return              EFI_SUCCESS, or the status fail gave after reporting
  */
-static EFI_STATUS prepare(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe, memory_map_t *map) {
+static EFI_STATUS prepare(EFI_HANDLE image, boot_info_t *bi, image_t *kernel_image,
+                          memory_map_t *map) {
     if (!find_framebuffer(&bi->framebuffer)) {
         return fail("no usable graphics framebuffer (GOP)", NULL);
     }
     find_acpi(bi);
 
-    EFI_STATUS status = load_kernel(image, bi, pe);
+    EFI_STATUS status = load_kernel(image, bi, kernel_image);
     if (status == EFI_SUCCESS) {
         status = load_basic(image, bi);
     }
@@ -540,8 +543,9 @@ static EFI_STATUS prepare(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe, mem
     if (!read_memory_map(map)) {
         return fail("cannot read the memory map", NULL);
     }
-    bi->page_tables = paging_build(bs, physical_limit(map, &bi->framebuffer), PHYS_WINDOW_BASE,
-                                   pe->image_base, bi->kernel_phys_base, pe->image_size);
+    bi->page_tables =
+        paging_build(bs, physical_limit(map, &bi->framebuffer), PHYS_WINDOW_BASE,
+                     kernel_image->image_base, bi->kernel_phys_base, kernel_image->image_size);
     if (!bi->page_tables) {
         return fail("out of memory for page tables", NULL);
     }
@@ -558,8 +562,8 @@ static EFI_STATUS prepare(EFI_HANDLE image, boot_info_t *bi, pe_image_t *pe, mem
  * @return              an error status if something fails; on success it
  *                      never returns
  */
-EFI_STATUS loader_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system_table) {
-    pe_image_t   pe;
+ASM_CALL EFI_STATUS loader_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system_table) {
+    image_t      kernel_image;
     memory_map_t map;
 
     /* Without this the firmware resets the machine after 5 minutes. */
@@ -571,7 +575,7 @@ EFI_STATUS loader_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system_table) {
     if (!bi) {
         return fail("out of memory", NULL);
     }
-    EFI_STATUS status = prepare(image, bi, &pe, &map);
+    EFI_STATUS status = prepare(image, bi, &kernel_image, &map);
     if (status != EFI_SUCCESS) {
         return status;
     }
@@ -589,6 +593,7 @@ EFI_STATUS loader_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system_table) {
      * boot information's physical address (see shared/boot_info.h). */
     __asm__ volatile("cli");
     paging_activate(bi->page_tables);
-    kernel_entry_t entry = (kernel_entry_t)(uintptr_t)(pe.image_base + pe.entry_rva);
+    kernel_entry_t entry =
+        (kernel_entry_t)(uintptr_t)(kernel_image.image_base + kernel_image.entry_rva);
     entry((uint64_t)(uintptr_t)bi);
 }

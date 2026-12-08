@@ -3,26 +3,26 @@
 #include "kernel/console.h"
 #include "kernel/pages.h"
 #include "arch/x86_64/paging.h"
-#include "lib/pe.h"
+#include "lib/image.h"
 
 static uint64_t next_base = KXT_BASE; /* where the next extension goes */
 
 /**
- * Checks what an extension file's PE header says, beyond what pe_inspect
- * checks: whole-page sections (each mapped with its own rights), a tag
- * inside the image, and room in the extension area.
+ * Checks what an extension file's image header says, beyond what
+ * image_inspect checks: whole-page sections (each mapped with its own
+ * rights), a tag inside the image, and room in the extension area.
  *
- * @param pe  what pe_inspect returned
- * @return    NULL if it can be loaded, or why not
+ * @param image  what image_inspect returned
+ * @return       NULL if it can be loaded, or why not
  */
-static const char *check_image(const pe_image_t *pe) {
-    if (pe->section_alignment != PAGE_SIZE) {
+static const char *check_image(const image_t *image) {
+    if (image->section_alignment != PAGE_SIZE) {
         return "SECTIONS NOT PAGE-ALIGNED";
     }
-    if (pe->entry_rva + sizeof(kxt_tag_t) > pe->image_size) {
+    if (image->entry_rva + sizeof(kxt_tag_t) > image->image_size) {
         return "NO TAG";
     }
-    if (pe->image_size > KXT_END - next_base) {
+    if (image->image_size > KXT_END - next_base) {
         return "NO ROOM FOR IT";
     }
     return NULL;
@@ -33,17 +33,17 @@ static const char *check_image(const pe_image_t *pe) {
  * section: code read-only and executable, data writable and not
  * executable, read-only data and the headers neither.
  *
- * @param file  the file, for its section table
- * @param pe    what pe_inspect returned for it
- * @param phys  where the loaded image is
- * @param base  where it runs
- * @return      false if a page could not be mapped
+ * @param file   the file, for its section table
+ * @param image  what image_inspect returned for it
+ * @param phys   where the loaded image is
+ * @param base   where it runs
+ * @return       false if a page could not be mapped
  */
-static bool map_image(const uint8_t *file, const pe_image_t *pe, uint64_t phys, uint64_t base) {
-    for (uint64_t off = 0; off < pe->image_size; off += PAGE_SIZE) {
-        uint32_t section = pe_section_flags(file, off);
-        uint64_t flags   = (section & PE_SECTION_WRITE ? PAGE_WRITABLE : 0)
-                           | (section & PE_SECTION_EXECUTE ? 0 : PAGE_NOEXEC);
+static bool map_image(const uint8_t *file, const image_t *image, uint64_t phys, uint64_t base) {
+    for (uint64_t off = 0; off < image->image_size; off += PAGE_SIZE) {
+        uint32_t section = image_section_flags(file, image, off);
+        uint64_t flags   = (section & IMAGE_WRITE ? PAGE_WRITABLE : 0)
+                           | (section & IMAGE_EXECUTE ? 0 : PAGE_NOEXEC);
         if (!paging_map_kernel(base + off, phys + off, flags)) {
             return false;
         }
@@ -60,37 +60,38 @@ static bool map_image(const uint8_t *file, const pe_image_t *pe, uint64_t phys, 
  */
 static const char *load_file(const boot_extension_t *file) {
     const uint8_t *data = phys_to_virt(file->phys);
-    pe_image_t     pe;
-    const char    *error = pe_inspect(data, file->size, &pe);
-    if (error || (error = check_image(&pe)) != NULL) {
+    image_t        image;
+    const char    *error = image_inspect(data, file->size, &image);
+    if (error || (error = check_image(&image)) != NULL) {
         return error;
     }
 
     /* Laid out and relocated through the physical memory window, before
      * the code is mapped read-only. */
-    uint64_t pages = pe.image_size / PAGE_SIZE;
+    uint64_t pages = image.image_size / PAGE_SIZE;
     uint64_t phys  = page_alloc(pages);
     if (!phys) {
         return "OUT OF MEMORY";
     }
     /* No imports: an extension reaches the KERNAL through the extension API. */
     uint64_t base = next_base;
-    pe_load(data, &pe, phys_to_virt(phys));
-    if (pe_imports(phys_to_virt(phys), &pe)) {
+    image_load(data, &image, phys_to_virt(phys));
+    if (image_imports(phys_to_virt(phys), &image)) {
         error = "IT IMPORTS FUNCTIONS";
     } else {
-        error = pe_relocate(phys_to_virt(phys), &pe, base);
+        error = image_relocate(phys_to_virt(phys), &image, base);
     }
     if (error) {
         page_free(phys, pages);
         return error;
     }
 
-    next_base += pe.image_size;
-    if (!map_image(data, &pe, phys, base)) {
+    next_base += image.image_size;
+    if (!map_image(data, &image, phys, base)) {
         return "CANNOT MAP IT";
     }
-    return kxt_register((const kxt_tag_t *)(uintptr_t)(base + pe.entry_rva), base, pe.image_size);
+    return kxt_register((const kxt_tag_t *)(uintptr_t)(base + image.entry_rva), base,
+                        image.image_size);
 }
 
 /**

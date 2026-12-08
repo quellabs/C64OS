@@ -4,6 +4,9 @@
 #define IMAGE_FILE_MACHINE_AMD64 0x8664
 #define PE32PLUS_MAGIC           0x020B
 #define PAGE_SIZE                4096
+#define MZ_MAGIC                 0x5A4D      /* "MZ" */
+#define PE_SECTION_EXECUTE       0x20000000u /* section flags (PE format, "Section Flags") */
+#define PE_SECTION_WRITE         0x80000000u
 
 typedef struct __attribute__((packed)) {
     uint16_t e_magic; /* "MZ" */
@@ -82,7 +85,7 @@ static const char *headers(const uint8_t *file, uint64_t file_size, const pe_hea
                            const optional_header_t **opt, const section_header_t **sections) {
     /* The DOS header ("MZ") says where the PE header is. */
     const dos_header_t *dos = (const dos_header_t *)file;
-    if (file_size < sizeof *dos || dos->e_magic != 0x5A4D) {
+    if (file_size < sizeof *dos || dos->e_magic != MZ_MAGIC) {
         return "not an MZ/PE file";
     }
     if ((uint64_t)dos->e_lfanew + sizeof(pe_header_t) + sizeof(optional_header_t) > file_size) {
@@ -138,6 +141,18 @@ static const char *check_sections(const section_header_t *sec, int count, uint64
 }
 
 /**
+ * Whether a file is in the PE format: it starts with an MS-DOS header
+ * ("MZ"). pe_inspect checks the rest.
+ *
+ * @param file       the file's contents
+ * @param file_size  its size in bytes
+ * @return           true if it starts with "MZ"
+ */
+bool pe_recognize(const uint8_t *file, uint64_t file_size) {
+    return file_size >= 2 && file[0] == 'M' && file[1] == 'Z';
+}
+
+/**
  * Validates a PE32+ x86-64 image in memory and describes it.
  *
  * @param file       the file's contents
@@ -145,7 +160,7 @@ static const char *check_sections(const section_header_t *sec, int count, uint64
  * @param out        receives the image base, size and entry point
  * @return           NULL on success, or a short error message
  */
-const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out) {
+const char *pe_inspect(const uint8_t *file, uint64_t file_size, image_t *out) {
     const pe_header_t       *pe;
     const optional_header_t *opt;
     const section_header_t  *sec;
@@ -196,7 +211,7 @@ const char *pe_inspect(const uint8_t *file, uint64_t file_size, pe_image_t *out)
  * @param image  what pe_inspect returned for it
  * @param dest   image_size bytes to load the image into
  */
-void pe_load(const uint8_t *file, const pe_image_t *image, uint8_t *dest) {
+void pe_load(const uint8_t *file, const image_t *image, uint8_t *dest) {
     const pe_header_t       *pe;
     const optional_header_t *opt;
     const section_header_t  *sec;
@@ -228,7 +243,7 @@ void pe_load(const uint8_t *file, const pe_image_t *image, uint8_t *dest) {
  * @param delta  what to add to each address
  * @return       NULL on success, or an error message
  */
-static const char *relocate_block(uint8_t *dest, const pe_image_t *image, const uint8_t *block,
+static const char *relocate_block(uint8_t *dest, const image_t *image, const uint8_t *block,
                                   uint64_t delta) {
     uint32_t page, size;
     memcpy(&page, block, 4);
@@ -262,7 +277,7 @@ static const char *relocate_block(uint8_t *dest, const pe_image_t *image, const 
  * @param base   the address it will run at
  * @return       NULL on success, or an error message
  */
-const char *pe_relocate(uint8_t *dest, const pe_image_t *image, uint64_t base) {
+const char *pe_relocate(uint8_t *dest, const image_t *image, uint64_t base) {
     uint64_t delta = base - image->image_base;
     if (image->reloc_size == 0) {
         return delta ? "no relocations" : NULL;
@@ -286,12 +301,13 @@ const char *pe_relocate(uint8_t *dest, const pe_image_t *image, uint64_t base) {
 }
 
 /**
- * The characteristics of the section that holds an address of the image,
- * for mapping its pages: executable, writable.
+ * What the section that holds an address of the image may be used for, as
+ * its characteristics say, for mapping its pages.
  *
  * @param file  the file's contents, already checked by pe_inspect
  * @param rva   an address in the image, relative to its base
- * @return      the section's characteristics, or 0 for the headers and gaps
+ * @return      IMAGE_EXECUTE and IMAGE_WRITE as they apply; 0 for read-only
+ *              data, the headers and gaps
  */
 uint32_t pe_section_flags(const uint8_t *file, uint64_t rva) {
     const pe_header_t       *pe;
@@ -302,7 +318,9 @@ uint32_t pe_section_flags(const uint8_t *file, uint64_t rva) {
     for (int i = 0; i < pe->number_of_sections; i++) {
         uint64_t start = sec[i].virtual_address;
         if (rva >= start && rva < start + sec[i].virtual_size) {
-            return sec[i].characteristics;
+            uint32_t c = sec[i].characteristics;
+            return (c & PE_SECTION_EXECUTE ? IMAGE_EXECUTE : 0)
+                   | (c & PE_SECTION_WRITE ? IMAGE_WRITE : 0);
         }
     }
     return 0;
@@ -317,7 +335,7 @@ uint32_t pe_section_flags(const uint8_t *file, uint64_t rva) {
  * @param image  what pe_inspect returned for it
  * @return       true if it imports anything
  */
-bool pe_imports(const uint8_t *dest, const pe_image_t *image) {
+bool pe_imports(const uint8_t *dest, const image_t *image) {
     if (image->import_size == 0) {
         return false;
     }

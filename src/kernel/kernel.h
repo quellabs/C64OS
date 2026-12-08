@@ -1,6 +1,7 @@
 #ifndef SIXTYFOUR_KERNEL_H
 #define SIXTYFOUR_KERNEL_H
 
+#include "shared/abi.h"
 #include "shared/boot_info.h"
 
 #define SIXTYFOUR_VERSION "0.6"
@@ -10,6 +11,6 @@
  * kernel never reuses). Addresses inside it are physical. */
 extern const boot_info_t *boot_info;
 
-__attribute__((noreturn)) void kernel_main(uint64_t boot_info_phys);
+ASM_CALL __attribute__((noreturn)) void kernel_main(uint64_t boot_info_phys);
 
 #endif

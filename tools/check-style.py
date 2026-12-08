@@ -135,7 +135,10 @@ def parse_signature(sig):
     before = sig[:open_].rstrip()
     name = re.search(r'(\w+)$', before).group(1)
     prefix = ATTRIBUTE.sub(' ', before[:-len(name)])
-    words = [w for w in prefix.split() if w not in ('static', 'inline', 'extern')]
+    # Storage classes and all-capitals macros (KXT_CALL, ASM_CALL) say
+    # nothing about the return type.
+    words = [w for w in prefix.split()
+             if w not in ('static', 'inline', 'extern') and not re.fullmatch(r'[A-Z][A-Z0-9_]*', w)]
     params, depth, part = [], 0, ''
     for ch in params_text + ',':
         if ch == ',' and depth == 0:

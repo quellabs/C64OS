@@ -74,10 +74,10 @@ struct kxt_tag {
     const char           *name;     /* "NVME" */
     uint16_t              version, revision;
     const kxt_match_t *matches;  /* what it is for, ended by an empty entry */
-    bool (*probe)(const kxt_api_t *api, const device_t *device);
-    bool (*start)(const kxt_api_t *api, device_t *device);
-    void (*stop)(device_t *device);
-    void (*begin_io)(io_request_t *request);
+    bool (KXT_CALL *probe)(const kxt_api_t *api, const device_t *device);
+    bool (KXT_CALL *start)(const kxt_api_t *api, device_t *device);
+    void (KXT_CALL *stop)(device_t *device);
+    void (KXT_CALL *begin_io)(io_request_t *request);
 };
 ```
 
@@ -135,6 +135,28 @@ Version 2 has:
 | display (version 2) | `display_add`: the KERNAL shows its screen on the card from then on |
 
 Writing to the kernel log (`SHOW LOG`) and interrupts join the table later.
+
+## Calling convention
+
+Every function the KERNAL and an extension call in each other is called in
+the Microsoft x64 convention, whatever compiler built either side: the
+entries of the tag and of the extension API, and the functions handed
+over in them (a request's `reply`, a tick hook, `bounce_io`'s chunk
+function). They are all marked `KXT_CALL` in `src/shared/kxt.h`, and so is
+every function stored in one: `static KXT_CALL bool start(...)`. MinGW's
+GCC uses that convention anyway; a compiler whose own one is System V, as
+for ELF, would otherwise pass the arguments in other registers, and an
+extension it built would crash on a KERNAL built by the other.
+
+On the KERNAL's side each entry of the table is a small `api_*` function in
+`src/kernel/kxt_api.c` that calls the kernel's own, so the rest of the kernel
+keeps the compiler's convention. Extensions' tick hooks run through one
+timer hook there.
+
+`build.ps1` checks the marks: it has clang read all of `src` as if for an
+ELF target, where a function without `KXT_CALL` stored in such a pointer is
+an error. The assembly files have the same kind of boundary, marked
+`ASM_CALL` (`src/shared/abi.h`).
 
 ## Requests
 

@@ -263,7 +263,7 @@ src/
 │   ├── paging.c/h          page tables: map pages, physical memory window
 │   ├── cpuinfo.c/h         processor name (CPUID)
 │   └── pic.c/h             8259 interrupt controllers
-├── lib/                  freestanding C library bits (memset, memcpy, ...), PE32+ loader
+├── lib/                  freestanding C library bits (memset, memcpy, ...), image loader (PE32+)
 ├── gfx/                  drawing into the bitmap (plot, line, box, fill), linked into BASIC and programs
 ├── kxt/                  KERNAL extensions, one folder each, built to \EXTENSIONS\NAME.KXT
 │   ├── nvme/               NVMe SSDs

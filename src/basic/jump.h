@@ -13,13 +13,14 @@
 #ifndef SIXTYFOUR_BASIC_JUMP_H
 #define SIXTYFOUR_BASIC_JUMP_H
 
+#include "shared/abi.h"
 #include <stdint.h>
 
 typedef struct {
     uint64_t saved[30]; /* 10 registers, then xmm6-xmm15 (2 words each) */
 } basic_jump_t;
 
-__attribute__((returns_twice)) int basic_setjmp(basic_jump_t *jump);
-__attribute__((noreturn)) void     basic_longjmp(basic_jump_t *jump, int value);
+ASM_CALL __attribute__((returns_twice)) int basic_setjmp(basic_jump_t *jump);
+ASM_CALL __attribute__((noreturn)) void     basic_longjmp(basic_jump_t *jump, int value);
 
 #endif

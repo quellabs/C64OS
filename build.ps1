@@ -16,7 +16,11 @@
 #   4. jscpd                 copied code: any clone not in .jscpd-baseline.json
 #                            (settings in .jscpd.json); skipped with a warning
 #                            if not installed
-#   5. GCC -fanalyzer        path-sensitive bug finding, while compiling;
+#   5. clang, ELF target     calling conventions: every function stored in a
+#                            KXT_CALL or ASM_CALL pointer carries the mark
+#                            (docs/extensions.md); skipped with a warning
+#                            if clang is not installed
+#   6. GCC -fanalyzer        path-sensitive bug finding, while compiling;
 #                            compiler warnings are errors too (-Werror)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -108,6 +112,28 @@ if ($jscpd) {
     }
 } else {
     Write-Warning 'jscpd not found: copied code not checked (npm install -g jscpd)'
+}
+
+# Calling conventions: under MinGW the KXT_CALL and ASM_CALL marks change
+# nothing, so a missing one would only show with another compiler. clang
+# reads the sources as if for an ELF target (System V by default), where
+# storing a function without the mark in a marked pointer is an error.
+$clang     = Get-Command 'clang' -ErrorAction SilentlyContinue
+$llvmClang = 'C:\Program Files\LLVM\bin\clang.exe'
+if ($clang) {
+    $clang = $clang.Source
+} elseif (Test-Path $llvmClang) {
+    $clang = $llvmClang
+}
+if ($clang) {
+    Write-Host 'Checking calling conventions...'
+    $sources = Get-ChildItem $src -Recurse -Include '*.c'
+    Invoke-Tool $clang (@(
+        '-target', 'x86_64-unknown-none-elf', '-std=c11', '-ffreestanding', '-fsyntax-only',
+        '-I', $src, '-Wno-everything', '-Werror=incompatible-function-pointer-types'
+    ) + @($sources.FullName))
+} else {
+    Write-Warning 'clang not found: calling conventions not checked (winget install LLVM.LLVM)'
 }
 
 Write-Host 'Compiling (with GCC -fanalyzer)...'

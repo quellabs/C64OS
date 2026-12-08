@@ -25,6 +25,15 @@
 #define KXT_API_VERSION 2           /* 2: display_add */
 #define KXT_TICKS_HZ    60          /* timer ticks per second (api->ticks) */
 
+/* The calling convention of every function the KERNAL and an extension call
+ * in each other (the pointers below): the Microsoft x64 one, whatever
+ * compiler built either side. Without it, a compiler whose own convention
+ * differs (System V, the usual one for ELF) would pass the arguments in
+ * other registers, and an extension it built would crash on a KERNAL built
+ * by another. A function stored in one of these pointers is defined with
+ * KXT_CALL too: static KXT_CALL bool probe(...). */
+#define KXT_CALL __attribute__((ms_abi))
+
 /* ---- Devices ------------------------------------------------------------ */
 
 /* The bus a device sits on. */
@@ -129,8 +138,8 @@ struct io_request {
     void         *data;   /* kernel memory the command reads or fills */
     uint64_t      actual; /* how much was done; set by the extension */
     volatile bool done;
-    void          (*reply)(io_request_t *request); /* called when done; may be NULL */
-    void         *user;                            /* the sender's own */
+    void(KXT_CALL *reply)(io_request_t *request); /* called when done; may be NULL */
+    void *user;                                   /* the sender's own */
 };
 
 /* ---- Subsystems --------------------------------------------------------- */
@@ -152,7 +161,7 @@ typedef struct {
 /* For extensions that move data through a bounce buffer: moves n sectors
  * between the drive and the bounce buffer, from it when writing, into it
  * when reading. */
-typedef bool (*drive_chunk_t)(const drive_t *drive, uint64_t lba, uint32_t n, bool write);
+typedef bool(KXT_CALL *drive_chunk_t)(const drive_t *drive, uint64_t lba, uint32_t n, bool write);
 
 /* Descriptor types (USB 2.0 spec, table 9-5). */
 #define USB_DESC_DEVICE        1
@@ -203,7 +212,7 @@ typedef struct {
 
 /* ---- The extension API ----------------------------------------------------- */
 
-typedef void (*tick_hook_t)(void);
+typedef void(KXT_CALL *tick_hook_t)(void);
 
 /* The KERNAL's entry points for extensions, like the Amiga's SysBase. */
 typedef struct {
@@ -212,54 +221,54 @@ typedef struct {
     /* Memory: physically contiguous pages, zeroed (their physical address;
      * 0 if memory ran out), the kernel pointer to a physical address, and
      * device registers mapped uncached. */
-    uint64_t (*page_alloc)(uint64_t count);
-    void     (*page_free)(uint64_t phys, uint64_t count);
-    void    *(*phys_to_virt)(uint64_t phys);
-    void    *(*map_registers)(uint64_t phys, uint64_t size);
+    uint64_t(KXT_CALL *page_alloc)(uint64_t count);
+    void(KXT_CALL *page_free)(uint64_t phys, uint64_t count);
+    void *(KXT_CALL *phys_to_virt)(uint64_t phys);
+    void *(KXT_CALL *map_registers)(uint64_t phys, uint64_t size);
 
     /* PCI: configuration space, a BAR's address (0: none), and turning on
      * memory access and bus mastering. */
-    uint32_t (*pci_read32)(const device_t *device, uint8_t offset);
-    void     (*pci_write32)(const device_t *device, uint8_t offset, uint32_t value);
-    uint64_t (*pci_bar)(const device_t *device, int index);
-    void     (*pci_enable)(const device_t *device);
+    uint32_t(KXT_CALL *pci_read32)(const device_t *device, uint8_t offset);
+    void(KXT_CALL *pci_write32)(const device_t *device, uint8_t offset, uint32_t value);
+    uint64_t(KXT_CALL *pci_bar)(const device_t *device, int index);
+    void(KXT_CALL *pci_enable)(const device_t *device);
 
     /* Time: ticks since start-up (KXT_TICKS_HZ), waiting, and a function
      * to run on every tick (polling; false if there is no room). */
-    uint64_t (*ticks)(void);
-    void     (*delay_ms)(uint32_t ms);
-    bool     (*add_tick_hook)(tick_hook_t hook);
+    uint64_t(KXT_CALL *ticks)(void);
+    void(KXT_CALL *delay_ms)(uint32_t ms);
+    bool(KXT_CALL *add_tick_hook)(tick_hook_t hook);
 
     /* Requests: send one and go on, send one and wait (returns its error),
      * and reply to one (sets done, calls its reply). */
-    void    (*begin_io)(io_request_t *request);
-    int32_t (*do_io)(io_request_t *request);
-    void    (*reply)(io_request_t *request);
+    void(KXT_CALL *begin_io)(io_request_t *request);
+    int32_t(KXT_CALL *do_io)(io_request_t *request);
+    void(KXT_CALL *reply)(io_request_t *request);
 
     /* Block devices: add a drive; serve a CMD_READ or CMD_WRITE through a
      * bounce buffer, chunk by chunk, and reply to it (false: the request
      * is another command, and was not replied to). */
-    bool (*drive_add)(device_t *device, drive_t *drive);
-    bool (*bounce_io)(io_request_t *request, const drive_t *drive, void *bounce,
-                      uint32_t bounce_size, drive_chunk_t chunk);
+    bool(KXT_CALL *drive_add)(device_t *device, drive_t *drive);
+    bool(KXT_CALL *bounce_io)(io_request_t *request, const drive_t *drive, void *bounce,
+                              uint32_t bounce_size, drive_chunk_t chunk);
 
     /* Input: a keyboard was found; a key was pressed (ASCII or KEY_*). */
-    void (*keyboard_add)(void);
-    void (*keyboard_push)(int key);
+    void(KXT_CALL *keyboard_add)(void);
+    void(KXT_CALL *keyboard_push)(int key);
 
     /* USB: a host controller extension adds a device it gave an address (the
      * KERNAL reads what it is and offers it to the extensions); class
      * extensions run control transfers and read the configuration. */
-    device_t *(*usb_add)(device_t *host, const usb_place_t *place, void *unit);
-    bool      (*usb_control)(device_t *device, const usb_setup_t *setup, void *data);
-    bool      (*usb_request)(device_t *device, uint8_t type, uint8_t request, uint16_t value,
-                             uint16_t index);
-    bool      (*usb_read_config)(device_t *device, uint8_t *buf, uint16_t *total);
+    device_t *(KXT_CALL *usb_add)(device_t *host, const usb_place_t *place, void *unit);
+    bool(KXT_CALL *usb_control)(device_t *device, const usb_setup_t *setup, void *data);
+    bool(KXT_CALL *usb_request)(device_t *device, uint8_t type, uint8_t request, uint16_t value,
+                                uint16_t index);
+    bool(KXT_CALL *usb_read_config)(device_t *device, uint8_t *buf, uint16_t *total);
 
     /* Display (version 2): a graphics card whose modes can be set. The
      * KERNAL shows its screen on it from then on (false: it keeps the
      * screen the firmware set up). */
-    bool (*display_add)(device_t *device, display_t *display);
+    bool(KXT_CALL *display_add)(device_t *device, display_t *display);
 } kxt_api_t;
 
 /* ---- The tag ------------------------------------------------------------ */
@@ -282,10 +291,10 @@ struct kxt_tag {
 
     /* May it have the device (NULL: yes)? Take it over; stop using it;
      * start a request (NULL for an extension that takes none, such as a hub's). */
-    bool (*probe)(const kxt_api_t *api, const device_t *device);
-    bool (*start)(const kxt_api_t *api, device_t *device);
-    void (*stop)(device_t *device);
-    void (*begin_io)(io_request_t *request);
+    bool(KXT_CALL *probe)(const kxt_api_t *api, const device_t *device);
+    bool(KXT_CALL *start)(const kxt_api_t *api, device_t *device);
+    void(KXT_CALL *stop)(device_t *device);
+    void(KXT_CALL *begin_io)(io_request_t *request);
 };
 
 #endif

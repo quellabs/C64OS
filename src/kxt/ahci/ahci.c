@@ -311,7 +311,7 @@ static bool run_command(port_t *p) {
  * @param write  true to write the bounce buffer, false to read into it
  * @return       false on a device error
  */
-static bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
+static KXT_CALL bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
     port_t *p = drive->unit;
     build_command(p, write ? ATA_WRITE_DMA_EXT : ATA_READ_DMA_EXT, lba, (uint16_t)n,
                   n * drive->sector_size, write);
@@ -336,7 +336,7 @@ static bool port_flush(port_t *p) {
  *
  * @param request  the request; its unit is the port
  */
-static void begin_io(io_request_t *request) {
+static KXT_CALL void begin_io(io_request_t *request) {
     port_t *p      = request->unit;
     void   *bounce = api->phys_to_virt(p->bounce);
     if (api->bounce_io(request, &p->drive, bounce, BOUNCE_PAGES * PAGE, chunk)) {
@@ -544,7 +544,7 @@ static bool controller_start(device_t *d) {
  * @param device  the controller's PCI device
  * @return        false if it could not be used
  */
-static bool start(const kxt_api_t *kernal, device_t *device) {
+static KXT_CALL bool start(const kxt_api_t *kernal, device_t *device) {
     api = kernal;
     return controller_start(device);
 }

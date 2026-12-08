@@ -311,7 +311,7 @@ static void copy_trimmed(char *out, const uint8_t *in, size_t len) {
  * @param write  true to write the bounce buffer, false to read into it
  * @return       false on a device error
  */
-static bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
+static KXT_CALL bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
     const namespace_t *ns    = drive->unit;
     controller_t      *c     = ns->controller;
     uint32_t           bytes = n * drive->sector_size;
@@ -345,7 +345,7 @@ static bool namespace_flush(const namespace_t *ns) {
  *
  * @param request  the request; its unit is the namespace
  */
-static void begin_io(io_request_t *request) {
+static KXT_CALL void begin_io(io_request_t *request) {
     const namespace_t *ns     = request->unit;
     void              *bounce = api->phys_to_virt(ns->controller->bounce);
     if (api->bounce_io(request, &ns->drive, bounce, BOUNCE_PAGES * PAGE, chunk)) {
@@ -560,7 +560,7 @@ static void add_namespaces(controller_t *c) {
  * @param device  the controller's PCI device
  * @return        false if it could not be started
  */
-static bool start(const kxt_api_t *kernal, device_t *device) {
+static KXT_CALL bool start(const kxt_api_t *kernal, device_t *device) {
     api = kernal;
     if (controller_count == MAX_CONTROLLERS) {
         return false;

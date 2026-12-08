@@ -440,7 +440,7 @@ static bool stick_flush(stick_t *s) {
  *
  * @param request  the request; its unit is the stick
  */
-static void begin_io(io_request_t *request) {
+static KXT_CALL void begin_io(io_request_t *request) {
     stick_t *s     = request->unit;
     uint32_t count = (uint32_t)request->length;
     bool     ok;
@@ -525,7 +525,7 @@ static bool open_endpoints(const stick_t *s, const usb_endpoint_t *in, const usb
  * @param device  the USB device
  * @return        true if it is now a drive
  */
-static bool start(const kxt_api_t *kernal, device_t *device) {
+static KXT_CALL bool start(const kxt_api_t *kernal, device_t *device) {
     static uint8_t config[USB_CONFIG_MAX];
     uint16_t       total;
     usb_endpoint_t in, out;
