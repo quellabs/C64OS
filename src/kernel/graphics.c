@@ -27,10 +27,12 @@ int64_t graphics_mode(int32_t mode) {
  * @param width   pixels across
  * @param height  pixels down
  * @param depth   bits per pixel: 8, 16 or 32
+ * @param native  in the graphics card's memory, as a mode of its own, if
+ *                the card can show it
  * @return        false if there is not enough memory (the old bitmap stays)
  */
-static bool new_bitmap(uint32_t width, uint32_t height, uint32_t depth) {
-    if (!video_set_bitmap(width, height, depth)) {
+static bool new_bitmap(uint32_t width, uint32_t height, uint32_t depth, bool native) {
+    if (!video_set_bitmap(width, height, depth, native)) {
         return false;
     }
     console_reset_bitmap(depth == 8 ? 15 : 0xFFFFFF, 0);
@@ -53,7 +55,7 @@ int64_t graphics_set(uint32_t width, uint32_t height, uint32_t depth) {
     if (!video_bitmap_valid(width, height, depth)) {
         return KERNAL_ERR_BAD_ARGUMENT;
     }
-    return new_bitmap(width, height, depth) ? 0 : KERNAL_ERR_NO_MEMORY;
+    return new_bitmap(width, height, depth, true) ? 0 : KERNAL_ERR_NO_MEMORY;
 }
 
 /**
@@ -90,10 +92,11 @@ void graphics_suspend(void) {
  */
 void graphics_resume(void) {
     const video_bitmap_t *bm = video_bitmap();
-    bool changed             = bm->width != saved_bitmap.width || bm->height != saved_bitmap.height
-                               || bm->depth != saved_bitmap.depth;
+    bool changed = bm->width != saved_bitmap.width || bm->height != saved_bitmap.height
+                   || bm->depth != saved_bitmap.depth || bm->native != saved_bitmap.native;
     if (changed && saved_bitmap.width) {
-        new_bitmap(saved_bitmap.width, saved_bitmap.height, saved_bitmap.depth);
+        new_bitmap(saved_bitmap.width, saved_bitmap.height, saved_bitmap.depth,
+                   saved_bitmap.native);
     }
     video_set_mode(saved_mode);
 }

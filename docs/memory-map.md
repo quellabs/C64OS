@@ -115,10 +115,10 @@ a bitmap at the full resolution of an 8K screen later.
   RGB565; 8 bits an index into the palette. Today the kernel scales the
   bitmap up to fill the text area, by a whole factor where it fits (320x200
   shows 3 times as large on a 1280x800 screen), and shrinks one larger than
-  the screen; the border fills the rest. Planned: where the graphics card
-  can show the bitmap's size and depth, the bitmap gets a real video mode
-  of its own and fills the whole screen, and its pitch is the card's, which
-  may be more than the bytes of one row of pixels (docs/display.md).
+  the screen; the border fills the rest. With a display driver (QEMU's
+  standard VGA), a bitmap set with `SCREEN` or `SCREENRES` that the card
+  can show is a real video mode of its own: it fills the whole screen, and
+  `0xD0000000` is the card's memory, write-combining (docs/display.md).
 
 There is one text mode and any number of graphics modes. The mode register
 picks which of text memory and the bitmap is shown; the other keeps its

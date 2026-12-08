@@ -1,8 +1,8 @@
 /*
- * What the two halves of the video chip share: video.c (the framebuffer,
- * text memory and the refresh) and bitmap.c (the bitmap, its size, depth and
- * palette, and text drawn into it). Not for the rest of the kernel, which
- * uses video.h.
+ * What the parts of the video chip share: video.c (the framebuffer, text
+ * memory and the refresh), bitmap.c (the bitmap, its size, depth and
+ * palette, and text drawn into it) and display.c (the graphics card). Not
+ * for the rest of the kernel, which uses video.h.
  */
 #ifndef SIXTYFOUR_VIDEO_INTERNAL_H
 #define SIXTYFOUR_VIDEO_INTERNAL_H
@@ -23,13 +23,16 @@ video_rect_t   video_text_area(void);
 uint32_t       video_rgb_to_px(uint32_t rgb);
 void           video_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px);
 void           video_invalidate(void);
-void           video_map_public(uint64_t base, const void *virt, uint64_t size);
+void           video_map_public(uint64_t base, const void *virt, uint64_t size, uint64_t flags);
+bool           video_move_text(const display_t *card, display_mode_t *text);
 
 void         bitmap_init_palette(void);
 bool         bitmap_ready(void);
 video_rect_t bitmap_area(void);
 void         bitmap_put_regs(screen_regs_t *regs);
 void         bitmap_refresh(bool full, uint32_t cursor_col, uint32_t cursor_row, bool cursor);
+bool         bitmap_native(void);
+void         bitmap_cursor_off(void);
 
 uint32_t      bitmap_cols(void);
 uint32_t      bitmap_rows(void);
@@ -37,5 +40,11 @@ void          bitmap_put_char(uint32_t col, uint32_t row, screen_cell_t c);
 screen_cell_t bitmap_get_char(uint32_t col, uint32_t row);
 void          bitmap_clear_text(uint32_t fg, uint32_t bg);
 void          bitmap_scroll_up(uint32_t fg, uint32_t bg);
+
+bool     display_can_show(uint32_t width, uint32_t height, uint32_t depth);
+uint8_t *display_vram(void);
+void     display_show_text(void);
+void     display_show_bitmap(const video_bitmap_t *bitmap);
+void     display_set_palette(const uint32_t *palette);
 
 #endif

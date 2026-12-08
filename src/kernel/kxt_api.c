@@ -7,6 +7,7 @@
 #include "drivers/pci.h"
 #include "drivers/timer.h"
 #include "drivers/usb/usb.h"
+#include "drivers/video/video.h"
 #include "lib/lib.h"
 
 /**
@@ -143,4 +144,5 @@ const kxt_api_t kxt_api = {
     .usb_control     = usb_control,
     .usb_request     = usb_request,
     .usb_read_config = usb_read_config,
+    .display_add     = video_display_add,
 };

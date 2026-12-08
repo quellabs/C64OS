@@ -42,7 +42,7 @@ extension `.KXT`. Today these are all drivers:
 | `AHCI.KXT` | SATA drives |
 | `XHCI.KXT` | USB host controllers |
 | `USBHUB.KXT`, `USBKBD.KXT`, `USBMSC.KXT` | USB hubs, keyboards, mass storage |
-| `BOCHSVBE.KXT` | QEMU's standard VGA (docs/display.md); planned |
+| `BOCHSVBE.KXT` | QEMU's standard VGA: real video modes (docs/display.md) |
 
 The UEFI loader reads the folder next to the KERNAL and BASIC, while it
 still has the firmware's file access, and passes the files on in the boot
@@ -121,7 +121,7 @@ it, its name and version.
 the kernel, like the Amiga's `SysBase`. It has a version (`api` in the
 tag): entries are only ever added at the end, like the KERNAL jump table,
 and the kernel refuses an extension built for a version it does not have.
-Version 1 has:
+Version 2 has:
 
 | Group | Entries |
 |---|---|
@@ -132,6 +132,7 @@ Version 1 has:
 | block | `drive_add`; `bounce_io`, which serves a read or write through the driver's bounce buffer, chunk by chunk |
 | input | `keyboard_add`, `keyboard_push` |
 | USB | `usb_add` (for host controller drivers); `usb_control`, `usb_request`, `usb_read_config` (control transfers, for class drivers) |
+| display (version 2) | `display_add`: the KERNAL shows its screen on the card from then on |
 
 Writing to the kernel log (`SHOW LOG`) and interrupts join the table later.
 
@@ -184,7 +185,7 @@ Every subsystem has its commands:
 | block (`drives.c`) | `CMD_READ`, `CMD_WRITE`, `CMD_FLUSH` | a drive was added, with its size and model |
 | input | none yet (later: keyboard lights) | a keyboard was found; key presses |
 | USB, to a host controller | `CMD_USB_CONTROL`, `CMD_USB_BULK_OPEN`, `CMD_USB_BULK_IN`, `CMD_USB_BULK_OUT`, `CMD_USB_INTERRUPT_OPEN`, `CMD_USB_INTERRUPT_IN`; from a hub's driver `CMD_USB_SET_HUB`, `CMD_USB_ATTACH` (set up the device on a hub port) | a device was given an address |
-| display (docs/display.md, planned) | `CMD_MODES`, `CMD_SETMODE`, `CMD_PALETTE` | where VRAM is and how large |
+| display (docs/display.md) | `CMD_DISPLAY_SET_MODE`, `CMD_DISPLAY_PALETTE` | a card was found: where VRAM is, how large, the largest mode |
 
 Drives are numbered NVMe first, then SATA, then USB, each kind in the
 order found, so a disk of a later kind does not move the letters of the
@@ -213,8 +214,8 @@ would get the same requests through the same `begin_io`.
 ## Your own extension
 
 An extension is a folder in `src/kxt` with a tag, a match table and the
-functions, built with the same toolchain as a `.PRG`; the six drivers
-there are the examples, `usbhub` the smallest. (The SDK will get a
+functions, built with the same toolchain as a `.PRG`; the seven drivers
+there are the examples, `usbhub` and `bochsvbe` the smallest. (The SDK will get a
 template.) An extension is installed by copying it into `\EXTENSIONS\` and
 restarting; one with a known name and a higher version replaces the old
 one.
@@ -226,8 +227,8 @@ one.
    matching instead of a fixed start-up order.
 3. **The extension API**: done. Extensions call the kernel only through the
    table.
-4. **Extension files**: done for the six drivers. The Bochs VBE driver comes
-   as a new one (docs/display.md).
+4. **Extension files**: done for the six drivers, and the Bochs VBE
+   driver came as a seventh (docs/display.md).
 5. **Later:** `SHOW DEVICES`, devices plugged in while the machine runs,
    loading an extension then, interrupts, the kernel log, ring-3 drivers,
    and extensions that are not drivers.

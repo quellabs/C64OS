@@ -1,6 +1,7 @@
 #include "drivers/video/video_internal.h"
 #include "gfx/font.h"
 #include "lib/lib.h"
+#include "arch/x86_64/cpu.h"
 #include "arch/x86_64/paging.h"
 #include "kernel/memmap.h"
 #include "kernel/pages.h"
@@ -212,9 +213,20 @@ void video_refresh(void) {
     }
     busy = true;
 
-    uint32_t mode = check_regs();
-    bool     full = !shown_valid || mode != shown_mode;
-    if (full || regs->border != shown_border) {
+    /* A native bitmap is a mode of the card's own; anything else shows in
+     * the text screen's mode. */
+    uint32_t mode   = check_regs();
+    bool     native = mode == SCREEN_MODE_BITMAP && bitmap_native();
+    if (native) {
+        display_show_bitmap(video_bitmap());
+    } else {
+        bitmap_cursor_off();
+        display_show_text();
+    }
+
+    /* The border, where there is one. */
+    bool full = !shown_valid || mode != shown_mode;
+    if (!native && (full || regs->border != shown_border)) {
         shown_border = regs->border;
         draw_border(shown_border, mode == SCREEN_MODE_BITMAP ? bitmap_area() : video_text_area());
     }
@@ -271,15 +283,16 @@ bool video_init(const framebuffer_t *framebuffer) {
  * Maps memory the kernel already has at a public address, for programs.
  * Panics if a page table cannot be allocated.
  *
- * @param base  the public address, page-aligned
- * @param virt  the kernel's address of the memory, page-aligned
- * @param size  bytes; rounded up to whole pages
+ * @param base   the public address, page-aligned
+ * @param virt   the kernel's address of the memory, page-aligned
+ * @param size   bytes; rounded up to whole pages
+ * @param flags  more page flags: PAGE_WC for the card's memory, or 0
  */
-void video_map_public(uint64_t base, const void *virt, uint64_t size) {
+void video_map_public(uint64_t base, const void *virt, uint64_t size, uint64_t flags) {
     for (uint64_t off = 0; off < size; off += PAGE_SIZE) {
         uint64_t phys;
         if (!paging_translate((uint64_t)(uintptr_t)virt + off, &phys)
-            || !paging_map(base + off, phys, PAGE_WRITABLE | PAGE_USER)) {
+            || !paging_map(base + off, phys, PAGE_WRITABLE | PAGE_USER | flags)) {
             panic("?OUT OF MEMORY ERROR: CANNOT MAP THE SCREEN MEMORY");
         }
     }
@@ -299,9 +312,52 @@ void video_map(void) {
     /* From now on draw through memmap_init's write-combining mapping. */
     fb = (uint32_t *)(uintptr_t)(MEMMAP_FB_BASE + (fb_phys & (PAGE_SIZE - 1)));
 
-    video_map_public(SCREEN_REGS_BASE, &regs_page, PAGE_SIZE);
-    video_map_public(SCREEN_TEXT_BASE, text_ram, text_bytes);
-    video_set_bitmap(info.cols * 8, info.rows * 8, 32);
+    video_map_public(SCREEN_REGS_BASE, &regs_page, PAGE_SIZE, 0);
+    video_map_public(SCREEN_TEXT_BASE, text_ram, text_bytes, 0);
+    video_set_bitmap(info.cols * 8, info.rows * 8, 32, false);
+}
+
+/**
+ * Moves the text screen into a graphics card's memory (VRAM), which then
+ * replaces the framebuffer at MEMMAP_FB_BASE, all of it, write-combining.
+ * The text screen goes as high as the card can show it from, so the room
+ * below it is free for a native bitmap. Panics if a page table cannot be
+ * allocated.
+ *
+ * @param card  the card
+ * @param text  receives the mode that shows the text screen
+ * @return      false, changing nothing, if the card does not hold the
+ *              framebuffer or the screen is not 32 bits per pixel
+ */
+bool video_move_text(const display_t *card, display_mode_t *text) {
+    uint64_t size  = card->vram_size < MEMMAP_FB_MAX ? card->vram_size : MEMMAP_FB_MAX;
+    uint64_t row   = (uint64_t)pitch * 4;
+    uint64_t bytes = row * info.height;
+    if (fb_phys < card->vram_phys || fb_phys + bytes > card->vram_phys + size) {
+        return false;
+    }
+
+    /* The highest whole row the card can start a mode at. */
+    uint64_t start = (size - bytes) / row;
+    start          = start > card->max_start_rows ? card->max_start_rows : start;
+    start *= row;
+
+    /* Remap with interrupts off, so the refresh never draws in between. */
+    uint64_t flags = cpu_irq_save();
+    for (uint64_t off = 0; off < size; off += PAGE_SIZE) {
+        uint64_t old;
+        paging_unmap(MEMMAP_FB_BASE + off, &old);
+        if (!paging_map(MEMMAP_FB_BASE + off, card->vram_phys + off, PAGE_WRITABLE | PAGE_WC)) {
+            panic("?OUT OF MEMORY ERROR: CANNOT MAP THE GRAPHICS CARD");
+        }
+    }
+    fb_phys     = card->vram_phys + start;
+    fb          = (uint32_t *)(uintptr_t)(MEMMAP_FB_BASE + start);
+    shown_valid = false;
+    cpu_irq_restore(flags);
+
+    *text = (display_mode_t){ info.width, info.height, 32, (uint32_t)row, start };
+    return true;
 }
 
 /**

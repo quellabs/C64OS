@@ -22,8 +22,8 @@
 #include <stdint.h>
 
 #define KXT_MAGIC       0x58343653u /* "S64X", in the tag */
-#define KXT_API_VERSION 1
-#define KXT_TICKS_HZ    60 /* timer ticks per second (api->ticks) */
+#define KXT_API_VERSION 2           /* 2: display_add */
+#define KXT_TICKS_HZ    60          /* timer ticks per second (api->ticks) */
 
 /* ---- Devices ------------------------------------------------------------ */
 
@@ -102,6 +102,9 @@ enum {
     CMD_USB_BULK_OUT,        /* data holds length bytes (USB_BULK_MAX at most); actual */
     CMD_USB_SET_HUB,         /* offset: number of ports | TT think time << 8 */
     CMD_USB_ATTACH,          /* offset: hub port | speed << 8: set up the device there */
+
+    CMD_DISPLAY_SET_MODE = 0x200, /* data: the display_mode_t to show */
+    CMD_DISPLAY_PALETTE,          /* offset: first entry; length: entries; data: 0x00RRGGBB each */
 };
 
 /* What went wrong with a request (its error). */
@@ -178,6 +181,26 @@ typedef struct {
     uint8_t  interval;   /* bInterval: how often to poll, in the speed's units */
 } usb_endpoint_t;
 
+/* A video mode: what the card shows, from where in its memory (VRAM). */
+typedef struct {
+    uint32_t width, height; /* pixels */
+    uint32_t depth;         /* bits per pixel: 8 (palette), 16 (RGB565), 32 (0x00RRGGBB) */
+    uint32_t pitch;         /* bytes from one row to the next in VRAM */
+    uint64_t start;         /* the top-left pixel's offset in VRAM */
+} display_mode_t;
+
+/* A graphics card, as its driver adds it (api->display_add). The driver
+ * keeps it alive for good. */
+typedef struct {
+    uint64_t  vram_phys, vram_size; /* the card's memory: its physical address, bytes */
+    uint32_t  max_width;            /* the largest mode, in pixels */
+    uint32_t  max_height;
+    uint32_t  width_step;     /* a mode's width is a multiple of this */
+    uint32_t  max_start_rows; /* a mode's start is at most this many of its rows in */
+    device_t *device;         /* set by display_add */
+    void     *unit;           /* the driver's own: passed in each request */
+} display_t;
+
 /* ---- The extension API ----------------------------------------------------- */
 
 typedef void (*tick_hook_t)(void);
@@ -232,6 +255,11 @@ typedef struct {
     bool      (*usb_request)(device_t *device, uint8_t type, uint8_t request, uint16_t value,
                              uint16_t index);
     bool      (*usb_read_config)(device_t *device, uint8_t *buf, uint16_t *total);
+
+    /* Display (version 2): a graphics card whose modes can be set. The
+     * KERNAL shows its screen on it from then on (false: it keeps the
+     * screen the firmware set up). */
+    bool (*display_add)(device_t *device, display_t *display);
 } kxt_api_t;
 
 /* ---- The tag ------------------------------------------------------------ */

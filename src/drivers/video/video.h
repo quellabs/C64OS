@@ -23,8 +23,13 @@
  * graphics modes. Bitmap colours are in the bitmap's form: a palette index
  * at 8 bits, otherwise 0x00RRGGBB.
  *
+ * With a display driver (docs/display.md) the screen moves into the
+ * graphics card's memory, and a bitmap the card can show as a mode of its
+ * own (a native bitmap) is that memory: shown, the card switches to its
+ * size and depth, without a border, and nothing is copied or scanned.
+ *
  * video.c holds the framebuffer, text memory and the refresh; bitmap.c the
- * bitmap.
+ * bitmap; display.c the graphics card.
  */
 #ifndef SIXTYFOUR_VIDEO_H
 #define SIXTYFOUR_VIDEO_H
@@ -32,6 +37,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "shared/boot_info.h" /* framebuffer_t, pixel_format_t */
+#include "shared/kxt.h"
 #include "shared/screen.h"
 
 /* The kernel's own colours (0x00RRGGBB); any other colour works as well. */
@@ -51,6 +57,7 @@ typedef struct {
     uint32_t width, height; /* in pixels; 0 if there is no bitmap */
     uint32_t depth;         /* bits per pixel: 8, 16 or 32 */
     uint32_t pitch;         /* bytes per row */
+    bool     native;        /* in the graphics card's memory, shown as a mode of its own */
 } video_bitmap_t;
 
 bool                video_init(const framebuffer_t *fb);
@@ -70,8 +77,10 @@ void          video_clear(uint32_t fg, uint32_t bg);
 void          video_scroll_up(uint32_t fg, uint32_t bg);
 void          video_set_cursor(uint32_t col, uint32_t row, bool visible);
 
-bool                  video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth);
-bool                  video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth);
+bool video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth);
+bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, bool native);
 const video_bitmap_t *video_bitmap(void);
+
+bool video_display_add(device_t *device, display_t *display);
 
 #endif

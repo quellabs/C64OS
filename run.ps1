@@ -12,6 +12,11 @@
 # It is built only if it doesn't exist (or with -NewDisk), so changes made to
 # it in the VM are kept.
 #
+# The graphics card is QEMU's standard VGA with 64 MiB of memory, which the
+# Bochs VBE driver (BOCHSVBE.KXT) uses for real video modes (docs/display.md).
+# The window scales each mode to its size (zoom-to-fit), so SCREEN 13's
+# 320x200 is not a tiny window.
+#
 # There is also a USB controller (xHCI) with a tablet on it, for SHOW USB.
 # To type on a USB keyboard instead of PS/2, add one:
 #   .\run.ps1 -device usb-kbd,bus=xhci.0
@@ -39,6 +44,7 @@ $diskPath = $disk -replace '\\', '/'
 
 & (Join-Path $qemuDir 'qemu-system-x86_64.exe') `
     -machine q35 -m 256M `
+    -vga none -device "VGA,vgamem_mb=64" -display "gtk,zoom-to-fit=on" `
     -drive "if=pflash,format=raw,readonly=on,file=$firmware" `
     -drive "format=raw,file=fat:rw:$esp" `
     -drive "if=none,id=disk0,format=raw,file=$diskPath" `

@@ -31,11 +31,14 @@ not.
   write shows up on screen by itself. 8×8 font, scaled to the resolution
   (about 45 rows), border, blinking cursor. One text mode, and graphics
   modes of any size (8 to 4096 pixels each way) at 8 bits (with a
-  256-colour palette), 16 or 32 bits, scaled up to fill the screen. The
-  bitmap shows instead of the text (the text stays and comes back), is drawn
-  on by the program itself, with the drawing library `src/gfx` (plot, line,
-  box, fill) or directly, and text printed while
-  it is shown is drawn into it
+  256-colour palette), 16 or 32 bits, scaled up to fill the screen. On
+  QEMU's standard VGA a bitmap set with `SCREEN` or `SCREENRES` becomes a
+  real video mode where the card can show it (Bochs VBE driver,
+  docs/display.md): `SCREEN 13` is 320x200 at 8 bits on the card, drawn
+  straight into its memory. The bitmap shows instead of the text (the text
+  stays and comes back), is drawn on by the program itself, with the drawing
+  library `src/gfx` (plot, line, box, fill) or directly, and text printed
+  while it is shown is drawn into it
 - Screen editor: move the cursor anywhere and press RETURN to enter the line under it.
   A line longer than the screen is wide runs on over the next rows and is entered
   whole, from any of its rows (the C64's line link table); typing past the edge of
@@ -248,8 +251,9 @@ src/
 │   ├── drives.c/h          list of drives (disks); reading and writing them by request
 │   ├── usb/usb.c/h         USB core: devices the host controller finds, offered to drivers
 │   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
-│       ├── video.c/h
-│       └── font8x8.c, font.h
+│       ├── video.c/h       text memory, the border and the refresh
+│       ├── bitmap.c        the bitmap: offscreen in RAM, or native in the card's memory
+│       └── display.c       the graphics card a display driver added: its modes and palette
 ├── arch/x86_64/          CPU-specific code
 │   ├── entry.asm           kernel_entry: kernel stack, calls kernel_main
 │   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, ring 3 entry/exit, syscall entry
@@ -264,12 +268,13 @@ src/
 │   ├── nvme/               NVMe SSDs
 │   ├── ahci/               SATA disks (AHCI)
 │   ├── xhci/               USB host controllers (xHCI)
-│   └── usbhub/, usbkbd/, usbmsc/   USB hubs, keyboards, mass storage
+│   ├── usbhub/, usbkbd/, usbmsc/   USB hubs, keyboards, mass storage
+│   └── bochsvbe/           QEMU's standard VGA: real video modes
 ├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point), check.c (test helpers)
 └── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
 ├── basic.md              BASIC: the language, its statements and functions, how it differs from FreeBASIC
-├── display.md            planned: real video modes, native bitmaps
+├── display.md            the display: real video modes, native and offscreen bitmaps
 ├── extensions.md         KERNAL extensions (.KXT): tags, matching, requests, the extension API
 ├── kernel-boundary.md    what goes in the kernel and what stays out
 ├── memory-map.md         the address space: what lives where

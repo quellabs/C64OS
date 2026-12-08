@@ -1,8 +1,11 @@
 # The display
 
-*Planned. Today there is one display mode, the one the firmware set at
-boot (32 bits per pixel); every bitmap is drawn into it, scaled, and is
-compared with what the screen shows on every tick, row by row.*
+*Partly built. The Bochs VBE driver (`src/kxt/bochsvbe`, `BOCHSVBE.KXT`)
+and native bitmaps work: a bitmap the card can show is a real video mode in
+its memory. Still to come: tracking written pages for offscreen bitmaps
+(they are still compared row by row on every tick), `SCREENLIST`,
+`SCREENLOCK`, `SCREENSYNC`, pages, and the GOP driver's copy on a switch.
+With the GOP driver every bitmap is offscreen, as before.*
 
 Programs see the screen as memory (docs/memory-map.md): registers at
 `0x00001000`, text memory at `0x00010000` and the bitmap at `0xD0000000`.
@@ -17,11 +20,17 @@ leaves behind. GOP can switch modes (`SetMode`), but only before
 `ExitBootServices`; after that the firmware is gone, and only a driver that
 knows the graphics card can change its resolution or depth. So the KERNAL
 gets display drivers, KERNAL extensions like the others (docs/extensions.md),
-behind one small interface (display commands to the driver):
+behind one small interface. The driver hands the KERNAL the card
+(`api->display_add` with a `display_t`: where its memory (VRAM) is, how
+large, the largest mode, the width step and how far into VRAM a mode may
+start), and is then sent two commands:
 
-- which modes the card can show (size, depth),
-- set a mode, with where in the card's memory (VRAM) the picture starts,
-- set palette entries, for 8-bit modes.
+- `CMD_DISPLAY_SET_MODE`: show a mode (`display_mode_t`: size, depth,
+  pitch, and where in VRAM the picture starts),
+- `CMD_DISPLAY_PALETTE`: set palette entries, for 8-bit modes.
+
+Which modes the card can show is worked out in the KERNAL from the
+`display_t` for now; a command that lists them comes with `SCREENLIST`.
 
 The video code above it (text, bitmap, the tick) does not know which driver
 it talks to. Two drivers are planned:
@@ -29,7 +38,7 @@ it talks to. Two drivers are planned:
 | Driver | Where | Modes |
 |---|---|---|
 | **Bochs VBE** | QEMU's standard VGA (`-vga std`, the q35 default, what `run.ps1` uses), Bochs | any size, 8, 16 and 32 bits, a real 8-bit palette |
-| **GOP** | everything else | the one mode set at boot, as now |
+| **GOP** | everything else | the one mode set at boot; part of the KERNAL (`src/drivers/video`), not a file |
 
 QEMU is the target for now. Real PCs keep the GOP driver; native
 modesetting for real hardware (Intel's display engine is documented) would
@@ -42,8 +51,9 @@ QEMU's standard VGA is PCI device `1234:1111`, class `0300`. Its registers
 are the Bochs "DISPI" interface, documented in Bochs' `vbe.h` and QEMU's
 `hw/display/vga.c`:
 
-- **BAR 0** is VRAM, 16 MiB by default (`vgamem_mb`). The whole of it is the
-  framebuffer at `0xE0000000`, mapped write-combining for the kernel.
+- **BAR 0** is VRAM, 16 MiB by default (`vgamem_mb`). Once the driver
+  has added the card, the whole of it is the framebuffer at `0xE0000000`,
+  mapped write-combining for the kernel.
 - **BAR 2** holds the registers: the DISPI registers at `0x500`, 16 bits
   each at `0x500 + index * 2`, and the VGA ports `0x3C0`-`0x3DF` at `0x400`.
   The same registers are also at I/O ports `0x1CE` (index) and `0x1CF`
@@ -62,10 +72,16 @@ are the Bochs "DISPI" interface, documented in Bochs' `vbe.h` and QEMU's
 | 10 | `VIDEO_MEMORY_64K` | VRAM size in 64 KiB units |
 
 Setting a mode: `ENABLE` off, `XRES`, `YRES`, `BPP`, then `ENABLE` with on,
-linear framebuffer and keep-VRAM, then `VIRT_WIDTH` and the offsets. The
-driver reads `XRES` and `YRES` back: the card may refuse or round a size
-(QEMU rounds the width to a multiple of 8). A size it cannot show exactly is
-not a real mode (see "Offscreen" below).
+linear framebuffer, keep-VRAM and 8-bit DAC, then `VIRT_WIDTH` and the
+offsets. The driver reads all of them back: the card may refuse or round a
+size (QEMU rounds the width down to a multiple of 8). The KERNAL only asks
+for widths that are a multiple of 8 and sizes within the largest mode,
+which the driver reads at start-up (`ENABLE` with `0x02`); any other
+bitmap is offscreen (see below).
+
+The driver takes only a VGA-compatible card (PCI class 03, subclass 00).
+QEMU's `bochs-display` has the same IDs but subclass 80 and no VGA ports,
+so no DAC: it keeps the GOP screen.
 
 The pixels in VRAM have SIXTYFOUR's forms: 32 bits `0x00RRGGBB` (BGRX in
 memory), 16 bits RGB565, 8 bits a palette index. The palette is the VGA's
@@ -90,26 +106,41 @@ Text memory and the bitmap each get their own part of VRAM, so neither has
 to be copied when the mode changes:
 
 ```
-VRAM  0                      text screen (e.g. 1280x800x4 = 4000 KiB)
-      next page boundary     the bitmap (e.g. 320x200x1 = 63 KiB)
-      ...                    free: room for more pages later
+VRAM  0                      the bitmap (e.g. 320x200x1 = 63 KiB)
+      ...                    free for a larger bitmap
+      high up, on a row      text screen (e.g. 1280x800x4 = 4000 KiB)
 ```
 
-The bitmap starts on a 4 KiB boundary and on a VRAM row (`Y_OFFSET`), so
-`0xD0000000` maps exactly onto its first pixel. Switching is a mode set plus
-the offsets: from text to graphics, `XRES`/`YRES`/`BPP` of the bitmap and
-`Y_OFFSET` of its row; back to text, the text screen's mode and offset 0.
-That happens when the mode register changes, through `k_gfx_mode` or a
-`POKE`, in the system call or on the next tick. The picture in either part
-stays where it is, so a program can draw into its bitmap while text is
-shown and find it unchanged when it shows it again.
+The bitmap starts at VRAM's first byte, so `0xD0000000` maps exactly onto
+its first pixel and its mode needs no offsets. The text screen goes as high
+as the card can show it from. When the driver adds the card, the KERNAL
+moves the text screen there and redraws it; until then it is where the
+firmware put it, at the start. The text screen sits on top rather than
+first because a mode can start at most 12000 rows into VRAM (QEMU keeps
+`Y_OFFSET` within the largest height): rows of a 320-pixel 8-bit bitmap are
+320 bytes, so a bitmap above a 4 MB text screen would be out of reach,
+while the text screen's long rows reach 60 MB.
 
-A bitmap is in VRAM when it fits next to the text screen, which leaves
-about 12 MiB with QEMU's default 16 MiB: 1920x1080 at 32 bits fits, 4096x4096
-does not. `run.ps1` will give the card 64 MiB (`-vga none -device
+Switching is a mode set: from text to graphics, the bitmap's
+`XRES`/`YRES`/`BPP` with offsets 0; back to text, the text screen's mode
+and `Y_OFFSET` of its row. The refresh asks for the mode on every tick,
+and the card is told when it changes, within a tick of the mode register
+changing (`k_gfx_mode` or a `POKE`). The picture in either part stays where
+it is, so a program can draw into its bitmap while text is shown and find
+it unchanged when it shows it again.
+
+A bitmap is in VRAM when it fits below the text screen, which leaves about
+12 MiB with QEMU's default 16 MiB: 1920x1080 at 32 bits fits, 4096x4096
+does not. `run.ps1` gives the card 64 MiB (`-vga none -device
 VGA,vgamem_mb=64`). QEMU's window takes the size of the mode, so a 320x200
-mode would be a tiny window: `run.ps1` will also turn on zoom-to-fit
+mode would be a tiny window: `run.ps1` also turns on zoom-to-fit
 (`-display gtk,zoom-to-fit=on`).
+
+The bitmap a program starts with, before any `SCREEN` or `SCREENRES` (the
+text area's size, 32 bits), stays offscreen even where the card could show
+it: switching between it and text keeps the border and the window's size,
+as on the C64. Only `SCREEN` and `SCREENRES` (`k_gfx_set`) make native
+bitmaps.
 
 ## How the bitmap reaches the screen
 
@@ -119,14 +150,19 @@ tell which; they find the bitmap's size, depth and pitch in the registers.
 - **Native: VRAM.** A bitmap the card can show as a mode of its own is
   mapped straight onto its part of VRAM, write-combining. A write lands on
   the monitor; nothing is copied or scanned. Its pitch is the card's.
-  Text the KERNAL prints is drawn into it with the 8x8 font, as now; the
-  cursor, shown while a line is typed, is drawn into the pixels inverted
-  and inverted back when it moves or goes off.
+  Text the KERNAL prints is drawn into it with the 8x8 font, as offscreen;
+  the cursor, shown while a line is typed, is drawn into the pixels (the
+  cell's colours swapped, other pixels inverted) and taken out when it
+  moves or goes off: each pixel it drew that nothing has drawn over since
+  gets its old value back. The KERNAL takes it out before it prints or
+  scrolls, with interrupts off, so a scroll never moves it.
 - **Offscreen: RAM.** A bitmap the card cannot show (a size it rounds, or
-  one too big for VRAM), and every bitmap with the GOP driver except a
-  32-bit one exactly the screen's size, is RAM. The tick draws it into the
-  current mode, scaled into the text area as now, with the border around it.
-  It draws only the rows on pages written since the last tick: the CPU sets
+  one too big for VRAM), the bitmap a program starts with, and every bitmap
+  with the GOP driver (later: except a 32-bit one exactly the screen's
+  size), is RAM. The tick draws it into the text screen's mode, scaled into
+  the text area, with the border around it. Today it compares every row
+  with what it drew; planned: it draws only the rows on pages written since
+  the last tick: the CPU sets
   the *dirty* bit in a page's page-table entry when the page is written
   (Intel SDM vol. 3, 4.8). The tick reads and clears these bits, about one
   per 4 KiB of bitmap, and redraws the rows of the dirty pages, so a bitmap
