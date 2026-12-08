@@ -1103,6 +1103,8 @@ static basic_error_code_t count_error(const builtin_t *sig) {
  * Checks an argument of an overloaded run-time procedure (LEFT, HEX ...)
  * against its parameter's type: a string for a number or a number for a
  * string fits none of its overloads (NO MATCHING OVERLOADED FUNCTION).
+ * What a ZSTRING PTR points to fits a number's as a UBYTE, as fbc scores
+ * it, and so is a TYPE MISMATCH once one is chosen.
  *
  * @param s       the analysis
  * @param sig     the procedure's signature
@@ -1116,6 +1118,9 @@ static void expect_overload_fits(semantic_t *s, const builtin_t *sig, const ast_
     }
     if (arg->flags & AST_HALTED) {
         semantic_raise_early(s, BASIC_ERR_NO_MATCHING_OVERLOAD, arg->line); /* LEFT("a", */
+    }
+    if (letter == 'D' && pointer_reaches_zstring(arg)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line); /* HEX(*z): fits, then fails */
     }
     if ((letter == 'D' && arg->type == TYPE_STRING)
         || (letter == 'S' && arg->type == TYPE_DOUBLE)) {

@@ -320,6 +320,25 @@ static int pointer_score(semantic_t *s, const ast_node_t *arg, const ast_node_t 
 }
 
 /**
+ * How well what a ZSTRING PTR points to (*z, z[i]) fits a number
+ * parameter: as fbc scores it (hCalcTypesDiff), as its first character's
+ * UBYTE would; the call then stops at it, a TYPE MISMATCH, as fbc's does.
+ * Any other string, or value of another type, does not fit.
+ *
+ * @param arg    the argument, checked: not of the parameter's type
+ * @param param  the parameter's DECL
+ * @return       the score; -1 if it does not fit
+ */
+static int zstring_score(const ast_node_t *arg, const ast_node_t *param) {
+    bool number = semantic_keyword_type(param->op) == TYPE_DOUBLE && param->op != TOK_PTR
+                  && !semantic_enum(param);
+    if (!number || !pointer_reaches_zstring(arg)) {
+        return -1;
+    }
+    return convert_score(param->op, NULL, TOK_UBYTE, NULL);
+}
+
+/**
  * How well an argument fits a parameter.
  *
  * @param s      the analysis
@@ -359,7 +378,7 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
         return record_score(s, arg, record);
     }
     if (type != want) {
-        return -1;
+        return zstring_score(arg, param);
     }
     if (level) {
         return readonly_score(arg, param, CONVERT_FULL - CONVERT_LEVEL * (int)level);

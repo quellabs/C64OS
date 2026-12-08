@@ -17984,6 +17984,35 @@ static void test_swap_pointers(void) {
 }
 
 /**
+ * Tests what a ZSTRING PTR points to among overloads: it fits a number
+ * parameter as its first character's UBYTE, as fbc scores it, so the one
+ * chosen stops at it, TYPE MISMATCH; a STRING parameter fits it better.
+ */
+static void test_zstring_pointer_overloads(void) {
+    static const char z[] = "DIM s AS STRING = \"12\"\n"
+                            "DIM z AS ZSTRING PTR = STRPTR(s)\n";
+    char              buf[512];
+    snprintf(buf, sizeof buf, "%sPRINT HEX(*z)", z);
+    CHECK(stops(buf, BASIC_ERR_TYPE_MISMATCH, 3));
+    snprintf(buf, sizeof buf, "%sPRINT BIN(z[1], 2)", z);
+    CHECK(stops(buf, BASIC_ERR_TYPE_MISMATCH, 3));
+    snprintf(buf, sizeof buf, "%sPRINT LEFT(\"abc\", *z)", z);
+    CHECK(stops(buf, BASIC_ERR_TYPE_MISMATCH, 3));
+    snprintf(buf, sizeof buf, "%sPRINT HEX(s)", z);
+    CHECK(stops(buf, BASIC_ERR_NO_MATCHING_OVERLOAD, 3));
+    snprintf(buf, sizeof buf,
+             "%sSUB g OVERLOAD (n AS INTEGER)\nEND SUB\n"
+             "SUB g OVERLOAD (d AS DOUBLE)\nEND SUB\ng(*z)",
+             z);
+    CHECK(stops(buf, BASIC_ERR_TYPE_MISMATCH, 7));
+    snprintf(buf, sizeof buf,
+             "%sSUB g OVERLOAD (n AS INTEGER)\n  PRINT \"int\"\nEND SUB\n"
+             "SUB g OVERLOAD (t AS STRING)\n  PRINT \"str\"\nEND SUB\ng(*z): g(z[1])",
+             z);
+    CHECK(prints(buf, "str\nstr\n"));
+}
+
+/**
  * SUBs and FUNCTIONs of one name, the first written OVERLOAD: the one that
  * fits the arguments best runs, by their count and types, SUBs and
  * FUNCTIONs mixed; OVERLOAD on member procedures, constructors and
@@ -28723,6 +28752,7 @@ void test_interpreter(void) {
     test_literal_addresses();
     test_zstring_pointer_bytes();
     test_swap_pointers();
+    test_zstring_pointer_overloads();
     test_fixed_string_pointers();
     test_procedure_pointer_errors();
     test_member_procedure_pointers();

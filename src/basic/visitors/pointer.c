@@ -512,6 +512,18 @@ bool pointer_index(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Whether an expression is what a ZSTRING PTR points to (*z, z[i]), a
+ * string fbc also takes as its first character's code.
+ *
+ * @param node  the expression, checked
+ * @return      true if it is
+ */
+bool pointer_reaches_zstring(const ast_node_t *node) {
+    const symbol_t *target = node->kind == AST_DEREF ? node->symbol : NULL;
+    return target && target->type == TYPE_STRING && (target->flags & SYM_ZSTRING) && !target->width;
+}
+
+/**
  * Makes what a ZSTRING PTR points to (*z, z[i]) its first character, a
  * UBYTE, where it meets a number: fbc takes a ZSTRING a pointer reaches as
  * a UBYTE then (ast-node-bop.bas, astNewBOP; astNewASSIGN), so z[0] = 65
@@ -523,19 +535,19 @@ bool pointer_index(semantic_t *s, ast_node_t *node) {
  * @return      true if it was one, now a number
  */
 bool pointer_byte(semantic_t *s, ast_node_t *node) {
-    const symbol_t *target = node->kind == AST_DEREF ? node->symbol : NULL;
-    if (!target || target->type != TYPE_STRING || !(target->flags & SYM_ZSTRING) || target->width) {
+    if (!pointer_reaches_zstring(node)) {
         return false;
     }
-    symbol_t *byte = ast_alloc(s->symbols->arena, sizeof(symbol_t), node->line);
-    *byte          = (symbol_t){ .kind = SYM_VARIABLE, .line = node->line };
-    byte->type     = TYPE_DOUBLE;
-    byte->declared = TOK_UBYTE;
-    byte->flags    = target->flags & SYM_READONLY;
-    byte->size     = 1;
-    byte->align    = 1;
-    node->symbol   = byte;
-    node->type     = TYPE_DOUBLE;
+    const symbol_t *target = node->symbol;
+    symbol_t       *byte   = ast_alloc(s->symbols->arena, sizeof(symbol_t), node->line);
+    *byte                  = (symbol_t){ .kind = SYM_VARIABLE, .line = node->line };
+    byte->type             = TYPE_DOUBLE;
+    byte->declared         = TOK_UBYTE;
+    byte->flags            = target->flags & SYM_READONLY;
+    byte->size             = 1;
+    byte->align            = 1;
+    node->symbol           = byte;
+    node->type             = TYPE_DOUBLE;
     node->flags |= AST_BYTE;
     return true;
 }

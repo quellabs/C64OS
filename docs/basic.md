@@ -1448,7 +1448,10 @@ code, a `UBYTE`, as in FreeBASIC: `zp[0] = 65` puts in an "A" (a number
 is rounded and wrapped as for a `UBYTE`), `zp[i] -= 32`, `zp[i] <> 0`,
 `n = zp[1]` and `ABS(*zp)` (the math functions) work with codes; with a
 string, `zp[1] + "x"` or `zp[1] & "!"`, it is still the text. It is not
-passed to a number parameter (`?TYPE MISMATCH ERROR`, as in fbc).
+passed to a number parameter (`?TYPE MISMATCH ERROR`, as in fbc): among
+overloads it fits one as a `UBYTE` would, so `HEX(*zp)` or a call of the
+program's overloads taking numbers chooses one and stops there with
+`?TYPE MISMATCH ERROR`; a `STRING` parameter fits it better.
 Pointers compare with each other and with numbers. A pointer of one type
 may be given another's value, or a number's, as fbc allows with a
 warning. `p + q`, `n - p`, `p * 2` or `p - q` of different types are
