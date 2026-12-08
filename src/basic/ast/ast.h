@@ -416,7 +416,7 @@ enum {
     AST_CHECKED     = 1 << 15, /* a SIGNATURE whose parameters' values are checked */
     AST_ALONE       = 1 << 15, /* an INDIRECT that is a statement: its value is not used */
     AST_DISCARD     = 1 << 15, /* a COMMAND that calls the function of its name, its value let
-                                  go (DIR in a program, SixtyFour.Peek32) */
+                                  go (DIR in a program) */
     AST_WRITE       = 1 << 16, /* a PRINT that is WRITE */
     AST_ZSTRING     = 1 << 16, /* a DECL, CONVERT, alias TYPE, FUNCTION or DECLARE whose
                                   type is ZSTRING * n (op TOK_STRING, c the length) */

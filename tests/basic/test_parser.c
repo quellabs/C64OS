@@ -154,13 +154,14 @@ static void test_simple_statements(void) {
                   "(= border 1) (= drive 2) (CALL show 3)"));
     CHECK(tree_is("CD x", "(CALL CD x)"));
     CHECK(tree_is("DIR \"*.TXT\"", "(DIR \"*.TXT\")"));
-    CHECK(tree_is("SixtyFour.Poke32 $1004, 5: sixtyfour.BORDER(2): SIXTYFOUR.Drive",
+    CHECK(tree_is("POKE32 $1004, 5: sixtyfour.BORDER(2): SIXTYFOUR.Drive",
                   "(POKE32 4100 5) (BORDER 2) (DRIVE)"));
-    CHECK(tree_is("x = SixtyFour.Drive() + SixtyFour.Cd + HEX(SixtyFour.Peek32(4))",
+    CHECK(tree_is("x = SixtyFour.Drive() + SixtyFour.Cd + HEX(PEEK32(4))",
                   "(= x (+ (+ DRIVE() CD) HEX(PEEK32(4))))"));
     CHECK(fails("NEW", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
     CHECK(fails("RUN", false, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
     CHECK(fails("SixtyFour.Load \"X\"", false, BASIC_ERR_UNDEFINED_SYMBOL, 1));
+    CHECK(fails("SixtyFour.Poke32 4, 5", false, BASIC_ERR_UNDEFINED_SYMBOL, 1));
     CHECK(fails("x = SixtyFour.Border", false, BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(tree_is("e = KILL(\"A\") + NAME(a, b)", "(= e (+ KILL(\"A\") NAME(a, b)))"));
     CHECK(tree_is("WRITE #1, a, \"B\": WRITE", "(WRITE #1 a \"B\") (WRITE)"));

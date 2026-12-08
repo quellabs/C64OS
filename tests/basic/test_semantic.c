@@ -976,15 +976,16 @@ static void test_builtins(void) {
     CHECK(passes("PRINT LEN(5)")); /* a number's size, as fbc's SIZEOF */
     CHECK(fails("PRINT INSTR(\"A\", 2)", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("PRINT INKEY(1)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
-    CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: SixtyFour.Poke32 $1004, culng((culng(cubyte(1)) shl 16) or (culng(cubyte(2)) shl 8) or culng(cubyte(3)) or (&hFF000000ul)): CLS"));
+    CHECK(passes("COLOR , 2: COLOR 14, 1: LOCATE 1: POKE32 $1004, culng((culng(cubyte(1)) shl 16) or (culng(cubyte(2)) shl 8) or culng(cubyte(3)) or (&hFF000000ul)): CLS"));
     CHECK(fails("POKE 1", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
     CHECK(fails("POKE , 1", BASIC_ERR_SYNTAX, 1));
     CHECK(ready_fails("BORDER \"RED\"", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(ready_fails("LOAD 5", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("SixtyFour.Border \"RED\"", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(fails("SixtyFour.Show 5", BASIC_ERR_TYPE_MISMATCH, 1));
-    CHECK(fails("DIM s AS STRING = SixtyFour.Peek32(1)", BASIC_ERR_INVALID_DATA_TYPES, 1));
+    CHECK(fails("DIM s AS STRING = PEEK32(1)", BASIC_ERR_INVALID_DATA_TYPES, 1));
     CHECK(passes("DIM border AS INTEGER, load AS STRING, help AS DOUBLE\nborder = 1"));
+    CHECK(fails("DIM poke32 AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION, 1)); /* a keyword */
     CHECK(fails("KILL OLD.TXT", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
     CHECK(fails("RUN \"OTHER.BAS\"", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
     CHECK(passes("DIM w AS DOUBLE, h AS DOUBLE\nSCREENINFO w, h"));

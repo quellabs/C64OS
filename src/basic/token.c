@@ -351,8 +351,7 @@ bool token_macro(token_type_t type) {
  * namespace").
  *
  * @param type  the token type
- * @return      true for BORDER, CD, CLR, DRIVE, HELP, LOAD, SHOW, PEEK32 and
- *              POKE32
+ * @return      true for BORDER, CD, CLR, DRIVE, HELP, LOAD and SHOW
  */
 bool token_command_only(token_type_t type) {
     switch (type) {
@@ -363,8 +362,6 @@ bool token_command_only(token_type_t type) {
     case TOK_HELP:
     case TOK_LOAD:
     case TOK_SHOW:
-    case TOK_PEEK32:
-    case TOK_POKE32:
         return true;
     default:
         return false;

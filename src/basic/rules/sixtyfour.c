@@ -8,10 +8,9 @@
  *   SixtyFour.Cd ["GAMES"]         changes directory, or prints it
  *   SixtyFour.Border colour        the border's colour
  *   SixtyFour.Show "DRIVES"        the drives, "PCI" or "USB" devices
- *   SixtyFour.Poke32 address, v    writes 32 bits
  *
- * and as functions SixtyFour.Drive() (the drive's letter), SixtyFour.Cd()
- * (the current directory) and SixtyFour.Peek32(address). The values may
+ * and as functions SixtyFour.Drive() (the drive's letter) and
+ * SixtyFour.Cd() (the current directory). The values may
  * be written in parentheses, as any SUB's. At READY. the namespace works
  * as well.
  */
@@ -56,14 +55,12 @@ static token_t member(parser_t *p, bool value) {
     case TOK_DIR:
     case TOK_BORDER:
     case TOK_SHOW:
-    case TOK_POKE32:
         if (value) {
             parser_raise(p, BASIC_ERR_TYPE_MISMATCH, name.line); /* a SUB has no value */
         }
         return name;
     case TOK_DRIVE:
     case TOK_CD:
-    case TOK_PEEK32:
         return name;
     default:
         parser_raise(p, BASIC_ERR_UNDEFINED_SYMBOL, name.line);
@@ -87,9 +84,6 @@ ast_node_t *rule_sixtyfour_statement(parser_t *p) {
     }
     ast_node_t *node = parser_node(p, AST_COMMAND, name.line);
     node->op         = name.type;
-    if (name.type == TOK_PEEK32) {
-        node->flags |= AST_DISCARD;
-    }
     rule_command_values(p, node);
     return node;
 }

@@ -2546,8 +2546,8 @@ static void test_machine(void) {
     CHECK(prints("COLOR 14, 1: COLOR , &H123456: SixtyFour.Border 2: CLS: LOCATE 3, 5\n"
                  "PRINT CSRLIN",
                  "<FFFF55/0000AA><FFFF55/123456><B00AA00><CLS> 3\n"));
-    CHECK(prints("POKE &H1000, 65: SixtyFour.Poke32(&H1004, &H12345678)\n"
-                 "PRINT PEEK(&H1000); HEX(SixtyFour.Peek32(&H1004)); PEEK(&H1004)",
+    CHECK(prints("POKE &H1000, 65: POKE32 &H1004, &H12345678\n"
+                 "PRINT PEEK(&H1000); HEX(PEEK32(&H1004)); PEEK(&H1004)",
                  "6512345678120\n"));
     CHECK(strcmp(prompt_line("BORDER 3: POKE32 &H1004, 9: PRINT PEEK32(&H1004)"),
                  "<B00AAAA>9\n") == 0);

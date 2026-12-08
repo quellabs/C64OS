@@ -2274,7 +2274,7 @@ instead.
 | Statement / function | Does |
 |---|---|
 | `POKE addr, byte` / `PEEK(addr)` | writes / reads a byte |
-| `SixtyFour.Poke32 addr, value` / `SixtyFour.Peek32(addr)` | writes / reads 32 bits (`POKE32` and `PEEK32` at READY.) |
+| `POKE32 addr, value` / `PEEK32(addr)` | writes / reads 32 bits |
 
 Only the BASIC area and screen memory can be reached (as at today's
 `READY.`); anything else is `?ILLEGAL FUNCTION CALL ERROR`. BASIC keeps its
@@ -2845,8 +2845,8 @@ statements:
 ### The SixtyFour namespace
 
 A program reads names as FreeBASIC does: SIXTYFOUR OS's own commands
-(`BORDER`, `CD`, `CLR`, `DRIVE`, `HELP`, `LOAD`, `SHOW`, `PEEK32`,
-`POKE32`) are no keywords there, and may be variables or procedures
+(`BORDER`, `CD`, `CLR`, `DRIVE`, `HELP`, `LOAD`, `SHOW`) are no keywords
+there, and may be variables or procedures
 (`DIM drive AS INTEGER`). What a program can use of them is in the
 `SixtyFour` namespace, with the values the command takes at READY., also
 in parentheses:
@@ -2858,7 +2858,6 @@ in parentheses:
 | `SixtyFour.Cd ["GAMES"]` / `SixtyFour.Cd()` | changes directory, or prints it / gives it |
 | `SixtyFour.Border colour` | the border's colour |
 | `SixtyFour.Show "DRIVES"` | lists the hardware: `"DRIVES"`, `"PCI"` or `"USB"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
-| `SixtyFour.Poke32 addr, value` / `SixtyFour.Peek32(addr)` | writes / reads 32 bits |
 
 A name the namespace does not have is `?UNDEFINED SYMBOL ERROR`, and a
 statement used for a value (`x = SixtyFour.Border`) `?TYPE MISMATCH
