@@ -1,6 +1,21 @@
-#include "drivers/usb/usbkbd.h"
-#include "drivers/keyboard.h"
-#include "drivers/timer.h"
+/*
+ * USB keyboards (USBKBD.KXT): the HID class driver for keyboards, in the
+ * boot protocol (HID spec 1.11, appendix B), which every USB keyboard
+ * offers so that a PC's firmware can read it without understanding report
+ * descriptors.
+ *
+ * A request (CMD_USB_INTERRUPT_IN) always waits at the host controller;
+ * the controller replies to it with each report that comes in, and the
+ * reply sends it again. Each report lists the modifier keys and up to six
+ * keys held down; a key that was not in the last report has just been
+ * pressed. Keys go to the KERNAL's key buffer as the PS/2 driver puts
+ * them there: a US layout with Shift and Caps Lock, ESC as KEY_CLEAR,
+ * Ctrl with a letter as KEY_CTRL. USB keyboards do not repeat keys
+ * themselves, so a held key is repeated here, on the timer tick: after
+ * half a second, 30 times a second.
+ */
+#include "shared/keys.h"
+#include "shared/kxt.h"
 #include "lib/lib.h"
 
 #define MAX_KEYBOARDS 4
@@ -28,8 +43,9 @@
 #define USAGE_CAPS  0x39
 #define ROLLOVER    0x01 /* more keys held than a report can list */
 
-#define REPEAT_DELAY (TIMER_HZ / 2) /* ticks before a held key repeats */
-#define REPEAT_EVERY 2              /* ticks between repeats: 30 a second */
+#define REPEAT_DELAY (KXT_TICKS_HZ / 2) /* ticks before a held key repeats */
+#define REPORT_MAX   64                 /* bytes of a report kept: a boot report has 8 */
+#define REPEAT_EVERY 2                  /* ticks between repeats: 30 a second */
 
 /* Usage IDs 0x04-0x38 as characters, US layout, unshifted and shifted. ESC
  * is 0x1B here and becomes KEY_CLEAR, or KEY_STOP with Ctrl. Non-US # and \ (0x32) is the US \. */
@@ -42,12 +58,15 @@ static const char keymap_shift[] =
     "\r\x1b\b\t " "_+{}||:\"~<>?";
 // clang-format on
 
-/* What one keyboard last reported, and the key it is repeating. */
+/* What one keyboard last reported, the key it is repeating, and the
+ * request that waits for its next report. */
 typedef struct {
-    uint8_t  modifiers;
-    uint8_t  held[6];
-    uint8_t  repeat_usage; /* 0: none */
-    uint64_t repeat_at;    /* tick of the next repeat */
+    uint8_t      modifiers;
+    uint8_t      held[6];
+    uint8_t      repeat_usage; /* 0: none */
+    uint64_t     repeat_at;    /* tick of the next repeat */
+    io_request_t request;
+    uint8_t      report[REPORT_MAX];
 } keyboard_t;
 
 /* What a configuration descriptor says about a boot keyboard in it. */
@@ -57,9 +76,10 @@ typedef struct {
     usb_endpoint_t endpoint;  /* its interrupt IN endpoint */
 } boot_keyboard_t;
 
-static keyboard_t keyboards[MAX_KEYBOARDS];
-static size_t     keyboard_count;
-static bool       caps_lock; /* shared by all keyboards, as by the PS/2 one */
+static const driver_api_t *api;
+static keyboard_t          keyboards[MAX_KEYBOARDS];
+static size_t              keyboard_count;
+static bool                caps_lock; /* shared by all keyboards, as by the PS/2 one */
 
 /**
  * The key for a usage ID outside the character map: the cursor block and
@@ -144,23 +164,21 @@ static void press(keyboard_t *k, uint8_t usage) {
 
     int key = translate(usage, k->modifiers);
     if (key != KEY_NONE) {
-        keyboard_push(key);
+        api->keyboard_push(key);
         k->repeat_usage = usage;
-        k->repeat_at    = timer_ticks() + REPEAT_DELAY;
+        k->repeat_at    = api->ticks() + REPEAT_DELAY;
     }
 }
 
 /**
- * Takes in a boot report (usb_report_t): byte 0 the modifiers, byte 1
- * reserved, bytes 2-7 the keys held. Keys that were not held before have
- * just been pressed.
+ * Takes in a boot report: byte 0 the modifiers, byte 1 reserved, bytes 2-7
+ * the keys held. Keys that were not held before have just been pressed.
  *
- * @param driver  the keyboard (keyboard_t *)
+ * @param k       the keyboard
  * @param data    the report
  * @param length  its length; shorter than 8 is ignored
  */
-static void keyboard_report(void *driver, const uint8_t *data, uint32_t length) {
-    keyboard_t *k = driver;
+static void keyboard_report(keyboard_t *k, const uint8_t *data, uint64_t length) {
     if (length < 8 || data[2] == ROLLOVER) {
         return; /* too many keys at once: keep the last state */
     }
@@ -180,15 +198,31 @@ static void keyboard_report(void *driver, const uint8_t *data, uint32_t length) 
 }
 
 /**
+ * The reply to a keyboard's waiting request: a report came in. Takes it
+ * in and sends the request again, to wait for the next. After a failure
+ * the host controller has closed the endpoint, and the keyboard is quiet.
+ *
+ * @param request  the request (its user is the keyboard)
+ */
+static void report_came(io_request_t *request) {
+    keyboard_t *k = request->user;
+    if (request->error != IO_OK) {
+        return;
+    }
+    keyboard_report(k, k->report, request->actual);
+    api->begin_io(request);
+}
+
+/**
  * Repeats held keys whose time has come. Runs on every timer tick.
  */
-void usbkbd_tick(void) {
-    uint64_t now = timer_ticks();
+static void tick(void) {
+    uint64_t now = api->ticks();
 
     for (size_t i = 0; i < keyboard_count; i++) {
         keyboard_t *k = &keyboards[i];
         if (k->repeat_usage && now >= k->repeat_at) {
-            keyboard_push(translate(k->repeat_usage, k->modifiers));
+            api->keyboard_push(translate(k->repeat_usage, k->modifiers));
             k->repeat_at = now + REPEAT_EVERY;
         }
     }
@@ -224,43 +258,85 @@ static bool find_boot_keyboard(const uint8_t *buf, uint16_t total, boot_keyboard
 }
 
 /**
- * Takes a device if it is (or has) a boot keyboard: selects its
- * configuration, switches it to the boot protocol, asks for reports only
- * when something changes, and opens its interrupt endpoint.
+ * Opens the keyboard's interrupt endpoint on the host controller and sends
+ * the request that waits for its reports.
  *
- * @param bus  the device, with an address
- * @return     true if it is now a keyboard in use
+ * @param device    the keyboard's USB device
+ * @param k         the keyboard
+ * @param endpoint  its interrupt IN endpoint
+ * @return          false if the controller refused
  */
-bool usbkbd_attach(const usb_bus_t *bus) {
+static bool listen(device_t *device, keyboard_t *k, usb_endpoint_t *endpoint) {
+    io_request_t open = { .device = device, .command = CMD_USB_INTERRUPT_OPEN, .data = endpoint };
+    if (api->do_io(&open) != IO_OK) {
+        return false;
+    }
+
+    k->request = (io_request_t){ .device  = device,
+                                 .command = CMD_USB_INTERRUPT_IN,
+                                 .data    = k->report,
+                                 .length  = sizeof k->report,
+                                 .reply   = report_came,
+                                 .user    = k };
+    api->begin_io(&k->request);
+    return true;
+}
+
+/**
+ * Takes a device if it is (or has) a boot keyboard (the tag's start):
+ * selects its configuration, switches it to the boot protocol, asks for
+ * reports only when something changes, and listens to its interrupt
+ * endpoint. The first keyboard starts the key repeat on the timer tick.
+ *
+ * @param kernal  the driver API
+ * @param device  the USB device
+ * @return        true if it is now a keyboard in use
+ */
+static bool start(const driver_api_t *kernal, device_t *device) {
     static uint8_t  buf[USB_CONFIG_MAX];
     uint16_t        total;
     boot_keyboard_t found;
-    if (keyboard_count == MAX_KEYBOARDS || !usb_read_config(bus, buf, &total)
+    api = kernal;
+    if (keyboard_count == MAX_KEYBOARDS || !api->usb_read_config(device, buf, &total)
         || !find_boot_keyboard(buf, total, &found)) {
         return false;
     }
 
     /* SET_IDLE may be refused: then the keyboard just reports more often. */
-    if (!usb_request(bus, TYPE_STANDARD_DEVICE, REQUEST_SET_CONFIG, found.config, 0)
-        || !usb_request(bus, TYPE_CLASS_INTERFACE, REQUEST_SET_PROTOCOL, BOOT_PROTOCOL,
-                        found.interface)) {
+    if (!api->usb_request(device, TYPE_STANDARD_DEVICE, REQUEST_SET_CONFIG, found.config, 0)
+        || !api->usb_request(device, TYPE_CLASS_INTERFACE, REQUEST_SET_PROTOCOL, BOOT_PROTOCOL,
+                             found.interface)) {
         return false;
     }
-    usb_request(bus, TYPE_CLASS_INTERFACE, REQUEST_SET_IDLE, 0, found.interface);
+    api->usb_request(device, TYPE_CLASS_INTERFACE, REQUEST_SET_IDLE, 0, found.interface);
 
     keyboard_t *k = &keyboards[keyboard_count];
-    if (!bus->interrupt_in(bus->context, &found.endpoint, keyboard_report, k)) {
+    if (!listen(device, k, &found.endpoint)) {
         return false;
     }
-    keyboard_count++;
+    if (keyboard_count++ == 0) {
+        api->add_tick_hook(tick);
+    }
+    device->driver_data = k;
+    api->keyboard_add();
     return true;
 }
 
-/**
- * The number of USB keyboards in use.
- *
- * @return  the count
- */
-size_t usbkbd_count(void) {
-    return keyboard_count;
-}
+/* What it is for: a HID interface that is a boot keyboard. */
+static const driver_match_t matches[] = {
+    { .bus        = DEVICE_USB,
+     .class_code = CLASS_HID,
+     .subclass   = SUBCLASS_BOOT,
+     .prog_if    = PROTOCOL_KEYBOARD },
+    { 0 },
+};
+
+const driver_tag_t usbkbd_tag = {
+    .magic    = KXT_MAGIC,
+    .api      = KXT_API_VERSION,
+    .name     = "USBKBD",
+    .version  = 1,
+    .revision = 0,
+    .matches  = matches,
+    .start    = start,
+};

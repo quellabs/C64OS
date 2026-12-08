@@ -28,9 +28,6 @@ void pci_enable_device(const pci_device_t *device);
 typedef void (*pci_visit_t)(const pci_device_t *device, void *context);
 void         pci_enumerate(pci_visit_t visit, void *context);
 
-size_t pci_find_class(uint8_t class_code, uint8_t subclass, uint8_t prog_if, pci_device_t *list,
-                      size_t max);
-
 const char *pci_class_name(const pci_device_t *device);
 
 const char *pci_vendor_name(uint16_t vendor);

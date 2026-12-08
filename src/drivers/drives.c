@@ -1,4 +1,5 @@
 #include "drivers/drives.h"
+#include "kernel/kxt.h"
 #include "lib/lib.h"
 
 #define MAX_DRIVES 16
@@ -50,16 +51,41 @@ bool drive_bounce_transfer(const drive_t *drive, uint64_t lba, uint32_t count, v
 }
 
 /**
- * Adds a drive to the list. The driver keeps the drive_t alive for good.
+ * Where a kind of drive goes in the list: NVMe drives first, then SATA,
+ * then USB and anything else.
  *
- * @param drive  the drive, filled in by its driver
- * @return       false if the list is full
+ * @param drive  the drive
+ * @return       its rank, lower first
  */
-bool drives_add(const drive_t *drive) {
+static int rank(const drive_t *drive) {
+    if (strcmp(drive->type, "NVME") == 0) {
+        return 0;
+    }
+    return strcmp(drive->type, "SATA") == 0 ? 1 : 2;
+}
+
+/**
+ * Adds a drive to the list, after the drives of its kind and earlier
+ * kinds. The driver keeps the drive_t alive for good.
+ *
+ * @param device  the device the drive is on: requests for it go to its driver
+ * @param drive   the drive, filled in by its driver; its device is set
+ * @return        false if the list is full
+ */
+bool drives_add(device_t *device, drive_t *drive) {
     if (drive_total == MAX_DRIVES) {
         return false;
     }
-    drives[drive_total++] = drive;
+    drive->device = device;
+
+    /* Make room after the last drive of the same or an earlier kind. */
+    size_t at = drive_total;
+    while (at > 0 && rank(drives[at - 1]) > rank(drive)) {
+        drives[at] = drives[at - 1];
+        at--;
+    }
+    drives[at] = drive;
+    drive_total++;
     return true;
 }
 
@@ -95,6 +121,27 @@ static bool in_range(const drive_t *drive, uint64_t lba, uint32_t count) {
 }
 
 /**
+ * Sends a command to a drive's driver and waits until it is done.
+ *
+ * @param drive    the drive
+ * @param command  CMD_READ, CMD_WRITE or CMD_FLUSH
+ * @param lba      first sector number
+ * @param count    number of sectors
+ * @param buffer   the data, or NULL
+ * @return         false if the driver reported an error
+ */
+static bool drive_io(const drive_t *drive, uint32_t command, uint64_t lba, uint32_t count,
+                     void *buffer) {
+    io_request_t request = { .device  = drive->device,
+                             .unit    = drive->unit,
+                             .command = command,
+                             .offset  = lba,
+                             .length  = count,
+                             .data    = buffer };
+    return kxt_do_io(&request) == IO_OK;
+}
+
+/**
  * Reads sectors from a drive, checking the range first.
  *
  * @param drive   the drive
@@ -105,10 +152,7 @@ static bool in_range(const drive_t *drive, uint64_t lba, uint32_t count) {
  *                reported an error
  */
 bool drive_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    if (!in_range(drive, lba, count)) {
-        return false;
-    }
-    return drive->read(drive, lba, count, buffer);
+    return in_range(drive, lba, count) && drive_io(drive, CMD_READ, lba, count, buffer);
 }
 
 /**
@@ -123,10 +167,9 @@ bool drive_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer
  *                reported an error
  */
 bool drive_write(const drive_t *drive, uint64_t lba, uint32_t count, const void *buffer) {
-    if (!in_range(drive, lba, count)) {
-        return false;
-    }
-    return drive->write(drive, lba, count, buffer);
+    /* The request's data is not const: CMD_WRITE only reads it. */
+    return in_range(drive, lba, count)
+           && drive_io(drive, CMD_WRITE, lba, count, (void *)(uintptr_t)buffer);
 }
 
 /**
@@ -136,5 +179,5 @@ bool drive_write(const drive_t *drive, uint64_t lba, uint32_t count, const void 
  * @return       false if the drive reported an error
  */
 bool drive_flush(const drive_t *drive) {
-    return drive->flush(drive);
+    return drive_io(drive, CMD_FLUSH, 0, 0, NULL);
 }

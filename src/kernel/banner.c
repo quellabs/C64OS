@@ -4,7 +4,7 @@
 #include "kernel/memmap.h"
 #include "arch/x86_64/cpuinfo.h"
 #include "arch/x86_64/paging.h"
-#include "drivers/usb/usbkbd.h"
+#include "drivers/keyboard.h"
 #include "drivers/video/video.h"
 
 #define MIB (1024ULL * 1024)
@@ -95,7 +95,7 @@ static void put_screen(void) {
  * @param have_ps2  whether a PS/2 keyboard controller was found
  */
 static void put_keyboards(bool have_ps2) {
-    size_t usb = usbkbd_count();
+    size_t usb = keyboard_count();
 
     console_puts(" KEYBOARD ");
     if (have_ps2) {

@@ -101,17 +101,17 @@ static void visit_pci(const pci_device_t *d, void *context) {
  * @param info   receives the description
  */
 static void describe_usb(size_t index, kernal_device_info_t *info) {
-    const usb_device_t *d = usb_device_get(index);
-    char                port[USB_PORT_NAME + 1];
+    const device_t *d = usb_device_get(index);
+    char            port[USB_PORT_NAME + 1];
 
     usb_port_name(d, port);
     copy_text(info->place, sizeof info->place, port);
-    copy_text(info->speed, sizeof info->speed, usb_speed_name(d->speed));
+    copy_text(info->speed, sizeof info->speed, usb_speed_name(d->usb.speed));
     info->vendor     = d->vendor;
     info->product    = d->product;
     info->class_code = d->class_code;
     info->subclass   = d->subclass;
-    info->prog_if    = d->protocol;
+    info->prog_if    = d->prog_if;
     copy_text(info->type, sizeof info->type, usb_class_name(d));
     copy_text(info->name, sizeof info->name, d->name[0] ? d->name : d->manufacturer);
 }

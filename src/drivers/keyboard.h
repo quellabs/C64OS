@@ -10,15 +10,18 @@
 #define SIXTYFOUR_KEYBOARD_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "shared/keys.h"
 
 typedef void (*keyboard_stop_handler_t)(void);
 
-void keyboard_push(int key);
-int  keyboard_trygetkey(void);
-void keyboard_flush(void);
-bool keyboard_stop_pending(void);
-void keyboard_set_stop_handler(keyboard_stop_handler_t handler);
+void   keyboard_push(int key);
+int    keyboard_trygetkey(void);
+void   keyboard_flush(void);
+bool   keyboard_stop_pending(void);
+void   keyboard_set_stop_handler(keyboard_stop_handler_t handler);
+void   keyboard_add(void);
+size_t keyboard_count(void);
 
 #endif

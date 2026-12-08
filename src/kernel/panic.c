@@ -1,5 +1,6 @@
 #include "kernel/panic.h"
 #include "kernel/console.h"
+#include "kernel/kxt.h"
 #include "arch/x86_64/cpu.h"
 #include "drivers/video/video.h"
 
@@ -110,8 +111,31 @@ static void put_general_registers(const interrupt_frame_t *f) {
 }
 
 /**
+ * Names the driver a crash happened in, if its code is in a driver file:
+ * "IN NVME 1.0", on a line of its own.
+ *
+ * @param rip  where it happened
+ */
+static void put_driver(uint64_t rip) {
+    const kxt_driver_t *driver = kxt_driver_at(rip);
+    if (!driver) {
+        return;
+    }
+    console_puts("IN ");
+    console_puts(driver->tag->name);
+    console_puts(" ");
+    console_put_uint(driver->tag->version);
+    console_puts(".");
+    console_put_uint(driver->tag->revision);
+    console_puts(" AT +");
+    console_put_hex(rip - driver->base, 8);
+    console_puts("\n\n ");
+}
+
+/**
  * Handler for CPU exceptions: shows a red panic screen with the exception's
- * name, the faulting address for page faults, and all registers, then stops.
+ * name, the driver it happened in if any, the faulting address for page
+ * faults, and all registers, then stops.
  *
  * @param f  the registers saved when the exception happened
  */
@@ -122,6 +146,7 @@ void panic_exception(const interrupt_frame_t *f) {
     console_puts(" ERROR  (EXCEPTION ");
     console_put_hex(f->vector, 2);
     console_puts(")\n\n ");
+    put_driver(f->rip);
 
     /* Where it happened, and for a page fault, the address it touched. */
     reg("RIP", f->rip);

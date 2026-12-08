@@ -1,0 +1,263 @@
+/*
+ * The driver interface: what a driver (a .KXT file, a KERNAL extension) and
+ * the KERNAL know of each other. Shared by both; must not depend on any
+ * other header in the project. docs/drivers.md explains the design.
+ *
+ * A driver has a tag (driver_tag_t) that names it, says which hardware it
+ * is for (driver_match_t) and holds its four entry points. The KERNAL
+ * offers it each device (device_t) that matches; a driver that takes one
+ * is then sent requests (io_request_t) for it, through begin_io. The
+ * driver reaches the KERNAL only through the table of entry points it gets
+ * when it starts (driver_api_t), never by linking against it.
+ *
+ * Entries are only ever added at the end of driver_api_t, and each
+ * addition raises KXT_API_VERSION: a driver built for an older version
+ * still works, one built for a newer version is refused.
+ */
+#ifndef SIXTYFOUR_KXT_H
+#define SIXTYFOUR_KXT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define KXT_MAGIC       0x44343653u /* "S64D", in the tag */
+#define KXT_API_VERSION 1
+#define KXT_TICKS_HZ    60 /* timer ticks per second (api->ticks) */
+
+/* ---- Devices ------------------------------------------------------------ */
+
+/* The bus a device sits on. */
+enum {
+    DEVICE_PCI = 1,
+    DEVICE_USB = 2,
+};
+
+#define DEVICE_ID_MAX         40 /* longest device ID */
+#define DEVICE_NAME_MAX       40 /* longest USB product or manufacturer name kept */
+#define DEVICE_INTERFACES_MAX 8  /* USB interfaces kept, for matching */
+
+/* USB port speeds, as xHCI reports them in PORTSC (xHCI spec, table 7-13). */
+enum {
+    USB_SPEED_FULL = 1,  /* 12 Mbit/s, USB 1.1 */
+    USB_SPEED_LOW,       /* 1.5 Mbit/s, USB 1.1 */
+    USB_SPEED_HIGH,      /* 480 Mbit/s, USB 2.0 */
+    USB_SPEED_SUPER,     /* 5 Gbit/s, USB 3.0 */
+    USB_SPEED_SUPER_PLUS /* 10 Gbit/s, USB 3.1 */
+};
+
+/* Where a USB device is plugged in: what a host controller driver tells
+ * the KERNAL about each device it gave an address (api->usb_add). */
+typedef struct {
+    uint8_t  controller; /* which host controller, from 1 */
+    uint8_t  port;       /* which of its root ports, from 1 */
+    uint32_t route;      /* hub ports on the way, 4 bits each, nearest first */
+    uint8_t  speed;      /* USB_SPEED_* */
+} usb_place_t;
+
+typedef struct driver_tag driver_tag_t;
+typedef struct device     device_t;
+
+/* A device the KERNAL found: a PCI function, or a USB device a host
+ * controller driver reported. The KERNAL owns it; drivers only read it,
+ * except driver_data. */
+struct device {
+    uint8_t  bus;                      /* DEVICE_PCI or DEVICE_USB */
+    char     id[DEVICE_ID_MAX + 1];    /* a serial number, or where it sits: "PCI 00:1F.2" */
+    uint16_t vendor, product;          /* IDs */
+    uint8_t  class_code, subclass;     /* the device's class, or its first interface's */
+    uint8_t  prog_if;                  /* PCI: programming interface; USB: protocol */
+    uint8_t  pci_bus, pci_dev, pci_fn; /* PCI: where it is */
+
+    /* USB: where it is, what it says it is, and its interfaces' classes,
+     * each as class, subclass and protocol. */
+    usb_place_t usb;
+    uint16_t    usb_version; /* bcdUSB, such as 0x0200 */
+    char        manufacturer[DEVICE_NAME_MAX + 1];
+    char        name[DEVICE_NAME_MAX + 1]; /* the product name; may be empty */
+    uint8_t     interface_count;
+    uint8_t     interfaces[DEVICE_INTERFACES_MAX][3];
+
+    device_t           *host;      /* USB: the host controller it is on */
+    void               *host_unit; /* USB: the host controller driver's handle for it */
+    const driver_tag_t *driver;    /* the driver that took it; NULL: none */
+    void               *driver_data;
+};
+
+/* ---- Requests ----------------------------------------------------------- */
+
+/* Commands. Block devices: offset is the first sector, length the number
+ * of sectors. USB commands go to a USB device and reach its host
+ * controller's driver (the KERNAL routes them, setting unit). */
+enum {
+    CMD_READ = 1, /* data receives length sectors */
+    CMD_WRITE,    /* data holds length sectors */
+    CMD_FLUSH,    /* the drive stores its write cache */
+
+    CMD_USB_CONTROL = 0x100, /* offset: the 8-byte SETUP packet; data: its length in bytes */
+    CMD_USB_INTERRUPT_OPEN,  /* data: the interrupt IN endpoint (usb_endpoint_t) */
+    CMD_USB_INTERRUPT_IN,    /* replied to when a report comes: data, length; actual */
+    CMD_USB_BULK_OPEN,       /* data: two usb_endpoint_t, bulk IN then bulk OUT */
+    CMD_USB_BULK_IN,         /* data receives up to length bytes (USB_BULK_MAX); actual */
+    CMD_USB_BULK_OUT,        /* data holds length bytes (USB_BULK_MAX at most); actual */
+    CMD_USB_SET_HUB,         /* offset: number of ports | TT think time << 8 */
+    CMD_USB_ATTACH,          /* offset: hub port | speed << 8: set up the device there */
+};
+
+/* What went wrong with a request (its error). */
+enum {
+    IO_OK = 0,
+    IO_FAILED,     /* the device reported an error or did not answer */
+    IO_STALL,      /* USB: the endpoint stalled (reset on the controller's side) */
+    IO_NO_COMMAND, /* the driver does not know the command */
+    IO_NO_DRIVER,  /* the device has no driver */
+};
+
+typedef struct io_request io_request_t;
+
+/* A request: what a driver is asked to do for one of its devices. */
+struct io_request {
+    device_t     *device;  /* the device it is for */
+    void         *unit;    /* the driver's own: which drive, which USB device */
+    uint32_t      command; /* CMD_* */
+    int32_t       error;   /* IO_*: set by the driver */
+    uint64_t      offset;  /* a sector, a SETUP packet: as the command says */
+    uint64_t      length;
+    void         *data;   /* kernel memory the command reads or fills */
+    uint64_t      actual; /* how much was done; set by the driver */
+    volatile bool done;
+    void          (*reply)(io_request_t *request); /* called when done; may be NULL */
+    void         *user;                            /* the sender's own */
+};
+
+/* ---- Subsystems --------------------------------------------------------- */
+
+#define DRIVE_MODEL_MAX  40
+#define DRIVE_SECTOR_MAX 4096 /* largest sector size a driver may report */
+
+/* A drive (block device), as its driver adds it (api->drive_add). The
+ * driver keeps it alive for good. */
+typedef struct {
+    const char *type;                       /* "NVME", "SATA", "USB" */
+    char        model[DRIVE_MODEL_MAX + 1]; /* as the drive reports it */
+    uint32_t    sector_size;                /* bytes per sector */
+    uint64_t    sector_count;
+    device_t   *device; /* set by drive_add */
+    void       *unit;   /* the driver's own: passed in each request */
+} drive_t;
+
+/* For drivers that move data through a bounce buffer: moves n sectors
+ * between the drive and the bounce buffer, from it when writing, into it
+ * when reading. */
+typedef bool (*drive_chunk_t)(const drive_t *drive, uint64_t lba, uint32_t n, bool write);
+
+/* Descriptor types (USB 2.0 spec, table 9-5). */
+#define USB_DESC_DEVICE        1
+#define USB_DESC_CONFIGURATION 2
+#define USB_DESC_STRING        3
+#define USB_DESC_INTERFACE     4
+#define USB_DESC_ENDPOINT      5
+
+#define USB_CONFIG_MAX 1024  /* the most of a configuration descriptor read */
+#define USB_BULK_MAX   65536 /* the most bytes one bulk transfer moves */
+#define USB_MAX_TIERS  5     /* hubs in a row below a root port (USB 2.0 spec, 4.1.1) */
+
+/* A SETUP packet: the first stage of a control transfer (USB 2.0 spec, 9.3). */
+typedef struct __attribute__((packed)) {
+    uint8_t  request_type;
+    uint8_t  request;
+    uint16_t value;
+    uint16_t index;
+    uint16_t length;
+} usb_setup_t;
+
+/* An endpoint, as its endpoint descriptor gives it (USB 2.0 spec, table 9-13). */
+typedef struct {
+    uint8_t  address;    /* number in bits 0-3, bit 7 set for IN */
+    uint16_t max_packet; /* bytes per packet */
+    uint8_t  interval;   /* bInterval: how often to poll, in the speed's units */
+} usb_endpoint_t;
+
+/* ---- The driver API ----------------------------------------------------- */
+
+typedef void (*tick_hook_t)(void);
+
+/* The KERNAL's entry points for drivers, like the Amiga's SysBase. */
+typedef struct {
+    uint32_t version; /* KXT_API_VERSION of the KERNAL */
+
+    /* Memory: physically contiguous pages, zeroed (their physical address;
+     * 0 if memory ran out), the kernel pointer to a physical address, and
+     * device registers mapped uncached. */
+    uint64_t (*page_alloc)(uint64_t count);
+    void     (*page_free)(uint64_t phys, uint64_t count);
+    void    *(*phys_to_virt)(uint64_t phys);
+    void    *(*map_registers)(uint64_t phys, uint64_t size);
+
+    /* PCI: configuration space, a BAR's address (0: none), and turning on
+     * memory access and bus mastering. */
+    uint32_t (*pci_read32)(const device_t *device, uint8_t offset);
+    void     (*pci_write32)(const device_t *device, uint8_t offset, uint32_t value);
+    uint64_t (*pci_bar)(const device_t *device, int index);
+    void     (*pci_enable)(const device_t *device);
+
+    /* Time: ticks since start-up (KXT_TICKS_HZ), waiting, and a function
+     * to run on every tick (polling; false if there is no room). */
+    uint64_t (*ticks)(void);
+    void     (*delay_ms)(uint32_t ms);
+    bool     (*add_tick_hook)(tick_hook_t hook);
+
+    /* Requests: send one and go on, send one and wait (returns its error),
+     * and reply to one (sets done, calls its reply). */
+    void    (*begin_io)(io_request_t *request);
+    int32_t (*do_io)(io_request_t *request);
+    void    (*reply)(io_request_t *request);
+
+    /* Block devices: add a drive; serve a CMD_READ or CMD_WRITE through a
+     * bounce buffer, chunk by chunk, and reply to it (false: the request
+     * is another command, and was not replied to). */
+    bool (*drive_add)(device_t *device, drive_t *drive);
+    bool (*bounce_io)(io_request_t *request, const drive_t *drive, void *bounce,
+                      uint32_t bounce_size, drive_chunk_t chunk);
+
+    /* Input: a keyboard was found; a key was pressed (ASCII or KEY_*). */
+    void (*keyboard_add)(void);
+    void (*keyboard_push)(int key);
+
+    /* USB: a host controller driver adds a device it gave an address (the
+     * KERNAL reads what it is and offers it to the drivers); class
+     * drivers run control transfers and read the configuration. */
+    device_t *(*usb_add)(device_t *host, const usb_place_t *place, void *unit);
+    bool      (*usb_control)(device_t *device, const usb_setup_t *setup, void *data);
+    bool      (*usb_request)(device_t *device, uint8_t type, uint8_t request, uint16_t value,
+                             uint16_t index);
+    bool      (*usb_read_config)(device_t *device, uint8_t *buf, uint16_t *total);
+} driver_api_t;
+
+/* ---- The tag ------------------------------------------------------------ */
+
+/* Hardware a driver is for; 0 in a field means "any". */
+typedef struct {
+    uint8_t  bus; /* DEVICE_PCI or DEVICE_USB; 0 ends the list */
+    uint8_t  class_code, subclass, prog_if;
+    uint16_t vendor, product;
+} driver_match_t;
+
+/* What a driver file starts with (its PE entry point points here). */
+struct driver_tag {
+    uint32_t              magic;    /* KXT_MAGIC */
+    uint16_t              api;      /* the KXT_API_VERSION it was built for */
+    uint16_t              priority; /* breaks ties between equal matches */
+    const char           *name;     /* "NVME" */
+    uint16_t              version, revision;
+    const driver_match_t *matches; /* what it is for, ended by an empty entry */
+
+    /* May it have the device (NULL: yes)? Take it over; stop using it;
+     * start a request (NULL for a driver that takes none, such as a hub's). */
+    bool (*probe)(const driver_api_t *api, const device_t *device);
+    bool (*start)(const driver_api_t *api, device_t *device);
+    void (*stop)(device_t *device);
+    void (*begin_io)(io_request_t *request);
+};
+
+#endif

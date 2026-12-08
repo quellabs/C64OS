@@ -1,10 +1,17 @@
-#include "drivers/ahci.h"
-#include "drivers/drives.h"
-#include "drivers/pci.h"
-#include "drivers/timer.h"
-#include "arch/x86_64/paging.h"
+/*
+ * AHCI driver (AHCI.KXT): SATA disks and SSDs, on the AHCI controller that
+ * PC chipsets have for their SATA ports.
+ *
+ * Takes each AHCI controller it is offered, takes it over from the
+ * firmware, and adds each port with an ATA disk on it as a drive. Serves
+ * reads and writes by polling: one command at a time (command slot 0),
+ * waited for without interrupts, so each request is replied to before
+ * begin_io returns. Data goes through a bounce buffer per port, so the
+ * request's buffer can be any kernel memory. CD/DVD drives (ATAPI) and
+ * port multipliers are not supported.
+ */
+#include "shared/kxt.h"
 #include "lib/lib.h"
-#include <stdbool.h>
 
 #define PAGE 4096
 
@@ -69,12 +76,11 @@
 #define DEVICE_LBA          0x40
 
 #define BOUNCE_PAGES    16 /* largest transfer: 64 KiB, in one PRD entry */
-#define STOP_TIMEOUT    (TIMER_HZ / 2)
-#define SPIN_UP_TIMEOUT TIMER_HZ
-#define COMMAND_TIMEOUT (10 * TIMER_HZ) /* a sleeping hard disk takes seconds */
+#define STOP_TIMEOUT    (KXT_TICKS_HZ / 2)
+#define SPIN_UP_TIMEOUT KXT_TICKS_HZ
+#define COMMAND_TIMEOUT (10 * KXT_TICKS_HZ) /* a sleeping hard disk takes seconds */
 
-#define MAX_CONTROLLERS 4
-#define MAX_DRIVES      16 /* over all controllers */
+#define MAX_DRIVES 16 /* over all controllers */
 
 /* A command header in the command list (section 4.2.2). */
 typedef struct {
@@ -115,8 +121,9 @@ typedef struct {
     uint64_t                   bounce; /* physical address of BOUNCE_PAGES pages */
 } port_t;
 
-static port_t ports[MAX_DRIVES];
-static size_t port_count;
+static const driver_api_t *api;
+static port_t              ports[MAX_DRIVES];
+static size_t              port_count;
 
 /**
  * Reads a 32-bit register.
@@ -151,9 +158,9 @@ static void write32(volatile uint8_t *regs, uint32_t offset, uint32_t value) {
  */
 static bool wait_clear(volatile const uint8_t *regs, uint32_t offset, uint32_t mask,
                        uint64_t timeout) {
-    uint64_t deadline = timer_ticks() + timeout;
+    uint64_t deadline = api->ticks() + timeout;
     while (read32(regs, offset) & mask) {
-        if (timer_ticks() > deadline) {
+        if (api->ticks() > deadline) {
             return false;
         }
         __asm__ volatile("pause");
@@ -173,8 +180,8 @@ static void take_ownership(volatile uint8_t *hba) {
         return;
     }
     write32(hba, REG_BOHC, read32(hba, REG_BOHC) | BOHC_OOS);
-    wait_clear(hba, REG_BOHC, BOHC_BOS, 2 * TIMER_HZ);
-    wait_clear(hba, REG_BOHC, BOHC_BB, 2 * TIMER_HZ);
+    wait_clear(hba, REG_BOHC, BOHC_BOS, 2 * KXT_TICKS_HZ);
+    wait_clear(hba, REG_BOHC, BOHC_BB, 2 * KXT_TICKS_HZ);
 }
 
 /**
@@ -276,10 +283,10 @@ static bool run_command(port_t *p) {
 
     /* Done when the controller clears the slot's bit; a task file error
      * ends it early. */
-    uint64_t deadline = timer_ticks() + COMMAND_TIMEOUT;
+    uint64_t deadline = api->ticks() + COMMAND_TIMEOUT;
     bool     failed   = false;
     while (read32(p->regs, PX_CI) & 1) {
-        if ((read32(p->regs, PX_IS) & IS_TFES) || timer_ticks() > deadline) {
+        if ((read32(p->regs, PX_IS) & IS_TFES) || api->ticks() > deadline) {
             failed = true;
             break;
         }
@@ -305,53 +312,43 @@ static bool run_command(port_t *p) {
  * @return       false on a device error
  */
 static bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
-    port_t *p = drive->driver_data;
+    port_t *p = drive->unit;
     build_command(p, write ? ATA_WRITE_DMA_EXT : ATA_READ_DMA_EXT, lba, (uint16_t)n,
                   n * drive->sector_size, write);
     return run_command(p);
 }
 
 /**
- * Reads sectors from a SATA drive (the drive_t read function).
+ * Makes a SATA drive store what is in its write cache: FLUSH CACHE EXT
+ * (ACS-3, 7.11), which has no data.
  *
- * @param drive   the port's drive
- * @param lba     first sector
- * @param count   number of sectors
- * @param buffer  receives the data
- * @return        false on a device error
+ * @param p  the port
+ * @return   false on a device error
  */
-static bool port_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    const port_t *p = drive->driver_data;
-    return drive_bounce_transfer(drive, lba, count, buffer, NULL, phys_to_virt(p->bounce),
-                                 BOUNCE_PAGES * PAGE, chunk);
-}
-
-/**
- * Writes sectors to a SATA drive (the drive_t write function).
- *
- * @param drive   the port's drive
- * @param lba     first sector
- * @param count   number of sectors
- * @param buffer  holds the data
- * @return        false on a device error
- */
-static bool port_write(const drive_t *drive, uint64_t lba, uint32_t count, const void *buffer) {
-    const port_t *p = drive->driver_data;
-    return drive_bounce_transfer(drive, lba, count, NULL, buffer, phys_to_virt(p->bounce),
-                                 BOUNCE_PAGES * PAGE, chunk);
-}
-
-/**
- * Makes a SATA drive store what is in its write cache (the drive_t flush
- * function): FLUSH CACHE EXT (ACS-3, 7.11), which has no data.
- *
- * @param drive  the port's drive
- * @return       false on a device error
- */
-static bool port_flush(const drive_t *drive) {
-    port_t *p = drive->driver_data;
+static bool port_flush(port_t *p) {
     build_command(p, ATA_FLUSH_CACHE_EXT, 0, 0, 0, false);
     return run_command(p);
+}
+
+/**
+ * Serves a request for one of the drives (the tag's begin_io): reads,
+ * writes and flushes, done before it returns.
+ *
+ * @param request  the request; its unit is the port
+ */
+static void begin_io(io_request_t *request) {
+    port_t *p      = request->unit;
+    void   *bounce = api->phys_to_virt(p->bounce);
+    if (api->bounce_io(request, &p->drive, bounce, BOUNCE_PAGES * PAGE, chunk)) {
+        return;
+    }
+
+    if (request->command == CMD_FLUSH) {
+        request->error = port_flush(p) ? IO_OK : IO_FAILED;
+    } else {
+        request->error = IO_NO_COMMAND;
+    }
+    api->reply(request);
 }
 
 /**
@@ -414,7 +411,7 @@ static bool identify(port_t *p) {
     if (!run_command(p)) {
         return false;
     }
-    const uint8_t *info = phys_to_virt(p->bounce);
+    const uint8_t *info = api->phys_to_virt(p->bounce);
 
     /* READ DMA EXT needs 48-bit addressing (word 83 bit 10); the size in
      * sectors is then words 100-103. */
@@ -430,10 +427,7 @@ static bool identify(port_t *p) {
     p->drive.type         = "SATA";
     p->drive.sector_size  = sector_size;
     p->drive.sector_count = sectors;
-    p->drive.read         = port_read;
-    p->drive.write        = port_write;
-    p->drive.flush        = port_flush;
-    p->drive.driver_data  = p;
+    p->drive.unit         = p;
     copy_ata_string(p->drive.model, info + 2 * 27, DRIVE_MODEL_MAX / 2);
     return true;
 }
@@ -450,27 +444,12 @@ static bool identify(port_t *p) {
 static bool disk_present(volatile uint8_t *regs, bool sss) {
     if (sss && !(read32(regs, PX_CMD) & CMD_SUD)) {
         write32(regs, PX_CMD, read32(regs, PX_CMD) | CMD_SUD);
-        uint64_t deadline = timer_ticks() + SPIN_UP_TIMEOUT;
-        while ((read32(regs, PX_SSTS) & SSTS_DET) != DET_PRESENT && timer_ticks() <= deadline) {
+        uint64_t deadline = api->ticks() + SPIN_UP_TIMEOUT;
+        while ((read32(regs, PX_SSTS) & SSTS_DET) != DET_PRESENT && api->ticks() <= deadline) {
             __asm__ volatile("pause");
         }
     }
     return (read32(regs, PX_SSTS) & SSTS_DET) == DET_PRESENT && read32(regs, PX_SIG) == SIG_ATA;
-}
-
-/**
- * Allocates zeroed pages for the driver.
- *
- * @param alloc  the page allocator
- * @param count  number of contiguous pages
- * @return       physical address of the first page, or 0 if memory ran out
- */
-static uint64_t zeroed_pages(ahci_page_alloc_t alloc, uint64_t count) {
-    uint64_t pages = alloc(count);
-    if (pages) {
-        memset(phys_to_virt(pages), 0, count * PAGE);
-    }
-    return pages;
 }
 
 /**
@@ -479,12 +458,11 @@ static uint64_t zeroed_pages(ahci_page_alloc_t alloc, uint64_t count) {
  *
  * @param p      the port
  * @param s64a   whether the controller takes 64-bit addresses
- * @param alloc  the page allocator
  * @return       false if memory ran out or lies out of the controller's reach
  */
-static bool port_memory(port_t *p, bool s64a, ahci_page_alloc_t alloc) {
-    p->page   = zeroed_pages(alloc, 1);
-    p->bounce = zeroed_pages(alloc, BOUNCE_PAGES);
+static bool port_memory(port_t *p, bool s64a) {
+    p->page   = api->page_alloc(1);
+    p->bounce = api->page_alloc(BOUNCE_PAGES);
     if (!p->page || !p->bounce) {
         return false;
     }
@@ -492,8 +470,8 @@ static bool port_memory(port_t *p, bool s64a, ahci_page_alloc_t alloc) {
         return false;
     }
 
-    p->list  = phys_to_virt(p->page + PAGE_LIST);
-    p->table = phys_to_virt(p->page + PAGE_TABLE);
+    p->list  = api->phys_to_virt(p->page + PAGE_LIST);
+    p->table = api->phys_to_virt(p->page + PAGE_TABLE);
     write32(p->regs, PX_CLB, (uint32_t)(p->page + PAGE_LIST));
     write32(p->regs, PX_CLB + 4, (uint32_t)((p->page + PAGE_LIST) >> 32));
     write32(p->regs, PX_FB, (uint32_t)(p->page + PAGE_FIS));
@@ -508,9 +486,9 @@ static bool port_memory(port_t *p, bool s64a, ahci_page_alloc_t alloc) {
  * @param hba    the controller's registers
  * @param index  the port number
  * @param cap    the controller's capabilities register
- * @param alloc  the page allocator
+ * @param device  the controller's PCI device
  */
-static void add_port(volatile uint8_t *hba, uint32_t index, uint32_t cap, ahci_page_alloc_t alloc) {
+static void add_port(volatile uint8_t *hba, uint32_t index, uint32_t cap, device_t *device) {
     port_t *p = &ports[port_count];
     p->regs   = hba + REG_PORTS + index * PORT_REGS_SIZE;
     if (!disk_present(p->regs, cap & CAP_SSS)) {
@@ -519,10 +497,10 @@ static void add_port(volatile uint8_t *hba, uint32_t index, uint32_t cap, ahci_p
 
     /* The firmware may have left the port running on its own memory. */
     write32(p->regs, PX_IE, 0);
-    if (!port_stop(p) || !port_memory(p, cap & CAP_S64A, alloc) || !port_start(p)) {
+    if (!port_stop(p) || !port_memory(p, cap & CAP_S64A) || !port_start(p)) {
         return;
     }
-    if (identify(p) && drives_add(&p->drive)) {
+    if (identify(p) && api->drive_add(device, &p->drive)) {
         port_count++;
     }
 }
@@ -531,17 +509,16 @@ static void add_port(volatile uint8_t *hba, uint32_t index, uint32_t cap, ahci_p
  * Starts a controller: maps its registers, takes it from the firmware,
  * switches it to AHCI mode and sets up each implemented port.
  *
- * @param d      its PCI device
- * @param alloc  the page allocator
- * @return       false if the controller could not be used
+ * @param d  its PCI device
+ * @return   false if the controller could not be used
  */
-static bool controller_start(const pci_device_t *d, ahci_page_alloc_t alloc) {
-    uint64_t bar = pci_bar_address(d, 5); /* ABAR */
+static bool controller_start(device_t *d) {
+    uint64_t bar = api->pci_bar(d, 5); /* ABAR */
     if (!bar) {
         return false;
     }
-    pci_enable_device(d);
-    volatile uint8_t *hba = paging_map_mmio(bar, REGISTERS_SIZE);
+    api->pci_enable(d);
+    volatile uint8_t *hba = api->map_registers(bar, REGISTERS_SIZE);
     if (!hba) {
         return false;
     }
@@ -553,29 +530,41 @@ static bool controller_start(const pci_device_t *d, ahci_page_alloc_t alloc) {
     uint32_t implemented = read32(hba, REG_PI);
     for (uint32_t i = 0; i < MAX_PORTS && port_count < MAX_DRIVES; i++) {
         if (implemented & (1U << i)) {
-            add_port(hba, i, cap, alloc);
+            add_port(hba, i, cap, d);
         }
     }
     return true;
 }
 
 /**
- * Finds and starts every AHCI controller and adds the disks on its ports
- * to the drive list. Needs the timer running (for timeouts).
+ * Takes an AHCI controller (the tag's start): starts it and adds the disks
+ * on its ports as drives.
  *
- * @param alloc  supplies pages for command lists and buffers
- * @return       number of controllers started
+ * @param kernal  the driver API
+ * @param device  the controller's PCI device
+ * @return        false if it could not be used
  */
-int ahci_init(ahci_page_alloc_t alloc) {
-    pci_device_t found[MAX_CONTROLLERS];
-    size_t       count =
-        pci_find_class(CLASS_STORAGE, SUBCLASS_SATA, PROG_IF_AHCI, found, MAX_CONTROLLERS);
-
-    int started = 0;
-    for (size_t i = 0; i < count; i++) {
-        if (controller_start(&found[i], alloc)) {
-            started++;
-        }
-    }
-    return started;
+static bool start(const driver_api_t *kernal, device_t *device) {
+    api = kernal;
+    return controller_start(device);
 }
+
+/* What it is for: mass storage, SATA, AHCI. */
+static const driver_match_t matches[] = {
+    { .bus        = DEVICE_PCI,
+     .class_code = CLASS_STORAGE,
+     .subclass   = SUBCLASS_SATA,
+     .prog_if    = PROG_IF_AHCI },
+    { 0 },
+};
+
+const driver_tag_t ahci_tag = {
+    .magic    = KXT_MAGIC,
+    .api      = KXT_API_VERSION,
+    .name     = "AHCI",
+    .version  = 1,
+    .revision = 0,
+    .matches  = matches,
+    .start    = start,
+    .begin_io = begin_io,
+};

@@ -12,6 +12,7 @@ typedef void (*timer_hook_t)(void); /* run on every tick, see timer_add_tick_hoo
 
 void     timer_init(void);
 uint64_t timer_ticks(void);
+void     timer_delay_ms(uint32_t ms);
 bool     timer_add_tick_hook(timer_hook_t hook);
 
 #endif

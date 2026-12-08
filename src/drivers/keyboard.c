@@ -14,6 +14,8 @@ static volatile uint8_t tail; /* written by the consumer */
 static volatile bool           stop_pending;
 static keyboard_stop_handler_t stop_handler;
 
+static size_t keyboards_added; /* keyboards the drivers found (USB ones) */
+
 /**
  * Adds a key to the buffer. For keyboard drivers, from their interrupt
  * handler or elsewhere. When the buffer is full the key is dropped, like on the C64.
@@ -84,4 +86,20 @@ bool keyboard_stop_pending(void) {
  */
 void keyboard_set_stop_handler(keyboard_stop_handler_t handler) {
     stop_handler = handler;
+}
+
+/**
+ * Counts a keyboard a driver found (a USB keyboard), for the banner.
+ */
+void keyboard_add(void) {
+    keyboards_added++;
+}
+
+/**
+ * The number of keyboards drivers added with keyboard_add.
+ *
+ * @return  the count
+ */
+size_t keyboard_count(void) {
+    return keyboards_added;
 }

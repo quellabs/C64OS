@@ -1,4 +1,20 @@
-#include "drivers/usb/usbhub.h"
+/*
+ * USB hubs (USBHUB.KXT): the class driver that finds the devices plugged
+ * into a hub (USB 2.0 spec, chapter 11; USB 3.2 spec, chapter 10).
+ *
+ * It selects the hub's configuration, reads its hub descriptor, tells the
+ * host controller the device is a hub, powers the ports, and resets each
+ * port that has a device on it. The host controller then sets up that
+ * device like one on a root port (CMD_USB_ATTACH), and the KERNAL offers
+ * it to the drivers: it may be a hub again. This happens once, at
+ * start-up; the hub's status change endpoint is not used, so devices
+ * plugged in later are not seen.
+ *
+ * A USB 3 hub is two hubs in one: a SuperSpeed hub on a USB 3 root port
+ * and a USB 2 hub on the matching USB 2 root port. Each is found and
+ * scanned on its own; slower devices plug into the USB 2 half.
+ */
+#include "shared/kxt.h"
 
 #define CLASS_HUB 9
 
@@ -36,6 +52,8 @@
 #define RESET_TIMEOUT  500 /* ms */
 #define RESET_RECOVERY 10  /* ms after a reset before the device is spoken to (USB 2.0, 7.1.7.5) */
 
+static const driver_api_t *api;
+
 /* What a hub descriptor says (USB 2.0 spec, table 11-13). */
 typedef struct {
     uint8_t  ports;
@@ -46,29 +64,29 @@ typedef struct {
 /**
  * Sets or clears a feature of one of the hub's ports.
  *
- * @param bus      the hub
+ * @param dev      the hub
  * @param request  REQUEST_SET_FEATURE or REQUEST_CLEAR_FEATURE
  * @param feature  FEATURE_*
  * @param port     the port, from 1
  * @return         false if the hub refused
  */
-static bool port_feature(const usb_bus_t *bus, uint8_t request, uint16_t feature, uint8_t port) {
-    return usb_request(bus, TYPE_CLASS_PORT, request, feature, port);
+static bool port_feature(device_t *dev, uint8_t request, uint16_t feature, uint8_t port) {
+    return api->usb_request(dev, TYPE_CLASS_PORT, request, feature, port);
 }
 
 /**
  * Reads a port's status and change bits (GET_STATUS, USB 2.0 spec 11.24.2.7).
  *
- * @param bus     the hub
+ * @param dev     the hub
  * @param port    the port, from 1
  * @param status  receives wPortStatus
  * @param change  receives wPortChange
  * @return        false if the hub did not answer
  */
-static bool port_status(const usb_bus_t *bus, uint8_t port, uint16_t *status, uint16_t *change) {
+static bool port_status(device_t *dev, uint8_t port, uint16_t *status, uint16_t *change) {
     usb_setup_t setup = { TYPE_CLASS_PORT_IN, REQUEST_GET_STATUS, 0, port, 4 };
     uint8_t     data[4];
-    if (!bus->control_in(bus->context, &setup, data)) {
+    if (!api->usb_control(dev, &setup, data)) {
         return false;
     }
     *status = (uint16_t)(data[0] | data[1] << 8);
@@ -80,26 +98,26 @@ static bool port_status(const usb_bus_t *bus, uint8_t port, uint16_t *status, ui
  * Resets a port and waits until the reset is done (the hub reports the
  * reset change), then clears the change bits.
  *
- * @param bus   the hub
+ * @param dev   the hub
  * @param port  the port, from 1
  * @return      false if the hub refused or the reset did not end in time
  */
-static bool port_reset(const usb_bus_t *bus, uint8_t port) {
+static bool port_reset(device_t *dev, uint8_t port) {
     uint16_t status, change = 0;
-    if (!port_feature(bus, REQUEST_SET_FEATURE, FEATURE_PORT_RESET, port)) {
+    if (!port_feature(dev, REQUEST_SET_FEATURE, FEATURE_PORT_RESET, port)) {
         return false;
     }
 
     /* Ask every millisecond or so, until the reset change shows up. */
     for (uint32_t waited = 0; !(change & CHANGE_RESET); waited += 2) {
-        if (waited > RESET_TIMEOUT || !port_status(bus, port, &status, &change)) {
+        if (waited > RESET_TIMEOUT || !port_status(dev, port, &status, &change)) {
             return false;
         }
-        usb_delay_ms(2);
+        api->delay_ms(2);
     }
-    port_feature(bus, REQUEST_CLEAR_FEATURE, FEATURE_C_PORT_RESET, port);
-    port_feature(bus, REQUEST_CLEAR_FEATURE, FEATURE_C_PORT_CONNECTION, port);
-    usb_delay_ms(RESET_RECOVERY);
+    port_feature(dev, REQUEST_CLEAR_FEATURE, FEATURE_C_PORT_RESET, port);
+    port_feature(dev, REQUEST_CLEAR_FEATURE, FEATURE_C_PORT_CONNECTION, port);
+    api->delay_ms(RESET_RECOVERY);
     return true;
 }
 
@@ -107,16 +125,16 @@ static bool port_reset(const usb_bus_t *bus, uint8_t port) {
  * Gets the device on a port ready to be set up: resets the port if there
  * is a device, and reads its speed. A USB 3 hub's ports are all SuperSpeed.
  *
- * @param bus    the hub
+ * @param dev    the hub
  * @param port   the port, from 1
  * @param super  whether the hub is a USB 3 (SuperSpeed) hub
  * @param speed  receives the device's speed, USB_SPEED_*
  * @return       false if there is no device or the port did not come up
  */
-static bool port_ready(const usb_bus_t *bus, uint8_t port, bool super, uint8_t *speed) {
+static bool port_ready(device_t *dev, uint8_t port, bool super, uint8_t *speed) {
     uint16_t status, change;
-    if (!port_status(bus, port, &status, &change) || !(status & STATUS_CONNECTION)
-        || !port_reset(bus, port) || !port_status(bus, port, &status, &change)
+    if (!port_status(dev, port, &status, &change) || !(status & STATUS_CONNECTION)
+        || !port_reset(dev, port) || !port_status(dev, port, &status, &change)
         || !(status & STATUS_ENABLE)) {
         return false;
     }
@@ -136,31 +154,30 @@ static bool port_ready(const usb_bus_t *bus, uint8_t port, bool super, uint8_t *
  * hub must first be told how deep it sits (SET_HUB_DEPTH, USB 3.2 spec
  * 10.16.2.9): the number of hubs above it.
  *
- * @param bus     the hub
- * @param device  the hub's place and speed
+ * @param dev     the hub, with its place and speed
  * @param hub     receives what the descriptor says
  * @return        false if the hub refused
  */
-static bool hub_setup(const usb_bus_t *bus, const usb_device_t *device, hub_t *hub) {
+static bool hub_setup(device_t *dev, hub_t *hub) {
     static uint8_t config[USB_CONFIG_MAX];
     uint16_t       total;
-    bool           super = device->speed >= USB_SPEED_SUPER;
+    bool           super = dev->usb.speed >= USB_SPEED_SUPER;
     uint16_t       depth = 0;
-    for (uint32_t route = device->route; route & 0xF; route >>= 4) {
+    for (uint32_t route = dev->usb.route; route & 0xF; route >>= 4) {
         depth++;
     }
 
     /* The configuration, then the depth (USB 3 only), then the descriptor. */
-    if (!usb_read_config(bus, config, &total)
-        || !usb_request(bus, TYPE_STANDARD_DEVICE, REQUEST_SET_CONFIG, config[5], 0)
-        || (super && !usb_request(bus, TYPE_CLASS_DEVICE, REQUEST_SET_HUB_DEPTH, depth, 0))) {
+    if (!api->usb_read_config(dev, config, &total)
+        || !api->usb_request(dev, TYPE_STANDARD_DEVICE, REQUEST_SET_CONFIG, config[5], 0)
+        || (super && !api->usb_request(dev, TYPE_CLASS_DEVICE, REQUEST_SET_HUB_DEPTH, depth, 0))) {
         return false;
     }
     uint8_t     desc[12];
     uint8_t     type  = super ? DESC_SUPERSPEED_HUB : DESC_HUB;
     usb_setup_t setup = { TYPE_CLASS_DEVICE_IN, REQUEST_GET_DESCRIPTOR, (uint16_t)(type << 8), 0,
                           7 };
-    if (!bus->control_in(bus->context, &setup, desc)) {
+    if (!api->usb_control(dev, &setup, desc)) {
         return false;
     }
 
@@ -172,33 +189,64 @@ static bool hub_setup(const usb_bus_t *bus, const usb_device_t *device, hub_t *h
 }
 
 /**
- * Takes a device if it is a hub, and sets up the devices on its ports.
+ * Sends a hub command to the host controller (CMD_USB_SET_HUB or
+ * CMD_USB_ATTACH) and waits until it is done.
  *
- * @param bus     the device, with an address
- * @param device  its description (class, speed, place)
+ * @param dev      the hub
+ * @param command  the command
+ * @param offset   its argument, as shared/kxt.h describes it
+ * @return         false if the controller refused
+ */
+static bool host_command(device_t *dev, uint32_t command, uint64_t offset) {
+    io_request_t request = { .device = dev, .command = command, .offset = offset };
+    return api->do_io(&request) == IO_OK;
+}
+
+/**
+ * Takes a hub (the tag's start), and has the devices on its ports set up.
+ *
+ * @param kernal  the driver API
+ * @param dev     the hub
  * @return        true if it is a hub now in use
  */
-bool usbhub_attach(const usb_bus_t *bus, const usb_device_t *device) {
+static bool start(const driver_api_t *kernal, device_t *dev) {
     hub_t hub;
-    if (device->class_code != CLASS_HUB || !hub_setup(bus, device, &hub)) {
+    api = kernal;
+    if (!hub_setup(dev, &hub)) {
         return false;
     }
 
     /* The controller must know it is a hub before devices behind it are set up. */
-    if (!bus->set_hub(bus->context, hub.ports, hub.think_time)) {
+    if (!host_command(dev, CMD_USB_SET_HUB, hub.ports | (uint32_t)hub.think_time << 8)) {
         return false;
     }
 
     /* Power every port, give the devices time to connect, then take them in turn. */
     for (uint8_t port = 1; port <= hub.ports; port++) {
-        port_feature(bus, REQUEST_SET_FEATURE, FEATURE_PORT_POWER, port);
+        port_feature(dev, REQUEST_SET_FEATURE, FEATURE_PORT_POWER, port);
     }
-    usb_delay_ms(hub.power_ms > POWER_SETTLE ? hub.power_ms : POWER_SETTLE);
+    api->delay_ms(hub.power_ms > POWER_SETTLE ? hub.power_ms : POWER_SETTLE);
     for (uint8_t port = 1; port <= hub.ports; port++) {
         uint8_t speed;
-        if (port_ready(bus, port, device->speed >= USB_SPEED_SUPER, &speed)) {
-            bus->attach_child(bus->context, port, speed);
+        if (port_ready(dev, port, dev->usb.speed >= USB_SPEED_SUPER, &speed)) {
+            host_command(dev, CMD_USB_ATTACH, port | (uint32_t)speed << 8);
         }
     }
     return true;
 }
+
+/* What it is for: hubs, of any speed. */
+static const driver_match_t matches[] = {
+    { .bus = DEVICE_USB, .class_code = CLASS_HUB },
+    { 0 },
+};
+
+const driver_tag_t usbhub_tag = {
+    .magic    = KXT_MAGIC,
+    .api      = KXT_API_VERSION,
+    .name     = "USBHUB",
+    .version  = 1,
+    .revision = 0,
+    .matches  = matches,
+    .start    = start,
+};

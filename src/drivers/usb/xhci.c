@@ -1,8 +1,22 @@
-#include "drivers/usb/xhci.h"
-#include "drivers/pci.h"
-#include "drivers/timer.h"
+/*
+ * xHCI driver (XHCI.KXT): USB host controllers of the eXtensible Host
+ * Controller Interface (the USB 3 controller of every modern PC; it runs
+ * USB 1 and 2 devices too).
+ *
+ * Takes each controller it is offered over from the firmware, resets it,
+ * and finds the devices on its root ports: resets each port that has one,
+ * gives the device a slot and an address, and adds it to the KERNAL's
+ * devices (api->usb_add), which offers it to the class drivers. Their
+ * requests come back here (begin_io): control and bulk transfers, opening
+ * endpoints, and the hub driver's CMD_USB_ATTACH for the devices behind a
+ * hub, which are set up with their route and, if they need one, a hub's
+ * TT. Everything is polled, without interrupts: during setup one command
+ * or transfer at a time, afterwards on every timer tick, which replies to
+ * the request waiting on an interrupt endpoint (a keyboard's) with each
+ * report that comes in.
+ */
+#include "shared/kxt.h"
 #include "arch/x86_64/cpu.h"
-#include "arch/x86_64/paging.h"
 #include "lib/lib.h"
 
 #define PAGE           4096
@@ -91,19 +105,20 @@
 
 #define RING_TRBS       (PAGE / 16) /* one page per ring */
 #define MAX_CONTROLLERS 4
+#define MAX_DEVICES     32
 #define MAX_SLOTS       32
 #define EP_CONTROL      1                  /* the control endpoint's device context index */
 #define EP_INTERRUPT_IN 7                  /* endpoint type in an endpoint context (table 6-9) */
 #define INTR_TRBS       8                  /* transfers kept queued on an interrupt endpoint */
 #define INTR_SIZE_MAX   (PAGE / INTR_TRBS) /* bytes per interrupt transfer */
-#define TIMEOUT         TIMER_HZ           /* 1 s for anything the controller does */
-#define BULK_TIMEOUT    (5 * TIMER_HZ)     /* for a bulk transfer: a stick may be slow */
+#define TIMEOUT         KXT_TICKS_HZ       /* 1 s for anything the controller does */
+#define BULK_TIMEOUT    (5 * KXT_TICKS_HZ) /* for a bulk transfer: a stick may be slow */
 #define BULK_PAGES      (USB_BULK_MAX / PAGE)
 #define EP_BULK_OUT     2 /* endpoint types in an endpoint context (table 6-9) */
 #define EP_BULK_IN      6
-#define SETTLE          (TIMER_HZ / 4) /* after starting, for ports to see their devices */
+#define SETTLE          (KXT_TICKS_HZ / 4) /* after starting, for ports to see their devices */
 #define RESET_RECOVERY \
-    (TIMER_HZ / 30 + 1) /* after a port reset: 10 ms at least (USB 2.0, 7.1.7.5) */
+    (KXT_TICKS_HZ / 30 + 1) /* after a port reset: 10 ms at least (USB 2.0, 7.1.7.5) */
 
 /* A transfer request block: what rings hold (4.11). */
 typedef struct {
@@ -121,7 +136,7 @@ typedef struct {
     uint32_t        cycle; /* the cycle bit of new TRBs */
 } ring_t;
 
-typedef struct device device_t;
+typedef struct usbdev usbdev_t;
 
 typedef struct {
     volatile uint8_t  *cap, *op, *rt;
@@ -129,23 +144,23 @@ typedef struct {
     uint32_t           ports, slots, context_size;
     uint64_t          *dcbaa; /* device context base addresses, by slot */
     ring_t             commands, events;
-    uint64_t           buffer; /* one page for control transfer data */
-    usb_page_alloc_t   alloc;
+    uint64_t           buffer;                 /* one page for control transfer data */
+    device_t          *device;                 /* its PCI device */
     uint8_t            number;                 /* from 1 */
-    device_t          *by_slot[MAX_SLOTS + 1]; /* the devices, for their events */
+    usbdev_t          *by_slot[MAX_SLOTS + 1]; /* the devices, for their events */
     volatile uint32_t  busy; /* commands or control transfers running: polling waits */
 } controller_t;
 
 /* An open interrupt IN endpoint: INTR_TRBS transfers stay queued on its
  * ring, each into its own slice of one buffer page; each one that
- * completes is reported and queued again. */
+ * completes answers the request waiting for it, if any, and is queued
+ * again. */
 typedef struct {
-    uint32_t     dci; /* its device context index; 0: none open */
-    ring_t       ring;
-    uint64_t     buffer;
-    uint32_t     size; /* bytes per transfer */
-    usb_report_t report;
-    void        *driver;
+    uint32_t      dci; /* its device context index; 0: none open */
+    ring_t        ring;
+    uint64_t      buffer;
+    uint32_t      size;    /* bytes per transfer */
+    io_request_t *waiting; /* a CMD_USB_INTERRUPT_IN waiting for a report */
 } interrupt_t;
 
 /* An open bulk endpoint: its context index and its ring. */
@@ -159,7 +174,7 @@ typedef struct {
  * any. A full- or low-speed device behind a high-speed hub is reached
  * through that hub's transaction translator (TT), which the controller
  * must be told about (4.5.2). */
-struct device {
+struct usbdev {
     controller_t *c;
     uint32_t      root_port; /* from 1 */
     uint32_t      route;     /* hub ports on the way, 4 bits each (8.9) */
@@ -176,13 +191,13 @@ struct device {
     uint64_t      bulk_buffer; /* BULK_PAGES contiguous pages, once bulk endpoints are open */
 };
 
-static controller_t controllers[MAX_CONTROLLERS];
-static int          controller_count;
-static device_t     devices[USB_MAX_DEVICES];
-static size_t       device_count;
+static const driver_api_t *api;
+static controller_t        controllers[MAX_CONTROLLERS];
+static int                 controller_count;
+static usbdev_t            devices[MAX_DEVICES];
+static size_t              device_count;
 
 static void handle_event(controller_t *c, const trb_t *e);
-static void attach_child(void *context, uint8_t port, uint8_t speed);
 
 /**
  * Reads a 32-bit register.
@@ -231,9 +246,9 @@ static void wr64(volatile uint8_t *base, uint32_t offset, uint64_t value) {
  */
 static bool wait_bits(volatile uint8_t *base, uint32_t offset, uint32_t mask, uint32_t value,
                       uint64_t ticks) {
-    uint64_t deadline = timer_ticks() + ticks;
+    uint64_t deadline = api->ticks() + ticks;
     while ((rd(base, offset) & mask) != value) {
-        if (timer_ticks() > deadline) {
+        if (api->ticks() > deadline) {
             return false;
         }
         __asm__ volatile("pause");
@@ -247,42 +262,26 @@ static bool wait_bits(volatile uint8_t *base, uint32_t offset, uint32_t mask, ui
  * @param ticks  how many
  */
 static void delay(uint64_t ticks) {
-    uint64_t end = timer_ticks() + ticks;
-    while (timer_ticks() < end) {
+    uint64_t end = api->ticks() + ticks;
+    while (api->ticks() < end) {
         __asm__ volatile("pause");
     }
-}
-
-/**
- * Allocates zeroed pages.
- *
- * @param c      the controller they are for (its page allocator)
- * @param count  number of contiguous pages
- * @return       physical address of the first, or 0 if memory ran out
- */
-static uint64_t zeroed_pages(const controller_t *c, uint64_t count) {
-    uint64_t pages = c->alloc(count);
-    if (pages) {
-        memset(phys_to_virt(pages), 0, count * PAGE);
-    }
-    return pages;
 }
 
 /**
  * Sets up a ring in a fresh page. A producer ring (commands, transfers)
  * gets a link TRB at the end, back to the start, that flips the cycle bit.
  *
- * @param c       the controller
  * @param r       the ring
  * @param linked  true for a producer ring
  * @return        false if memory ran out
  */
-static bool ring_init(const controller_t *c, ring_t *r, bool linked) {
-    r->phys = zeroed_pages(c, 1);
+static bool ring_init(ring_t *r, bool linked) {
+    r->phys = api->page_alloc(1);
     if (!r->phys) {
         return false;
     }
-    r->trbs  = phys_to_virt(r->phys);
+    r->trbs  = api->phys_to_virt(r->phys);
     r->index = 0;
     r->cycle = 1;
     if (linked) {
@@ -359,8 +358,8 @@ static bool next_event(controller_t *c, trb_t *out) {
  * @return      false on a timeout
  */
 static bool wait_event(controller_t *c, uint32_t type, uint64_t trb, trb_t *out) {
-    uint64_t deadline = timer_ticks() + TIMEOUT;
-    while (timer_ticks() <= deadline) {
+    uint64_t deadline = api->ticks() + TIMEOUT;
+    while (api->ticks() <= deadline) {
         if (!next_event(c, out)) {
             __asm__ volatile("pause");
         } else if (TRB_GET_TYPE(out->control) == type && out->param == trb) {
@@ -405,10 +404,10 @@ static bool run_command(controller_t *c, uint64_t param, uint32_t control, uint3
  * @return      false if a stage failed or it timed out
  */
 static bool wait_transfer(controller_t *c, uint32_t slot, uint64_t last) {
-    uint64_t deadline = timer_ticks() + TIMEOUT;
+    uint64_t deadline = api->ticks() + TIMEOUT;
     trb_t    event;
 
-    while (timer_ticks() <= deadline) {
+    while (api->ticks() <= deadline) {
         if (!next_event(c, &event)) {
             __asm__ volatile("pause");
             continue;
@@ -445,7 +444,7 @@ static bool wait_transfer(controller_t *c, uint32_t slot, uint64_t last) {
  * @param dci     its device context index
  * @param halted  true after an error, false after a timeout
  */
-static void recover_ring(device_t *d, const ring_t *r, uint32_t dci, bool halted) {
+static void recover_ring(usbdev_t *d, const ring_t *r, uint32_t dci, bool halted) {
     uint32_t target  = TRB_SLOT(d->slot) | dci << 16;
     uint64_t dequeue = r->phys + r->index * sizeof(trb_t);
 
@@ -462,7 +461,7 @@ static void recover_ring(device_t *d, const ring_t *r, uint32_t dci, bool halted
  * @param data   receives what came in
  * @return       false if a stage failed or it timed out
  */
-static bool control_transfer(device_t *d, const usb_setup_t *setup, void *data) {
+static bool control_transfer(usbdev_t *d, const usb_setup_t *setup, void *data) {
     controller_t *c      = d->c;
     uint16_t      length = setup->length;
     uint64_t      packet;
@@ -484,22 +483,23 @@ static bool control_transfer(device_t *d, const usb_setup_t *setup, void *data) 
         recover_ring(d, &d->ep0, EP_CONTROL, true);
         return false;
     }
-    memcpy(data, phys_to_virt(c->buffer), length);
+    if (length) {
+        memcpy(data, api->phys_to_virt(c->buffer), length);
+    }
     return true;
 }
 
 /**
  * A control transfer that reads (or moves no data) on a device's control
  * endpoint: setup, data and status stages; a short data stage is fine.
- * (usb_bus_t's control_in.)
+ * (CMD_USB_CONTROL.)
  *
- * @param context  the device (device_t *)
- * @param setup    the SETUP packet; length at most one page
- * @param data     receives what came in
- * @return         false if a stage failed or it timed out
+ * @param d      the device
+ * @param setup  the SETUP packet; length at most one page
+ * @param data   receives what came in
+ * @return       false if a stage failed or it timed out
  */
-static bool control_in(void *context, const usb_setup_t *setup, void *data) {
-    device_t *d = context;
+static bool control_in(usbdev_t *d, const usb_setup_t *setup, void *data) {
     d->c->busy++;
     bool ok = control_transfer(d, setup, data);
     d->c->busy--;
@@ -537,18 +537,17 @@ static void take_from_firmware(controller_t *c) {
  * Maps a controller's registers and reads where its register blocks are
  * and what it has.
  *
- * @param c  the controller to fill in
- * @param d  its PCI device
+ * @param c  the controller to fill in; its device set
  * @return   false if it cannot be used: no registers, or no 64-bit
  *           addressing (RAM may be anywhere), or no 4 KiB pages
  */
-static bool map_controller(controller_t *c, const pci_device_t *d) {
-    uint64_t bar = pci_bar_address(d, 0);
+static bool map_controller(controller_t *c) {
+    uint64_t bar = api->pci_bar(c->device, 0);
     if (!bar) {
         return false;
     }
-    pci_enable_device(d);
-    c->cap = paging_map_mmio(bar, REGISTERS_SIZE);
+    api->pci_enable(c->device);
+    c->cap = api->map_registers(bar, REGISTERS_SIZE);
     if (!c->cap) {
         return false;
     }
@@ -598,12 +597,12 @@ static bool setup_scratchpads(controller_t *c) {
         return true;
     }
 
-    uint64_t array = zeroed_pages(c, (count * 8 + PAGE - 1) / PAGE);
-    uint64_t pages = zeroed_pages(c, count);
+    uint64_t array = api->page_alloc((count * 8 + PAGE - 1) / PAGE);
+    uint64_t pages = api->page_alloc(count);
     if (!array || !pages) {
         return false;
     }
-    uint64_t *entries = phys_to_virt(array);
+    uint64_t *entries = api->phys_to_virt(array);
     for (uint32_t i = 0; i < count; i++) {
         entries[i] = pages + (uint64_t)i * PAGE;
     }
@@ -619,13 +618,13 @@ static bool setup_scratchpads(controller_t *c) {
  * @return   false if memory ran out
  */
 static bool setup_event_ring(controller_t *c) {
-    uint64_t erst = zeroed_pages(c, 1);
+    uint64_t erst = api->page_alloc(1);
     if (!erst) {
         return false;
     }
 
     /* The table's one entry: the segment's address and size in TRBs. */
-    uint64_t *entry = phys_to_virt(erst);
+    uint64_t *entry = api->phys_to_virt(erst);
     entry[0]        = c->events.phys;
     entry[1]        = RING_TRBS;
     wr(c->rt, RT_ERSTSZ, 1);
@@ -642,13 +641,12 @@ static bool setup_event_ring(controller_t *c) {
  * @return   false if memory ran out
  */
 static bool setup_memory(controller_t *c) {
-    uint64_t dcbaa = zeroed_pages(c, 1);
-    c->buffer      = zeroed_pages(c, 1);
-    if (!dcbaa || !c->buffer || !ring_init(c, &c->commands, true)
-        || !ring_init(c, &c->events, false)) {
+    uint64_t dcbaa = api->page_alloc(1);
+    c->buffer      = api->page_alloc(1);
+    if (!dcbaa || !c->buffer || !ring_init(&c->commands, true) || !ring_init(&c->events, false)) {
         return false;
     }
-    c->dcbaa = phys_to_virt(dcbaa);
+    c->dcbaa = api->phys_to_virt(dcbaa);
     if (!setup_scratchpads(c)) {
         return false;
     }
@@ -724,7 +722,7 @@ static bool port_enable(controller_t *c, uint32_t port) {
  * @param i  which context
  * @return   its first dword
  */
-static uint32_t *input_context(const device_t *d, uint32_t i) {
+static uint32_t *input_context(const usbdev_t *d, uint32_t i) {
     return (uint32_t *)(d->input + i * d->c->context_size);
 }
 
@@ -749,14 +747,14 @@ static uint32_t first_packet_size(uint32_t speed) {
  * @param d  the device, with its place, speed and slot
  * @return   false if memory ran out or the controller refused
  */
-static bool address_device(device_t *d) {
+static bool address_device(usbdev_t *d) {
     controller_t *c      = d->c;
-    uint64_t      output = zeroed_pages(c, 1);
-    d->input_phys        = zeroed_pages(c, 1);
-    if (!output || !d->input_phys || !ring_init(c, &d->ep0, true)) {
+    uint64_t      output = api->page_alloc(1);
+    d->input_phys        = api->page_alloc(1);
+    if (!output || !d->input_phys || !ring_init(&d->ep0, true)) {
         return false;
     }
-    d->input          = phys_to_virt(d->input_phys);
+    d->input          = api->phys_to_virt(d->input_phys);
     c->dcbaa[d->slot] = output;
 
     /* Add the slot and the control endpoint (6.2.5.1). The slot context
@@ -783,7 +781,7 @@ static bool address_device(device_t *d) {
  * @param d  an addressed device
  * @return   false if the device or the controller failed
  */
-static bool set_packet_size(device_t *d) {
+static bool set_packet_size(usbdev_t *d) {
     usb_setup_t setup = { .request_type = 0x80, .request = 6, .value = 1 << 8, .length = 8 };
     uint8_t     head[8];
     if (!control_transfer(d, &setup, head)) {
@@ -809,18 +807,44 @@ static bool set_packet_size(device_t *d) {
  * @param d       the device
  * @param buffer  physical address of the slice
  */
-static void queue_interrupt(device_t *d, uint64_t buffer) {
+static void queue_interrupt(usbdev_t *d, uint64_t buffer) {
     interrupt_t *in = &d->intr;
     ring_push(&in->ring, buffer, in->size, TRB_TYPE(TRB_NORMAL) | TRB_ISP | TRB_IOC);
     d->c->doorbells[d->slot] = in->dci;
 }
 
 /**
+ * Answers the request waiting on an interrupt endpoint with a report, or
+ * with a failure. A report that comes while no request waits is dropped.
+ *
+ * @param in      the endpoint
+ * @param data    the report, or NULL after a failure
+ * @param length  its length in bytes
+ */
+static void answer_waiting(interrupt_t *in, const uint8_t *data, uint32_t length) {
+    io_request_t *request = in->waiting;
+    if (!request) {
+        return;
+    }
+
+    /* Taken off first: the reply may send it again at once. */
+    in->waiting = NULL;
+    if (data) {
+        uint32_t n = length < request->length ? length : (uint32_t)request->length;
+        memcpy(request->data, data, n);
+        request->actual = length;
+    } else {
+        request->error = IO_FAILED;
+    }
+    api->reply(request);
+}
+
+/**
  * Handles an event that nobody waits for. A transfer event of an open
- * interrupt endpoint hands what came in to the class driver and queues
- * the transfer again into the same slice (the TRB, still on the ring,
- * says which). After a failure the endpoint is halted and left closed.
- * Other events (port changes, ...) are dropped.
+ * interrupt endpoint answers the request waiting there and queues the
+ * transfer again into the same slice (the TRB, still on the ring, says
+ * which). After a failure the endpoint is halted and left closed, and the
+ * waiting request fails. Other events (port changes, ...) are dropped.
  *
  * @param c  the controller
  * @param e  the event
@@ -831,20 +855,21 @@ static void handle_event(controller_t *c, const trb_t *e) {
         || !c->by_slot[slot] || TRB_GET_ENDPOINT(e->control) != c->by_slot[slot]->intr.dci) {
         return;
     }
-    device_t    *d  = c->by_slot[slot];
+    usbdev_t    *d  = c->by_slot[slot];
     interrupt_t *in = &d->intr;
 
     /* What did not arrive is left over in bits 0-23 (6.4.2.1). */
     uint32_t code = e->status >> 24;
     if (code != CC_SUCCESS && code != CC_SHORT_PACKET) {
         in->dci = 0;
+        answer_waiting(in, NULL, 0);
         return;
     }
-    uint64_t buffer   = ((const volatile trb_t *)phys_to_virt(e->param))->param;
+    uint64_t buffer   = ((const volatile trb_t *)api->phys_to_virt(e->param))->param;
     uint32_t residual = e->status & 0xFFFFFF;
     uint32_t length   = residual < in->size ? in->size - residual : 0;
     uint64_t flags    = cpu_irq_save();
-    in->report(in->driver, phys_to_virt(buffer), length);
+    answer_waiting(in, api->phys_to_virt(buffer), length);
     cpu_irq_restore(flags);
     queue_interrupt(d, buffer);
 }
@@ -880,7 +905,7 @@ static uint32_t endpoint_interval(uint32_t speed, uint8_t interval) {
  * @param dci       its device context index
  * @return          false if the controller refused
  */
-static bool configure_interrupt(device_t *d, const usb_endpoint_t *endpoint, uint32_t dci) {
+static bool configure_interrupt(usbdev_t *d, const usb_endpoint_t *endpoint, uint32_t dci) {
     const interrupt_t *in    = &d->intr;
     uint32_t          *slot  = input_context(d, 1);
     uint32_t          *ep    = input_context(d, dci + 1);
@@ -903,27 +928,22 @@ static bool configure_interrupt(device_t *d, const usb_endpoint_t *endpoint, uin
 
 /**
  * Opens an interrupt IN endpoint and queues its transfers: from then on,
- * each packet that comes in goes to report. One per device.
- * (usb_bus_t's interrupt_in.)
+ * each packet that comes in answers the CMD_USB_INTERRUPT_IN request
+ * waiting there. One per device. (CMD_USB_INTERRUPT_OPEN.)
  *
- * @param context   the device (device_t *)
+ * @param d         the device
  * @param endpoint  the endpoint, from its descriptor
- * @param report    receives what comes in
- * @param driver    passed to report
  * @return          false if one is open already, memory ran out or the
  *                  controller refused
  */
-static bool interrupt_in(void *context, const usb_endpoint_t *endpoint, usb_report_t report,
-                         void *driver) {
-    device_t    *d  = context;
+static bool interrupt_open(usbdev_t *d, const usb_endpoint_t *endpoint) {
     interrupt_t *in = &d->intr;
-    if (in->dci || endpoint->max_packet == 0 || !ring_init(d->c, &in->ring, true)
-        || !(in->buffer = zeroed_pages(d->c, 1))) {
+    if (in->dci || endpoint->max_packet == 0 || !ring_init(&in->ring, true)
+        || !(in->buffer = api->page_alloc(1))) {
         return false;
     }
-    in->size   = endpoint->max_packet < INTR_SIZE_MAX ? endpoint->max_packet : INTR_SIZE_MAX;
-    in->report = report;
-    in->driver = driver;
+    in->size    = endpoint->max_packet < INTR_SIZE_MAX ? endpoint->max_packet : INTR_SIZE_MAX;
+    in->waiting = NULL;
 
     /* Configure it (IN endpoint n has context index 2n+1), then queue the transfers. */
     uint32_t dci = (endpoint->address & 0xFu) * 2 + 1;
@@ -941,15 +961,14 @@ static bool interrupt_in(void *context, const usb_endpoint_t *endpoint, usb_repo
  * Tells the controller a device is a hub: its number of ports and, for a
  * high-speed hub, its TT think time, in the slot context (Configure
  * Endpoint command with only the slot context added, 4.6.6 and 6.2.2).
- * (usb_bus_t's set_hub.)
+ * (CMD_USB_SET_HUB.)
  *
- * @param context     the device (device_t *)
+ * @param d           the device
  * @param ports       its number of downstream ports
  * @param think_time  from its hub descriptor (wHubCharacteristics bits 5-6)
  * @return            false if the controller refused
  */
-static bool set_hub(void *context, uint8_t ports, uint8_t think_time) {
-    device_t *d    = context;
+static bool set_hub(usbdev_t *d, uint8_t ports, uint8_t think_time) {
     uint32_t *slot = input_context(d, 1);
 
     input_context(d, 0)[0] = 0;
@@ -978,7 +997,7 @@ static bool set_hub(void *context, uint8_t ports, uint8_t think_time) {
  * @param max_packet  its packet size, from its descriptor
  * @param ring        its ring
  */
-static void bulk_context(const device_t *d, uint32_t dci, uint32_t type, uint16_t max_packet,
+static void bulk_context(const usbdev_t *d, uint32_t dci, uint32_t type, uint16_t max_packet,
                          const ring_t *ring) {
     uint32_t *slot = input_context(d, 1);
     uint32_t *ep   = input_context(d, dci + 1);
@@ -996,20 +1015,18 @@ static void bulk_context(const device_t *d, uint32_t dci, uint32_t type, uint16_
 
 /**
  * Opens a pair of bulk endpoints (Configure Endpoint command, 4.6.6), with
- * a buffer for their transfers. One pair per device. (usb_bus_t's
- * bulk_open.)
+ * a buffer for their transfers. One pair per device. (CMD_USB_BULK_OPEN.)
  *
- * @param context  the device (device_t *)
- * @param in       the bulk IN endpoint, from its descriptor
- * @param out      the bulk OUT endpoint, from its descriptor
- * @return         false if a pair is open already, memory ran out or the
- *                 controller refused
+ * @param d    the device
+ * @param in   the bulk IN endpoint, from its descriptor
+ * @param out  the bulk OUT endpoint, from its descriptor
+ * @return     false if a pair is open already, memory ran out or the
+ *             controller refused
  */
-static bool bulk_open(void *context, const usb_endpoint_t *in, const usb_endpoint_t *out) {
-    device_t *d = context;
+static bool bulk_open(usbdev_t *d, const usb_endpoint_t *in, const usb_endpoint_t *out) {
     if (d->bulk_in.dci || in->max_packet == 0 || out->max_packet == 0
-        || !ring_init(d->c, &d->bulk_in.ring, true) || !ring_init(d->c, &d->bulk_out.ring, true)
-        || !(d->bulk_buffer = zeroed_pages(d->c, BULK_PAGES))) {
+        || !ring_init(&d->bulk_in.ring, true) || !ring_init(&d->bulk_out.ring, true)
+        || !(d->bulk_buffer = api->page_alloc(BULK_PAGES))) {
         return false;
     }
 
@@ -1042,11 +1059,11 @@ static bool bulk_open(void *context, const usb_endpoint_t *in, const usb_endpoin
  * @param out    receives the event
  * @return       the TRB's place in the list, or -1 on a timeout
  */
-static int wait_bulk_event(device_t *d, const bulk_t *b, const uint64_t *trbs, uint32_t count,
+static int wait_bulk_event(usbdev_t *d, const bulk_t *b, const uint64_t *trbs, uint32_t count,
                            trb_t *out) {
-    uint64_t deadline = timer_ticks() + BULK_TIMEOUT;
+    uint64_t deadline = api->ticks() + BULK_TIMEOUT;
 
-    while (timer_ticks() <= deadline) {
+    while (api->ticks() <= deadline) {
         if (!next_event(d->c, out)) {
             __asm__ volatile("pause");
             continue;
@@ -1075,7 +1092,7 @@ static int wait_bulk_event(device_t *d, const bulk_t *b, const uint64_t *trbs, u
  * @param trbs    receives the TRBs' physical addresses (BULK_PAGES)
  * @return        the number of TRBs
  */
-static uint32_t queue_bulk(device_t *d, bulk_t *b, uint32_t length, uint64_t *trbs) {
+static uint32_t queue_bulk(usbdev_t *d, bulk_t *b, uint32_t length, uint64_t *trbs) {
     uint32_t count = length ? (length + PAGE - 1) / PAGE : 1;
 
     for (uint32_t i = 0; i < count; i++) {
@@ -1098,7 +1115,7 @@ static uint32_t queue_bulk(device_t *d, bulk_t *b, uint32_t length, uint64_t *tr
  * @param done    receives how many bytes moved
  * @return        USB_XFER_*
  */
-static int run_bulk(device_t *d, bulk_t *b, uint32_t length, uint32_t *done) {
+static int run_bulk(usbdev_t *d, bulk_t *b, uint32_t length, uint32_t *done) {
     uint64_t trbs[BULK_PAGES];
     uint32_t count = queue_bulk(d, b, length, trbs);
     trb_t    event;
@@ -1108,46 +1125,45 @@ static int run_bulk(device_t *d, bulk_t *b, uint32_t length, uint32_t *done) {
     *done = 0;
     if (i < 0) {
         recover_ring(d, &b->ring, b->dci, false);
-        return USB_XFER_ERROR;
+        return IO_FAILED;
     }
     uint32_t code = event.status >> 24;
     if (code != CC_SUCCESS && code != CC_SHORT_PACKET) {
         recover_ring(d, &b->ring, b->dci, true);
-        return code == CC_STALL ? USB_XFER_STALL : USB_XFER_ERROR;
+        return code == CC_STALL ? IO_STALL : IO_FAILED;
     }
 
     uint32_t in_trb = length - (uint32_t)i * PAGE < PAGE ? length - (uint32_t)i * PAGE : PAGE;
     uint32_t left   = event.status & 0xFFFFFF;
     *done           = (uint32_t)i * PAGE + (left < in_trb ? in_trb - left : 0);
-    return USB_XFER_OK;
+    return IO_OK;
 }
 
 /**
  * Moves data through one of the device's bulk endpoints, through the bulk
- * buffer. (usb_bus_t's bulk_transfer.)
+ * buffer. (CMD_USB_BULK_IN and CMD_USB_BULK_OUT.)
  *
- * @param context  the device (device_t *)
- * @param in       true to read (bulk IN), false to write (bulk OUT)
- * @param data     where the data comes from or goes to
- * @param length   bytes, at most USB_BULK_MAX
- * @param done     receives how many bytes moved
- * @return         USB_XFER_*
+ * @param d       the device
+ * @param in      true to read (bulk IN), false to write (bulk OUT)
+ * @param data    where the data comes from or goes to
+ * @param length  bytes, at most USB_BULK_MAX
+ * @param done    receives how many bytes moved
+ * @return        IO_OK, IO_STALL or IO_FAILED
  */
-static int bulk_transfer(void *context, bool in, void *data, uint32_t length, uint32_t *done) {
-    device_t *d = context;
-    bulk_t   *b = in ? &d->bulk_in : &d->bulk_out;
-    *done       = 0;
+static int bulk_transfer(usbdev_t *d, bool in, void *data, uint32_t length, uint32_t *done) {
+    bulk_t *b = in ? &d->bulk_in : &d->bulk_out;
+    *done     = 0;
     if (!b->dci || length > USB_BULK_MAX) {
-        return USB_XFER_ERROR;
+        return IO_FAILED;
     }
 
     d->c->busy++;
     if (!in) {
-        memcpy(phys_to_virt(d->bulk_buffer), data, length);
+        memcpy(api->phys_to_virt(d->bulk_buffer), data, length);
     }
     int result = run_bulk(d, b, length, done);
     if (in) {
-        memcpy(data, phys_to_virt(d->bulk_buffer), *done);
+        memcpy(data, api->phys_to_virt(d->bulk_buffer), *done);
     }
     d->c->busy--;
     return result;
@@ -1155,19 +1171,19 @@ static int bulk_transfer(void *context, bool in, void *data, uint32_t length, ui
 
 /**
  * Sets up a device whose place and speed are known: gets it a slot,
- * addresses it, fixes its packet size, and hands it to USB, which reads
- * its descriptors and offers it to the class drivers (a hub's driver comes
- * back here for the devices behind it).
+ * addresses it, fixes its packet size, and adds it to the KERNAL's
+ * devices, which reads its descriptors and offers it to the class drivers
+ * (a hub's driver comes back here for the devices behind it).
  *
  * @param c      the controller
  * @param place  the device's root port, route, tier, speed and TT
  */
-static void setup_device(controller_t *c, const device_t *place) {
-    if (device_count == USB_MAX_DEVICES) {
+static void setup_device(controller_t *c, const usbdev_t *place) {
+    if (device_count == MAX_DEVICES) {
         return;
     }
 
-    device_t *d = &devices[device_count];
+    usbdev_t *d = &devices[device_count];
     *d          = *place;
     d->c        = c;
     if (!run_command(c, 0, TRB_TYPE(TRB_ENABLE_SLOT), &d->slot) || d->slot == 0
@@ -1177,40 +1193,30 @@ static void setup_device(controller_t *c, const device_t *place) {
     device_count++;
     c->by_slot[d->slot] = d;
 
-    /* The controller's part is done; the descriptors and class drivers are USB's business. */
-    usb_device_t device = { .controller = c->number,
-                            .port       = (uint8_t)d->root_port,
-                            .route      = d->route,
-                            .speed      = (uint8_t)d->speed };
-    usb_bus_t    bus    = { .control_in    = control_in,
-                            .interrupt_in  = interrupt_in,
-                            .set_hub       = set_hub,
-                            .attach_child  = attach_child,
-                            .bulk_open     = bulk_open,
-                            .bulk_transfer = bulk_transfer,
-                            .context       = d };
-    usb_setup_device(&bus, &device);
+    /* The controller's part is done; the descriptors and class drivers are the KERNAL's business. */
+    usb_place_t where = { .controller = c->number,
+                          .port       = (uint8_t)d->root_port,
+                          .route      = d->route,
+                          .speed      = (uint8_t)d->speed };
+    api->usb_add(c->device, &where, d);
 }
 
 /**
  * Sets up the device on a hub's port, which the hub driver has reset.
  * Its route is the hub's plus this port; a full- or low-speed device
  * directly behind a high-speed hub uses that hub's TT, one further down
- * the TT the hub itself uses. (usb_bus_t's attach_child.)
+ * the TT the hub itself uses. (CMD_USB_ATTACH.)
  *
- * @param context  the hub (device_t *); not const because the callback type
- *                 says void *
- * @param port     the hub's port, from 1 (at most 15)
- * @param speed    the device's speed, USB_SPEED_*
+ * @param hub    the hub
+ * @param port   the hub's port, from 1 (at most 15)
+ * @param speed  the device's speed, USB_SPEED_*
  */
-// cppcheck-suppress constParameterCallback
-static void attach_child(void *context, uint8_t port, uint8_t speed) {
-    const device_t *hub = context;
+static void attach_child(const usbdev_t *hub, uint8_t port, uint8_t speed) {
     if (hub->tier >= USB_MAX_TIERS || port == 0 || port > 15) {
         return;
     }
 
-    device_t place = { .root_port = hub->root_port,
+    usbdev_t place = { .root_port = hub->root_port,
                        .route     = hub->route | (uint32_t)port << (4 * hub->tier),
                        .tier      = hub->tier + 1,
                        .speed     = speed,
@@ -1236,7 +1242,7 @@ static void setup_port(controller_t *c, uint32_t port) {
     if (!port_enable(c, port)) {
         return;
     }
-    device_t place = { .root_port = port, .speed = PORT_SPEED(rd(c->op, port_offset(port))) };
+    usbdev_t place = { .root_port = port, .speed = PORT_SPEED(rd(c->op, port_offset(port))) };
     setup_device(c, &place);
 }
 
@@ -1244,12 +1250,11 @@ static void setup_port(controller_t *c, uint32_t port) {
  * Takes over, resets and starts a controller, and sets up the devices on
  * its ports.
  *
- * @param c  the controller to fill in; its number and allocator set
- * @param d  its PCI device
+ * @param c  the controller to fill in; its number and device set
  * @return   false if the controller could not be started
  */
-static bool controller_start(controller_t *c, const pci_device_t *d) {
-    if (!map_controller(c, d)) {
+static bool controller_start(controller_t *c) {
+    if (!map_controller(c)) {
         return false;
     }
     take_from_firmware(c);
@@ -1273,37 +1278,12 @@ static bool controller_start(controller_t *c, const pci_device_t *d) {
 }
 
 /**
- * Finds and starts every xHCI controller, and adds the devices on their
- * root ports to the USB device list.
- *
- * @param alloc  supplies pages for rings, contexts and buffers
- * @return       number of controllers started
+ * Takes in the events the controllers have posted, and answers the
+ * requests waiting on interrupt endpoints. Runs on every timer tick;
+ * skips a controller that is in the middle of a command or control
+ * transfer (that one passes the events on itself while it waits).
  */
-int xhci_init(usb_page_alloc_t alloc) {
-    pci_device_t found[MAX_CONTROLLERS];
-    size_t       count =
-        pci_find_class(CLASS_SERIAL_BUS, SUBCLASS_USB, PROG_IF_XHCI, found, MAX_CONTROLLERS);
-
-    int started = 0;
-    for (size_t i = 0; i < count; i++) {
-        controller_t *c = &controllers[started];
-        c->alloc        = alloc;
-        c->number       = (uint8_t)(started + 1);
-        if (controller_start(c, &found[i])) {
-            started++;
-        }
-    }
-    controller_count = started;
-    return started;
-}
-
-/**
- * Takes in the events the controllers have posted, and passes interrupt
- * transfers on to their class drivers. Runs on every timer tick; skips a
- * controller that is in the middle of a command or control transfer (that
- * one passes the events on itself while it waits).
- */
-void xhci_poll(void) {
+static void poll(void) {
     for (int i = 0; i < controller_count; i++) {
         controller_t *c = &controllers[i];
         trb_t         event;
@@ -1312,3 +1292,123 @@ void xhci_poll(void) {
         }
     }
 }
+
+/**
+ * Takes a request for a waiting interrupt endpoint: it is answered when a
+ * report comes in (by poll), or at once if no endpoint is open.
+ *
+ * @param d        the device
+ * @param request  the CMD_USB_INTERRUPT_IN request
+ */
+static void wait_report(usbdev_t *d, io_request_t *request) {
+    if (!d->intr.dci || d->intr.waiting) {
+        request->error = IO_FAILED;
+        api->reply(request);
+        return;
+    }
+    d->intr.waiting = request;
+}
+
+/**
+ * Carries out a request that is done before it returns: transfers,
+ * opening endpoints, hubs.
+ *
+ * @param d        the device
+ * @param request  the request
+ * @return         its error, IO_*
+ */
+static int32_t run_request(usbdev_t *d, io_request_t *request) {
+    usb_setup_t     setup;
+    usb_endpoint_t *pair     = request->data;
+    uint32_t        done     = 0;
+    int32_t         result   = IO_FAILED;
+    uint32_t        length   = (uint32_t)request->length;
+    uint8_t         argument = (uint8_t)request->offset, more = (uint8_t)(request->offset >> 8);
+
+    switch (request->command) {
+    case CMD_USB_CONTROL:
+        memcpy(&setup, &request->offset, sizeof setup);
+        return control_in(d, &setup, request->data) ? IO_OK : IO_FAILED;
+    case CMD_USB_INTERRUPT_OPEN:
+        return interrupt_open(d, request->data) ? IO_OK : IO_FAILED;
+    case CMD_USB_BULK_OPEN:
+        return bulk_open(d, &pair[0], &pair[1]) ? IO_OK : IO_FAILED;
+    case CMD_USB_BULK_IN:
+    case CMD_USB_BULK_OUT:
+        result =
+            bulk_transfer(d, request->command == CMD_USB_BULK_IN, request->data, length, &done);
+        request->actual = done;
+        return result;
+    case CMD_USB_SET_HUB:
+        return set_hub(d, argument, more) ? IO_OK : IO_FAILED;
+    case CMD_USB_ATTACH:
+        attach_child(d, argument, more);
+        return IO_OK;
+    default:
+        return IO_NO_COMMAND;
+    }
+}
+
+/**
+ * Takes a request for one of the devices on the controllers (the tag's
+ * begin_io; the KERNAL sets the unit to the device). All but a wait for a
+ * report are done and replied to before it returns.
+ *
+ * @param request  the request
+ */
+static void begin_io(io_request_t *request) {
+    usbdev_t *d = request->unit;
+    if (request->command == CMD_USB_INTERRUPT_IN) {
+        wait_report(d, request);
+        return;
+    }
+    request->error = run_request(d, request);
+    api->reply(request);
+}
+
+/**
+ * Takes an xHCI controller (the tag's start): starts it and sets up the
+ * devices on its root ports. The first one starts polling on the timer
+ * tick.
+ *
+ * @param kernal  the driver API
+ * @param device  the controller's PCI device
+ * @return        false if it could not be started
+ */
+static bool start(const driver_api_t *kernal, device_t *device) {
+    api = kernal;
+    if (controller_count == MAX_CONTROLLERS) {
+        return false;
+    }
+
+    controller_t *c = &controllers[controller_count];
+    *c              = (controller_t){ .device = device, .number = (uint8_t)(controller_count + 1) };
+    if (!controller_start(c)) {
+        return false;
+    }
+    if (controller_count++ == 0) {
+        api->add_tick_hook(poll);
+    }
+    device->driver_data = c;
+    return true;
+}
+
+/* What it is for: serial bus, USB, xHCI. */
+static const driver_match_t matches[] = {
+    { .bus        = DEVICE_PCI,
+     .class_code = CLASS_SERIAL_BUS,
+     .subclass   = SUBCLASS_USB,
+     .prog_if    = PROG_IF_XHCI },
+    { 0 },
+};
+
+const driver_tag_t xhci_tag = {
+    .magic    = KXT_MAGIC,
+    .api      = KXT_API_VERSION,
+    .name     = "XHCI",
+    .version  = 1,
+    .revision = 0,
+    .matches  = matches,
+    .start    = start,
+    .begin_io = begin_io,
+};

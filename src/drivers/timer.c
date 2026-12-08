@@ -5,7 +5,7 @@
 #define PIT_CHANNEL0 0x40
 #define PIT_COMMAND  0x43
 #define PIT_BASE_HZ  1193182 /* the PIT's input clock */
-#define MAX_HOOKS    4
+#define MAX_HOOKS    8
 
 static volatile uint64_t ticks;
 static timer_hook_t      hooks[MAX_HOOKS];
@@ -72,4 +72,17 @@ void timer_init(void) {
  */
 uint64_t timer_ticks(void) {
     return ticks; /* a single aligned 64-bit load: atomic on x86-64 */
+}
+
+/**
+ * Waits a number of milliseconds, at least one tick, with interrupts on
+ * (the waits hardware asks for: after a reset, for power to settle).
+ *
+ * @param ms  how long
+ */
+void timer_delay_ms(uint32_t ms) {
+    uint64_t end = ticks + (uint64_t)ms * TIMER_HZ / 1000 + 1;
+    while (ticks < end) {
+        __asm__ volatile("pause");
+    }
 }

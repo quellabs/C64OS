@@ -11,11 +11,9 @@
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/pic.h"
-#include "drivers/ahci.h"
-#include "drivers/nvme.h"
+#include "kernel/kxt.h"
 #include "drivers/ps2kbd.h"
 #include "drivers/timer.h"
-#include "drivers/usb/usb.h"
 #include "drivers/video/video.h"
 #include "fs/volumes.h"
 
@@ -75,12 +73,11 @@ static bool init_cpu(void) {
 }
 
 /**
- * Sets up memory management, screen memory, programs, the drives and USB. Memory management
- * comes after init_cpu: the firmware's tables were in boot-services memory,
- * which the page allocator hands out, and identity-mapped, which
- * memmap_init removes. The disk drivers need memory (queues, buffers) and
- * the timer; the drive letters need the drives. NVMe comes before SATA so
- * that adding a SATA disk does not move the NVMe drive's letter.
+ * Sets up memory management, screen memory, programs, and the devices with
+ * their drivers. Memory management comes after init_cpu: the firmware's
+ * tables were in boot-services memory, which the page allocator hands out,
+ * and identity-mapped, which memmap_init removes. The drivers need memory
+ * (queues, buffers) and the timer; the drive letters need the drives.
  *
  * @param info  the boot info
  */
@@ -91,9 +88,7 @@ static void init_memory_and_drives(const boot_info_t *info) {
     video_map();
     programs_init();
 
-    nvme_init(page_alloc);
-    ahci_init(page_alloc);
-    usb_init(page_alloc);
+    kxt_start();
     volumes_init();
     files_init();
 }

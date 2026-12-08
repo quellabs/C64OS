@@ -1,5 +1,19 @@
-#include "drivers/usb/usbmsc.h"
-#include "drivers/drives.h"
+/*
+ * USB mass storage (USBMSC.KXT): the class driver for USB sticks, card
+ * readers and external disks that use the Bulk-Only Transport (USB Mass
+ * Storage Class Bulk-Only Transport 1.0) with SCSI commands, which nearly
+ * all do.
+ *
+ * Every command goes out as a Command Block Wrapper on the bulk OUT
+ * endpoint, its data (if any) follows on one of the bulk endpoints, and a
+ * Command Status Wrapper comes back on bulk IN; each is a request to the
+ * host controller. The driver asks the device what it is (INQUIRY), waits
+ * until it is ready (TEST UNIT READY), reads its size (READ CAPACITY) and
+ * adds it as a "USB" drive, so its FAT32 partitions get drive letters
+ * like any other disk. Reads and writes; only the first LUN is used.
+ * Devices that speak only UAS (USB Attached SCSI) are not supported.
+ */
+#include "shared/kxt.h"
 #include "lib/lib.h"
 
 #define MAX_STICKS 8
@@ -58,7 +72,7 @@ typedef struct __attribute__((packed)) {
 
 /* A USB stick in use: its device, endpoints and the drive it is. */
 typedef struct {
-    usb_bus_t bus;
+    device_t *device;
     uint8_t   interface, ep_in, ep_out; /* interface number, endpoint addresses */
     uint32_t  tag;                      /* of the last command */
     drive_t   drive;
@@ -75,8 +89,30 @@ typedef struct {
 
 _Static_assert(sizeof(cbw_t) == CBW_SIZE && sizeof(csw_t) == CSW_SIZE, "wrapper sizes");
 
-static stick_t sticks[MAX_STICKS];
-static size_t  stick_count;
+static const driver_api_t *api;
+static stick_t             sticks[MAX_STICKS];
+static size_t              stick_count;
+
+/**
+ * Moves data through one of the stick's bulk endpoints: a request to the
+ * host controller, waited for.
+ *
+ * @param s       the stick
+ * @param in      true to read (bulk IN), false to write (bulk OUT)
+ * @param data    where the data comes from or goes to
+ * @param length  bytes, at most USB_BULK_MAX
+ * @param done    receives how many bytes moved
+ * @return        IO_OK, IO_STALL or IO_FAILED
+ */
+static int32_t bulk(const stick_t *s, bool in, void *data, uint32_t length, uint32_t *done) {
+    io_request_t request = { .device  = s->device,
+                             .command = in ? CMD_USB_BULK_IN : CMD_USB_BULK_OUT,
+                             .length  = length,
+                             .data    = data };
+    int32_t      error   = api->do_io(&request);
+    *done                = (uint32_t)request.actual;
+    return error;
+}
 
 /**
  * Clears a halted bulk endpoint on the device's side (the controller's
@@ -86,8 +122,8 @@ static size_t  stick_count;
  * @param endpoint  the endpoint's address
  */
 static void clear_halt(const stick_t *s, uint8_t endpoint) {
-    usb_request(&s->bus, TYPE_STANDARD_ENDPOINT, REQUEST_CLEAR_FEATURE, FEATURE_ENDPOINT_HALT,
-                endpoint);
+    api->usb_request(s->device, TYPE_STANDARD_ENDPOINT, REQUEST_CLEAR_FEATURE,
+                     FEATURE_ENDPOINT_HALT, endpoint);
 }
 
 /**
@@ -97,7 +133,7 @@ static void clear_halt(const stick_t *s, uint8_t endpoint) {
  * @param s  the stick
  */
 static void reset_recovery(const stick_t *s) {
-    usb_request(&s->bus, TYPE_CLASS_INTERFACE, REQUEST_RESET, 0, s->interface);
+    api->usb_request(s->device, TYPE_CLASS_INTERFACE, REQUEST_RESET, 0, s->interface);
     clear_halt(s, s->ep_in);
     clear_halt(s, s->ep_out);
 }
@@ -117,8 +153,7 @@ static bool send_cbw(stick_t *s, const command_t *cmd) {
                      .cb_length = cmd->cb_length };
     uint32_t done;
     memcpy(cbw.cb, cmd->cb, sizeof cbw.cb);
-    return s->bus.bulk_transfer(s->bus.context, false, &cbw, CBW_SIZE, &done) == USB_XFER_OK
-           && done == CBW_SIZE;
+    return bulk(s, false, &cbw, CBW_SIZE, &done) == IO_OK && done == CBW_SIZE;
 }
 
 /**
@@ -131,14 +166,14 @@ static bool send_cbw(stick_t *s, const command_t *cmd) {
 static int read_csw(const stick_t *s) {
     csw_t    csw;
     uint32_t done;
-    int      result = s->bus.bulk_transfer(s->bus.context, true, &csw, CSW_SIZE, &done);
-    if (result == USB_XFER_STALL) {
+    int32_t  result = bulk(s, true, &csw, CSW_SIZE, &done);
+    if (result == IO_STALL) {
         clear_halt(s, s->ep_in);
-        result = s->bus.bulk_transfer(s->bus.context, true, &csw, CSW_SIZE, &done);
+        result = bulk(s, true, &csw, CSW_SIZE, &done);
     }
 
-    if (result != USB_XFER_OK || done != CSW_SIZE || csw.signature != CSW_SIGNATURE
-        || csw.tag != s->tag || csw.status > 1) {
+    if (result != IO_OK || done != CSW_SIZE || csw.signature != CSW_SIGNATURE || csw.tag != s->tag
+        || csw.status > 1) {
         return -1;
     }
     return csw.status;
@@ -154,7 +189,7 @@ static int read_csw(const stick_t *s) {
  */
 static bool run_command(stick_t *s, const command_t *cmd) {
     uint32_t done   = 0;
-    int      result = USB_XFER_OK;
+    int32_t  result = IO_OK;
     if (!send_cbw(s, cmd)) {
         reset_recovery(s);
         return false;
@@ -162,14 +197,14 @@ static bool run_command(stick_t *s, const command_t *cmd) {
 
     /* The data stage, if there is one. */
     if (cmd->length) {
-        result = s->bus.bulk_transfer(s->bus.context, cmd->in, cmd->data, cmd->length, &done);
-        if (result == USB_XFER_STALL) {
+        result = bulk(s, cmd->in, cmd->data, cmd->length, &done);
+        if (result == IO_STALL) {
             clear_halt(s, cmd->in ? s->ep_in : s->ep_out);
         }
     }
 
     /* Without a valid status the device is out of step: reset it. */
-    int status = result == USB_XFER_ERROR ? -1 : read_csw(s);
+    int status = result == IO_FAILED ? -1 : read_csw(s);
     if (status < 0) {
         reset_recovery(s);
     }
@@ -281,7 +316,7 @@ static bool wait_ready(stick_t *s) {
             return true;
         }
         run_command(s, &ask);
-        usb_delay_ms(READY_WAIT);
+        api->delay_ms(READY_WAIT);
     }
     return false;
 }
@@ -357,17 +392,15 @@ static bool move_blocks(stick_t *s, uint64_t lba, uint32_t count, void *buffer, 
 /**
  * Reads or writes sectors, as many per command as one bulk transfer moves.
  *
- * @param drive   the stick's drive
+ * @param s       the stick
  * @param lba     first sector
  * @param count   number of sectors
  * @param buffer  receives them when reading, holds them when writing
  * @param write   true to write
  * @return        false on a device error
  */
-static bool stick_transfer(const drive_t *drive, uint64_t lba, uint32_t count, uint8_t *buffer,
-                           bool write) {
-    stick_t *s   = drive->driver_data;
-    uint32_t per = USB_BULK_MAX / drive->sector_size;
+static bool stick_transfer(stick_t *s, uint64_t lba, uint32_t count, uint8_t *buffer, bool write) {
+    uint32_t per = USB_BULK_MAX / s->drive.sector_size;
 
     while (count > 0) {
         uint32_t n = count < per ? count : per;
@@ -376,50 +409,20 @@ static bool stick_transfer(const drive_t *drive, uint64_t lba, uint32_t count, u
         }
         lba += n;
         count -= n;
-        buffer += n * drive->sector_size;
+        buffer += n * s->drive.sector_size;
     }
     return true;
 }
 
 /**
- * Reads sectors from a stick (the drive_t read function).
+ * Makes a stick store what is in its write cache: SYNCHRONIZE CACHE (10)
+ * (SBC-3 5.22). Many sticks have no cache and reject the command; that is
+ * not an error, so only a device that stops answering counts as one.
  *
- * @param drive   the stick's drive
- * @param lba     first sector
- * @param count   number of sectors
- * @param buffer  receives them
- * @return        false on a device error
+ * @param s  the stick
+ * @return   false if the device did not answer
  */
-static bool stick_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    return stick_transfer(drive, lba, count, buffer, false);
-}
-
-/**
- * Writes sectors to a stick (the drive_t write function). A stick with its
- * write-protect switch on fails the command.
- *
- * @param drive   the stick's drive
- * @param lba     first sector
- * @param count   number of sectors
- * @param buffer  holds them
- * @return        false on a device error
- */
-static bool stick_write(const drive_t *drive, uint64_t lba, uint32_t count, const void *buffer) {
-    /* An OUT transfer only reads the buffer, so dropping const is safe. */
-    return stick_transfer(drive, lba, count, (uint8_t *)(uintptr_t)buffer, true);
-}
-
-/**
- * Makes a stick store what is in its write cache (the drive_t flush
- * function): SYNCHRONIZE CACHE (10) (SBC-3 5.22). Many sticks have no
- * cache and reject the command; that is not an error, so only a device
- * that stops answering counts as one.
- *
- * @param drive  the stick's drive
- * @return       false if the device did not answer
- */
-static bool stick_flush(const drive_t *drive) {
-    stick_t  *s   = drive->driver_data;
+static bool stick_flush(stick_t *s) {
     command_t cmd = { .cb = { SCSI_SYNC_CACHE_10 }, .cb_length = 10 };
     if (run_command(s, &cmd)) {
         return true;
@@ -428,6 +431,37 @@ static bool stick_flush(const drive_t *drive) {
     /* Rejected or not: the device must still answer TEST UNIT READY. */
     command_t ready = { .cb = { SCSI_TEST_UNIT_READY }, .cb_length = 6 };
     return run_command(s, &ready);
+}
+
+/**
+ * Serves a request for the stick's drive (the tag's begin_io): reads,
+ * writes and flushes, done before it returns. A stick with its
+ * write-protect switch on fails a write.
+ *
+ * @param request  the request; its unit is the stick
+ */
+static void begin_io(io_request_t *request) {
+    stick_t *s     = request->unit;
+    uint32_t count = (uint32_t)request->length;
+    bool     ok;
+
+    switch (request->command) {
+    case CMD_READ:
+    case CMD_WRITE:
+        ok =
+            stick_transfer(s, request->offset, count, request->data, request->command == CMD_WRITE);
+        break;
+    case CMD_FLUSH:
+        ok = stick_flush(s);
+        break;
+    default:
+        request->error = IO_NO_COMMAND;
+        api->reply(request);
+        return;
+    }
+    request->error  = ok ? IO_OK : IO_FAILED;
+    request->actual = ok ? request->length : 0;
+    api->reply(request);
 }
 
 /**
@@ -469,37 +503,74 @@ static bool find_interface(const uint8_t *buf, uint16_t total, stick_t *s, usb_e
 }
 
 /**
- * Takes a device if it has a Bulk-Only SCSI interface: selects its
- * configuration, opens the bulk endpoints, checks it is a disk that is
- * ready, reads its size and adds it to the drive list.
+ * Opens the stick's bulk endpoints on the host controller.
  *
- * @param bus  the device, with an address
- * @return     true if it is now a drive
+ * @param s    the stick
+ * @param in   the bulk IN endpoint
+ * @param out  the bulk OUT endpoint
+ * @return     false if the controller refused
  */
-bool usbmsc_attach(const usb_bus_t *bus) {
+static bool open_endpoints(const stick_t *s, const usb_endpoint_t *in, const usb_endpoint_t *out) {
+    usb_endpoint_t pair[2] = { *in, *out };
+    io_request_t   request = { .device = s->device, .command = CMD_USB_BULK_OPEN, .data = pair };
+    return api->do_io(&request) == IO_OK;
+}
+
+/**
+ * Takes a device if it has a Bulk-Only SCSI interface (the tag's start):
+ * selects its configuration, opens the bulk endpoints, checks it is a
+ * disk that is ready, reads its size and adds it as a drive.
+ *
+ * @param kernal  the driver API
+ * @param device  the USB device
+ * @return        true if it is now a drive
+ */
+static bool start(const driver_api_t *kernal, device_t *device) {
     static uint8_t config[USB_CONFIG_MAX];
     uint16_t       total;
     usb_endpoint_t in, out;
-    stick_t       *s = &sticks[stick_count];
-    if (stick_count == MAX_STICKS || !usb_read_config(bus, config, &total)
+    api = kernal;
+    if (stick_count == MAX_STICKS) {
+        return false;
+    }
+    stick_t *s = &sticks[stick_count];
+    memset(s, 0, sizeof *s);
+    s->device = device;
+    if (!api->usb_read_config(device, config, &total)
         || !find_interface(config, total, s, &in, &out)) {
         return false;
     }
 
     /* The configuration, the endpoints, then what the device says it is. */
-    s->bus    = *bus;
     s->ep_in  = in.address;
     s->ep_out = out.address;
-    if (!usb_request(bus, TYPE_STANDARD_DEVICE, REQUEST_SET_CONFIG, config[5], 0)
-        || !bus->bulk_open(bus->context, &in, &out) || !inquire(s) || !wait_ready(s)
-        || !read_capacity(s)) {
+    if (!api->usb_request(device, TYPE_STANDARD_DEVICE, REQUEST_SET_CONFIG, config[5], 0)
+        || !open_endpoints(s, &in, &out) || !inquire(s) || !wait_ready(s) || !read_capacity(s)) {
         return false;
     }
-    s->drive.type        = "USB";
-    s->drive.read        = stick_read;
-    s->drive.write       = stick_write;
-    s->drive.flush       = stick_flush;
-    s->drive.driver_data = s;
+    s->drive.type = "USB";
+    s->drive.unit = s;
     stick_count++;
-    return drives_add(&s->drive);
+    device->driver_data = s;
+    return api->drive_add(device, &s->drive);
 }
+
+/* What it is for: mass storage, SCSI, Bulk-Only. */
+static const driver_match_t matches[] = {
+    { .bus        = DEVICE_USB,
+     .class_code = CLASS_STORAGE,
+     .subclass   = SUBCLASS_SCSI,
+     .prog_if    = PROTOCOL_BULK_ONLY },
+    { 0 },
+};
+
+const driver_tag_t usbmsc_tag = {
+    .magic    = KXT_MAGIC,
+    .api      = KXT_API_VERSION,
+    .name     = "USBMSC",
+    .version  = 1,
+    .revision = 0,
+    .matches  = matches,
+    .start    = start,
+    .begin_io = begin_io,
+};

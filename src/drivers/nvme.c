@@ -1,10 +1,15 @@
-#include "drivers/nvme.h"
-#include "drivers/drives.h"
-#include "drivers/pci.h"
-#include "drivers/timer.h"
-#include "arch/x86_64/paging.h"
+/*
+ * NVMe driver (NVME.KXT): SSDs on the PCI Express bus (M.2 and U.2 drives).
+ *
+ * Takes each NVMe controller it is offered, sets up one admin and one I/O
+ * queue pair on it, and adds each namespace (normally one per drive) as a
+ * drive. Serves reads and writes by polling: commands are waited for, one
+ * at a time, without interrupts, and each request is replied to before
+ * begin_io returns. Data goes through a small bounce buffer, so the
+ * request's buffer can be any kernel memory.
+ */
+#include "shared/kxt.h"
 #include "lib/lib.h"
-#include <stdbool.h>
 
 #define PAGE 4096
 
@@ -44,7 +49,7 @@
 
 #define QUEUE_ENTRIES   32 /* per queue, if the controller allows that many */
 #define BOUNCE_PAGES    2  /* largest transfer: two pages, so PRP1 + PRP2 */
-#define COMMAND_TIMEOUT (2 * TIMER_HZ)
+#define COMMAND_TIMEOUT (2 * KXT_TICKS_HZ)
 
 #define MAX_CONTROLLERS 4
 #define MAX_NAMESPACES  4 /* per controller */
@@ -77,6 +82,7 @@ typedef struct {
 } queue_t;
 
 typedef struct {
+    device_t         *device;
     volatile uint8_t *regs;
     queue_t           admin, io;
     uint64_t          bounce;        /* physical address of BOUNCE_PAGES pages */
@@ -90,9 +96,11 @@ typedef struct {
     uint32_t      nsid;
 } namespace_t;
 
-static controller_t controllers[MAX_CONTROLLERS];
-static namespace_t  namespaces[MAX_CONTROLLERS * MAX_NAMESPACES];
-static size_t       namespace_count;
+static const driver_api_t *api;
+static controller_t        controllers[MAX_CONTROLLERS];
+static size_t              controller_count;
+static namespace_t         namespaces[MAX_CONTROLLERS * MAX_NAMESPACES];
+static size_t              namespace_count;
 
 /**
  * Reads a 32-bit controller register.
@@ -146,7 +154,7 @@ static void write64(const controller_t *c, uint32_t offset, uint64_t value) {
  * @return       false on a timeout or a fatal controller error
  */
 static bool wait_ready(const controller_t *c, bool ready) {
-    uint64_t deadline = timer_ticks() + c->ready_timeout;
+    uint64_t deadline = api->ticks() + c->ready_timeout;
     for (;;) {
         uint32_t status = read32(c, REG_CSTS);
         if (status & CSTS_FATAL) {
@@ -155,7 +163,7 @@ static bool wait_ready(const controller_t *c, bool ready) {
         if (((status & CSTS_READY) != 0) == ready) {
             return true;
         }
-        if (timer_ticks() > deadline) {
+        if (api->ticks() > deadline) {
             return false;
         }
         __asm__ volatile("pause");
@@ -175,8 +183,8 @@ static bool wait_ready(const controller_t *c, bool ready) {
  */
 static void queue_setup(const controller_t *c, queue_t *q, uint16_t id, uint64_t sq, uint64_t cq,
                         uint16_t size, uint32_t stride) {
-    q->sq          = phys_to_virt(sq);
-    q->cq          = phys_to_virt(cq);
+    q->sq          = api->phys_to_virt(sq);
+    q->cq          = api->phys_to_virt(cq);
     q->sq_doorbell = (volatile uint32_t *)(c->regs + REG_DOORBELLS + (2 * id) * stride);
     q->cq_doorbell = (volatile uint32_t *)(c->regs + REG_DOORBELLS + (2 * id + 1) * stride);
     q->size        = size;
@@ -242,11 +250,11 @@ static bool take_completion(queue_t *q, completion_t *entry) {
  */
 static bool run_command(queue_t *q, command_t *cmd, uint32_t *result) {
     uint16_t id       = submit(q, cmd);
-    uint64_t deadline = timer_ticks() + COMMAND_TIMEOUT;
+    uint64_t deadline = api->ticks() + COMMAND_TIMEOUT;
 
     /* Completions of older commands that timed out may still turn up:
      * skip them until ours comes. */
-    while (timer_ticks() <= deadline) {
+    while (api->ticks() <= deadline) {
         completion_t done;
         if (!take_completion(q, &done)) {
             __asm__ volatile("pause");
@@ -275,7 +283,7 @@ static const uint8_t *identify(controller_t *c, uint32_t cns, uint32_t nsid) {
     if (!run_command(&c->admin, &cmd, NULL)) {
         return NULL;
     }
-    return phys_to_virt(c->bounce);
+    return api->phys_to_virt(c->bounce);
 }
 
 /**
@@ -304,7 +312,7 @@ static void copy_trimmed(char *out, const uint8_t *in, size_t len) {
  * @return       false on a device error
  */
 static bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
-    const namespace_t *ns    = drive->driver_data;
+    const namespace_t *ns    = drive->unit;
     controller_t      *c     = ns->controller;
     uint32_t           bytes = n * drive->sector_size;
     command_t          cmd   = {
@@ -320,82 +328,54 @@ static bool chunk(const drive_t *drive, uint64_t lba, uint32_t n, bool write) {
 }
 
 /**
- * Reads sectors from a namespace (the drive_t read function).
+ * Makes a namespace store what is in the controller's write cache: the
+ * Flush command (NVMe base spec, 7.1).
  *
- * @param drive   the namespace's drive
- * @param lba     first sector
- * @param count   number of sectors
- * @param buffer  receives the data
- * @return        false on a device error
+ * @param ns  the namespace
+ * @return    false on a device error
  */
-static bool namespace_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    const namespace_t *ns = drive->driver_data;
-    return drive_bounce_transfer(drive, lba, count, buffer, NULL,
-                                 phys_to_virt(ns->controller->bounce), BOUNCE_PAGES * PAGE, chunk);
-}
-
-/**
- * Writes sectors to a namespace (the drive_t write function).
- *
- * @param drive   the namespace's drive
- * @param lba     first sector
- * @param count   number of sectors
- * @param buffer  holds the data
- * @return        false on a device error
- */
-static bool namespace_write(const drive_t *drive, uint64_t lba, uint32_t count,
-                            const void *buffer) {
-    const namespace_t *ns = drive->driver_data;
-    return drive_bounce_transfer(drive, lba, count, NULL, buffer,
-                                 phys_to_virt(ns->controller->bounce), BOUNCE_PAGES * PAGE, chunk);
-}
-
-/**
- * Makes a namespace store what is in the controller's write cache (the
- * drive_t flush function): the Flush command (NVMe base spec, 7.1).
- *
- * @param drive  the namespace's drive
- * @return       false on a device error
- */
-static bool namespace_flush(const drive_t *drive) {
-    const namespace_t *ns  = drive->driver_data;
-    command_t          cmd = { .cdw0 = IO_FLUSH, .nsid = ns->nsid };
+static bool namespace_flush(const namespace_t *ns) {
+    command_t cmd = { .cdw0 = IO_FLUSH, .nsid = ns->nsid };
     return run_command(&ns->controller->io, &cmd, NULL);
 }
 
 /**
- * Allocates zeroed pages for the driver.
+ * Serves a request for one of the drives (the tag's begin_io): reads,
+ * writes and flushes, done before it returns.
  *
- * @param alloc  the page allocator
- * @param count  number of contiguous pages
- * @return       physical address of the first page, or 0 if memory ran out
+ * @param request  the request; its unit is the namespace
  */
-static uint64_t zeroed_pages(nvme_page_alloc_t alloc, uint64_t count) {
-    uint64_t pages = alloc(count);
-    if (pages) {
-        memset(phys_to_virt(pages), 0, count * PAGE);
+static void begin_io(io_request_t *request) {
+    const namespace_t *ns     = request->unit;
+    void              *bounce = api->phys_to_virt(ns->controller->bounce);
+    if (api->bounce_io(request, &ns->drive, bounce, BOUNCE_PAGES * PAGE, chunk)) {
+        return;
     }
-    return pages;
+
+    if (request->command == CMD_FLUSH) {
+        request->error = namespace_flush(ns) ? IO_OK : IO_FAILED;
+    } else {
+        request->error = IO_NO_COMMAND;
+    }
+    api->reply(request);
 }
 
 /**
  * Maps a controller's registers and reads what its capabilities register
  * says about queues and timeouts.
  *
- * @param c       the controller to fill in
- * @param d       its PCI device
+ * @param c       the controller to fill in; its device set
  * @param size    receives the entries per queue to use
  * @param stride  receives the doorbell stride in bytes
  * @return        false if it cannot be used
  */
-static bool map_controller(controller_t *c, const pci_device_t *d, uint16_t *size,
-                           uint32_t *stride) {
-    uint64_t bar = pci_bar_address(d, 0);
+static bool map_controller(controller_t *c, uint16_t *size, uint32_t *stride) {
+    uint64_t bar = api->pci_bar(c->device, 0);
     if (!bar) {
         return false;
     }
-    pci_enable_device(d);
-    c->regs = paging_map_mmio(bar, REGISTERS_SIZE);
+    api->pci_enable(c->device);
+    c->regs = api->map_registers(bar, REGISTERS_SIZE);
     if (!c->regs) {
         return false;
     }
@@ -407,7 +387,7 @@ static bool map_controller(controller_t *c, const pci_device_t *d, uint16_t *siz
     uint64_t largest = (cap & 0xFFFF) + 1;
     *size            = (uint16_t)(largest < QUEUE_ENTRIES ? largest : QUEUE_ENTRIES);
     *stride          = 4U << ((cap >> 32) & 0xF);
-    c->ready_timeout = ((cap >> 24) & 0xFF) * TIMER_HZ / 2 + TIMER_HZ;
+    c->ready_timeout = ((cap >> 24) & 0xFF) * KXT_TICKS_HZ / 2 + KXT_TICKS_HZ;
     return ((cap >> 48) & 0xF) == 0;
 }
 
@@ -418,19 +398,18 @@ static bool map_controller(controller_t *c, const pci_device_t *d, uint16_t *siz
  * @param c       the controller
  * @param size    entries per queue
  * @param stride  doorbell stride in bytes
- * @param alloc   the page allocator
  * @return        false if it did not come back ready
  */
-static bool reset_controller(controller_t *c, uint16_t size, uint32_t stride,
-                             nvme_page_alloc_t alloc) {
+static bool reset_controller(controller_t *c, uint16_t size, uint32_t stride) {
     write32(c, REG_CC, read32(c, REG_CC) & ~CC_ENABLE);
     if (!wait_ready(c, false)) {
         return false;
     }
 
     /* The admin queues' sizes and addresses go in registers. */
-    uint64_t sq = zeroed_pages(alloc, 1), cq = zeroed_pages(alloc, 1);
-    if (!sq || !cq) {
+    uint64_t sq = api->page_alloc(2); /* and the completion queue in the next page */
+    uint64_t cq = sq + PAGE;
+    if (!sq) {
         return false;
     }
     queue_setup(c, &c->admin, 0, sq, cq, size, stride);
@@ -449,13 +428,12 @@ static bool reset_controller(controller_t *c, uint16_t size, uint32_t stride,
  * @param c       a controller with working admin queues
  * @param size    entries per queue
  * @param stride  doorbell stride in bytes
- * @param alloc   the page allocator
  * @return        false if the controller refused
  */
-static bool create_io_queues(controller_t *c, uint16_t size, uint32_t stride,
-                             nvme_page_alloc_t alloc) {
-    uint64_t sq = zeroed_pages(alloc, 1), cq = zeroed_pages(alloc, 1);
-    if (!sq || !cq) {
+static bool create_io_queues(controller_t *c, uint16_t size, uint32_t stride) {
+    uint64_t sq = api->page_alloc(2); /* and the completion queue in the next page */
+    uint64_t cq = sq + PAGE;
+    if (!sq) {
         return false;
     }
 
@@ -477,21 +455,19 @@ static bool create_io_queues(controller_t *c, uint16_t size, uint32_t stride,
  * Resets and starts a controller: admin queues, enable, Identify, and one
  * I/O queue pair.
  *
- * @param c      the controller to fill in
- * @param d      its PCI device
- * @param alloc  the page allocator
- * @return       false if the controller could not be started
+ * @param c  the controller to fill in; its device set
+ * @return   false if the controller could not be started
  */
-static bool controller_start(controller_t *c, const pci_device_t *d, nvme_page_alloc_t alloc) {
+static bool controller_start(controller_t *c) {
     uint16_t size;
     uint32_t stride;
-    if (!map_controller(c, d, &size, &stride)) {
+    if (!map_controller(c, &size, &stride)) {
         return false;
     }
 
     /* The bounce buffer takes all transfers, Identify data included. */
-    c->bounce = zeroed_pages(alloc, BOUNCE_PAGES);
-    if (!c->bounce || !reset_controller(c, size, stride, alloc)) {
+    c->bounce = api->page_alloc(BOUNCE_PAGES);
+    if (!c->bounce || !reset_controller(c, size, stride)) {
         return false;
     }
 
@@ -501,7 +477,7 @@ static bool controller_start(controller_t *c, const pci_device_t *d, nvme_page_a
         return false;
     }
     copy_trimmed(c->model, info + 24, DRIVE_MODEL_MAX);
-    return create_io_queues(c, size, stride, alloc);
+    return create_io_queues(c, size, stride);
 }
 
 /**
@@ -558,12 +534,9 @@ static void add_namespace(controller_t *c, uint32_t nsid) {
     ns->drive.type         = "NVME";
     ns->drive.sector_size  = 1U << shift;
     ns->drive.sector_count = sectors;
-    ns->drive.read         = namespace_read;
-    ns->drive.write        = namespace_write;
-    ns->drive.flush        = namespace_flush;
-    ns->drive.driver_data  = ns;
+    ns->drive.unit         = ns;
     memcpy(ns->drive.model, c->model, sizeof ns->drive.model);
-    drives_add(&ns->drive);
+    api->drive_add(c->device, &ns->drive);
 }
 
 /**
@@ -580,24 +553,47 @@ static void add_namespaces(controller_t *c) {
 }
 
 /**
- * Finds and starts every NVMe controller and adds its namespaces to the
- * drive list. Needs the timer running (for timeouts).
+ * Takes an NVMe controller (the tag's start): starts it and adds its
+ * active namespaces as drives.
  *
- * @param alloc  supplies pages for queues and buffers
- * @return       number of controllers started
+ * @param kernal  the driver API
+ * @param device  the controller's PCI device
+ * @return        false if it could not be started
  */
-int nvme_init(nvme_page_alloc_t alloc) {
-    pci_device_t found[MAX_CONTROLLERS];
-    size_t       count =
-        pci_find_class(CLASS_STORAGE, SUBCLASS_NVM, PROG_IF_NVME, found, MAX_CONTROLLERS);
-
-    int started = 0;
-    for (size_t i = 0; i < count; i++) {
-        controller_t *c = &controllers[started];
-        if (controller_start(c, &found[i], alloc)) {
-            add_namespaces(c);
-            started++;
-        }
+static bool start(const driver_api_t *kernal, device_t *device) {
+    api = kernal;
+    if (controller_count == MAX_CONTROLLERS) {
+        return false;
     }
-    return started;
+
+    controller_t *c = &controllers[controller_count];
+    memset(c, 0, sizeof *c);
+    c->device = device;
+    if (!controller_start(c)) {
+        return false;
+    }
+    controller_count++;
+    device->driver_data = c;
+    add_namespaces(c);
+    return true;
 }
+
+/* What it is for: mass storage, non-volatile memory, NVMe. */
+static const driver_match_t matches[] = {
+    { .bus        = DEVICE_PCI,
+     .class_code = CLASS_STORAGE,
+     .subclass   = SUBCLASS_NVM,
+     .prog_if    = PROG_IF_NVME },
+    { 0 },
+};
+
+const driver_tag_t nvme_tag = {
+    .magic    = KXT_MAGIC,
+    .api      = KXT_API_VERSION,
+    .name     = "NVME",
+    .version  = 1,
+    .revision = 0,
+    .matches  = matches,
+    .start    = start,
+    .begin_io = begin_io,
+};

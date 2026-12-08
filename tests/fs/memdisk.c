@@ -1,4 +1,5 @@
 #include "memdisk.h"
+#include "kernel/kxt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6,51 +7,35 @@
 /* The image and what the tests asked of it. */
 typedef struct {
     uint8_t *bytes;
+    uint32_t sector_size;
     bool     fail_writes; /* writes report a device error */
 } memdisk_t;
 
 /**
- * Reads sectors from the image (the drive_t read function).
+ * Serves a drive request on the image, as a disk driver would: the
+ * KERNAL's kxt_do_io, which drive_read, drive_write and drive_flush send
+ * their requests to.
  *
- * @param drive   the drive
- * @param lba     first sector
- * @param count   number of sectors
- * @param buffer  receives them
- * @return        true
+ * @param request  the request; its unit is the memdisk_t
+ * @return         its error, IO_*
  */
-static bool disk_read(const drive_t *drive, uint64_t lba, uint32_t count, void *buffer) {
-    const memdisk_t *m = drive->driver_data;
-    memcpy(buffer, m->bytes + lba * drive->sector_size, (size_t)count * drive->sector_size);
-    return true;
-}
+int32_t kxt_do_io(io_request_t *request) {
+    const memdisk_t *m      = request->unit;
+    size_t           offset = (size_t)(request->offset * m->sector_size);
+    size_t           bytes  = (size_t)(request->length * m->sector_size);
 
-/**
- * Writes sectors to the image (the drive_t write function).
- *
- * @param drive   the drive
- * @param lba     first sector
- * @param count   number of sectors
- * @param buffer  holds them
- * @return        false if writes are set to fail
- */
-static bool disk_write(const drive_t *drive, uint64_t lba, uint32_t count, const void *buffer) {
-    const memdisk_t *m = drive->driver_data;
-    if (m->fail_writes) {
-        return false;
+    request->error = IO_OK;
+    if (request->command == CMD_READ) {
+        memcpy(request->data, m->bytes + offset, bytes);
+    } else if (request->command == CMD_WRITE) {
+        if (m->fail_writes) {
+            request->error = IO_FAILED;
+        } else {
+            memcpy(m->bytes + offset, request->data, bytes);
+        }
     }
-    memcpy(m->bytes + lba * drive->sector_size, buffer, (size_t)count * drive->sector_size);
-    return true;
-}
-
-/**
- * Nothing to flush in memory (the drive_t flush function).
- *
- * @param drive  the drive
- * @return       true
- */
-static bool disk_flush(const drive_t *drive) {
-    (void)drive;
-    return true;
+    request->done = true;
+    return request->error;
 }
 
 /**
@@ -80,10 +65,8 @@ bool memdisk_load(drive_t *drive, const char *path, uint32_t sector_size) {
     drive->type         = "TEST";
     drive->sector_size  = sector_size;
     drive->sector_count = (uint64_t)size / sector_size;
-    drive->read         = disk_read;
-    drive->write        = disk_write;
-    drive->flush        = disk_flush;
-    drive->driver_data  = m;
+    drive->unit         = m;
+    m->sector_size      = sector_size;
     return ok;
 }
 
@@ -95,7 +78,7 @@ bool memdisk_load(drive_t *drive, const char *path, uint32_t sector_size) {
  * @return       false if it could not be written
  */
 bool memdisk_save(const drive_t *drive, const char *path) {
-    const memdisk_t *m    = drive->driver_data;
+    const memdisk_t *m    = drive->unit;
     size_t           size = (size_t)(drive->sector_count * drive->sector_size);
     FILE            *f    = fopen(path, "wb");
     if (!f) {
@@ -112,5 +95,5 @@ bool memdisk_save(const drive_t *drive, const char *path) {
  * @param fail   true to make writes fail
  */
 void memdisk_fail_writes(drive_t *drive, bool fail) {
-    ((memdisk_t *)drive->driver_data)->fail_writes = fail;
+    ((memdisk_t *)drive->unit)->fail_writes = fail;
 }
