@@ -48,7 +48,10 @@ in the KERNAL ROM too.
 Graphics: the KERNAL sets the display mode and the bitmap's size and depth,
 and says where the bitmap is and how it is laid out (KERNAL_GFX_MODE,
 KERNAL_GFX_SET, KERNAL_GFX_INFO). Plotting, lines, boxes, clearing and
-reading pixels are `src/gfx`, run in the program itself.
+reading pixels are `src/gfx`, run in the program itself; of it the KERNAL
+links only the pixel formats (`pixels.c`) its video driver shares. BASIC's
+own statements' drawing that programs do not need, such as `CIRCLE`, is in
+BASIC itself (`src/basic/interpreter`).
 
 If BASIC cannot be loaded, the KERNAL says so and stops; it has no READY.
 of its own.

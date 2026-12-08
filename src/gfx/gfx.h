@@ -3,8 +3,9 @@
  * back. Plain code over memory the caller already has, with no KERNAL calls,
  * so it runs in the program itself (docs/kernel-boundary.md): BASIC and
  * native programs link it in, and draw straight into the screen bitmap at
- * SCREEN_BITMAP_BASE without a ring switch per pixel. The KERNAL links it
- * too, for the pixel formats its video chip shares with it.
+ * SCREEN_BITMAP_BASE without a ring switch per pixel. The KERNAL links
+ * only pixels.c, for the pixel formats its video chip shares with it; it
+ * draws nothing.
  *
  * A surface describes the bitmap: where its pixels are, its size, depth and
  * pitch, as KERNAL_GFX_INFO gives them. Pixels are laid out as in
