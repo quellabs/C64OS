@@ -3532,7 +3532,9 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `TYPEOF` of a bit field is the type it is declared with: of `b : 3 AS
   LONG` after `a : 3 AS UBYTE`, a `LONG`. fbc's is the type of the bytes
   it shares with the fields before it, a `UBYTE`, so `DIM y AS
-  TYPEOF(t.b) = 100000` gives 160. Not reported yet.
+  TYPEOF(t.b) = 100000` gives 160; of one placed in padding, a type of
+  the padding's size (a `SHORT` for 2 bytes). Not reported yet:
+  docs/fbc-bug-typeof-bitfield.md is the report.
 
 ## Not in the first version
 
