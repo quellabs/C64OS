@@ -368,8 +368,9 @@ bool token_command_only(token_type_t type) {
     }
 }
 
-/* file.bi's and datetime.bi's functions and the names FreeBASIC's
- * run-time library gives them, which their DECLAREs name in their ALIAS. */
+/* file.bi's, datetime.bi's and string.bi's functions and the names
+ * FreeBASIC's run-time library gives them, which their DECLAREs name in
+ * their ALIAS. */
 static const struct {
     token_type_t type;
     const char  *alias;
@@ -399,6 +400,7 @@ static const struct {
     { TOK_WEEKDAY,      "fb_Weekday"      },
     { TOK_WEEKDAYNAME,  "fb_WeekdayName"  },
     { TOK_YEAR,         "fb_Year"         },
+    { TOK_FORMAT,       "fb_StrFormat"    },
 };
 
 /**
@@ -459,21 +461,21 @@ bool token_file_bi(token_type_t type) {
 }
 
 /**
- * Whether a keyword is one of the functions FreeBASIC's datetime.bi
- * declares: a keyword only after its DECLARE (#INCLUDE "datetime.bi"),
- * at READY. too, else an ordinary name, as DAY, MONTH and the others often
- * are.
+ * Whether a keyword is one of the functions FreeBASIC's datetime.bi or
+ * string.bi declares: a keyword only after its DECLARE (#INCLUDE
+ * "datetime.bi"), at READY. too, else an ordinary name, as DAY, MONTH,
+ * FORMAT and the others often are.
  *
  * @param type  the token type
- * @return      true for DATESERIAL, YEAR, NOW and the others
+ * @return      true for DATESERIAL, YEAR, NOW, FORMAT and the others
  */
-bool token_datetime_bi(token_type_t type) {
+bool token_declared_only(token_type_t type) {
     return type != TOK_NONE && token_runtime_bit(type) && !token_file_bi(type);
 }
 
 /**
  * Whether a keyword is a function a DECLARE of FreeBASIC's headers makes
- * known: file.bi's or datetime.bi's (token_runtime_alias).
+ * known: file.bi's, datetime.bi's or string.bi's (token_runtime_alias).
  *
  * @param type  the token type
  * @return      true if it is

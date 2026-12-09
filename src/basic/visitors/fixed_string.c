@@ -117,21 +117,22 @@ void fixed_read_whole(ast_node_t *node) {
 /**
  * Whether a built-in reads a STRING * n given to it whole (fixed_read_whole):
  * the functions on strings do; those that take a file's or directory's
- * name read it up to its first NUL, as the system does.
+ * name read it up to its first NUL, as the system does, and so do those a
+ * header DECLAREs (FORMAT, DATEVALUE ...), as their BYREF STRING and
+ * ZSTRING PTR parameters take it.
  *
  * @param op  the built-in's keyword
  * @return    true if it reads it whole
  */
 bool fixed_reads_whole(token_type_t op) {
+    if (token_declared(op)) {
+        return false;
+    }
     switch (op) {
     case TOK_CD:
     case TOK_CHDIR:
     case TOK_DIR:
     case TOK_DRIVE:
-    case TOK_FILECOPY:
-    case TOK_FILEEXISTS:
-    case TOK_FILEDATETIME:
-    case TOK_FILELEN:
     case TOK_KILL:
     case TOK_LOAD:
     case TOK_MKDIR:

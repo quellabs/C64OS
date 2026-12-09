@@ -8,6 +8,7 @@ The .bi files in this directory are FreeBASIC's own headers, as FreeBASIC
   datetime.bi  DATESERIAL, DATEVALUE, YEAR, NOW, DATEADD and the other
                date and time functions, and the fbSunday... and
                fbFirst... constants
+  string.bi    FORMAT, which writes a number or a date as a mask says
   dir.bi       the attributes DIR takes and gives (fbDirectory, ...)
   fblimits.bi  the smallest and largest value of each number type
                (FB.MAX_VALUE_INTEGER, ...)

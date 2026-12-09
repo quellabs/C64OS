@@ -577,7 +577,7 @@ static token_t scan_name(lexer_t *lx) {
     bool         file_bi  = lx->mode & (LEXER_COMMANDS | LEXER_FILE_BI);
     if (((token_command_only(type) || token_macro(type)) && !(lx->mode & LEXER_COMMANDS))
         || (token_file_bi(type) && !file_bi && !declared)
-        || (token_datetime_bi(type) && !declared)) {
+        || (token_declared_only(type) && !declared)) {
         type = TOK_IDENTIFIER; /* a name in a program (lexer_mode) */
     }
     if (type == TOK_REM) {

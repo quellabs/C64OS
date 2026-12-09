@@ -2782,6 +2782,70 @@ nothing but spaces may follow.
 
 Each may be called as a statement, its value let go: `MONTHNAME 3`.
 
+## Formatted text
+
+`#include "string.bi"` reads FreeBASIC's own header from drive A's
+`BASIC` folder, as `datetime.bi` is read (see [Dates and
+times](#dates-and-times)): its `DECLARE` makes `FORMAT` known from there
+on. Without it, and at `READY.`, `FORMAT` is an ordinary name; once
+declared it is as datetime.bi's functions are (`DIM format` is
+`?DUPLICATED DEFINITION ERROR`).
+
+`FORMAT(number [, mask])`, or `FORMAT$`, gives a number as text, as a
+mask says, or a date serial number (see [Dates and
+times](#dates-and-times)) as a date or time. It works as fbc's does
+without a locale: the point is `.`, the thousands are divided by `,`, a
+date by `/`, a time by `:`, and names are English. Without a mask, or
+with `""`, the number is written with up to 11 decimals, without the
+zeros at their end, and without a 0 before the point below 1:
+`FORMAT(1 / 3)` is `.33333333333`. A number that is infinite or not a
+number is written as `STR` writes it. Each may be called as a statement,
+its value let go.
+
+A mask is a number's or a date's by the first of its characters that
+says which: `0 # . , % E e + -` a number's, `d m n M y h H s t : /` a
+date's. A character of the other kind is written as it is, as is any
+other; `\` writes the character after it, and text in quotes is
+written as it is. A number's mask:
+
+| In the mask | Means |
+|---|---|
+| `0` | a digit; 0 where the number has none (`FORMAT(5, "000")` is `005`) |
+| `#` | a digit; nothing where the number has none (`FORMAT(0.5, "#.##")` is `.5`) |
+| `.` | the point; the digits after it are rounded to the places there are |
+| `,` | between digits before the point, thousands divided by commas; two in a row, or one just before the point or at the mask's end without one, the number divided by 1000 (`FORMAT(1234567, "#,##0,")` is `1,235`) |
+| `%` | the number times 100, and a `%` |
+| `E+`, `E-`, `e+`, `e-` | the number with a power of ten, the digits after it its places (`FORMAT(1234.5, "0.00E+00")` is `1.23E+03`); `+` writes a plus sign before a positive power, `-` only a minus sign |
+| `+`, `-` | where the sign goes; `+` writes a plus sign too. Without one, a minus sign goes before the first digit |
+
+More digits than places before the point are all written. A half of the
+last place is dropped, as VBDOS drops it: `FORMAT(2.5, "0")` is `2`,
+`FORMAT(2.55, "0.0")` is `2.5` (2.55 is a hair below, as a `DOUBLE`).
+A number of 1e19 or more is written with 16 significant digits, as
+`PRINT` shows it, then zeros. A date's mask:
+
+| In the mask | Means |
+|---|---|
+| `d`, `dd` | the day, `dd` with a 0 in front below 10 |
+| `ddd`, `dddd` | the day of the week's name, short (`Sat`) or long |
+| `ddddd` | the date as `MM/dd/yyyy` |
+| `m`, `mm` | the month; the minute just after `h` or `hh` |
+| `M`, `MM` | the month |
+| `mmm`, `mmmm` | the month's name, short (`Feb`) or long |
+| `y`, `yy`, `yyyy` | the year's last two digits, or the year |
+| `h`, `hh`, `H`, `HH` | the hour; with `AM/PM`, `A/P`, `t` or `tt` in the mask, `h` and `hh` from 1 to 12 |
+| `n`, `nn` | the minute |
+| `s`, `ss` | the second |
+| `ttttt` | the time as `HH:mm:ss` |
+| `t`, `tt` | `A` or `P`, `AM` or `PM` |
+| `AM/PM`, `A/P` | in any case: the one before the slash before noon, the other after |
+
+A run of a letter that means none of these (`yyy`) writes its first
+letter as it is, and the rest as the shorter run they are. A second `%`
+or `E` in a number's mask, or an `E` without a `+` or `-` after it, is
+wrong: `FORMAT` gives `""` and sets `ERR` to 1 (ILLEGAL FUNCTION CALL);
+else it sets `ERR` to 0.
+
 ## Data in the program
 
 ```basic
@@ -2937,7 +3001,8 @@ A file is included again each time it is named, as in FreeBASIC, unless
 `BASIC` folder of drive A, whichever drive is selected, as fbc looks in
 its `inc` folder. FreeBASIC 1.10.1's own headers are there, as fbc has
 them: `file.bi` (see [Drives and files](#drives-and-files)),
-`datetime.bi` (see [Dates and times](#dates-and-times)), `dir.bi`
+`datetime.bi` (see [Dates and times](#dates-and-times)), `string.bi` (see
+[Formatted text](#formatted-text)), `dir.bi`
 (`fbDirectory` and the other attributes) and `fblimits.bi`
 (`FB.MAX_VALUE_INTEGER` and the other limits) and `fbgfx.bi` (the
 graphics constants, the `EVENT` and `IMAGE` records, the key scan codes,
@@ -3254,7 +3319,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value; anything of an alias of a name that nothing defines but a pointer to it, or what such a pointer points to (`DIM f AS FILE`, `*f`) (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF`; a bit field as a `BYREF` argument, in `INPUT` or `READ` (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type (another keyword, even of the same kind: `BYTE` for `INTEGER`; another pointer, fixed length or `CONST`), or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`); a `DECLARE` of one of file.bi's or datetime.bi's functions once it is declared (`DECLARE FUNCTION FileCopy ...` after `#include "file.bi"`, whatever its `ALIAS`); a variable, `CONST` or parameter named as one of them once declared (`DIM month` after `#include "datetime.bi"`) |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type (another keyword, even of the same kind: `BYTE` for `INTEGER`; another pointer, fixed length or `CONST`), or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`); a `DECLARE` of one of file.bi's, datetime.bi's or string.bi's functions once it is declared (`DECLARE FUNCTION FileCopy ...` after `#include "file.bi"`, whatever its `ALIAS`); a variable, `CONST` or parameter named as one of them once declared (`DIM month` after `#include "datetime.bi"`) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*); one of FreeBASIC's macros with parameters given the wrong number of arguments, or an empty one (`__FB_JOIN__(, x)`) (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
@@ -3595,6 +3660,35 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   TYPEOF(t.b) = 100000` gives 160; of one placed in padding, a type of
   the padding's size (a `SHORT` for 2 bytes). Not reported yet:
   docs/fbc-bug-typeof-bitfield.md is the report.
+- `FORMAT` rounds a number just below a mask's last place: `FORMAT(0.009,
+  "0.00")` is `0.01`. fbc drops any number below 10^-places to 0, and
+  gives `0.00`. Not reported yet: docs/fbc-bug-format-small.md is the
+  report.
+- `FORMAT` of 0 is as of a number between 0 and 1: `FORMAT(0, "#")` is
+  `""`, `FORMAT(0, "#.##")` is `"."`, `FORMAT(0, "+0")` is `+0`. fbc's
+  are `0`, `0.` and a NUL followed by `0`. Not reported yet:
+  docs/fbc-bug-format-zero.md is the report.
+- `FORMAT` with commas writes thousands right with more digits than the
+  mask has places, and after zeros in front: `FORMAT(1234567, "0,000")`
+  is `1,234,567`, `FORMAT(1, "0,000")` is `0,001`. fbc's are
+  `1,2340,567` and `0001`. Not reported yet:
+  docs/fbc-bug-format-thousands.md is the report.
+- A `,` that ends a `FORMAT` mask without a point divides by 1000, as
+  FreeBASIC's manual says: `FORMAT(1234567, "#,##0,")` is `1,235`. fbc's
+  takes it for a thousands comma, `1,234,567`. Not reported yet:
+  docs/fbc-bug-format-comma.md is the report.
+- `FORMAT` without a mask writes every number: `FORMAT(1e20)` is
+  `100000000000000000000`, `FORMAT(2.9999999999999)` is `3`,
+  `FORMAT(1e-12)` is `0`. fbc's are `""`, `2` and `""`. Not reported
+  yet: docs/fbc-bug-format-nomask.md is the report.
+- `FORMAT` of a number of 1e19 or more with a mask writes its 16
+  significant digits, then zeros: `FORMAT(7e300, "0")` is a 7 and 300
+  zeros. fbc scales the number down and writes wrong digits
+  (`70000000000002109440` and zeros). `FORMAT` of an infinite number, or
+  one that is not a number, is as `STR`; fbc's never returns with a
+  mask with `E` or a date's, and writes `9223372036854775808.#IND` for
+  one that is not a number without a mask. Not reported yet:
+  docs/fbc-bug-format-big.md is the report.
 
 ## Not in the first version
 

@@ -256,8 +256,14 @@ double          datetime_serial(const kernal_clock_t *c);
 int64_t         datetime_date_serial(int64_t year, int64_t month, int64_t day);
 int32_t         datetime_days_in_month(int32_t month, int64_t year);
 const char     *datetime_month_name(int32_t month);
+const char     *datetime_day_name(int32_t day);
+void            datetime_decode(double serial, datetime_parts_t *parts);
+int32_t         datetime_weekday(double serial);
 bool            datetime_parse(const basic_string_t *s, datetime_parts_t *parts, bool want_date,
                                bool want_time);
+
+/* format.c, format_number.c: string.bi's FORMAT. */
+basic_string_t *format_function(interp_t *in, const ast_node_t *node);
 
 /* file_manage.c */
 void   exec_manage_command(interp_t *in, const ast_node_t *node);

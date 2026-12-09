@@ -34,6 +34,8 @@ double   number_acos(double x);
 double   number_exp(double x);
 double   number_log(double x);
 double   number_power(double x, double y);
+int      number_significant(double x, char *digits, uint32_t want);
+int      number_exponent(double x);
 uint32_t number_format(double x, char *out);
 uint32_t number_format_single(double x, char *out);
 int      number_scan(const char *text, uint32_t length, basic_error_t *errors, uint32_t line,

@@ -183,6 +183,18 @@ static void decode_time(double serial, bool qb, datetime_parts_t *parts) {
 }
 
 /**
+ * The date and time of a serial number, as fbc's DAY, MONTH, YEAR, HOUR,
+ * MINUTE and SECOND give them (the time QB's way).
+ *
+ * @param serial  the serial number
+ * @param parts   gets them
+ */
+void datetime_decode(double serial, datetime_parts_t *parts) {
+    decode_date(serial, parts);
+    decode_time(serial, true, parts);
+}
+
+/**
  * fbc's WEEKDAY: the day of the week of a serial number, 1 for the first
  * day of the week (by default, and for 0, Sunday) to 7, worked out as fbc
  * works it out for any first day.
@@ -200,6 +212,29 @@ static int32_t weekday(double serial, int32_t first) {
         day -= 7;
     }
     return day;
+}
+
+/**
+ * The day of the week of a serial number, 1 for Sunday to 7, as fbc's
+ * FORMAT names it.
+ *
+ * @param serial  the serial number
+ * @return        the day
+ */
+int32_t datetime_weekday(double serial) {
+    return weekday(serial, 1);
+}
+
+/**
+ * A day of the week's English name.
+ *
+ * @param day  1 for Sunday to 7
+ * @return     the name
+ */
+const char *datetime_day_name(int32_t day) {
+    static const char *const days[7] = { "Sunday",   "Monday", "Tuesday", "Wednesday",
+                                         "Thursday", "Friday", "Saturday" };
+    return days[day - 1];
 }
 
 /**
@@ -602,13 +637,11 @@ cell_t datetime_function(interp_t *in, const ast_node_t *node) {
  * @return      the name, a new string
  */
 basic_string_t *datetime_name(interp_t *in, const ast_node_t *node) {
-    static const char *const days[7] = { "Sunday",   "Monday", "Tuesday", "Wednesday",
-                                         "Thursday", "Friday", "Saturday" };
-    int32_t                  n       = long_argument(in, node, 0, 0);
-    bool                     brief   = long_argument(in, node, 1, 0) != 0;
-    int32_t                  first   = long_argument(in, node, 2, 0);
-    bool                     month   = node->op == TOK_MONTHNAME;
-    bool ok = month ? n >= 1 && n <= 12 : n >= 1 && n <= 7 && first >= 0 && first <= 7;
+    int32_t n     = long_argument(in, node, 0, 0);
+    bool    brief = long_argument(in, node, 1, 0) != 0;
+    int32_t first = long_argument(in, node, 2, 0);
+    bool    month = node->op == TOK_MONTHNAME;
+    bool    ok    = month ? n >= 1 && n <= 12 : n >= 1 && n <= 7 && first >= 0 && first <= 7;
     set_err(in, ok);
     if (!ok) {
         return NULL;
@@ -617,6 +650,6 @@ basic_string_t *datetime_name(interp_t *in, const ast_node_t *node) {
     /* The day counted from the first day of the week. */
     n += month ? 0 : (first == 0 ? 1 : first) - 1;
     n -= !month && n > 7 ? 7 : 0;
-    const char *name = month ? datetime_month_name(n) : days[n - 1];
+    const char *name = month ? datetime_month_name(n) : datetime_day_name(n);
     return string_new(in->heap, name, brief ? 3 : strlen(name), node->line);
 }

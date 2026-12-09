@@ -2887,6 +2887,204 @@ static void test_clock_and_file_bi(void) {
 }
 
 /**
+ * Tests FreeBASIC's string.bi: FORMAT, known once it is included (its
+ * DECLARE), as fbc's run-time library writes numbers and dates without a
+ * locale. The outputs are fbc's, run with its locale off, but where fbc
+ * has a bug not copied (docs/basic.md, "Where fbc has a bug"): a number
+ * just below 10^-places rounded, not dropped (0.009 as 0.01); 0 as other
+ * numbers below 1 ("#" writes nothing, "+" a plus sign, not a NUL);
+ * thousands right with more digits than places and after zeros in front;
+ * a "," at the end of a mask without a point dividing by 1000; without a
+ * mask, numbers from 2^64 on, fractions that round up to 1 and numbers
+ * that round to nothing written; numbers of 1e19 and more with 16
+ * significant digits, then zeros.
+ */
+static void test_string_bi(void) {
+    CHECK(prints("#include \"string.bi\"\n"
+                 "\n"
+                 "DIM m(0 TO 25) AS STRING = {\"0\", \"0.00\", \"#,##0.00\", \"#.##\", \"0.0#\", \"0%\", \"0.00E+00\", \"0.00E-00\", \"##0.0E+0\", \"0.###e-###\", \"+0.00\", \"0.00-\", \"$#,##0.00\", \"(#,##0)\", \"\\x0\", \"#\", \".##\", \"0.\", \"#,##0,\", \"0,.0\", \"#,##0,,\", \"00:00\", \"0,000.0\", \"#0.#####\", \"0 \" + CHR(34) + \"EUR\" + CHR(34) + \"\", \"0E+0\"}\n"
+                 "DIM v(0 TO 8) AS DOUBLE = {0, 1.5, -1.5, 1234567.891, 0.000123, 2.55, -0.004, 0.995, 1e10}\n"
+                 "FOR j AS INTEGER = 0 TO UBOUND(m)\n"
+                 "  PRINT m(j);\n"
+                 "  FOR i AS INTEGER = 0 TO UBOUND(v)\n"
+                 "    PRINT \" [\"; Format(v(i), m(j)); \"]\";\n"
+                 "  NEXT\n"
+                 "  PRINT\n"
+                 "NEXT",
+                 "0 [0] [1] [-1] [1234568] [0] [3] [0] [1] [10000000000]\n"
+                 "0.00 [0.00] [1.50] [-1.50] [1234567.89] [0.00] [2.55] [0.00] [0.99] [10000000000.00]\n"
+                 "#,##0.00 [0.00] [1.50] [-1.50] [1,234,567.89] [0.00] [2.55] [0.00] [0.99] [10,000,000,000.00]\n"
+                 "#.## [.] [1.5] [-1.5] [1234567.89] [.] [2.55] [.] [.99] [10000000000.]\n"
+                 "0.0# [0.0] [1.5] [-1.5] [1234567.89] [0.0] [2.55] [0.0] [0.99] [10000000000.0]\n"
+                 "0% [0%] [150%] [-150%] [123456789%] [0%] [255%] [-0%] [99%] [1000000000000%]\n"
+                 "0.00E+00 [0.00E+00] [1.50E+00] [-1.50E+00] [1.23E+06] [1.23E-04] [2.55E+00] [-4.00E-03] [9.95E-01] [1.00E+10]\n"
+                 "0.00E-00 [0.00E00] [1.50E00] [-1.50E00] [1.23E06] [1.23E-04] [2.55E00] [-4.00E-03] [9.95E-01] [1.00E10]\n"
+                 "##0.0E+0 [0.0E+0] [150.0E-2] [-150.0E-2] [123.5E+4] [123.0E-6] [255.0E-2] [-400.0E-5] [995.0E-3] [100.0E+8]\n"
+                 "0.###e-### [0.e0] [1.5e0] [-1.5e0] [1.235e6] [1.23e-4] [2.55e0] [-4.e-3] [9.95e-1] [1.e10]\n"
+                 "+0.00 [+0.00] [+1.50] [-1.50] [+1234567.89] [+0.00] [+2.55] [+0.00] [+0.99] [+10000000000.00]\n"
+                 "0.00- [0.00] [1.50] [1.50-] [1234567.89] [0.00] [2.55] [0.00] [0.99] [10000000000.00]\n"
+                 "$#,##0.00 [$0.00] [$1.50] [$-1.50] [$1,234,567.89] [$0.00] [$2.55] [$0.00] [$0.99] [$10,000,000,000.00]\n"
+                 "(#,##0) [(0)] [(1)] [(-1)] [(1,234,568)] [(0)] [(3)] [(0)] [(1)] [(10,000,000,000)]\n"
+                 "\\x0 [x0] [x1] [x-1] [x1234568] [x0] [x3] [x0] [x1] [x10000000000]\n"
+                 "# [] [1] [-1] [1234568] [] [3] [] [1] [10000000000]\n"
+                 ".## [.] [1.5] [-1.5] [1234567.89] [.] [2.55] [.] [.99] [10000000000.]\n"
+                 "0. [0.] [1.] [-1.] [1234568.] [0.] [3.] [0.] [1.] [10000000000.]\n"
+                 "#,##0, [0] [0] [0] [1,235] [0] [0] [0] [0] [10,000,000]\n"
+                 "0,.0 [0.0] [0.0] [0.0] [1234.6] [0.0] [0.0] [0.0] [0.0] [10000000.0]\n"
+                 "#,##0,, [0] [0] [0] [1] [0] [0] [0] [0] [10,000]\n"
+                 "00:00 [00:00] [00:01] [-00:01] [12345:68] [00:00] [00:03] [00:00] [00:01] [100000000:00]\n"
+                 "0,000.0 [0,000.0] [0,001.5] [-0,001.5] [1,234,567.9] [0,000.0] [0,002.5] [0,000.0] [0,001.0] [10,000,000,000.0]\n"
+                 "#0.##### [0.] [1.5] [-1.5] [1234567.891] [0.00012] [2.55] [-0.004] [0.995] [10000000000.]\n"
+                 "0 \"EUR\" [0 EUR] [1 EUR] [-1 EUR] [1234568 EUR] [0 EUR] [3 EUR] [0 EUR] [1 EUR] [10000000000 EUR]\n"
+                 "0E+0 [0E+0] [1E+0] [-1E+0] [1E+6] [1E-4] [3E+0] [-4E-3] [1E+0] [1E+10]\n"));
+    CHECK(prints("#include \"string.bi\"\n"
+                 "#include \"datetime.bi\"\n"
+                 "\n"
+                 "DIM m(0 TO 34) AS STRING = {\"d\", \"dd\", \"ddd\", \"dddd\", \"ddddd\", \"m\", \"mm\", \"mmm\", \"mmmm\", \"mmmmm\", \"yy\", \"yyy\", \"yyyy\", \"h\", \"hh\", \"n\", \"s\", \"ttttt\", \"t\", \"tt\", \"AM/PM\", \"a/p\", \"h:mm AM/PM\", \"H:mm AM/PM\", \"hh:mm:ss tt\", \"mm:ss\", \"h:m:s\", \"dd/mm/yyyy\", \"dddd, mmmm d, yyyy\", \"d-mmm-yy\", \"AM/\", \"\\d\", \"q\", \"0d\", \"d0\"}\n"
+                 "DIM v(0 TO 3) AS DOUBLE = {DateSerial(2001, 2, 3) + TimeSerial(4, 5, 6), DateSerial(1999, 12, 31) + TimeSerial(23, 59, 9), TimeSerial(0, 30, 0), -1.25}\n"
+                 "FOR j AS INTEGER = 0 TO UBOUND(m)\n"
+                 "  PRINT m(j);\n"
+                 "  FOR i AS INTEGER = 0 TO UBOUND(v)\n"
+                 "    PRINT \" [\"; Format(v(i), m(j)); \"]\";\n"
+                 "  NEXT\n"
+                 "  PRINT\n"
+                 "NEXT",
+                 "d [3] [31] [30] [28]\n"
+                 "dd [03] [31] [30] [28]\n"
+                 "ddd [Sat] [Fri] [Sat] [Thu]\n"
+                 "dddd [Saturday] [Friday] [Saturday] [Thursday]\n"
+                 "ddddd [02/03/2001] [12/31/1999] [12/30/1899] [12/28/1899]\n"
+                 "m [2] [12] [12] [12]\n"
+                 "mm [02] [12] [12] [12]\n"
+                 "mmm [Feb] [Dec] [Dec] [Dec]\n"
+                 "mmmm [February] [December] [December] [December]\n"
+                 "mmmmm [mFebruary] [mDecember] [mDecember] [mDecember]\n"
+                 "yy [01] [99] [99] [99]\n"
+                 "yyy [y01] [y99] [y99] [y99]\n"
+                 "yyyy [2001] [1999] [1899] [1899]\n"
+                 "h [4] [23] [0] [18]\n"
+                 "hh [04] [23] [00] [18]\n"
+                 "n [5] [59] [30] [0]\n"
+                 "s [6] [9] [0] [0]\n"
+                 "ttttt [04:05:06] [23:59:09] [00:30:00] [18:00:00]\n"
+                 "t [A] [P] [A] [P]\n"
+                 "tt [AM] [PM] [AM] [PM]\n"
+                 "AM/PM [AM] [PM] [AM] [PM]\n"
+                 "a/p [a] [p] [a] [p]\n"
+                 "h:mm AM/PM [4:05 AM] [11:59 PM] [12:30 AM] [6:00 PM]\n"
+                 "H:mm AM/PM [4:05 AM] [23:59 PM] [0:30 AM] [18:00 PM]\n"
+                 "hh:mm:ss tt [04:05:06 AM] [11:59:09 PM] [12:30:00 AM] [06:00:00 PM]\n"
+                 "mm:ss [02:06] [12:09] [12:00] [12:00]\n"
+                 "h:m:s [4:5:6] [23:59:9] [0:30:0] [18:0:0]\n"
+                 "dd/mm/yyyy [03/02/2001] [31/12/1999] [30/12/1899] [28/12/1899]\n"
+                 "dddd, mmmm d, yyyy [Saturday, February 3, 2001] [Friday, December 31, 1999] [Saturday, December 30, 1899] [Thursday, December 28, 1899]\n"
+                 "d-mmm-yy [3-Feb-01] [31-Dec-99] [30-Dec-99] [28-Dec-99]\n"
+                 "AM/ [A2/] [A12/] [A12/] [A12/]\n"
+                 "\\d [d] [d] [d] [d]\n"
+                 "q [q] [q] [q] [q]\n"
+                 "0d [36925d] [36526d] [0d] [-1d]\n"
+                 "d0 [30] [310] [300] [280]\n"));
+    CHECK(prints("#include \"string.bi\"\n"
+                 "\n"
+                 "DIM m(0 TO 16) AS STRING = {\"0%%\", \"0E0\", \"EE\", \"0e+0e\", \"E+\", \"0E\", \"0E-\", \"e-0\", \"0E+00000\", \"\" + CHR(34) + \"open\", \"\\\", \",\", \"+\", \"-\", \"+-0\", \"0+\", \"#E+#\"}\n"
+                 "FOR j AS INTEGER = 0 TO UBOUND(m)\n"
+                 "  DIM a AS STRING = Format(12.5, m(j))\n"
+                 "  DIM e AS LONG = ERR\n"
+                 "  DIM b AS STRING = Format(-0.000125, m(j))\n"
+                 "  PRINT m(j); \" [\"; a; \"]\"; e; \" [\"; b; \"]\"; ERR\n"
+                 "NEXT",
+                 "0%% [] 1 [] 0\n"
+                 "0E0 [] 1 [] 0\n"
+                 "EE [] 1 [] 0\n"
+                 "0e+0e [] 1 [] 0\n"
+                 "E+ [E+] 0 [E-] 0\n"
+                 "0E [12E] 0 [0E] 0\n"
+                 "0E- [1E] 0 [-1E-] 0\n"
+                 "e-0 [e2] 0 [e--3] 0\n"
+                 "0E+00000 [1E+00001] 0 [-1E-00004] 0\n"
+                 "\"open [open] 0 [open] 0\n"
+                 "\\ [] 0 [] 0\n"
+                 ", [] 0 [] 0\n"
+                 "+ [+] 0 [+] 0\n"
+                 "- [] 0 [] 0\n"
+                 "+-0 [+-12] 0 [+-0] 0\n"
+                 "0+ [12+] 0 [0+] 0\n"
+                 "#E+# [1E+1] 0 [-1E-4] 0\n"));
+    CHECK(prints("#include \"string.bi\"\n"
+                 "\n"
+                 "DIM v(0 TO 23) AS DOUBLE = {0, 1, -1, 0.5, -0.5, 1/3, 2/3, 123456789.123, 1e15, 1e19, 1e20, 1.5e300, -1e-5, 1e-12, 2.9999999999999, 0.99999999999999, -0.99999999999999, 3.14159265358979, -0.0, 1.23456789012e-7, -1e-12, 12345678901234567890, -1e30, 18446744073709551615}\n"
+                 "FOR i AS INTEGER = 0 TO UBOUND(v)\n"
+                 "  PRINT \"[\"; Format(v(i)); \"][\"; Format(v(i), \"\"); \"]\"\n"
+                 "NEXT",
+                 "[0][0]\n"
+                 "[1][1]\n"
+                 "[-1][-1]\n"
+                 "[.5][.5]\n"
+                 "[-.5][-.5]\n"
+                 "[.33333333333][.33333333333]\n"
+                 "[.66666666667][.66666666667]\n"
+                 "[123456789.12299999595][123456789.12299999595]\n"
+                 "[1000000000000000][1000000000000000]\n"
+                 "[10000000000000000000][10000000000000000000]\n"
+                 "[100000000000000000000][100000000000000000000]\n"
+                 "[1500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000][1500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000]\n"
+                 "[-.00001][-.00001]\n"
+                 "[0][0]\n"
+                 "[3][3]\n"
+                 "[1][1]\n"
+                 "[-1][-1]\n"
+                 "[3.14159265359][3.14159265359]\n"
+                 "[0][0]\n"
+                 "[.00000012346][.00000012346]\n"
+                 "[0][0]\n"
+                 "[12345678901234567168][12345678901234567168]\n"
+                 "[-1000000000000000000000000000000][-1000000000000000000000000000000]\n"
+                 "[18446744073709550000][18446744073709550000]\n"));
+    CHECK(prints("#include \"string.bi\"\n"
+                 "PRINT Format(0.009, \"0.00\"); \" \"; Format(0.09, \"0.0\"); \" \"; Format(0.0049, \"0.00\")\n"
+                 "PRINT \"[\"; Format(0, \"#\"); \"] [\"; Format(0, \"#.##\"); \"] [\"; Format(0, \"+0\"); \"]\"\n"
+                 "PRINT Format(1234567, \"0,\"); \" \"; Format(1234567, \"0,000\"); \" \"; Format(1, \"0,000\")\n"
+                 "PRINT Format(99999.5, \"0,000.0\"); \" \"; Format(5, \"00,000\"); \" \"; Format(1234567, \"#,##0,\")\n"
+                 "PRINT Format(7e300, \"0\") = \"7\" + STRING(300, \"0\"); Format(123.456e20, \"#,##0\")\n"
+                 "PRINT Format(-1234.5, \"00.00E-0\"); \" \"; Format(1e-12); \" \"; Format(-1e-12); \" \"; Format(2.9999999999999)",
+                 "0.01 0.1 0.00\n"
+                 "[] [.] [+0]\n"
+                 "1235 1,234,567 0,001\n"
+                 "99,999.5 00,005 1,235\n"
+                 "-112,345,600,000,000,000,000,000\n"
+                 "-12.35E2 0 0 3\n"));
+    CHECK(prints("#include \"string.bi\"\n"
+                 "DIM s AS STRING = Format(1, \"0\" + CHR(0) + \"0\")\n"
+                 "PRINT LEN(s); ASC(s, 1); ASC(s, 2); ASC(s, 3)\n"
+                 "DIM z AS DOUBLE\n"
+                 "PRINT Format(1 / z) = STR(1 / z); Format(-1 / z, \"0.00\") = STR(-1 / z)\n"
+                 "DIM f AS STRING * 6 = \"0.00\"\n"
+                 "PRINT \"[\"; Format(2.5, f); \"] [\"; Format$(1, \"0.0\"); \"] [\"; Format(1, ); \"]\"\n"
+                 "Format 1, \"0\"\n"
+                 "TYPE T\n"
+                 "  format AS INTEGER\n"
+                 "END TYPE\n"
+                 "DIM t AS T\n"
+                 "t.format = 2\n"
+                 "PRINT t.format",
+                 " 348049\n"
+                 "-1-1\n"
+                 "[2.50] [1.0] [1]\n"
+                 " 2\n"));
+    CHECK(prints("DIM format AS INTEGER = 3\nPRINT format", " 3\n"));
+    CHECK(stops("PRINT Format(1)", BASIC_ERR_VARIABLE_NOT_DECLARED, 1));
+    CHECK(stops("#include \"string.bi\"\nDIM format AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION,
+                2));
+    CHECK(stops("#include \"string.bi\"\nPRINT Format(\"x\")", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("#include \"string.bi\"\nPRINT Format(1, 2)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("#include \"string.bi\"\nPRINT Format()", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(stops("#include \"string.bi\"\nPRINT Format(1, \"0\", 3)",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+    CHECK(stops("#include \"string.bi\"\nSUB format()\nEND SUB", BASIC_ERR_RETURN_TYPE_MISMATCH,
+                2));
+}
+
+/**
  * Tests FreeBASIC's datetime.bi: its functions, known once it is
  * included (their DECLAREs), as fbc's run-time library has them without a
  * locale (month first, English names). The outputs are fbc's, run with
@@ -30559,6 +30757,7 @@ void test_interpreter(void) {
     test_clock_and_file_bi();
     test_headers();
     test_datetime_bi();
+    test_string_bi();
     test_bit_fields();
     test_bit_field_errors();
     test_using_aliases();

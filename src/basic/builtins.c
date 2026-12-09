@@ -127,6 +127,7 @@ static const builtin_t builtins[] = {
     { TOK_DATEDIFF,     D, 3, 5,  "SDDdd",                            BUILTIN_OMIT           },
     { TOK_MONTHNAME,    S, 1, 2,  "Dd",                               BUILTIN_OMIT           },
     { TOK_WEEKDAYNAME,  S, 1, 3,  "Ddd",                              BUILTIN_OMIT           },
+    { TOK_FORMAT,       S, 1, 2,  "Ds",                               BUILTIN_OMIT           },
 };
 
 /* The command statements (datetime.bi's functions as statements, their
@@ -168,6 +169,7 @@ static const builtin_t commands[] = {
     { TOK_DATEDIFF,     N, 3, 5, "SDDdd",   BUILTIN_OMIT },
     { TOK_MONTHNAME,    N, 1, 2, "Dd",      BUILTIN_OMIT },
     { TOK_WEEKDAYNAME,  N, 1, 3, "Ddd",     BUILTIN_OMIT },
+    { TOK_FORMAT,       N, 1, 2, "Ds",      BUILTIN_OMIT },
     { TOK_FILEEXISTS,   N, 1, 1, "Z",       0            },
     { TOK_FILEATTR,     N, 1, 2, "DD",      BUILTIN_OMIT },
     { TOK_FILEDATETIME, N, 1, 1, "Z",       0            },

@@ -259,15 +259,15 @@ double number_log(double x) {
 }
 
 /**
- * A number to a whole power, by repeated squaring, which is exact as long
- * as the result is.
+ * A number to a whole power as fbc's C library's pow works it out: by
+ * repeated squaring in DOUBLE, exact as long as the result is.
  *
  * @param x  the base
  * @param n  the power
  * @return   x^n
  */
-static long double power_whole(long double x, uint64_t n) {
-    long double r = 1;
+static double power_whole(double x, uint64_t n) {
+    double r = 1;
     while (n) {
         if (n & 1) {
             r *= x;
@@ -287,10 +287,10 @@ static long double power_whole(long double x, uint64_t n) {
  *           infinite if too big
  */
 double number_power(double x, double y) {
-    /* Whole powers, also of negative numbers, by multiplying. */
+    /* Whole powers, also of negative numbers, by multiplying; a negative
+     * one of the reciprocal, as fbc's pow (10^-2 is a hair above 0.01). */
     if (number_fix(y) == y && y < 4e18 && y > -4e18) {
-        long double r = power_whole(x, (uint64_t)(y < 0 ? -y : y));
-        return (double)(y < 0 ? 1 / r : r);
+        return power_whole(y < 0 ? 1 / x : x, (uint64_t)(y < 0 ? -y : y));
     }
 
     /* Others as 2^(y * log2(x)), which needs a positive base. */
@@ -462,6 +462,34 @@ static int decimal_digits(double x, char *digits, uint32_t want) {
         digits[i] = all[i];
     }
     return e;
+}
+
+/**
+ * Works out a positive number's first significant digits as fbc's C
+ * library rounds them: the exact value rounded half up to 17 digits,
+ * which %f shows with zeros after them, then to fewer if wanted (16 as
+ * PRINT shows a DOUBLE).
+ *
+ * @param x       the number, above 0 and finite
+ * @param digits  receives the digits
+ * @param want    how many: 17, or fewer
+ * @return        the power of ten of the first digit (0.25: -1)
+ */
+int number_significant(double x, char *digits, uint32_t want) {
+    return decimal_digits(x, digits, want);
+}
+
+/**
+ * The power of ten of a positive number's first significant digit, from
+ * its exact value: floor(log10(x)) without log10's rounding.
+ *
+ * @param x  the number, above 0 and finite
+ * @return   the power (1234.5: 3, 0.05: -2)
+ */
+int number_exponent(double x) {
+    char     all[9 * BIG_LIMBS];
+    uint32_t count;
+    return exact_digits(x, all, &count);
 }
 
 /**

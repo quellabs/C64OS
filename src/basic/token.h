@@ -121,6 +121,7 @@
     X(FIX, "FIX")                   \
     X(FLIP, "FLIP")                 \
     X(FOR, "FOR")                   \
+    X(FORMAT, "FORMAT")             \
     X(FRAC, "FRAC")                 \
     X(FRE, "FRE")                   \
     X(FREEFILE, "FREEFILE")         \
@@ -378,7 +379,7 @@ bool         token_runtime(token_type_t type);
 bool         token_command_only(token_type_t type);
 bool         token_macro(token_type_t type);
 bool         token_file_bi(token_type_t type);
-bool         token_datetime_bi(token_type_t type);
+bool         token_declared_only(token_type_t type);
 bool         token_declared(token_type_t type);
 uint32_t     token_runtime_bit(token_type_t type);
 const char  *token_runtime_alias(token_type_t type);
