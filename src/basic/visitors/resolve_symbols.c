@@ -507,7 +507,6 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
 }
 
 static void resolve_typeof(resolver_t *r, ast_node_t *typed);
-static void literal_place(resolver_t *r, ast_node_t *node);
 static void resolve_result(resolver_t *r, ast_node_t *node);
 static void retype(resolver_t *r, symbol_t *sym, const ast_node_t *node);
 static void parameter_defaults(resolver_t *r, const ast_node_t *node, const symbol_t *owner);
@@ -3428,7 +3427,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         return true;
     case AST_ADDRESS:
         if (node->a->kind == AST_STRING && node->op != TOK_PROCPTR) {
-            literal_place(r, node);
+            resolve_literal(r->s, node);
             return false;
         }
         r->addressed = node->op == TOK_STRPTR ? NULL : node->a;
@@ -3451,14 +3450,15 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
  * place to be at, as fbc keeps a literal's text in the program: a global
  * ZSTRING * n of its characters and the NUL, of no name, which holds a
  * copy of the text (SYM_LITERAL) that pointer_address puts in it. The
- * ADDRESS takes its address instead, a ZSTRING PTR.
+ * ADDRESS takes its address instead, a ZSTRING PTR. check_types gives
+ * one so to a literal a ZSTRING PTR parameter takes.
  *
- * @param r     the pass
+ * @param s     the analysis
  * @param node  the ADDRESS, of a STRING
  */
-static void literal_place(resolver_t *r, ast_node_t *node) {
+void resolve_literal(semantic_t *s, ast_node_t *node) {
     const ast_node_t *literal = node->a;
-    ast_arena_t      *arena   = r->s->symbols->arena; /* kept as the symbol is (at READY.) */
+    ast_arena_t      *arena   = s->symbols->arena; /* kept as the symbol is (at READY.) */
 
     /* The text, copied: a line typed at READY. goes, its globals stay. */
     ast_node_t *text = ast_new(arena, AST_STRING, literal->line);
@@ -3475,9 +3475,9 @@ static void literal_place(resolver_t *r, ast_node_t *node) {
     sym->width    = literal->length + 1;
     sym->flags    = SYM_ZSTRING | SYM_LITERAL;
     sym->node     = text;
-    symbols_give_slot(r->s->symbols, NULL, sym);
+    symbols_give_slot(s->symbols, NULL, sym);
 
-    node->a         = ast_new(r->s->arena, AST_NAME, literal->line);
+    node->a         = ast_new(s->arena, AST_NAME, literal->line);
     node->a->symbol = sym;
 }
 

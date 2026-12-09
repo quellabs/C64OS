@@ -1512,6 +1512,20 @@ passed to a number parameter (`?TYPE MISMATCH ERROR`, as in fbc): among
 overloads it fits one as a `UBYTE` would, so `HEX(*zp)` or a call of the
 program's overloads taking numbers chooses one and stops there with
 `?TYPE MISMATCH ERROR`; a `STRING` parameter fits it better.
+
+A `ZSTRING PTR` parameter (`BYVAL z AS ZSTRING PTR`, also `CONST`, also
+`BYREF`) takes a string too, as in FreeBASIC, and gets the address of its
+text: a `STRING` variable's own, so the procedure may change it
+(`z[0] = 65`), and 0 for an empty one; a `STRING * n`'s or `ZSTRING *
+n`'s characters; a string in quotes' (`""` too, not 0); of any other
+string (`s + "x"`, a `FUNCTION`'s result, a `CONST`) a copy's, which the
+call may use but not keep. Among overloads it fits almost fully, as in
+fbc: a `STRING` parameter fits a `STRING` better, a `ZSTRING PTR` one a
+string in quotes or a `ZSTRING * n` better. Other pointer parameters
+(`UBYTE PTR`, `ANY PTR`) take no string (`?TYPE MISMATCH ERROR`), nor
+does a `ZSTRING PTR` variable (`DIM p AS ZSTRING PTR = s` is `?INVALID
+DATA TYPES ERROR`, `p = s` `?INVALID ASSIGNMENT/CONVERSION ERROR`).
+
 Pointers compare with each other and with numbers. A pointer of one type
 may be given another's value, or a number's, as fbc allows with a
 warning. `p + q`, `n - p`, `p * 2` or `p - q` of different types are

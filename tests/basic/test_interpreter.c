@@ -18897,6 +18897,93 @@ static void test_pointer_overloads(void) {
 }
 
 /**
+ * Tests strings given to ZSTRING PTR parameters, as fbc passes them: the
+ * address of a STRING's own text (0 for an empty one), of a STRING * n's
+ * or ZSTRING * n's characters, of a literal's, of a copy of any other
+ * string, for the call; and how they fit overloads. No other pointer
+ * takes a string, nor does an assignment. The outputs are fbc's.
+ */
+static void test_zstring_pointer_arguments(void) {
+    CHECK(prints("SUB f(BYVAL z AS ZSTRING PTR): PRINT *z; LEN(*z): END SUB\n"
+                 "DIM s AS STRING = \"abc\"\n"
+                 "f s: f \"lit\": f s + \"x\": f LEFT(s, 2): f \"\"",
+                 "abc 3\n"
+                 "lit 3\n"
+                 "abcx 4\n"
+                 "ab 2\n"
+                 " 0\n"));
+    CHECK(prints("SUB f(BYVAL z AS ZSTRING PTR): z[0] = 65: END SUB\n"
+                 "DIM s AS STRING = \"abc\"\n"
+                 "f s: PRINT s",
+                 "Abc\n"));
+    CHECK(prints("SUB f(BYVAL z AS ZSTRING PTR): PRINT z = 0: END SUB\n"
+                 "DIM s AS STRING\n"
+                 "f s",
+                 "-1\n"));
+    CHECK(prints("FUNCTION g(BYVAL z AS ZSTRING PTR) AS INTEGER: RETURN LEN(*z): END FUNCTION\n"
+                 "DIM fs AS STRING * 5 = \"hi\"\n"
+                 "DIM zz AS ZSTRING * 5 = \"yo\"\n"
+                 "PRINT g(fs); g(zz); g(5 & \"\")",
+                 " 2 2 1\n"));
+    CHECK(prints("DECLARE SUB f OVERLOAD (BYVAL z AS ZSTRING PTR)\n"
+                 "DECLARE SUB f (BYVAL z AS INTEGER)\n"
+                 "SUB f(BYVAL z AS ZSTRING PTR): PRINT \"z\"; *z: END SUB\n"
+                 "SUB f(BYVAL z AS INTEGER): PRINT \"i\"; z: END SUB\n"
+                 "DIM s AS STRING = \"q\"\n"
+                 "f s: f 3",
+                 "zq\n"
+                 "i 3\n"));
+    CHECK(prints("SUB f(BYREF z AS ZSTRING PTR): PRINT *z: END SUB\n"
+                 "DIM s AS STRING = \"abc\"\n"
+                 "f s",
+                 "abc\n"));
+    CHECK(prints("DECLARE SUB f OVERLOAD (BYVAL z AS ZSTRING PTR)\n"
+                 "DECLARE SUB f (BYVAL z AS STRING)\n"
+                 "SUB f(BYVAL z AS ZSTRING PTR): PRINT \"z\": END SUB\n"
+                 "SUB f(BYVAL z AS STRING): PRINT \"s\": END SUB\n"
+                 "DIM s AS STRING = \"q\"\n"
+                 "DIM zz AS ZSTRING * 4 = \"q\"\n"
+                 "f s: f zz: f \"lit\"",
+                 "s\n"
+                 "z\n"
+                 "z\n"));
+    CHECK(prints("DECLARE SUB f OVERLOAD (BYVAL z AS ZSTRING PTR)\n"
+                 "DECLARE SUB f (BYVAL z AS DOUBLE)\n"
+                 "SUB f(BYVAL z AS ZSTRING PTR): PRINT \"z\": END SUB\n"
+                 "SUB f(BYVAL z AS DOUBLE): PRINT \"d\": END SUB\n"
+                 "f \"lit\"",
+                 "z\n"));
+    CHECK(prints("SUB f(BYVAL z AS ZSTRING PTR, BYVAL n AS INTEGER)\n"
+                 "  IF n > 0 THEN f *z + \"x\", n - 1\n"
+                 "  PRINT *z\n"
+                 "END SUB\n"
+                 "CONST k = \"konst\"\n"
+                 "f \"a\", 3\n"
+                 "f k, 0\n"
+                 "FUNCTION g(BYVAL z AS ZSTRING PTR) AS STRING\n"
+                 "  RETURN UCASE(*z)\n"
+                 "END FUNCTION\n"
+                 "DIM s AS STRING = \"ab\"\n"
+                 "PRINT g(g(s + \"c\") + \"d\")\n"
+                 "FOR i AS INTEGER = 1 TO 3: PRINT g(STR(i));: NEXT: PRINT",
+                 "axxx\n"
+                 "axx\n"
+                 "ax\n"
+                 "a\n"
+                 "konst\n"
+                 "ABCD\n"
+                 "123\n"));
+    CHECK(stops("DIM s AS STRING = \"abc\"\nDIM p AS ZSTRING PTR = s",
+                BASIC_ERR_INVALID_DATA_TYPES, 2));
+    CHECK(stops("DIM s AS STRING = \"abc\"\nDIM p AS ZSTRING PTR\np = s",
+                BASIC_ERR_INVALID_ASSIGNMENT, 3));
+    CHECK(stops("SUB f(BYVAL z AS UBYTE PTR): END SUB\nDIM s AS STRING = \"abc\"\nf s",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+    CHECK(stops("SUB f(BYVAL z AS ANY PTR): END SUB\nDIM s AS STRING = \"abc\"\nf s",
+                BASIC_ERR_TYPE_MISMATCH, 3));
+}
+
+/**
  * Tests TYPEOF of pointers: of a pointer variable or value a pointer to
  * the same target, CONST kept; and TYPEOF(...) PTR, a pointer to the
  * type it stands for.
@@ -29835,6 +29922,7 @@ void test_interpreter(void) {
     test_procedure_pointers();
     test_procedure_pointer_types();
     test_pointer_overloads();
+    test_zstring_pointer_arguments();
     test_typeof_pointers();
     test_literal_addresses();
     test_zstring_pointer_bytes();

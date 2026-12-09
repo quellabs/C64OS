@@ -73,6 +73,23 @@ static bool unreached(interp_t *in, const ast_node_t *node, uint64_t *address) {
 }
 
 /**
+ * The address of the text of a string that is no place's, given to a
+ * ZSTRING PTR parameter (AST_TEXT): of a copy in a STRING of its own, as
+ * fbc copies it into a temporary STRING; 0 for an empty one, which has
+ * no text.
+ *
+ * @param in    the interpreter
+ * @param node  the ADDRESS, its symbol the STRING
+ * @return      the address, a UINTEGER
+ */
+static cell_t text_address(interp_t *in, const ast_node_t *node) {
+    place_t copy = variable_place(in, node->symbol);
+    place_write(in, copy, eval(in, node->a), node->line);
+    const fb_string_t *d = descriptor_at(in->heap, copy.at);
+    return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)d->data);
+}
+
+/**
  * Works out @x, VARPTR(x), STRPTR(s), SADD(s) or PROCPTR(f): the address
  * of a place, or of a string's text (0 for an empty STRING, which has
  * none); of a SUB or FUNCTION, its symbol's, which only a procedure
@@ -87,6 +104,9 @@ cell_t pointer_address(interp_t *in, const ast_node_t *node) {
     const symbol_t *target = node->target;
     if (target->kind == SYM_SUB || target->kind == SYM_FUNCTION) {
         return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)target); /* @f: the procedure */
+    }
+    if (node->flags & AST_TEXT) {
+        return text_address(in, node);
     }
     uint64_t address;
     if (node->op != TOK_STRPTR && unreached(in, node->a, &address)) {

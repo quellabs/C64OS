@@ -35,10 +35,11 @@ typedef struct {
     ast_arena_t    *arena;   /* where everything else is taken from: scopes, labels, the
                                symbols of procedures and blocks */
     basic_error_t  *errors;
-    bool            prompt; /* a line typed at READY. */
-    symbol_t       *labels; /* the main program's labels */
-    const symbol_t *within; /* the TYPE whose member procedure or body is analyzed, or NULL */
-    const scope_t  *scope;  /* the scope resolve_symbols is in, where TYPEs are looked for
+    bool            prompt;    /* a line typed at READY. */
+    symbol_t       *labels;    /* the main program's labels */
+    const symbol_t *within;    /* the TYPE whose member procedure or body is analyzed, or NULL */
+    symbol_t       *procedure; /* the SUB or FUNCTION check_types is in, or NULL */
+    const scope_t  *scope;     /* the scope resolve_symbols is in, where TYPEs are looked for
                                first (semantic_type); NULL for the main program's */
 
     /* An error that fbc reports later than where it is found (a label's,

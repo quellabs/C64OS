@@ -325,6 +325,33 @@ static int pointer_score(semantic_t *s, const ast_node_t *arg, const ast_node_t 
 }
 
 /**
+ * Whether a string is a ZSTRING for fbc: a literal, a ZSTRING * n, or
+ * what a ZSTRING PTR points to. Any other string is a STRING (or a STRING
+ * * n), which fits a ZSTRING PTR or STRING parameter differently.
+ *
+ * @param arg  the argument, a string, checked
+ * @return     true if it is
+ */
+static bool zstring_value(const ast_node_t *arg) {
+    const symbol_t *sym   = arg->kind == AST_NAME || arg->kind == AST_MEMBER ? arg->symbol : NULL;
+    bool            named = sym && (sym->kind == SYM_VARIABLE || sym->kind == SYM_ARRAY);
+    return arg->kind == AST_STRING || pointer_reaches_zstring(arg)
+           || (named && (sym->flags & SYM_ZSTRING));
+}
+
+/**
+ * How well a string fits a ZSTRING PTR parameter, whose argument it
+ * becomes the address of (pass_text), as fbc scores it (hCalcTypesDiff's
+ * string table): a ZSTRING one less than fully, a STRING two less.
+ *
+ * @param arg  the argument, a string, checked
+ * @return     the score
+ */
+static int text_score(const ast_node_t *arg) {
+    return CONVERT_FULL - (zstring_value(arg) ? 1 : 2);
+}
+
+/**
  * How well what a ZSTRING PTR points to (*z, z[i]) fits a number
  * parameter: as fbc scores it (hCalcTypesDiff), as its first character's
  * UBYTE would; the call then stops at it, a TYPE MISMATCH, as fbc's does.
@@ -351,7 +378,8 @@ static int zstring_score(const ast_node_t *arg, const ast_node_t *param) {
  * @param param  the parameter's DECL
  * @return       FULL for the same type, less for another number
  *               (convert_score) and for a record of a TYPE that extends
- *               the one wanted (the more, the further), 1 for a
+ *               the one wanted (the more, the further), a little less
+ *               for a string of the other kind (text_score), 1 for a
  *               TYPE(...) record, a record's CAST's (cast_score), a
  *               value converted to a record parameter's TYPE
  *               (record_score); -1 if it does not fit
@@ -382,8 +410,14 @@ static int arg_score(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
     if (record && (type != want || (arg->symbol->record != record && !level))) {
         return record_score(s, arg, record);
     }
+    if (type == TYPE_STRING && pointer_takes_text(param)) {
+        return text_score(arg);
+    }
     if (type != want) {
         return zstring_score(arg, param);
+    }
+    if (type == TYPE_STRING && zstring_value(arg) && !(param->flags & AST_ZSTRING)) {
+        return readonly_score(arg, param, CONVERT_FULL - 2); /* fbc: a ZSTRING to a STRING */
     }
     if (level) {
         return readonly_score(arg, param, CONVERT_FULL - CONVERT_LEVEL * (int)level);

@@ -412,7 +412,8 @@ basic_type_t pointer_address_type(semantic_t *s, ast_node_t *node) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* PROCPTR(x) */
     }
     basic_type_t type = check_expression(s, node->a);
-    if (!symbols_is_place(node->a) || symbols_is_bits(node->a)) {
+    bool         text = node->flags & AST_TEXT; /* a string argument's: any value */
+    if ((!symbols_is_place(node->a) && !text) || symbols_is_bits(node->a)) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* @5, @r.bits */
     }
     if (node->op == TOK_STRPTR) {
@@ -523,6 +524,19 @@ bool pointer_index(semantic_t *s, ast_node_t *node) {
 bool pointer_reaches_zstring(const ast_node_t *node) {
     const symbol_t *target = node->kind == AST_DEREF ? node->symbol : NULL;
     return target && target->type == TYPE_STRING && (target->flags & SYM_ZSTRING) && !target->width;
+}
+
+/**
+ * Whether a parameter is a ZSTRING PTR, which fbc lets take any string
+ * argument: the address of its text (hStrArgToStrPtrParam).
+ *
+ * @param param  the parameter's DECL
+ * @return       true if it is
+ */
+bool pointer_takes_text(const ast_node_t *param) {
+    const symbol_t *target = param->op == TOK_PTR && param->symbol ? param->symbol->target : NULL;
+    return target && target->type == TYPE_STRING && (target->flags & SYM_ZSTRING)
+           && !(param->flags & AST_ARRAY);
 }
 
 /**

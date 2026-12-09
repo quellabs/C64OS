@@ -17,14 +17,15 @@
  */
 void semantic_init(semantic_t *s, symbols_t *symbols, ast_arena_t *arena, bool prompt,
                    basic_error_t *errors) {
-    s->symbols  = symbols;
-    s->arena    = arena;
-    s->errors   = errors;
-    s->prompt   = prompt;
-    s->labels   = NULL;
-    s->within   = NULL;
-    s->scope    = NULL;
-    s->deferred = 0;
+    s->symbols   = symbols;
+    s->arena     = arena;
+    s->errors    = errors;
+    s->prompt    = prompt;
+    s->labels    = NULL;
+    s->within    = NULL;
+    s->procedure = NULL;
+    s->scope     = NULL;
+    s->deferred  = 0;
 }
 
 /**

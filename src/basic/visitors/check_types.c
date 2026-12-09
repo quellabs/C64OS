@@ -846,9 +846,62 @@ static void cast_to_record(semantic_t *s, ast_node_t *arg, const symbol_t *recor
 }
 
 /**
+ * A STRING of no name, to hold a copy of a string argument a ZSTRING PTR
+ * parameter takes (pass_text): in the frame of the procedure being
+ * checked, else global.
+ *
+ * @param s     the analysis
+ * @param line  the argument's line
+ * @return      the variable
+ */
+static symbol_t *text_copy(semantic_t *s, uint32_t line) {
+    ast_arena_t *arena = s->procedure ? s->arena : s->symbols->arena; /* as its frame lives */
+    symbol_t    *sym   = ast_alloc(arena, sizeof(symbol_t), line);
+    *sym               = (symbol_t){ .kind = SYM_VARIABLE, .line = line };
+    sym->type          = TYPE_STRING;
+    sym->declared      = TOK_STRING;
+    symbols_give_slot(s->symbols, s->procedure, sym);
+    return sym;
+}
+
+/**
+ * Gives a ZSTRING PTR parameter a string argument as fbc does
+ * (hStrArgToStrPtrParam): the address of its text, STRPTR of it. A STRING
+ * passes its own (0 for an empty one), so the procedure may change it; a
+ * STRING * n or ZSTRING * n its characters; a literal its place
+ * (resolve_literal); any other value a copy in a STRING of no name, the
+ * ADDRESS's symbol, of the procedure's frame where there is one (AST_TEXT),
+ * as fbc copies it into a temporary STRING.
+ *
+ * @param s      the analysis
+ * @param arg    the argument
+ * @param param  the parameter's DECL
+ */
+static void pass_text(semantic_t *s, ast_node_t *arg, const ast_node_t *param) {
+    if (!pointer_takes_text(param) || check_expression(s, arg) != TYPE_STRING) {
+        return;
+    }
+    ast_node_t *text = ast_new(s->arena, arg->kind, arg->line);
+    ast_node_t *next = arg->next;
+    *text            = *arg;
+    text->next       = NULL;
+    *arg             = (ast_node_t){ .kind = AST_ADDRESS, .line = text->line, .op = TOK_STRPTR };
+    arg->a           = text;
+    arg->next        = next;
+    if (text->kind == AST_STRING) {
+        resolve_literal(s, arg);
+    } else if (!symbols_is_place(text)) {
+        arg->flags  = AST_TEXT;
+        arg->symbol = text_copy(s, arg->line);
+    }
+    check_expression(s, arg);
+}
+
+/**
  * Checks the arguments of a call of a SUB or FUNCTION against its
  * parameters (their number was checked when it was resolved); one left
- * out passes its parameter's value.
+ * out passes its parameter's value. A string given to a ZSTRING PTR
+ * passes its text's address (pass_text).
  *
  * @param s     the analysis
  * @param sym   the SUB or FUNCTION
@@ -863,6 +916,7 @@ static void check_arguments(semantic_t *s, const symbol_t *sym, ast_node_t *args
         basic_type_t    type   = semantic_keyword_type(param->op);
         const symbol_t *record = param->symbol->record;
         if (!(param->flags & AST_ARRAY)) {
+            pass_text(s, arg, param);
             give_context(s, arg, type, record);
             construct_from(s, arg, record, semantic_byref(param));
             if (type == TYPE_DOUBLE && check_expression(s, arg) == TYPE_DOUBLE) {
@@ -4099,6 +4153,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         check_parameters(s, node);
         check_parameter_defaults(s, node, node->symbol->owner);
         c->procedure = node->symbol;
+        s->procedure = node->symbol;
         s->within    = node->symbol->owner;
         break;
     case AST_DECLARE:
@@ -4263,8 +4318,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
  */
 static void leave(ast_visitor_t *v, const ast_node_t *node) {
     if (node->kind == AST_SUB || node->kind == AST_FUNCTION) {
-        ((checker_t *)v)->procedure = NULL;
-        ((checker_t *)v)->s->within = NULL;
+        ((checker_t *)v)->procedure    = NULL;
+        ((checker_t *)v)->s->procedure = NULL;
+        ((checker_t *)v)->s->within    = NULL;
     }
     if (node->kind == AST_FOR && (node->flags & AST_RECORD_FOR)) {
         check_for_operators(((checker_t *)v)->s, node);
