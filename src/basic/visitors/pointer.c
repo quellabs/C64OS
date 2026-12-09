@@ -412,8 +412,8 @@ basic_type_t pointer_address_type(semantic_t *s, ast_node_t *node) {
         semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* PROCPTR(x) */
     }
     basic_type_t type = check_expression(s, node->a);
-    if (!symbols_is_place(node->a)) {
-        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line);
+    if (!symbols_is_place(node->a) || symbols_is_bits(node->a)) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* @5, @r.bits */
     }
     if (node->op == TOK_STRPTR) {
         if (type != TYPE_STRING) {

@@ -557,7 +557,70 @@ cell_t cell_clone(heap_t *heap, const cell_t *cell, uint32_t line) {
 }
 
 /**
- * Reads the value a place holds: a number of its type, a string (a STRING
+ * The mask of a bit field's bits, at the bottom.
+ *
+ * @param field  the bit field
+ * @return       the mask
+ */
+static uint64_t bits_mask(const symbol_t *field) {
+    return field->bits >= 64 ? ~(uint64_t)0 : ((uint64_t)1 << field->bits) - 1;
+}
+
+/**
+ * Reads a bit field, as fbc's astAccessBitfield does: the bytes it is in,
+ * shifted down to its first bit and masked, as a UINTEGER; a BOOLEAN's
+ * as an INTEGER, negated as fbc converts it (true is -1, three bits set
+ * -3) (symbols_bits_type).
+ *
+ * @param at     its bytes
+ * @param field  the bit field
+ * @return       the number
+ */
+static cell_t bits_read(const uint8_t *at, const symbol_t *field) {
+    uint64_t bytes = 0;
+    memcpy(&bytes, at, field->size);
+    uint64_t value = (bytes >> field->bitpos) & bits_mask(field);
+    if (symbols_bits_type(field) == TOK_INTEGER) {
+        return cell_whole(TOK_INTEGER, -(int64_t)value);
+    }
+    return cell_whole(TOK_UINTEGER, (int64_t)value);
+}
+
+/**
+ * Writes a number into a bit field, as fbc's astSetBitfield does: the
+ * number converted to the field's type, its bits cut to the field's and
+ * put in place of the field's bits; the other bits of the bytes stay. A
+ * BOOLEAN's true sets all its bits; one joined to a wider bit field's
+ * bytes takes the number as theirs does.
+ *
+ * @param at     its bytes
+ * @param field  the bit field
+ * @param value  the number
+ */
+static void bits_write(uint8_t *at, const symbol_t *field, cell_t value) {
+    token_type_t kind      = number_kind(field);
+    uint8_t      fitted[8] = { 0 };
+    if (kind == TOK_BOOLEAN && field->size > 1) {
+        kind = TOK_LONGINT;
+    }
+    number_write(fitted, kind, value);
+    uint64_t bits = 0;
+    memcpy(&bits, fitted, sizeof bits);
+    if (kind == TOK_BOOLEAN) {
+        bits = bits ? ~(uint64_t)0 : 0;
+    }
+
+    /* Clear the field's bits, then put the new ones in. */
+    uint64_t mask  = bits_mask(field);
+    uint64_t bytes = 0;
+    memcpy(&bytes, at, field->size);
+    bytes = (bytes & ~(mask << field->bitpos)) | ((bits & mask) << field->bitpos);
+    memcpy(at, &bytes, field->size);
+}
+
+/**
+ * Reads the value a place holds: a number of its type (a bit field's:
+ * bits_read), a string (a STRING
  * * n's or ZSTRING * n's n characters, as fixed_view cuts them), or a copy
  * of a record, of the place's TYPE.
  *
@@ -569,6 +632,9 @@ cell_t cell_clone(heap_t *heap, const cell_t *cell, uint32_t line) {
 cell_t place_read(interp_t *in, place_t p, uint32_t line) {
     const symbol_t *sym  = p.sym;
     const symbol_t *type = place_record(sym);
+    if (sym->bits) {
+        return bits_read(p.at, sym);
+    }
     if (type) {
         cell_t   copy = record_value(in->heap, type, line);
         uint64_t from = copied_from(type);
@@ -622,7 +688,8 @@ static void record_write(interp_t *in, place_t p, cell_t value) {
 
 /**
  * Puts a value into a place, converted to the type it was declared with,
- * as an assignment does: a number fitted to its type, a string copied in
+ * as an assignment does: a number fitted to its type (a bit field's
+ * bits: bits_write), a string copied in
  * (fitted to a STRING * n or ZSTRING * n: fixed_set), a record filled in
  * place (record_write). The place takes over the value.
  *
@@ -633,6 +700,10 @@ static void record_write(interp_t *in, place_t p, cell_t value) {
  */
 void place_write(interp_t *in, place_t p, cell_t value, uint32_t line) {
     const symbol_t *sym = p.sym;
+    if (sym->bits) {
+        bits_write(p.at, sym, value);
+        return;
+    }
     if (place_record(sym)) {
         record_write(in, p, value);
         return;
@@ -651,13 +722,44 @@ void place_write(interp_t *in, place_t p, cell_t value, uint32_t line) {
 }
 
 /**
+ * Reads the number a place of a number holds, a bit field's too.
+ *
+ * @param p  the place
+ * @return   the number
+ */
+static cell_t number_at(place_t p) {
+    return p.sym->bits ? bits_read(p.at, p.sym) : number_read(p.at, number_kind(p.sym));
+}
+
+/**
+ * Writes a number into a place of a number, a bit field's too.
+ *
+ * @param p      the place
+ * @param value  the number
+ */
+static void number_put(place_t p, cell_t value) {
+    if (p.sym->bits) {
+        bits_write(p.at, p.sym, value);
+    } else {
+        number_write(p.at, number_kind(p.sym), value);
+    }
+}
+
+/**
  * Swaps the values of two places of one type byte by byte, as fbc's SWAP
- * swaps STRINGs' descriptors and records.
+ * swaps STRINGs' descriptors and records; two bit fields by their
+ * values, the other bits of their bytes staying.
  *
  * @param a  one place
  * @param b  the other
  */
 void place_swap(place_t a, place_t b) {
+    if (a.sym->bits || b.sym->bits) {
+        cell_t first = number_at(a);
+        number_put(a, number_at(b));
+        number_put(b, first);
+        return;
+    }
     for (uint64_t i = 0; i < a.sym->size; i++) {
         uint8_t t = a.at[i];
         a.at[i]   = b.at[i];

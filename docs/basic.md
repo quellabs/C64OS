@@ -606,6 +606,9 @@ map(1).spot.x += 1
   `MOD`, `NEW`, `NOT`, `OR`, `XOR`). A field's type is any of
   the types above, or another `TYPE`. A `TYPE` may be used above where
   it is written, like a `SUB`, but not typed at `READY.`.
+- A field of a whole-number type or `BOOLEAN` may be a bit field, as in
+  FreeBASIC: `name : bits AS type` (or `AS type name : bits`) takes only
+  so many bits (see [Bit fields](#bit-fields)).
 - `TYPE name FIELD = n` (after `EXTENDS base`, if there is one) says how
   tightly FreeBASIC packs the fields in memory. It changes nothing here,
   but `n` must be a number known before the program runs (`?EXPECTED
@@ -634,7 +637,8 @@ map(1).spot.x += 1
   `FUNCTION`s.
 - `record.field` reads or changes a field wherever a variable can stand:
   in expressions, assignments (`+=` too), `INPUT`, `READ`, and as a `BYREF`
-  argument. Fields of fields and of array elements work alike:
+  argument (a bit field not in `INPUT`, `READ` or as a `BYREF` argument:
+  see [Bit fields](#bit-fields)). Fields of fields and of array elements work alike:
   `map(i).spot.x`. A field of a `FUNCTION`'s result can be read
   (`origin().x`), not changed.
 - `TYPE<Spot>(1, 2)` makes a record on the spot: the values go to the
@@ -1276,6 +1280,53 @@ PRINT HEX(w.lo); " "; HEX(w.hi)      ' 5678 1234
   CONSTRUCTORS CANNOT BE PART ...`. `STRING * n` and `ZSTRING * n` may.
 - A record's values, `(5)` or `TYPE<u>(5)`, go to the first member of
   each `UNION` only; more is `?TOO MANY EXPRESSIONS ERROR`.
+
+### Bit fields
+
+A field of a whole-number type or `BOOLEAN` may take only some of its
+type's bits, as in FreeBASIC: `name : bits AS type`, or `AS type name :
+bits` among others. Bit fields one after another share their bytes while
+their bits fit there, as fbc (and gcc) lay them out, so a record of them
+is small and matches what fbc's headers describe, such as an image's
+header in `fbgfx.bi`.
+
+```
+TYPE Flags
+    visible : 1 AS UBYTE
+    layer : 3 AS UBYTE
+    speed : 4 AS UBYTE
+END TYPE
+DIM f AS Flags
+f.layer = 5: f.speed = 20
+PRINT SIZEOF(f); " "; f.layer; " "; f.speed     ' 1 5 4
+```
+
+- The size is a number literal, at least 1 and at most as many bits as
+  the type has: `x : 9 AS BYTE`, a bit field of a `SINGLE`, a `STRING`, a
+  pointer or an `ENUM` is `?INVALID BITFIELD ERROR`; `x : 0 AS BYTE` and
+  an array field with a size `?SYNTAX ERROR`. Of `3.6`, as of any
+  number, fbc takes the whole part. `STATIC` fields have no size (fbc
+  reads `STATIC x : 3 AS LONG` as `STATIC x` without a type: `?DEFAULT
+  TYPES OR SUFFIXES ... ERROR`).
+- A bit field starts at the first free bit of the bytes the bit fields
+  before it took, if it fits there; else it starts bytes of its own,
+  those of its type, or the padding before them if its bits fit in it.
+  Any other field ends the run. In a `UNION`, every bit field starts at
+  the first bit.
+- Read, a bit field gives its bits as a `UINTEGER`, as fbc does: printed
+  without a leading space, `x - 5` below 0 a large number. A `BOOLEAN`
+  one gives an `INTEGER`, its bits negated: true is -1 (and a 2-bit one
+  holding 3 is -3, as in fbc).
+- Written, a value is converted to the field's type (rounded, a `BOOLEAN`'s
+  true all ones), then cut to its bits; the other bits stay. `SWAP`
+  swaps two bit fields' values.
+- `SIZEOF` and `LEN` of a bit field are of the bytes it shares (`2` for a
+  `LONG` bit field in the bytes of a `SHORT` one), as in fbc.
+- A bit field has no address of its own: `@r.bits`, `VARPTR(r.bits)`,
+  `OFFSETOF` of one and a reference to one are `?INVALID DATA TYPES
+  ERROR`; as a `BYREF` argument, in `INPUT` or `READ` `?TYPE MISMATCH
+  ERROR`; as a `FOR` counter `?EXPECTED SCALAR COUNTER ERROR`, as with
+  fbc.
 
 ### Enumerations
 
@@ -1937,8 +1988,12 @@ PRINT Shapes.count; Shapes.sides       '  1  4
   name declared in the scope or around it comes first, a local variable
   too; two namespaces `USING` names with a member of the name leave it to
   `Space.name` (`?AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION
-  REQUIRED ERROR`, where it is used). A name that is no namespace, or one
-  opened only below, is `?UNDEFINED SYMBOL ERROR`.
+  REQUIRED ERROR`, where it is used). The members are its `TYPE`s and
+  their aliases too, wherever a type is written (`USING FB` then `DIM p
+  AS PUT_HEADER PTR`), and the elements of its `ENUM`s not written
+  `EXPLICIT` (`SC_ESCAPE`). A name that is no namespace, or one opened
+  only below, is `?UNDEFINED SYMBOL ERROR`; one opened in an
+  `#include`d file is opened where the file is included.
 - `..name` is the program's own `name`, past a namespace's member or a
   `WITH` field of the name; so is `.name` outside a `WITH`. It reaches
   `CONST`s, procedures, `TYPE`s and `SHARED` variables: a variable of the
@@ -2802,8 +2857,9 @@ A file is included again each time it is named, as in FreeBASIC, unless
 its `inc` folder. FreeBASIC 1.10.1's own headers are there, as fbc has
 them: `file.bi` (see [Drives and files](#drives-and-files)), `dir.bi`
 (`fbDirectory` and the other attributes) and `fblimits.bi`
-(`FB.MAX_VALUE_INTEGER` and the other limits). `fbgfx.bi` follows when
-`TYPE`s have bit fields, which it uses.
+(`FB.MAX_VALUE_INTEGER` and the other limits) and `fbgfx.bi` (the
+graphics constants, the `EVENT` and `IMAGE` records, the key scan codes,
+in the namespace `FB`).
 
 FreeBASIC's own macros are defined, with fbc 1.10.1's values:
 
@@ -2894,7 +2950,8 @@ expects:
   size for a number, 8 for a `STRING`, 1 for a `STRING * n`, the largest
   of its fields' for a record; `FIELD = n` makes it at most n), the
   whole padded to the largest alignment: `TYPE T` with `a AS BYTE` and
-  `b AS DOUBLE` is 16, with `FIELD = 1` 9. A base comes first, `OBJECT`
+  `b AS DOUBLE` is 16, with `FIELD = 1` 9. Bit fields share their bytes
+  (see [Bit fields](#bit-fields)). A base comes first, `OBJECT`
   takes 8 bytes, an array field its elements, and one a `REDIM` sizes 48
   bytes and 24 for each dimension (fbc's descriptor);
 - of a value, its type's size, worked out as fbc does: `SIZEOF(n + 1)`
@@ -3114,7 +3171,7 @@ EXPRESSION ERROR` for an array.
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
-| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF` (*before*) |
+| `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF`; a bit field as a `BYREF` argument, in `INPUT` or `READ` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type (another keyword, even of the same kind: `BYTE` for `INTEGER`; another pointer, fixed length or `CONST`), or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`); a `DECLARE` of one of file.bi's functions once it is declared (`DECLARE FUNCTION FileCopy ...` after `#include "file.bi"`, whatever its `ALIAS`) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*); one of FreeBASIC's macros with parameters given the wrong number of arguments, or an empty one (`__FB_JOIN__(, x)`) (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
@@ -3139,7 +3196,7 @@ EXPRESSION ERROR` for an array.
 | `EXPECTED ARRAY` | braces for something that is not an array; `UBOUND`, `LBOUND` or `ERASE` of something that is not an array; a name without dimensions in a `REDIM`, or a field in a `REDIM SHARED` (*before*) |
 | `EXPECTED VAR-LEN ARRAY` | a field without dimensions in a `REDIM` (`REDIM r.list`); a `REDIM` of an array whose bounds are numbers or `CONST`s, without a type, or of a field that is no array sized later (*before*); an `EXTERN` array a `REDIM` sizes defined with fixed bounds, or the other way round (*before*) |
 | `SYMBOL NOT A CLASS, ENUM, TYPE OR UNION TYPE` | a `.` after a variable or array element that holds no record (`s.x` for a `STRING s`); after a field or a `FUNCTION`'s value it is `EXPECTED END-OF-LINE`, as in fbc (*before*) |
-| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE`; what a reference refers to, if no variable, element or field of its type, or a `CONST` one for a reference that is not `CONST`; `ANY` as a reference's type (*before*); `TYPE<type> value` of a string for a number or the other way round, of `ANY`, or assigned to (*before*) |
+| `INVALID DATA TYPES` | a string as the starting value of a number, or the other way round (`DIM n AS INTEGER = "a"`; a string `CONST` given a number is `TYPE MISMATCH`); a target in parentheses, a conversion or an `IIF` that stands for no variable, `(n + 1) = 5`; a number or string as the starting value of a record, or `(value)` for a record of a `TYPE` with a constructor; a property with only a getter set, where the `TYPE` has setters; values after a property's name without parentheses; a string as a condition; a record no `CAST` converts as the starting value of a number or string, an array bound, in `PRINT`, `WRITE` or `STR` (a `STRING` `CAST` needed), or to `ABS` and the other functions an `OPERATOR` may be named after; a record in `INPUT`, `SELECT CASE` or `POKE`; a number or string after `WITH`; a string in parentheses as a field's starting value, `(1, ("A"))`; a start, end or step a record `FOR` loop's `TYPE` cannot take; a `;` with no value before it after `USING` (`PRINT USING "#";; 3`); a number or `CONST` after `ERASE`; what a reference refers to, if no variable, element or field of its type, or a `CONST` one for a reference that is not `CONST`; `ANY` as a reference's type (*before*); `TYPE<type> value` of a string for a number or the other way round, of `ANY`, or assigned to; the address of a bit field (`@r.bits`, `VARPTR`, `OFFSETOF`), or a reference to one (*before*) |
 | `NO MATCHING OVERLOADED FUNCTION` | `TYPE<name>(values)` for a `TYPE` with a constructor made by BASIC; a call that none of a member procedure's, constructor's or `OVERLOAD` procedure's overloads fits, or none of a property's getters (or setters); a record no numeric `CAST` converts as a condition; a record without a `STRING` `CAST` given to `LEFT`, `RIGHT` or `VAL`, or as `LEFT`'s or `RIGHT`'s length (*before*) |
 | `PROPERTY HAS NO GET METHOD/ACCESSOR`, `PROPERTY HAS NO SET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED GET METHOD/ACCESSOR`, `PROPERTY HAS NO INDEXED SET METHOD/ACCESSOR` | a property read or set, with an index or without, in a `TYPE` that has no getter (setter) of that kind at all (*before*) |
 | `PROPERTY GET SHOULD HAVE NO PARAMETER, OR JUST ONE IF INDEXED`, `PROPERTY SET SHOULD HAVE ONE PARAMETER, OR JUST TWO IF INDEXED` | a getter or setter with the wrong number of parameters (*before*) |
@@ -3157,7 +3214,8 @@ EXPRESSION ERROR` for an array.
 | `CONSTRUCTOR HAS NO PUBLIC ACCESS`, `THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS`, `DESTRUCTOR HAS NO PUBLIC ACCESS` | a record made or destroyed outside its `TYPE`'s member procedures by a `PRIVATE` constructor or destructor (*before*) |
 | `EXPECTED ':'` | `PRIVATE`, `PUBLIC` or `PROTECTED` in a `TYPE` without `:` after it (*before*) |
 | `EXPECTED END-OF-LINE` | `SUB name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor; a member `FUNCTION` that is set, `r.f = 1` (*before*) |
-| `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a `DIM` of a name with a suffix and no `AS` (`DIM a% = 1`); a parameter without `AS`; a `REDIM` without a type of a name that is no array or not declared; a `FUNCTION` or `DECLARE FUNCTION` without `AS` after its parameters (`FUNCTION f`, `FUNCTION f() CONSTRUCTOR`, `FUNCTION f ~`); `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
+| `INVALID BITFIELD` | a bit field of more bits than its type has (`x : 9 AS BYTE`), or of a type that is no whole number or `BOOLEAN` (a `SINGLE`, a `STRING`, a pointer, an `ENUM`) |
+| `DEFAULT TYPES OR SUFFIXES ARE ONLY VALID IN -LANG DEPRECATED OR FBLITE OR QB` | a `DIM` of a name with a suffix and no `AS` (`DIM a% = 1`); a parameter without `AS`; a `REDIM` without a type of a name that is no array or not declared; a `FUNCTION` or `DECLARE FUNCTION` without `AS` after its parameters (`FUNCTION f`, `FUNCTION f() CONSTRUCTOR`, `FUNCTION f ~`); `FUNCTION name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor; a `STATIC` field of a `TYPE` with a bit size (`STATIC x : 3 AS LONG`) (*before*) |
 | `EXPECTED CLASS OR UDT IDENTIFIER` | `CONSTRUCTOR name` or `DESTRUCTOR name` where `name` is no `TYPE`, or one that declares none; `PROPERTY name.other` where `name` is no `TYPE`, or one that declares no member procedure, constructor or destructor (*before*) |
 | `TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR` | a record made without arguments (`DIM`, an array, `REDIM`, a field) of a `TYPE` whose constructors all take some (*before*) |
 | `A DESTRUCTOR SHOULD NOT HAVE ANY PARAMETERS` | `DECLARE DESTRUCTOR (a AS INTEGER)` (*before*) |

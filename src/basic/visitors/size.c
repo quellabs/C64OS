@@ -17,6 +17,11 @@
  * fields: their offsets, sizes and alignments, and a fixed array field's
  * bounds.
  *
+ * A bit field (x : 3 AS LONG) takes the bytes of its type, or of the
+ * padding before them if its bits fit there; the bit fields after it go
+ * into the same bytes, at the next bits, while they fit, then start bytes
+ * of their own (symbAddField, as gcc lays them out).
+ *
  * A UNION lays its fields on top of each other, each at its start: it
  * takes as much as the largest, padded to the largest alignment. Inside
  * a TYPE, a UNION without a name is laid out so, then placed as a field
@@ -216,7 +221,7 @@ static uint64_t place_field(layout_t *record, layout_t field, uint32_t pack) {
 
 /**
  * Notes on a field where it is in its records and what one value of it
- * (an element, for an array) takes.
+ * (an element, for an array) takes; a bit field starts at the first bit.
  *
  * @param s       the analysis
  * @param field   the field
@@ -227,6 +232,7 @@ static void note_field(semantic_t *s, symbol_t *field, uint64_t offset) {
     field->offset = offset;
     field->size   = one.size;
     field->align  = one.align;
+    field->bitpos = 0;
 }
 
 /**
@@ -275,12 +281,96 @@ static const ast_node_t *inner_group(const ast_node_t *decl, const ast_node_t *g
     return g;
 }
 
+/* The bit field whose bytes later bit fields may join, as fbc keeps it
+ * while laying out a record (udt.bitpos). */
+typedef struct {
+    symbol_t *tail;   /* the bit field that started the bytes; NULL for none */
+    uint32_t  bitpos; /* how many of their bits are taken */
+} bits_t;
+
+/**
+ * Puts a bit field into the bytes the bit fields before it took, as fbc's
+ * symbAddField does when its bits still fit there: at their offset, as
+ * many bytes, after their bits.
+ *
+ * @param bits   the bit field before it, if any
+ * @param field  the bit field
+ * @return       true if it went there
+ */
+static bool join_bits(bits_t *bits, symbol_t *field) {
+    if (!field->bits || !bits->tail || bits->bitpos + field->bits > 8 * bits->tail->size) {
+        return false;
+    }
+    field->offset = bits->tail->offset;
+    field->size   = bits->tail->size;
+    field->bitpos = (uint8_t)bits->bitpos;
+    bits->bitpos += field->bits;
+    return true;
+}
+
+/**
+ * Places a bit field that starts bytes of its own after a record's
+ * fields. If its bits fit in the padding its type would get before it,
+ * fbc puts it there, as gcc does: the padding's bytes are its own, as a
+ * BYTE or SHORT for one or two (symbAddField).
+ *
+ * @param record  the record so far
+ * @param part    the field's layout, of its type
+ * @param pack    FIELD = n's n, or 0
+ * @param field   the bit field; its size is noted
+ * @return        its offset
+ */
+static uint64_t place_bits(layout_t *record, layout_t part, uint32_t pack, symbol_t *field) {
+    uint64_t pad = padding(record->size, part.align, pack);
+    if (pad == 0 || field->bits > 8 * pad) {
+        return place_field(record, part, pack);
+    }
+    part.size     = pad;
+    part.align    = pad <= 2 ? (uint32_t)pad : part.align;
+    field->size   = part.size;
+    field->align  = part.align;
+    uint64_t at   = record->size;
+    record->size  = at + part.size;
+    record->align = part.align > record->align ? part.align : record->align;
+    return at;
+}
+
+/**
+ * Places a field, or a group laid out already, among a group's: in a
+ * UNION on top of the others, else after them; a bit field so that the
+ * ones after it may join its bytes.
+ *
+ * @param whole   the group so far
+ * @param part    the field's or group's layout
+ * @param united  whether the group is a UNION
+ * @param pack    FIELD = n's n, or 0
+ * @param bits    the bit field later ones may join; noted
+ * @param field   the field; NULL for a group
+ * @return        its offset in the group
+ */
+static uint64_t place_part(layout_t *whole, layout_t part, bool united, uint32_t pack, bits_t *bits,
+                           symbol_t *field) {
+    if (united) {
+        whole->size  = part.size > whole->size ? part.size : whole->size;
+        whole->align = part.align > whole->align ? part.align : whole->align;
+        return 0; /* bit fields of a UNION all start at its first bit */
+    }
+    *bits = (bits_t){ NULL, 0 };
+    if (!field || !field->bits) {
+        return place_field(whole, part, pack);
+    }
+    *bits = (bits_t){ field, field->bits };
+    return place_bits(whole, part, pack, field);
+}
+
 /**
  * Lays out the fields of a group, from a DECL on while they are in it, as
  * a record its fields (a TYPE without a name) or as a UNION (each at 0),
  * after what is laid out already; each group inside it is laid out first,
- * then placed as a field. The fields' offsets are noted from the start
- * of the group, which the whole is then padded to its alignment.
+ * then placed as a field. A bit field joins the bytes of the bit fields
+ * before it while its bits fit there. The fields' offsets are noted from
+ * the start of the group, which the whole is then padded to its
+ * alignment.
  *
  * @param s       the analysis
  * @param cursor  the first DECL; moved past the group's
@@ -292,29 +382,32 @@ static const ast_node_t *inner_group(const ast_node_t *decl, const ast_node_t *g
  */
 static layout_t group_layout(semantic_t *s, ast_node_t **cursor, const ast_node_t *group,
                              bool united, layout_t whole, uint32_t pack) {
+    bits_t bits = { NULL, 0 };
     while (*cursor && in_group(*cursor, group)) {
-        ast_node_t       *first = *cursor;
-        const ast_node_t *inner = held(first) ? inner_group(first, group) : NULL;
-        layout_t          part;
+        ast_node_t *first = *cursor;
         if (!held(first)) {
             *cursor = first->next;
             continue;
         }
+
+        /* A group inside it is laid out on its own; a field as its type. */
+        const ast_node_t *inner = inner_group(first, group);
+        symbol_t         *field = inner ? NULL : first->symbol;
+        layout_t          part;
         if (inner) {
             bool joined = inner->flags & AST_UNION;
             part        = group_layout(s, cursor, inner, joined, (layout_t){ 0, 1 }, pack);
         } else {
             part = field_layout(s, first);
-            note_field(s, first->symbol, 0);
+            note_field(s, field, 0);
             *cursor = first->next;
+        }
+        if (!united && field && join_bits(&bits, field)) {
+            continue;
         }
 
         /* Placed as a field, or on top of the others; its fields move with it. */
-        uint64_t at = united ? 0 : place_field(&whole, part, pack);
-        if (united) {
-            whole.size  = part.size > whole.size ? part.size : whole.size;
-            whole.align = part.align > whole.align ? part.align : whole.align;
-        }
+        uint64_t at = place_part(&whole, part, united, pack, &bits, field);
         for (ast_node_t *d = first; d != *cursor; d = d->next) {
             d->symbol->offset += held(d) ? at : 0;
         }
@@ -393,6 +486,10 @@ uint64_t size_of_type(semantic_t *s, const ast_node_t *typed) {
  */
 static layout_t symbol_layout(semantic_t *s, const symbol_t *sym) {
     const ast_node_t *decl = sym->node;
+    if (sym->bits) {
+        record_layout(s, sym->owner); /* a bit field takes the bytes it shares */
+        return (layout_t){ sym->size, sym->align };
+    }
     if (sym->record) {
         return record_layout(s, sym->record);
     }

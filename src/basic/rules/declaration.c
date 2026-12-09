@@ -622,6 +622,32 @@ static void mark_reference(parser_t *p, ast_node_t *decl) {
 }
 
 /**
+ * Reads a bit field's size after a TYPE field's name, ": bits", as fbc's
+ * hArrayOrBitfield does: a ":" before a number literal is one, a ":"
+ * before anything else ends the statement. A size of 0, or one for an
+ * array field, is SYNTAX ERROR; one past the field's type is checked once
+ * the type is known (collect_types).
+ *
+ * @param p     the parser
+ * @param decl  the field's DECL; its whole becomes the size
+ */
+static void bit_size(parser_t *p, ast_node_t *decl) {
+    if (lexer_peek(&p->lx).type != TOK_COLON || lexer_lookahead(&p->lx) != TOK_NUMBER) {
+        return;
+    }
+    lexer_next(&p->lx);
+    token_t size = lexer_next(&p->lx);
+
+    /* fbc takes the literal's whole part (CLNG of its text). */
+    double bits =
+        size.kind == TOK_DOUBLE || size.kind == TOK_SINGLE ? size.number : (double)size.whole;
+    if (bits < 1 || (decl->flags & AST_ARRAY)) {
+        parser_raise(p, BASIC_ERR_SYNTAX, size.line);
+    }
+    decl->whole = bits > 255 ? 255 : (int64_t)bits;
+}
+
+/**
  * Reads one name of a DIM or STATIC, with its dimensions, its type unless
  * the statement gave it, and its starting value if any (rule_initializer);
  * for a reference (DIM BYREF), what it refers to, and no dimensions
@@ -651,6 +677,9 @@ static ast_node_t *dim_name(parser_t *p, token_type_t type, ast_node_t *name, bo
         parser_raise(p, BASIC_ERR_ARRAY_OF_REFERENCES, decl->line);
     }
     dimensions(p, decl);
+    if (field) {
+        bit_size(p, decl);
+    }
     token_t alias;
     if (p->external) {
         rule_alias(p, &alias);
@@ -1158,7 +1187,8 @@ static ast_node_t *fields(parser_t *p) {
  * Reads STATIC name [(dimensions)] AS type, ... in a TYPE: variables of
  * the TYPE itself, not of its records, each defined once by DIM
  * Type.name. They take no starting value here (EXTERN OR COMMON VARIABLES
- * CANNOT BE INITIALIZED, as fbc says).
+ * CANNOT BE INITIALIZED, as fbc says) and are no bit fields (fbc reads
+ * the ":" as the end of a name without a type: DEFAULT TYPES).
  *
  * @param p  the parser
  * @return   their DECLs, flag STATIC, as a list
@@ -1167,6 +1197,9 @@ static ast_node_t *static_fields(parser_t *p) {
     lexer_match(&p->lx, TOK_STATIC);
     ast_node_t *list = dim_names(p, true);
     for (ast_node_t *decl = list; decl; decl = decl->next) {
+        if (decl->whole) {
+            parser_raise(p, BASIC_ERR_DEFAULT_TYPES, decl->line); /* fbc reads no bits there */
+        }
         if (decl->b) {
             parser_raise(p, BASIC_ERR_EXTERN_INITIALIZED, decl->line);
         }

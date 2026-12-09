@@ -3177,6 +3177,9 @@ static bool space_call(resolver_t *r, ast_node_t *node) {
  * @param node  the NAMESPACE
  */
 static void namespace_statement(resolver_t *r, const ast_node_t *node) {
+    if (node->symbol) {
+        node->symbol->flags |= SYM_DEFINED; /* USING may name it from here on */
+    }
     for (const symbol_t *sym = r->scope->symbols; sym && node->length > 0; sym = sym->next) {
         if (sym->kind != SYM_NAMESPACE && symbols_named(sym, node->text, node->length)) {
             semantic_raise(r->s, BASIC_ERR_DUPLICATED_DEFINITION, node->line);
@@ -3185,33 +3188,55 @@ static void namespace_statement(resolver_t *r, const ast_node_t *node) {
 }
 
 /**
- * Resolves USING: each namespace it names (UNDEFINED SYMBOL for a name
- * that is none, or one opened only below, as fbc says) lets the scope it stands in, and every one
- * inside that, name the namespace's members alone (symbols_lookup).
+ * Whether a namespace is opened above a line: its NAMESPACE statement is
+ * reached already, and in the same file stands above the line (an
+ * included file's lines are numbered in it, not after the file that
+ * includes it).
  *
- * @param r     the pass
- * @param node  the USING
+ * @param space  the namespace
+ * @param line   the line
+ * @return       true if it is
  */
-static void using_statement(resolver_t *r, const ast_node_t *node) {
+static bool opened_above(const symbol_t *space, uint32_t line) {
+    bool same_file = BASIC_LINE_FILE(space->line) == BASIC_LINE_FILE(line);
+    return (space->flags & SYM_DEFINED) && !(same_file && space->line > line);
+}
+
+/**
+ * Lets a scope, and every one inside it, name the members of the
+ * namespaces a USING names alone (symbols_lookup). A name that is no
+ * namespace, or one opened only below, is UNDEFINED SYMBOL, as fbc says;
+ * collect_types, which replaces aliases before the errors are reported,
+ * passes over it.
+ *
+ * @param s      the analysis
+ * @param scope  the scope the USING stands in
+ * @param node   the USING
+ * @param quiet  true to pass over such a name
+ */
+void resolve_using(semantic_t *s, scope_t *scope, const ast_node_t *node, bool quiet) {
     for (const ast_node_t *name = node->a; name; name = name->next) {
-        const symbol_t *space = semantic_namespace(r->s, name);
-        if (!space || space->line > name->line) {
-            semantic_raise(r->s, BASIC_ERR_UNDEFINED_SYMBOL, name->line);
+        const symbol_t *space = semantic_namespace(s, name);
+        bool            known = space && opened_above(space, name->line);
+        if (!known && !quiet) {
+            semantic_raise(s, BASIC_ERR_UNDEFINED_SYMBOL, name->line);
         }
-        bool already = false;
-        for (const import_t *i = r->scope->imports; i; i = i->next) {
+        bool already = !known;
+        for (const import_t *i = scope->imports; i; i = i->next) {
             already = already || i->space == space;
         }
         if (already) {
             continue;
         }
 
-        /* The main program's lives as long as its symbols do. */
-        ast_arena_t *arena  = r->scope == &r->s->symbols->main ? r->s->symbols->arena : r->s->arena;
-        import_t    *import = ast_alloc(arena, sizeof(import_t), name->line);
-        import->space       = space;
-        import->next        = r->scope->imports;
-        r->scope->imports   = import;
+        /* The main program's lives as long as its symbols do; one
+         * collect_types gives back lives as long as the analysis. */
+        bool         lasting = scope == &s->symbols->main && !quiet;
+        ast_arena_t *arena   = lasting ? s->symbols->arena : s->arena;
+        import_t    *import  = ast_alloc(arena, sizeof(import_t), name->line);
+        import->space        = space;
+        import->next         = scope->imports;
+        scope->imports       = import;
     }
 }
 
@@ -3264,7 +3289,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         namespace_statement(r, node);
         return false;
     case AST_USING:
-        using_statement(r, node);
+        resolve_using(r->s, r->scope, node, false);
         return false;
     case AST_DECLARE:
         resolve_result(r, node);

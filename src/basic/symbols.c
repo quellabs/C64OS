@@ -443,6 +443,27 @@ symbol_t *symbols_lookup(const scope_t *scope, const char *name, uint32_t length
 }
 
 /**
+ * Finds an element of one of a scope's ENUMs not written EXPLICIT, which
+ * fbc imports into the scope.
+ *
+ * @param list    the scope's symbols
+ * @param name    the name
+ * @param length  its length
+ * @return        the element, or NULL if none has the name
+ */
+static symbol_t *enum_element(const symbol_t *list, const char *name, uint32_t length) {
+    for (const symbol_t *t = list; t; t = t->next) {
+        if (t->kind == SYM_TYPE && (t->flags & SYM_ENUM) && !(t->node->flags & AST_EXPLICIT)) {
+            symbol_t *sym = symbols_find(t->statics, name, length);
+            if (sym) {
+                return sym;
+            }
+        }
+    }
+    return NULL;
+}
+
+/**
  * Finds a member of a namespace, or of the program itself (..name): one
  * declared in it, past its TYPEs, else a TYPE, else an element of one of
  * its ENUMs not written EXPLICIT, which fbc imports into the namespace.
@@ -458,17 +479,13 @@ symbol_t *symbols_member(const scope_t *scope, const char *name, uint32_t length
     if (!sym) {
         sym = symbols_find_kind(list, name, length, true);
     }
-    for (const symbol_t *t = list; t && !sym; t = t->next) {
-        if (t->kind == SYM_TYPE && (t->flags & SYM_ENUM) && !(t->node->flags & AST_EXPLICIT)) {
-            sym = symbols_find(t->statics, name, length);
-        }
-    }
-    return sym;
+    return sym ? sym : enum_element(list, name, length);
 }
 
 /**
  * Finds a name among the members of the namespaces USING names in a scope
- * or one around it. Two namespaces with a member of the name leave it to
+ * or one around it, the elements of their ENUMs not written EXPLICIT
+ * among them. Two namespaces with a member of the name leave it to
  * their names, as fbc says (AMBIGUOUS SYMBOL ACCESS ...).
  *
  * @param scope      the scope it is used in
@@ -484,7 +501,11 @@ symbol_t *symbols_imported(const scope_t *scope, const char *name, uint32_t leng
     *ambiguous      = false;
     for (const scope_t *at = scope; at; at = at->outer) {
         for (const import_t *i = at->imports; i; i = i->next) {
-            symbol_t *sym = symbols_find_kind(i->space->members->symbols, name, length, type);
+            symbol_t *list = i->space->members->symbols;
+            symbol_t *sym  = symbols_find_kind(list, name, length, type);
+            if (!sym && !type) {
+                sym = enum_element(list, name, length); /* FB's SC_ESCAPE, of its ENUM */
+            }
             if (sym && found && sym != found) {
                 *ambiguous = true;
             }
@@ -603,4 +624,30 @@ uint32_t symbols_storage_align(const symbol_t *sym) {
         return 8;
     }
     return sym->align ? sym->align : 1;
+}
+
+/**
+ * The type of what a bit field reads, as fbc's astAccessBitfield gives
+ * it: its bits masked as a UINTEGER; a BOOLEAN's, in a byte of its own,
+ * as an INTEGER. A BOOLEAN joined to the bytes of a wider bit field is of
+ * their type for fbc, so reads as any other.
+ *
+ * @param field  the bit field, laid out
+ * @return       TOK_UINTEGER or TOK_INTEGER
+ */
+token_type_t symbols_bits_type(const symbol_t *field) {
+    return field->declared == TOK_BOOLEAN && field->size == 1 ? TOK_INTEGER : TOK_UINTEGER;
+}
+
+/**
+ * Whether an expression is a bit field of a record: a place whose
+ * address fbc cannot take, so that @, VARPTR and references refuse it,
+ * and a BYREF parameter, READ and INPUT, which fbc passes it to by its
+ * address, too.
+ *
+ * @param node  the expression, resolved
+ * @return      true for a MEMBER naming a bit field
+ */
+bool symbols_is_bits(const ast_node_t *node) {
+    return node->kind == AST_MEMBER && node->symbol && node->symbol->bits;
 }

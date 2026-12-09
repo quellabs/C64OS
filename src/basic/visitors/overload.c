@@ -47,8 +47,9 @@ static token_type_t builtin_keyword(const ast_node_t *node) {
 
 /**
  * The numeric type of an expression, as FreeBASIC sees it (numeric.h): a
- * literal's as written, a variable's as declared, an operator's or
- * built-in function's from its operands'.
+ * literal's as written, a variable's as declared (a bit field's as it
+ * reads: symbols_bits_type), an operator's or built-in function's from
+ * its operands'.
  *
  * @param node  the expression, checked to be a number
  * @return      TOK_DOUBLE, or a whole-number type such as TOK_INTEGER
@@ -59,6 +60,9 @@ token_type_t numeric_keyword(const ast_node_t *node) {
         return node->numeric != TOK_NONE ? node->numeric : TOK_DOUBLE;
     case AST_NAME:
     case AST_MEMBER:
+        if (node->symbol->bits) {
+            return symbols_bits_type(node->symbol);
+        }
         return node->symbol->declared != TOK_NONE ? node->symbol->declared : TOK_DOUBLE;
     case AST_UNARY:
         return numeric_unary(node->op, numeric_keyword(node->a));

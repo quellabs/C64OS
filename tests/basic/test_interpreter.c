@@ -2919,6 +2919,232 @@ static void test_headers(void) {
     CHECK(stops("CONST AS LONG a = 1, b AS BYTE = 2", BASIC_ERR_EXPECTED_EQUAL, 1));
     CHECK(stops("CONST AS LONG", BASIC_ERR_EXPECTED_IDENTIFIER, 1));
     CHECK(stops("CONST AS STRING * 3 s = \"x\"", BASIC_ERR_INVALID_DATA_TYPES, 1));
+
+    /* fbgfx.bi, with its bit fields (_OLD_HEADER), its ENUMs seen through
+     * USING FB and its alias PUT_HEADER. The outputs are fbc's. */
+    CHECK(prints("#include \"fbgfx.bi\"\n"
+                 "USING FB\n"
+                 "DIM e AS EVENT\n"
+                 "e.type = EVENT_KEY_PRESS: e.scancode = SC_ESCAPE\n"
+                 "PRINT EVENT_KEY_PRESS; e.type; e.scancode; SIZEOF(EVENT); SIZEOF(IMAGE); SIZEOF(PUT_HEADER)\n"
+                 "DIM h AS _OLD_HEADER\n"
+                 "h.bpp = 7: h.width = 4321: h.height = 9\n"
+                 "DIM p AS UBYTE PTR = CAST(UBYTE PTR, @h)\n"
+                 "PRINT SIZEOF(h); h.bpp; h.width; h.height; \" \"; HEX(p[0]); \" \"; HEX(p[1])\n"
+                 "DIM img AS IMAGE\n"
+                 "img.type = PUT_HEADER_NEW: img.width = 43\n"
+                 "DIM ph AS PUT_HEADER PTR = @img\n"
+                 "PRINT ph->type; ph->old.bpp; ph->old.width; OFFSETOF(IMAGE, bpp); OFFSETOF(IMAGE, pitch)\n"
+                 "ph->old.bpp = 3: ph->old.width = 100\n"
+                 "PRINT img.type; ph->old.bpp; ph->old.width",
+                 " 1 1 1 20 32 32\n"
+                 " 4743219 F 87\n"
+                 "770 4 16\n"
+                 "8033100\n"));
+}
+
+/**
+ * Tests bit fields in TYPEs, as fbc lays them out and reads and writes
+ * them: bit fields sharing their bytes while their bits fit, put in the
+ * padding before their type, in a UNION each at the first bit; read as
+ * UINTEGERs (a BOOLEAN's as an INTEGER), written cut to their bits. The
+ * outputs are fbc's.
+ */
+static void test_bit_fields(void) {
+    CHECK(prints("TYPE A\n"
+                 "  x : 3 AS INTEGER\n"
+                 "  y : 5 AS INTEGER\n"
+                 "END TYPE\n"
+                 "TYPE B\n"
+                 "  c AS UBYTE\n"
+                 "  x : 3 AS LONG\n"
+                 "  y : 30 AS LONG\n"
+                 "END TYPE\n"
+                 "TYPE C\n"
+                 "  x : 4 AS UBYTE\n"
+                 "  y : 4 AS USHORT\n"
+                 "  z : 9 AS USHORT\n"
+                 "END TYPE\n"
+                 "TYPE D FIELD = 1\n"
+                 "  c AS UBYTE\n"
+                 "  x : 3 AS ULONG\n"
+                 "  d AS UBYTE\n"
+                 "END TYPE\n"
+                 "TYPE E\n"
+                 "  c AS UBYTE\n"
+                 "  x : 7 AS LONG\n"
+                 "  d AS UBYTE\n"
+                 "  y : 9 AS LONG\n"
+                 "END TYPE\n"
+                 "UNION U\n"
+                 "  x : 3 AS LONG\n"
+                 "  y : 5 AS LONG\n"
+                 "  z AS UBYTE\n"
+                 "END UNION\n"
+                 "TYPE G\n"
+                 "  a : 33 AS LONGINT\n"
+                 "  b : 31 AS LONGINT\n"
+                 "  c : 1 AS LONGINT\n"
+                 "END TYPE\n"
+                 "PRINT SIZEOF(A); SIZEOF(B); SIZEOF(C); SIZEOF(D); SIZEOF(E); SIZEOF(U); SIZEOF(G); OFFSETOF(D, d); OFFSETOF(E, d)\n"
+                 "DIM b AS B\n"
+                 "b.x = 5: b.y = 123456\n"
+                 "DIM p AS UBYTE PTR = CAST(UBYTE PTR, @b)\n"
+                 "FOR i AS INTEGER = 0 TO SIZEOF(B) - 1: PRINT HEX(p[i], 2);: NEXT: PRINT\n"
+                 "DIM c AS C\n"
+                 "c.x = 15: c.y = 9: c.z = 300\n"
+                 "p = CAST(UBYTE PTR, @c)\n"
+                 "FOR i AS INTEGER = 0 TO SIZEOF(C) - 1: PRINT HEX(p[i], 2);: NEXT: PRINT c.x; c.y; c.z\n"
+                 "DIM e AS E\n"
+                 "e.c = 1: e.x = 100: e.d = 2: e.y = 400\n"
+                 "p = CAST(UBYTE PTR, @e)\n"
+                 "FOR i AS INTEGER = 0 TO SIZEOF(E) - 1: PRINT HEX(p[i], 2);: NEXT: PRINT\n"
+                 "DIM g AS G\n"
+                 "g.a = -1: g.b = 5: g.c = 1\n"
+                 "PRINT g.a; g.b; g.c; SIZEOF(g.a)\n"
+                 "DIM u AS U\n"
+                 "u.y = 31: PRINT u.x; u.y; u.z",
+                 " 8 8 4 6 8 4 16 5 4\n"
+                 "0005000040E20100\n"
+                 "9F002C01159300\n"
+                 "0164000002900100\n"
+                 "858993459151 8\n"
+                 "73131\n"));
+    CHECK(prints("TYPE F\n"
+                 "  a : 1 AS BOOLEAN\n"
+                 "  b : 2 AS BOOLEAN\n"
+                 "  c : 5 AS BYTE\n"
+                 "END TYPE\n"
+                 "TYPE H\n"
+                 "  c AS UBYTE\n"
+                 "  s : 12 AS SHORT\n"
+                 "  t : 3 AS LONG\n"
+                 "END TYPE\n"
+                 "DIM f AS F\n"
+                 "f.a = TRUE: f.b = TRUE: f.c = -1\n"
+                 "DIM p AS UBYTE PTR = CAST(UBYTE PTR, @f)\n"
+                 "PRINT HEX(p[0]); f.a; f.b; f.c; \" \"; f.a = TRUE; f.b = TRUE\n"
+                 "f.a = 5: f.b = 0\n"
+                 "PRINT HEX(p[0]); f.a; f.b\n"
+                 "DIM h AS H, k AS H\n"
+                 "h.s = 5000.5: h.t = -1.5\n"
+                 "PRINT h.s; h.t; h.s - 5000; h.t + 1; -h.t\n"
+                 "h.s = 4095: h.s += 2: h.t = h.t * 2\n"
+                 "PRINT h.s; h.t; STR(h.t) + \"|\" + STR(f.a); LEN(h.t); SIZEOF(h.t); SIZEOF(f.a)\n"
+                 "SUB show(BYVAL n AS INTEGER)\n"
+                 "  PRINT \"int\"; n\n"
+                 "END SUB\n"
+                 "show h.t\n"
+                 "k.s = 77: SWAP h.s, k.s: PRINT h.s; k.s; h.c; h.t\n"
+                 "WITH h\n"
+                 "  .t = 2: PRINT .t\n"
+                 "END WITH\n"
+                 "DIM hp AS H PTR = @h\n"
+                 "hp->t = 5: PRINT hp->t; (*hp).s\n"
+                 "DIM r AS H = (1, 4095, 7): PRINT r.c; r.s; r.t\n"
+                 "TYPE T\n"
+                 "  AS LONG x : 2, y : 3 = 5\n"
+                 "  z : 4 AS LONG = 9\n"
+                 "  w : 3.6 AS LONG\n"
+                 "  v : &h3 AS LONG\n"
+                 "END TYPE\n"
+                 "DIM v AS T: v.w = 15: PRINT v.x; v.y; v.z; v.w; SIZEOF(T)",
+                 "FF-1-331 -1 0\n"
+                 "F9-1 0\n"
+                 "9046184467440737095475207-6\n"
+                 "144|-1 2 2 1\n"
+                 "int 4\n"
+                 "77104\n"
+                 "2\n"
+                 "577\n"
+                 "140957\n"
+                 "0597 4\n"));
+}
+
+/**
+ * Tests what fbc refuses of bit fields: one of a type that is no whole
+ * number or of more bits than it has, of 0 bits or on an array, on a
+ * STATIC field; and anything that needs a bit field's address.
+ */
+static void test_bit_field_errors(void) {
+    CHECK(stops("TYPE T\n  x : 2 AS SINGLE\nEND TYPE",
+                BASIC_ERR_INVALID_BITFIELD, 2));
+    CHECK(stops("TYPE T\n  x : 9 AS BYTE\nEND TYPE",
+                BASIC_ERR_INVALID_BITFIELD, 2));
+    CHECK(stops("TYPE T\n  x : 2 AS INTEGER PTR\nEND TYPE",
+                BASIC_ERR_INVALID_BITFIELD, 2));
+    CHECK(stops("ENUM E\n  a\nEND ENUM\nTYPE T\n  x : 2 AS E\nEND TYPE",
+                BASIC_ERR_INVALID_BITFIELD, 5));
+    CHECK(stops("TYPE T\n  x : 0 AS BYTE\nEND TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("TYPE T\n  x(1) : 2 AS BYTE\nEND TYPE",
+                BASIC_ERR_SYNTAX, 2));
+    CHECK(stops("TYPE T\n  STATIC x : 3 AS LONG\nEND TYPE",
+                BASIC_ERR_DEFAULT_TYPES, 2));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "DIM p AS ANY PTR = @h.s",
+                BASIC_ERR_INVALID_DATA_TYPES, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "PRINT VARPTR(h.t)",
+                BASIC_ERR_INVALID_DATA_TYPES, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "PRINT OFFSETOF(H, t)",
+                BASIC_ERR_INVALID_DATA_TYPES, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "DIM p AS H PTR = @h: PRINT @p->s",
+                BASIC_ERR_INVALID_DATA_TYPES, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "DIM BYREF q AS UINTEGER = h.s",
+                BASIC_ERR_INVALID_DATA_TYPES, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "SUB z(BYREF n AS UINTEGER): n = 9: END SUB: z h.s",
+                BASIC_ERR_TYPE_MISMATCH, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "SUB z(BYREF n AS SHORT): n = 9: END SUB: z h.s",
+                BASIC_ERR_TYPE_MISMATCH, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "DATA 5: READ h.t",
+                BASIC_ERR_TYPE_MISMATCH, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "INPUT h.t",
+                BASIC_ERR_TYPE_MISMATCH, 7));
+    CHECK(stops("TYPE H\n  c AS UBYTE\n  s : 12 AS SHORT\n  t : 3 AS LONG\nEND TYPE\nDIM h AS H\n"
+                "FOR h.t = 1 TO 3: NEXT",
+                BASIC_ERR_EXPECTED_SCALAR_COUNTER, 7));
+}
+
+/**
+ * Tests that USING lets a program name a namespace's aliases and the
+ * elements of its ENUMs not written EXPLICIT, as fbc does: a TYPE's
+ * alias where a type is written, a pointer to one included.
+ */
+static void test_using_aliases(void) {
+    CHECK(prints("NAMESPACE N\n"
+                 "TYPE A\n"
+                 "  x AS LONG\n"
+                 "END TYPE\n"
+                 "TYPE B AS A\n"
+                 "END NAMESPACE\n"
+                 "USING N\n"
+                 "DIM r AS B\n"
+                 "PRINT r.x; SIZEOF(B)\n"
+                 "DIM q AS B PTR\n"
+                 "PRINT SIZEOF(*q)",
+                 " 0 4\n"
+                 " 4\n"));
+    CHECK(prints("NAMESPACE N\n"
+                 "ENUM\n"
+                 "  K = 3\n"
+                 "END ENUM\n"
+                 "ENUM E EXPLICIT\n"
+                 "  J = 4\n"
+                 "END ENUM\n"
+                 "END NAMESPACE\n"
+                 "USING N\n"
+                 "PRINT K; E.J",
+                 " 3 4\n"));
+    CHECK(stops("NAMESPACE N\nENUM E EXPLICIT\n  J = 4\nEND ENUM\nEND NAMESPACE\nUSING N\nPRINT J",
+                BASIC_ERR_VARIABLE_NOT_DECLARED, 7));
 }
 
 /**
@@ -29593,6 +29819,9 @@ void test_interpreter(void) {
     test_manage();
     test_clock_and_file_bi();
     test_headers();
+    test_bit_fields();
+    test_bit_field_errors();
+    test_using_aliases();
     test_procedure_attributes();
     test_redim_fixed();
     test_references();

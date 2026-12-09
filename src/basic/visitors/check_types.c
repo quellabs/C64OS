@@ -792,8 +792,9 @@ static bool byref_number_fits(token_type_t want, token_type_t have) {
 
 /**
  * Checks a variable given to a BYREF number parameter, which it stands
- * for (byref_number_fits); any other is a TYPE MISMATCH, as in fbc. A
- * value that is no variable is passed as a copy.
+ * for (byref_number_fits); any other is a TYPE MISMATCH, as in fbc, and
+ * so is a bit field, which has no address. A value that is no variable
+ * is passed as a copy.
  *
  * @param s      the analysis
  * @param arg    the argument, a number
@@ -805,7 +806,7 @@ static void expect_byref_number(semantic_t *s, const ast_node_t *arg, const ast_
         return;
     }
     token_type_t want = param->op == TOK_NONE ? TOK_DOUBLE : pointer_declared(param->op);
-    if (!byref_number_fits(want, numeric_keyword(arg))) {
+    if (symbols_is_bits(arg) || !byref_number_fits(want, numeric_keyword(arg))) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
     }
 }
@@ -1021,6 +1022,9 @@ static void expect_name(semantic_t *s, ast_node_t *arg) {
  */
 static void expect_memory(semantic_t *s, ast_node_t *arg) {
     basic_type_t type = check_expression(s, arg);
+    if (symbols_is_bits(arg)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line); /* it has no address */
+    }
     if (!symbols_is_place(arg) && arg->kind != AST_DEREF) {
         if (type != TYPE_DOUBLE) {
             semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
@@ -2686,7 +2690,11 @@ static basic_type_t filled_type(semantic_t *s, const ast_node_t *node, ast_node_
     if (place && node->kind == AST_READ && semantic_readonly(t)) {
         semantic_raise(s, BASIC_ERR_INVALID_ASSIGNMENT, t->line);
     }
-    return place ? check_target(s, t) : check_expression(s, t);
+    basic_type_t type = place ? check_target(s, t) : check_expression(s, t);
+    if (symbols_is_bits(t)) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, t->line); /* fbc fills it by its address */
+    }
+    return type;
 }
 
 /**
@@ -3529,7 +3537,8 @@ static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast
 /**
  * Whether a reference may refer to what its starting value names, as
  * fbc's hCheckAndBuildByrefInitializer allows: a variable, an array's
- * element or a field, not a FUNCTION's result or any other value.
+ * element or a field (not a bit field), not a FUNCTION's result or any
+ * other value.
  *
  * @param target  the starting value, checked
  * @return        true if it may
@@ -3537,7 +3546,7 @@ static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast
 static bool referable(const ast_node_t *target) {
     const symbol_t *sym = target->symbol;
     if (target->kind == AST_MEMBER) {
-        return symbols_is_place(target) && sym
+        return symbols_is_place(target) && sym && !sym->bits
                && (sym->kind == SYM_VARIABLE || (sym->kind == SYM_ARRAY && target->a));
     }
     if (target->kind != AST_NAME || !sym) {

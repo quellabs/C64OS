@@ -63,12 +63,19 @@
  * DUPLICATED DEFINITION. The bounds of array fields are resolved later,
  * where the TYPE stands (resolve_symbols), as they may name CONSTs.
  */
+#include "basic/numeric.h"
 #include "basic/visitors/visitors.h"
+
+#define USING_SCOPES 16 /* the scopes whose USINGs the alias walk applies, at most */
 
 typedef struct {
     ast_visitor_t base;
     semantic_t   *s;
-    uint32_t      count; /* how many TYPEs: no chain of aliases is longer */
+    uint32_t      count;                  /* how many TYPEs: no chain of aliases is longer */
+    uint32_t      inner;                  /* how many blocks the walk is in, not NAMESPACEs' */
+    uint32_t      used;                   /* how many scopes a USING gave imports */
+    scope_t      *scopes[USING_SCOPES];   /* those scopes */
+    import_t     *imported[USING_SCOPES]; /* what each imported before */
 } aliases_t;
 
 /**
@@ -184,6 +191,26 @@ static bool united(const symbol_t *type, const ast_node_t *decl) {
 }
 
 /**
+ * A field's size in bits, for a bit field: fbc's symbCheckBitField allows
+ * one of a whole-number type or BOOLEAN (not of an ENUM), of at most as many bits as the
+ * type has, and calls any other INVALID BITFIELD.
+ *
+ * @param s     the analysis
+ * @param decl  the field's DECL
+ * @return      its bits; 0 for a field that is no bit field
+ */
+static uint8_t bit_field(semantic_t *s, const ast_node_t *decl) {
+    if (decl->whole == 0) {
+        return 0;
+    }
+    bool whole = numeric_whole(decl->op) && !decl->c; /* not an ENUM's INTEGER */
+    if (!whole || decl->whole > 8 * (int64_t)numeric_bytes(decl->op)) {
+        semantic_raise(s, BASIC_ERR_INVALID_BITFIELD, decl->line);
+    }
+    return (uint8_t)decl->whole;
+}
+
+/**
  * Enters a TYPE's fields in its list, each with its place in a record;
  * its STATIC fields and CONSTs in another, each with a global slot. A
  * CONST's type is known once its value is resolved (resolve_symbols).
@@ -221,6 +248,7 @@ static void add_fields(semantic_t *s, symbol_t *type) {
         field->flags |= (decl->flags & AST_READONLY) ? SYM_READONLY : 0;
         field->owner = type;
         field->node  = decl;
+        field->bits  = bit_field(s, decl);
         if (own) {
             symbols_give_slot(s->symbols, NULL, field);
         } else if (decl->flags & AST_OVERLAID) {
@@ -617,6 +645,33 @@ static bool readonly_type(const aliases_t *a, const ast_node_t *typed) {
 static bool replace_alias(ast_visitor_t *v, ast_node_t *node);
 
 /**
+ * Applies a USING of the main program or a namespace, not one in a
+ * block, as the walk reaches it, so that the aliases after it are found
+ * among its namespaces' members, as fbc finds them. What the scope
+ * imported before is noted, to be given back after the walk
+ * (replace_aliases); errors wait for resolve_symbols.
+ *
+ * @param a     the walk
+ * @param node  the USING
+ */
+static void apply_using(aliases_t *a, const ast_node_t *node) {
+    scope_t *scope = semantic_scope(a->s);
+    uint32_t i     = 0;
+    while (i < a->used && a->scopes[i] != scope) {
+        i++;
+    }
+    if (a->inner > 0 || (i == a->used && a->used == USING_SCOPES)) {
+        return;
+    }
+    if (i == a->used) {
+        a->scopes[i]   = scope;
+        a->imported[i] = scope->imports;
+        a->used++;
+    }
+    resolve_using(a->s, scope, node, true);
+}
+
+/**
  * Replaces the aliases of a procedure of a namespace, or of a TYPE's in
  * one, defined outside it (SUB Space.name), as seen from in the
  * namespace.
@@ -637,7 +692,8 @@ static void in_namespace(ast_visitor_t *v, ast_node_t *node, const scope_t *scop
 }
 
 /**
- * Looks from inside a NAMESPACE's scope while its statements are walked.
+ * Looks from inside a NAMESPACE's scope while its statements are walked;
+ * counts any other block.
  *
  * @param v      the walk
  * @param owner  the statement the block belongs to
@@ -647,11 +703,15 @@ static void alias_enter_block(ast_visitor_t *v, const ast_node_t *owner, ast_nod
     (void)list;
     if (owner->kind == AST_NAMESPACE) {
         ((aliases_t *)v)->s->scope = owner->symbol->members;
+        owner->symbol->flags |= SYM_DEFINED; /* USING may name it from here on */
+    } else {
+        ((aliases_t *)v)->inner++;
     }
 }
 
 /**
- * Looks from outside a NAMESPACE again once its statements are walked.
+ * Looks from outside a NAMESPACE again once its statements are walked;
+ * counts any other block.
  *
  * @param v      the walk
  * @param owner  the statement the block belongs to
@@ -663,6 +723,8 @@ static void alias_leave_block(ast_visitor_t *v, const ast_node_t *owner, ast_nod
         semantic_t    *s     = ((aliases_t *)v)->s;
         const scope_t *outer = owner->symbol->members->outer;
         s->scope             = outer == &s->symbols->main ? NULL : outer;
+    } else {
+        ((aliases_t *)v)->inner--;
     }
 }
 
@@ -678,6 +740,7 @@ static void within_owner(ast_visitor_t *v, ast_node_t *node, const symbol_t *own
     semantic_t     *s      = ((aliases_t *)v)->s;
     const symbol_t *within = s->within;
     s->within              = owner;
+    ((aliases_t *)v)->inner++; /* its body is no block of the walk's */
     replace_alias(v, node);
     ast_walk(v, node->a);
     ast_walk(v, node->b);
@@ -685,6 +748,7 @@ static void within_owner(ast_visitor_t *v, ast_node_t *node, const symbol_t *own
     ast_walk(v, node->d);
     ast_walk(v, node->body);
     s->within = within;
+    ((aliases_t *)v)->inner--;
 }
 
 /**
@@ -721,13 +785,18 @@ static bool walk_from_home(ast_visitor_t *v, ast_node_t *node) {
 /**
  * Gives a node that has a type what an alias in it stands for, CONST
  * included. Inside a TYPE or a member procedure, the TYPE's ENUMs are
- * seen (walk_from_home).
+ * seen (walk_from_home); after a USING, the members of its namespaces
+ * (apply_using).
  *
  * @param v     the walk
  * @param node  the node
  * @return      true: go on into its operands
  */
 static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
+    if (node->kind == AST_USING) {
+        apply_using((aliases_t *)v, node);
+        return false;
+    }
     if (walk_from_home(v, node)) {
         return false;
     }
@@ -758,10 +827,16 @@ static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
  */
 static void replace_aliases(semantic_t *s, ast_node_t *program, uint32_t count) {
     aliases_t a = {
-        { replace_alias, NULL, alias_enter_block, alias_leave_block },
-        s, count
+        .base  = { replace_alias, NULL, alias_enter_block, alias_leave_block },
+        .s     = s,
+        .count = count,
     };
     ast_walk(&a.base, program);
+
+    /* resolve_symbols applies the USINGs again, each from where it stands. */
+    for (uint32_t i = 0; i < a.used; i++) {
+        a.scopes[i]->imports = a.imported[i];
+    }
 }
 
 /* A step of collect, on one statement of a scope's. */
@@ -836,8 +911,9 @@ static void link_types(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t
 static void check_aliases(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count) {
     (void)scope;
     aliases_t a = {
-        { replace_alias, NULL, NULL, NULL },
-        s, *count
+        .base  = { replace_alias, NULL, NULL, NULL },
+        .s     = s,
+        .count = *count,
     };
     if (node->kind == AST_TYPE && node->op != TOK_NONE) {
         semantic_record(s, unalias(&a, node));

@@ -8,6 +8,9 @@ The .bi files in this directory are FreeBASIC's own headers, as FreeBASIC
   dir.bi       the attributes DIR takes and gives (fbDirectory, ...)
   fblimits.bi  the smallest and largest value of each number type
                (FB.MAX_VALUE_INTEGER, ...)
+  fbgfx.bi     the graphics constants (GFX_..., the key scan codes
+               SC_...), the EVENT record, and the IMAGE header of what
+               IMAGECREATE makes (FB.IMAGE, ...)
 
 A program reads one with #include "file.bi". When the name is not found
 where the program is, BASIC looks here, on drive A, whichever drive the

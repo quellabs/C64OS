@@ -138,7 +138,8 @@
  *             field; flags ARRAY (the
  *             dimensions may be empty: names()), BYREF, BYVAL (in a
  *             DIM or VAR, BYREF for a reference: b is what it refers to;
- *             a ZSTRING one may have no length)
+ *             a ZSTRING one may have no length); whole: a TYPE's bit
+ *             field's size in bits ("name : bits"), else 0
  *   RANGE     a: the lower bound (NULL: the default); b: the upper bound
  *   ON        ON ERROR GOTO: a NULL; b: the handler's GOTO, NULL for
  *             GOTO 0; flags LOCAL for ON LOCAL ERROR. ON n GOTO: a: n;

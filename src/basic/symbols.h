@@ -111,7 +111,8 @@ enum {
     SYM_PROTECTED     = 1 << 13,  /* a TYPE's member after PROTECTED: */
     SYM_STATIC_MEMBER = 1 << 14,  /* a TYPE's STATIC field or member procedure, or its CONST */
     SYM_DEFINED       = 1 << 15,  /* a STATIC field that DIM Type.name defines; an ENUM whose
-                                    elements resolve_symbols has reached */
+                                    elements resolve_symbols has reached, a NAMESPACE whose
+                                    statement it has */
     SYM_VIRTUAL       = 1 << 16,  /* a member procedure declared VIRTUAL or ABSTRACT */
     SYM_ABSTRACT      = 1 << 17,  /* a member procedure declared ABSTRACT: no body */
     SYM_RTTI          = 1 << 18,  /* a TYPE whose records know their TYPE: OBJECT, or one
@@ -172,6 +173,9 @@ struct symbol {
     uint64_t          size;         /* bytes of one value: a variable's, an array's element's,
                                      a field's; a TYPE's records'; a procedure's frame's */
     uint32_t          align;        /* the natural alignment of such a value */
+    uint8_t           bits;         /* a bit field's size in bits; 0 for any other field */
+    uint8_t           bitpos;       /* a bit field's first bit in the bytes at its offset,
+                                       size of them (layout) */
     const int64_t    *bounds;       /* a fixed array field's bounds, lower and upper for each
                                      dimension; NULL for any other */
     symbol_t         *slotted;      /* the next variable with a slot in the same frame, or among
@@ -259,5 +263,7 @@ void              symbols_give_slot(symbols_t *table, symbol_t *procedure, symbo
 bool              symbols_holds_address(const symbol_t *sym);
 uint64_t          symbols_storage(const symbol_t *sym);
 uint32_t          symbols_storage_align(const symbol_t *sym);
+token_type_t      symbols_bits_type(const symbol_t *field);
+bool              symbols_is_bits(const ast_node_t *node);
 
 #endif
