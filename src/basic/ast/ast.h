@@ -311,6 +311,7 @@ typedef enum {
     AST_VIEW,        /* VIEW [SCREEN] [a - a->next [, c [, d]]]: the corners' POINTs, the
                    fill and border colours; AST_SCREEN for SCREEN */
     AST_WINDOW,      /* WINDOW [SCREEN] [a - a->next]: the corners' POINTs; AST_SCREEN */
+    AST_VIEW_PRINT,  /* VIEW PRINT [a TO b]: the text rows; as a function VIEW PRINT() */
     AST_DRAW_STRING, /* DRAW STRING [a,] b, c, d: a the image drawn on or NULL, b the POINT,
                         c the text, d a PUT_MODE (a the colour or NULL, d the font or NULL) */
     AST_IMAGE_GET,   /* GET [a,] b - b->next, c: a the image read or NULL, b the POINTs,

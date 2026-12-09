@@ -118,6 +118,8 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 38 | `k_display(index, &info)` | how many displays there are, and one's modes (`kernal_display_info_t`): its largest, its depths, the width step and the sizes that are real modes, each with its depths |
 | 39 | `k_gfx_copy(from, to, x, y, w, h)` | copy a rectangle of a page of the bitmap onto the same place of another, and all its text; `w` 0: the whole page (`SCREENCOPY`) |
 | 40 | `k_gfx_sync()` | wait for the next frame (`SCREENSYNC`) |
+| 41 | `k_text_view(top, bottom)` | keep text to these rows (from 0) of the screen shown: printing on the bottom one scrolls only them (`VIEW PRINT`); all rows again when the program ends |
+| 42 | `k_text_clear(top, bottom)` | clear these rows of the screen shown and move the cursor to the start of the first (`CLS 2`) |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,

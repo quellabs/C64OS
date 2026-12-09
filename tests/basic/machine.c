@@ -19,6 +19,7 @@ static uint32_t    output_length;
 static char        grid[SCREEN_ROWS][SCREEN_COLS]; /* the screen's characters */
 static char        screen[SCREEN_ROWS * (SCREEN_COLS + 1) + 1];
 static int         col, row;
+static int         view_top, view_bottom = SCREEN_ROWS - 1; /* the rows text scrolls in */
 static const char *lines[LINES];
 static uint32_t    line_count, line_next;
 static int         keys[KEYS];
@@ -55,16 +56,19 @@ static void clear_grid(void) {
 }
 
 /**
- * Moves the cursor to the start of the next row, scrolling the screen up
- * at the bottom, as the KERNAL's console does.
+ * Moves the cursor to the start of the next row, scrolling the view's rows
+ * up on its bottom one (or on the screen's, below it), as the KERNAL's
+ * console does.
  */
 static void next_row(void) {
     col = 0;
-    if (++row == SCREEN_ROWS) {
-        memmove(grid[0], grid[1], sizeof grid - sizeof grid[0]);
-        memset(grid[SCREEN_ROWS - 1], ' ', SCREEN_COLS);
-        row = SCREEN_ROWS - 1;
+    if (row != view_bottom && row + 1 < SCREEN_ROWS) {
+        row++;
+        return;
     }
+    memmove(grid[view_top], grid[view_top + 1],
+            (size_t)(view_bottom - view_top) * sizeof grid[0]);
+    memset(grid[view_bottom], ' ', SCREEN_COLS);
 }
 
 /**
@@ -202,6 +206,48 @@ static int io_cursor_set(basic_io_t *io, int c, int r) {
     }
     col = c;
     row = r;
+    return 0;
+}
+
+/**
+ * Keeps text to some rows of the pretend screen.
+ *
+ * @param io      the machine
+ * @param top     the first row, from 0
+ * @param bottom  the last
+ * @return        0, or KERNAL_ERR_BAD_ARGUMENT for rows there are not
+ */
+static int64_t io_text_view(basic_io_t *io, uint32_t top, uint32_t bottom) {
+    (void)io;
+    if (top > bottom || bottom >= SCREEN_ROWS) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    view_top    = (int)top;
+    view_bottom = (int)bottom;
+    return 0;
+}
+
+/**
+ * Clears some rows of the pretend screen, noted in the output as <CLS
+ * top-bottom>; the cursor goes to the start of the first.
+ *
+ * @param io      the machine
+ * @param top     the first row, from 0
+ * @param bottom  the last
+ * @return        0, or KERNAL_ERR_BAD_ARGUMENT for rows there are not
+ */
+static int64_t io_text_clear(basic_io_t *io, uint32_t top, uint32_t bottom) {
+    (void)io;
+    if (top > bottom || bottom >= SCREEN_ROWS) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    /* The note is put on the first row, which is then cleared. */
+    col = 0;
+    row = (int)top;
+    note("<CLS %u-%u>", top, bottom, 0);
+    memset(grid[top], ' ', (size_t)(bottom - top + 1) * sizeof grid[0]);
+    col = 0;
+    row = (int)top;
     return 0;
 }
 
@@ -579,6 +625,8 @@ basic_io_t machine_io = {
     .cursor_show = io_cursor_show,
     .screen_size = io_screen_size,
     .clear       = io_clear,
+    .text_view   = io_text_view,
+    .text_clear  = io_text_clear,
     .colors      = io_colors,
     .border      = io_border,
     .ticks       = io_ticks,
@@ -625,6 +673,8 @@ void machine_reset(void) {
     machine_clear_output();
     clear_grid();
     col = row  = 0;
+    view_top    = 0;
+    view_bottom = SCREEN_ROWS - 1;
     line_count = line_next = 0;
     key_count = key_next = 0;
     drive_reset();

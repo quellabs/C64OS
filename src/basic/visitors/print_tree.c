@@ -822,6 +822,22 @@ static void put_view(writer_t *w, const ast_node_t *node) {
 }
 
 /**
+ * Writes VIEW PRINT: (VIEW PRINT [top TO bottom]).
+ *
+ * @param w     the writer
+ * @param node  the VIEW_PRINT
+ */
+static void put_view_print(writer_t *w, const ast_node_t *node) {
+    put_head(w, "VIEW PRINT");
+    if (node->a) {
+        put_part(w, node->a);
+        put(w, " TO");
+        put_part(w, node->b);
+    }
+    put(w, ")");
+}
+
+/**
  * Writes OPEN: (OPEN name MODE [ACCESS READ WRITE] #number [LEN n]).
  *
  * @param w     the writer
@@ -1110,6 +1126,9 @@ static void put_node(writer_t *w, const ast_node_t *node) {
     case AST_VIEW:
     case AST_WINDOW:
         put_view(w, node);
+        break;
+    case AST_VIEW_PRINT:
+        put_view_print(w, node);
         break;
     case AST_OPEN:
         put_open(w, node);

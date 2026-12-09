@@ -374,8 +374,10 @@ static int64_t run_call(uint64_t path, uint64_t info) {
         return KERNAL_ERR_BAD_ARGUMENT;
     }
 
+    /* A view the program set (VIEW PRINT) ends with it. */
     uint64_t         code   = 0;
     program_result_t result = program_run(path_buffer, &code);
+    console_reset_views();
     return run_result(result, code, (kernal_run_info_t *)(uintptr_t)info);
 }
 
@@ -503,6 +505,11 @@ ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, ui
         return 0;
     case KERNAL_CURSOR_SHOW:
         return console_show_cursor((int)a1) ? 1 : 0;
+    case KERNAL_TEXT_VIEW:
+        return console_set_view((uint32_t)a1, (uint32_t)a2) ? 0 : (uint64_t)KERNAL_ERR_BAD_ARGUMENT;
+    case KERNAL_TEXT_CLEAR:
+        return console_clear_rows((uint32_t)a1, (uint32_t)a2) ? 0
+                                                              : (uint64_t)KERNAL_ERR_BAD_ARGUMENT;
     default:
         return FAILED;
     }

@@ -119,6 +119,33 @@ static inline int k_cursor_show(int show) {
 }
 
 /**
+ * Keeps text to some rows of the screen shown, as VIEW PRINT: text printed
+ * on the bottom one scrolls only these rows. The cursor does not move.
+ * The rows are the whole screen again when the program ends.
+ *
+ * @param top     the first row, from 0
+ * @param bottom  the last
+ * @return        0, or KERNAL_ERR_BAD_ARGUMENT if they are not rows of
+ *                the screen, top first
+ */
+static inline int64_t k_text_view(uint32_t top, uint32_t bottom) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_TEXT_VIEW, (uint32_t, uint32_t))(top, bottom);
+}
+
+/**
+ * Clears some rows of the screen shown, in the text colours, and moves the
+ * cursor to the start of the first.
+ *
+ * @param top     the first row, from 0
+ * @param bottom  the last
+ * @return        0, or KERNAL_ERR_BAD_ARGUMENT if they are not rows of
+ *                the screen, top first
+ */
+static inline int64_t k_text_clear(uint32_t top, uint32_t bottom) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_TEXT_CLEAR, (uint32_t, uint32_t))(top, bottom);
+}
+
+/**
  * Sets the colours for text printed from now on.
  *
  * @param fg  text colour, 0x00RRGGBB (such as K_WHITE)

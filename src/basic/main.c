@@ -111,6 +111,32 @@ static int io_cursor_show(basic_io_t *io, int show) {
 }
 
 /**
+ * Keeps text to some rows of the screen.
+ *
+ * @param io      unused
+ * @param top     the first row, from 0
+ * @param bottom  the last
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t io_text_view(basic_io_t *io, uint32_t top, uint32_t bottom) {
+    (void)io;
+    return k_text_view(top, bottom);
+}
+
+/**
+ * Clears some rows of the screen; the cursor goes to the first.
+ *
+ * @param io      unused
+ * @param top     the first row, from 0
+ * @param bottom  the last
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t io_text_clear(basic_io_t *io, uint32_t top, uint32_t bottom) {
+    (void)io;
+    return k_text_clear(top, bottom);
+}
+
+/**
  * The text grid's size, as the console uses it: text memory's, or with a
  * bitmap shown its 8x8 cells' (drivers/video, bitmap_cols).
  *
@@ -603,6 +629,8 @@ static basic_io_t machine = {
     .cursor_show = io_cursor_show,
     .screen_size = io_screen_size,
     .clear       = io_clear,
+    .text_view   = io_text_view,
+    .text_clear  = io_text_clear,
     .colors      = io_colors,
     .border      = io_border,
     .ticks       = io_ticks,

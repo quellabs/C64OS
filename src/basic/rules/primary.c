@@ -593,6 +593,7 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_RGB:
     case TOK_RGBA:
     case TOK_WIDTH:
+    case TOK_VIEW:
     case TOK_SIZEOF:
     case TOK_MINUS:
     case TOK_PLUS:
@@ -792,6 +793,9 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     if (t.type == TOK_WIDTH) {
         return rule_width(p, true);
+    }
+    if (t.type == TOK_VIEW) {
+        return rule_view_print_function(p);
     }
     if (t.type == TOK_GET || t.type == TOK_PUT) {
         if (lexer_lookahead(&p->lx) != TOK_PAREN_OPEN) {

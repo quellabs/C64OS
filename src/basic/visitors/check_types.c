@@ -50,6 +50,7 @@ static void         expect_variable(semantic_t *s, const ast_node_t *t);
 static basic_type_t convert_type(semantic_t *s, ast_node_t *node);
 static basic_type_t iif_type(semantic_t *s, ast_node_t *node);
 static basic_type_t width_type(semantic_t *s, ast_node_t *node);
+static basic_type_t view_print_type(semantic_t *s, ast_node_t *node);
 static basic_type_t get_put_type(semantic_t *s, ast_node_t *node);
 static basic_type_t index_type(semantic_t *s, ast_node_t *node);
 static void         expect_starting_value(semantic_t *s, const ast_node_t *node, basic_type_t from);
@@ -1733,6 +1734,9 @@ basic_type_t check_expression(semantic_t *s, ast_node_t *node) {
     case AST_WIDTH:
         type = width_type(s, node);
         break;
+    case AST_VIEW_PRINT:
+        type = view_print_type(s, node);
+        break;
     case AST_GET:
     case AST_PUT:
         type = get_put_type(s, node);
@@ -3202,6 +3206,21 @@ static void check_view(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
+ * Checks VIEW PRINT's rows: whole numbers. As a function it gives a LONG.
+ *
+ * @param s     the analysis
+ * @param node  the VIEW_PRINT
+ * @return      its type as a value
+ */
+static basic_type_t view_print_type(semantic_t *s, ast_node_t *node) {
+    if (node->a) {
+        expect_whole(s, node->a);
+        expect_whole(s, node->b);
+    }
+    return TYPE_DOUBLE;
+}
+
+/**
  * Whether a parameter is a BYVAL one of a type, as PUT's CUSTOM FUNCTION
  * must have them.
  *
@@ -4179,6 +4198,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     case AST_VIEW:
     case AST_WINDOW:
         check_view(s, node);
+        break;
+    case AST_VIEW_PRINT:
+        view_print_type(s, node);
         break;
     case AST_DRAW_STRING:
     case AST_IMAGE_GET:

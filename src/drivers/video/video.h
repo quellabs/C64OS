@@ -78,7 +78,8 @@ uint32_t video_mode(void);
 void          video_put(uint32_t col, uint32_t row, uint32_t ch, uint32_t fg, uint32_t bg);
 screen_cell_t video_get(uint32_t col, uint32_t row);
 void          video_clear(uint32_t fg, uint32_t bg);
-void          video_scroll_up(uint32_t fg, uint32_t bg);
+void          video_clear_rows(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg);
+void          video_scroll_up(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg);
 void          video_set_cursor(uint32_t col, uint32_t row, bool visible);
 
 /* The display the screen is on, as SHOW DISPLAYS lists it. */

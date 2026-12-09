@@ -38,6 +38,10 @@ struct basic_io {
     void (*screen_size)(basic_io_t *io, int *cols, int *rows);
     /* Clears the screen shown to the background colour, cursor top left. */
     void (*clear)(basic_io_t *io);
+    /* As k_text_view, keeps text to some rows (from 0); as k_text_clear,
+     * clears some rows, cursor at the start of the first. 0, or an error. */
+    int64_t (*text_view)(basic_io_t *io, uint32_t top, uint32_t bottom);
+    int64_t (*text_clear)(basic_io_t *io, uint32_t top, uint32_t bottom);
     /* Text colours: 0x00RRGGBB, or palette indexes in an 8-bit bitmap. */
     void (*colors)(basic_io_t *io, uint32_t fg, uint32_t bg);
     void (*border)(basic_io_t *io, uint32_t colour);

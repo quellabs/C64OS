@@ -298,6 +298,7 @@ void interp_enter_program(interp_t *in) {
     random_init(&in->random); /* as a FreeBASIC program starts */
     in->graphics.draw_scale = 1;
     in->graphics.draw_angle = 0;
+    view_print_reset(in);
     interp_close_files(in);
     width_forget(in);
 }
@@ -318,6 +319,7 @@ void interp_leave_program(interp_t *in) {
     in->in_program    = false;
     in->key_count     = 0;
     interp_close_files(in);
+    view_print_reset(in);
     graphics_text(in);
     graphics_reset_palette(in);
 

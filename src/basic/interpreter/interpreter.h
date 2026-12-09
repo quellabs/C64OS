@@ -221,6 +221,7 @@ typedef struct {
     uint32_t           countdown; /* statements until the next look for STOP */
     uint32_t           fg, bg;    /* the colours of the screen shown (text or graphics) */
     graphics_t         graphics;
+    int32_t            text_top, text_bottom; /* VIEW PRINT's rows, from 1; top 0: all */
     basic_file_t       files[FILES_MAX];
     device_width_t     devices[DEVICES_MAX]; /* the widths WIDTH gave devices */
     uint32_t           device_count;

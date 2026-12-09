@@ -464,17 +464,63 @@ ast_node_t *rule_draw(parser_t *p) {
 }
 
 /**
+ * Reads VIEW PRINT after VIEW: as a statement, VIEW PRINT [top TO bottom];
+ * as a function, VIEW PRINT(), which gives the rows. A top without TO is
+ * SYNTAX ERROR, as in fbc.
+ *
+ * @param p         the parser
+ * @param line      VIEW's line
+ * @param function  whether it is the function
+ * @return          its VIEW_PRINT node: a and b the rows, or NULL
+ */
+static ast_node_t *view_print(parser_t *p, uint32_t line, bool function) {
+    ast_node_t *node = parser_node(p, AST_VIEW_PRINT, line);
+    lexer_match(&p->lx, TOK_PRINT);
+    if (function) {
+        if (!lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
+            parser_raise(p, BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, lexer_line(&p->lx));
+        }
+        lexer_match(&p->lx, TOK_PAREN_CLOSE);
+        return node;
+    }
+
+    if (!rule_starts_operand(p)) {
+        return node;
+    }
+    node->a = rule_expression(p);
+    if (!lexer_optional_match(&p->lx, TOK_TO, NULL)) {
+        parser_raise(p, BASIC_ERR_SYNTAX, lexer_line(&p->lx));
+    }
+    node->b = rule_expression(p);
+    return node;
+}
+
+/**
+ * Reads VIEW PRINT() in an expression.
+ *
+ * @param p  the parser
+ * @return   its VIEW_PRINT node
+ */
+ast_node_t *rule_view_print_function(parser_t *p) {
+    token_t t = lexer_next(&p->lx);
+    return view_print(p, t.line, true);
+}
+
+/**
  * Reads VIEW [SCREEN] [(x1, y1) - (x2, y2) [, [fill] [, border]]], the
  * graphics VIEW, or WINDOW [SCREEN] [(x1, y1) - (x2, y2)]. Without the
  * corners each sets back what it set. A "-" missing between them is
- * EXPECTED '-', as fbc says.
+ * EXPECTED '-', as fbc says. VIEW PRINT is the text's view.
  *
  * @param p  the parser
  * @return   its VIEW or WINDOW node: a the corners' POINTs or NULL,
  *           AST_SCREEN for SCREEN; a VIEW's c the fill colour, d the border's
  */
 ast_node_t *rule_view(parser_t *p) {
-    token_t     t    = lexer_next(&p->lx);
+    token_t t = lexer_next(&p->lx);
+    if (t.type == TOK_VIEW && lexer_peek(&p->lx).type == TOK_PRINT) {
+        return view_print(p, t.line, false);
+    }
     ast_node_t *node = parser_node(p, t.type == TOK_VIEW ? AST_VIEW : AST_WINDOW, t.line);
     if (lexer_optional_match(&p->lx, TOK_SCREEN, NULL)) {
         node->flags = AST_SCREEN;

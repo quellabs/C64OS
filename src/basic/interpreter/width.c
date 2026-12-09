@@ -20,7 +20,9 @@
 #define ASKED         -1 /* the width when none is given: it is asked for */
 
 /**
- * The screen's size, or a change to it: the screen keeps its size.
+ * The screen's size, or a change to it: the screen keeps its size, but as
+ * in fbc (fb_Width) VIEW PRINT is undone and the cursor goes to the top
+ * left corner.
  *
  * @param in    the interpreter
  * @param cols  the columns wanted, below 1 for none
@@ -31,6 +33,8 @@ static int32_t screen_width(interp_t *in, int64_t cols, int64_t rows) {
     int c, r;
     in->io->screen_size(in->io, &c, &r);
     if (cols > 0 || rows > 0) {
+        view_print_reset(in);
+        in->io->cursor_set(in->io, 0, 0);
         in->err = 0;
         return 0;
     }

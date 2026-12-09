@@ -2043,8 +2043,8 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT`; `SPC`, `TAB` and `USING` are below |
 | `WIDTH` | see below: the screen keeps its size |
-| `CLS [mode]` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it). In a graphics mode, as in FreeBASIC, `mode` 0 clears all of it, 2 the text, and any other only the view's pixels (see "Views and windows"), which `CLS` without a mode does too after `VIEW` set a view; the text and the cursor then stay. Unless `mode` is 2, the last point (for `STEP` and `LINE -(x, y)`) moves to the middle of the view |
-| `LOCATE row, col, cursor` | moves the cursor (from 1); either may be left out (or 0: stays). As in FreeBASIC, a place off the screen does nothing, and is no error. `cursor` 0 hides the cursor in text mode, 1 shows it again (a program's end shows it too); FreeBASIC's fourth and fifth numbers, the cursor's shape, change nothing. As a function, `LOCATE(...)` gives where the cursor is then: column + row * 256, plus `&H10000` if the cursor showed before; in a graphics mode column + row * 256 + `&H101` |
+| `CLS [mode]` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it). As in FreeBASIC, after `VIEW PRINT` (see "Views and windows") `CLS` and `CLS 2` clear only its rows, and the cursor goes to the start of its top row. In text mode `CLS 1` does nothing and any other mode clears the whole screen. In a graphics mode `mode` 0 clears all of it, the cursor going to `VIEW PRINT`'s top row; 2 clears the text's rows (all of them without `VIEW PRINT`); any other only the view's pixels, which `CLS` without a mode does too after `VIEW` set a view (the text and the cursor then stay). Unless `mode` is 2, the last point (for `STEP` and `LINE -(x, y)`) moves to the middle of the view |
+| `LOCATE row, col, cursor` | moves the cursor (from 1); either may be left out (or 0: stays). As in FreeBASIC, a place off the screen, or a row outside `VIEW PRINT`'s, does nothing, and is no error. `cursor` 0 hides the cursor in text mode, 1 shows it again (a program's end shows it too); FreeBASIC's fourth and fifth numbers, the cursor's shape, change nothing. As a function, `LOCATE(...)` gives where the cursor is then: column + row * 256, plus `&H10000` if the cursor showed before; in a graphics mode column + row * 256 + `&H101` |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
 | `PSET [image,] (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
 | `PRESET [image,] (x, y), colour` | the same, but a colour left out is the background colour |
@@ -2140,6 +2140,9 @@ LINE (-1, 0)-(1, 0), 12             ' across it
 | `VIEW (x1, y1)-(x2, y2) [, [fill] [, border]]` | cuts drawing to the rectangle, whose corner (x1, y1) is then point (0, 0). `fill` fills it, `border` draws a box one pixel around it. The corners may come in any order; of a rectangle partly off the screen the part on it is the view, and one wholly off it changes nothing |
 | `VIEW SCREEN (x1, y1)-(x2, y2) [, [fill] [, border]]` | the same, but points stay the screen's: (x1, y1) is (x1, y1) |
 | `VIEW` | the whole screen again |
+| `VIEW PRINT top TO bottom` | keeps text to those rows (from 1), in text mode and graphics modes: `PRINT` on the bottom one scrolls only them, `LOCATE` takes only them, `CLS` clears only them. The cursor goes to the start of the top row. As in FreeBASIC, 0 is the screen's first or last row, a number below 0 keeps the row as it is, and rows that are not the screen's (or a top below the bottom) change nothing and are no error |
+| `VIEW PRINT` | every row again, the cursor in the top left corner. A new mode, `WIDTH` with a size and the end of the program do this too |
+| `VIEW PRINT()` | as a function, the rows: the top plus the bottom times 65536 |
 | `WINDOW (x1, y1)-(x2, y2)` | gives the view's corners these coordinates, `SINGLE`s: the smaller x is its left edge, the smaller y its bottom edge, so y counts up |
 | `WINDOW SCREEN (x1, y1)-(x2, y2)` | the same, but y counts down: the smaller y is the top edge |
 | `WINDOW` | no window: points are pixels again (as are all four corners 0) |
@@ -2368,7 +2371,8 @@ prints only the format's text up to there.
 
 `WIDTH cols, rows` asks for a screen size. The screen keeps the size its
 hardware gives, as a FreeBASIC console window does when it cannot take
-the size asked for; the statement does nothing else. As a function,
+the size asked for; as in FreeBASIC, the statement does undo `VIEW
+PRINT`, and moves the cursor to the top left corner. As a function,
 `WIDTH` (or `WIDTH()`) gives the screen's size: its columns plus its
 rows times 65536 (`WIDTH AND &HFFFF` is the columns, `WIDTH SHR 16` the
 rows).
@@ -3424,7 +3428,6 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
-- `VIEW PRINT`, which keeps text to some rows of the screen.
 - An image given as a record whose `CAST` gives an `ANY PTR`.
 - Sound.
 - `PROCPTR(name, type)`, which picks a procedure by a type written in it.

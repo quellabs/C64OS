@@ -71,6 +71,10 @@ enum kernal_call {
                            rectangle of a bitmap page (x | y << 32, width | height << 32; size 0:
                            all of it), and its text */
     KERNAL_GFX_SYNC,    /* int64 gfx_sync(void): wait for the next frame */
+    KERNAL_TEXT_VIEW,   /* int64 text_view(uint32 top, uint32 bottom): keep text to these rows
+                           (from 0) of the screen shown: 0, or an error */
+    KERNAL_TEXT_CLEAR,  /* int64 text_clear(uint32 top, uint32 bottom): clear these rows and go
+                           to the start of the first: 0, or an error */
     KERNAL_CALL_COUNT
 };
 

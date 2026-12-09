@@ -33,5 +33,8 @@ size_t console_read_input(char *buf, size_t size, bool *stopped, bool stay);
 int    console_getkey(void);
 void   console_get_cursor(uint32_t *out_col, uint32_t *out_row);
 bool   console_set_cursor(uint32_t new_col, uint32_t new_row);
+bool   console_set_view(uint32_t top, uint32_t bottom);
+bool   console_clear_rows(uint32_t top, uint32_t bottom);
+void   console_reset_views(void);
 
 #endif

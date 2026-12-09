@@ -97,6 +97,7 @@ void graphics_text(interp_t *in) {
         return;
     }
     in->io->gfx_mode(in->io, SCREEN_MODE_TEXT);
+    view_print_reset(in);
     in->graphics.shown = false;
     in->fg             = in->graphics.text_fg;
     in->bg             = in->graphics.text_bg;
@@ -160,6 +161,7 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
     g->dac_index = g->dac_part = g->dac_levels = 0;
     g->retrace                                 = false;
     view_reset(in);
+    view_print_reset(in);
 
     /* Text mode's colours are kept for when it comes back. */
     if (!g->shown) {

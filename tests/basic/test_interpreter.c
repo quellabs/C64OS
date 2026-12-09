@@ -5517,6 +5517,72 @@ static void test_paint_draw(void) {
     CHECK(stops("DRAW \"R5\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 }
 
+/* Rows 1 to 10 of A to J, as the VIEW PRINT tests start. */
+#define TEN_ROWS "FOR i AS INTEGER = 1 TO 10: LOCATE i, 1: PRINT STRING(20, CHR(64 + i));: NEXT\n"
+#define ROWS_AB  "AAAAAAAAAAAAAAAAAAAA\nBBBBBBBBBBBBBBBBBBBB\n"
+#define ROWS_CF                                                                                    \
+    "CCCCCCCCCCCCCCCCCCCC\nDDDDDDDDDDDDDDDDDDDD\nEEEEEEEEEEEEEEEEEEEE\nFFFFFFFFFFFFFFFFFFFF\n"
+#define ROWS_GJ                                                                                    \
+    "GGGGGGGGGGGGGGGGGGGG\nHHHHHHHHHHHHHHHHHHHH\nIIIIIIIIIIIIIIIIIIII\nJJJJJJJJJJJJJJJJJJJJ\n"
+
+/**
+ * Tests VIEW PRINT: the rows text scrolls in, LOCATE and CLS within them,
+ * and VIEW PRINT() as a function. The screens and cursors are fbc
+ * 1.10.1's, run on an 80 by 25 graphics screen.
+ */
+static void test_view_print(void) {
+    /* Printing scrolls only the view's rows; the cursor starts on its top. */
+    CHECK(shows(TEN_ROWS "VIEW PRINT 3 TO 6\n"
+                         "FOR i AS INTEGER = 1 TO 6: PRINT \"line\"; i: NEXT",
+                ROWS_AB "line 4FFFFFFFFFFFFFF\nline 5\nline 6\n\n" ROWS_GJ, 6, 1));
+    CHECK(shows(TEN_ROWS "VIEW PRINT 3 TO 6", ROWS_AB ROWS_CF ROWS_GJ, 3, 1));
+    CHECK(shows(TEN_ROWS "VIEW PRINT 4 TO 4\nPRINT \"one\"\nPRINT \"two\";",
+                ROWS_AB "CCCCCCCCCCCCCCCCCCCC\ntwo\nEEEEEEEEEEEEEEEEEEEE\nFFFFFFFFFFFFFFFFFFFF\n"
+                        ROWS_GJ,
+                4, 4));
+
+    /* LOCATE outside the rows does nothing; text wraps within them. */
+    CHECK(shows(TEN_ROWS "VIEW PRINT 3 TO 6\nLOCATE 2, 5\nLOCATE 7, 5\nLOCATE 6, 78\n"
+                         "PRINT \"abcdef\";",
+                ROWS_AB "DDDDDDDDDDDDDDDDDDDD\nEEEEEEEEEEEEEEEEEEEE\nFFFFFFFFFFFFFFFFFFFF"
+                        "                                                         abc\ndef\n" ROWS_GJ,
+                6, 4));
+
+    /* CLS and CLS 2 clear the rows, CLS 1 nothing in text mode, CLS 0 all. */
+    CHECK(shows(TEN_ROWS "VIEW PRINT 3 TO 6\nLOCATE 5, 4\nCLS", ROWS_AB "\n\n\n\n" ROWS_GJ, 3, 1));
+    CHECK(shows(TEN_ROWS "VIEW PRINT 3 TO 6\nLOCATE 5, 4\nCLS 2", ROWS_AB "\n\n\n\n" ROWS_GJ, 3,
+                1));
+    CHECK(shows(TEN_ROWS "VIEW PRINT 3 TO 6\nLOCATE 5, 4\nCLS 1", ROWS_AB ROWS_CF ROWS_GJ, 5, 4));
+    CHECK(shows(TEN_ROWS "VIEW PRINT 3 TO 6\nLOCATE 5, 4\nCLS 0", "", 1, 1));
+
+    /* In a graphics mode CLS 0 leaves the cursor on the view's top row. */
+    CHECK(prints("SCREENRES 640, 200\nVIEW PRINT 3 TO 6\nLOCATE 5, 4\nCLS 0\nDIM r AS LONG = CSRLIN\n"
+                 "CLS 2\nDIM s AS LONG = CSRLIN\nSCREEN 0\nPRINT r; s",
+                 "<GFX 640x200x8><MODE 1><00000F/000000><CLS><CLS 2-5><MODE 0>"
+                 "<FFFFFF/000000> 3 3\n"));
+
+    /* Rows that are wrong do nothing; 0 is the screen's edge, below 0 the
+     * row as it is; the function gives top + bottom * 65536. */
+    CHECK(prints("LOCATE 8, 3\n"
+                 "VIEW PRINT 7 TO 3\n"
+                 "VIEW PRINT 3 TO 26\n"
+                 "PRINT CSRLIN & \" \" & HEX(VIEW PRINT())\n"
+                 "VIEW PRINT 0 TO 4\n"
+                 "PRINT CSRLIN & \" \" & HEX(VIEW PRINT())\n"
+                 "VIEW PRINT 3 TO 0\n"
+                 "PRINT CSRLIN & \" \" & HEX(VIEW PRINT())\n"
+                 "VIEW PRINT -1 TO 4\n"
+                 "PRINT CSRLIN & \" \" & HEX(VIEW PRINT())\n"
+                 "VIEW PRINT\n"
+                 "PRINT CSRLIN & \" \" & HEX(VIEW PRINT())",
+                 "8 190001\n1 40001\n3 190003\n3 40003\n1 190001\n"));
+
+    /* WIDTH sets every row back and goes to the top left corner. */
+    CHECK(prints("VIEW PRINT 3 TO 6\nLOCATE 5, 4\nWIDTH 80, 25\n"
+                 "PRINT CSRLIN & \" \" & POS & \" \" & HEX(VIEW PRINT())",
+                 "1 1 190001\n"));
+}
+
 /**
  * Tests VIEW, WINDOW, PMAP, POINT's last point and drawing on images:
  * each program's output, and a checksum of the screen's pixels at its
@@ -29450,6 +29516,7 @@ void test_interpreter(void) {
     test_screen_arguments();
     test_pages();
     test_view_window();
+    test_view_print();
     test_ports();
     test_graphics_points();
     test_circle();

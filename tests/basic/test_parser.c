@@ -649,6 +649,12 @@ static void test_graphics(void) {
     CHECK(tree_is("WINDOW: WINDOW SCREEN (0, 0)-(1, 1)", "(WINDOW) (WINDOW SCREEN (0, 0) - (1, 1))"));
     CHECK(fails("VIEW (1, 2), (3, 4)", false, BASIC_ERR_EXPECTED_MINUS, 1));
     CHECK(fails("WINDOW (0, 0)-(1, 1), 5", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(tree_is("VIEW PRINT: VIEW PRINT 3 TO n + 1", "(VIEW PRINT) (VIEW PRINT 3 TO (+ n 1))"));
+    CHECK(tree_is("x = VIEW PRINT()", "(= x (VIEW PRINT))"));
+    CHECK(tree_is("PRINT VIEW PRINT() AND 255", "(PRINT (AND (VIEW PRINT) 255))"));
+    CHECK(fails("VIEW PRINT 3", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("VIEW PRINT 3, 4", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("x = VIEW PRINT", false, BASIC_ERR_EXPECTED_OPENING_PARENTHESIS, 1));
     CHECK(fails("LINE (0, 0), (9, 9)", false, BASIC_ERR_EXPECTED_MINUS, 1));
     CHECK(tree_is("PRESET STEP (1, 2): PRESET (3, 4), 5",
                   "(PRESET STEP (1, 2)) (PRESET (3, 4) 5)"));

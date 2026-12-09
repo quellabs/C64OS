@@ -40,7 +40,8 @@ uint32_t      bitmap_rows(void);
 void          bitmap_put_char(uint32_t col, uint32_t row, screen_cell_t c);
 screen_cell_t bitmap_get_char(uint32_t col, uint32_t row);
 void          bitmap_clear_text(uint32_t fg, uint32_t bg);
-void          bitmap_scroll_up(uint32_t fg, uint32_t bg);
+void          bitmap_clear_rows(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg);
+void          bitmap_scroll_up(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg);
 
 bool     display_can_show(uint32_t width, uint32_t height, uint32_t depth);
 bool     display_fits_pages(uint32_t pitch, uint32_t pages, uint32_t page_size);

@@ -8,6 +8,8 @@
 #include "basic/builtins.h"
 #include "basic/interpreter/runtime.h"
 
+#define CLS_DEFAULT INT64_MIN /* CLS without a mode */
+
 static const char help_text[] =
     "STATEMENTS: PRINT INPUT LINE INPUT DIM VAR CONST REDIM ERASE SWAP TYPE DECLARE\n"
     "WITH SCOPE IF SELECT FOR DO WHILE GOTO ON EXIT CONTINUE END SUB FUNCTION\n"
@@ -59,7 +61,8 @@ static int64_t locate_value(interp_t *in, const ast_node_t *node, uint32_t index
  * LOCATE row, col, cursor, start, stop, as a statement and as a function:
  * moves the cursor, counting from 1 (one left out, or 0, stays as it is),
  * and turns the cursor on (1) or off (0) in text mode. As fbc's
- * fb_Locate, a row or column off the screen moves nothing and is no
+ * fb_Locate, a row or column off the screen, or a row outside VIEW
+ * PRINT's, moves nothing and is no
  * error; ERR is 0 either way (it locates again with nothing to change,
  * which clears the error). start and stop, the cursor's shape on a PC's
  * text screen, change nothing, as on fbc's own console.
@@ -79,9 +82,11 @@ double interp_locate(interp_t *in, const ast_node_t *node) {
     locate_value(in, node, 3, 0);
     locate_value(in, node, 4, 0);
 
-    /* Off the screen, the cursor stays where it is. */
+    /* Off the screen, or outside VIEW PRINT's rows, the cursor stays. */
+    int64_t top, bottom;
+    view_print_rows(in, &top, &bottom);
     in->err = 0;
-    if ((r == 0 || (r >= 1 && r <= rows)) && (c == 0 || (c >= 1 && c <= cols))) {
+    if ((r == 0 || (r >= top && r <= bottom)) && (c == 0 || (c >= 1 && c <= cols))) {
         col = c ? (int)c - 1 : col;
         row = r ? (int)r - 1 : row;
         in->io->cursor_set(in->io, col, row);
@@ -170,27 +175,72 @@ __attribute__((noreturn)) static void stop_program(interp_t *in, const ast_node_
 }
 
 /**
+ * Clears VIEW PRINT's rows, or the whole screen when they are all of it,
+ * and moves the cursor to the start of the first.
+ *
+ * @param in  the interpreter
+ */
+static void clear_text_rows(interp_t *in) {
+    int64_t top, bottom;
+    if (!view_print_set(in)) {
+        in->io->clear(in->io);
+        return;
+    }
+    view_print_rows(in, &top, &bottom);
+    in->io->text_clear(in->io, (uint32_t)top - 1, (uint32_t)bottom - 1);
+}
+
+/**
+ * CLS [mode] in text mode, as fbc's console: 1 does nothing, 2 (and CLS
+ * alone) clears VIEW PRINT's rows, any other the whole screen.
+ *
+ * @param in    the interpreter
+ * @param mode  the mode, or CLS_DEFAULT when it is left out
+ */
+static void cls_text(interp_t *in, int64_t mode) {
+    if (mode == 1) {
+        return;
+    }
+    if (mode == 2 || mode == CLS_DEFAULT) {
+        clear_text_rows(in);
+    } else {
+        in->io->clear(in->io);
+    }
+}
+
+/**
  * Runs CLS [mode]: clears the screen. In a graphics mode, as in
- * FreeBASIC, mode 0 clears it all, 2 the text (FreeBASIC's text
- * viewport: the whole screen), and any other only the view's pixels,
- * which CLS without a mode does too where VIEW set a view. Unless the
- * mode is 2 the last point moves to the view's middle.
+ * FreeBASIC, mode 0 clears it all, 2 VIEW PRINT's rows (all of them
+ * without one), and any other only the view's pixels. CLS without a mode
+ * is 1 where VIEW set a view, else 2 where VIEW PRINT did, else 0. The
+ * cursor goes to the start of VIEW PRINT's top row, and unless the mode
+ * is 2 the last point moves to the view's middle.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
  */
 static void cls(interp_t *in, const ast_node_t *node) {
     const ast_node_t *mode = argument(node, 0);
-    int64_t           n    = mode ? eval_integer(in, mode) : 0;
-    bool              view = mode ? n != 0 && n != 2 : in->graphics.view_set;
-    if (in->graphics.shown && view) {
+    int64_t           n    = mode ? eval_integer(in, mode) : CLS_DEFAULT;
+    if (!in->graphics.shown) {
+        cls_text(in, n);
+        return;
+    }
+
+    n = n != CLS_DEFAULT ? n : in->graphics.view_set ? 1 : view_print_set(in) ? 2 : 0;
+    if (n == 2) {
+        clear_text_rows(in);
+        return;
+    }
+    if (n != 0) {
         view_fill(in, in->bg);
         return;
     }
+    int64_t top, bottom;
+    view_print_rows(in, &top, &bottom);
     in->io->clear(in->io);
-    if (n != 2) {
-        view_centre(in);
-    }
+    in->io->cursor_set(in->io, 0, (int)top - 1);
+    view_centre(in);
 }
 
 /**

@@ -293,6 +293,13 @@ void   view_fill(interp_t *in, uint32_t colour);
 void   exec_view(interp_t *in, const ast_node_t *node);
 void   exec_window(interp_t *in, const ast_node_t *node);
 double view_pmap(interp_t *in, const ast_node_t *node);
+
+/* view_print.c */
+void   view_print_rows(interp_t *in, int64_t *top, int64_t *bottom);
+bool   view_print_set(interp_t *in);
+void   view_print_reset(interp_t *in);
+void   exec_view_print(interp_t *in, const ast_node_t *node);
+cell_t eval_view_print(interp_t *in, const ast_node_t *node);
 double graphics_point(interp_t *in, const ast_node_t *node);
 
 /* paint.c and draw.c, which take a canvas */

@@ -793,6 +793,45 @@ static void blank_cells(screen_cell_t *cells, uint32_t first, uint32_t count, ui
 }
 
 /**
+ * The pixel rows under some character rows: 8 for each, and the bottom
+ * character row takes the pixel rows below it that hold no whole one.
+ *
+ * @param top     the first character row
+ * @param bottom  the last
+ * @param first   receives the first pixel row
+ * @param count   receives how many there are
+ */
+static void pixel_band(uint32_t top, uint32_t bottom, uint32_t *first, uint32_t *count) {
+    uint32_t end = bottom + 1 >= rows ? geometry.height : (bottom + 1) * 8;
+    *first       = top * 8;
+    *count       = end - *first;
+}
+
+/**
+ * Clears some character rows of the work page: their pixels to the
+ * background colour, and their characters to spaces.
+ *
+ * @param top     the first row
+ * @param bottom  the last; past the last row means up to it
+ * @param fg      text colour for the blank cells
+ * @param bg      the background, in the bitmap's colour form
+ */
+void bitmap_clear_rows(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg) {
+    bottom = bottom < rows ? bottom : rows - 1;
+    if (!mem.ram || top > bottom) {
+        return;
+    }
+
+    uint32_t first, count;
+    pixel_band(top, bottom, &first, &count);
+    uint64_t flags = hold_cursor();
+    uint32_t page  = work_page();
+    fill_rows(page_pixels(page), first, count, to_pixel(bg));
+    blank_cells(page_cells(page), top * cols, (bottom - top + 1) * cols, fg, bg);
+    cpu_irq_restore(flags);
+}
+
+/**
  * Clears the work page to a background colour and forgets its characters,
  * for clearing the screen while the bitmap is shown.
  *
@@ -811,29 +850,35 @@ void bitmap_clear_text(uint32_t fg, uint32_t bg) {
 }
 
 /**
- * Moves the work page up by one character row (8 pixels) and clears the
- * bottom, for text scrolling while the bitmap is shown.
+ * Moves some character rows of the work page up by one (8 pixels) and
+ * clears the bottom one, for text scrolling while the bitmap is shown.
  *
- * @param fg  text colour for the new bottom row
- * @param bg  background for the new bottom row, in the bitmap's colour form
+ * @param top     the first row that moves; it is lost
+ * @param bottom  the last; past the last row means up to it
+ * @param fg      text colour for the new bottom row
+ * @param bg      background for the new bottom row, in the bitmap's colour form
  */
-void bitmap_scroll_up(uint32_t fg, uint32_t bg) {
-    if (!mem.ram) {
+void bitmap_scroll_up(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg) {
+    bottom = bottom < rows ? bottom : rows - 1;
+    if (!mem.ram || top > bottom) {
         return;
     }
 
-    /* The pixels: everything below the top 8 rows moves up. */
+    /* The pixels: everything in the band below its top 8 rows moves up. */
+    uint32_t       first, count;
     uint64_t       flags  = hold_cursor();
     uint32_t       page   = work_page();
     uint8_t       *pixels = page_pixels(page);
     screen_cell_t *cells  = page_cells(page);
-    size_t         keep   = (size_t)(geometry.height - 8) * geometry.pitch;
-    memmove(pixels, pixels + 8 * (size_t)geometry.pitch, keep);
-    fill_rows(pixels, geometry.height - 8, 8, to_pixel(bg));
+    pixel_band(top, bottom, &first, &count);
+    uint8_t *band = pixels + (size_t)first * geometry.pitch;
+    memmove(band, band + 8 * (size_t)geometry.pitch, (size_t)(count - 8) * geometry.pitch);
+    fill_rows(pixels, first + count - 8, 8, to_pixel(bg));
 
     /* The characters: one row of cells. */
-    memmove(cells, cells + cols, (size_t)(rows - 1) * cols * sizeof(screen_cell_t));
-    blank_cells(cells, (rows - 1) * cols, cols, fg, bg);
+    memmove(cells + top * cols, cells + (top + 1) * cols,
+            (size_t)(bottom - top) * cols * sizeof(screen_cell_t));
+    blank_cells(cells, bottom * cols, cols, fg, bg);
     cpu_irq_restore(flags);
 }
 

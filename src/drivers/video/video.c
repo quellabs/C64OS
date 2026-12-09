@@ -518,22 +518,49 @@ void video_clear(uint32_t fg, uint32_t bg) {
 }
 
 /**
- * Moves every row of what the screen shows up by one and clears the bottom
- * row.
+ * Clears some rows of what the screen shows: text memory's to spaces, or
+ * the bitmap's to the background colour.
  *
- * @param fg  text colour for the new bottom row
- * @param bg  background colour for the new bottom row
+ * @param top     the first row
+ * @param bottom  the last; past the last row means up to it
+ * @param fg      text colour: 0x00RRGGBB, or the bitmap's colour form
+ * @param bg      background colour, the same way
  */
-void video_scroll_up(uint32_t fg, uint32_t bg) {
+void video_clear_rows(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg) {
     if (video_mode() == SCREEN_MODE_BITMAP) {
-        bitmap_scroll_up(fg, bg);
+        bitmap_clear_rows(top, bottom, fg, bg);
         return;
     }
 
-    uint32_t keep = (info.rows - 1) * info.cols;
+    bottom = bottom < info.rows ? bottom : info.rows - 1;
+    if (top <= bottom) {
+        fill_cells(top * info.cols, (bottom - top + 1) * info.cols, fg, bg);
+    }
+}
 
-    memmove(text_ram, text_ram + info.cols, keep * sizeof(screen_cell_t));
-    fill_cells(keep, info.cols, fg, bg);
+/**
+ * Moves some rows of what the screen shows up by one and clears the
+ * bottom one of them: the whole screen, or the rows VIEW PRINT keeps text
+ * to.
+ *
+ * @param top     the first row that moves; it is lost
+ * @param bottom  the last; past the last row means up to it
+ * @param fg      text colour for the new bottom row
+ * @param bg      background colour for the new bottom row
+ */
+void video_scroll_up(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg) {
+    if (video_mode() == SCREEN_MODE_BITMAP) {
+        bitmap_scroll_up(top, bottom, fg, bg);
+        return;
+    }
+
+    bottom = bottom < info.rows ? bottom : info.rows - 1;
+    if (top > bottom) {
+        return;
+    }
+    memmove(text_ram + top * info.cols, text_ram + (top + 1) * info.cols,
+            (size_t)(bottom - top) * info.cols * sizeof(screen_cell_t));
+    fill_cells(bottom * info.cols, info.cols, fg, bg);
 }
 
 /**

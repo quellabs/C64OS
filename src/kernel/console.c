@@ -9,6 +9,7 @@
 #define BLINK_TICKS 20   /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
 #define MAX_ROWS    1024 /* rows the line link table can follow */
 #define NO_ROW      (-1)
+#define ALL_ROWS    UINT32_MAX /* a view's bottom: the screen's last row, whatever it is */
 
 static uint32_t col, row;
 static uint32_t fg, bg;   /* colours for new text, 0x00RRGGBB */
@@ -25,12 +26,19 @@ static uint64_t blink_start; /* tick at which the current "on" phase began */
 typedef struct {
     uint32_t col, row, fg, bg;
     bool     reversed;
+    uint32_t top, bottom; /* the rows text scrolls in (VIEW PRINT) */
 } surface_t;
 
 static uint32_t  surface  = SCREEN_MODE_TEXT; /* which one the variables hold */
 static surface_t saved[2] = {
-    [SCREEN_MODE_BITMAP] = { 0, 0, 0xFFFFFF, 0, false }, /* white on black */
+    [SCREEN_MODE_TEXT]   = { 0, 0, 0,        0, false, 0, ALL_ROWS },
+    [SCREEN_MODE_BITMAP] = { 0, 0, 0xFFFFFF, 0, false, 0, ALL_ROWS }, /* white on black */
 };
+
+/* The shown surface's view: the rows text scrolls in, as FreeBASIC's
+ * VIEW PRINT sets them. Text printed on its bottom row scrolls only its
+ * rows; the rows outside stay. */
+static uint32_t view_top, view_bottom = ALL_ROWS;
 
 /* The line link table, as on the C64: joined[s][r] is true when row r of
  * surface s continues row r - 1, because text ran past the right edge. The
@@ -48,11 +56,35 @@ static uint32_t prompt_col;
  * @param st  the state
  */
 static void load_surface(surface_t st) {
-    col      = st.col;
-    row      = st.row;
-    fg       = st.fg;
-    bg       = st.bg;
-    reversed = st.reversed;
+    col         = st.col;
+    row         = st.row;
+    fg          = st.fg;
+    bg          = st.bg;
+    reversed    = st.reversed;
+    view_top    = st.top;
+    view_bottom = st.bottom;
+}
+
+/**
+ * The view's bottom row: the screen's last one unless VIEW PRINT set one
+ * above it.
+ *
+ * @return  the row, from 0
+ */
+static uint32_t last_row(void) {
+    uint32_t last = video_rows() - 1;
+    return view_bottom < last ? view_bottom : last;
+}
+
+/**
+ * Whether the cursor may show. In text mode it always may, as on the C64;
+ * over graphics only while a line is being edited, as in FreeBASIC; never
+ * while a program has turned it off.
+ *
+ * @return  true if the cursor may show
+ */
+static bool cursor_allowed(void) {
+    return !hidden && (surface == SCREEN_MODE_TEXT || editing);
 }
 
 /**
@@ -66,9 +98,12 @@ static void sync_surface(void) {
         return;
     }
 
-    saved[surface] = (surface_t){ col, row, fg, bg, reversed };
+    saved[surface] = (surface_t){ col, row, fg, bg, reversed, view_top, view_bottom };
     surface        = mode;
     load_surface(saved[mode]);
+
+    /* A cursor on in text mode must not stay on over graphics. */
+    cursor_on = cursor_on && cursor_allowed();
     video_set_cursor(col, row, cursor_on);
 }
 
@@ -80,7 +115,7 @@ static void sync_surface(void) {
  * @param background  background colour, the same way
  */
 void console_reset_bitmap(uint32_t text, uint32_t background) {
-    surface_t fresh = { 0, 0, text, background, false };
+    surface_t fresh = { 0, 0, text, background, false, 0, ALL_ROWS };
 
     sync_surface();
     if (surface == SCREEN_MODE_BITMAP) {
@@ -98,17 +133,6 @@ void console_reset_bitmap(uint32_t text, uint32_t background) {
 bool console_at_home(void) {
     sync_surface();
     return col == 0 && row == 0;
-}
-
-/**
- * Whether the cursor may show. In text mode it always may, as on the C64;
- * over graphics only while a line is being edited, as in FreeBASIC; never
- * while a program has turned it off.
- *
- * @return  true if the cursor may show
- */
-static bool cursor_allowed(void) {
-    return !hidden && (surface == SCREEN_MODE_TEXT || editing);
 }
 
 /**
@@ -182,30 +206,34 @@ static void set_joined(uint32_t r, bool on) {
 }
 
 /**
- * Scrolls the screen up one row; the link table and the prompt's row move
- * with it.
+ * Scrolls the view's rows (the whole screen unless VIEW PRINT set fewer)
+ * up one; the link table and the prompt's row move with them.
  */
 static void scroll_up(void) {
-    video_scroll_up(fg, bg);
+    uint32_t top = view_top, last = last_row();
+    video_scroll_up(top, last, fg, bg);
 
-    uint32_t rows = video_rows();
-    for (uint32_t r = 0; r + 1 < rows && r + 1 < MAX_ROWS; r++) {
+    for (uint32_t r = top; r < last && r + 1 < MAX_ROWS; r++) {
         joined[surface][r] = joined[surface][r + 1];
     }
-    set_joined(0, false);
-    set_joined(rows - 1, false);
-    prompt_row = prompt_row > 0 ? prompt_row - 1 : NO_ROW;
+    set_joined(top, false);
+    set_joined(last, false);
+    if (prompt_row >= (int32_t)top && prompt_row <= (int32_t)last) {
+        prompt_row = prompt_row > (int32_t)top ? prompt_row - 1 : NO_ROW;
+    }
 }
 
 /**
- * Moves to the start of the next row, scrolling the screen up at the bottom.
- * The new row starts a line of its own.
+ * Moves to the start of the next row, scrolling the view up on its bottom
+ * row. Below the view, on the screen's last row, the view scrolls and the
+ * cursor stays. The new row starts a line of its own.
  */
 static void newline(void) {
     col = 0;
-    if (++row >= video_rows()) {
+    if (row != last_row() && row + 1 < video_rows()) {
+        row++;
+    } else {
         scroll_up();
-        row = video_rows() - 1;
     }
     set_joined(row, false);
 }
@@ -226,15 +254,16 @@ static bool row_empty(uint32_t r) {
 }
 
 /**
- * Opens an empty row: the rows from r on move down one (the bottom row is
- * lost), as the C64 did when a line being typed grew onto another row.
+ * Opens an empty row: the rows from r on move down one (the view's bottom
+ * row is lost), as the C64 did when a line being typed grew onto another
+ * row.
  *
  * @param r  the row to empty
  */
 static void open_row(uint32_t r) {
-    uint32_t cols = video_cols();
+    uint32_t cols = video_cols(), end = r <= last_row() ? last_row() : video_rows() - 1;
 
-    for (uint32_t to = video_rows() - 1; to > r; to--) {
+    for (uint32_t to = end; to > r; to--) {
         for (uint32_t c = 0; c < cols; c++) {
             screen_cell_t cell = video_get(c, to - 1);
             video_put(c, to, cell.ch, cell.fg, cell.bg);
@@ -518,7 +547,7 @@ static size_t take_line(char *buf, size_t size, bool from_start, bool stay) {
 
 /**
  * Moves the cursor for a cursor key. LEFT and RIGHT wrap to the row above
- * and below; DOWN on the bottom row scrolls the screen up; END goes to just
+ * and below; DOWN on the view's bottom row scrolls it up; END goes to just
  * after the row's last character.
  *
  * @param key  KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_HOME or KEY_END
@@ -537,7 +566,7 @@ static void move_cursor(int key) {
         row++;
     } else if (key == KEY_UP && row > 0) {
         row--;
-    } else if (key == KEY_DOWN && row + 1 < rows) {
+    } else if (key == KEY_DOWN && row != last_row() && row + 1 < rows) {
         row++;
     } else if (key == KEY_DOWN) {
         scroll_up();
@@ -703,4 +732,66 @@ bool console_set_cursor(uint32_t new_col, uint32_t new_row) {
     row = new_row;
     update_cursor();
     return true;
+}
+
+/**
+ * Keeps text to some rows of the screen shown, as FreeBASIC's VIEW PRINT:
+ * text printed on the bottom one scrolls only these rows. The cursor does
+ * not move.
+ *
+ * @param top     the first row, from 0
+ * @param bottom  the last
+ * @return        false (and nothing changes) if they are not rows of the
+ *                screen, top first
+ */
+bool console_set_view(uint32_t top, uint32_t bottom) {
+    sync_surface();
+    if (top > bottom || bottom >= video_rows()) {
+        return false;
+    }
+    view_top    = top;
+    view_bottom = bottom;
+    return true;
+}
+
+/**
+ * Clears some rows of the screen shown, in the current colours, and moves
+ * to the start of the first, as FreeBASIC's CLS 2 does with VIEW PRINT's.
+ *
+ * @param top     the first row, from 0
+ * @param bottom  the last
+ * @return        false (and nothing changes) if they are not rows of the
+ *                screen, top first
+ */
+bool console_clear_rows(uint32_t top, uint32_t bottom) {
+    sync_surface();
+    if (top > bottom || bottom >= video_rows()) {
+        return false;
+    }
+
+    video_clear_rows(top, bottom, fg, bg);
+    for (uint32_t r = top; r <= bottom && r < MAX_ROWS; r++) {
+        joined[surface][r] = false;
+    }
+    if (prompt_row >= (int32_t)top && prompt_row <= (int32_t)bottom) {
+        prompt_row = NO_ROW;
+    }
+    col = 0;
+    row = top;
+    update_cursor();
+    return true;
+}
+
+/**
+ * Lets text use every row again, of text memory and of the bitmap, as a
+ * program that set a view ends.
+ */
+void console_reset_views(void) {
+    sync_surface();
+    view_top    = 0;
+    view_bottom = ALL_ROWS;
+    for (int s = 0; s < 2; s++) {
+        saved[s].top    = 0;
+        saved[s].bottom = ALL_ROWS;
+    }
 }
