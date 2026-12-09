@@ -11286,7 +11286,7 @@ static void test_show_displays(void) {
                  " EXTENSION  BOCHSVBE\n"
                  " MEMORY     16 MB\n"
                  " SHOWING    1280X800X32\n"
-                 " LARGEST    2560X1600\n"
+                 " LARGEST    4096X4096 (8 16)  4096X3840 (32)\n"
                  " DEPTHS     8 16 32\n"
                  " MODES      640X480 320X200 2560X1600 (8)\n"
                  "            OR ANY WIDTH IN STEPS OF 8\n")
@@ -11297,7 +11297,7 @@ static void test_show_displays(void) {
                  " EXTENSION  BOCHSVBE\n"
                  " MEMORY     16 MB\n"
                  " SHOWING    1280X800X32\n"
-                 " LARGEST    2560X1600\n"
+                 " LARGEST    4096X4096 (8 16)  4096X3840 (32)\n"
                  " DEPTHS     8 16 32\n"
                  " MODES      640X480 320X200 2560X1600 (8)\n"
                  "            OR ANY WIDTH IN STEPS OF 8\n"));

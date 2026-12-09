@@ -183,10 +183,12 @@ typedef struct {
  * depth listed here is a real mode of the card; any other is kept in RAM
  * and drawn scaled into the screen. */
 typedef struct {
-    uint32_t              max_width; /* the largest mode, in pixels */
-    uint32_t              max_height;
-    uint32_t              width_step; /* any width that is a multiple of this, up to
-                                         max_width, is shown exactly; 0: only those listed */
+    /* The largest real mode in 8, 16 and 32 bits, depths its one bit: the
+     * widest SIXTYFOUR takes, as tall as fits in the card's memory with it;
+     * all 0 for a depth the display does not show. */
+    kernal_display_mode_t largest[3];
+    uint32_t              width_step; /* any width that is a multiple of this, up to the
+                                         largest, is shown exactly; 0: only those listed */
     uint32_t              depths;     /* KERNAL_DEPTH_*: the depths it shows */
     uint32_t              mode_count; /* entries used in modes */
     uint32_t              reserved;

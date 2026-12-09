@@ -106,8 +106,9 @@ bool display_can_show(uint32_t width, uint32_t height, uint32_t depth) {
     }
 
     uint64_t bytes = (uint64_t)width * (depth / 8) * height;
-    return (card_depths() & depth_bit(depth)) && width % card->width_step == 0
-           && width <= card->max_width && height <= card->max_height && bytes <= text_mode.start;
+    uint32_t step  = card->width_step ? card->width_step : 1; /* 0: no step to keep to */
+    return (card_depths() & depth_bit(depth)) && width % step == 0 && width <= card->max_width
+           && height <= card->max_height && bytes <= text_mode.start;
 }
 
 /**
@@ -148,6 +149,28 @@ void video_display_get(video_display_t *out) {
 }
 
 /**
+ * The largest real mode in a depth: the widest bitmap SIXTYFOUR takes
+ * (SCREEN_BITMAP_MAX) that the card shows, as tall as fits below the text
+ * screen in its memory.
+ *
+ * @param depth  bits per pixel
+ * @return       the mode; all 0 if the card has none in this depth
+ */
+static kernal_display_mode_t largest_mode(uint32_t depth) {
+    uint32_t w = card->max_width < SCREEN_BITMAP_MAX ? card->max_width : SCREEN_BITMAP_MAX;
+    uint32_t h = card->max_height < SCREEN_BITMAP_MAX ? card->max_height : SCREEN_BITMAP_MAX;
+    w -= card->width_step ? w % card->width_step : 0;
+
+    /* Fewer rows where the whole height does not fit. */
+    uint64_t rows = w ? text_mode.start / ((uint64_t)w * (depth / 8)) : 0;
+    h             = rows < h ? (uint32_t)rows : h;
+    if (!w || !h || !display_can_show(w, h, depth)) {
+        return (kernal_display_mode_t){ 0 };
+    }
+    return (kernal_display_mode_t){ w, h, depth_bit(depth), 0 };
+}
+
+/**
  * The modes of the display the screen is on: the sizes its extension
  * names, each with the depths a bitmap of that size is a real mode in.
  * The firmware's screen has none: every bitmap there is drawn into it.
@@ -157,16 +180,15 @@ void video_display_get(video_display_t *out) {
 void video_display_modes(kernal_display_info_t *info) {
     memset(info, 0, sizeof *info);
     if (!card) {
-        info->max_width  = video_info()->width;
-        info->max_height = video_info()->height;
-        info->depths     = KERNAL_DEPTH_32;
+        info->depths = KERNAL_DEPTH_32; /* no real modes: the largest stay 0 */
         return;
     }
 
-    info->max_width  = card->max_width;
-    info->max_height = card->max_height;
     info->width_step = card->width_step;
     info->depths     = card_depths();
+    for (uint32_t i = 0; i < 3; i++) {
+        info->largest[i] = largest_mode(8u << i);
+    }
     if (!card->device->extension || card->device->extension->api < 3 || !card->sizes) {
         return; /* an extension that names no modes */
     }

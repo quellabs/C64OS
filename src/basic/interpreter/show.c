@@ -476,6 +476,44 @@ static void add_depths(row_t *r, uint32_t depths) {
 }
 
 /**
+ * Adds the largest modes, one for each depth, those of the same size
+ * together, each with its depths after it unless it is the only one:
+ * "4096X4096 (8 16)  4096X3840 (32)"; "-" for none.
+ *
+ * @param r     the row
+ * @param info  the display's modes
+ */
+static void add_largest(row_t *r, const kernal_display_info_t *info) {
+    kernal_display_mode_t sizes[3];
+    uint32_t              count = 0;
+    for (uint32_t i = 0; i < 3; i++) {
+        const kernal_display_mode_t *m    = &info->largest[i];
+        uint32_t                     same = 0;
+        while (same < count && (sizes[same].width != m->width || sizes[same].height != m->height)) {
+            same++;
+        }
+        if (!m->width) {
+            continue;
+        }
+        sizes[same].depths = same < count ? sizes[same].depths | m->depths : m->depths;
+        sizes[same].width  = m->width;
+        sizes[same].height = m->height;
+        count += same == count ? 1 : 0;
+    }
+
+    /* The depths only where the sizes differ. */
+    for (uint32_t i = 0; i < count; i++) {
+        add(r, i ? "  " : "");
+        add_mode(r, sizes[i].width, sizes[i].height, 0);
+        if (count > 1) {
+            add(r, " (");
+            add_depths(r, sizes[i].depths);
+            add(r, ")");
+        }
+    }
+}
+
+/**
  * Prints SHOW DISPLAY's modes, as many to a row as fit, a mode that is
  * real in only some of the display's depths with those after it:
  * "2560X1600 (8 16)". Then what other widths the display shows.
@@ -518,7 +556,7 @@ static void put_modes(interp_t *in, const kernal_display_info_t *info) {
 
 /**
  * SHOW DISPLAY "id": one display: what SHOW DISPLAYS lists of it, its
- * largest mode, its depths and its modes.
+ * largest modes, its depths and its modes.
  *
  * @param in  the interpreter
  * @param id  the display's device ID's expression
@@ -546,7 +584,7 @@ static void show_display(interp_t *in, const ast_node_t *id) {
         add_mode(&v, info.width, info.height, info.depth);
     }
     put_field(in, "SHOWING", &v);
-    add_mode(&v, modes.max_width, modes.max_height, 0);
+    add_largest(&v, &modes);
     put_field(in, "LARGEST", &v);
     add_depths(&v, modes.depths);
     put_field(in, "DEPTHS", &v);

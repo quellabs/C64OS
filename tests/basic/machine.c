@@ -373,8 +373,7 @@ static int64_t io_display(basic_io_t *io, uint64_t index, kernal_display_info_t 
     memset(info, 0, sizeof *info);
     if (index == 0) {
         *info = (kernal_display_info_t){
-            .max_width  = 2560,
-            .max_height = 1600,
+            .largest    = { { 4096, 4096, 1, 0 }, { 4096, 4096, 2, 0 }, { 4096, 3840, 4, 0 } },
             .width_step = 8,
             .depths     = KERNAL_DEPTH_8 | KERNAL_DEPTH_16 | KERNAL_DEPTH_32,
             .mode_count = 3,
