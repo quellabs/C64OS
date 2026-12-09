@@ -1,4 +1,5 @@
 #include "lib/pe.h"
+#include "lib/analyzer.h"
 #include "lib/lib.h"
 
 #define IMAGE_FILE_MACHINE_AMD64 0x8664
@@ -215,7 +216,8 @@ void pe_load(const uint8_t *file, const image_t *image, uint8_t *dest) {
     const pe_header_t       *pe;
     const optional_header_t *opt;
     const section_header_t  *sec;
-    headers(file, (uint64_t)-1, &pe, &opt, &sec); /* already validated */
+    const char              *error = headers(file, (uint64_t)-1, &pe, &opt, &sec);
+    ANALYZER_ASSUME(!error); /* the inspect function checked it */
 
     /* Zero everything, then copy the headers and each section's data. Raw
      * data is padded to FileAlignment; copy only what the section uses.
@@ -313,7 +315,8 @@ uint32_t pe_section_flags(const uint8_t *file, uint64_t rva) {
     const pe_header_t       *pe;
     const optional_header_t *opt;
     const section_header_t  *sec;
-    headers(file, (uint64_t)-1, &pe, &opt, &sec); /* already validated */
+    const char              *error = headers(file, (uint64_t)-1, &pe, &opt, &sec);
+    ANALYZER_ASSUME(!error); /* the inspect function checked it */
 
     for (int i = 0; i < pe->number_of_sections; i++) {
         uint64_t start = sec[i].virtual_address;

@@ -1,4 +1,5 @@
 #include "lib/image.h"
+#include "lib/elf.h"
 #include "lib/pe.h"
 
 /*
@@ -20,6 +21,10 @@ const char *image_inspect(const uint8_t *file, uint64_t file_size, image_t *out)
         out->format = IMAGE_FORMAT_PE;
         return pe_inspect(file, file_size, out);
     }
+    if (elf_recognize(file, file_size)) {
+        out->format = IMAGE_FORMAT_ELF;
+        return elf_inspect(file, file_size, out);
+    }
     return "not an executable image";
 }
 
@@ -35,6 +40,9 @@ void image_load(const uint8_t *file, const image_t *image, uint8_t *dest) {
     switch (image->format) {
     case IMAGE_FORMAT_PE:
         pe_load(file, image, dest);
+        break;
+    case IMAGE_FORMAT_ELF:
+        elf_load(file, image, dest);
         break;
     default:
         break;
@@ -53,6 +61,8 @@ const char *image_relocate(uint8_t *dest, const image_t *image, uint64_t base) {
     switch (image->format) {
     case IMAGE_FORMAT_PE:
         return pe_relocate(dest, image, base);
+    case IMAGE_FORMAT_ELF:
+        return elf_relocate(dest, image, base);
     default:
         return "unknown image format";
     }
@@ -72,6 +82,8 @@ uint32_t image_section_flags(const uint8_t *file, const image_t *image, uint64_t
     switch (image->format) {
     case IMAGE_FORMAT_PE:
         return pe_section_flags(file, rva);
+    case IMAGE_FORMAT_ELF:
+        return elf_section_flags(file, image, rva);
     default:
         return 0;
     }
@@ -90,6 +102,8 @@ bool image_imports(const uint8_t *dest, const image_t *image) {
     switch (image->format) {
     case IMAGE_FORMAT_PE:
         return pe_imports(dest, image);
+    case IMAGE_FORMAT_ELF:
+        return elf_imports(dest, image);
     default:
         return true;
     }

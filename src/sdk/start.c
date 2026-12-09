@@ -12,10 +12,3 @@ int main(void);
 __attribute__((noreturn)) void _start(void) {
     k_exit(main());
 }
-
-/**
- * Called by GCC at the start of main() on Windows targets to run static
- * constructors; C programs have none.
- */
-void __main(void) {
-}

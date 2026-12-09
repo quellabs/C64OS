@@ -7,14 +7,15 @@
  * shadow space, and RBX, RBP, RDI, RSI, R12-R15 and XMM6-XMM15 kept across
  * a call.
  *
- * MinGW's GCC uses that convention anyway, so ASM_CALL changes nothing
- * there. A compiler whose own convention is System V (the usual one for ELF
- * targets) would otherwise pass the arguments in other registers. Code that
- * calls nothing in assembly and is not called from it keeps the compiler's
- * own convention.
+ * clang's own convention for the ELF images is System V, which passes the
+ * arguments in other registers: ASM_CALL makes it use the assembly's. (For
+ * the loader, a Windows target, it changes nothing.) Code that calls
+ * nothing in assembly and is not called from it keeps the compiler's own
+ * convention.
  *
- * The extension interface has its own marker, KXT_CALL (shared/kxt.h), the
- * same convention, since that header stands alone.
+ * The extension interface has its own marker, KXT_CALL (shared/kxt.h), and
+ * the KERNAL jump table for programs too, KERNAL_CALL (shared/kernal.h):
+ * the same convention, since those headers stand alone.
  */
 #ifndef SIXTYFOUR_ABI_H
 #define SIXTYFOUR_ABI_H

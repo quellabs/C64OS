@@ -2,9 +2,10 @@
  * KERNAL with these functions, the kernel BASIC, programs (.PRG) and
  * KERNAL extensions (.KXT), which it also relocates. image.c tells the
  * format by the file's first bytes and hands the work to that format's
- * loader: pe.c for PE32+, the only format so far. A second format (ELF)
- * is a new loader with the same five functions and a case in each switch
- * of image.c; the callers stay as they are. */
+ * loader: elf.c for ELF, which ld.lld writes for all of them, and pe.c for
+ * PE32+, the format of the boot loader (BOOTX64.EFI) and of images built
+ * with MinGW. Another format is a new loader with the same five functions
+ * and a case in each switch of image.c; the callers stay as they are. */
 #ifndef SIXTYFOUR_IMAGE_H
 #define SIXTYFOUR_IMAGE_H
 
@@ -13,7 +14,8 @@
 
 /* File formats (image_t.format). */
 enum {
-    IMAGE_FORMAT_PE = 1, /* PE32+, x86-64 (lib/pe.c) */
+    IMAGE_FORMAT_PE  = 1, /* PE32+, x86-64 (lib/pe.c) */
+    IMAGE_FORMAT_ELF = 2, /* ELF64, x86-64 (lib/elf.c) */
 };
 
 typedef struct {

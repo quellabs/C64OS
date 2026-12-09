@@ -13,6 +13,7 @@
  * with (CULNG(CUBYTE(a)) SHL 24) for RGBA's alpha in place of the last.
  */
 #include "basic/rules/rules.h"
+#include "lib/analyzer.h"
 
 /**
  * The type a conversion function converts to.
@@ -280,6 +281,7 @@ ast_node_t *rule_colour_macro(parser_t *p) {
         parser_raise(p, BASIC_ERR_VARIABLE_NOT_DECLARED, t.line);
     }
     ast_node_t *values[4];
+    ANALYZER_ASSUME(wanted >= 3); /* only RGB and RGBA come here */
     macro_arguments(p, values, wanted, t.line);
 
     /* The parts, OR'ed together from the left, with RGB's alpha last. */

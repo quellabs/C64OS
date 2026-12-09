@@ -20,8 +20,10 @@
 #include "shared/kernal.h"
 #include "shared/keys.h"
 
-/* The function at KERNAL table entry n, with the given C type. */
-#define KERNAL_FUNCTION(type, n) ((type)(uintptr_t)(KERNAL_TABLE + (n) * KERNAL_STRIDE))
+/* The function at KERNAL table entry n, returning type and taking the
+ * parameters params (in parentheses), with the table's calling convention. */
+#define KERNAL_FUNCTION(type, n, params) \
+    ((type(KERNAL_CALL *) params)(uintptr_t)(KERNAL_TABLE + (n) * KERNAL_STRIDE))
 
 /* Some named colours (0x00RRGGBB) for k_color, drawing and screen memory.
  * They are only names: any 0x00RRGGBB value works. */
@@ -55,7 +57,7 @@
  * @param code  the exit code
  */
 __attribute__((noreturn)) static inline void k_exit(int code) {
-    KERNAL_FUNCTION(void (*)(int), KERNAL_EXIT)(code);
+    KERNAL_FUNCTION(void, KERNAL_EXIT, (int))(code);
     __builtin_unreachable();
 }
 
@@ -65,7 +67,7 @@ __attribute__((noreturn)) static inline void k_exit(int code) {
  * @param c  the character
  */
 static inline void k_putchar(int c) {
-    KERNAL_FUNCTION(void (*)(int), KERNAL_PUTCHAR)(c);
+    KERNAL_FUNCTION(void, KERNAL_PUTCHAR, (int))(c);
 }
 
 /**
@@ -74,14 +76,14 @@ static inline void k_putchar(int c) {
  * @param s  NUL-terminated string
  */
 static inline void k_puts(const char *s) {
-    KERNAL_FUNCTION(void (*)(const char *), KERNAL_PUTS)(s);
+    KERNAL_FUNCTION(void, KERNAL_PUTS, (const char *))(s);
 }
 
 /**
  * Clears the screen in the current colours; the cursor goes to the top left.
  */
 static inline void k_clear(void) {
-    KERNAL_FUNCTION(void (*)(void), KERNAL_CLEAR)();
+    KERNAL_FUNCTION(void, KERNAL_CLEAR, (void))();
 }
 
 /**
@@ -91,7 +93,7 @@ static inline void k_clear(void) {
  * @param row  receives the row, from 0
  */
 static inline void k_cursor_get(int *col, int *row) {
-    KERNAL_FUNCTION(void (*)(int *, int *), KERNAL_CURSOR_GET)(col, row);
+    KERNAL_FUNCTION(void, KERNAL_CURSOR_GET, (int *, int *))(col, row);
 }
 
 /**
@@ -102,7 +104,7 @@ static inline void k_cursor_get(int *col, int *row) {
  * @return     0, or -1 if the position is off screen
  */
 static inline int k_cursor_set(int col, int row) {
-    return KERNAL_FUNCTION(int (*)(int, int), KERNAL_CURSOR_SET)(col, row);
+    return KERNAL_FUNCTION(int, KERNAL_CURSOR_SET, (int, int))(col, row);
 }
 
 /**
@@ -113,7 +115,7 @@ static inline int k_cursor_set(int col, int row) {
  * @return      1 if it showed before, else 0
  */
 static inline int k_cursor_show(int show) {
-    return KERNAL_FUNCTION(int (*)(int), KERNAL_CURSOR_SHOW)(show);
+    return KERNAL_FUNCTION(int, KERNAL_CURSOR_SHOW, (int))(show);
 }
 
 /**
@@ -123,7 +125,7 @@ static inline int k_cursor_show(int show) {
  * @param bg  background colour, 0x00RRGGBB
  */
 static inline void k_color(uint32_t fg, uint32_t bg) {
-    KERNAL_FUNCTION(void (*)(uint32_t, uint32_t), KERNAL_COLOR)(fg, bg);
+    KERNAL_FUNCTION(void, KERNAL_COLOR, (uint32_t, uint32_t))(fg, bg);
 }
 
 /**
@@ -132,7 +134,7 @@ static inline void k_color(uint32_t fg, uint32_t bg) {
  * @return  an ASCII character or a KEY_* code
  */
 static inline int k_getkey(void) {
-    return KERNAL_FUNCTION(int (*)(void), KERNAL_GETKEY)();
+    return KERNAL_FUNCTION(int, KERNAL_GETKEY, (void))();
 }
 
 /**
@@ -141,7 +143,7 @@ static inline int k_getkey(void) {
  * @return  an ASCII character, a KEY_* code, or KEY_NONE
  */
 static inline int k_trykey(void) {
-    return KERNAL_FUNCTION(int (*)(void), KERNAL_TRYKEY)();
+    return KERNAL_FUNCTION(int, KERNAL_TRYKEY, (void))();
 }
 
 /**
@@ -157,7 +159,7 @@ static inline int k_trykey(void) {
  *               KERNAL_ERR_STOPPED if STOP ended the typing
  */
 static inline int k_readline(char *buf, int size, int flags) {
-    return KERNAL_FUNCTION(int (*)(char *, int, int), KERNAL_READLINE)(buf, size, flags);
+    return KERNAL_FUNCTION(int, KERNAL_READLINE, (char *, int, int))(buf, size, flags);
 }
 
 /**
@@ -166,7 +168,7 @@ static inline int k_readline(char *buf, int size, int flags) {
  * @return  ticks
  */
 static inline uint64_t k_ticks(void) {
-    return KERNAL_FUNCTION(uint64_t (*)(void), KERNAL_TICKS)();
+    return KERNAL_FUNCTION(uint64_t, KERNAL_TICKS, (void))();
 }
 
 /* ---- Files and drives -----------------------------------------------------
@@ -183,7 +185,7 @@ static inline uint64_t k_ticks(void) {
  * @return      a handle (1 or more), or a KERNAL_ERR_* code
  */
 static inline int64_t k_open(const char *path) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_OPEN)(path);
+    return KERNAL_FUNCTION(int64_t, KERNAL_OPEN, (const char *))(path);
 }
 
 /**
@@ -197,7 +199,7 @@ static inline int64_t k_open(const char *path) {
  *                0 at the end), or a KERNAL_ERR_* code
  */
 static inline int64_t k_read(int64_t handle, void *buf, uint64_t size) {
-    return KERNAL_FUNCTION(int64_t (*)(int64_t, void *, uint64_t), KERNAL_READ)(handle, buf, size);
+    return KERNAL_FUNCTION(int64_t, KERNAL_READ, (int64_t, void *, uint64_t))(handle, buf, size);
 }
 
 /**
@@ -208,7 +210,7 @@ static inline int64_t k_read(int64_t handle, void *buf, uint64_t size) {
  * @return          0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_seek(int64_t handle, uint64_t position) {
-    return KERNAL_FUNCTION(int64_t (*)(int64_t, uint64_t), KERNAL_SEEK)(handle, position);
+    return KERNAL_FUNCTION(int64_t, KERNAL_SEEK, (int64_t, uint64_t))(handle, position);
 }
 
 /**
@@ -218,7 +220,7 @@ static inline int64_t k_seek(int64_t handle, uint64_t position) {
  * @return        0, or KERNAL_ERR_BAD_HANDLE
  */
 static inline int64_t k_close(int64_t handle) {
-    return KERNAL_FUNCTION(int64_t (*)(int64_t), KERNAL_CLOSE)(handle);
+    return KERNAL_FUNCTION(int64_t, KERNAL_CLOSE, (int64_t))(handle);
 }
 
 /**
@@ -230,8 +232,7 @@ static inline int64_t k_close(int64_t handle) {
  *              not exist)
  */
 static inline int64_t k_stat(const char *path, kernal_file_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *, kernal_file_info_t *), KERNAL_STAT)(path,
-                                                                                         info);
+    return KERNAL_FUNCTION(int64_t, KERNAL_STAT, (const char *, kernal_file_info_t *))(path, info);
 }
 
 /**
@@ -241,7 +242,7 @@ static inline int64_t k_stat(const char *path, kernal_file_info_t *info) {
  * @return      a handle, or a KERNAL_ERR_* code
  */
 static inline int64_t k_opendir(const char *path) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_OPENDIR)(path);
+    return KERNAL_FUNCTION(int64_t, KERNAL_OPENDIR, (const char *))(path);
 }
 
 /**
@@ -253,8 +254,7 @@ static inline int64_t k_opendir(const char *path) {
  * @return        1, 0 after the last entry, or a KERNAL_ERR_* code
  */
 static inline int64_t k_readdir(int64_t handle, kernal_file_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(int64_t, kernal_file_info_t *), KERNAL_READDIR)(handle,
-                                                                                       info);
+    return KERNAL_FUNCTION(int64_t, KERNAL_READDIR, (int64_t, kernal_file_info_t *))(handle, info);
 }
 
 /**
@@ -264,7 +264,7 @@ static inline int64_t k_readdir(int64_t handle, kernal_file_info_t *info) {
  * @return      0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_chdir(const char *path) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_CHDIR)(path);
+    return KERNAL_FUNCTION(int64_t, KERNAL_CHDIR, (const char *))(path);
 }
 
 /**
@@ -275,7 +275,7 @@ static inline int64_t k_chdir(const char *path) {
  * @return      the path's length, or a KERNAL_ERR_* code
  */
 static inline int64_t k_getcwd(char *buf, uint64_t size) {
-    return KERNAL_FUNCTION(int64_t (*)(char *, uint64_t), KERNAL_GETCWD)(buf, size);
+    return KERNAL_FUNCTION(int64_t, KERNAL_GETCWD, (char *, uint64_t))(buf, size);
 }
 
 /**
@@ -284,7 +284,7 @@ static inline int64_t k_getcwd(char *buf, uint64_t size) {
  * @return  its letter ('A', 'B', ...), or KERNAL_ERR_NO_DRIVE
  */
 static inline int64_t k_drive_get(void) {
-    return KERNAL_FUNCTION(int64_t (*)(void), KERNAL_DRIVE_GET)();
+    return KERNAL_FUNCTION(int64_t, KERNAL_DRIVE_GET, (void))();
 }
 
 /**
@@ -294,7 +294,7 @@ static inline int64_t k_drive_get(void) {
  * @return        0, or KERNAL_ERR_NO_DRIVE
  */
 static inline int64_t k_drive_set(int letter) {
-    return KERNAL_FUNCTION(int64_t (*)(int), KERNAL_DRIVE_SET)(letter);
+    return KERNAL_FUNCTION(int64_t, KERNAL_DRIVE_SET, (int))(letter);
 }
 
 /**
@@ -306,8 +306,7 @@ static inline int64_t k_drive_set(int letter) {
  * @return        0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_drive_info(int letter, kernal_drive_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(int, kernal_drive_info_t *), KERNAL_DRIVE_INFO)(letter,
-                                                                                       info);
+    return KERNAL_FUNCTION(int64_t, KERNAL_DRIVE_INFO, (int, kernal_drive_info_t *))(letter, info);
 }
 
 /**
@@ -321,7 +320,7 @@ static inline int64_t k_drive_info(int letter, kernal_drive_info_t *info) {
  * @return      a handle (1 or more), or a KERNAL_ERR_* code
  */
 static inline int64_t k_open_mode(const char *path, int mode) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *, int), KERNAL_OPEN_MODE)(path, mode);
+    return KERNAL_FUNCTION(int64_t, KERNAL_OPEN_MODE, (const char *, int))(path, mode);
 }
 
 /**
@@ -335,8 +334,8 @@ static inline int64_t k_open_mode(const char *path, int mode) {
  *                full), or a KERNAL_ERR_* code
  */
 static inline int64_t k_write(int64_t handle, const void *buf, uint64_t size) {
-    return KERNAL_FUNCTION(int64_t (*)(int64_t, const void *, uint64_t), KERNAL_WRITE)(handle, buf,
-                                                                                       size);
+    return KERNAL_FUNCTION(int64_t, KERNAL_WRITE, (int64_t, const void *, uint64_t))(handle, buf,
+                                                                                     size);
 }
 
 /**
@@ -346,7 +345,7 @@ static inline int64_t k_write(int64_t handle, const void *buf, uint64_t size) {
  * @return      0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_delete(const char *path) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_DELETE)(path);
+    return KERNAL_FUNCTION(int64_t, KERNAL_DELETE, (const char *))(path);
 }
 
 /**
@@ -358,7 +357,7 @@ static inline int64_t k_delete(const char *path) {
  * @return      0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_rename(const char *from, const char *to) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *, const char *), KERNAL_RENAME)(from, to);
+    return KERNAL_FUNCTION(int64_t, KERNAL_RENAME, (const char *, const char *))(from, to);
 }
 
 /**
@@ -368,7 +367,7 @@ static inline int64_t k_rename(const char *from, const char *to) {
  * @return      0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_mkdir(const char *path) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_MKDIR)(path);
+    return KERNAL_FUNCTION(int64_t, KERNAL_MKDIR, (const char *))(path);
 }
 
 /**
@@ -378,7 +377,7 @@ static inline int64_t k_mkdir(const char *path) {
  * @return      0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_rmdir(const char *path) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *), KERNAL_RMDIR)(path);
+    return KERNAL_FUNCTION(int64_t, KERNAL_RMDIR, (const char *))(path);
 }
 
 /**
@@ -388,7 +387,7 @@ static inline int64_t k_rmdir(const char *path) {
  * @return     0, or a KERNAL_ERR_* code
  */
 static inline int64_t k_clock(kernal_clock_t *now) {
-    return KERNAL_FUNCTION(int64_t (*)(kernal_clock_t *), KERNAL_CLOCK)(now);
+    return KERNAL_FUNCTION(int64_t, KERNAL_CLOCK, (kernal_clock_t *))(now);
 }
 
 /* ---- Memory and programs --------------------------------------------------
@@ -406,7 +405,7 @@ static inline int64_t k_clock(kernal_clock_t *now) {
  *               heap would shrink below its start
  */
 static inline void *k_mem_grow(int64_t bytes) {
-    int64_t end = KERNAL_FUNCTION(int64_t (*)(int64_t), KERNAL_MEM_GROW)(bytes);
+    int64_t end = KERNAL_FUNCTION(int64_t, KERNAL_MEM_GROW, (int64_t))(bytes);
     return end < 0 ? NULL : (void *)(uintptr_t)end;
 }
 
@@ -418,7 +417,7 @@ static inline void *k_mem_grow(int64_t bytes) {
  * @return      0, or KERNAL_ERR_BAD_ARGUMENT
  */
 static inline int64_t k_mem_info(kernal_mem_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(kernal_mem_info_t *), KERNAL_MEM_INFO)(info);
+    return KERNAL_FUNCTION(int64_t, KERNAL_MEM_INFO, (kernal_mem_info_t *))(info);
 }
 
 /**
@@ -431,7 +430,7 @@ static inline int64_t k_mem_info(kernal_mem_info_t *info) {
  * @return      0 if it ran (exited or crashed), else a KERNAL_ERR_* code
  */
 static inline int64_t k_run(const char *path, kernal_run_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(const char *, kernal_run_info_t *), KERNAL_RUN)(path, info);
+    return KERNAL_FUNCTION(int64_t, KERNAL_RUN, (const char *, kernal_run_info_t *))(path, info);
 }
 
 /* ---- Graphics -------------------------------------------------------------
@@ -456,7 +455,7 @@ static inline int64_t k_run(const char *path, kernal_run_info_t *info) {
  *              the kernel has no bitmap
  */
 static inline int64_t k_gfx_mode(int mode) {
-    return KERNAL_FUNCTION(int64_t (*)(int), KERNAL_GFX_MODE)(mode);
+    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_MODE, (int))(mode);
 }
 
 /**
@@ -470,8 +469,8 @@ static inline int64_t k_gfx_mode(int mode) {
  *                old bitmap stays)
  */
 static inline int64_t k_gfx_set(uint32_t width, uint32_t height, uint32_t depth) {
-    return KERNAL_FUNCTION(int64_t (*)(uint32_t, uint32_t, uint32_t), KERNAL_GFX_SET)(width, height,
-                                                                                      depth);
+    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_SET, (uint32_t, uint32_t, uint32_t))(width, height,
+                                                                                    depth);
 }
 
 /**
@@ -482,7 +481,7 @@ static inline int64_t k_gfx_set(uint32_t width, uint32_t height, uint32_t depth)
  * @return      0, or KERNAL_ERR_BAD_ARGUMENT
  */
 static inline int64_t k_gfx_info(kernal_gfx_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(kernal_gfx_info_t *), KERNAL_GFX_INFO)(info);
+    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_INFO, (kernal_gfx_info_t *))(info);
 }
 
 /**
@@ -524,8 +523,8 @@ static inline int64_t k_gfx_surface(gfx_surface_t *s) {
  * @return       the number of devices of that kind, or KERNAL_ERR_BAD_ARGUMENT
  */
 static inline int64_t k_device(int kind, uint64_t index, kernal_device_info_t *info) {
-    return KERNAL_FUNCTION(int64_t (*)(int, uint64_t, kernal_device_info_t *),
-                           KERNAL_DEVICE)(kind, index, info);
+    return KERNAL_FUNCTION(int64_t, KERNAL_DEVICE,
+                           (int, uint64_t, kernal_device_info_t *))(kind, index, info);
 }
 
 #endif

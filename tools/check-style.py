@@ -60,10 +60,13 @@ def check_braces(path, lines):
 
     problems = []
     for i, c in enumerate(code):
+        # A preprocessor directive (#if, #else) has no body to check.
+        directive = c.lstrip().startswith('#')
+
         # if / for / while: whatever follows the closing ')' of the condition
         # (which may be on a later line) must open a block. "while (...);"
         # ending a do-while is fine.
-        for m in KEYWORD_PAREN.finditer(c):
+        for m in KEYWORD_PAREN.finditer('' if directive else c):
             depth, j, k, rest = 0, i, m.end() - 1, None
             while rest is None and j < len(code):
                 line = code[j]
@@ -84,7 +87,7 @@ def check_braces(path, lines):
             if rest is not None and not rest.startswith('{') and not rest.startswith(';'):
                 problems.append((i + 1, "'%s' body must be a { } block" % m.group(1)))
         # else / do: must be followed by '{' (or by 'if' for else if).
-        for m in KEYWORD_BARE.finditer(c):
+        for m in KEYWORD_BARE.finditer('' if directive else c):
             rest = c[m.end():].strip()
             j = i
             while rest == '' and j + 1 < len(code):

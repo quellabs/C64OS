@@ -1,4 +1,4 @@
-/* Freestanding replacements for the C library functions GCC may call implicitly. */
+/* Freestanding replacements for the C library functions the compiler may call implicitly. */
 #ifndef SIXTYFOUR_LIB_H
 #define SIXTYFOUR_LIB_H
 

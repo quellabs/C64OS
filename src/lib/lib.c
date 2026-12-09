@@ -6,14 +6,14 @@
  * movsb). On current x86-64 processors these are the fast way to fill and
  * copy memory of any size: with "enhanced REP MOVSB/STOSB" (CPUID leaf 7,
  * EBX bit 9) the processor moves whole cache lines at a time. They are
- * written in assembly so that GCC cannot turn them back into calls to
+ * written in assembly so that the compiler cannot turn them back into calls to
  * themselves. The direction flag is clear on entry, as the ABI requires (the
  * interrupt and system call entries clear it too).
  */
 
 /**
  * Fills memory with a byte value. A freestanding replacement for the C
- * library function, which GCC may also call on its own.
+ * library function, which the compiler may also call on its own.
  *
  * @param dst    start of the memory to fill
  * @param value  the byte to store (only the low 8 bits are used)

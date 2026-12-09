@@ -45,11 +45,12 @@ Only an exception in the kernel itself shows the panic screen.
 
 ## The file
 
-A `.PRG` is a PE32+ image (the same format as the kernel and the loader),
-linked at image base `0x04000000`, with no imports. The kernel copies its
-sections into the program area, applies relocations if there are any, and
-calls the entry point like a function, with a return address of 0. A file
-that is not a PE32+ image for that address gives `?FILE TYPE MISMATCH ERROR`.
+A `.PRG` is an ELF executable (`ET_EXEC`, the same format as the kernel),
+linked at `0x04000000`, with no imports. The kernel copies its segments into
+the program area and calls the entry point like a function, with a return
+address of 0. A PE32+ image linked there (as MinGW builds one) is run too.
+A file that is neither, or not for that address, gives `?FILE TYPE
+MISMATCH ERROR`.
 
 ## The KERNAL jump table
 
@@ -64,6 +65,11 @@ mov eax, n
 syscall
 ret
 ```
+
+A compiler whose own convention is System V (clang and GCC for ELF) has to
+be told: in C a pointer to an entry carries `KERNAL_CALL`
+(`src/shared/kernal.h`). The SDK's `k_*` functions (`src/sdk/sixtyfour.h`)
+call the table so.
 
 Entries are only ever added at the end, so a program keeps working with
 later versions of SIXTYFOUR OS. (Until programs other than SIXTYFOUR OS's

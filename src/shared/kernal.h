@@ -21,6 +21,11 @@
 #define KERNAL_TABLE  0x0000F000ULL /* address of entry 0 */
 #define KERNAL_STRIDE 16            /* bytes per entry */
 
+/* The table's entries take their arguments as the Microsoft x64 calling
+ * convention passes them (RCX, RDX, R8, R9), whatever compiler built the
+ * program (docs/programs.md): a pointer to one carries this mark. */
+#define KERNAL_CALL __attribute__((ms_abi))
+
 enum kernal_call {
     KERNAL_EXIT,       /* void exit(int code): end the program */
     KERNAL_PUTCHAR,    /* void putchar(int c): print a character */

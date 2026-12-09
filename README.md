@@ -59,7 +59,7 @@ not.
   FreeBASIC, and the bugs in FreeBASIC's compiler it does not copy, is
   listed under "Known differences from FreeBASIC" in docs/basic.md
 - Programs ([docs/programs.md](docs/programs.md)): `LOAD "HELLO.PRG"` and
-  `RUN` load `HELLO.PRG` (a PE32+ file) into the program area at
+  `RUN` load `HELLO.PRG` (an ELF file) into the program area at
   `0x04000000` and run it in ring 3, one program at a time, then come back
   to BASIC. Programs call the kernel through a
   KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
@@ -85,7 +85,7 @@ not.
   BASIC's, from the kernel's device data (`k_device`); drawing is the
   library `src/gfx`, linked into BASIC and programs
 - KERNAL extensions: files in `\EXTENSIONS\*.KXT` (docs/extensions.md),
-  PE32+ images the kernel relocates into its own half of the address space,
+  ELF images the kernel relocates into its own half of the address space,
   code read-only and data not executable. Each has a tag that names it and
   lists the hardware it is for; the kernel walks PCI and USB and gives each
   device to the best match. The kernel asks an extension for work with
@@ -141,7 +141,9 @@ devices plugged in later are not seen yet.
 | Tool | Used for | Install |
 |---|---|---|
 | [NASM](https://www.nasm.us/) | assembly | `winget install NASM.NASM` |
-| MinGW-w64 GCC (64-bit) | C code and linking | `winget install BrechtSanders.WinLibs.POSIX.UCRT` |
+| [LLVM](https://llvm.org/) | C code (clang), linking (ld.lld, lld-link), layout check (clang-format), static analysis | `winget install LLVM.LLVM` |
+| MinGW-w64 GCC (64-bit) | the host-side tests, cppcheck | `winget install BrechtSanders.WinLibs.POSIX.UCRT` |
+| [Python 3](https://www.python.org/) | style check, static analysis runner, disk images | `winget install Python.Python.3.13` |
 | [QEMU](https://www.qemu.org/) | running it (includes the OVMF UEFI firmware) | `winget install SoftwareFreedomConservancy.QEMU` |
 
 ## Build and run
@@ -173,8 +175,14 @@ stores its settings in a file `NVVARS` on that disk; that is normal.
 Every build runs static analysis before compiling, and any finding stops it:
 
 1. `tools/check-style.py`: the code style rules in [CLAUDE.md](CLAUDE.md)
-2. cppcheck
-3. GCC `-fanalyzer` while compiling, with all warnings treated as errors
+2. clang-format: the layout in `.clang-format` (`tools\format.ps1` fixes it)
+3. cppcheck
+4. jscpd, if installed: copied code
+5. clang's static analyser (`tools/analyze.py`)
+
+and the compiler treats all warnings as errors. The analyser looks at one
+file at a time; where the code relies on something it cannot see from
+there, `ANALYZER_ASSUME` (`src/lib/analyzer.h`) tells it.
 
 After compiling, the build runs the host-side tests: BASIC's (`tests/basic`)
 and the FAT32 code's (`tests/fs`), which change a disk image made by
@@ -182,7 +190,7 @@ and the FAT32 code's (`tests/fs`), which change a disk image made by
 works on any image (`python tools\check-fat.py build\disk.img --list`), and
 `.\tools\test-fs.ps1 -Large` also tests 4 KiB sectors.
 
-cppcheck and GCC come with the WinLibs package; the style check needs Python 3.
+cppcheck and the GCC for the host-side tests come with the WinLibs package.
 To silence a cppcheck finding that has been checked and is a false positive, put
 `// cppcheck-suppress <id>` on the line above it.
 
@@ -273,7 +281,7 @@ src/
 │   ├── paging.c/h          page tables: map pages, physical memory window
 │   ├── cpuinfo.c/h         processor name (CPUID)
 │   └── pic.c/h             8259 interrupt controllers
-├── lib/                  freestanding C library bits (memset, memcpy, ...), image loader (PE32+)
+├── lib/                  freestanding C library bits (memset, memcpy, ...), image loader (ELF, PE32+)
 ├── gfx/                  drawing into the bitmap (plot, line, box, fill), linked into BASIC and programs
 ├── kxt/                  KERNAL extensions, one folder each, built to \EXTENSIONS\NAME.KXT
 │   ├── nvme/               NVMe SSDs

@@ -19,7 +19,7 @@ typedef enum {
     PROGRAM_EXITED,  /* ran and ended with KERNAL_EXIT */
     PROGRAM_CRASHED, /* ended by a CPU exception; see programs_crash */
     PROGRAM_NOT_FOUND,
-    PROGRAM_NOT_A_PROGRAM, /* a directory, or not a PE32+ file for the program area */
+    PROGRAM_NOT_A_PROGRAM, /* a directory, or not an image for the program area */
     PROGRAM_TOO_BIG,
     PROGRAM_OUT_OF_MEMORY,
     PROGRAM_DISK_ERROR,

@@ -82,7 +82,7 @@ static void read_file(void) {
     if (file <= 0) {
         return;
     }
-    char    piece[8], first[8];
+    char    piece[8], first[8] = { 0 };
     int64_t total = 0, n;
     while ((n = k_read(file, piece, 7)) > 0) {
         if (total == 0) {

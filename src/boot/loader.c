@@ -2,7 +2,7 @@
  * SIXTYFOUR OS loader (BOOTX64.EFI): the only code that talks to the firmware.
  *
  *  1. Finds the GOP framebuffer and the ACPI RSDP.
- *  2. Loads \KERNAL (a PE32+ image) from the volume it was started
+ *  2. Loads \KERNAL (an ELF image) from the volume it was started
  *     from, into fresh pages, \BASIC (BASIC's "ROM") as it is, for the
  *     kernel to map, and the KERNAL extensions in \EXTENSIONS (*.KXT) as they
  *     are, for the kernel to load: no disk extension is needed to read the

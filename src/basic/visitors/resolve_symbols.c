@@ -36,6 +36,7 @@
 #include "basic/numeric.h"
 #include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
+#include "lib/analyzer.h"
 #include "lib/lib.h"
 
 typedef struct {
@@ -2688,6 +2689,7 @@ void resolve_typeof_early(semantic_t *s, ast_node_t *typed) {
  * @param typed  the DECL, CONVERT or other node, its type TOK_TYPEOF
  */
 static void resolve_typeof(resolver_t *r, ast_node_t *typed) {
+    ANALYZER_ASSUME(typed->c); /* a TYPEOF keeps its expression there until resolved */
     ast_node_t       *value  = typed->c->a;
     ast_node_t       *length = typed->c->b;
     symbol_t         *field;

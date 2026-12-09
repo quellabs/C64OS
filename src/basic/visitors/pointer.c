@@ -11,6 +11,7 @@
  * DEREF has that symbol, so that it is a place of that type.
  */
 #include "basic/visitors/visitors.h"
+#include "lib/analyzer.h"
 #include "lib/lib.h"
 
 /**
@@ -304,6 +305,7 @@ static symbol_t *pointed_procedure(semantic_t *s, symbol_t *proc) {
     if (!symbols_is_method(proc) || (proc->flags & SYM_STATIC_MEMBER) || proc->paired) {
         return proc->paired ? proc->paired : proc;
     }
+    ANALYZER_ASSUME(proc->owner); /* a method belongs to its TYPE */
     symbol_t *self = ast_alloc(s->symbols->arena, sizeof(symbol_t), proc->line);
     *self          = (symbol_t){ .kind = SYM_VARIABLE, .type = TYPE_RECORD, .line = proc->line };
     self->declared = TOK_IDENTIFIER;

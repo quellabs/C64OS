@@ -26,6 +26,7 @@
 #include "basic/interpreter/number.h"
 #include "basic/numeric.h"
 #include "basic/visitors/visitors.h"
+#include "lib/analyzer.h"
 
 /* What a type takes: its size, and its natural alignment. */
 typedef struct {
@@ -504,6 +505,7 @@ uint64_t size_of_value(semantic_t *s, const ast_node_t *node) {
         return size_of_symbol(s, sym); /* *z of a ZSTRING PTR: one character */
     }
     if (node->type == TYPE_RECORD) {
+        ANALYZER_ASSUME(sym); /* check_types gives a record value its TYPE's symbol */
         return record_layout(s, sym->record).size;
     }
     uint64_t length;

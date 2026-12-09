@@ -31,6 +31,7 @@
 #include "basic/numeric.h"
 #include "basic/interpreter/number.h"
 #include "basic/visitors/visitors.h"
+#include "lib/analyzer.h"
 
 typedef struct {
     ast_visitor_t base;
@@ -2334,6 +2335,7 @@ static void check_property_assign(semantic_t *s, ast_node_t *node) {
  * @return      true if it was checked so; false for a plain "="
  */
 static bool assign_operator(semantic_t *s, ast_node_t *node) {
+    ANALYZER_ASSUME(node->a->symbol); /* check_target gave the record target its symbol */
     const symbol_t *type = node->a->symbol->record;
     ast_node_t     *args = node->b;
     if (node->b->kind != AST_RECORD) {
@@ -3637,6 +3639,7 @@ static void check_declaration(semantic_t *s, const ast_node_t *node) {
             fixed_declare(s, decl, decl->symbol); /* a REDIM's array keeps its own */
         }
         expect_constructible(s, node, decl);
+        ANALYZER_ASSUME(!decl->b || decl->symbol); /* resolve_symbols declared it */
         if (decl->b && decl->symbol->kind != SYM_ARRAY) {
             construct_from(s, decl->b, decl->symbol->record, false);
         }

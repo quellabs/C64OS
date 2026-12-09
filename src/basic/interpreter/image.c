@@ -18,6 +18,7 @@
  * 2 or 4, as ILLEGAL FUNCTION CALL.
  */
 #include "basic/interpreter/runtime.h"
+#include "lib/analyzer.h"
 #include "lib/lib.h"
 
 #define IMAGE_TYPE  7  /* fbc's PUT_HEADER_NEW */
@@ -395,6 +396,7 @@ void exec_image_get(interp_t *in, const ast_node_t *node) {
     /* The header, then the room for the rows is checked. */
     uint64_t end, address = image_address(in, node->c, &end);
     pointer_check(in, address, HEADER_SIZE, node->line);
+    ANALYZER_ASSUME(address != 0); /* pointer_check raises an error for 0 */
     uint8_t *at = (uint8_t *)(uintptr_t)address;
     for (uint32_t i = 0; i < 5; i++) {
         word_put(at, i, (uint32_t[]){ IMAGE_TYPE, bytes, width, height, (uint32_t)pitch }[i]);

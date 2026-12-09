@@ -52,19 +52,21 @@ of `src/kxt` into one file there.
 
 ## The extension file
 
-An extension is a PE32+ image, the format of the KERNAL and programs, linked
-with the same toolchain. It has no imports: it does not link against the
-kernel, it gets the kernel's table of entry points when it starts (below).
-It links its own copy of whatever it uses of `src/lib` (`memcpy` and the
-rest). It keeps its base relocations, and they are all 64-bit addresses
-(`IMAGE_REL_BASED_DIR64`), so loading an extension takes a short loop: lay the
-sections out, add the load address minus the link address to each listed
+An extension is a position-independent ELF image (`ET_DYN`), built with
+the same toolchain as the KERNAL (clang, `-fpie`, linked by `ld.lld -pie`).
+It has no imports: it does not link against the kernel, it gets the
+kernel's table of entry points when it starts (below). It links its own
+copy of whatever it uses of `src/lib` (`memcpy` and the rest). Its
+relocations are all `R_X86_64_RELATIVE`, link-time addresses, so loading an
+extension takes a short loop: lay the segments out, write each listed
+address as its link-time value plus the load address minus the link
 address. The kernel refuses a file with another kind of relocation, with
-imports, or with sections that are not whole pages.
+imports (`DT_NEEDED`), or with segments that do not start on a page of their
+own (`ld.lld -z separate-loadable-segments` starts each on one).
 
 Each file is put in the extension area, at `0xFFFFFFFFC0000000` and up, in
-the kernel's half of the address space, where it is also linked. The PE
-entry point is not code: it points at the extension's **tag**, `kxt_tag`:
+the kernel's half of the address space. The ELF entry point is not code: it
+points at the extension's **tag**, `kxt_tag`:
 
 ```c
 struct kxt_tag {
@@ -143,20 +145,20 @@ the Microsoft x64 convention, whatever compiler built either side: the
 entries of the tag and of the extension API, and the functions handed
 over in them (a request's `reply`, a tick hook, `bounce_io`'s chunk
 function). They are all marked `KXT_CALL` in `src/shared/kxt.h`, and so is
-every function stored in one: `static KXT_CALL bool start(...)`. MinGW's
-GCC uses that convention anyway; a compiler whose own one is System V, as
-for ELF, would otherwise pass the arguments in other registers, and an
-extension it built would crash on a KERNAL built by the other.
+every function stored in one: `static KXT_CALL bool start(...)`. clang's
+own convention for an ELF target is System V: without the mark it would
+pass the arguments in other registers, and an extension built by one
+compiler would crash on a KERNAL built by another.
 
 On the KERNAL's side each entry of the table is a small `api_*` function in
 `src/kernel/kxt_api.c` that calls the kernel's own, so the rest of the kernel
 keeps the compiler's convention. Extensions' tick hooks run through one
 timer hook there.
 
-`build.ps1` checks the marks: it has clang read all of `src` as if for an
-ELF target, where a function without `KXT_CALL` stored in such a pointer is
-an error. The assembly files have the same kind of boundary, marked
-`ASM_CALL` (`src/shared/abi.h`).
+The compiler checks the marks: storing a function without `KXT_CALL` in
+such a pointer is an error. The assembly files have the same kind of
+boundary, marked `ASM_CALL` (`src/shared/abi.h`), and so does the KERNAL
+jump table for programs, `KERNAL_CALL` (docs/programs.md).
 
 ## Requests
 

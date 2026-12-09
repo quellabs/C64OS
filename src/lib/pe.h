@@ -1,5 +1,6 @@
-/* The PE32+ loader (x86-64, no imports) behind image.c: SIXTYFOUR's images
- * are PE32+ files as MinGW's linker writes them. Only image.c calls these;
+/* The PE32+ loader (x86-64, no imports) behind image.c, for images as
+ * MinGW's linker writes them: SIXTYFOUR's own are ELF (elf.c), and the
+ * boot loader, its one PE32+ file, the firmware loads. Only image.c calls these;
  * everything else goes through lib/image.h. */
 #ifndef SIXTYFOUR_PE_H
 #define SIXTYFOUR_PE_H
