@@ -459,18 +459,43 @@ static inline int64_t k_gfx_mode(int mode) {
 }
 
 /**
- * Gives the bitmap a new size and depth. The new bitmap is black (an 8-bit
- * one gets the default palette), and text starts white on black. It does not show it: k_gfx_mode(SCREEN_MODE_BITMAP) does.
+ * Gives the bitmap a new size, depth and number of pages. The new pages
+ * are black (an 8-bit bitmap gets the default palette), page 0 is the work
+ * and the visible page (the screen registers' work_page and visible_page),
+ * and text starts white on black. It does not show it:
+ * k_gfx_mode(SCREEN_MODE_BITMAP) does.
  *
  * @param width   pixels across, SCREEN_BITMAP_MIN to SCREEN_BITMAP_MAX
  * @param height  pixels down, the same
  * @param depth   bits per pixel: 8, 16 or 32
+ * @param pages   1 to SCREEN_PAGES_MAX, all within SCREEN_BITMAP_ROOM
  * @return        0, KERNAL_ERR_BAD_ARGUMENT, or KERNAL_ERR_NO_MEMORY (the
  *                old bitmap stays)
  */
-static inline int64_t k_gfx_set(uint32_t width, uint32_t height, uint32_t depth) {
-    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_SET, (uint32_t, uint32_t, uint32_t))(width, height,
-                                                                                    depth);
+static inline int64_t k_gfx_set(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_SET,
+                           (uint32_t, uint32_t, uint32_t, uint32_t))(width, height, depth, pages);
+}
+
+/**
+ * Copies one page of the bitmap onto another, the text drawn into it too.
+ *
+ * @param from  the page copied
+ * @param to    the page copied onto
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT if either is not a page
+ */
+static inline int64_t k_gfx_copy(uint32_t from, uint32_t to) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_COPY, (uint32_t, uint32_t))(from, to);
+}
+
+/**
+ * Waits for the next frame: what screen memory held is on the screen (a
+ * visible page set before shows), and a new frame's time begins.
+ *
+ * @return  0
+ */
+static inline int64_t k_gfx_sync(void) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_SYNC, (void))();
 }
 
 /**
@@ -500,8 +525,12 @@ static inline int64_t k_gfx_surface(gfx_surface_t *s) {
         return r;
     }
 
+    /* The work page: where the text goes, and drawing with it. */
+    const volatile screen_regs_t *regs = (const volatile screen_regs_t *)SCREEN_REGS_BASE;
+    uint64_t                      page = regs->work_page < info.pages ? regs->work_page : 0;
     *s = (gfx_surface_t){
-        .pixels = info.height ? (uint8_t *)(uintptr_t)SCREEN_BITMAP_BASE : NULL,
+        .pixels =
+            info.height ? (uint8_t *)(uintptr_t)(SCREEN_BITMAP_BASE + page * info.page_size) : NULL,
         .width  = info.width,
         .height = info.height,
         .depth  = info.depth,

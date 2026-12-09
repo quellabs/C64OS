@@ -73,11 +73,19 @@ struct basic_io {
     /* A display's modes, as k_display: the count of displays, and one's modes. */
     int64_t (*display)(basic_io_t *io, uint64_t index, kernal_display_info_t *info);
 
-    /* Graphics, as k_gfx_mode, k_gfx_set and k_gfx_surface: the mode and
-     * the bitmap's size, and the bitmap to draw into with src/gfx. */
+    /* Graphics, as k_gfx_mode, k_gfx_set, k_gfx_info and k_gfx_surface:
+     * the mode, the bitmap's size and pages, and the work page to draw
+     * into with src/gfx. */
     int64_t (*gfx_mode)(basic_io_t *io, int mode);
-    int64_t (*gfx_set)(basic_io_t *io, uint32_t width, uint32_t height, uint32_t depth);
+    int64_t (*gfx_set)(basic_io_t *io, uint32_t width, uint32_t height, uint32_t depth,
+                       uint32_t pages);
+    int64_t (*gfx_info)(basic_io_t *io, kernal_gfx_info_t *info);
     int64_t (*gfx_surface)(basic_io_t *io, gfx_surface_t *s);
+    /* The pages: the screen registers' work and visible page, as
+     * k_gfx_copy a page onto another, and as k_gfx_sync the next frame. */
+    void    (*gfx_page)(basic_io_t *io, uint32_t work, uint32_t visible);
+    int64_t (*gfx_copy)(basic_io_t *io, uint32_t from, uint32_t to);
+    int64_t (*gfx_sync)(basic_io_t *io);
     /* The 8-bit palette in the screen registers, 0x00RRGGBB. */
     uint32_t (*palette_get)(basic_io_t *io, uint32_t index);
     void     (*palette_set)(basic_io_t *io, uint32_t index, uint32_t colour);

@@ -10,21 +10,25 @@
 _Static_assert((uint64_t)SCREEN_BITMAP_MAX * SCREEN_BITMAP_MAX * 4 <= SCREEN_BITMAP_ROOM,
                "bitmap too big");
 
-/* The memory behind one bitmap: its pixels, a copy of what the screen shows
- * (only the refresh uses it), and the characters drawn into it. A native
- * bitmap's pixels are the graphics card's memory, shown as they are, with
- * no copy. */
+/* The memory behind one bitmap: its pixels, every page one after another,
+ * a copy of what the screen shows of the visible page (only the refresh
+ * uses it), and the characters drawn into each page. A native bitmap's
+ * pixels are the graphics card's memory, shown as they are, with no copy.
+ * Sizes are in memory pages (PAGE_SIZE). */
 typedef struct {
     uint8_t       *ram;
     uint8_t       *shown;
     screen_cell_t *cells;
-    uint64_t       ram_pages, cell_pages;
+    uint64_t       ram_pages, shown_pages, cell_pages;
     bool           native;
 } bitmap_mem_t;
 
 static bitmap_mem_t   mem;
 static video_bitmap_t geometry; /* all zero until the first video_set_bitmap */
 static uint32_t       cols, rows;
+
+/* The work and the visible page, as the registers last named them. */
+static uint32_t work, visible;
 
 /* Where the bitmap shows on the framebuffer: the area, and for every bitmap
  * column and row the framebuffer offset it starts at (one more at the end). */
@@ -35,9 +39,10 @@ static uint32_t     row_start[SCREEN_BITMAP_MAX + 1];
 static uint32_t shown_palette[256];
 static uint32_t shown_cursor = VIDEO_NO_CELL;
 
-/* The cursor of a native bitmap is drawn into its pixels: the cell it is
- * on, what its pixels were, and what the cursor made them. */
+/* The cursor of a native bitmap is drawn into its pixels: the cell and
+ * page it is on, what its pixels were, and what the cursor made them. */
 static uint32_t cursor_cell = VIDEO_NO_CELL;
+static uint32_t cursor_page;
 static uint32_t cursor_saved[64], cursor_drawn[64];
 
 /* The VGA's default palette (FreeBASIC's too), in the DAC's 6-bit levels:
@@ -186,6 +191,51 @@ static void write_pixel(uint8_t *row, uint32_t x, uint32_t v) {
 }
 
 /**
+ * Where a page's pixels start.
+ *
+ * @param page  the page, below geometry.pages
+ * @return      its top row's first byte
+ */
+static uint8_t *page_pixels(uint32_t page) {
+    return mem.ram + (size_t)page * geometry.page_size;
+}
+
+/**
+ * Where a page's characters start: cols * rows cells, row by row.
+ *
+ * @param page  the page, below geometry.pages
+ * @return      its first cell
+ */
+static screen_cell_t *page_cells(uint32_t page) {
+    return mem.cells + (size_t)page * cols * rows;
+}
+
+/**
+ * The page the kernel's text goes to: the one the work page register
+ * names, at once, or the last page it named if it names none.
+ *
+ * @return  the page
+ */
+static uint32_t work_page(void) {
+    uint32_t page = video_regs()->work_page;
+    return page < geometry.pages ? page : work;
+}
+
+/**
+ * The bytes one page takes: its rows, rounded up to whole memory pages so
+ * that every page starts on one.
+ *
+ * @param width   pixels across
+ * @param height  pixels down
+ * @param depth   bits per pixel
+ * @return        the bytes
+ */
+static uint64_t page_bytes(uint32_t width, uint32_t height, uint32_t depth) {
+    uint64_t bytes = (uint64_t)width * (depth / 8) * height;
+    return (bytes + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE;
+}
+
+/**
  * Works out where the bitmap shows: as large as fits the text area, by a
  * whole factor if it fits at least once (so every pixel is the same size),
  * otherwise shrunk to fit; centred, keeping its shape.
@@ -246,7 +296,7 @@ static void free_mem(bitmap_mem_t *m) {
         page_free(virt_to_phys(m->ram), m->ram_pages);
     }
     if (m->shown) {
-        page_free(virt_to_phys(m->shown), m->ram_pages);
+        page_free(virt_to_phys(m->shown), m->shown_pages);
     }
     if (m->cells) {
         page_free(virt_to_phys(m->cells), m->cell_pages);
@@ -257,19 +307,21 @@ static void free_mem(bitmap_mem_t *m) {
 /**
  * Allocates the memory for a bitmap: room for its characters, and its
  * pixels: the start of the card's memory, cleared, for a native bitmap,
- * otherwise RAM with the refresh's copy.
+ * otherwise RAM with the refresh's copy of one page.
  *
  * @param m       receives the memory
- * @param bytes   size of the pixels
- * @param cells   number of character cells
+ * @param size    bytes from one page to the next, whole memory pages
+ * @param pages   how many pages
+ * @param cells   character cells on a page
  * @param native  whether the pixels are the card's memory
  * @return        false, allocating nothing, if there is not enough memory
  */
-static bool alloc_mem(bitmap_mem_t *m, uint64_t bytes, uint64_t cells, bool native) {
-    *m            = (bitmap_mem_t){ 0 };
-    m->ram_pages  = (bytes + PAGE_SIZE - 1) / PAGE_SIZE;
-    m->cell_pages = (cells * sizeof(screen_cell_t) + PAGE_SIZE - 1) / PAGE_SIZE;
-    m->cells      = alloc_zeroed(m->cell_pages);
+static bool alloc_mem(bitmap_mem_t *m, uint64_t size, uint32_t pages, uint64_t cells, bool native) {
+    *m             = (bitmap_mem_t){ 0 };
+    m->shown_pages = size / PAGE_SIZE;
+    m->ram_pages   = m->shown_pages * pages;
+    m->cell_pages  = (cells * pages * sizeof(screen_cell_t) + PAGE_SIZE - 1) / PAGE_SIZE;
+    m->cells       = alloc_zeroed(m->cell_pages);
     if (!m->cells) {
         return false;
     }
@@ -277,11 +329,11 @@ static bool alloc_mem(bitmap_mem_t *m, uint64_t bytes, uint64_t cells, bool nati
     if (native) {
         m->native = true;
         m->ram    = display_vram();
-        memset(m->ram, 0, bytes);
+        memset(m->ram, 0, m->ram_pages * PAGE_SIZE);
         return true;
     }
     m->ram   = alloc_zeroed(m->ram_pages);
-    m->shown = m->ram ? alloc_zeroed(m->ram_pages) : NULL;
+    m->shown = m->ram ? alloc_zeroed(m->shown_pages) : NULL;
     if (!m->shown) {
         free_mem(m);
         return false;
@@ -302,57 +354,87 @@ static void unmap_public(uint64_t pages) {
 }
 
 /**
- * Whether a bitmap size and depth can be asked for.
+ * Whether a bitmap size, depth and number of pages can be asked for.
  *
  * @param width   pixels across
  * @param height  pixels down
  * @param depth   bits per pixel
+ * @param pages   how many pages
  * @return        true if both sizes lie within SCREEN_BITMAP_MIN to
- *                SCREEN_BITMAP_MAX and the depth is 8, 16 or 32
+ *                SCREEN_BITMAP_MAX, the depth is 8, 16 or 32, and 1 to
+ *                SCREEN_PAGES_MAX pages fit in SCREEN_BITMAP_ROOM
  */
-bool video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth) {
+bool video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages) {
     bool sizes = width >= SCREEN_BITMAP_MIN && width <= SCREEN_BITMAP_MAX
                  && height >= SCREEN_BITMAP_MIN && height <= SCREEN_BITMAP_MAX;
-    return sizes && (depth == 8 || depth == 16 || depth == 32);
+    if (!sizes || (depth != 8 && depth != 16 && depth != 32)) {
+        return false;
+    }
+    return pages >= 1 && pages <= SCREEN_PAGES_MAX
+           && page_bytes(width, height, depth) * pages <= SCREEN_BITMAP_ROOM;
 }
 
 /**
- * Makes a fresh, black bitmap of a new size and depth, in place of the old
- * one, at the same public address. An 8-bit bitmap gets the default
- * palette. Check the request with video_bitmap_valid first.
+ * Puts a new bitmap's memory and geometry in place of the old, with
+ * interrupts off: the refresh sees the old bitmap or the new one, never
+ * half of each. Page 0 becomes the work and the visible page.
  *
- * @param width   pixels across
- * @param height  pixels down
- * @param depth   bits per pixel: 8, 16 or 32
- * @param native  in the graphics card's memory, as a mode of its own, if
- *                the card can show it; otherwise in RAM, drawn scaled
- * @return        false, keeping the old bitmap, if there is not enough memory
+ * @param fresh  the new memory
+ * @param shape  the new geometry
  */
-bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, bool native) {
-    uint32_t     pitch = width * (depth / 8);
-    bitmap_mem_t fresh;
-    native = native && display_can_show(width, height, depth);
-    if (!alloc_mem(&fresh, (uint64_t)pitch * height, (uint64_t)(width / 8) * (height / 8),
-                   native)) {
-        return false;
-    }
-
-    /* Swap with interrupts off: the refresh sees the old bitmap or the new
-     * one, never half of each. */
-    bitmap_mem_t old   = mem;
-    uint64_t     flags = cpu_irq_save();
-    mem                = fresh;
-    geometry           = (video_bitmap_t){ width, height, depth, pitch, native };
-    cols               = width / 8;
-    rows               = height / 8;
-    shown_cursor       = VIDEO_NO_CELL;
-    cursor_cell        = VIDEO_NO_CELL; /* the old pixels are gone with it */
+static void take_bitmap(const bitmap_mem_t *fresh, const video_bitmap_t *shape) {
+    uint64_t flags = cpu_irq_save();
+    mem            = *fresh;
+    geometry       = *shape;
+    cols           = shape->width / 8;
+    rows           = shape->height / 8;
+    work = visible             = 0;
+    video_regs()->work_page    = 0;
+    video_regs()->visible_page = 0;
+    shown_cursor               = VIDEO_NO_CELL;
+    cursor_cell                = VIDEO_NO_CELL; /* the old pixels are gone with it */
     compute_layout();
-    if (depth == 8) {
+    if (shape->depth == 8) {
         bitmap_init_palette();
     }
     video_invalidate();
     cpu_irq_restore(flags);
+}
+
+/**
+ * Makes a fresh, black bitmap of a new size, depth and number of pages, in
+ * place of the old one, at the same public address. An 8-bit bitmap gets
+ * the default palette. Check the request with video_bitmap_valid first.
+ *
+ * @param width   pixels across
+ * @param height  pixels down
+ * @param depth   bits per pixel: 8, 16 or 32
+ * @param pages   how many pages
+ * @param native  in the graphics card's memory, as a mode of its own, if
+ *                the card can show it and all pages fit; otherwise in RAM,
+ *                drawn scaled
+ * @return        false, keeping the old bitmap, if there is not enough memory
+ */
+bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages,
+                      bool native) {
+    uint32_t pitch = width * (depth / 8);
+    uint32_t size  = (uint32_t)page_bytes(width, height, depth);
+    native =
+        native && display_can_show(width, height, depth) && display_fits_pages(pitch, pages, size);
+
+    bitmap_mem_t fresh;
+    if (!alloc_mem(&fresh, size, pages, (uint64_t)(width / 8) * (height / 8), native)) {
+        return false;
+    }
+    bitmap_mem_t   old   = mem;
+    video_bitmap_t shape = { .width     = width,
+                             .height    = height,
+                             .depth     = depth,
+                             .pitch     = pitch,
+                             .pages     = pages,
+                             .page_size = size,
+                             .native    = native };
+    take_bitmap(&fresh, &shape);
 
     /* Programs find the new pixels where the old ones were. */
     unmap_public(old.ram_pages);
@@ -404,10 +486,25 @@ video_rect_t bitmap_area(void) {
  * @param regs  the registers
  */
 void bitmap_put_regs(screen_regs_t *regs) {
-    regs->width  = geometry.width;
-    regs->height = geometry.height;
-    regs->depth  = geometry.depth;
-    regs->pitch  = geometry.pitch;
+    regs->width     = geometry.width;
+    regs->height    = geometry.height;
+    regs->depth     = geometry.depth;
+    regs->pitch     = geometry.pitch;
+    regs->pages     = geometry.pages;
+    regs->page_size = geometry.page_size;
+
+    /* The page registers take any page there is; another value is put back. */
+    work               = regs->work_page < geometry.pages ? regs->work_page : work;
+    visible            = regs->visible_page < geometry.pages ? regs->visible_page : visible;
+    regs->work_page    = work;
+    regs->visible_page = visible;
+}
+
+/**
+ * Has the card show a native bitmap's visible page.
+ */
+void bitmap_show_native(void) {
+    display_show_bitmap(&geometry, (uint64_t)visible * geometry.page_size);
 }
 
 /**
@@ -436,7 +533,7 @@ static void draw_pixel(uint32_t x, uint32_t y, uint32_t rgb) {
  * @param full  redraw every pixel
  */
 static void refresh_row(uint32_t y, bool full) {
-    const uint8_t *src  = mem.ram + (size_t)y * geometry.pitch;
+    const uint8_t *src  = page_pixels(visible) + (size_t)y * geometry.pitch;
     uint8_t       *seen = mem.shown + (size_t)y * geometry.pitch;
     if (!full && memcmp(src, seen, geometry.pitch) == 0) {
         return;
@@ -462,12 +559,13 @@ static void invalidate_cell(uint32_t i) {
         return;
     }
 
-    uint32_t bytes = geometry.depth / 8;
-    uint32_t first = (i % cols) * 8 * bytes;
+    const uint8_t *ram   = page_pixels(visible);
+    uint32_t       bytes = geometry.depth / 8;
+    uint32_t       first = (i % cols) * 8 * bytes;
     for (uint32_t j = 0; j < 8; j++) {
         size_t row = (size_t)((i / cols) * 8 + j) * geometry.pitch;
         for (uint32_t k = first; k < first + 8 * bytes; k++) {
-            mem.shown[row + k] = (uint8_t)~mem.ram[row + k];
+            mem.shown[row + k] = (uint8_t)~ram[row + k];
         }
     }
 }
@@ -481,7 +579,7 @@ static void draw_cursor(uint32_t i) {
     uint32_t x0 = (i % cols) * 8, y0 = (i / cols) * 8;
 
     for (uint32_t y = y0; y < y0 + 8; y++) {
-        const uint8_t *src = mem.ram + (size_t)y * geometry.pitch;
+        const uint8_t *src = page_pixels(visible) + (size_t)y * geometry.pitch;
         for (uint32_t x = x0; x < x0 + 8; x++) {
             draw_pixel(x, y, pixel_rgb(read_pixel(src, x), shown_palette) ^ 0xFFFFFF);
         }
@@ -499,7 +597,7 @@ void bitmap_cursor_off(void) {
 
     uint32_t x0 = (cursor_cell % cols) * 8, y0 = (cursor_cell / cols) * 8;
     for (uint32_t k = 0; k < 64; k++) {
-        uint8_t *row = mem.ram + (size_t)(y0 + k / 8) * geometry.pitch;
+        uint8_t *row = page_pixels(cursor_page) + (size_t)(y0 + k / 8) * geometry.pitch;
         if (read_pixel(row, x0 + k % 8) == cursor_drawn[k]) {
             write_pixel(row, x0 + k % 8, cursor_saved[k]);
         }
@@ -508,18 +606,20 @@ void bitmap_cursor_off(void) {
 }
 
 /**
- * Draws the cursor into a native bitmap's pixels: the cell's colours
+ * Draws the cursor into a native bitmap's visible page: the cell's colours
  * swapped, and every other pixel inverted.
  *
  * @param i  the cell's index
  */
 static void cursor_on(uint32_t i) {
-    uint32_t x0 = (i % cols) * 8, y0 = (i / cols) * 8;
-    uint32_t fg = to_pixel(mem.cells[i].fg), bg = to_pixel(mem.cells[i].bg);
-    uint32_t all = geometry.depth == 32 ? 0xFFFFFF : (1u << geometry.depth) - 1;
+    screen_cell_t c  = page_cells(visible)[i];
+    uint32_t      x0 = (i % cols) * 8, y0 = (i / cols) * 8;
+    uint32_t      fg = to_pixel(c.fg), bg = to_pixel(c.bg);
+    uint32_t      all = geometry.depth == 32 ? 0xFFFFFF : (1u << geometry.depth) - 1;
 
+    cursor_page = visible;
     for (uint32_t k = 0; k < 64; k++) {
-        uint8_t *row    = mem.ram + (size_t)(y0 + k / 8) * geometry.pitch;
+        uint8_t *row    = page_pixels(visible) + (size_t)(y0 + k / 8) * geometry.pitch;
         uint32_t v      = read_pixel(row, x0 + k % 8);
         cursor_saved[k] = v;
         cursor_drawn[k] = v == fg ? bg : v == bg ? fg : v ^ all;
@@ -552,7 +652,7 @@ static void native_refresh(uint32_t cell) {
         display_set_palette(video_regs()->palette);
     }
 
-    if (cell != cursor_cell) {
+    if (cell != cursor_cell || visible != cursor_page) {
         bitmap_cursor_off();
         if (cell != VIDEO_NO_CELL) {
             cursor_on(cell);
@@ -629,14 +729,15 @@ void bitmap_put_char(uint32_t col, uint32_t row, screen_cell_t c) {
     if (col >= cols || row >= rows) {
         return;
     }
-    uint64_t flags              = hold_cursor();
-    mem.cells[row * cols + col] = c;
+    uint64_t flags                     = hold_cursor();
+    uint32_t page                      = work_page();
+    page_cells(page)[row * cols + col] = c;
 
     /* Bit 0 of a glyph byte is its leftmost pixel. */
     const uint8_t *glyph = font8x8[c.ch < 128 ? c.ch : '?'];
     uint32_t       fg = to_pixel(c.fg), bg = to_pixel(c.bg);
     for (uint32_t gy = 0; gy < 8; gy++) {
-        uint8_t *line = mem.ram + (size_t)(row * 8 + gy) * geometry.pitch;
+        uint8_t *line = page_pixels(page) + (size_t)(row * 8 + gy) * geometry.pitch;
         for (uint32_t gx = 0; gx < 8; gx++) {
             write_pixel(line, col * 8 + gx, (glyph[gy] >> gx) & 1 ? fg : bg);
         }
@@ -655,19 +756,20 @@ screen_cell_t bitmap_get_char(uint32_t col, uint32_t row) {
     if (col >= cols || row >= rows) {
         return (screen_cell_t){ 0, 0, 0, 0 };
     }
-    return mem.cells[row * cols + col];
+    return page_cells(work_page())[row * cols + col];
 }
 
 /**
- * Fills rows of the bitmap with one colour.
+ * Fills rows of a page with one colour.
  *
- * @param first  the first pixel row
- * @param count  how many rows
- * @param v      the pixel value
+ * @param pixels  the page's pixels
+ * @param first   the first pixel row
+ * @param count   how many rows
+ * @param v       the pixel value
  */
-static void fill_rows(uint32_t first, uint32_t count, uint32_t v) {
+static void fill_rows(uint8_t *pixels, uint32_t first, uint32_t count, uint32_t v) {
     for (uint32_t y = first; y < first + count; y++) {
-        uint8_t *line = mem.ram + (size_t)y * geometry.pitch;
+        uint8_t *line = pixels + (size_t)y * geometry.pitch;
         for (uint32_t x = 0; x < geometry.width; x++) {
             write_pixel(line, x, v);
         }
@@ -677,20 +779,22 @@ static void fill_rows(uint32_t first, uint32_t count, uint32_t v) {
 /**
  * Fills character cells with spaces in the given colours, without drawing.
  *
+ * @param cells  a page's cells
  * @param first  index of the first cell
  * @param count  number of cells
  * @param fg     text colour
  * @param bg     background colour
  */
-static void blank_cells(uint32_t first, uint32_t count, uint32_t fg, uint32_t bg) {
+static void blank_cells(screen_cell_t *cells, uint32_t first, uint32_t count, uint32_t fg,
+                        uint32_t bg) {
     for (uint32_t i = first; i < first + count; i++) {
-        mem.cells[i] = (screen_cell_t){ ' ', fg, bg, 0 };
+        cells[i] = (screen_cell_t){ ' ', fg, bg, 0 };
     }
 }
 
 /**
- * Clears the bitmap to a background colour and forgets its characters, for
- * clearing the screen while the bitmap is shown.
+ * Clears the work page to a background colour and forgets its characters,
+ * for clearing the screen while the bitmap is shown.
  *
  * @param fg  text colour for the blank cells
  * @param bg  the background, in the bitmap's colour form
@@ -700,13 +804,14 @@ void bitmap_clear_text(uint32_t fg, uint32_t bg) {
         return;
     }
     uint64_t flags = hold_cursor();
-    fill_rows(0, geometry.height, to_pixel(bg));
-    blank_cells(0, cols * rows, fg, bg);
+    uint32_t page  = work_page();
+    fill_rows(page_pixels(page), 0, geometry.height, to_pixel(bg));
+    blank_cells(page_cells(page), 0, cols * rows, fg, bg);
     cpu_irq_restore(flags);
 }
 
 /**
- * Moves the bitmap up by one character row (8 pixels) and clears the
+ * Moves the work page up by one character row (8 pixels) and clears the
  * bottom, for text scrolling while the bitmap is shown.
  *
  * @param fg  text colour for the new bottom row
@@ -718,13 +823,36 @@ void bitmap_scroll_up(uint32_t fg, uint32_t bg) {
     }
 
     /* The pixels: everything below the top 8 rows moves up. */
-    uint64_t flags = hold_cursor();
-    size_t   keep  = (size_t)(geometry.height - 8) * geometry.pitch;
-    memmove(mem.ram, mem.ram + 8 * (size_t)geometry.pitch, keep);
-    fill_rows(geometry.height - 8, 8, to_pixel(bg));
+    uint64_t       flags  = hold_cursor();
+    uint32_t       page   = work_page();
+    uint8_t       *pixels = page_pixels(page);
+    screen_cell_t *cells  = page_cells(page);
+    size_t         keep   = (size_t)(geometry.height - 8) * geometry.pitch;
+    memmove(pixels, pixels + 8 * (size_t)geometry.pitch, keep);
+    fill_rows(pixels, geometry.height - 8, 8, to_pixel(bg));
 
     /* The characters: one row of cells. */
-    memmove(mem.cells, mem.cells + cols, (size_t)(rows - 1) * cols * sizeof(screen_cell_t));
-    blank_cells((rows - 1) * cols, cols, fg, bg);
+    memmove(cells, cells + cols, (size_t)(rows - 1) * cols * sizeof(screen_cell_t));
+    blank_cells(cells, (rows - 1) * cols, cols, fg, bg);
     cpu_irq_restore(flags);
+}
+
+/**
+ * Copies one page onto another, its characters too, as FreeBASIC's
+ * SCREENCOPY. Interrupts stay on: a large page takes a while. A cursor in
+ * the page copied onto is drawn again by the next refresh.
+ *
+ * @param from  the page copied
+ * @param to    the page copied onto
+ * @return      false if either is not a page
+ */
+bool video_copy_page(uint32_t from, uint32_t to) {
+    if (from >= geometry.pages || to >= geometry.pages) {
+        return false;
+    }
+    if (from != to) {
+        memcpy(page_pixels(to), page_pixels(from), (size_t)geometry.pitch * geometry.height);
+        memcpy(page_cells(to), page_cells(from), (size_t)cols * rows * sizeof(screen_cell_t));
+    }
+    return true;
 }

@@ -418,6 +418,14 @@ bool token_runtime(token_type_t type) {
     case TOK_EOF:
     case TOK_SCREENPTR:
     case TOK_SCREENLIST:
+    case TOK_SCREENSET:
+    case TOK_SCREENCOPY:
+    case TOK_SCREENSYNC:
+    case TOK_FLIP:
+    case TOK_PCOPY:
+    case TOK_INP:
+    case TOK_OUT:
+    case TOK_WAIT:
     case TOK_ERFN:
     case TOK_ERL:
     case TOK_ERMN:

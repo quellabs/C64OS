@@ -24,24 +24,25 @@ static const uint32_t text_colors[16] = {
     0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
 };
 
-/* FreeBASIC's graphics modes: the size of SCREEN 1 to 21 (0: none). */
-static const uint16_t mode_sizes[22][2] = {
-    [1] = { 320,  200  },
-      [2] = { 640,  200  },
-      [7] = { 320,  200  },
-      [8] = { 640,  200  },
-    [9] = { 640,  350  },
-      [11] = { 640,  480  },
-      [12] = { 640,  480  },
-      [13] = { 320,  200  },
-    [14] = { 320,  240  },
-      [15] = { 400,  300  },
-      [16] = { 512,  384  },
-      [17] = { 640,  400  },
-    [18] = { 640,  480  },
-      [19] = { 800,  600  },
-      [20] = { 1024, 768  },
-      [21] = { 1280, 1024 },
+/* FreeBASIC's graphics modes: the size of SCREEN 1 to 21 (0: none) and
+ * the pages it has when SCREEN names none (gfxlib2, gfx_screen.c). */
+static const uint16_t mode_sizes[22][3] = {
+    [1] = { 320,  200,  8 },
+      [2] = { 640,  200,  1 },
+      [7] = { 320,  200,  8 },
+    [8] = { 640,  200,  4 },
+      [9] = { 640,  350,  2 },
+      [11] = { 640,  480,  1 },
+    [12] = { 640,  480,  1 },
+      [13] = { 320,  200,  1 },
+      [14] = { 320,  240,  1 },
+    [15] = { 400,  300,  1 },
+      [16] = { 512,  384,  1 },
+      [17] = { 640,  400,  1 },
+    [18] = { 640,  480,  1 },
+      [19] = { 800,  600,  1 },
+      [20] = { 1024, 768,  1 },
+    [21] = { 1280, 1024, 1 },
 };
 
 /**
@@ -124,19 +125,26 @@ void graphics_reset_palette(interp_t *in) {
  * @param width   pixels across
  * @param height  pixels down
  * @param depth   bits per pixel: 8, 16 or 32
+ * @param pages   how many pages, 1 to SCREEN_PAGES_MAX
  * @param line    the program line, for errors
  */
-static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth, uint32_t line) {
+static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth, int64_t pages,
+                      uint32_t line) {
     bool fits = width >= SCREEN_BITMAP_MIN && width <= SCREEN_BITMAP_MAX
                 && height >= SCREEN_BITMAP_MIN && height <= SCREEN_BITMAP_MAX
-                && (depth == 8 || depth == 16 || depth == 32);
+                && (depth == 8 || depth == 16 || depth == 32) && pages <= SCREEN_PAGES_MAX;
     if (!fits) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, line);
     }
-    graphics_t *g = &in->graphics;
-    int64_t     r = in->io->gfx_set(in->io, (uint32_t)width, (uint32_t)height, (uint32_t)depth);
+    graphics_t       *g    = &in->graphics;
+    kernal_gfx_info_t info = { 0 };
+    int64_t r = in->io->gfx_set(in->io, (uint32_t)width, (uint32_t)height, (uint32_t)depth,
+                                (uint32_t)pages);
     if (r == 0) {
         r = in->io->gfx_mode(in->io, SCREEN_MODE_BITMAP);
+    }
+    if (r == 0) {
+        r = in->io->gfx_info(in->io, &info);
     }
     if (r == 0) {
         r = in->io->gfx_surface(in->io, &g->surface);
@@ -144,6 +152,12 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
     if (r < 0) {
         kernal_error(in, r, line);
     }
+
+    /* Page 0 is drawn on and shown; the palette ports start at entry 0. */
+    g->pages     = info.pages;
+    g->page_size = info.page_size;
+    g->work = g->visible = 0;
+    g->dac_index = g->dac_part = g->dac_levels = 0;
 
     /* Text mode's colours are kept for when it comes back. */
     if (!g->shown) {
@@ -162,20 +176,34 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
 }
 
 /**
- * Works out the arguments past the size and depth, which change nothing:
- * the pages (there is one), the flags (fbc's window and driver choices)
- * and the refresh rate (60).
+ * Works out the arguments past the pages, which change nothing: the flags
+ * (fbc's window and driver choices) and the refresh rate (60).
  *
  * @param in    the interpreter
  * @param node  the COMMAND
  * @param from  the first of them, from 0
  */
 static void ignored_arguments(interp_t *in, const ast_node_t *node, uint32_t from) {
-    for (uint32_t i = from; i < from + 3; i++) {
+    for (uint32_t i = from; i < from + 2; i++) {
         if (argument(node, i)) {
             eval_integer(in, argument(node, i));
         }
     }
+}
+
+/**
+ * The pages SCREEN or SCREENRES asks for: none or 0 and less is the
+ * mode's own number, as fbc's.
+ *
+ * @param in      the interpreter
+ * @param node    the COMMAND
+ * @param i       the pages' argument, from 0
+ * @param normal  the mode's own number
+ * @return        the pages
+ */
+static int64_t pages_argument(interp_t *in, const ast_node_t *node, uint32_t i, int64_t normal) {
+    int64_t pages = argument(node, i) ? eval_integer(in, argument(node, i)) : 0;
+    return pages > 0 ? pages : normal;
 }
 
 /**
@@ -188,15 +216,17 @@ static void ignored_arguments(interp_t *in, const ast_node_t *node, uint32_t fro
 static void screen(interp_t *in, const ast_node_t *node) {
     int64_t mode  = eval_integer(in, required(in, node, 0));
     int64_t depth = argument(node, 1) ? eval_integer(in, argument(node, 1)) : 8;
-    ignored_arguments(in, node, 2);
+    int64_t known = mode > 0 && mode <= 21 ? mode : 0;
+    int64_t pages = pages_argument(in, node, 2, mode_sizes[known][2]);
+    ignored_arguments(in, node, 3);
     if (mode == 0) {
         graphics_text(in);
         return;
     }
-    if (mode < 0 || mode > 21 || mode_sizes[mode][0] == 0) {
+    if (!known || mode_sizes[mode][0] == 0) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
-    open_mode(in, mode_sizes[mode][0], mode_sizes[mode][1], depth, node->line);
+    open_mode(in, mode_sizes[mode][0], mode_sizes[mode][1], depth, pages, node->line);
 
     /* CIRCLE's aspect, as fbc's: a mode's pixels are as tall as a 4:3
      * screen makes them. */
@@ -244,11 +274,26 @@ static void palette(interp_t *in, const ast_node_t *node) {
         if (bgr & 0xC0C0C0) {
             interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
         }
-        r = (bgr & 0x3F) << 2 | (bgr & 0x3F) >> 4;
-        g = (bgr >> 8 & 0x3F) << 2 | (bgr >> 8 & 0x3F) >> 4;
-        b = (bgr >> 16 & 0x3F) << 2 | (bgr >> 16 & 0x3F) >> 4;
+        in->io->palette_set(in->io, index, graphics_dac(bgr));
+        return;
     }
     in->io->palette_set(in->io, index, r << 16 | g << 8 | b);
+}
+
+/**
+ * A colour as the VGA's DAC takes it, &HBBGGRR with 6 bits each (PALETTE
+ * index, colour; the palette ports), as 0x00RRGGBB: each level stretched
+ * to 8 bits, 63 to 255.
+ *
+ * @param bgr  the colour
+ * @return     the colour, 0x00RRGGBB
+ */
+uint32_t graphics_dac(uint32_t bgr) {
+    uint32_t r = bgr & 0x3F, g = bgr >> 8 & 0x3F, b = bgr >> 16 & 0x3F;
+    r = r << 2 | r >> 4;
+    g = g << 2 | g >> 4;
+    b = b << 2 | b >> 4;
+    return r << 16 | g << 8 | b;
 }
 
 /**
@@ -349,8 +394,9 @@ cell_t graphics_list(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Whether bytes are all in the bitmap shown, SCREENPTR's: its rows, pitch
- * bytes each.
+ * Whether bytes are all in the bitmap's pages, SCREENPTR's and the
+ * others': the work page is SCREENPTR's now, another may be after
+ * SCREENSET.
  *
  * @param in       the interpreter
  * @param address  the first byte
@@ -358,10 +404,11 @@ cell_t graphics_list(interp_t *in, const ast_node_t *node) {
  * @return         true if they are
  */
 bool graphics_holds(const interp_t *in, uint64_t address, uint64_t size) {
-    const gfx_surface_t *s     = &in->graphics.surface;
-    uint64_t             start = (uint64_t)(uintptr_t)s->pixels;
-    uint64_t             bytes = (uint64_t)s->pitch * s->height;
-    return in->graphics.shown && s->pixels && address >= start && size <= bytes
+    const graphics_t *g = &in->graphics;
+    uint64_t start      = (uint64_t)(uintptr_t)g->surface.pixels - (uint64_t)g->work * g->page_size;
+    uint64_t bytes =
+        (uint64_t)(g->pages - 1) * g->page_size + (uint64_t)g->surface.pitch * g->surface.height;
+    return g->shown && g->surface.pixels && address >= start && size <= bytes
            && address - start <= bytes - size;
 }
 
@@ -380,8 +427,9 @@ void exec_graphics_command(interp_t *in, const ast_node_t *node) {
         int64_t width  = eval_integer(in, required(in, node, 0));
         int64_t height = eval_integer(in, required(in, node, 1));
         int64_t depth  = argument(node, 2) ? eval_integer(in, argument(node, 2)) : 8;
-        ignored_arguments(in, node, 3);
-        open_mode(in, width, height, depth, node->line);
+        int64_t pages  = pages_argument(in, node, 3, 1);
+        ignored_arguments(in, node, 4);
+        open_mode(in, width, height, depth, pages, node->line);
         in->graphics.aspect = 1; /* square pixels, as fbc's SCREENRES */
         break;
     }

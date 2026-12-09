@@ -88,6 +88,14 @@ typedef struct {
     uint32_t      text_fg, text_bg; /* text mode's colours, while graphics are shown */
     uint32_t      palette[256];     /* the default palette, for PALETTE on its own */
 
+    /* The bitmap's pages (pages.c): surface is the work page. */
+    uint32_t pages, page_size; /* how many, and bytes from one to the next */
+    uint32_t work, visible;    /* drawn on, and shown */
+
+    /* The VGA's palette ports, &H3C7 to &H3C9 (ports.c): the entry, which
+     * of its red, green and blue is next, and the levels written so far. */
+    uint32_t dac_index, dac_part, dac_levels;
+
     /* SCREENLIST's list: the display's real modes in one depth, as
      * width SHL 16 OR height, smallest first, and the next to give. */
     uint32_t modes[KERNAL_DISPLAY_MODES_MAX];

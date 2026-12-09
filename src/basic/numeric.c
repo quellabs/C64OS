@@ -336,6 +336,14 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_VALINT:
     case TOK_IMAGEINFO:
     case TOK_SCREENLIST:
+    case TOK_SCREENSET:
+    case TOK_SCREENCOPY:
+    case TOK_FLIP:
+    case TOK_PCOPY:
+    case TOK_SCREENSYNC:
+    case TOK_INP:
+    case TOK_OUT:
+    case TOK_WAIT:
         return TOK_LONG;
     case TOK_FILEATTR:
     case TOK_LEN:

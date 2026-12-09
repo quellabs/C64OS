@@ -59,6 +59,8 @@ typedef struct {
     uint32_t width, height; /* in pixels; 0 if there is no bitmap */
     uint32_t depth;         /* bits per pixel: 8, 16 or 32 */
     uint32_t pitch;         /* bytes per row */
+    uint32_t pages;         /* pages of that size, one after another */
+    uint32_t page_size;     /* bytes from one page to the next: whole memory pages */
     bool     native;        /* in the graphics card's memory, shown as a mode of its own */
 } video_bitmap_t;
 
@@ -88,8 +90,9 @@ typedef struct {
     uint32_t    width, height, depth; /* the mode it shows now */
 } video_display_t;
 
-bool video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth);
-bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, bool native);
+bool video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages);
+bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages, bool native);
+bool video_copy_page(uint32_t from, uint32_t to);
 const video_bitmap_t *video_bitmap(void);
 
 bool    video_display_add(device_t *device, display_t *display);

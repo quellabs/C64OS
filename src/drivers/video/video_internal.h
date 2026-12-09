@@ -32,6 +32,7 @@ video_rect_t bitmap_area(void);
 void         bitmap_put_regs(screen_regs_t *regs);
 void         bitmap_refresh(bool full, uint32_t cursor_col, uint32_t cursor_row, bool cursor);
 bool         bitmap_native(void);
+void         bitmap_show_native(void);
 void         bitmap_cursor_off(void);
 
 uint32_t      bitmap_cols(void);
@@ -42,9 +43,10 @@ void          bitmap_clear_text(uint32_t fg, uint32_t bg);
 void          bitmap_scroll_up(uint32_t fg, uint32_t bg);
 
 bool     display_can_show(uint32_t width, uint32_t height, uint32_t depth);
+bool     display_fits_pages(uint32_t pitch, uint32_t pages, uint32_t page_size);
 uint8_t *display_vram(void);
 void     display_show_text(void);
-void     display_show_bitmap(const video_bitmap_t *bitmap);
+void     display_show_bitmap(const video_bitmap_t *bitmap, uint64_t start);
 void     display_set_palette(const uint32_t *palette);
 
 #endif

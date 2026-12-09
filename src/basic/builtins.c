@@ -76,6 +76,14 @@ static const builtin_t builtins[] = {
     { TOK_ERMN,         D, 0, 0,  "",                                 0                      },
     { TOK_SCREENPTR,    D, 0, 0,  "",                                 0                      },
     { TOK_SCREENLIST,   D, 0, 1,  "D",                                0                      },
+    { TOK_SCREENSET,    D, 0, 2,  "dd",                               BUILTIN_OMIT           },
+    { TOK_SCREENCOPY,   D, 0, 2,  "dd",                               BUILTIN_OMIT           },
+    { TOK_FLIP,         D, 0, 2,  "dd",                               BUILTIN_OMIT           },
+    { TOK_PCOPY,        D, 0, 2,  "dd",                               BUILTIN_OMIT           },
+    { TOK_SCREENSYNC,   D, 0, 0,  "",                                 0                      },
+    { TOK_INP,          D, 1, 1,  "D",                                0                      },
+    { TOK_OUT,          D, 2, 2,  "DD",                               0                      },
+    { TOK_WAIT,         D, 2, 3,  "DDd",                              BUILTIN_OMIT           },
     { TOK_IMAGECREATE,  D, 2, 4,  "DDdd",                             BUILTIN_OMIT           },
     { TOK_IMAGEINFO,    D, 1, 7,  "DVVVVVV",                          BUILTIN_OMIT           },
 
@@ -106,7 +114,8 @@ static const builtin_t builtins[] = {
  * function gives the error's number. STOP and SYSTEM end the program,
  * as END does: in fbc they are run-time SUBs that take its exit code.
  * file.bi's other functions as
- * statements are called, their value let go (AST_DISCARD); LOCATE's
+ * statements are called, their value let go (AST_DISCARD), as are the
+ * pages' and ports' (SCREENSET, FLIP, OUT and the others); LOCATE's
  * function gives where the cursor went. */
 static const builtin_t commands[] = {
     { TOK_BORDER,       N, 1, 1, "D",       0            },
@@ -124,6 +133,7 @@ static const builtin_t commands[] = {
     { TOK_FILEDATETIME, N, 1, 1, "Z",       0            },
     { TOK_FILEFLUSH,    N, 0, 2, "DD",      BUILTIN_OMIT },
     { TOK_FILELEN,      N, 1, 1, "Z",       0            },
+    { TOK_FLIP,         N, 0, 2, "dd",      BUILTIN_OMIT },
     { TOK_FILESETEOF,   N, 1, 1, "D",       0            },
     { TOK_HELP,         N, 0, 0, "",        0            },
     { TOK_IMAGEDESTROY, N, 1, 1, "D",       0            },
@@ -134,20 +144,26 @@ static const builtin_t commands[] = {
     { TOK_MKDIR,        N, 1, 1, "S",       0            },
     { TOK_NAME,         N, 2, 2, "SS",      0            },
     { TOK_NEW,          N, 0, 0, "",        0            },
+    { TOK_OUT,          N, 2, 2, "DD",      0            },
     { TOK_PALETTE,      N, 0, 4, "DDDD",    0            },
+    { TOK_PCOPY,        N, 0, 2, "dd",      BUILTIN_OMIT },
     { TOK_POKE,         N, 2, 2, "DD",      0            },
     { TOK_POKE32,       N, 2, 2, "DD",      0            },
     { TOK_RANDOMIZE,    N, 0, 2, "DD",      BUILTIN_OMIT },
     { TOK_RMDIR,        N, 1, 1, "S",       0            },
     { TOK_RUN,          N, 0, 0, "",        0            },
     { TOK_SCREEN,       N, 1, 5, "Ddddd",   BUILTIN_OMIT },
+    { TOK_SCREENCOPY,   N, 0, 2, "dd",      BUILTIN_OMIT },
     { TOK_SCREENINFO,   N, 0, 7, "VVVVVVT", BUILTIN_OMIT },
     { TOK_SCREENLOCK,   N, 0, 0, "",        0            },
     { TOK_SCREENRES,    N, 2, 6, "DDdddd",  BUILTIN_OMIT },
+    { TOK_SCREENSET,    N, 0, 2, "dd",      BUILTIN_OMIT },
+    { TOK_SCREENSYNC,   N, 0, 0, "",        0            },
     { TOK_SCREENUNLOCK, N, 0, 0, "",        0            },
     { TOK_SLEEP,        N, 0, 1, "D",       0            },
     { TOK_STOP,         N, 0, 1, "D",       0            },
     { TOK_SYSTEM,       N, 0, 1, "D",       0            },
+    { TOK_WAIT,         N, 2, 3, "DDd",     BUILTIN_OMIT },
 };
 
 /**

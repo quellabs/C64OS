@@ -3,9 +3,10 @@
 *Partly built. The Bochs VBE extension (`src/kxt/bochsvbe`, `BOCHSVBE.KXT`)
 and native bitmaps work: a bitmap the card can show is a real video mode in
 its memory. `SHOW DISPLAYS`, `SHOW DISPLAY` and `SCREENLIST` list the
-modes. Still to come: tracking written pages for offscreen bitmaps
-(they are still compared row by row on every tick),
-`SCREENLOCK`, `SCREENSYNC`, pages, and the GOP driver's copy on a switch.
+modes, and pages (`SCREENSET`, `SCREENCOPY`, `FLIP`, `PCOPY`) and
+`SCREENSYNC` work. Still to come: tracking written pages for offscreen
+bitmaps (they are still compared row by row on every tick), `SCREENLOCK`,
+and the GOP driver's copy on a switch.
 With the GOP driver every bitmap is offscreen, as before.*
 
 Programs see the screen as memory (docs/memory-map.md): registers at
@@ -211,11 +212,20 @@ When a program ends, its caller's mode and bitmap come back the same way.
   bitmap: while the screen is locked the tick does not draw it, and
   unlocking shows everything drawn meanwhile at once, so a frame shows
   whole. A native bitmap has nothing to hold back.
-- `SCREENSYNC` waits for the next tick. QEMU's standard VGA has no vertical
-  blank interrupt, so the tick is the frame.
-- Pages (`SCREENSET`, `FLIP`, `PCOPY`) fit the VRAM layout: each page is
-  one more part of VRAM, and `FLIP` sets `Y_OFFSET`, with no copy. They
-  come later.
+- `SCREENSYNC` (`KERNAL_GFX_SYNC`) waits for the next tick. QEMU's
+  standard VGA has no vertical blank interrupt, so the tick is the frame.
+- Pages: a bitmap has 1 to 256 pages of the same size, one after another
+  in the bitmap's memory, each starting on a 4 KiB page. The screen
+  registers name the work page (where the kernel's text goes) and the
+  visible page, which the tick takes at its start, so a page shows from
+  the next frame on, whole. A native bitmap's pages all lie in VRAM below
+  the text screen, and showing another one is the same mode from another
+  start: the Bochs extension only moves `X_OFFSET` and `Y_OFFSET`, a real
+  flip, with nothing copied. A native bitmap needs all its pages to fit,
+  and the last one to start within the card's reach (`max_start_rows`);
+  otherwise it is offscreen, and the tick draws the visible page.
+  `SCREENCOPY` (`KERNAL_GFX_COPY`) copies one page onto another, with the
+  text printed on it.
 
 ## Each program its own screen (milestone 5)
 

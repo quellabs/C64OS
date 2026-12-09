@@ -93,16 +93,20 @@ no call needed. The layout is in `src/shared/screen.h`; text colours are
 `0x00RRGGBB`, so any colour can be used. The registers and text
 memory sit low so their addresses are short to type (`POKE $10000,65` puts
 an A in the top-left corner); the bitmap sits high, where there is room for
-four pages of the largest bitmap (4096x4096 at 32 bits, 64 MiB each), for
-`SCREENSET` and `FLIP` later. It is address space only: just the pages the
-current bitmap uses are mapped.
+four pages of the largest bitmap (4096x4096 at 32 bits, 64 MiB each), and
+as many of smaller ones (`SCREENSET`). It is address space only: just the
+memory the current bitmap uses is mapped.
 
 - **Registers** (`0x00001000`, 32-bit each): `+0x00` mode (0 text, 1
   bitmap), `+0x04` border colour, `+0x08`/`+0x0C` cursor column and row,
   `+0x10` cursor on, then read-only: `+0x14` columns, `+0x18` rows,
   `+0x1C`/`+0x20` bitmap width and height (height 0: no bitmap), `+0x24`
   bitmap depth (8, 16 or 32 bits per pixel), `+0x28` bitmap pitch (bytes per
-  row). The kernel puts the read-only ones back if they are written. At
+  row), `+0x2C` pages, `+0x30` page size (bytes from one page to the
+  next), then writable again: `+0x34` the work page (where the kernel's
+  text goes), `+0x38` the visible page (shown from the next frame on). The
+  kernel puts the read-only ones back if they are written, and a page
+  number there is no page for. At
   `+0x100`: the palette, 256 colours as `0x00RRGGBB`, used by an 8-bit
   bitmap; it starts as the VGA's (and FreeBASIC's) default, and writing an
   entry changes that colour on screen.
@@ -110,7 +114,8 @@ current bitmap uses are mapped.
   row: `+0` character code, `+4` text colour, `+8` background colour, `+12`
   reserved (0). Cell (column, row) is at `0x00010000 + (row * columns +
   column) * 16`.
-- **Bitmap** (`0xD0000000`): `height` rows of `pitch` bytes, top row first.
+- **Bitmap** (`0xD0000000`): `height` rows of `pitch` bytes, top row first;
+  page `n` at `0xD0000000 + n * page size`.
   A program picks its size (8 to 4096 pixels each way) and depth with
   `k_gfx_set`, like FreeBASIC's `SCREENRES`; it starts at 8x8 pixels per
   text cell, 32 bits. A pixel is, by depth: 32 bits `0x00RRGGBB`; 16 bits

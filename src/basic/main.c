@@ -485,17 +485,71 @@ static int64_t io_gfx_mode(basic_io_t *io, int mode) {
 }
 
 /**
- * Gives the bitmap a new size and depth.
+ * Gives the bitmap a new size, depth and number of pages.
  *
  * @param io      the machine
  * @param width   pixels across
  * @param height  pixels down
  * @param depth   bits per pixel
+ * @param pages   how many pages
  * @return        0, or a KERNAL_ERR_* code
  */
-static int64_t io_gfx_set(basic_io_t *io, uint32_t width, uint32_t height, uint32_t depth) {
+static int64_t io_gfx_set(basic_io_t *io, uint32_t width, uint32_t height, uint32_t depth,
+                          uint32_t pages) {
     (void)io;
-    return k_gfx_set(width, height, depth);
+    return k_gfx_set(width, height, depth, pages);
+}
+
+/**
+ * Describes the bitmap: its size, depth and pages.
+ *
+ * @param io    the machine
+ * @param info  receives the description
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_gfx_info(basic_io_t *io, kernal_gfx_info_t *info) {
+    (void)io;
+    return k_gfx_info(info);
+}
+
+/**
+ * Names the work and the visible page in the screen registers: the
+ * kernel's text goes to the one at once, the screen shows the other from
+ * the next frame on.
+ *
+ * @param io       the machine
+ * @param work     the work page
+ * @param visible  the visible page
+ */
+static void io_gfx_page(basic_io_t *io, uint32_t work, uint32_t visible) {
+    (void)io;
+    volatile screen_regs_t *regs = (volatile screen_regs_t *)SCREEN_REGS_BASE;
+    regs->work_page              = work;
+    regs->visible_page           = visible;
+}
+
+/**
+ * Copies a page of the bitmap onto another.
+ *
+ * @param io    the machine
+ * @param from  the page copied
+ * @param to    the page copied onto
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t io_gfx_copy(basic_io_t *io, uint32_t from, uint32_t to) {
+    (void)io;
+    return k_gfx_copy(from, to);
+}
+
+/**
+ * Waits for the next frame.
+ *
+ * @param io  the machine
+ * @return    0
+ */
+static int64_t io_gfx_sync(basic_io_t *io) {
+    (void)io;
+    return k_gfx_sync();
 }
 
 /**
@@ -571,6 +625,10 @@ static basic_io_t machine = {
     .display     = io_display,
     .gfx_mode    = io_gfx_mode,
     .gfx_set     = io_gfx_set,
+    .gfx_info    = io_gfx_info,
+    .gfx_page    = io_gfx_page,
+    .gfx_copy    = io_gfx_copy,
+    .gfx_sync    = io_gfx_sync,
     .gfx_surface = io_gfx_surface,
     .palette_get = io_palette_get,
     .palette_set = io_palette_set,

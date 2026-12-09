@@ -413,9 +413,10 @@ static int64_t program_call(uint64_t number, uint64_t a1, uint64_t a2) {
  * @param a1      first argument
  * @param a2      second argument
  * @param a3      third argument
+ * @param a4      fourth argument
  * @return        the call's result
  */
-static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3) {
+static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
     switch (number) {
     case KERNAL_GFX_MODE:
         return graphics_mode((int32_t)a1);
@@ -426,7 +427,11 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
         graphics_info((kernal_gfx_info_t *)(uintptr_t)a1);
         return 0;
     case KERNAL_GFX_SET:
-        return graphics_set((uint32_t)a1, (uint32_t)a2, (uint32_t)a3);
+        return graphics_set((uint32_t)a1, (uint32_t)a2, (uint32_t)a3, (uint32_t)a4);
+    case KERNAL_GFX_COPY:
+        return graphics_copy((uint32_t)a1, (uint32_t)a2);
+    case KERNAL_GFX_SYNC:
+        return graphics_sync();
     default:
         return KERNAL_ERR_BAD_ARGUMENT;
     }
@@ -445,8 +450,6 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
  */
 ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3,
                                    uint64_t a4) {
-    (void)a4; /* the jump table passes four; no call takes a fourth yet */
-
     if (number <= KERNAL_TICKS) {
         return console_call(number, a1, a2, a3);
     }
@@ -479,7 +482,9 @@ ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, ui
     case KERNAL_GFX_MODE:
     case KERNAL_GFX_INFO:
     case KERNAL_GFX_SET:
-        return (uint64_t)graphics_call(number, a1, a2, a3);
+    case KERNAL_GFX_COPY:
+    case KERNAL_GFX_SYNC:
+        return (uint64_t)graphics_call(number, a1, a2, a3, a4);
     case KERNAL_DEVICE:
         if (!user_memory(a3, sizeof(kernal_device_info_t), true)) {
             return (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;

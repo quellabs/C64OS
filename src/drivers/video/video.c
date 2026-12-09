@@ -218,7 +218,7 @@ void video_refresh(void) {
     uint32_t mode   = check_regs();
     bool     native = mode == SCREEN_MODE_BITMAP && bitmap_native();
     if (native) {
-        display_show_bitmap(video_bitmap());
+        bitmap_show_native();
     } else {
         bitmap_cursor_off();
         display_show_text();
@@ -315,7 +315,7 @@ void video_map(void) {
 
     video_map_public(SCREEN_REGS_BASE, &regs_page, PAGE_SIZE, 0);
     video_map_public(SCREEN_TEXT_BASE, text_ram, text_bytes, 0);
-    video_set_bitmap(info.cols * 8, info.rows * 8, 32, false);
+    video_set_bitmap(info.cols * 8, info.rows * 8, 32, 1, false);
 }
 
 /**

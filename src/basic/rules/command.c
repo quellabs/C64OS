@@ -171,6 +171,29 @@ void rule_command_values(parser_t *p, ast_node_t *node) {
 }
 
 /**
+ * Whether a command is a function of the pages or the ports called as a
+ * statement: SCREENSET, FLIP, OUT and the others give a LONG in fbc, which
+ * the statement lets go.
+ *
+ * @param type  the keyword
+ * @return      true for one of them
+ */
+static bool called_function(token_type_t type) {
+    switch (type) {
+    case TOK_SCREENSET:
+    case TOK_SCREENCOPY:
+    case TOK_FLIP:
+    case TOK_PCOPY:
+    case TOK_SCREENSYNC:
+    case TOK_OUT:
+    case TOK_WAIT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
  * Reads a command statement: its keyword and values.
  *
  * @param p  the parser
@@ -189,7 +212,7 @@ ast_node_t *rule_command(parser_t *p) {
         parser_raise(p, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, t.line);
     }
     if ((!p->prompt && (t.type == TOK_DIR || t.type == TOK_FILECOPY))
-        || (token_file_bi(t.type) && t.type != TOK_FILECOPY)) {
+        || (token_file_bi(t.type) && t.type != TOK_FILECOPY) || called_function(t.type)) {
         node->flags |= AST_DISCARD; /* FILESETEOF 1, FILELEN "x" */
     }
     rule_command_values(p, node);

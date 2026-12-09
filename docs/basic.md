@@ -127,12 +127,13 @@ operators (`DECLARE FUNCTION get`, `SUB T.open`, then `v.get()`);
 
 Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
-`DATE`, `EOF`, `FRE`, `FREEFILE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`, `KILL`,
-`LEFT`, `LOC`, `LOCATE`, `LOF`,
-`MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
-`SCREENINFO`, `SCREENLIST`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`, `SCREENUNLOCK`,
+`DATE`, `EOF`, `FLIP`, `FRE`, `FREEFILE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`,
+`INP`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
+`MKDIR`, `OCT`, `OUT`, `PCOPY`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
+`SCREENCOPY`, `SCREENINFO`, `SCREENLIST`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`,
+`SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
-`VALINT`, `VALLNG`, `VALUINT` and `VALULNG`. Their
+`VALINT`, `VALLNG`, `VALUINT`, `VALULNG` and `WAIT`. Their
 names are free for fields, member procedures, `TYPE`s and labels; inside
 a `TYPE`'s member procedures such a member hides the built-in
 (`left` is the field). A variable, `CONST` or parameter of such a name
@@ -2037,8 +2038,8 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | Statement | Does |
 |---|---|
 | `SCREEN 0` | shows text mode |
-| `SCREEN mode [, depth [, pages [, flags [, rate]]]]` | opens a FreeBASIC graphics mode, from the table below, at 8 bits unless `depth` (8, 16 or 32) says otherwise. `pages`, `flags` and `rate` are worked out and change nothing: there is one page, the screen is no window (FreeBASIC's `GFX_NULL` and other flags), and it shows 60 times a second |
-| `SCREENRES width, height [, depth [, pages [, flags [, rate]]]]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise; the rest as for `SCREEN` |
+| `SCREEN mode [, depth [, pages [, flags [, rate]]]]` | opens a FreeBASIC graphics mode, from the table below, at 8 bits unless `depth` (8, 16 or 32) says otherwise. `pages` is how many pages it has (see "Pages" below): left out, or 0 and less, as many as FreeBASIC's mode has (8 for `SCREEN 1` and `7`, 4 for `8`, 2 for `9`, 1 for the others). `flags` and `rate` are worked out and change nothing: the screen is no window (FreeBASIC's `GFX_NULL` and other flags), and it shows 60 times a second |
+| `SCREENRES width, height [, depth [, pages [, flags [, rate]]]]` | opens a graphics mode of any size, at 8 bits unless `depth` says otherwise, with one page unless `pages` says otherwise (up to 256, as long as they fit in the bitmap's 256 MB); the rest as for `SCREEN` |
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT`; `SPC`, `TAB` and `USING` are below |
 | `WIDTH` | see below: the screen keeps its size |
@@ -2105,6 +2106,70 @@ The scale and the angle stay for the next `DRAW` until the program ends.
 alone) ends the string there, and the pen's place is then not kept as
 the last point; it is no error. A move to beyond ±65535 is `?ILLEGAL
 FUNCTION CALL ERROR`.
+
+### Pages
+
+A graphics mode has as many pages as `SCREEN` or `SCREENRES` asks for:
+bitmaps of the same size, numbered from 0. Drawing, `PRINT`, `POINT`,
+`GET` and `SCREENPTR` use the *work page*; the screen shows the *visible
+page*. Both start as page 0. A program draws the next picture on a page
+that is not shown and then shows it, so no picture ever shows half
+drawn:
+
+```
+SCREENRES 320, 200, 8, 2
+DIM x AS INTEGER
+DO
+    SCREENSET 1, 0          ' draw on page 1, show page 0
+    CLS
+    CIRCLE (x, 100), 20, 14
+    SCREENCOPY              ' page 1 onto page 0, at once
+    SCREENSYNC              ' wait for the next frame
+    x = (x + 2) MOD 320
+LOOP UNTIL LEN(INKEY)
+```
+
+The screen takes a new visible page at the start of the next frame (60
+times a second), never in the middle of one. On a graphics card's own
+mode (`SHOW DISPLAY`) the card moves to the page's memory: nothing is
+copied.
+
+| Statement or function | Does |
+|---|---|
+| `SCREENSET [work] [, visible]` | the page drawn on and the page shown; one left out stays as it is, both left out are page 0, and a page there is not changes nothing. As a function it gives the pages before, `work OR visible SHL 8`; in text mode it does nothing and gives -1 |
+| `SCREENCOPY [from] [, to]` | copies a page onto another, the text printed on it too; left out, the work page onto the visible one |
+| `FLIP [from] [, to]`, `PCOPY [from] [, to]` | the same as `SCREENCOPY`. In text mode `PCOPY` copies text's one page (0) onto itself |
+| `SCREENSYNC` | waits for the next frame: a visible page set before it shows |
+
+As in FreeBASIC, these do not stop the program when they fail (a page
+there is not, `FLIP` or `SCREENSYNC` in text mode): as functions they
+give the error's number (`?ILLEGAL FUNCTION CALL ERROR`'s 1), and all of
+them set `ERR`, to 0 when they work.
+
+### Ports
+
+A program reaches no hardware, but while a graphics mode is shown the VGA
+ports FreeBASIC's graphics library emulates work as they do there, for old
+programs:
+
+| Port | Does |
+|---|---|
+| `INP(&H3DA)` | waits for the next frame and gives 8: bit 3, the VGA's "in vertical retrace". `WAIT &H3DA, 8` waits for the next frame |
+| `OUT &H3C8, n` / `OUT &H3C7, n` | picks palette entry `n` to write / read (8-bit modes) |
+| `OUT &H3C9, level` / `INP(&H3C9)` | writes / reads the entry's red, green and blue in turn, each 0-63 (the DAC's 6 bits); after blue the next entry |
+
+| Statement or function | Does |
+|---|---|
+| `INP(port)` | reads a port: its value |
+| `OUT port, value` | writes a byte to a port |
+| `WAIT port, and [, xor]` | reads the port until a bit of `and` is set in its value `XOR xor`. STOP (CTRL+ESC) breaks the wait |
+
+Any other port, a palette port at 16 or 32 bits, and every port in text
+mode is hardware no program reaches: `?NO PRIVILEGES ERROR`, as with
+FreeBASIC on a system that keeps programs from the ports. `OUT` and
+`WAIT` stop for it; `INP` gives -8 and sets `ERR` to 8. As in FreeBASIC,
+`&H3DA` always gives 8, so `WAIT &H3DA, 8, 8` (wait until the retrace is
+over) waits until STOP.
 
 ### Images
 
@@ -3173,8 +3238,8 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - The old 2-, 4- and 16-colour modes (`SCREEN 1` to `12`) have the full
   256-colour palette; its first 16 colours are the EGA's, so 16-colour
   programs look right, but `SCREEN 1`'s four CGA colours are not set up.
-- No extra pages (`SCREENSET`, `FLIP`, `PCOPY`) yet: `SCREENPTR` is the
-  bitmap shown.
+- A new visible page (`SCREENSET`) shows from the next frame on, where
+  FreeBASIC shows it at once: a page never shows half drawn.
 - `SCREENINFO` in text mode gives 0 for the size, where FreeBASIC gives
   the desktop's.
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
@@ -3295,7 +3360,7 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
-- More graphics statements: `VIEW`/`WINDOW`, extra pages,
+- More graphics statements: `VIEW`/`WINDOW`,
   and drawing with `PSET`, `LINE`, `CIRCLE`, `PAINT` and `DRAW` on an
   image (`PSET img, (x, y)`), or reading it with `POINT(x, y, img)`.
 - An image given as a record whose `CAST` gives an `ANY PTR`.

@@ -55,18 +55,20 @@ enum kernal_call {
     KERNAL_RUN,        /* int64 run(const char *path, kernal_run_info_t *info) */
     KERNAL_GFX_MODE,   /* int64 gfx_mode(int mode): 0, or an error */
     KERNAL_GFX_INFO,   /* int64 gfx_info(kernal_gfx_info_t *info): 0, or an error */
-    KERNAL_GFX_SET,   /* int64 gfx_set(uint32 width, uint32 height, uint32 depth): 0, or an error */
-    KERNAL_DEVICE,    /* int64 device(int kind, uint64 index, kernal_device_info_t *info): count */
-    KERNAL_OPEN_MODE, /* int64 open_mode(const char *path, int mode): a file handle, or an error */
-    KERNAL_WRITE,     /* int64 write(int64 handle, const void *buf, uint64 size): bytes written */
-    KERNAL_DELETE,    /* int64 delete(const char *path): 0, or an error */
-    KERNAL_RENAME,    /* int64 rename(const char *from, const char *to): 0, or an error */
-    KERNAL_MKDIR,     /* int64 mkdir(const char *path): 0, or an error */
-    KERNAL_RMDIR,     /* int64 rmdir(const char *path): 0, or an error */
-    KERNAL_CLOCK,     /* int64 clock(kernal_clock_t *now): 0, or an error */
+    KERNAL_GFX_SET,    /* int64 gfx_set(uint32 width, uint32 height, uint32 depth, uint32 pages) */
+    KERNAL_DEVICE,     /* int64 device(int kind, uint64 index, kernal_device_info_t *info): count */
+    KERNAL_OPEN_MODE,  /* int64 open_mode(const char *path, int mode): a file handle, or an error */
+    KERNAL_WRITE,      /* int64 write(int64 handle, const void *buf, uint64 size): bytes written */
+    KERNAL_DELETE,     /* int64 delete(const char *path): 0, or an error */
+    KERNAL_RENAME,     /* int64 rename(const char *from, const char *to): 0, or an error */
+    KERNAL_MKDIR,      /* int64 mkdir(const char *path): 0, or an error */
+    KERNAL_RMDIR,      /* int64 rmdir(const char *path): 0, or an error */
+    KERNAL_CLOCK,      /* int64 clock(kernal_clock_t *now): 0, or an error */
     KERNAL_CURSOR_SHOW, /* int cursor_show(int show): shows (1) or hides (0) the text
                            cursor, -1 leaves it; whether it showed before, 1 or 0 */
     KERNAL_DISPLAY,     /* int64 display(uint64 index, kernal_display_info_t *info): count */
+    KERNAL_GFX_COPY,    /* int64 gfx_copy(uint32 from, uint32 to): copy a bitmap page */
+    KERNAL_GFX_SYNC,    /* int64 gfx_sync(void): wait for the next frame */
     KERNAL_CALL_COUNT
 };
 
@@ -250,6 +252,8 @@ typedef struct {
     uint32_t mode;          /* SCREEN_MODE_* shown now */
     uint32_t depth;         /* bits per bitmap pixel: 8, 16 or 32 */
     uint32_t pitch;         /* bytes per bitmap row */
+    uint32_t pages;         /* the bitmap's pages */
+    uint32_t page_size;     /* bytes from one page to the next */
 } kernal_gfx_info_t;
 
 /* How a program started with KERNAL_RUN ended. */

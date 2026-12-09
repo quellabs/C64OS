@@ -656,6 +656,18 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_SCREENLIST) {
         return graphics_list(in, node);
     }
+    if (node->op == TOK_SCREENSET) {
+        return pages_set(in, node);
+    }
+    if (node->op == TOK_SCREENCOPY || node->op == TOK_FLIP || node->op == TOK_PCOPY) {
+        return pages_copy(in, node);
+    }
+    if (node->op == TOK_SCREENSYNC) {
+        return pages_sync(in);
+    }
+    if (node->op == TOK_INP || node->op == TOK_OUT || node->op == TOK_WAIT) {
+        return ports_call(in, node);
+    }
     if (node->op == TOK_IMAGECREATE) {
         return image_create(in, node);
     }

@@ -113,6 +113,7 @@
     X(FILELEN, "FILELEN")           \
     X(FILESETEOF, "FILESETEOF")     \
     X(FIX, "FIX")                   \
+    X(FLIP, "FLIP")                 \
     X(FOR, "FOR")                   \
     X(FRAC, "FRAC")                 \
     X(FRE, "FRE")                   \
@@ -131,6 +132,7 @@
     X(IMP, "IMP")                   \
     X(IMPLEMENTS, "IMPLEMENTS")     \
     X(INKEY, "INKEY")               \
+    X(INP, "INP")                   \
     X(INPUT, "INPUT")               \
     X(INSTR, "INSTR")               \
     X(INT, "INT")                   \
@@ -170,11 +172,13 @@
     X(OPERATOR, "OPERATOR")         \
     X(OR, "OR")                     \
     X(ORELSE, "ORELSE")             \
+    X(OUT, "OUT")                   \
     X(OUTPUT, "OUTPUT")             \
     X(OVERLOAD, "OVERLOAD")         \
     X(PAINT, "PAINT")               \
     X(PALETTE, "PALETTE")           \
     X(PASCAL, "PASCAL")             \
+    X(PCOPY, "PCOPY")               \
     X(PEEK, "PEEK")                 \
     X(PEEK32, "PEEK32")             \
     X(POINT, "POINT")               \
@@ -213,11 +217,14 @@
     X(SADD, "SADD")                 \
     X(SCOPE, "SCOPE")               \
     X(SCREEN, "SCREEN")             \
+    X(SCREENCOPY, "SCREENCOPY")     \
     X(SCREENINFO, "SCREENINFO")     \
     X(SCREENLIST, "SCREENLIST")     \
     X(SCREENLOCK, "SCREENLOCK")     \
     X(SCREENPTR, "SCREENPTR")       \
     X(SCREENRES, "SCREENRES")       \
+    X(SCREENSET, "SCREENSET")       \
+    X(SCREENSYNC, "SCREENSYNC")     \
     X(SCREENUNLOCK, "SCREENUNLOCK") \
     X(SEEK, "SEEK")                 \
     X(SELECT, "SELECT")             \
@@ -273,6 +280,7 @@
     X(VAR, "VAR")                   \
     X(VARPTR, "VARPTR")             \
     X(VIRTUAL, "VIRTUAL")           \
+    X(WAIT, "WAIT")                 \
     X(WEND, "WEND")                 \
     X(WHILE, "WHILE")               \
     X(WIDTH, "WIDTH")               \

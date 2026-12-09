@@ -5518,8 +5518,85 @@ static void test_paint_draw(void) {
 }
 
 /**
- * Tests SCREEN's and SCREENRES's arguments past the depth: pages, flags
- * and rate are worked out and change nothing, and may be left out.
+ * Tests the bitmap's pages: SCREENSET draws on one page and shows another,
+ * SCREENCOPY, FLIP and PCOPY copy the work page onto the visible one, and
+ * their values and failures are fbc's.
+ */
+static void test_pages(void) {
+    /* Drawing on page 1 while page 0 shows; FLIP brings it on screen. */
+    CHECK(prints("SCREENRES 32, 32, 8, 2\nSCREENSET 1, 0\nPSET (0, 0), 5\nPRINT POINT(0, 0)",
+                 "<GFX 32x32x8><PAGES 2><MODE 1><00000F/000000><PAGE 1 0>5\n"));
+    CHECK(machine_pixel(0, 0) == 0);
+    CHECK(prints("SCREENRES 32, 32, 8, 2\nSCREENSET 1, 0\nPSET (0, 0), 5\nFLIP",
+                 "<GFX 32x32x8><PAGES 2><MODE 1><00000F/000000><PAGE 1 0>"));
+    CHECK(machine_pixel(0, 0) == 5);
+    CHECK(prints("SCREENRES 32, 32, 8, 2\nSCREENSET 1, 1\nPSET (0, 0), 5",
+                 "<GFX 32x32x8><PAGES 2><MODE 1><00000F/000000><PAGE 1 1>"));
+    CHECK(machine_pixel(0, 0) == 5);
+
+    /* SCREENSET gives the pages before; a page there is not changes
+     * nothing, and both left out are page 0. */
+    CHECK(prints("PRINT SCREENSET(1, 0)", "-1\n"));
+    CHECK(prints("SCREENRES 32, 32, 8, 3\nPRINT SCREENSET(2, 1); SCREENSET(7, 9); SCREENSET()",
+                 "<GFX 32x32x8><PAGES 3><MODE 1><00000F/000000><PAGE 2 1> 0 258"
+                 "<PAGE 0 0> 258\n"));
+    CHECK(prints("SCREENRES 32, 32, 8, 3\nSCREENSET , 2\nPRINT SCREENSET(1)",
+                 "<GFX 32x32x8><PAGES 3><MODE 1><00000F/000000><PAGE 0 2><PAGE 1 2> 512\n"));
+
+    /* Copies: pages given, and pages there are not (ERR, no stop). */
+    CHECK(prints("SCREENRES 32, 32, 8, 3\nSCREENSET 2, 0\nPSET (3, 3), 7\n"
+                 "DIM n AS LONG = FLIP(0, 3), e AS LONG = ERR\n"
+                 "PRINT SCREENCOPY(2, 1); PCOPY(1, 0); n; e",
+                 "<GFX 32x32x8><PAGES 3><MODE 1><00000F/000000><PAGE 2 0> 0 0 1 1\n"));
+    CHECK(machine_pixel(3, 3) == 7);
+
+    /* Text mode: FLIP and SCREENSYNC fail, PCOPY copies text's one page. */
+    CHECK(prints("FLIP\nPRINT ERR; SCREENCOPY(); SCREENSYNC(); PCOPY(0, 0); PCOPY(1, 0)",
+                 " 1 1 1 0 1\n"));
+    CHECK(prints("SCREEN 13\nSCREENSYNC\nPRINT SCREENSYNC(); ERR",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><SYNC><SYNC> 0 0\n"));
+
+    /* SCREEN's modes have fbc's pages unless SCREEN names them. */
+    CHECK(prints("SCREEN 7\nPRINT SCREENSET(7, 7)",
+                 "<GFX 320x200x8><PAGES 8><MODE 1><00000F/000000><PAGE 7 7> 0\n"));
+    CHECK(prints("SCREEN 7, , 1\nPRINT SCREENSET(1, 1)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000> 0\n"));
+    CHECK(stops("SCREENRES 32, 32, 8, 257", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+}
+
+/**
+ * Tests INP, OUT and WAIT: the VGA ports a graphics mode emulates, as
+ * fbc's, and NO PRIVILEGES for any other.
+ */
+static void test_ports(void) {
+    /* &H3DA waits for the next frame and gives bit 3. */
+    CHECK(prints("SCREEN 13\nPRINT INP(&H3DA)\nWAIT &H3DA, 8",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><SYNC> 8\n<SYNC>"));
+
+    /* The palette, three 6-bit levels an entry, red first. */
+    CHECK(prints("SCREEN 13\nOUT &H3C8, 1: OUT &H3C9, 63: OUT &H3C9, 0: OUT &H3C9, 32\n"
+                 "OUT &H3C7, 1\nPRINT INP(&H3C9); INP(&H3C9); INP(&H3C9)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><P1=FF0082> 63 0 32\n"));
+
+    /* Any other port, text mode, and the palette past 8 bits. */
+    CHECK(prints("DIM n AS LONG = INP(&H60), e AS LONG = ERR\nPRINT n; e", "-8 8\n"));
+    CHECK(stops("OUT &H60, 1", BASIC_ERR_NO_PRIVILEGES, 1));
+    CHECK(stops("PRINT OUT(&H3C8, 1)", BASIC_ERR_NO_PRIVILEGES, 1));
+    CHECK(stops("WAIT &H3DA, 8", BASIC_ERR_NO_PRIVILEGES, 1));
+    CHECK(stops("SCREENRES 32, 32, 32\nOUT &H3C8, 1", BASIC_ERR_NO_PRIVILEGES, 2));
+
+    /* A WAIT that is never met, as fbc's &H3DA, 8, 8, until STOP. */
+    reset();
+    machine_add_key(KEY_STOP);
+    CHECK(!execute("SCREEN 13\nWAIT &H3DA, 8, 8", false) && errors.code == BASIC_ERR_BREAK
+          && errors.line == 2);
+    interp_clear(&interp);
+}
+
+/**
+ * Tests SCREEN's and SCREENRES's arguments past the depth: pages (0 and
+ * less are the mode's own), flags and rate are worked out, and may be
+ * left out; the flags and rate change nothing.
  */
 static void test_screen_arguments(void) {
     CHECK(prints("FUNCTION f(n AS INTEGER) AS INTEGER\n"
@@ -5530,8 +5607,8 @@ static void test_screen_arguments(void) {
                  "PSET (1, 1), 3\n"
                  "SCREEN 13, , f(2), , f(60)\n"
                  "PRINT POINT(0, 0)",
-                 "-1<GFX 32x32x8><MODE 1><00000F/000000> 2 60<GFX 320x200x8><MODE 1>"
-                 "<00000F/000000>0\n"));
+                 "-1<GFX 32x32x8><MODE 1><00000F/000000> 2 60<GFX 320x200x8><PAGES 2>"
+                 "<MODE 1><00000F/000000>0\n"));
 }
 
 /**
@@ -29113,6 +29190,8 @@ void test_interpreter(void) {
     test_fb_argv();
     test_screen_pointer();
     test_screen_arguments();
+    test_pages();
+    test_ports();
     test_graphics_points();
     test_circle();
     test_paint_draw();

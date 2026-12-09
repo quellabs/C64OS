@@ -27,10 +27,25 @@ static uint64_t    tick;
 static bool        hidden; /* the cursor is turned off (io_cursor_show) */
 static uint8_t     memory[256];
 static uint8_t     pixels[PIXELS * 4];
-static gfx_surface_t bitmap; /* over pixels, once a size is set */
+static gfx_surface_t bitmap; /* page 0, over pixels, once a size is set */
+static uint32_t      pages, work_page, visible_page;
 static bool          shown;  /* the bitmap is shown, not text */
 static uint32_t      back;   /* the background colour, which CLS fills with */
 static uint32_t    palette[256];
+
+/**
+ * A pretend page as a surface: the pages lie one after another.
+ *
+ * @param page  which
+ * @return      the surface; page 0's if there are fewer pages
+ */
+static gfx_surface_t page_surface(uint32_t page) {
+    gfx_surface_t s = bitmap;
+    if (page < pages && s.pixels) {
+        s.pixels += (size_t)page * s.pitch * s.height;
+    }
+    return s;
+}
 
 /**
  * Empties the pretend screen's characters.
@@ -214,7 +229,8 @@ static void io_clear(basic_io_t *io) {
     clear_grid();
     col = row = 0;
     if (shown && bitmap.pixels) {
-        gfx_clear(&bitmap, back);
+        gfx_surface_t work = page_surface(work_page);
+        gfx_clear(&work, back);
     }
 }
 
@@ -384,6 +400,100 @@ static int64_t io_display(basic_io_t *io, uint64_t index, kernal_display_info_t 
 }
 
 /**
+ * Gives the bitmap a new size, depth and number of pages, black: noted as
+ * <GFX wxhxd>, and <PAGES n> for more than one.
+ *
+ * @param io  the machine
+ * @param w   pixels across
+ * @param h   pixels down
+ * @param d   bits per pixel
+ * @param n   how many pages
+ * @return    0, or KERNAL_ERR_NO_MEMORY if they do not fit the test's
+ */
+static int64_t io_gfx_set(basic_io_t *io, uint32_t w, uint32_t h, uint32_t d, uint32_t n) {
+    (void)io;
+    if ((uint64_t)w * h * n > PIXELS) {
+        return KERNAL_ERR_NO_MEMORY;
+    }
+    note("<GFX %ux%ux%u>", w, h, d);
+    if (n > 1) {
+        note("<PAGES %u>", n, 0, 0);
+    }
+    bitmap = (gfx_surface_t){ pixels, w, h, d, w * (d / 8) };
+    pages  = n;
+    work_page = visible_page = 0;
+    memset(pixels, 0, sizeof pixels);
+    return 0;
+}
+
+/**
+ * Describes the pretend bitmap: its pages are one after another, with no
+ * room between.
+ *
+ * @param io    the machine
+ * @param info  receives the description
+ * @return      0
+ */
+static int64_t io_gfx_info(basic_io_t *io, kernal_gfx_info_t *info) {
+    (void)io;
+    *info = (kernal_gfx_info_t){ .width     = bitmap.width,
+                                 .height    = bitmap.height,
+                                 .depth     = bitmap.depth,
+                                 .pitch     = bitmap.pitch,
+                                 .pages     = pages,
+                                 .page_size = bitmap.pitch * bitmap.height };
+    return 0;
+}
+
+/**
+ * Names the work and the visible page: noted as <PAGE w v> when they
+ * change.
+ *
+ * @param io       the machine
+ * @param work     the work page
+ * @param visible  the visible page
+ */
+static void io_gfx_page(basic_io_t *io, uint32_t work, uint32_t visible) {
+    (void)io;
+    if (work != work_page || visible != visible_page) {
+        note("<PAGE %u %u>", work, visible, 0);
+    }
+    work_page    = work;
+    visible_page = visible;
+}
+
+/**
+ * Copies a pretend page onto another.
+ *
+ * @param io    the machine
+ * @param from  the page copied
+ * @param to    the page copied onto
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT for a page there is not
+ */
+static int64_t io_gfx_copy(basic_io_t *io, uint32_t from, uint32_t to) {
+    (void)io;
+    if (from >= pages || to >= pages) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    gfx_surface_t a = page_surface(from), b = page_surface(to);
+    memmove(b.pixels, a.pixels, (size_t)a.pitch * a.height);
+    return 0;
+}
+
+/**
+ * Waits for the next frame: noted as <SYNC>, and a tick goes by.
+ *
+ * @param io  the machine
+ * @return    0
+ */
+static int64_t io_gfx_sync(basic_io_t *io) {
+    (void)io;
+    note("<SYNC>", 0, 0, 0);
+    tick++;
+    return 0;
+}
+
+/**
  * Shows text or the bitmap: noted as <MODE n>.
  *
  * @param io    the machine
@@ -398,27 +508,7 @@ static int64_t io_gfx_mode(basic_io_t *io, int mode) {
 }
 
 /**
- * Gives the bitmap a new size and depth, black: noted as <GFX wxhxd>.
- *
- * @param io  the machine
- * @param w   pixels across
- * @param h   pixels down
- * @param d   bits per pixel
- * @return    0, or KERNAL_ERR_NO_MEMORY if it does not fit the test's
- */
-static int64_t io_gfx_set(basic_io_t *io, uint32_t w, uint32_t h, uint32_t d) {
-    (void)io;
-    if ((uint64_t)w * h > PIXELS) {
-        return KERNAL_ERR_NO_MEMORY;
-    }
-    note("<GFX %ux%ux%u>", w, h, d);
-    bitmap = (gfx_surface_t){ pixels, w, h, d, w * (d / 8) };
-    memset(pixels, 0, sizeof pixels);
-    return 0;
-}
-
-/**
- * Describes the pretend bitmap, to draw into.
+ * Describes the pretend bitmap's work page, to draw into.
  *
  * @param io  the machine
  * @param s   receives the surface
@@ -426,19 +516,20 @@ static int64_t io_gfx_set(basic_io_t *io, uint32_t w, uint32_t h, uint32_t d) {
  */
 static int64_t io_gfx_surface(basic_io_t *io, gfx_surface_t *s) {
     (void)io;
-    *s = bitmap;
+    *s = page_surface(work_page);
     return 0;
 }
 
 /**
- * A pixel's colour.
+ * A pixel's colour on the screen: in the visible page.
  *
  * @param x  column
  * @param y  row
  * @return   the colour, or -1 off the bitmap
  */
 int64_t machine_pixel(int x, int y) {
-    return gfx_point(&bitmap, x, y);
+    gfx_surface_t shown_page = page_surface(visible_page);
+    return gfx_point(&shown_page, x, y);
 }
 
 /**
@@ -506,6 +597,10 @@ basic_io_t machine_io = {
     .display     = io_display,
     .gfx_mode    = io_gfx_mode,
     .gfx_set     = io_gfx_set,
+    .gfx_info    = io_gfx_info,
+    .gfx_page    = io_gfx_page,
+    .gfx_copy    = io_gfx_copy,
+    .gfx_sync    = io_gfx_sync,
     .gfx_surface = io_gfx_surface,
     .palette_get = io_palette_get,
     .palette_set = io_palette_set,
@@ -525,6 +620,7 @@ void machine_reset(void) {
     key_count = key_next = 0;
     drive_reset();
     bitmap = (gfx_surface_t){ 0 };
+    pages = work_page = visible_page = 0;
     shown  = false;
     hidden = false;
     for (uint32_t i = 0; i < 256; i++) {

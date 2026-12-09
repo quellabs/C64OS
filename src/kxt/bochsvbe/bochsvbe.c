@@ -114,9 +114,21 @@ static void vga_write(uint32_t port, uint8_t value) {
  * @return   true if the card shows exactly that
  */
 static bool set_mode(const display_mode_t *m) {
-    uint32_t bytes = m->depth / 8;
-    uint32_t row   = (uint32_t)(m->start / m->pitch);
-    uint32_t x     = (uint32_t)(m->start % m->pitch) / bytes;
+    static display_mode_t now; /* the mode set last; all 0 before the first */
+    uint32_t              bytes = m->depth / 8;
+    uint32_t              row   = (uint32_t)(m->start / m->pitch);
+    uint32_t              x     = (uint32_t)(m->start % m->pitch) / bytes;
+
+    /* The same mode from another start (a page flip): only the offsets
+     * change, which the card takes at once, without turning off. */
+    bool same = now.width == m->width && now.height == m->height && now.depth == m->depth
+                && now.pitch == m->pitch;
+    now       = *m;
+    if (same) {
+        dispi_write(INDEX_X_OFFSET, (uint16_t)x);
+        dispi_write(INDEX_Y_OFFSET, (uint16_t)row);
+        return dispi_read(INDEX_X_OFFSET) == x && dispi_read(INDEX_Y_OFFSET) == row;
+    }
 
     dispi_write(INDEX_ENABLE, 0);
     dispi_write(INDEX_XRES, (uint16_t)m->width);

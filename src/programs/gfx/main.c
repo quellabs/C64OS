@@ -49,7 +49,7 @@ static void put_number(uint64_t value) {
  * @return       false if the kernel refused it
  */
 static bool open_screen(uint32_t w, uint32_t h, uint32_t depth) {
-    if (k_gfx_set(w, h, depth) != 0 || k_gfx_mode(SCREEN_MODE_BITMAP) != 0
+    if (k_gfx_set(w, h, depth, 1) != 0 || k_gfx_mode(SCREEN_MODE_BITMAP) != 0
         || k_gfx_surface(&screen) != 0) {
         k_puts("CANNOT SET THE MODE.\n");
         return false;
