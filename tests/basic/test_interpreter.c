@@ -2887,6 +2887,43 @@ static void test_clock_and_file_bi(void) {
 }
 
 /**
+ * FreeBASIC's vbcompat.bi: Visual Basic's names for the constants of
+ * datetime.bi and dir.bi, the characters vbTab and the like, and the
+ * headers it includes (datetime.bi, string.bi, dir.bi, file.bi), also
+ * after they were included on their own. vbNewLine is vbLf, as the
+ * Windows macros are not defined.
+ */
+static void test_vbcompat_bi(void) {
+    CHECK(prints("#include \"vbcompat.bi\"\n"
+                 "PRINT vbFalse; vbTrue; vbUseSystem; vbFirstFullWeek; vbSaturday; vbDirectory\n"
+                 "PRINT ASC(vbBack); LEN(vbCrLf); ASC(vbNewLine); ASC(vbNullChar); "
+                 "LEN(vbNullString); ASC(vbTab)\n"
+                 "PRINT Format(DateSerial(2000, 2, 1), \"dddd\"); \" \"; WeekdayName(vbMonday); "
+                 "FileExists(\"nothere\")\n"
+                 "#include \"vbcompat.bi\"\n"
+                 "PRINT \"a\" + vbTab + \"b\"",
+                 " 0-1 0 3 7 16\n"
+                 "8 2100 09\n"
+                 "Tuesday Monday 0\n"
+                 "a\tb\n"));
+    CHECK(prints("#include \"string.bi\"\n"
+                 "#include \"datetime.bi\"\n"
+                 "#include \"file.bi\"\n"
+                 "#include \"dir.bi\"\n"
+                 "#include \"vbcompat.bi\"\n"
+                 "PRINT vbTrue; LEN(Format(1, \"0.00\"))",
+                 "-1 4\n"));
+    CHECK(prints("#define vbUseSystem 9\n"
+                 "#include \"vbcompat.bi\"\n"
+                 "#undef vbNullChar\n"
+                 "DIM vbNullChar AS INTEGER = 4\n"
+                 "PRINT vbUseSystem; vbNullChar",
+                 " 9 4\n"));
+    CHECK(stops("#include \"vbcompat.bi\"\nDIM vbTab AS INTEGER", BASIC_ERR_DUPLICATED_DEFINITION,
+                2));
+}
+
+/**
  * Tests FreeBASIC's string.bi: FORMAT, known once it is included (its
  * DECLARE), as fbc's run-time library writes numbers and dates without a
  * locale. The outputs are fbc's, run with its locale off, but where fbc
@@ -30806,6 +30843,7 @@ void test_interpreter(void) {
     test_headers();
     test_datetime_bi();
     test_string_bi();
+    test_vbcompat_bi();
     test_bit_fields();
     test_bit_field_errors();
     test_using_aliases();

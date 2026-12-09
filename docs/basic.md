@@ -3005,7 +3005,10 @@ A file is included again each time it is named, as in FreeBASIC, unless
 its `inc` folder. FreeBASIC 1.10.1's own headers are there, as fbc has
 them: `file.bi` (see [Drives and files](#drives-and-files)),
 `datetime.bi` (see [Dates and times](#dates-and-times)), `string.bi` (see
-[Formatted text](#formatted-text)), `dir.bi`
+[Formatted text](#formatted-text)), `vbcompat.bi` (Visual Basic's
+names: `vbTab`, `vbCrLf`, `vbSunday`, `vbDirectory` and the like, with
+the four headers it includes; `vbNewLine` is `vbLf`, as the Windows
+macros are not defined), `dir.bi`
 (`fbDirectory` and the other attributes) and `fblimits.bi`
 (`FB.MAX_VALUE_INTEGER` and the other limits) and `fbgfx.bi` (the
 graphics constants, the `EVENT` and `IMAGE` records, the key scan codes,
