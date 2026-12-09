@@ -7,6 +7,7 @@
  * number, and set ERR.
  */
 #include "basic/interpreter/runtime.h"
+#include "lib/lib.h"
 
 /**
  * A page argument: -1 if it was left out, as fbc's default.
@@ -76,6 +77,28 @@ cell_t pages_set(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Copies the view's pixels (all of them without a VIEW) from one page
+ * onto the same place of another, as fbc's fb_GfxPageCopy does. The pages
+ * are in the program's own memory, one after another from page 0.
+ *
+ * @param in    the interpreter
+ * @param from  the page copied
+ * @param to    the page copied onto
+ */
+static void copy_pixels(interp_t *in, uint32_t from, uint32_t to) {
+    graphics_t *g     = &in->graphics;
+    uint8_t    *first = g->surface.pixels - (size_t)g->work * g->page_size;
+    size_t      offset =
+        (size_t)g->view_y * g->surface.pitch + (size_t)g->view_x * (g->surface.depth / 8);
+    const uint8_t *src = first + (size_t)from * g->page_size + offset;
+    uint8_t       *dst = first + (size_t)to * g->page_size + offset;
+    for (uint32_t row = 0; row < g->view_h; row++) {
+        memmove(dst + (size_t)row * g->surface.pitch, src + (size_t)row * g->surface.pitch,
+                (size_t)g->view_w * (g->surface.depth / 8));
+    }
+}
+
+/**
  * SCREENCOPY [from] [, to], FLIP and PCOPY the same: copies a page onto
  * another, the work page onto the visible one if they are left out. As
  * fbc's, it copies the view's pixels (all of them without a VIEW) and all
@@ -100,9 +123,14 @@ cell_t pages_copy(interp_t *in, const ast_node_t *node) {
     if (from >= g->pages || to >= g->pages) {
         return result(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL);
     }
-    int64_t r = in->io->gfx_copy(in->io, (uint32_t)from, (uint32_t)to, (uint32_t)g->view_x,
-                                 (uint32_t)g->view_y, g->view_w, g->view_h);
-    return result(in, r < 0 ? BASIC_ERR_ILLEGAL_FUNCTION_CALL : BASIC_OK);
+    int64_t r = in->io->text_copy(in->io, (uint32_t)from, (uint32_t)to);
+    if (r < 0) {
+        return result(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL);
+    }
+    if (from != to) {
+        copy_pixels(in, (uint32_t)from, (uint32_t)to);
+    }
+    return result(in, BASIC_OK);
 }
 
 /**

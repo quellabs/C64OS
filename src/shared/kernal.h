@@ -67,9 +67,8 @@ enum kernal_call {
     KERNAL_CURSOR_SHOW, /* int cursor_show(int show): shows (1) or hides (0) the text
                            cursor, -1 leaves it; whether it showed before, 1 or 0 */
     KERNAL_DISPLAY,     /* int64 display(uint64 index, kernal_display_info_t *info): count */
-    KERNAL_GFX_COPY,    /* int64 gfx_copy(uint32 from, uint32 to, uint64 at, uint64 size): copy a
-                           rectangle of a bitmap page (x | y << 32, width | height << 32; size 0:
-                           all of it), and its text */
+    KERNAL_TEXT_COPY,   /* int64 text_copy(uint32 from, uint32 to): copy the text printed into a
+                           bitmap page onto another (the program copies the pixels) */
     KERNAL_GFX_SYNC,    /* int64 gfx_sync(void): wait for the next frame */
     KERNAL_TEXT_VIEW,   /* int64 text_view(uint32 top, uint32 bottom): keep text to these rows
                            (from 0) of the screen shown: 0, or an error */

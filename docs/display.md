@@ -224,9 +224,9 @@ When a program ends, its caller's mode and bitmap come back the same way.
   flip, with nothing copied. A native bitmap needs all its pages to fit,
   and the last one to start within the card's reach (`max_start_rows`);
   otherwise it is offscreen, and the tick draws the visible page.
-  `SCREENCOPY` (`KERNAL_GFX_COPY`) copies a rectangle of one page onto
-  another (the whole page, or BASIC's view), with all the text printed
-  on it.
+  `SCREENCOPY` copies the pixels of one page onto another in the
+  program itself, the pages being its memory; `KERNAL_TEXT_COPY` copies
+  the text printed on the page, which the KERNAL keeps.
 
 ## Each program its own screen (milestone 5)
 

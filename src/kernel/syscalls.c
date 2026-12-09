@@ -430,8 +430,8 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
         return 0;
     case KERNAL_GFX_SET:
         return graphics_set((uint32_t)a1, (uint32_t)a2, (uint32_t)a3, (uint32_t)a4);
-    case KERNAL_GFX_COPY:
-        return graphics_copy((uint32_t)a1, (uint32_t)a2, a3, a4);
+    case KERNAL_TEXT_COPY:
+        return graphics_copy_text((uint32_t)a1, (uint32_t)a2);
     case KERNAL_GFX_SYNC:
         return graphics_sync();
     default:
@@ -484,7 +484,7 @@ ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, ui
     case KERNAL_GFX_MODE:
     case KERNAL_GFX_INFO:
     case KERNAL_GFX_SET:
-    case KERNAL_GFX_COPY:
+    case KERNAL_TEXT_COPY:
     case KERNAL_GFX_SYNC:
         return (uint64_t)graphics_call(number, a1, a2, a3, a4);
     case KERNAL_DEVICE:

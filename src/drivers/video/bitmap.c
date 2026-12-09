@@ -883,42 +883,20 @@ void bitmap_scroll_up(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg) {
 }
 
 /**
- * Copies a rectangle of one page onto the same place of another, and all
- * of its characters, as FreeBASIC's SCREENCOPY does with a view set.
- * Interrupts stay on: a large page takes a while. A cursor in the page
- * copied onto is drawn again by the next refresh.
+ * Copies the characters printed into one page of the bitmap onto another,
+ * for FreeBASIC's SCREENCOPY: the program copies the pixels itself, as
+ * they are in its memory, but the characters are the KERNAL's.
  *
  * @param from  the page copied
  * @param to    the page copied onto
- * @param x     the rectangle's left column
- * @param y     its top row
- * @param w     its width; 0 for the whole page
- * @param h     its height
- * @return      false if either is not a page, or the rectangle is not on it
+ * @return      false if either is not a page
  */
-bool video_copy_page(uint32_t from, uint32_t to, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
-    if (!w || !h) {
-        x = y = 0;
-        w     = geometry.width;
-        h     = geometry.height;
-    }
-    bool on = x < geometry.width && w <= geometry.width - x && y < geometry.height
-              && h <= geometry.height - y;
-    if (from >= geometry.pages || to >= geometry.pages || !on) {
+bool video_copy_text(uint32_t from, uint32_t to) {
+    if (from >= geometry.pages || to >= geometry.pages) {
         return false;
     }
-    if (from == to) {
-        return true;
+    if (from != to) {
+        memcpy(page_cells(to), page_cells(from), (size_t)cols * rows * sizeof(screen_cell_t));
     }
-
-    /* The rectangle's rows, then the characters. */
-    size_t         offset = (size_t)y * geometry.pitch + (size_t)x * (geometry.depth / 8);
-    const uint8_t *src    = page_pixels(from) + offset;
-    uint8_t       *dst    = page_pixels(to) + offset;
-    for (uint32_t row = 0; row < h; row++) {
-        memcpy(dst + (size_t)row * geometry.pitch, src + (size_t)row * geometry.pitch,
-               (size_t)w * (geometry.depth / 8));
-    }
-    memcpy(page_cells(to), page_cells(from), (size_t)cols * rows * sizeof(screen_cell_t));
     return true;
 }

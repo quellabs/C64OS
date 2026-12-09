@@ -116,7 +116,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 36 | `k_clock(&now)` | the real-time clock's date and time, a `kernal_clock_t` |
 | 37 | `k_cursor_show(show)` | show (1) or hide (0) the text cursor, or leave it (-1): whether it showed before. A program's end puts it back as its caller had it |
 | 38 | `k_display(index, &info)` | how many displays there are, and one's modes (`kernal_display_info_t`): its largest, its depths, the width step and the sizes that are real modes, each with its depths |
-| 39 | `k_gfx_copy(from, to, x, y, w, h)` | copy a rectangle of a page of the bitmap onto the same place of another, and all its text; `w` 0: the whole page (`SCREENCOPY`) |
+| 39 | `k_text_copy(from, to)` | copy the text printed into one page of the bitmap onto another; the program copies the pixels itself (`SCREENCOPY`) |
 | 40 | `k_gfx_sync()` | wait for the next frame (`SCREENSYNC`) |
 | 41 | `k_text_view(top, bottom)` | keep text to these rows (from 0) of the screen shown: printing on the bottom one scrolls only them (`VIEW PRINT`); all rows again when the program ends |
 | 42 | `k_text_clear(top, bottom)` | clear these rows of the screen shown and move the cursor to the start of the first (`CLS 2`) |
