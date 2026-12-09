@@ -41,6 +41,10 @@ mode as well.
 Modes are a property of the card, so BASIC shows them per display: `SHOW
 DISPLAYS` lists the displays, with the mode each shows now, and `SHOW
 DISPLAY "PCI 00:02.0"` one display, by its device ID, with its modes.
+Each ID has an alias, four letters and digits that save typing:
+`SHOW DISPLAY "RUHS"` is the same display. The alias is a hash of the ID
+(`kernal_device_alias`: FNV-1a written in base 31, without 0, O, 1, I and
+L), so it stays the same as long as the ID does.
 Without a display extension the one display is the firmware's screen, ID
 `GOP`, which lists no modes: every bitmap is drawn into it.
 

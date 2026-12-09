@@ -168,8 +168,36 @@ typedef struct {
     char     id[24];          /* DISPLAY: its device ID, "PCI 00:02.0", or "GOP" */
     uint32_t width, height;   /* DISPLAY: the mode it shows now; 0 if none */
     uint32_t depth;           /* DISPLAY: that mode's bits per pixel */
-    uint32_t reserved;
+    char     alias[8];        /* DISPLAY: a short alias of id, "RUHS" (kernal_device_alias) */
 } kernal_device_info_t;
+
+/* The letters and digits of a device alias: no 0, O, 1, I or L, which look
+ * alike. */
+#define KERNAL_ALIAS_DIGITS "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+#define KERNAL_ALIAS_LENGTH 4
+
+/**
+ * Makes a device ID's alias: four letters and digits, a hash of the ID in
+ * capitals (FNV-1a, 32 bits, written in base 31), so it stays the same as
+ * long as the ID does. "PCI 00:02.0" is "RUHS".
+ *
+ * @param id     the device ID
+ * @param alias  receives the alias, ended by a 0: room for 5 characters
+ */
+static inline void kernal_device_alias(const char *id, char *alias) {
+    uint32_t hash = 0x811C9DC5u;
+    for (; *id; id++) {
+        char c = *id >= 'a' && *id <= 'z' ? (char)(*id - 'a' + 'A') : *id;
+        hash   = (hash ^ (uint8_t)c) * 0x01000193u;
+    }
+
+    /* The lowest base-31 digit first. */
+    for (int i = 0; i < KERNAL_ALIAS_LENGTH; i++) {
+        alias[i] = KERNAL_ALIAS_DIGITS[hash % 31];
+        hash /= 31;
+    }
+    alias[KERNAL_ALIAS_LENGTH] = '\0';
+}
 
 /* A mode a display can show: a size, and the depths it shows it in. */
 typedef struct {

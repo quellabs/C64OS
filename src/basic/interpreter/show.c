@@ -366,8 +366,8 @@ static void add_mode(row_t *r, uint32_t width, uint32_t height, uint32_t depth) 
 }
 
 /**
- * SHOW DISPLAYS: the displays with their device ID, extension, memory, the
- * mode each shows now and its model.
+ * SHOW DISPLAYS: the displays with their device ID and its alias,
+ * extension, memory, the mode each shows now and its model.
  *
  * @param in    the interpreter
  * @param line  the program line, for errors
@@ -376,23 +376,25 @@ static void show_displays(interp_t *in, uint32_t line) {
     kernal_device_info_t info;
     uint64_t             count = device(in, KERNAL_DEVICE_DISPLAY, 0, &info, line);
 
-    put_line(in, " ID            EXTENSION  MEMORY   SHOWING       MODEL");
+    put_line(in, " ID            ALIAS  EXTENSION  MEMORY   SHOWING       MODEL");
     for (uint64_t i = 0; i < count; i++) {
         row_t r = { .length = 0 };
         device(in, KERNAL_DEVICE_DISPLAY, i, &info, line);
         add(&r, " ");
         add(&r, info.id);
         pad(&r, 15);
+        add(&r, info.alias);
+        pad(&r, 22);
         add(&r, info.type[0] ? info.type : "-");
-        pad(&r, 26);
+        pad(&r, 33);
         add_memory(&r, info.size);
-        pad(&r, 35);
+        pad(&r, 42);
         if (info.width) {
             add_mode(&r, info.width, info.height, info.depth);
         } else {
             add(&r, "-");
         }
-        pad(&r, 49);
+        pad(&r, 56);
         add_upper(&r, info.name[0] ? info.name : "-");
         put_row(in, &r);
     }
@@ -415,8 +417,8 @@ static bool same_word(const char *text, uint64_t length, const char *word) {
 }
 
 /**
- * Finds a display by its device ID, which is compared in capitals: "pci
- * 00:02.0" is "PCI 00:02.0".
+ * Finds a display by its device ID or that ID's alias, compared in
+ * capitals: "pci 00:02.0" and "ruhs" are "PCI 00:02.0".
  *
  * @param in    the interpreter
  * @param id    the ID's expression
@@ -429,7 +431,9 @@ static uint64_t find_display(interp_t *in, const ast_node_t *id, kernal_device_i
     uint64_t        found = count;
     for (uint64_t i = 0; i < count && found == count; i++) {
         device(in, KERNAL_DEVICE_DISPLAY, i, info, id->line);
-        found = same_word(string_text(s), string_length(s), info->id) ? i : count;
+        bool by_id = same_word(string_text(s), string_length(s), info->id);
+        bool alias = same_word(string_text(s), string_length(s), info->alias);
+        found      = by_id || alias ? i : count;
     }
     string_release(in->heap, s);
     if (found == count) {
@@ -574,6 +578,8 @@ static void show_display(interp_t *in, const ast_node_t *id) {
     row_t v = { .length = 0 };
     add(&v, info.id);
     put_field(in, "ID", &v);
+    add(&v, info.alias);
+    put_field(in, "ALIAS", &v);
     add_upper(&v, info.name);
     put_field(in, "MODEL", &v);
     add(&v, info.type);

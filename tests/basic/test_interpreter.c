@@ -11278,10 +11278,11 @@ static void test_show(void) {
  */
 static void test_show_displays(void) {
     CHECK(prints("SixtyFour.Show \"Displays\"",
-                 " ID            EXTENSION  MEMORY   SHOWING       MODEL\n"
-                 " PCI 00:02.0   BOCHSVBE   16 MB    1280X800X32   QEMU STANDARD VGA\n"));
+                 " ID            ALIAS  EXTENSION  MEMORY   SHOWING       MODEL\n"
+                 " PCI 00:02.0   RUHS   BOCHSVBE   16 MB    1280X800X32   QEMU STANDARD VGA\n"));
     CHECK(strcmp(prompt_line("show display \"pci 00:02.0\""),
                  " ID         PCI 00:02.0\n"
+                 " ALIAS      RUHS\n"
                  " MODEL      QEMU STANDARD VGA\n"
                  " EXTENSION  BOCHSVBE\n"
                  " MEMORY     16 MB\n"
@@ -11293,6 +11294,7 @@ static void test_show_displays(void) {
           == 0);
     CHECK(prints("DIM id AS STRING = \"PCI 00:02.0\"\nSixtyFour.Show(\"DISPLAY\", id)",
                  " ID         PCI 00:02.0\n"
+                 " ALIAS      RUHS\n"
                  " MODEL      QEMU STANDARD VGA\n"
                  " EXTENSION  BOCHSVBE\n"
                  " MEMORY     16 MB\n"
@@ -11302,7 +11304,20 @@ static void test_show_displays(void) {
                  " MODES      640X480 320X200 2560X1600 (8)\n"
                  "            OR ANY WIDTH IN STEPS OF 8\n"));
 
+    CHECK(strncmp(prompt_line("show display \"ruhs\""), " ID         PCI 00:02.0\n", 24) == 0);
     CHECK(stops("SixtyFour.Show \"DISPLAY\", \"PCI 00:03.0\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Show \"DISPLAY\", \"RUH\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+
+    /* The alias is a hash of the ID, in capitals (worked out apart). */
+    char alias[KERNAL_ALIAS_LENGTH + 1];
+    kernal_device_alias("PCI 00:02.0", alias);
+    CHECK(strcmp(alias, "RUHS") == 0);
+    kernal_device_alias("pci 00:02.0", alias);
+    CHECK(strcmp(alias, "RUHS") == 0);
+    kernal_device_alias("GOP", alias);
+    CHECK(strcmp(alias, "6PAF") == 0);
+    kernal_device_alias("PCI 00:03.0", alias);
+    CHECK(strcmp(alias, "NYBU") == 0);
     CHECK(stops("SixtyFour.Show \"DISPLAY\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(stops("SixtyFour.Show \"DRIVES\", \"A\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
 }

@@ -127,6 +127,7 @@ static void describe_display(kernal_device_info_t *info) {
     video_display_get(&d);
 
     copy_text(info->id, sizeof info->id, d.id);
+    kernal_device_alias(info->id, info->alias);
     copy_text(info->type, sizeof info->type, d.extension);
     copy_text(info->name, sizeof info->name, d.model);
     info->size   = d.memory;

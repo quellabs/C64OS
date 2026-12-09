@@ -2843,8 +2843,8 @@ statements:
 |---|---|
 | `HELP` | lists the statements and functions |
 | `SHOW DRIVES` / `SHOW PCI` / `SHOW USB` | lists the hardware (fixed words, not strings) |
-| `SHOW DISPLAYS` | lists the displays: device ID, extension, memory, the mode each shows now and its model |
-| `SHOW DISPLAY "PCI 00:02.0"` | one display by its device ID (in any case): what `SHOW DISPLAYS` lists of it, the largest bitmap that is a real mode on it (for each depth, where they differ: `4096X4096 (8 16)  4096X3840 (32)`), its depths and its modes, with the depths a mode is real in after it where it is not all of them: `2560X1600 (8 16)` |
+| `SHOW DISPLAYS` | lists the displays: device ID and its alias, extension, memory, the mode each shows now and its model |
+| `SHOW DISPLAY "PCI 00:02.0"` | one display by its device ID or the ID's alias (`SHOW DISPLAY "RUHS"`), in any case: what `SHOW DISPLAYS` lists of it, the largest bitmap that is a real mode on it (for each depth, where they differ: `4096X4096 (8 16)  4096X3840 (32)`), its depths and its modes, with the depths a mode is real in after it where it is not all of them: `2560X1600 (8 16)` |
 
 ### The SixtyFour namespace
 

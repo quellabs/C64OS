@@ -329,7 +329,7 @@ static const kernal_device_info_t usb_devices[] = {
       .type = "HID", .name = "QEMU USB Tablet" },
 };
 static const kernal_device_info_t displays[] = {
-    { .id = "PCI 00:02.0", .type = "BOCHSVBE", .size = 16 * 1024 * 1024,
+    { .id = "PCI 00:02.0", .alias = "RUHS", .type = "BOCHSVBE", .size = 16 * 1024 * 1024,
       .name = "QEMU Standard VGA", .width = 1280, .height = 800, .depth = 32 },
 };
 
