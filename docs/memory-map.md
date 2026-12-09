@@ -63,7 +63,7 @@ with a 1 MiB stack at the top of the area (an unmapped guard page below
 it). It uses only the KERNAL jump table, like any program, but lives
 outside the program area, so the program area is free for the programs it
 runs. If BASIC crashes, the kernel says how and starts it afresh; without
-the file, the kernel keeps a small prompt of its own (DIR, TYPE, RUN, ...).
+the file, the kernel says `?BASIC NOT FOUND ERROR`: it has no prompt of its own.
 While BASIC runs a program (`k_run`), the kernel shuts this area and the
 BASIC area off from ring 3, so the program cannot change BASIC's code,
 data, stack or working memory: touching them ends the program with

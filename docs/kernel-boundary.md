@@ -37,7 +37,7 @@ Everything else stays out, in particular:
 |---|---|
 | `src/arch`, `src/drivers`, `src/fs`; the KERNAL extensions (`src/kxt`, loaded from `\EXTENSIONS`) run in ring 0 with it | BASIC (`src/basic`): the shell |
 | memory: pages, heap, the public map | drawing: `src/gfx`, a library linked into BASIC and programs |
-| files, drives, programs, the jump table | the tables DIR and SHOW print |
+| files, drives, programs, the jump table | the tables `@$` and SHOW print, the wedge |
 | the screen: text output, cursor, colours, the line editor, the display mode and bitmap size | |
 | start-up banner, panic, self-test | |
 

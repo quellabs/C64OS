@@ -51,9 +51,10 @@ not.
   in the first version" in docs/basic.md. A line typed runs at
   once; programs are `.BAS` text files, run with `LOAD "GUESS.BAS"` and
   `RUN`, checked as a whole before they start. Records are declared with
-  `TYPE ... END TYPE`. Files, drives (`DIR`, `CD`,
-  `DRIVE`), graphics (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE`
-  and `SHOW` are BASIC statements. Like the C64's BASIC ROM it comes with
+  `TYPE ... END TYPE`. Files (`OPEN`, `KILL`, `CHDIR`), graphics
+  (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE` and `SHOW` are BASIC
+  statements; at READY. the disk is reached C64 style as well, with the
+  JiffyDOS-like wedge (`@$`, `@#9`, `@S:OLD.TXT`). Like the C64's BASIC ROM it comes with
   the system: the loader reads `\BASIC` and the kernel runs it in
   ring 3 at `0x02000000`, outside the program area. Where it differs from
   FreeBASIC, and the bugs in FreeBASIC's compiler it does not copy, is
@@ -96,24 +97,29 @@ not.
   its drives, polled
 - `AHCI.KXT` (SATA): takes every AHCI controller over from the firmware and
   reads and writes the disks on its ports (48-bit addressing), polled. NVMe
-  drives are found first, so a SATA disk does not move their letters
+  drives are found first, so a SATA disk does not move their device numbers
 - `XHCI.KXT`, `USBHUB.KXT`, `USBKBD.KXT`, `USBMSC.KXT` (USB): take every
   xHCI controller over from the firmware and find the devices on its ports
   and behind hubs (hubs in hubs too), with
   their descriptors. Polled, 60 times a second. USB keyboards work (boot
   protocol, US layout, with key repeat), next to a PS/2 one. USB sticks,
   card readers and external disks (Bulk-Only Transport, SCSI) are drives
-  like any other, read and written: their FAT32 partitions get drive
-  letters. Devices are found at start-up only; mice are listed but not used
+  like any other, read and written: their FAT32 partitions get device
+  numbers. Devices are found at start-up only; mice are listed but not used
   yet
-- Drives and files, inspired by CP/M: every FAT32 partition (GPT, MBR, or a
-  drive without a partition table) gets a drive letter, A, B, ... `DRIVE B`
-  selects a drive, `DRIVE` shows which one is selected. Each drive has its
-  own current directory: `CD GAMES`, `CD ..`, `CD /`, and `CD` alone shows
-  it. `DIR` lists it (`DIR *.TXT` for a selection, `DIR GAMES/` for another
-  directory); text files are read in the editor (`EDIT.PRG`). These
-  commands work only on the selected drive; paths use `/` and never carry a
-  drive letter. STOP (CTRL+ESC) stops a long listing. Long file names are supported.
+- Drives and files, the Commodore way: every FAT32 partition (GPT, MBR, or a
+  drive without a partition table) gets a device number, 8, 9, ... up to 30,
+  as the C64's disk drives had. At READY. the wedge of JiffyDOS and CMD's
+  drives works on them: `@$` lists the directory (`@$:*.TXT` a selection,
+  `@$:GAMES/` another one), `@#9` selects device 9, `@CD:GAMES`, `@CD:..`
+  and `@CD//` change directory, `@S:`, `@R:NEW=OLD`, `@C:NEW=OLD`, `@MD:` and
+  `@RD:` scratch, rename, copy and make or remove directories, `@T:FILE`
+  shows a text file, `/NAME` loads and `^NAME` loads and runs; `@` alone
+  shows the drive status (`62, FILE NOT FOUND,00,00`). `LOAD "GUESS.BAS",9`
+  loads from another device. Each device has its own current directory;
+  paths use `/` and never carry a device. Text files are edited in the
+  editor (`EDIT.PRG`). STOP (CTRL+ESC) stops a long listing. Long file
+  names are supported.
   Files and directories can be created, written, truncated, deleted, renamed
   and moved (new names in 8.3 form), by programs through the KERNAL calls and
   by BASIC (`OPEN ... FOR OUTPUT`/`APPEND`, `PRINT #`, `KILL`, `NAME`,
@@ -165,11 +171,11 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1 -Quick
 powershell -ExecutionPolicy Bypass -File .\run.ps1 -NoBuild
 ```
 
-In QEMU, SIXTYFOUR OS gets an NVMe drive, `build\disk.img`, which shows up as drive A.
+In QEMU, SIXTYFOUR OS gets an NVMe drive, `build\disk.img`, which shows up as device 8.
 It is a FAT32 disk built from the `disk\` folder the first time `run.ps1` runs;
 add files there and run `.\run.ps1 -NewDisk` to rebuild it. (The boot drive
 itself is on SATA; SIXTYFOUR OS sees it, but QEMU makes it FAT16, so it gets no
-letter.) QEMU's UEFI firmware
+device number.) QEMU's UEFI firmware
 stores its settings in a file `NVVARS` on that disk; that is normal.
 
 Every build runs static analysis before compiling, and any finding stops it:
@@ -260,7 +266,7 @@ src/
 │   ├── fat32.c/h           FAT32: mounting and reading
 │   ├── fat32_write.c       FAT32: creating, writing, deleting, renaming
 │   ├── fat32_internal.h    what the two FAT32 files share
-│   └── volumes.c/h         drive letters, selected drive, current directories, paths
+│   └── volumes.c/h         device numbers, selected drive, current directories, paths
 ├── drivers/              the hardware the KERNAL handles itself, and the core extensions plug into
 │   ├── timer.c/h           8254 PIT at 60 Hz
 │   ├── keyboard.c/h        key buffer shared by the PS/2 keyboard and USBKBD.KXT

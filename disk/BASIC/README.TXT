@@ -19,7 +19,7 @@ The .bi files in this directory are FreeBASIC's own headers, as FreeBASIC
                IMAGECREATE makes (FB.IMAGE, ...)
 
 A program reads one with #include "file.bi". When the name is not found
-where the program is, BASIC looks here, on drive A, whichever drive the
+where the program is, BASIC looks here, on device 8, whichever drive the
 program is on, as FreeBASIC's compiler looks in its inc directory.
 
 FreeBASIC is free software: its compiler is under the GNU General Public

@@ -96,11 +96,11 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 15 | `k_stat(path, &info)` | size, attributes and name of a file or directory |
 | 16 | `k_opendir(path)` | open a directory: a handle |
 | 17 | `k_readdir(handle, &info)` | the next entry: 1, or 0 after the last |
-| 18 | `k_chdir(path)` | change the current directory (as `CD`) |
+| 18 | `k_chdir(path)` | change the current directory (as `CHDIR` and `@CD`) |
 | 19 | `k_getcwd(buf, size)` | the current directory, such as `/GAMES` |
-| 20 | `k_drive_get()` | the selected drive's letter |
-| 21 | `k_drive_set(letter)` | select a drive (as `DRIVE B`) |
-| 22 | `k_drive_info(letter, &info)` | a drive's label, size and free space |
+| 20 | `k_drive_get()` | the selected drive's device number, 8 and up |
+| 21 | `k_drive_set(device)` | select a drive by its device number (as `@#9`) |
+| 22 | `k_drive_info(device, &info)` | a drive's label, size and free space |
 | 23 | `k_mem_grow(bytes)` | grow or shrink the heap: its old end |
 | 24 | `k_mem_info(&info)` | where the heap is, how far it can grow, free RAM |
 | 25 | `k_run(path, &info)` | run a program and come back when it ends |
@@ -140,10 +140,11 @@ itself.
 
 ## Files and drives
 
-The file calls work like the commands at the `READY.` prompt. Paths are on
-the **selected drive**, from its current directory unless they start with
+The file calls work like BASIC's file statements. Each drive (a FAT32
+partition) has a device number, 8, 9, ... up to 30 in the order found, as
+the C64's disk drives had. Paths are on the **selected drive**, from its current directory unless they start with
 `/`, with `/` between names and `..` for the directory above; case does not
-matter. A path never carries a drive letter: `k_drive_set` selects the
+matter. A path never carries a device: `k_drive_set` selects the
 drive, and it stays selected when the program ends, as does the current
 directory.
 
@@ -198,7 +199,7 @@ A call that fails returns a negative error code (`shared/kernal.h`):
 | -5 | `KERNAL_ERR_TOO_LONG` | a path too long (over 255), or a buffer too small for it |
 | -6 | `KERNAL_ERR_DISK` | the drive could not be read, or is damaged |
 | -7 | `KERNAL_ERR_TOO_MANY_FILES` | all 16 handles are in use |
-| -8 | `KERNAL_ERR_NO_DRIVE` | no drive with that letter, or no drives at all |
+| -8 | `KERNAL_ERR_NO_DRIVE` | no drive with that device number, or no drives at all |
 | -9 | `KERNAL_ERR_BAD_HANDLE` | not an open handle, or the wrong kind |
 | -10 | `KERNAL_ERR_NO_MEMORY` | not enough RAM, or no room left in the heap |
 | -11 | `KERNAL_ERR_NOT_PROGRAM` | not a `.PRG` for the program area |
@@ -290,7 +291,7 @@ int main(void) {
 ```
 
 Every folder in `src/programs/` is built by `build.ps1` into
-`build/programs/NAME.PRG`, and `run.ps1 -NewDisk` puts them on drive A.
+`build/programs/NAME.PRG`, and `run.ps1 -NewDisk` puts them on device 8.
 Seven examples come with it: `HELLO` (colours, input, the timer), `CRASH`
 (asks whether to read kernel memory, run a privileged instruction or write
 into BASIC, to show that each ends only the program),

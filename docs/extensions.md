@@ -213,8 +213,8 @@ Every subsystem has its commands:
 | display (docs/display.md) | `CMD_DISPLAY_SET_MODE`, `CMD_DISPLAY_PALETTE` | a card was found: where VRAM is, how large, the largest mode |
 
 Drives are numbered NVMe first, then SATA, then USB, each kind in the
-order found, so a disk of a later kind does not move the letters of the
-others.
+order found, so a disk of a later kind does not move the device numbers
+of the others' partitions.
 
 ## Protection
 

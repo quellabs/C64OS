@@ -7,7 +7,7 @@
 #include "lib/wildcard.h"
 
 /* Where #INCLUDE finds FreeBASIC's headers when the name is not found as
- * it is: drive A's BASIC folder (include_header). */
+ * it is: device 8's BASIC folder (include_header). */
 #define INCLUDE_DRIVE  8
 #define INCLUDE_FOLDER "/BASIC/"
 
@@ -291,7 +291,7 @@ static int64_t include_on(preprocessor_t *pp, program_t *pr, uint32_t index, con
 }
 
 /**
- * Reads a file an #INCLUDE names from drive A's BASIC folder, where
+ * Reads a file an #INCLUDE names from device 8's BASIC folder, where
  * FreeBASIC's headers are (file.bi, fbgfx.bi, ...), as fbc reads them
  * from its inc folder. The selected drive is selected again after.
  *
@@ -320,7 +320,7 @@ static int64_t include_header(preprocessor_t *pp, program_t *pr, uint32_t index,
 /**
  * Reads the text of a file an #INCLUDE names: where the name says, else,
  * for a name that does not start at the top ('/'), from the BASIC folder
- * on drive A (include_header).
+ * on device 8 (include_header).
  *
  * @param pp     the preprocessor
  * @param pr     the program

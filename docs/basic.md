@@ -50,7 +50,11 @@ There are two ways to use BASIC:
 
 `LOAD` takes the whole file name, extension included: `LOAD "GUESS.BAS"`
 loads a BASIC program, `LOAD "HELLO.PRG"` a native program (see
-[programs.md](programs.md)). Nothing is guessed: a name ending in `.PRG` is
+[programs.md](programs.md)). A device may follow, as on the C64:
+`LOAD "GUESS.BAS",9` loads from device 9 and leaves the device selected
+as it was; the program's `#include`s are read from device 9 too, and a
+native program is started from there. At READY. the wedge's `/GUESS.BAS`
+loads too, and `^GUESS.BAS` loads and runs (see [The wedge](#the-wedge)). Nothing is guessed: a name ending in `.PRG` is
 a native program, any other a BASIC one. `RUN` runs either kind; a native
 program that crashes says how, as the kernel did:
 `?ILLEGAL ADDRESS ERROR AT 04001020`. If `LOAD` fails, no program is left
@@ -2565,28 +2569,30 @@ program crashes writing into the constant).
 
 ## Drives and files
 
-Drives and directories work as at today's `READY.` (see the README): each
-drive has a letter and its own current directory, paths use `/`, and the
-statements work on the selected drive.
+Each drive (a FAT32 partition) has a device number, 8, 9, ... up to 30, in
+the order found, as the C64's disk drives had, and its own current
+directory. Paths use `/` and never carry a device: the statements work on
+the selected drive. At READY. the wedge reaches the disk the Commodore way
+(see [The wedge](#the-wedge)); these are the statements, for programs and
+the prompt alike.
 
 | Statement | Does |
 |---|---|
-| `SixtyFour.Dir` / `SixtyFour.Dir "*.BAS"` / `SixtyFour.Dir "GAMES/"` | lists the current directory, or matching entries, or another directory; STOP (CTRL+ESC) stops it. At READY. `DIR` does the same; in a program `DIR` is FreeBASIC's function (below) |
-| `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name); `SixtyFour.Cd` is the same, and `SixtyFour.Cd` alone prints the current directory (`CD` at READY.) |
-| `SixtyFour.Drive "B"` | selects a drive; `SixtyFour.Drive` alone prints it. At READY. `DRIVE "B"` or `DRIVE B`: a bare letter is the drive, never a variable |
+| `SixtyFour.Dir` / `SixtyFour.Dir "*.BAS"` / `SixtyFour.Dir "GAMES/"` | lists the current directory, or matching entries, or another directory, as `@$` does at READY.; STOP (CTRL+ESC) stops it. `DIR` is FreeBASIC's function (below), at READY. too |
+| `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name; `@CD:GAMES` at READY.) |
+| `SixtyFour.Device 9` | selects a drive by its device number; `SixtyFour.Device` alone prints it (`@#9` and `@#` at READY.) |
 | `MKDIR "SAVES"` | makes a directory; the directory it goes in must exist |
 | `RMDIR "SAVES"` | removes an empty directory |
 | `KILL "OLD.TXT"` | deletes a file (not a directory: that is `RMDIR`) |
 | `NAME "A.TXT", "B.TXT"` | renames a file or directory; a path in another directory moves it there (`NAME "A.TXT", "GAMES/A.TXT"`) |
 | `FILECOPY "A.TXT", "B.TXT"` | copies a file; an existing `B.TXT` is replaced. In a program after `#include "file.bi"`, as in FreeBASIC |
-| `LOAD "GUESS.BAS"` | loads a program, by its whole file name (see above); at READY. only |
+| `LOAD "GUESS.BAS"` / `LOAD "GUESS.BAS",9` | loads a program, by its whole file name, from the drive selected or device 9 (see above); at READY. only |
 | `RUN` | runs the loaded program; at READY. only |
 | `NEW` | removes the loaded program and forgets the prompt's variables; at READY. only |
 | `CLR` | forgets the prompt's variables, keeping the loaded program (as on the C64); at READY. only |
 
-At READY., `CD`, `CHDIR`, `DIR`, `MKDIR`, `RMDIR`, `KILL`, `NAME` and
-`FILECOPY` also take bare paths, as at the old prompt: `CD GAMES`,
-`CD ..`, `DIR *.TXT`, `KILL OLD.TXT`,
+At READY., `CHDIR`, `MKDIR`, `RMDIR`, `KILL`, `NAME` and `FILECOPY` also
+take bare paths: `CHDIR GAMES`, `CHDIR ..`, `KILL OLD.TXT`,
 `NAME A.TXT, B.TXT`. A single word with no quotes, spaces or parentheses
 is always the path, never a variable; write `KILL (file)` or
 `KILL file + ""` to use a variable, and quotes for a name with spaces. A
@@ -2617,11 +2623,11 @@ renamed and deleted.
 | Function | Gives |
 |---|---|
 | `DIR("*.BAS")` then `DIR()` | the first matching file, then the next ones, in the order on the disk; `""` at the end. Directories, hidden and system files are left out |
-| `CURDIR` | the current directory, such as `/GAMES`; `SixtyFour.Cd()` gives the same |
-| `SixtyFour.Drive()` | the selected drive's letter, such as `A` |
+| `CURDIR` | the current directory, such as `/GAMES` |
+| `SixtyFour.Device()` | the selected drive's device number, such as 8 |
 | `FILEEXISTS("NAME.TXT")` | true if the file exists (in a program after `#include "file.bi"`, as in FreeBASIC) |
 
-`#include "file.bi"` reads FreeBASIC's own header from drive A's
+`#include "file.bi"` reads FreeBASIC's own header from device 8's
 `BASIC` folder (see [The preprocessor](#the-preprocessor)): its
 `DECLARE`s make the functions known to the program from there on, with
 its constants (`fbFileModeBinary` and the others); without it they are
@@ -2776,7 +2782,7 @@ IF PUT(#1, , x) <> 0 THEN PRINT "CANNOT WRITE"
 
 ## Dates and times
 
-`#include "datetime.bi"` reads FreeBASIC's own header from drive A's
+`#include "datetime.bi"` reads FreeBASIC's own header from device 8's
 `BASIC` folder, as `file.bi` is read (see [Drives and files](#drives-and-files)):
 its `DECLARE`s make its functions known from there on, with its
 constants (`fbSunday` to `fbSaturday`, `fbFirstJan1`, `fbFirstFourDays`,
@@ -2831,7 +2837,7 @@ Each may be called as a statement, its value let go: `MONTHNAME 3`.
 
 ## Formatted text
 
-`#include "string.bi"` reads FreeBASIC's own header from drive A's
+`#include "string.bi"` reads FreeBASIC's own header from device 8's
 `BASIC` folder, as `datetime.bi` is read (see [Dates and
 times](#dates-and-times)): its `DECLARE` makes `FORMAT` known from there
 on. Without it, and at `READY.`, `FORMAT` is an ordinary name; once
@@ -2960,7 +2966,7 @@ PRINT SQUARE(LIMIT + 1)       ' 121
 | `#undef NAME` | forgets a macro |
 | `#ifdef NAME`, `#ifndef NAME` | the lines up to `#else`, `#elseif` or `#endif` count only if `NAME` is (not) defined |
 | `#if expr`, `#elseif expr`, `#else`, `#endif` | the lines count only if the expression is true |
-| `#include "FILE.BAS"` | reads the file in at that point, from drive A's `BASIC` folder if it is not where its name says (FreeBASIC's headers, such as `file.bi`); `#include once` skips a file already read |
+| `#include "FILE.BAS"` | reads the file in at that point, from device 8's `BASIC` folder if it is not where its name says (FreeBASIC's headers, such as `file.bi`); `#include once` skips a file already read |
 | `#pragma once` | in an included file: it is read only once |
 | `#print text` | shows the text when the program is read, before it runs |
 | `#error text` | stops with `?TEXT ERROR` |
@@ -3044,8 +3050,9 @@ END-OF-LINE ERROR`.
 
 A file is included again each time it is named, as in FreeBASIC, unless
 `ONCE` or `#pragma once` says otherwise. A name not found where it says
-(the current directory, unless it starts with `/`) is looked for in the
-`BASIC` folder of drive A, whichever drive is selected, as fbc looks in
+(the current directory of the drive the program was loaded from, unless
+it starts with `/`) is looked for in the `BASIC` folder of device 8,
+whichever drive is selected, as fbc looks in
 its `inc` folder. FreeBASIC 1.10.1's own headers are there, as fbc has
 them: `file.bi` (see [Drives and files](#drives-and-files)),
 `datetime.bi` (see [Dates and times](#dates-and-times)), `string.bi` (see
@@ -3242,20 +3249,77 @@ statements:
 | `SHOW DISPLAYS` | lists the displays: device ID and its alias, extension, memory, the mode each shows now and its model |
 | `SHOW DISPLAY "PCI 00:02.0"` | one display by its device ID or the ID's alias (`SHOW DISPLAY "RUHS"`), in any case: what `SHOW DISPLAYS` lists of it, the largest bitmap that is a real mode on it (for each depth, where they differ: `4096X4096 (8 16)  4096X3840 (32)`), its depths and its modes, with the depths a mode is real in after it where it is not all of them: `2560X1600 (8 16)` |
 
+`SHOW DRIVES` lists each disk with its number, controller, size and
+partition table, the device numbers of its FAT32 partitions, and its
+model.
+
+### The wedge
+
+A line typed at READY. that starts with `@`, `/` or `^` is a disk command,
+as the wedge of JiffyDOS and CMD's drives had them on the C64. None of
+those characters can start a statement, so the wedge never takes a line
+BASIC would run.
+
+| Command | Does |
+|---|---|
+| `@` | shows the drive status, `00, OK,00,00`; reading it makes it 00 again |
+| `@$` / `@$:*.BAS` / `@$:GAMES/` | lists the current directory, the entries that match, or another directory (as `SixtyFour.Dir`) |
+| `@#9` / `@#` | selects device 9 / shows the device selected, `08` |
+| `@CD:GAMES` / `@CD:..` / `@CD//` / `@CD` | changes directory, goes up, goes to the top (CMD's `//`, also in paths: `@CD//GAMES`) / shows the current directory |
+| `@S:OLD.TXT` / `@S:A.TXT,B*.BAS` | scratches (deletes) files, several separated by commas, `*` and `?` as in `@$`; says how many: `01, FILES SCRATCHED,03,00`. A file that is not there is no error, as on a 1541: none is scratched |
+| `@R:NEW.TXT=OLD.TXT` | renames, the new name first, as on a Commodore drive |
+| `@C:COPY.TXT=OLD.TXT` | copies; an existing `COPY.TXT` is replaced |
+| `@MD:SAVES` / `@RD:SAVES` | makes / removes a directory |
+| `@T:README.TXT` | shows a text file; control characters show as dots, STOP stops it |
+| `/GUESS.BAS` | loads a program, as `LOAD "GUESS.BAS"` |
+| `^GUESS.BAS` | loads it and runs it if it loaded |
+
+As on the C64, the command may be in quotes (`@"S:OLD.TXT"`), spaces may
+follow the `@`, a drive's `0` may come before the colon (`@S0:OLD.TXT`),
+and only the first letter of the word counts (`@SCRATCH:OLD.TXT`; `CD`,
+`MD` and `RD` are whole words). The names are paths, from the current
+directory, and may hold spaces.
+
+A command that worked prints nothing. One that did not prints its status,
+which `@` shows again until it is read. The numbers are those of
+Commodore's drives:
+
+| Status | When |
+|---|---|
+| `01, FILES SCRATCHED,nn,00` | after `@S`, with the number scratched |
+| `20, DISK ERROR` | the drive could not be read or written |
+| `26, WRITE PROTECT ON` | the file is read-only |
+| `30, SYNTAX ERROR` | `@R` or `@C` without `NEW=OLD`, `@#` without a number |
+| `31, SYNTAX ERROR` | no such command |
+| `32, SYNTAX ERROR` | the command or a path is too long |
+| `33, SYNTAX ERROR` | a name a new file or directory cannot have |
+| `34, SYNTAX ERROR` | no name given |
+| `39, PATH NOT FOUND` | `@CD` to a directory that is not there |
+| `60, WRITE FILE OPEN` | the file is open |
+| `62, FILE NOT FOUND` | no such file |
+| `63, FILE EXISTS` | the new name is taken |
+| `64, FILE TYPE MISMATCH` | a directory where a file belongs, or the other way round |
+| `70, NO CHANNEL` | too many files open |
+| `71, DIRECTORY NOT EMPTY` / `71, DIRECTORY IN USE` | `@RD` of a directory that holds something / of the current one |
+| `72, DISK FULL` | no room left |
+| `74, DRIVE NOT READY` | no drive with that device number |
+
+STOP during `@$` or `@T` prints `?BREAK`, and `/` and `^` report as `LOAD`
+does (`?FILE NOT FOUND ERROR`): those are BASIC's, not the drive's.
+
 ### The SixtyFour namespace
 
 A program reads names as FreeBASIC does: SIXTYFOUR OS's own commands
-(`BORDER`, `CD`, `CLR`, `DRIVE`, `HELP`, `LOAD`, `SHOW`) are no keywords
+(`BORDER`, `CLR`, `HELP`, `LOAD`, `SHOW`) are no keywords
 there, and may be variables or procedures
-(`DIM drive AS INTEGER`). What a program can use of them is in the
+(`DIM border AS INTEGER`). What a program can use of them is in the
 `SixtyFour` namespace, with the values the command takes at READY., also
 in parentheses:
 
 | Member | Does |
 |---|---|
-| `SixtyFour.Dir ["*.BAS"]` | lists the directory, as `DIR` at READY. |
-| `SixtyFour.Drive ["B"]` / `SixtyFour.Drive()` | selects a drive, or prints it / gives its letter |
-| `SixtyFour.Cd ["GAMES"]` / `SixtyFour.Cd()` | changes directory, or prints it / gives it |
+| `SixtyFour.Dir ["*.BAS"]` | lists the directory, as `@$` at READY. |
+| `SixtyFour.Device [9]` / `SixtyFour.Device()` | selects a drive by its device number, or prints it / gives it; `DEVICE` is a name everywhere else, at READY. too |
 | `SixtyFour.Border colour` | the border's colour |
 | `SixtyFour.Show "DRIVES"` | lists the hardware: `"DRIVES"`, `"PCI"`, `"USB"` or `"DISPLAYS"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
 | `SixtyFour.Show "DISPLAY", "PCI 00:02.0"` | one display, as `SHOW DISPLAY` at READY.; an unknown ID, a missing one, or an ID after another word is `?ILLEGAL FUNCTION CALL ERROR` |
@@ -3496,7 +3560,7 @@ numbers:
 | 1004 | `BREAK` | STOP (CTRL+ESC) was pressed |
 | 1005 | `PATH NOT FOUND` | a directory on the way does not exist |
 | 1006 | `DISK` | the drive could not be read or written, or is damaged |
-| 1007 | `DRIVE NOT READY` | no drive with that letter, or no drives |
+| 1007 | `DRIVE NOT READY` | no drive with that device number, or no drives |
 | 1008 | `FILE TYPE MISMATCH` | a directory where a file belongs, or a file where a directory belongs |
 | 1009 | `TOO MANY FILES` | 15 files are open already |
 | 1010 | `BAD FILE NUMBER` | a file number outside 1-255, or not open |
@@ -3553,9 +3617,9 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   a `FUNCTION`'s result to its name.
 - SIXTYFOUR OS's own additions are kept few, and never take away a FreeBASIC form:
   `$` and `0x` hex next to `&H`, `POKE32` and `PEEK32`, the prompt's
-  commands (`CD`, `BORDER`, `DRIVE`, `SHOW`, `HELP`, `CLR`, `LOAD`, `RUN`,
-  `NEW`), which a program does not see, and the `SixtyFour` namespace,
-  which is what a program uses of them.
+  commands (`BORDER`, `SHOW`, `HELP`, `CLR`, `LOAD`, `RUN`, `NEW`) and the
+  wedge (`@`, `/`, `^` lines), which a program does not see, and the
+  `SixtyFour` namespace, which is what a program uses of them.
 - `TIMER` counts from start-up, not from midnight.
 
 ## Known differences from FreeBASIC
