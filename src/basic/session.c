@@ -4,6 +4,7 @@
 #include "basic/session.h"
 #include "basic/parser.h"
 #include "basic/semantic.h"
+#include "basic/wedge.h"
 #include "lib/wildcard.h"
 
 /* What a native program crashed on, by CPU exception, as the kernel's
@@ -25,7 +26,7 @@ static const struct {
  * @param s     the session
  * @param text  the text, NUL-terminated
  */
-static void put(session_t *s, const char *text) {
+void session_put(session_t *s, const char *text) {
     uint32_t length = 0;
     while (text[length]) {
         length++;
@@ -50,7 +51,7 @@ static void put_number(session_t *s, uint64_t value, uint32_t radix, uint32_t di
         text[--i] = "0123456789ABCDEF"[value % radix];
         value /= radix;
     } while (value || sizeof text - 1 - i < digits);
-    put(s, text + i);
+    session_put(s, text + i);
 }
 
 /**
@@ -80,16 +81,16 @@ static void report(session_t *s, bool program) {
     uint32_t           line = s->errors.line;
     if (code == BASIC_ERR_NUMBERED) {
         int32_t number = s->errors.number;
-        put(s, number < 0 ? "?ERROR -" : "?ERROR ");
+        session_put(s, number < 0 ? "?ERROR -" : "?ERROR ");
         put_number(s, number < 0 ? -(uint64_t)number : (uint64_t)number, 10, 1);
     } else if (code == BASIC_ERR_USER_ERROR) {
-        put(s, "?");
+        session_put(s, "?");
         put_upper(s, s->errors.text, s->errors.text_length);
-        put(s, s->errors.text_length > 0 ? " ERROR" : "ERROR");
+        session_put(s, s->errors.text_length > 0 ? " ERROR" : "ERROR");
     } else {
-        put(s, "?");
-        put(s, basic_error_message(code));
-        put(s, code == BASIC_ERR_BREAK ? "" : " ERROR");
+        session_put(s, "?");
+        session_put(s, basic_error_message(code));
+        session_put(s, code == BASIC_ERR_BREAK ? "" : " ERROR");
     }
 
     if (program && line != 0) {
@@ -98,12 +99,12 @@ static void report(session_t *s, bool program) {
         while (name[length]) {
             length++;
         }
-        put(s, " IN ");
+        session_put(s, " IN ");
         put_upper(s, name, length);
-        put(s, " LINE ");
+        session_put(s, " LINE ");
         put_number(s, BASIC_LINE_NUMBER(line), 10, 1);
     }
-    put(s, "\n");
+    session_put(s, "\n");
 }
 
 /**
@@ -143,6 +144,7 @@ void session_init(session_t *s, basic_io_t *io, uint8_t *area, uint64_t size,
     heap_init(&s->heap, heap, (uint64_t)(area + size - heap), &s->errors);
     interp_init(&s->interp, &s->heap, io, &s->errors);
     s->interp.program = &s->program;
+    wedge_reset(s);
     forget(s);
 }
 
@@ -235,16 +237,16 @@ static void run_native(session_t *s) {
     for (uint32_t i = 0; i < sizeof crashes / sizeof crashes[0]; i++) {
         what = crashes[i].vector == info.vector ? crashes[i].text : what;
     }
-    put(s, "?");
-    put(s, what);
-    put(s, " ERROR AT ");
+    session_put(s, "?");
+    session_put(s, what);
+    session_put(s, " ERROR AT ");
     put_number(s, info.address, 16, info.address >> 32 ? 16 : 8);
     if (info.vector == 14) {
-        put(s, " (ADDRESS ");
+        session_put(s, " (ADDRESS ");
         put_number(s, info.fault_address, 16, info.fault_address >> 32 ? 16 : 8);
-        put(s, ")");
+        session_put(s, ")");
     }
-    put(s, "\n");
+    session_put(s, "\n");
 }
 
 /**
@@ -313,13 +315,15 @@ static void run_program(session_t *s) {
  * Loads a program, saying why if it cannot.
  *
  * @param s  the session
+ * @return   true if it was loaded
  */
-static void load(session_t *s) {
+static bool load(session_t *s) {
     if (basic_setjmp(&s->errors.jump) != 0) {
         report(s, false);
-        return;
+        return false;
     }
     program_load(&s->program, s->interp.request_name);
+    return true;
 }
 
 /**
@@ -356,6 +360,29 @@ static void handle(session_t *s, interp_request_t request) {
 }
 
 /**
+ * Runs a wedge command: a drive's error shows as its status, others as
+ * BASIC's errors (?BREAK). / and ^ load a program; ^ runs it too.
+ *
+ * @param s       the session
+ * @param line    the line
+ * @param length  its length
+ */
+static void wedge(session_t *s, const char *line, uint32_t length) {
+    if (basic_setjmp(&s->errors.jump) != 0) {
+        interp_recover(&s->interp);
+        if (!wedge_failed(s, s->errors.code)) {
+            report(s, false);
+        }
+        return;
+    }
+
+    wedge_result_t result = wedge_run(s, line, length);
+    if (result != WEDGE_DONE && load(s) && result == WEDGE_LOAD_RUN) {
+        handle(s, REQUEST_RUN);
+    }
+}
+
+/**
  * Runs a line typed at READY., and what it asks for.
  *
  * @param s       the session
@@ -363,6 +390,12 @@ static void handle(session_t *s, interp_request_t request) {
  * @param length  its length
  */
 void session_line(session_t *s, const char *line, uint32_t length) {
+    if (wedge_is(line, length)) {
+        wedge(s, line, length);
+        s->io->cursor_show(s->io, 1);
+        return;
+    }
+
     s->interp.request = REQUEST_NONE;
     run_line(s, line, length);
     interp_request_t request = s->interp.request;

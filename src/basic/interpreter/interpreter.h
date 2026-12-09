@@ -262,4 +262,11 @@ void    interp_enter_program(interp_t *in);
 void    interp_leave_program(interp_t *in);
 void    interp_close_files(interp_t *in);
 
+/* For the wedge at READY. (session.c): what @$, @T and the file
+ * commands do, raising errors as the statements do. */
+void               interp_list(interp_t *in, char *given, uint32_t line);
+void               interp_type(interp_t *in, const char *path, uint32_t line);
+basic_error_code_t interp_manage(interp_t *in, token_type_t op, const char *first,
+                                 const char *second);
+
 #endif

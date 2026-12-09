@@ -7,6 +7,7 @@
 #include <string.h>
 #include "test.h"
 #include "basic/session.h"
+#include "drive.h"
 #include "machine.h"
 #include "shared/keys.h"
 
@@ -237,6 +238,96 @@ static void test_declared_again(void) {
 }
 
 /**
+ * Tests the wedge's status, @$, @# and @CD.
+ */
+static void test_wedge_basics(void) {
+    start();
+    CHECK(gives("@", "00, OK,00,00\n"));
+    CHECK(gives("  @  ", "00, OK,00,00\n"));
+    CHECK(gives("@X", "31, SYNTAX ERROR,00,00\n"));
+    CHECK(gives("@", "31, SYNTAX ERROR,00,00\n"));
+    CHECK(gives("@", "00, OK,00,00\n"));
+
+    /* The listing, as DIR's was, of what matches. */
+    CHECK(gives("@$:*.TXT", "<000000/FFFFFF>8 \"SIXTYFOUR  \"<FFFFFF/000000> /\n"
+                            "README.TXT                                 12 BYTES\n"
+                            "SCORES.TXT                                 27 BYTES\n"
+                            "2 FILES, 0 DIRECTORIES, 64 MB FREE\n"));
+    CHECK(gives("@ $ maze*", "<000000/FFFFFF>8 \"SIXTYFOUR  \"<FFFFFF/000000> /\n"
+                             "0 FILES, 0 DIRECTORIES, 64 MB FREE\n"));
+    CHECK(gives("@$:NOWHERE/", "62, FILE NOT FOUND,00,00\n"));
+    CHECK(heap_empty());
+
+    /* Devices: only 8 is there. */
+    CHECK(gives("@#", "08\n"));
+    CHECK(gives("@#8", ""));
+    CHECK(gives("@#9", "74, DRIVE NOT READY,00,00\n"));
+    CHECK(gives("@#X", "30, SYNTAX ERROR,00,00\n"));
+
+    /* Directories, CMD's // for the top. */
+    CHECK(gives("@CD:GAMES", ""));
+    CHECK(gives("@cd", "/GAMES\n"));
+    CHECK(gives("@CD//", ""));
+    CHECK(gives("@CD", "/\n"));
+    CHECK(gives("@CD//GAMES", ""));
+    CHECK(gives("@CD:..", ""));
+    CHECK(gives("@CD:README.TXT", "39, PATH NOT FOUND,00,00\n"));
+    CHECK(gives("@CD:NOWHERE", "39, PATH NOT FOUND,00,00\n"));
+}
+
+/**
+ * Tests the wedge's file commands: @S, @R, @C, @MD, @RD and @T, quotes
+ * and the drive's 0.
+ */
+static void test_wedge_files(void) {
+    start();
+    CHECK(gives("@S:NONE.TXT", "01, FILES SCRATCHED,00,00\n"));
+    CHECK(gives("@\"S0:README.TXT\"", "01, FILES SCRATCHED,01,00\n") && !drive_has("README.TXT"));
+    CHECK(gives("@SCRATCH:G*.BAS,LOOP.BAS", "01, FILES SCRATCHED,02,00\n"));
+    CHECK(!drive_has("GUESS.BAS") && !drive_has("LOOP.BAS") && drive_has("GAMES/MAZE.BAS"));
+    CHECK(gives("@S://GAMES/*", "01, FILES SCRATCHED,01,00\n") && !drive_has("GAMES/MAZE.BAS"));
+    CHECK(gives("@S:GAMES", "64, FILE TYPE MISMATCH,00,00\n"));
+    CHECK(gives("@S", "34, SYNTAX ERROR,00,00\n"));
+
+    /* Rename and copy: the new name first. */
+    CHECK(gives("@R:NEW.TXT=SCORES.TXT", "") && drive_has("NEW.TXT") && !drive_has("SCORES.TXT"));
+    CHECK(gives("@R:X.TXT=SCORES.TXT", "62, FILE NOT FOUND,00,00\n"));
+    CHECK(gives("@R:NEW.TXT", "30, SYNTAX ERROR,00,00\n"));
+    CHECK(gives("@C:COPY.TXT=NEW.TXT", ""));
+    CHECK(strcmp(drive_file("COPY.TXT"), drive_file("NEW.TXT")) == 0);
+
+    /* Directories made and removed. */
+    CHECK(gives("@MD:SAVES", "") && drive_has("SAVES"));
+    CHECK(gives("@MD:SAVES", "63, FILE EXISTS,00,00\n"));
+    CHECK(gives("@RD:GAMES", "") && !drive_has("GAMES"));
+    CHECK(gives("@RD:SAVES", "") && !drive_has("SAVES"));
+
+    /* A text file shown: CR left out, a last line without end ended. */
+    CHECK(gives("@T:COPY.TXT", "ANN, 12\n\"BOB, JR\", 7\nCY,3\n"));
+    CHECK(gives("@T:NONE.TXT", "62, FILE NOT FOUND,00,00\n"));
+    CHECK(heap_empty() && machine_open_handles() == 0);
+}
+
+/**
+ * Tests / and ^, and STOP during the wedge's listing and @T.
+ */
+static void test_wedge_load(void) {
+    start();
+    CHECK(gives("/GUESS.BAS", ""));
+    CHECK(gives("RUN", "HI 3\nDONE\n"));
+    CHECK(gives("^ \"//GAMES/MAZE.BAS\"", "?ARRAY OUT-OF-BOUNDS ERROR IN /GAMES/MAZE.BAS LINE 3\n"));
+    CHECK(gives("^NONE.BAS", "?FILE NOT FOUND ERROR\n"));
+
+    /* STOP ends them as it ends DIR, and the file is closed. */
+    machine_add_key(KEY_STOP);
+    CHECK(gives("@T:README.TXT", "HELLO\n?BREAK\n"));
+    machine_add_key(KEY_STOP);
+    CHECK(strstr(typed("@$"), "?BREAK\n") != NULL);
+    CHECK(gives("@", "00, OK,00,00\n"));
+    CHECK(heap_empty() && machine_open_handles() == 0);
+}
+
+/**
  * Runs the session's tests.
  */
 void test_session(void) {
@@ -248,4 +339,7 @@ void test_session(void) {
     test_error_names();
     test_procedure_pointer();
     test_declared_again();
+    test_wedge_basics();
+    test_wedge_files();
+    test_wedge_load();
 }

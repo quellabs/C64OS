@@ -123,13 +123,27 @@ static basic_error_code_t copy_file(interp_t *in, const char *from, const char *
  * @return      BASIC_OK, or the error
  */
 static basic_error_code_t manage(interp_t *in, const ast_node_t *node) {
-    char first[KERNAL_NAME_MAX + 1], second[KERNAL_NAME_MAX + 1];
+    char first[KERNAL_NAME_MAX + 1], second[KERNAL_NAME_MAX + 1] = "";
     eval_path(in, required(in, node, 0), first);
     if (node->op == TOK_NAME || node->op == TOK_FILECOPY) {
         eval_path(in, required(in, node, 1), second);
     }
+    return interp_manage(in, node->op, first, second);
+}
 
-    switch (node->op) {
+/**
+ * Does what KILL, NAME, MKDIR, RMDIR or FILECOPY does, with the paths
+ * worked out: for those and for the wedge's @S, @R, @C, @MD and @RD.
+ *
+ * @param in      the interpreter
+ * @param op      TOK_KILL, TOK_NAME, TOK_MKDIR, TOK_RMDIR or TOK_FILECOPY
+ * @param first   the path it works on (NAME, FILECOPY: the one there now)
+ * @param second  NAME's and FILECOPY's new path; unused for the others
+ * @return        BASIC_OK, or the error
+ */
+basic_error_code_t interp_manage(interp_t *in, token_type_t op, const char *first,
+                                 const char *second) {
+    switch (op) {
     case TOK_KILL:
         return outcome(in->io->kill(in->io, first));
     case TOK_MKDIR:

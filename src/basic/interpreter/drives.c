@@ -1,7 +1,8 @@
 /*
  * Drives and directories (docs/basic.md, "Drives and files" and "At
  * READY."): DIR, CD and CHDIR, DRIVE, and the functions DIR(),
- * CURDIR and FILEEXISTS, through the KERNAL's file calls. SHOW is in
+ * CURDIR and FILEEXISTS, through the KERNAL's file calls; for the wedge
+ * (session.c) the listing and a text file shown (@$ and @T). SHOW is in
  * show.c.
  */
 #include "basic/interpreter/runtime.h"
@@ -395,22 +396,93 @@ static void dir(interp_t *in, const ast_node_t *node) {
     if (argument(node, 0)) {
         eval_path(in, argument(node, 0), given);
     }
+    interp_list(in, given, node->line);
+}
+
+/**
+ * Lists a directory as DIR does, for DIR and the wedge's @$: the current
+ * one for "", the entries that match "*.TXT", or "GAMES/" another.
+ *
+ * @param in     the interpreter
+ * @param given  the path or pattern; its last '/' is overwritten
+ * @param line   the program line, for errors (0 at READY.)
+ */
+void interp_list(interp_t *in, char *given, uint32_t line) {
     const char *pattern;
     const char *directory = split_pattern(given, &pattern);
 
     /* Collect and sort, then print; the heap is given back after a BREAK
      * too (interp_recover). */
     listing_t list = { NULL, NULL, 0, 0 };
-    collect(in, directory, pattern, &list, node->line);
-    sort_listing(in, &list, node->line);
-    put_header(in, directory, node->line);
+    collect(in, directory, pattern, &list, line);
+    sort_listing(in, &list, line);
+    put_header(in, directory, line);
     for (uint32_t i = 0; i < list.count; i++) {
         put_entry(in, list.order[i]);
-        interp_check_break(in, node->line);
+        interp_check_break(in, line);
     }
     put_footer(in, &list);
     heap_free(in->heap, list.order);
     heap_free(in->heap, list.items);
+}
+
+/**
+ * Prints a piece of a text file: each line as it is, a CR left out, and
+ * other control characters as dots, so a binary file cannot upset the
+ * screen. STOP (CTRL+ESC) is checked after each line.
+ *
+ * @param in      the interpreter
+ * @param text    the bytes
+ * @param length  how many
+ * @param line    the program line, for BREAK
+ */
+static void put_text(interp_t *in, const uint8_t *text, int64_t length, uint32_t line) {
+    for (int64_t i = 0; i < length; i++) {
+        char c = (char)text[i];
+        if (c == '\r') {
+            continue;
+        }
+        if ((text[i] < 32 && c != '\n' && c != '\t') || text[i] == 127) {
+            c = '.';
+        }
+        in->io->write(in->io, &c, 1);
+        if (c == '\n') {
+            interp_check_break(in, line);
+        }
+    }
+}
+
+/**
+ * Shows a text file on the screen, for the wedge's @T. The cursor ends on
+ * a new line, also when the file's last line has no end.
+ *
+ * @param in    the interpreter
+ * @param path  the file
+ * @param line  the program line, for errors (0 at READY.)
+ */
+void interp_type(interp_t *in, const char *path, uint32_t line) {
+    static uint8_t buffer[FILE_BUFFER];
+    int64_t        handle = in->io->open(in->io, path, KERNAL_MODE_READ);
+    if (handle < 0) {
+        kernal_error(in, handle, line);
+    }
+
+    /* The handle is closed after a BREAK too (interp_recover). */
+    in->work_handle = handle;
+    int64_t got;
+    uint8_t last = '\n';
+    while ((got = in->io->read(in->io, handle, buffer, sizeof buffer)) > 0) {
+        put_text(in, buffer, got, line);
+        last = buffer[got - 1];
+    }
+    in->io->close(in->io, handle);
+    in->work_handle = 0;
+    if (got < 0) {
+        kernal_error(in, got, line);
+    }
+    if (last != '\n') {
+        put(in, "\n");
+    }
 }
 
 /**
