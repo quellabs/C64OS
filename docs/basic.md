@@ -1501,7 +1501,8 @@ INTEGER PTR` points to an `INTEGER` that cannot be changed through it
 | `p[i]` | what lies `i` values further on: `*(p + i)` |
 | `p + n`, `p - n`, `p += n` | `p` moved by `n` of what it points to (an `ANY PTR` by bytes) |
 | `p - q` | how many values lie between two pointers of one type, an `INTEGER` |
-| `CAST(T PTR, n)` | a number or another pointer as a pointer to `T` |
+| `CAST(T PTR, n)` | another pointer, or a whole number of 64 bits (`INTEGER`, `UINTEGER`, `LONGINT`, `ULONGINT`) or a constant 0, as a pointer to `T` |
+| `CPTR(T PTR, n)` | the same as `CAST`; what does not convert is `?EXPECTED POINTER ERROR` |
 
 ```basic
 DIM a(3) AS SHORT = {1, 2, 3, 4}
@@ -1627,6 +1628,9 @@ FUNCTION to call, as in FreeBASIC:
 | `AS SUB(parameters)` | a pointer to a SUB that takes those parameters |
 | `AS FUNCTION(parameters) AS type` | a pointer to a FUNCTION that takes them and gives the type |
 | `@name`, `PROCPTR(name)` | the address of a SUB or FUNCTION (`Type.name` for a member procedure) |
+| `PROCPTR(name, SUB(...))` | the address of the procedure of the name with exactly that type (or a type's name given by `TYPE name AS SUB(...)`) |
+| `PROCPTR(name, ANY)`, `PROCPTR(name, )` | the same as `PROCPTR(name)` |
+| `PROCPTR(Type.name, VIRTUAL)` | the slot of a member procedure in its `TYPE`'s table of virtual procedures, an `INTEGER` (see below) |
 | `p(arguments)` | a call through `p`; `p()` with none |
 
 The parameters are written as a SUB's are, but may leave out their names
@@ -1635,9 +1639,15 @@ the pointer type's (not the procedure's). Arguments are checked against
 the pointer's type as a call's against a procedure. A FUNCTION's result
 may have fields after it (`make(3).x`), and a call may follow any value
 that is a procedure pointer: an element, `arr(1)(4)`; a FUNCTION's
-result, `pick()(6)`; or `(*p)(x)` for a pointer to one. `TYPE name AS
-FUNCTION(...) AS type` gives the type a name. Of procedures of one name
-(`OVERLOAD`), `@name` is the one alike to the pointer it is given to.
+result, `pick()(6)`; `PROCPTR(f)(2)`; or `(*p)(x)` for a pointer to
+one. `TYPE name AS FUNCTION(...) AS type` gives the type a name. Of
+procedures of one name (`OVERLOAD`), `@name` is the one alike to the
+pointer it is given to, and else the one declared first.
+`PROCPTR(name, type)` picks one by the type written in it: its own
+parameters (without `this`), how each is passed, and the result must
+all be the type's, also where no other procedure overloads it
+(`?NO MATCHING OVERLOADED FUNCTION ERROR` else). A type that is no
+procedure pointer's is `?INVALID DATA TYPES ERROR`.
 
 `@Type.name` of a member procedure that is not `STATIC` points to it as
 FreeBASIC types it: its first parameter is `BYREF AS Type` (`BYREF AS
@@ -1683,7 +1693,41 @@ that is 0 is `?NULL POINTER ACCESS ERROR`. One that holds anything but
 a procedure whose address the program took, or a procedure of another
 type (given through an `ANY PTR`, or `@name` of one that is not alike,
 which fbc only warns of), is `?ILLEGAL ADDRESS ERROR` where fbc's call
-goes astray.
+goes astray. The address of an `ABSTRACT` member procedure is 0.
+
+A record of a `TYPE` that extends `OBJECT` starts with a pointer to its
+`TYPE`'s table of virtual procedures, laid out as fbc's: 8 bytes for
+each slot, with two before the first (0, and what names the `TYPE`).
+Each `VIRTUAL` or `ABSTRACT` member procedure that overrides none gets
+the next slot, counted from 0 through the bases first; one that
+overrides another takes its slot. A slot holds the address of the
+procedure the `TYPE` runs for it, its own or a base's (0 for an
+`ABSTRACT` one). `PROCPTR(Type.name, VIRTUAL)` is the slot, a constant;
+-1 for a member procedure written without `VIRTUAL` or `ABSTRACT`, also
+one that overrides (as fbc gives it). As in the FreeBASIC manual's
+examples, a program may call through the table; the record passed as
+`this` must be of the procedure's `TYPE` (`?ILLEGAL ADDRESS ERROR`
+else). A `VIRTUAL` member procedure declared but never written is
+`?UNDEFINED REFERENCE ERROR`, where fbc's linker fails.
+
+```basic
+TYPE Shape EXTENDS OBJECT
+    DECLARE ABSTRACT FUNCTION area() AS DOUBLE
+END TYPE
+TYPE Square EXTENDS Shape
+    side AS DOUBLE
+    DECLARE FUNCTION area() AS DOUBLE OVERRIDE
+END TYPE
+FUNCTION Square.area() AS DOUBLE
+    RETURN side * side
+END FUNCTION
+DIM q AS Square
+q.side = 3
+DIM s AS Shape PTR = @q
+DIM table AS ANY PTR PTR = *CPTR(ANY PTR PTR PTR, s)
+PRINT PROCPTR(Shape.area, VIRTUAL)                     ' 0
+PRINT CPTR(FUNCTION(BYREF AS Shape) AS DOUBLE, table[0])(*s)   ' 9
+```
 
 ## Control flow
 
@@ -3157,7 +3201,9 @@ front.
 (`INTEGER`), `CUINT` (`UINTEGER`), `CLNG` (`LONG`), `CULNG`, `CLNGINT`,
 `CULNGINT`, `CSNG`, `CDBL` and `CBOOL` (`BOOLEAN`). `CINT<bits>(x)` and `CUINT<bits>(x)` take
 the size, a constant 8, 16, 32 or 64 (`CINT<8>(200)` is -56), and
-`CAST(type, x)` any type: a number's, `STRING`, or a `TYPE`'s. As in
+`CAST(type, x)` any type: a number's, `STRING`, or a `TYPE`'s
+(`CPTR(type, x)` is `CAST` that is meant for pointers: see
+"Pointers"). As in
 FreeBASIC, a number converts as a variable of the type takes it: rounded,
 halves to even, and kept to the bits the type holds (`CBYTE(200)` is -56,
 `CINT(2.5)` is 2); a string is read as `READ` reads one (`CINT("12abc")`
@@ -3555,6 +3601,14 @@ Where fbc 1.10.1 has a bug, BASIC does not copy it but does what
 FreeBASIC means to do. These bugs have been reported to FreeBASIC
 (<https://github.com/freebasic/fbc/issues>):
 
+- `PROCPTR(name, type)` gives only the procedure whose parameters are
+  passed as the type's, and whose result is the type's: a `SUB` is not
+  found for a `FUNCTION` type, nor a `BYVAL` parameter for a `BYREF`
+  one (`?NO MATCHING OVERLOADED FUNCTION ERROR`), as the FreeBASIC
+  manual says. fbc compares only the parameters' types, gives the
+  address of a procedure of another type, and only warns where it is
+  assigned. Not reported yet: docs/fbc-bug-procptr-type.md is the
+  report.
 - `PRINT USING` with a value the format has no field for (`PRINT USING
   "#"; 5; "x"`) prints nothing for it, then the line end. fbc prints
   bytes from freed memory after the line end.
@@ -3694,4 +3748,3 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   writes out what is waiting).
 - An image given as a record whose `CAST` gives an `ANY PTR`.
 - Sound.
-- `PROCPTR(name, type)`, which picks a procedure by a type written in it.

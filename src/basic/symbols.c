@@ -34,6 +34,27 @@ static void predefine_boolean(symbols_t *table, const char *name, int64_t value)
 }
 
 /**
+ * Gives a TYPE with RTTI the variable that holds its table of virtual
+ * procedures, as fbc's UDT.vtable: a global of no name, of 8 bytes for
+ * each slot and the two before them (0, and what names the TYPE), whose
+ * owner is the TYPE. The interpreter fills it as the program starts.
+ *
+ * @param table  the table of the main program's symbols
+ * @param type   the TYPE, its slots counted
+ */
+void symbols_give_table(symbols_t *table, symbol_t *type) {
+    symbol_t *sym = ast_alloc(table->arena, sizeof(symbol_t), type->line);
+    *sym          = (symbol_t){ .kind = SYM_VARIABLE, .line = type->line };
+    sym->type     = TYPE_STRING;
+    sym->declared = TOK_STRING;
+    sym->width    = 8 * (type->vslot + 2);
+    sym->flags    = SYM_ZSTRING; /* bytes, as a ZSTRING * n's */
+    sym->owner    = type;
+    type->table   = sym;
+    symbols_give_slot(table, NULL, sym);
+}
+
+/**
  * Sets up an empty table for a main program.
  *
  * @param table  the table
@@ -74,7 +95,8 @@ symbols_mark_t symbols_mark(const symbols_t *table) {
 }
 
 /**
- * Forgets every symbol of the main program added after a mark.
+ * Forgets every symbol of the main program added after a mark, and the
+ * tables of virtual procedures made after it.
  *
  * @param table  the table
  * @param mark   what symbols_mark gave
@@ -86,6 +108,15 @@ void symbols_rollback(symbols_t *table, symbols_mark_t mark) {
     table->globals      = mark.globals;
     table->slotted      = mark.slotted;
     table->addressed    = mark.addressed;
+
+    /* A TYPE kept (OBJECT) whose table of virtual procedures was made after
+     * the mark gets one again when next needed (vtable_make). */
+    const uint8_t *forgotten = table->arena->base + mark.used;
+    for (symbol_t *t = table->main.symbols; t; t = t->next) {
+        if (t->kind == SYM_TYPE && t->table && (const uint8_t *)t->table >= forgotten) {
+            t->table = NULL;
+        }
+    }
 }
 
 /**
@@ -267,6 +298,43 @@ bool symbols_same_type(const symbol_t *a, const symbol_t *b) {
 }
 
 /**
+ * Whether two procedures, or procedure types, are both SUBs, or both
+ * FUNCTIONs of the same result, with as many parameters.
+ *
+ * @param a  the one SUB, FUNCTION or procedure type
+ * @param b  the other
+ * @return   true if they are
+ */
+static bool same_head(const symbol_t *a, const symbol_t *b) {
+    if (a->kind != b->kind || a->parameters != b->parameters) {
+        return false;
+    }
+    return a->kind != SYM_FUNCTION
+           || (a->declared == b->declared && a->record == b->record
+               && symbols_same_type(a->target, b->target));
+}
+
+/**
+ * Whether two lists of parameters are alike, as their symbols say: as
+ * many, each of the same type, passed the same way, an array where the
+ * other is one.
+ *
+ * @param x  the one list's first
+ * @param y  the other's
+ * @return   true if they are
+ */
+static bool same_parameters(const ast_node_t *x, const ast_node_t *y) {
+    for (; x && y; x = x->next, y = y->next) {
+        const symbol_t *p = x->symbol, *q = y->symbol;
+        if (!p || !q || p->kind != q->kind || ((p->flags ^ q->flags) & SYM_BYREF)
+            || !symbols_same_type(p, q)) {
+            return false;
+        }
+    }
+    return !x && !y;
+}
+
+/**
  * Whether two procedures, or procedure types, take and give the same: both
  * SUBs or both FUNCTIONs of the same result, with as many parameters, each
  * of the same type, passed the same way, an array where the other is one.
@@ -277,25 +345,29 @@ bool symbols_same_type(const symbol_t *a, const symbol_t *b) {
  * @return   true if they are
  */
 bool symbols_same_procedure(const symbol_t *a, const symbol_t *b) {
-    if (a->kind != b->kind || a->parameters != b->parameters) {
-        return false;
-    }
-    if (a->kind == SYM_FUNCTION
-        && (a->declared != b->declared || a->record != b->record
-            || !symbols_same_type(a->target, b->target))) {
-        return false;
-    }
+    return same_head(a, b) && same_parameters(a->node->a, b->node->a);
+}
 
-    /* The parameters, as their symbols say. */
-    const ast_node_t *x = a->node->a, *y = b->node->a;
-    for (; x && y; x = x->next, y = y->next) {
-        const symbol_t *p = x->symbol, *q = y->symbol;
-        if (!p || !q || p->kind != q->kind || ((p->flags ^ q->flags) & SYM_BYREF)
-            || !symbols_same_type(p, q)) {
-            return false;
-        }
+/**
+ * Whether a procedure pointer may call a member procedure as a slot of a
+ * table of virtual procedures is called: the type alike to the member
+ * procedure's (THIS first), but for THIS, whose TYPE extends the TYPE the
+ * type's first parameter takes BYREF. That the record is of the member
+ * procedure's TYPE is up to the call to check.
+ *
+ * @param pair  the member procedure's type (symbol_t.paired)
+ * @param type  the procedure pointer's type
+ * @return      true if it may
+ */
+bool symbols_same_but_this(const symbol_t *pair, const symbol_t *type) {
+    const ast_node_t *x = pair->node->a, *y = type->node->a;
+    if (!pair->paired || !same_head(pair, type) || !x || !y) {
+        return false;
     }
-    return !x && !y;
+    const symbol_t *first = y->symbol;
+    bool            base  = first && (first->flags & SYM_BYREF) && first->type == TYPE_RECORD
+                            && symbols_base_level(pair->paired->owner, first->record) > 0;
+    return base && same_parameters(x->next, y->next);
 }
 
 /**

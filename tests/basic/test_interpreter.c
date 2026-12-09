@@ -5764,6 +5764,133 @@ static void test_procedure_pointer_errors(void) {
 }
 
 /**
+ * Tests PROCPTR(f, type), which picks the procedure of that type among
+ * those of the name (ANY, or nothing, the first declared), and the call
+ * of a pointer right after PROCPTR, as fbc reads it.
+ */
+static void test_procptr_type(void) {
+    CHECK(prints("TYPE F AS SUB(AS STRING)\n"
+                 "SUB a OVERLOAD (n AS INTEGER)\n"
+                 "  PRINT \"int\"; n\n"
+                 "END SUB\n"
+                 "SUB a(s AS STRING)\n"
+                 "  PRINT \"str \"; s\n"
+                 "END SUB\n"
+                 "PROCPTR(a, SUB(AS STRING))(\"x\")\n"
+                 "DIM f AS SUB(AS INTEGER) = PROCPTR(a, SUB(AS INTEGER))\n"
+                 "f(2)\n"
+                 "PRINT PROCPTR(a) = PROCPTR(a, SUB(AS INTEGER)); PROCPTR(a, ANY) = @a; "
+                 "PROCPTR(a, ) = @a\n"
+                 "PRINT PROCPTR(a, F) = PROCPTR(a, SUB(AS STRING))",
+                 "str x\n"
+                 "int 2\n"
+                 "-1-1-1\n"
+                 "-1\n"));
+    CHECK(prints("FUNCTION g(x AS LONG) AS LONG\n"
+                 "  RETURN x * 2\n"
+                 "END FUNCTION\n"
+                 "PRINT PROCPTR(g)(2) + 1; PROCPTR(g, FUNCTION(AS LONG) AS LONG)(4)",
+                 " 5 8\n"));
+}
+
+/**
+ * Tests PROCPTR(T.m, VIRTUAL): the slot of a member procedure in its
+ * TYPE's table of virtual procedures, -1 for one not written VIRTUAL or
+ * ABSTRACT; and calls through the table a record points to, as fbc lays
+ * it out. An ABSTRACT one's address is 0.
+ */
+static void test_procptr_virtual(void) {
+    CHECK(prints("TYPE A EXTENDS OBJECT\n"
+                 "  DECLARE VIRTUAL SUB s1()\n"
+                 "  DECLARE ABSTRACT FUNCTION f1() AS INTEGER\n"
+                 "  DECLARE VIRTUAL DESTRUCTOR()\n"
+                 "  DECLARE SUB plain()\n"
+                 "END TYPE\n"
+                 "TYPE B EXTENDS A\n"
+                 "  DECLARE SUB s1()\n"
+                 "  DECLARE VIRTUAL SUB s2()\n"
+                 "  DECLARE FUNCTION f1() AS INTEGER OVERRIDE\n"
+                 "END TYPE\n"
+                 "SUB A.s1()\n  PRINT \"A.s1\"\nEND SUB\n"
+                 "DESTRUCTOR A()\nEND DESTRUCTOR\n"
+                 "SUB A.plain()\nEND SUB\n"
+                 "SUB B.s1()\n  PRINT \"B.s1\"\nEND SUB\n"
+                 "SUB B.s2()\nEND SUB\n"
+                 "FUNCTION B.f1() AS INTEGER\n  RETURN 7\nEND FUNCTION\n"
+                 "PRINT PROCPTR(A.s1, VIRTUAL); PROCPTR(A.f1, VIRTUAL ANY); "
+                 "PROCPTR(A.plain, VIRTUAL); PROCPTR(B.s1, VIRTUAL); PROCPTR(B.s2, VIRTUAL)\n"
+                 "DIM bb AS B\n"
+                 "DIM pa AS A PTR = @bb\n"
+                 "DIM vp AS ANY PTR PTR = *CPTR(ANY PTR PTR PTR, pa)\n"
+                 "CPTR(SUB(BYREF AS A), vp[PROCPTR(A.s1, VIRTUAL)])(*pa)\n"
+                 "PRINT CPTR(FUNCTION(BYREF AS A) AS INTEGER, vp[PROCPTR(A.f1, VIRTUAL)])(*pa)\n"
+                 "PRINT PROCPTR(A.f1) = 0; @A.f1 = 0; vp[-1] <> 0; vp[-2] = 0",
+                 " 0 1-1-1 3\n"
+                 "B.s1\n"
+                 " 7\n"
+                 "-1-1-1-1\n"));
+}
+
+/**
+ * Tests the errors of PROCPTR's type, as fbc gives them; a type that
+ * differs only in the result or in BYREF matches nothing (fbc's bug not
+ * copied); a VIRTUAL member procedure never defined is UNDEFINED
+ * REFERENCE, where fbc's linker fails.
+ */
+static void test_procptr_errors(void) {
+    const char *a = "SUB a(BYVAL n AS INTEGER)\nEND SUB\nDIM x AS INTEGER\n";
+    char        src[256];
+    snprintf(src, sizeof src, "%sPRINT PROCPTR(a, INTEGER)", a);
+    CHECK(stops(src, BASIC_ERR_INVALID_DATA_TYPES, 4));
+    snprintf(src, sizeof src, "%sPRINT PROCPTR(a, SUB(AS INTEGER) PTR)", a);
+    CHECK(stops(src, BASIC_ERR_INVALID_DATA_TYPES, 4));
+    snprintf(src, sizeof src, "%sPRINT PROCPTR(x, ANY)", a);
+    CHECK(stops(src, BASIC_ERR_INVALID_DATA_TYPES, 4));
+    snprintf(src, sizeof src, "%sPRINT PROCPTR(a, SUB(BYREF AS INTEGER))", a);
+    CHECK(stops(src, BASIC_ERR_NO_MATCHING_OVERLOAD, 4));
+    snprintf(src, sizeof src, "%sPRINT PROCPTR(a, FUNCTION(AS INTEGER) AS INTEGER)", a);
+    CHECK(stops(src, BASIC_ERR_NO_MATCHING_OVERLOAD, 4));
+    snprintf(src, sizeof src, "%sPRINT PROCPTR(a, ANY ANY)", a);
+    CHECK(stops(src, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 4));
+    snprintf(src, sizeof src, "%sPRINT PROCPTR(a, SUB(AS INTEGER), 1)", a);
+    CHECK(stops(src, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 4));
+    CHECK(stops("TYPE T EXTENDS OBJECT\n"
+                "  DECLARE VIRTUAL SUB m()\n"
+                "END TYPE",
+                BASIC_ERR_UNDEFINED_REFERENCE, 2));
+}
+
+/**
+ * Tests CPTR(type, x), CAST that converts only to and from pointers as
+ * fbc allows (EXPECTED POINTER else), and CAST's own checks of the same:
+ * a number becomes a pointer, or a pointer a number, only if it is a
+ * whole number of 64 bits or a constant 0.
+ */
+static void test_cptr(void) {
+    CHECK(prints("DIM x AS INTEGER = 7\n"
+                 "PRINT *CPTR(INTEGER PTR, @x); CPTR(INTEGER, 5); CPTR(BYTE PTR, @x)[0]; "
+                 "CAST(INTEGER PTR, CBYTE(0)); CAST(INTEGER PTR, FALSE); "
+                 "CAST(UINTEGER, @x) = @x",
+                 " 7 5 700-1\n"));
+    const char *x = "DIM x AS INTEGER\nDIM p AS INTEGER PTR\n";
+    char        src[256];
+    snprintf(src, sizeof src, "%sPRINT CPTR(INTEGER PTR, 2.5)", x);
+    CHECK(stops(src, BASIC_ERR_EXPECTED_POINTER, 3));
+    snprintf(src, sizeof src, "%sPRINT CPTR(STRING, 5)", x);
+    CHECK(stops(src, BASIC_ERR_EXPECTED_POINTER, 3));
+    snprintf(src, sizeof src, "%sPRINT CPTR(LONG, @x)", x);
+    CHECK(stops(src, BASIC_ERR_EXPECTED_POINTER, 3));
+    snprintf(src, sizeof src, "%sPRINT CAST(INTEGER PTR, CLNG(3))", x);
+    CHECK(stops(src, BASIC_ERR_EXPECTED_POINTER, 3));
+    snprintf(src, sizeof src, "%sPRINT CAST(LONG, @x)", x);
+    CHECK(stops(src, BASIC_ERR_TYPE_MISMATCH, 3));
+    snprintf(src, sizeof src, "%sPRINT CAST(DOUBLE, p)", x);
+    CHECK(stops(src, BASIC_ERR_TYPE_MISMATCH, 3));
+    snprintf(src, sizeof src, "%sPRINT CPTR(INTEGER PTR)", x);
+    CHECK(stops(src, BASIC_ERR_EXPECTED_COMMA, 3));
+}
+
+/**
  * Tests CLEAR, fbc's memset: memory of any type (its address) or at an
  * address set to a byte, checked as a pointer's; the address back.
  */
@@ -30869,6 +30996,10 @@ void test_interpreter(void) {
     test_zstring_pointer_overloads();
     test_fixed_string_pointers();
     test_procedure_pointer_errors();
+    test_procptr_type();
+    test_procptr_virtual();
+    test_procptr_errors();
+    test_cptr();
     test_member_procedure_pointers();
     test_clear();
     test_unions();

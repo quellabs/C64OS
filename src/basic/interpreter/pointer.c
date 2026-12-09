@@ -93,7 +93,8 @@ static cell_t text_address(interp_t *in, const ast_node_t *node) {
  * Works out @x, VARPTR(x), STRPTR(s), SADD(s) or PROCPTR(f): the address
  * of a place, or of a string's text (0 for an empty STRING, which has
  * none); of a SUB or FUNCTION, its symbol's, which only a procedure
- * pointer uses (procedure_at). A literal's place (literal_place) gets
+ * pointer uses (procedure_at), 0 for an ABSTRACT member procedure, which
+ * has none (fbc's null pointer). A literal's place (literal_place) gets
  * its text again first, whatever was written through a pointer to it.
  *
  * @param in    the interpreter
@@ -103,7 +104,9 @@ static cell_t text_address(interp_t *in, const ast_node_t *node) {
 cell_t pointer_address(interp_t *in, const ast_node_t *node) {
     const symbol_t *target = node->target;
     if (target->kind == SYM_SUB || target->kind == SYM_FUNCTION) {
-        return cell_whole(TOK_UINTEGER, (int64_t)(uintptr_t)target); /* @f: the procedure */
+        const symbol_t *proc     = target->paired ? target->paired : target;
+        bool            abstract = proc->flags & SYM_ABSTRACT;
+        return cell_whole(TOK_UINTEGER, abstract ? 0 : (int64_t)(uintptr_t)target); /* @f */
     }
     if (node->flags & AST_TEXT) {
         return text_address(in, node);
@@ -209,9 +212,12 @@ void zstring_write(interp_t *in, uint8_t *at, const basic_string_t *s, uint32_t 
 
 /**
  * The procedure a procedure pointer holds the address of: one whose
- * address the program took, alike to the pointer's type. 0 is NULL
- * POINTER ACCESS; any other address, or a procedure of another type,
- * ILLEGAL ADDRESS, where fbc's call would go astray.
+ * address the program took, alike to the pointer's type, or a member
+ * procedure whose THIS is of a TYPE extending the one the type's takes,
+ * as a slot of a table of virtual procedures is called (eval_indirect
+ * checks the record). 0 is NULL POINTER ACCESS; any other address, or a
+ * procedure of another type, ILLEGAL ADDRESS, where fbc's call would go
+ * astray.
  *
  * @param in       the interpreter
  * @param address  the pointer's value
@@ -224,7 +230,8 @@ const symbol_t *procedure_at(interp_t *in, uint64_t address, const symbol_t *typ
         interp_raise(in, BASIC_ERR_NULL_POINTER_ACCESS, line);
     }
     for (const symbol_t *p = in->procedures; p; p = p->addressed) {
-        if ((uint64_t)(uintptr_t)p == address && symbols_same_procedure(p, type)) {
+        bool alike = symbols_same_procedure(p, type) || symbols_same_but_this(p, type);
+        if ((uint64_t)(uintptr_t)p == address && alike) {
             return p;
         }
     }
@@ -235,7 +242,10 @@ const symbol_t *procedure_at(interp_t *in, uint64_t address, const symbol_t *typ
  * Works out a call through a procedure pointer: the procedure it holds
  * (procedure_at), called with the arguments as one of the pointer's type.
  * One that holds a member procedure that is not STATIC takes its record
- * as the first argument, THIS.
+ * as the first argument, THIS, which must be of the procedure's TYPE or
+ * one extending it (ILLEGAL ADDRESS else, where fbc's call would go
+ * astray): a slot of a table of virtual procedures may hold one of a
+ * TYPE that extends the one the pointer's type takes.
  *
  * @param in    the interpreter
  * @param node  the INDIRECT
@@ -246,7 +256,13 @@ cell_t eval_indirect(interp_t *in, const ast_node_t *node) {
     const symbol_t *proc    = procedure_at(in, (uint64_t)pointer.whole, node->symbol, node->line);
     if (proc->paired && !proc->owner) {
         /* A member procedure's type: the first argument is THIS's record. */
-        uint8_t *self = record_address(in, node->a);
+        uint8_t        *self  = record_address(in, node->a);
+        const symbol_t *taken = node->symbol->node->a->symbol->record;
+        const symbol_t *owner = proc->paired->owner;
+        const symbol_t *have  = record_type(self, taken);
+        if (have != owner && !symbols_base_level(have, owner)) {
+            interp_raise(in, BASIC_ERR_ILLEGAL_ADDRESS, node->line);
+        }
         return call_typed(in, proc->paired, node->symbol, self, node->a->next, node->line);
     }
     return call_typed(in, proc, node->symbol, NULL, node->a, node->line);

@@ -74,11 +74,11 @@ static bool any_pointer(parser_t *p) {
 }
 
 /**
- * Reads CAST's type and the comma after it: a type's keyword, a TYPE's
- * name, or either with PTR, or a procedure pointer's type. ANY alone is INVALID DATA TYPES, as in fbc;
- * a missing comma EXPECTED ','.
+ * Reads CAST's or CPTR's type and the comma after it: a type's keyword, a
+ * TYPE's name, or either with PTR, or a procedure pointer's type. ANY
+ * alone is INVALID DATA TYPES, as in fbc; a missing comma EXPECTED ','.
  *
- * @param p     the parser, after CAST
+ * @param p     the parser, after CAST or CPTR
  * @param node  the CONVERT, which gets the type
  */
 static void cast_type(parser_t *p, ast_node_t *node) {
@@ -102,8 +102,8 @@ static void cast_type(parser_t *p, ast_node_t *node) {
 
 /**
  * Reads a conversion: CINT(x) and the others, CINT<bits>(x) and
- * CUINT<bits>(x), whose bits check_types works out, or CAST(type, x),
- * which may have fields after it.
+ * CUINT<bits>(x), whose bits check_types works out, or CAST(type, x) or
+ * CPTR(type, x) (AST_CPTR), which may have fields after them.
  *
  * @param p  the parser, at the keyword
  * @return   its CONVERT, or the MEMBERs on CAST's
@@ -111,8 +111,10 @@ static void cast_type(parser_t *p, ast_node_t *node) {
 ast_node_t *rule_conversion(parser_t *p) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_CONVERT, t.line);
-    if (t.type == TOK_CAST) {
+    bool        cast = t.type == TOK_CAST || t.type == TOK_CPTR;
+    if (cast) {
         cast_type(p, node);
+        node->flags |= t.type == TOK_CPTR ? AST_CPTR : 0;
     } else {
         node->op = rule_conversion_type(t.type);
 
@@ -132,13 +134,15 @@ ast_node_t *rule_conversion(parser_t *p) {
 
     node->a = rule_expression(p);
     lexer_match(&p->lx, TOK_PAREN_CLOSE);
-    if (t.type != TOK_CAST) {
+    if (!cast) {
         return node;
     }
-    if (node->op != TOK_PTR) {
+    if (node->op != TOK_PTR && node->op != TOK_TYPEOF) {
         return rule_members(p, node);
     }
-    return rule_calls(p, rule_indexes(p, rule_members(p, node))); /* CAST(SUB(...), q)(1) */
+    /* CAST(SUB(...), q)(1), and CAST(TYPEOF(q), q)(1), whose type may be a
+     * pointer too. */
+    return rule_calls(p, rule_indexes(p, rule_members(p, node)));
 }
 
 /**

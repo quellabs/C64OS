@@ -81,8 +81,8 @@ static bool heaped(symbol_t *type) {
 }
 
 /**
- * Lays out what a statement declares: a TYPE's records, a procedure's
- * frame.
+ * Lays out what a statement declares: a TYPE's records and its table of
+ * virtual procedures (visitors/vtable.c), a procedure's frame.
  *
  * @param v     the pass
  * @param node  the node
@@ -93,6 +93,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
     if (node->kind == AST_TYPE && node->symbol) {
         size_lay_out_type(pass->s, node->symbol);
         heaped(node->symbol);
+        vtable_make(pass->s, node->symbol);
     } else if ((node->kind == AST_SUB || node->kind == AST_FUNCTION) && node->symbol) {
         lay_out_frame(pass->s, node->symbol);
     }

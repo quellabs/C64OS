@@ -63,6 +63,7 @@
     X(CONSTRUCTOR, "CONSTRUCTOR")   \
     X(CONTINUE, "CONTINUE")         \
     X(COS, "COS")                   \
+    X(CPTR, "CPTR")                 \
     X(CSHORT, "CSHORT")             \
     X(CSIGN, "CSIGN")               \
     X(CSNG, "CSNG")                 \

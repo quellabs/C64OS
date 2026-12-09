@@ -31,7 +31,8 @@ static void expect_counter_name(parser_t *p) {
 
     /* A keyword: a function called, or a name fbc does not know. */
     bool function = token_runtime(t.type) || builtin_function(t.type) || t.type == TOK_CAST
-                    || t.type == TOK_IIF || rule_conversion_type(t.type) != TOK_NONE;
+                    || t.type == TOK_CPTR || t.type == TOK_IIF
+                    || rule_conversion_type(t.type) != TOK_NONE;
     if (function && follow == TOK_PAREN_OPEN) {
         parser_raise(p, BASIC_ERR_EXPECTED_SCALAR_COUNTER, t.line);
     }

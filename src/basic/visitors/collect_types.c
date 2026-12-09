@@ -800,6 +800,9 @@ static bool replace_alias(ast_visitor_t *v, ast_node_t *node) {
     if (walk_from_home(v, node)) {
         return false;
     }
+    if (node->kind == AST_ADDRESS && node->body) {
+        ast_walk(v, node->body); /* PROCPTR(f, type): its type, kept there */
+    }
     if (node->kind == AST_DECL || node->kind == AST_FUNCTION || node->kind == AST_RECORD
         || node->kind == AST_DECLARE || node->kind == AST_IS || node->kind == AST_CONVERT
         || node->kind == AST_SIZEOF || node->kind == AST_POINTEE) {

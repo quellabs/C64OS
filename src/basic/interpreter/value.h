@@ -10,8 +10,8 @@
  * (fb_array_t) of its elements in the heap; but a fixed array that is a
  * field holds its elements in the record itself. Memory of zeros is 0,
  * "", an array not sized yet, and a record whose fields are so; a record
- * of a TYPE with RTTI starts with the address of its TYPE, where fbc has
- * that of its table of virtual procedures.
+ * of a TYPE with RTTI starts with the address of its TYPE's table of
+ * virtual procedures, as fbc's (memory_tables).
  *
  * A place is where a value lives: its address, and the symbol whose type
  * it is of (a variable's, an array's for its elements, a field's, or a

@@ -193,6 +193,13 @@ struct symbol {
     symbol_t         *paired;    /* a member procedure that is not STATIC: its type as a
                                     pointer to it has it, THIS its first parameter; and that
                                     type: the member procedure (visitors/pointer.c) */
+    uint32_t          vslot;     /* a member procedure's slot in its TYPE's table of virtual
+                                    procedures, from 1 (0: none); a TYPE's count of slots
+                                    (visitors/vtable.c) */
+    symbol_t         *table;     /* a TYPE with RTTI: the variable that holds its table of
+                                    virtual procedures, of which the TYPE is the owner */
+    uint8_t          *vtable;    /* that variable: where the table's procedures start as the
+                                    program runs, what its TYPE's records point to (memory.c) */
     char              name[BASIC_NAME_MAX + 1];
     struct scope     *members; /* a NAMESPACE's: what is declared in it */
     struct scope     *home;    /* the NAMESPACE's scope a SUB, FUNCTION or TYPE is declared
@@ -259,10 +266,12 @@ const ast_node_t *symbols_parameter_default(const symbol_t *proc, uint32_t index
 bool              symbols_arguments_fit(const symbol_t *proc, const ast_node_t *args);
 bool              symbols_same_type(const symbol_t *a, const symbol_t *b);
 bool              symbols_same_procedure(const symbol_t *a, const symbol_t *b);
+bool              symbols_same_but_this(const symbol_t *pair, const symbol_t *type);
 void              symbols_address(symbols_t *table, symbol_t *procedure);
 const symbol_t   *symbols_default_constructor(const symbol_t *type);
 uint32_t          symbols_base_level(const symbol_t *type, const symbol_t *base);
 void              symbols_give_slot(symbols_t *table, symbol_t *procedure, symbol_t *sym);
+void              symbols_give_table(symbols_t *table, symbol_t *type);
 bool              symbols_holds_address(const symbol_t *sym);
 uint64_t          symbols_storage(const symbol_t *sym);
 uint32_t          symbols_storage_align(const symbol_t *sym);

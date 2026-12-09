@@ -589,6 +589,7 @@ bool rule_starts_operand(const parser_t *p) {
     case TOK_BASE:
     case TOK_TYPE:
     case TOK_CAST:
+    case TOK_CPTR:
     case TOK_IIF:
     case TOK_RGB:
     case TOK_RGBA:
@@ -700,11 +701,51 @@ static ast_node_t *size_of(parser_t *p) {
 }
 
 /**
+ * Reads what may follow PROCPTR's procedure, as fbc's cProcPtrBody does:
+ * ", [VIRTUAL] [ANY | type]". VIRTUAL asks for the procedure's slot in
+ * its TYPE's table of virtual procedures (AST_VIRTUAL); a type, a SUB or
+ * FUNCTION type, picks the procedure of that type, kept in the node's
+ * body (which no walk goes into: resolve_symbols and check_types see to
+ * it). ANY, or nothing, picks none. Anything else that is no type is
+ * INVALID DATA TYPES, as fbc says.
+ *
+ * @param p     the parser, after the procedure
+ * @param node  the ADDRESS
+ */
+static void procedure_type_argument(parser_t *p, ast_node_t *node) {
+    if (!lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        return;
+    }
+    if (lexer_optional_match(&p->lx, TOK_VIRTUAL, NULL)) {
+        node->flags |= AST_VIRTUAL;
+    }
+
+    /* ANY alone is any type: ANY PTR is a type, which fits no procedure. */
+    token_t      t    = lexer_peek(&p->lx);
+    token_type_t next = lexer_lookahead(&p->lx);
+    if (t.type == TOK_PAREN_CLOSE) {
+        return;
+    }
+    if (t.type == TOK_ANY && next != TOK_PTR && next != TOK_POINTER) {
+        lexer_next(&p->lx);
+        return;
+    }
+    if (!rule_starts_type(t.type) && t.type != TOK_SUB && t.type != TOK_FUNCTION
+        && t.type != TOK_ANY) {
+        parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, t.line); /* PROCPTR(f, 3) */
+    }
+    node->body = parser_node(p, AST_CONVERT, t.line);
+    rule_typed(p, node->body);
+}
+
+/**
  * Reads VARPTR(x), STRPTR(s), SADD(s) or PROCPTR(f): the address of a
- * variable, of a string's text, or of a SUB or FUNCTION.
+ * variable, of a string's text, or of a SUB or FUNCTION. PROCPTR may say
+ * which procedure, or ask for its slot (procedure_type_argument), and be
+ * called on the spot.
  *
  * @param p  the parser, at the keyword
- * @return   its ADDRESS node
+ * @return   its ADDRESS node, or the INDIRECT of a call after PROCPTR
  */
 static ast_node_t *address_of(parser_t *p) {
     token_t t = lexer_next(&p->lx);
@@ -713,8 +754,16 @@ static ast_node_t *address_of(parser_t *p) {
     ast_node_t *node = parser_node(p, AST_ADDRESS, t.line);
     node->op         = t.type == TOK_SADD ? TOK_STRPTR : t.type;
     node->a          = rule_expression(p);
+    if (t.type != TOK_PROCPTR) {
+        lexer_match(&p->lx, TOK_PAREN_CLOSE);
+        return node;
+    }
+
+    /* PROCPTR(f, type), and a call of the pointer after it, PROCPTR(f)(1),
+     * as fbc reads it. */
+    procedure_type_argument(p, node);
     lexer_match(&p->lx, TOK_PAREN_CLOSE);
-    return node;
+    return rule_calls(p, node);
 }
 
 /**
@@ -779,7 +828,7 @@ ast_node_t *rule_primary(parser_t *p) {
     if (t.type == TOK_BASE) {
         return rule_members(p, rule_base(p));
     }
-    if (rule_conversion_type(t.type) != TOK_NONE || t.type == TOK_CAST) {
+    if (rule_conversion_type(t.type) != TOK_NONE || t.type == TOK_CAST || t.type == TOK_CPTR) {
         return rule_conversion(p);
     }
     if (t.type == TOK_IIF) {

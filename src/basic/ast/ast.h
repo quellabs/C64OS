@@ -416,7 +416,10 @@ enum {
                                   values end with a comma: no line end */
     AST_FILLED      = 1 << 14,
     AST_UNMADE      = 1 << 14, /* a NEW written type[n] {ANY}: nothing made in the memory */
-    AST_VIRTUAL     = 1 << 12, /* a SUB, FUNCTION or DECLARE written VIRTUAL (or ABSTRACT) */
+    AST_VIRTUAL     = 1 << 12, /* a SUB, FUNCTION or DECLARE written VIRTUAL (or ABSTRACT);
+                                  a PROCPTR written PROCPTR(f, VIRTUAL ...): its slot */
+    AST_CPTR        = 1 << 12, /* a CONVERT written CPTR: as CAST, but what does not convert
+                                  is EXPECTED POINTER */
     AST_ABSTRACT    = 1 << 13, /* a SUB, FUNCTION or DECLARE written ABSTRACT */
     AST_OVERRIDE    = 1 << 14, /* a DECLARE written ... OVERRIDE */
     AST_DONE        = 1 << 15, /* set by the interpreter: a STATIC DIM has run */

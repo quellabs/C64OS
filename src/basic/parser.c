@@ -862,6 +862,8 @@ ast_node_t *parser_statement(parser_t *p) {
         return rule_if(p);
     case TOK_IIF:
     case TOK_CAST:
+    case TOK_CPTR:
+    case TOK_PROCPTR:
     case TOK_PAREN_OPEN:
     case TOK_STAR:
         return rule_converted_assignment(p);

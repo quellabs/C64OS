@@ -104,7 +104,7 @@ void            place_write(interp_t *in, place_t p, cell_t value, uint32_t line
 void            place_swap(place_t a, place_t b);
 void descriptor_set(heap_t *heap, fb_string_t *d, const char *text, uint64_t length, uint32_t line);
 fb_string_t    *descriptor_at(const heap_t *heap, uint8_t *at);
-void            memory_types(const ast_arena_t *arena);
+void            memory_tables(interp_t *in, const symbols_t *symbols);
 const symbol_t *record_type(const uint8_t *bytes, const symbol_t *type);
 void            record_name_type(uint8_t *bytes, const symbol_t *type);
 cell_t          record_value(heap_t *heap, const symbol_t *type, uint32_t line);

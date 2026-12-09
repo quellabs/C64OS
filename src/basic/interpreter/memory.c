@@ -9,9 +9,10 @@
  *
  * A record put into one that is there already fills it in place, and
  * SWAP swaps their bytes, as fbc does: what refers into it goes on doing
- * so. The address of its TYPE that a record of a TYPE with RTTI starts
- * with stays the record's own: a copy put into a record keeps the
- * record's, and a record read into a cell is of the place's TYPE.
+ * so. The pointer to its TYPE's table of virtual procedures that a record
+ * of a TYPE with RTTI starts with stays the record's own: a copy put into
+ * a record keeps the record's, and a record read into a cell is of the
+ * place's TYPE.
  */
 #include "basic/interpreter/runtime.h"
 #include "lib/lib.h"
@@ -247,71 +248,118 @@ static void fixed_set(uint8_t *at, const symbol_t *sym, const basic_string_t *s)
     memset(at + keep, 0, sym->width + !zstring - keep); /* and STRING * n's NUL after */
 }
 
-/* Where the program's TYPEs are (memory_types): a record's first bytes
- * name one of them, unless a pointer wrote over them. */
-static const ast_arena_t *types;
+/* The tables of virtual procedures of the program being run, linked by
+ * next (memory_tables): a record's first bytes point into one of them,
+ * unless a pointer wrote over them. */
+static const symbol_t *tables;
 
 /**
- * Notes where the symbols of the program being run are, its TYPEs among
- * them.
+ * The procedure a slot of a TYPE's table holds: the member procedure of
+ * the TYPE, or of the nearest base that has one, with the slot, as a
+ * pointer to it gives it (symbol_t.paired); 0 for an ABSTRACT one.
  *
- * @param arena  the arena of the main program's symbols
+ * @param type  the TYPE
+ * @param slot  the slot, from 1
+ * @return      the address
  */
-void memory_types(const ast_arena_t *arena) {
-    types = arena;
+static uint64_t slot_procedure(const symbol_t *type, uint32_t slot) {
+    for (const symbol_t *t = type; t; t = t->base) {
+        for (const symbol_t *m = t->methods; m; m = m->next) {
+            if (m->vslot == slot) {
+                return (m->flags & SYM_ABSTRACT) ? 0 : (uint64_t)(uintptr_t)m->paired;
+            }
+        }
+        if (t->destructor && t->destructor->vslot == slot) {
+            return (uint64_t)(uintptr_t)t->destructor->paired;
+        }
+    }
+    return 0;
 }
 
 /**
- * Whether what a record's first bytes name is a TYPE that a record of
- * the place's TYPE may be of: that TYPE, or one that extends it. A
- * pointer may have written anything there.
+ * Fills a TYPE's table of virtual procedures, in the variable that holds
+ * it, as fbc's: 0, what names the TYPE (where fbc has its RTTI), then the
+ * procedure of each slot. Its records point past the first two.
  *
- * @param named  what they name
- * @param type   the TYPE of the place
- * @return       true if it is such a TYPE
+ * @param table  the variable
+ * @param at     its memory
  */
-static bool record_names(const symbol_t *named, const symbol_t *type) {
-    const uint8_t *at = (const uint8_t *)named;
-    if (!types || at < types->base || at + sizeof(symbol_t) > types->base + types->used
-        || ((uintptr_t)at % _Alignof(symbol_t)) != 0) {
-        return false;
+static void fill_table(symbol_t *table, uint8_t *at) {
+    const symbol_t *type  = table->owner;
+    uint64_t        words = (uint64_t)type->vslot + 2;
+    for (uint64_t i = 0; i < words; i++) {
+        uint64_t word = i == 1 ? (uint64_t)(uintptr_t)type : 0;
+        if (i >= 2) {
+            word = slot_procedure(type, (uint32_t)(i - 1));
+        }
+        memcpy(at + 8 * i, &word, sizeof word);
     }
-    return named == type || (named->kind == SYM_TYPE && symbols_base_level(named, type) > 0);
+    table->vtable = at + 16;
+}
+
+/**
+ * Fills the tables of virtual procedures of the program about to run,
+ * which the TYPEs' records will point to, and notes them for record_type.
+ *
+ * @param in       the interpreter, its globals made
+ * @param symbols  the main program's symbols
+ */
+void memory_tables(interp_t *in, const symbols_t *symbols) {
+    tables = NULL;
+    for (symbol_t *v = symbols->slotted; v; v = v->slotted) {
+        if (v->owner && v->owner->table == v) {
+            fill_table(v, in->globals[v->slot].at);
+            v->next = (symbol_t *)tables;
+            tables  = v;
+        }
+    }
 }
 
 /**
  * The TYPE a record is of as the program runs: for a TYPE with RTTI, the
- * one its first bytes name (while it is made, the part being made; the
- * place's own if they name none that may be); for any other, the TYPE it
- * is a place of.
+ * one whose table its first bytes point to (while it is made, the part
+ * being made), if it is the place's TYPE or one that extends it; else
+ * the place's own (memory of zeros, or bytes a pointer wrote over). For
+ * any other, the TYPE it is a place of.
  *
  * @param bytes  the record
  * @param type   the TYPE of the place it is in
  * @return       its TYPE
  */
 const symbol_t *record_type(const uint8_t *bytes, const symbol_t *type) {
-    const symbol_t *named = NULL;
+    const uint8_t *vtable = NULL;
     if (type->flags & SYM_RTTI) {
-        memcpy(&named, bytes, sizeof named);
+        memcpy(&vtable, bytes, sizeof vtable);
     }
-    return named && record_names(named, type) ? named : type;
+    if (!vtable || (type->table && type->table->vtable == vtable)) {
+        return type;
+    }
+    for (const symbol_t *t = tables; t; t = t->next) {
+        if (t->vtable == vtable) {
+            const symbol_t *named = t->owner;
+            return named == type || symbols_base_level(named, type) > 0 ? named : type;
+        }
+    }
+    return type;
 }
 
 /**
- * Makes a record of a TYPE with RTTI name its TYPE in its first bytes.
+ * Makes a record of a TYPE with RTTI point to its TYPE's table of virtual
+ * procedures in its first bytes.
  *
  * @param bytes  the record
  * @param type   its TYPE
  */
 void record_name_type(uint8_t *bytes, const symbol_t *type) {
     if (type->flags & SYM_RTTI) {
-        memcpy(bytes, &type, sizeof type);
+        const uint8_t *vtable = type->table ? type->table->vtable : NULL;
+        memcpy(bytes, &vtable, sizeof vtable);
     }
 }
 
 /**
  * The bytes of a record that a copy of it fills: all but the first eight
- * of a TYPE with RTTI, which name the record's own TYPE.
+ * of a TYPE with RTTI, which point to the table of the record's own TYPE.
  *
  * @param type  the TYPE
  * @return      where they start

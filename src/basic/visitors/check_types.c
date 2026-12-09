@@ -1941,6 +1941,61 @@ static bool converts_nothing(const ast_node_t *node) {
 }
 
 /**
+ * Raises what a conversion that cannot be made raises: TYPE MISMATCH, or
+ * EXPECTED POINTER for CPTR's and for one to a pointer (fbc's
+ * AST_CONVOPT_PTRONLY).
+ *
+ * @param s     the analysis
+ * @param node  the CONVERT
+ */
+static void cast_mismatch(semantic_t *s, const ast_node_t *node) {
+    bool cptr = (node->flags & AST_CPTR) || node->op == TOK_PTR;
+    semantic_raise(s, cptr ? BASIC_ERR_EXPECTED_POINTER : BASIC_ERR_TYPE_MISMATCH, node->line);
+}
+
+/**
+ * Whether a number may become a pointer, or a pointer a number, as fbc
+ * allows it (astCheckConvNonPtrToPtr, hCheckPtr): a whole number as wide
+ * as a pointer, 64 bits, or a constant 0 of any whole type.
+ *
+ * @param keyword  the number's type (numeric_keyword)
+ * @param value    the number, or NULL for the type a pointer becomes
+ * @return         true if it may
+ */
+static bool pointer_wide(token_type_t keyword, const ast_node_t *value) {
+    if (!numeric_whole(keyword)) {
+        return false;
+    }
+    double number;
+    if (value && semantic_constant(value) && semantic_fold(value, &number) && number == 0) {
+        return true; /* CBYTE(0), FALSE */
+    }
+    return keyword != TOK_BOOLEAN && numeric_bits(keyword) == 64;
+}
+
+/**
+ * Checks a conversion to or from a pointer: a pointer becomes any
+ * pointer; a number a pointer, or a pointer a number, only as
+ * pointer_wide allows (else cast_mismatch).
+ *
+ * @param s     the analysis
+ * @param node  the CONVERT, its value checked
+ * @param from  the value's type
+ */
+static void pointer_cast(semantic_t *s, ast_node_t *node, basic_type_t from) {
+    bool to_pointer = node->op == TOK_PTR, from_pointer = node->a->target != NULL;
+    if (from != TYPE_DOUBLE || (!to_pointer && !from_pointer)) {
+        return;
+    }
+    if (to_pointer && !from_pointer && !pointer_wide(numeric_keyword(node->a), node->a)) {
+        cast_mismatch(s, node);
+    }
+    if (!to_pointer && node->op != TOK_IDENTIFIER && !pointer_wide(node->op, NULL)) {
+        cast_mismatch(s, node);
+    }
+}
+
+/**
  * Checks a conversion and gives it its type (CSIGN and CUNSG as
  * signedness_type). A string converts to a string, one in quotes too
  * (where fbc, which keeps it as a ZSTRING, says TYPE MISMATCH: a bug not
@@ -1971,23 +2026,24 @@ static basic_type_t convert_type(semantic_t *s, ast_node_t *node) {
     if (node->op == TOK_STRING && node->c) {
         fixed_cast(s, node); /* CAST(ZSTRING * n, x) */
     }
+    pointer_cast(s, node, from);
     if (node->op == TOK_PTR) {
         if (from != TYPE_DOUBLE) {
-            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+            cast_mismatch(s, node);
         }
         node->target = pointer_target(s, node); /* CAST(INTEGER PTR, n) */
         return TYPE_DOUBLE;
     }
     if (node->op == TOK_IDENTIFIER
         && (from != TYPE_RECORD || node->a->symbol->record != node->c->symbol)) {
-        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        cast_mismatch(s, node);
     }
     if (from == TYPE_RECORD && node->op != TOK_IDENTIFIER) {
         convert_record(s, node);
         from = node->a->type;
     }
     if (node->op == TOK_STRING && from != TYPE_STRING) {
-        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
+        cast_mismatch(s, node);
     }
 
     if (converts_nothing(node) && !(node->flags & (AST_READONLY | AST_INITIALIZER))

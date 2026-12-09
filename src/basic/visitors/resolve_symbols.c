@@ -3430,6 +3430,10 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
             resolve_literal(r->s, node);
             return false;
         }
+        if (node->body && node->body->op == TOK_PTR) {
+            resolve_length(r, node->body); /* PROCPTR(f, SUB(...)): its type, where written */
+            pointer_target(r->s, node->body);
+        }
         r->addressed = node->op == TOK_STRPTR ? NULL : node->a;
         bool named   = node->a->kind == AST_NAME || node->a->kind == AST_STRING; /* PROCPTR("f") */
         if (node->op == TOK_PROCPTR && named

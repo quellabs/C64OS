@@ -149,7 +149,7 @@ static void finish(interp_t *in) {
  */
 void interp_run(interp_t *in, ast_node_t *program, const symbols_t *symbols) {
     reserve_globals(in, symbols);
-    memory_types(symbols->arena);
+    memory_tables(in, symbols);
     in->procedures = symbols->addressed;
     in->frame      = NULL;
     in->depth      = 0;

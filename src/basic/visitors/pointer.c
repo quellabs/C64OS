@@ -347,11 +347,128 @@ static symbol_t *pointed_procedure(semantic_t *s, symbol_t *proc) {
 }
 
 /**
+ * The pointer to a member procedure, as @ gives it (pointed_procedure),
+ * which the program may call through: its slot in its TYPE's table of
+ * virtual procedures holds it (visitors/vtable.c).
+ *
+ * @param s     the analysis
+ * @param proc  the member procedure
+ * @return      what a pointer to it points to
+ */
+symbol_t *pointer_to_procedure(semantic_t *s, symbol_t *proc) {
+    symbol_t *pointed = pointed_procedure(s, proc);
+    symbols_address(s->symbols, pointed);
+    return pointed;
+}
+
+/**
+ * The first of the symbols a procedure's name may stand for, among
+ * which namesake finds the others: its TYPE's member procedures, or its
+ * namespace's or the main program's symbols.
+ *
+ * @param s      the analysis
+ * @param first  the procedure the name stands for first
+ * @return       the first of the list
+ */
+static symbol_t *namesakes(semantic_t *s, const symbol_t *first) {
+    return first->owner  ? first->owner->methods
+           : first->home ? first->home->symbols
+                         : s->symbols->main.symbols;
+}
+
+/**
+ * Whether a symbol is one of the procedures a name stands for: the one
+ * it stands for first, or one of its name that overloads it (member
+ * procedures of a name overload each other without OVERLOAD), a
+ * PROPERTY's getter or setter only for a PROPERTY.
+ *
+ * @param m      the symbol
+ * @param first  the procedure the name stands for first
+ * @return       true if it is
+ */
+static bool namesake(const symbol_t *m, const symbol_t *first) {
+    if (m == first) {
+        return true;
+    }
+    bool overloads = m->owner || (m->flags & SYM_OVERLOADED);
+    bool overload  = first->owner || (first->flags & SYM_OVERLOADED);
+    return overloads && overload && symbols_named(m, first->name, first->length)
+           && (m->flags & SYM_PROPERTY) == (first->flags & SYM_PROPERTY);
+}
+
+/**
+ * The one of the procedures a name stands for that is declared first,
+ * which @name and PROCPTR(name) give, as fbc gives the head of its
+ * overloads (lists have the last declared first).
+ *
+ * @param s      the analysis
+ * @param first  the procedure the name stands for first
+ * @return       the one declared first
+ */
+static symbol_t *declared_first(semantic_t *s, symbol_t *first) {
+    symbol_t *found = first;
+    for (symbol_t *m = namesakes(s, first); m; m = m->next) {
+        if (namesake(m, first)) {
+            found = m;
+        }
+    }
+    return found;
+}
+
+/**
+ * Picks the procedure PROCPTR(name, type) names: of those of the name,
+ * the one alike to the SUB or FUNCTION type, by its own parameters
+ * (without THIS) and result, also where none overloads it. Any other type
+ * is INVALID DATA TYPES, none alike NO MATCHING OVERLOADED FUNCTION, as
+ * fbc says. fbc compares only the parameters' types, which gives a SUB's
+ * address for a FUNCTION type, or a BYVAL one's for BYREF: a bug not
+ * copied (docs/basic.md).
+ *
+ * @param s      the analysis
+ * @param node   the ADDRESS, its type in its body
+ * @param first  the procedure the name stands for first
+ * @return       the one picked
+ */
+static symbol_t *typed_procedure(semantic_t *s, const ast_node_t *node, const symbol_t *first) {
+    const symbol_t *type = node->body->op == TOK_PTR ? pointer_target(s, node->body) : NULL;
+    if (!type || (type->kind != SYM_SUB && type->kind != SYM_FUNCTION)) {
+        semantic_raise(s, BASIC_ERR_INVALID_DATA_TYPES, node->line); /* PROCPTR(f, INTEGER) */
+    }
+    for (symbol_t *m = namesakes(s, first); m; m = m->next) {
+        if (namesake(m, first) && symbols_same_procedure(m, type)) {
+            return m;
+        }
+    }
+    semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, node->line);
+}
+
+/**
+ * Makes PROCPTR(name, VIRTUAL ...) the slot of the procedure in its TYPE's
+ * table of virtual procedures, from 0 (vtable_slot), an INTEGER known
+ * before the program runs; -1 for one that is not VIRTUAL or ABSTRACT, as
+ * fbc gives it (also for one that overrides without being written so).
+ *
+ * @param node  the ADDRESS
+ * @param proc  the procedure
+ */
+static void become_slot(ast_node_t *node, const symbol_t *proc) {
+    int64_t slot = vtable_slot(proc);
+    *node        = (ast_node_t){
+        .kind = AST_NUMBER, .line = node->line, .numeric = TOK_INTEGER, .next = node->next
+    };
+    node->whole  = slot;
+    node->number = (double)slot;
+    node->type   = TYPE_DOUBLE;
+}
+
+/**
  * Checks @f or PROCPTR(f) of a SUB or FUNCTION: its address, a pointer to
  * it (pointed_procedure), which the program may then call through
- * (symbols_address). Of one that others of its name overload, the first,
- * unless the pointer it is given to picks another (pointer_choose). A
- * PRIVATE member procedure is ILLEGAL MEMBER ACCESS outside its TYPE's.
+ * (symbols_address). Of one that others of its name overload, the first
+ * declared (declared_first), unless PROCPTR's type (typed_procedure) or
+ * the pointer it is given to picks another (pointer_choose); PROCPTR
+ * with VIRTUAL is its slot instead (become_slot). A PRIVATE member
+ * procedure is ILLEGAL MEMBER ACCESS outside its TYPE's.
  *
  * @param s     the analysis
  * @param node  the ADDRESS
@@ -362,10 +479,20 @@ bool pointer_procedure_address(semantic_t *s, ast_node_t *node) {
     if (!proc) {
         return false;
     }
+    /* The procedure: the one the type says, else the first declared, unless
+     * checked before (pointer_choose may have picked another since). */
+    if (node->body) {
+        proc = typed_procedure(s, node, proc);
+    } else if (!node->target) {
+        proc = declared_first(s, proc);
+    }
+    node->a->symbol = proc;
     semantic_access(s, proc, BASIC_ERR_ILLEGAL_MEMBER_ACCESS, node->line);
-    symbol_t *pointed = pointed_procedure(s, proc);
-    symbols_address(s->symbols, pointed);
-    node->target = pointed;
+    if (node->flags & AST_VIRTUAL) {
+        become_slot(node, proc);
+        return true;
+    }
+    node->target = pointer_to_procedure(s, proc);
     node->type   = TYPE_DOUBLE;
     return true;
 }
@@ -386,16 +513,11 @@ void pointer_choose(semantic_t *s, ast_node_t *value, const symbol_t *target) {
     /* Member procedures of a name overload each other without OVERLOAD. */
     const symbol_t *first = value->kind == AST_ADDRESS ? value->a->symbol : NULL;
     if (!target || (target->kind != SYM_SUB && target->kind != SYM_FUNCTION) || !value->target
-        || !first || !(first->owner || (first->flags & SYM_OVERLOADED))) {
-        return;
+        || !first || !(first->owner || (first->flags & SYM_OVERLOADED)) || value->body) {
+        return; /* PROCPTR(f, type) has picked one already */
     }
-    symbol_t *m = first->owner  ? first->owner->methods
-                  : first->home ? first->home->symbols
-                                : s->symbols->main.symbols;
-    for (; m; m = m->next) {
-        bool overloads = m->owner || (m->flags & SYM_OVERLOADED);
-        if (!overloads || !symbols_named(m, first->name, first->length)
-            || (m->flags & SYM_PROPERTY) != (first->flags & SYM_PROPERTY)) {
+    for (symbol_t *m = namesakes(s, first); m; m = m->next) {
+        if (!namesake(m, first)) {
             continue;
         }
         symbol_t *pointed = pointed_procedure(s, m);
