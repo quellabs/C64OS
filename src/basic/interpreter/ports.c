@@ -33,7 +33,7 @@ static void next_level(graphics_t *g) {
  * rest of the time, as on a VGA: reads alternate, and the read that finds
  * it set comes at the next frame; the first after a mode is set finds it
  * clear. So both WAIT &H3DA, 8 and QB's WAIT &H3DA, 8, 8 end, where fbc's
- * always gives 8 and never ends the second (docs/fbc-bug-wait-3da.md).
+ * always gives 8 and never ends the second.
  *
  * @param in  the interpreter
  * @return    8 in the retrace, else 0

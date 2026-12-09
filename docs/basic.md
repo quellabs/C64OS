@@ -3558,8 +3558,8 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `PRINT USING` with a value the format has no field for (`PRINT USING
   "#"; 5; "x"`) prints nothing for it, then the line end. fbc prints
   bytes from freed memory after the line end.
-- `PRINT USING` prints any length of text before the first field;
-  fbc's output goes wrong past 2048 characters of it.
+- `PRINT USING` prints any length of text before the first field; fbc's
+  output goes wrong past 2048 characters of it.
 - Text put into a `ZSTRING` reference is cut to the `ZSTRING * n` or
   `STRING * n` it refers to, and `LEN` of a reference is its variable's.
   fbc writes past the variable's end, and gives -1 for `LEN` of a `VAR
@@ -3582,7 +3582,7 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   into a `BYTE`.
 - Port `&H3DA`'s bit 3 is set and clear in turn, as on a VGA, so QB's
   `WAIT &H3DA, 8, 8` ends; fbc's is always set, and that `WAIT` never
-  ends. Not reported yet: docs/fbc-bug-wait-3da.md is the report.
+  ends.
 - A record's starting value with a string for a numeric field, such as
   `DIM v AS Vec = ("A", 2)` or `= ("A")`, is `?INVALID DATA TYPES
   ERROR`. fbc gives other errors, or drops the string.
@@ -3658,43 +3658,35 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   view back. Not reported yet.
 - `DATEVALUE("Dec 31, 99")` is 31 December 1999, as `"12/31/99"` and
   `"31 Dec 99"` are; fbc counts the space after the comma as a digit of
-  the year, and reads the year 99. Not reported yet:
-  docs/fbc-bug-datevalue-year.md is the report.
+  the year, and reads the year 99.
 - `TYPEOF` of a bit field is the type it is declared with: of `b : 3 AS
   LONG` after `a : 3 AS UBYTE`, a `LONG`. fbc's is the type of the bytes
   it shares with the fields before it, a `UBYTE`, so `DIM y AS
   TYPEOF(t.b) = 100000` gives 160; of one placed in padding, a type of
-  the padding's size (a `SHORT` for 2 bytes). Not reported yet:
-  docs/fbc-bug-typeof-bitfield.md is the report.
-- `FORMAT` rounds a number just below a mask's last place: `FORMAT(0.009,
-  "0.00")` is `0.01`. fbc drops any number below 10^-places to 0, and
-  gives `0.00`. Not reported yet: docs/fbc-bug-format-small.md is the
-  report.
+  the padding's size (a `SHORT` for 2 bytes).
+- `FORMAT` rounds a number just below a mask's last place:
+  `FORMAT(0.009, "0.00")` is `0.01`. fbc drops any number below
+  10^-places to 0, and gives `0.00`.
 - `FORMAT` of 0 is as of a number between 0 and 1: `FORMAT(0, "#")` is
   `""`, `FORMAT(0, "#.##")` is `"."`, `FORMAT(0, "+0")` is `+0`. fbc's
-  are `0`, `0.` and a NUL followed by `0`. Not reported yet:
-  docs/fbc-bug-format-zero.md is the report.
+  are `0`, `0.` and a NUL followed by `0`.
 - `FORMAT` with commas writes thousands right with more digits than the
   mask has places, and after zeros in front: `FORMAT(1234567, "0,000")`
   is `1,234,567`, `FORMAT(1, "0,000")` is `0,001`. fbc's are
-  `1,2340,567` and `0001`. Not reported yet:
-  docs/fbc-bug-format-thousands.md is the report.
+  `1,2340,567` and `0001`.
 - A `,` that ends a `FORMAT` mask without a point divides by 1000, as
   FreeBASIC's manual says: `FORMAT(1234567, "#,##0,")` is `1,235`. fbc's
-  takes it for a thousands comma, `1,234,567`. Not reported yet:
-  docs/fbc-bug-format-comma.md is the report.
+  takes it for a thousands comma, `1,234,567`.
 - `FORMAT` without a mask writes every number: `FORMAT(1e20)` is
   `100000000000000000000`, `FORMAT(2.9999999999999)` is `3`,
-  `FORMAT(1e-12)` is `0`. fbc's are `""`, `2` and `""`. Not reported
-  yet: docs/fbc-bug-format-nomask.md is the report.
+  `FORMAT(1e-12)` is `0`. fbc's are `""`, `2` and `""`.
 - `FORMAT` of a number of 1e19 or more with a mask writes its 16
   significant digits, then zeros: `FORMAT(7e300, "0")` is a 7 and 300
   zeros. fbc scales the number down and writes wrong digits
   (`70000000000002109440` and zeros). `FORMAT` of an infinite number, or
-  one that is not a number, is as `STR`; fbc's never returns with a
-  mask with `E` or a date's, and writes `9223372036854775808.#IND` for
-  one that is not a number without a mask. Not reported yet:
-  docs/fbc-bug-format-big.md is the report.
+  one that is not a number, is as `STR`; fbc's never returns with a mask
+  with `E` or a date's, and writes `9223372036854775808.#IND` for one
+  that is not a number without a mask.
 
 ## Not in the first version
 

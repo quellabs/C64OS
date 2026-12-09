@@ -6960,7 +6960,7 @@ static void test_ports(void) {
                  "<GFX 320x200x8><MODE 1><00000F/000000> 0<SYNC> 8 0\n"));
 
     /* QB's vsync: out of the retrace, then into the next: one frame
-     * (fbc's never ends, docs/fbc-bug-wait-3da.md). */
+     * (fbc's never ends). */
     CHECK(prints("SCREEN 13\nWAIT &H3DA, 8, 8\nWAIT &H3DA, 8\nPRINT \"OK\"",
                  "<GFX 320x200x8><MODE 1><00000F/000000><SYNC>OK\n"));
     CHECK(prints("SCREEN 13\nDO WHILE INP(&H3DA) AND 8: LOOP\nDO UNTIL INP(&H3DA) AND 8: LOOP",
