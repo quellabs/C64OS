@@ -900,8 +900,45 @@ static void link_types(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t
 }
 
 /**
+ * Gives the name an alias stands for that nothing defines a TYPE of its
+ * own, incomplete (SYM_INCOMPLETE), as fbc makes a forward reference of
+ * it: one for each name in a scope, which all its aliases share, and
+ * which no name of the program finds.
+ *
+ * @param s      the analysis
+ * @param scope  the scope of the alias
+ * @param name   the NAME
+ */
+static void forward_type(semantic_t *s, const scope_t *scope, ast_node_t *name) {
+    /* Another alias of the scope's may have made it already. */
+    for (const symbol_t *sym = scope->symbols; sym; sym = sym->next) {
+        const ast_node_t *other =
+            sym->kind == SYM_TYPE && sym->node->op == TOK_IDENTIFIER ? sym->node->c : NULL;
+        if (other && other->symbol && (other->symbol->flags & SYM_INCOMPLETE)
+            && symbols_same_name(other->symbol->name, other->symbol->length, name->text,
+                                 name->length)) {
+            name->symbol = other->symbol;
+            return;
+        }
+    }
+
+    /* A TYPE without fields, of a statement of its own. */
+    symbol_t   *list = NULL;
+    symbol_t   *sym  = symbols_add(s->symbols->arena, &list, name, SYM_TYPE);
+    ast_node_t *type = ast_alloc(s->symbols->arena, sizeof(ast_node_t), name->line);
+    *type = (ast_node_t){ .kind = AST_TYPE, .line = name->line, .op = TOK_NONE, .symbol = sym };
+    type->text   = sym->name;
+    type->length = sym->length;
+    sym->node    = type;
+    sym->record  = sym;
+    sym->flags   = SYM_INCOMPLETE;
+    name->symbol = sym;
+}
+
+/**
  * Checks that an alias stands for a type, worked out from where it is
- * written.
+ * written. A name that nothing defines becomes an incomplete TYPE
+ * (forward_type).
  *
  * @param s      the analysis
  * @param scope  its scope
@@ -909,15 +946,20 @@ static void link_types(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t
  * @param count  how many TYPEs there are: no chain of aliases is longer
  */
 static void check_aliases(semantic_t *s, scope_t *scope, ast_node_t *node, uint32_t *count) {
-    (void)scope;
     aliases_t a = {
         .base  = { replace_alias, NULL, NULL, NULL },
         .s     = s,
         .count = *count,
     };
-    if (node->kind == AST_TYPE && node->op != TOK_NONE) {
-        semantic_record(s, unalias(&a, node));
+    if (node->kind != AST_TYPE || node->op == TOK_NONE) {
+        return;
     }
+    const ast_node_t *typed = unalias(&a, node);
+    if (typed->op == TOK_IDENTIFIER && typed->c->kind == AST_NAME && !typed->c->b
+        && !semantic_type(s, typed->c)) {
+        forward_type(s, scope, typed->c);
+    }
+    semantic_pointee(s, typed);
 }
 
 /**

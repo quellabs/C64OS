@@ -139,6 +139,9 @@ enum {
     SYM_HEAPED        = 1u << 30, /* a TYPE whose records hold something in the heap: a
                                      STRING or an array sized as the program runs, at any
                                      depth (layout) */
+    SYM_INCOMPLETE    = 1u << 31, /* a TYPE an alias names that nothing defines (TYPE FILE AS
+                                     _iobuf), as fbc's forward reference: a pointer to it may
+                                     be had, nothing of it (INCOMPLETE TYPE) */
 };
 
 struct symbol {

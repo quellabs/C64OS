@@ -120,6 +120,7 @@ bool            pointer_same(semantic_t *s, const ast_node_t *a, const ast_node_
 uint64_t        pointer_size(semantic_t *s, const symbol_t *target);
 basic_type_t    pointer_address_type(semantic_t *s, ast_node_t *node);
 basic_type_t    pointer_deref_type(semantic_t *s, ast_node_t *node);
+bool            pointer_incomplete(const symbol_t *target);
 bool            pointer_index(semantic_t *s, ast_node_t *node);
 bool            pointer_binary(semantic_t *s, ast_node_t *node);
 void            pointer_compound(semantic_t *s, ast_node_t *node);

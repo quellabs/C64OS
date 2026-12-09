@@ -193,14 +193,15 @@ basic_type_t semantic_keyword_type(token_type_t keyword) {
 }
 
 /**
- * The TYPE a declaration names as its type, if it names one.
+ * The TYPE a type a pointer points to names, if it names one: a TYPE that
+ * nothing defines too (SYM_INCOMPLETE), as a pointer to it may be had.
  *
  * @param s      the analysis
- * @param typed  the DECL or FUNCTION
+ * @param typed  the POINTEE
  * @return       the TYPE's symbol, or NULL for a keyword's type; raises
- *               UNDEFINED TYPE for a name that is no TYPE
+ *               EXPECTED IDENTIFIER for a name that is no TYPE, as fbc
  */
-const symbol_t *semantic_record(semantic_t *s, const ast_node_t *typed) {
+const symbol_t *semantic_pointee(semantic_t *s, const ast_node_t *typed) {
     if (typed->op != TOK_IDENTIFIER) {
         return NULL;
     }
@@ -208,6 +209,23 @@ const symbol_t *semantic_record(semantic_t *s, const ast_node_t *typed) {
     const symbol_t   *sym  = semantic_type(s, name);
     if (!sym) {
         semantic_raise(s, BASIC_ERR_EXPECTED_IDENTIFIER, name->line); /* as fbc */
+    }
+    return sym;
+}
+
+/**
+ * The TYPE a declaration names as its type, if it names one. One that
+ * nothing defines is INCOMPLETE TYPE: nothing of it may be had.
+ *
+ * @param s      the analysis
+ * @param typed  the DECL or FUNCTION
+ * @return       the TYPE's symbol, or NULL for a keyword's type; raises
+ *               EXPECTED IDENTIFIER for a name that is no TYPE, as fbc
+ */
+const symbol_t *semantic_record(semantic_t *s, const ast_node_t *typed) {
+    const symbol_t *sym = semantic_pointee(s, typed);
+    if (sym && (sym->flags & SYM_INCOMPLETE)) {
+        semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, typed->line);
     }
     return sym;
 }

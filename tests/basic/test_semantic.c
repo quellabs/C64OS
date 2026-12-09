@@ -759,7 +759,8 @@ static void test_records(void) {
                      "FOR i AS Score = 1 TO 2: NEXT\nCONST c AS Score = 2\ns v, c: p = TYPE<Place>(1, 2)\n"
                      "REDIM a(2) AS Score"));
     CHECK(fails("TYPE A AS B\nTYPE B AS A", BASIC_ERR_RECURSIVE_TYPE, 1));
-    CHECK(fails("TYPE A AS Nope", BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(passes("TYPE A AS Nope")); /* an incomplete type, as fbc */
+    CHECK(fails("TYPE A AS Nope\nDIM x AS A", BASIC_ERR_INCOMPLETE_TYPE, 2));
     CHECK(fails("TYPE A AS INTEGER\nTYPE A AS DOUBLE", BASIC_ERR_DUPLICATED_DEFINITION, 2));
     CHECK(passes("TYPE Score AS INTEGER\nPRINT TYPE<Score>(1)")); /* TYPE<INTEGER>(1) */
     CHECK(fails(VEC "CONST c AS Vec = 1", BASIC_ERR_TYPE_MISMATCH, 5));

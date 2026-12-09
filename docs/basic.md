@@ -724,6 +724,18 @@ map(1).spot.x += 1
   type is written (`DIM best AS Score`). An alias of a `TYPE` is the same
   `TYPE`: `TYPE Place AS Room`. `TYPE AS INTEGER Score, Points` names
   several at once.
+- An alias of a name that nothing defines, `TYPE FILE AS _iobuf`, is an
+  **incomplete type**, as in FreeBASIC, which declares such opaque types
+  in its headers: it may be named, and a pointer to it (`DIM f AS FILE
+  PTR`) may be had, passed, compared and given another pointer's value,
+  but nothing of it. A variable, array, parameter, field or `FUNCTION`
+  result of it, `SIZEOF` of it, `NEW` of it, and `*f`, `f->x`, `f[i]`,
+  `WITH *f` or `DELETE f` are `?INCOMPLETE TYPE ERROR`; `f + 1`, `f -
+  g` and `f += 1` `?TYPE MISMATCH ERROR`. Aliases of the same name in a
+  scope stand for the same type; the name itself is none (`DIM p AS
+  _iobuf PTR` is `?EXPECTED IDENTIFIER ERROR`). A `TYPE` of the name
+  defined anywhere in the program makes it complete: `TYPE NodeF AS
+  Node` before `TYPE Node`.
 - A `TYPE` can have **member procedures**: declared in it with `DECLARE
   SUB name(parameters)` or `DECLARE FUNCTION name(parameters) AS type`,
   and written anywhere in the program as `SUB Type.name ... END SUB`, with
@@ -3184,7 +3196,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL` | a `GOTO` to a label outside its procedure, or in the main program to a label it does not have (see "Control flow") (*before*) |
 | `VARIABLE NOT DECLARED` | a name used without `DIM`, `VAR` or `CONST`, also as a statement of its own (`prnt 5`), or `.field` outside a `WITH`; a keyword as a `FOR` loop's variable (`FOR PRINT = ...`, `FOR TIMER = ...`) (*before*) |
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
-| `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
+| `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value; anything of an alias of a name that nothing defines but a pointer to it, or what such a pointer points to (`DIM f AS FILE`, `*f`) (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF`; a bit field as a `BYREF` argument, in `INPUT` or `READ` (*before*) |
 | `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type (another keyword, even of the same kind: `BYTE` for `INTEGER`; another pointer, fixed length or `CONST`), or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`); a `DECLARE` of one of file.bi's functions once it is declared (`DECLARE FUNCTION FileCopy ...` after `#include "file.bi"`, whatever its `ALIAS`) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*); one of FreeBASIC's macros with parameters given the wrong number of arguments, or an empty one (`__FB_JOIN__(, x)`) (*before*) |
@@ -3517,6 +3529,10 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `VIEW (-32768, 0)-(0, 0)` sets a view, as any corners do; fbc's takes
   corners whose bits together make -32768 as none given, and sets the
   view back. Not reported yet.
+- `TYPEOF` of a bit field is the type it is declared with: of `b : 3 AS
+  LONG` after `a : 3 AS UBYTE`, a `LONG`. fbc's is the type of the bytes
+  it shares with the fields before it, a `UBYTE`, so `DIM y AS
+  TYPEOF(t.b) = 100000` gives 160. Not reported yet.
 
 ## Not in the first version
 

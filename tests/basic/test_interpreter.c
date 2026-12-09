@@ -18897,6 +18897,140 @@ static void test_pointer_overloads(void) {
 }
 
 /**
+ * Tests an alias of a TYPE that nothing defines, as fbc's forward
+ * reference (TYPE FILE AS _iobuf): the alias, and a pointer to it, may be
+ * had; anything of it, or that reaches or moves over it, is INCOMPLETE
+ * TYPE (TYPE MISMATCH for arithmetic). Aliases of the same name share it;
+ * the name itself is no type. The outputs and errors are fbc's.
+ */
+static void test_incomplete_types(void) {
+    CHECK(prints("TYPE NodeF AS Node\n"
+                 "TYPE Node\n"
+                 "  value AS INTEGER\n"
+                 "  nxt AS NodeF PTR\n"
+                 "END TYPE\n"
+                 "DIM a AS Node, b AS Node\n"
+                 "a.value = 1: b.value = 2: a.nxt = @b\n"
+                 "PRINT a.nxt->value",
+                 " 2\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "PRINT \"ok\"",
+                 "ok\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "DIM p AS B PTR: PRINT p = 0; SIZEOF(p)",
+                 "-1 8\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "DIM pp AS B PTR PTR: PRINT pp = 0",
+                 "-1\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "DIM p AS B PTR, q AS ANY PTR = 0: p = q: q = p: PRINT p = q",
+                 "-1\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "SUB f(BYVAL x AS B PTR): PRINT x = 0: END SUB: f 0",
+                 "-1\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "TYPE T: p AS B PTR: END TYPE: PRINT SIZEOF(T)",
+                 " 8\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "FUNCTION g() AS B PTR: RETURN 0: END FUNCTION: PRINT g() = 0",
+                 "-1\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "DIM p AS B PTR: DIM i AS INTEGER PTR = p: PRINT i = 0",
+                 "-1\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "TYPE C AS B: DIM p AS C PTR: PRINT p = 0",
+                 "-1\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "TYPE C AS A\n"
+                 "DIM p AS B PTR, q AS C PTR\n"
+                 "p = q: PRINT p = q",
+                 "-1\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "REDIM a(3) AS B PTR: PRINT UBOUND(a)",
+                 " 3\n"
+                 ""));
+    CHECK(prints("TYPE B AS A\n"
+                 "TYPE A AS INTEGER\n"
+                 "DIM x AS B = 3: PRINT x",
+                 " 3\n"
+                 ""));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM x AS B",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM a(2) AS B",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "SUB f(BYVAL x AS B): END SUB",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "SUB f(BYREF x AS B): END SUB",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "PRINT SIZEOF(B)",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR: PRINT *p",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR: PRINT p->x",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR: PRINT p[1]",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR: PRINT SIZEOF(*p)",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR: WITH *p: END WITH",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR = NEW B",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR: DELETE p",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "TYPE T: x AS B: END TYPE",
+                BASIC_ERR_INCOMPLETE_TYPE, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR: p += 1",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS B PTR: PRINT p - p",
+                BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "DIM p AS A PTR",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "TYPE B: x AS INTEGER: END TYPE",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("TYPE B AS A\n"
+                "TYPE C AS A\n"
+                "SUB f(BYVAL x AS B PTR): END SUB\n"
+                "SUB f(BYVAL x AS C PTR): END SUB",
+                BASIC_ERR_DUPLICATED_DEFINITION, 4));
+    CHECK(stops("NAMESPACE N\n"
+                "TYPE B AS A\n"
+                "END NAMESPACE\n"
+                "DIM x AS N.B",
+                BASIC_ERR_INCOMPLETE_TYPE, 4));
+    CHECK(stops("DIM p AS Q PTR",
+                BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+}
+
+/**
  * Tests strings given to ZSTRING PTR parameters, as fbc passes them: the
  * address of a STRING's own text (0 for an empty one), of a STRING * n's
  * or ZSTRING * n's characters, of a literal's, of a copy of any other
@@ -29923,6 +30057,7 @@ void test_interpreter(void) {
     test_procedure_pointer_types();
     test_pointer_overloads();
     test_zstring_pointer_arguments();
+    test_incomplete_types();
     test_typeof_pointers();
     test_literal_addresses();
     test_zstring_pointer_bytes();

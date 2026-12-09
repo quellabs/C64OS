@@ -98,7 +98,7 @@ static symbol_t *new_target(semantic_t *s, const ast_node_t *pointee) {
     }
     sym->type     = semantic_keyword_type(pointer_declared(pointee->op));
     sym->declared = pointer_declared(pointee->op);
-    sym->record   = semantic_record(s, pointee);
+    sym->record   = semantic_pointee(s, pointee);
     sym->target   = pointer_target(s, pointee);
     sym->width    = fixed_length(s, pointee);
     if (pointee->flags & AST_ZSTRING) {
@@ -173,6 +173,17 @@ bool pointer_same(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
 }
 
 /**
+ * Whether a pointer points to a TYPE that nothing defines (SYM_INCOMPLETE),
+ * which it may not reach nor move over.
+ *
+ * @param target  the type pointed to
+ * @return        true if it does
+ */
+bool pointer_incomplete(const symbol_t *target) {
+    return target->record && (target->record->flags & SYM_INCOMPLETE);
+}
+
+/**
  * The size of what a pointer points to, for its arithmetic and to check
  * the memory it reaches: laid out once it is asked for.
  *
@@ -182,6 +193,9 @@ bool pointer_same(semantic_t *s, const ast_node_t *a, const ast_node_t *b) {
  */
 uint64_t pointer_size(semantic_t *s, const symbol_t *target) {
     symbol_t *t = (symbol_t *)target; /* the targets are the analysis's own */
+    if (pointer_incomplete(t)) {
+        return 0; /* of a TYPE nothing defines: not known */
+    }
     if (!t->size) {
         t->size  = size_of_symbol(s, t);
         t->align = align_of_symbol(s, t);
@@ -455,7 +469,7 @@ const symbol_t *pointer_expected(semantic_t *s, ast_node_t *node, uint32_t line)
  */
 basic_type_t pointer_deref_type(semantic_t *s, ast_node_t *node) {
     const symbol_t *target = pointer_expected(s, node->a, node->line);
-    if (target->declared == TOK_ANY) {
+    if (target->declared == TOK_ANY || pointer_incomplete(target)) {
         semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, node->line);
     }
     if (target->kind == SYM_SUB || target->kind == SYM_FUNCTION) {
@@ -501,6 +515,9 @@ static bool is_pointer(semantic_t *s, ast_node_t *node) {
 bool pointer_index(semantic_t *s, ast_node_t *node) {
     if (!is_pointer(s, node->a)) {
         return false;
+    }
+    if (pointer_incomplete(pointer_expected(s, node->a, node->line))) {
+        semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, node->line); /* not p + i's mismatch */
     }
     ast_node_t *sum = ast_new(s->arena, AST_BINARY, node->line);
     sum->op         = TOK_PLUS;
@@ -596,14 +613,15 @@ bool pointer_binary(semantic_t *s, ast_node_t *node) {
     case TOK_GREATER_EQUAL:
         return true;
     case TOK_PLUS:
-        if ((a && b) || procedure) {
+        if ((a && b) || procedure || pointer_incomplete(pointer)) {
             break; /* f + 1: no arithmetic of a procedure pointer, as fbc says */
         }
         node->target = pointer;
         pointer_size(s, pointer);
         return true;
     case TOK_MINUS:
-        if (!a || procedure || (b && (b->declared != a->declared || b->record != a->record))) {
+        if (!a || procedure || pointer_incomplete(a)
+            || (b && (b->declared != a->declared || b->record != a->record))) {
             break;
         }
         node->target = b ? NULL : a;
@@ -630,7 +648,8 @@ void pointer_compound(semantic_t *s, ast_node_t *node) {
         return;
     }
     bool procedure = target->kind == SYM_SUB || target->kind == SYM_FUNCTION;
-    if ((node->op != TOK_PLUS && node->op != TOK_MINUS) || node->b->target || procedure) {
+    if ((node->op != TOK_PLUS && node->op != TOK_MINUS) || node->b->target || procedure
+        || pointer_incomplete(target)) {
         semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, node->line);
     }
     a->target = target;

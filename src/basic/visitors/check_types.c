@@ -1503,6 +1503,22 @@ static void become_size(ast_node_t *node, uint64_t size) {
 }
 
 /**
+ * Whether a type as written names a TYPE that nothing defines
+ * (SYM_INCOMPLETE), through its aliases.
+ *
+ * @param s      the analysis
+ * @param typed  the node with the type
+ * @return       true if it does
+ */
+static bool named_incomplete(semantic_t *s, const ast_node_t *typed) {
+    const symbol_t *type = typed->op == TOK_IDENTIFIER ? semantic_type(s, typed->c) : NULL;
+    while (type && type->node->op == TOK_IDENTIFIER) {
+        type = semantic_type(s, type->node->c); /* an alias */
+    }
+    return type && (type->flags & SYM_INCOMPLETE);
+}
+
+/**
  * The type of SIZEOF, which becomes the size: a type's, a field's
  * (Type.field), or an expression's, which is checked but never worked out
  * (a whole array's is one element's).
@@ -1513,6 +1529,9 @@ static void become_size(ast_node_t *node, uint64_t size) {
  */
 static basic_type_t sizeof_type(semantic_t *s, ast_node_t *node) {
     uint64_t size;
+    if (!node->a && named_incomplete(s, node)) {
+        semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, node->line);
+    }
     if (node->symbol) {
         size = size_of_symbol(s, node->symbol);
     } else if (!node->a) {
@@ -2645,6 +2664,9 @@ static basic_type_t new_type(semantic_t *s, ast_node_t *node) {
     if (type->type == TYPE_STRING && (type->width || node->c->c)) {
         semantic_raise(s, BASIC_ERR_NEW_FIXED_STRING, node->line);
     }
+    if (pointer_incomplete(type)) {
+        semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, node->line);
+    }
     pointer_size(s, type);
     semantic_expect_concrete(s, type->record, node->line);
     if (type->record) {
@@ -2674,6 +2696,9 @@ static basic_type_t new_type(semantic_t *s, ast_node_t *node) {
  */
 static void check_delete(semantic_t *s, ast_node_t *node) {
     const symbol_t *target = pointer_expected(s, node->a, node->line);
+    if (pointer_incomplete(target)) {
+        semantic_raise(s, BASIC_ERR_INCOMPLETE_TYPE, node->line);
+    }
     if (target->declared != TOK_ANY) {
         pointer_size(s, target);
     }
