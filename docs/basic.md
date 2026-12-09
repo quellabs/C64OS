@@ -3607,8 +3607,7 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   one (`?NO MATCHING OVERLOADED FUNCTION ERROR`), as the FreeBASIC
   manual says. fbc compares only the parameters' types, gives the
   address of a procedure of another type, and only warns where it is
-  assigned. Not reported yet: docs/fbc-bug-procptr-type.md is the
-  report.
+  assigned.
 - `PRINT USING` with a value the format has no field for (`PRINT USING
   "#"; 5; "x"`) prints nothing for it, then the line end. fbc prints
   bytes from freed memory after the line end.
