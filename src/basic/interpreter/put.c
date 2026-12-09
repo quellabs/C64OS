@@ -323,19 +323,23 @@ static void put_part(interp_t *in, const ast_node_t *points, const gfx_surface_t
  * @param node  the IMAGE_PUT
  */
 void exec_image_put(interp_t *in, const ast_node_t *node) {
-    gfx_surface_t dst, src;
+    canvas_t      c;
+    gfx_surface_t src;
     putter_t      p;
     float         x, y;
-    image_target(in, node->a, &dst, node->line);
+    int32_t       px, py;
+    graphics_canvas(in, node->a, &c, node->line);
     graphics_place(in, node->b, &x, &y);
+    graphics_map(in, &c, x, y, &px, &py, node->line);
+    const gfx_surface_t *dst = &c.s;
     put_mode(in, node->d, &p, node->line);
     uint64_t source = image_address(in, node->c, NULL);
     if (!source) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line); /* as fbc's */
     }
     image_read(in, source, &src, node->line);
-    if (src.depth != dst.depth) {
-        p.mask = p.mode == PUT_ALPHA && src.depth == 8 && dst.depth == 32;
+    if (src.depth != dst->depth) {
+        p.mask = p.mode == PUT_ALPHA && src.depth == 8 && dst->depth == 32;
         if (!p.mask) {
             interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
         }
@@ -351,6 +355,5 @@ void exec_image_put(interp_t *in, const ast_node_t *node) {
     }
     int64_t rect[4] = { part[0], part[1], (int64_t)part[2] - part[0] + 1,
                         (int64_t)part[3] - part[1] + 1 };
-    put_clipped(&p, &src, rect, &dst, graphics_pixel(in, x, node->line),
-                graphics_pixel(in, y, node->line));
+    put_clipped(&p, &src, rect, dst, px, py);
 }

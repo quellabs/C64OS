@@ -421,6 +421,7 @@ bool token_runtime(token_type_t type) {
     case TOK_SCREENSET:
     case TOK_SCREENCOPY:
     case TOK_SCREENSYNC:
+    case TOK_PMAP:
     case TOK_FLIP:
     case TOK_PCOPY:
     case TOK_INP:

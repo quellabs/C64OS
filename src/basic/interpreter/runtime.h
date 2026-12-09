@@ -269,23 +269,42 @@ void     graphics_colors(interp_t *in);
 void     exec_graphics_command(interp_t *in, const ast_node_t *node);
 void     exec_pset(interp_t *in, const ast_node_t *node);
 void     exec_line(interp_t *in, const ast_node_t *node);
-void     graphics_cleared(interp_t *in);
 uint32_t graphics_pen(interp_t *in, const ast_node_t *colour, uint32_t line);
 void     graphics_place(interp_t *in, const ast_node_t *point, float *x, float *y);
 int32_t  graphics_pixel(interp_t *in, float v, uint32_t line);
 void     exec_circle(interp_t *in, const ast_node_t *node);
 uint32_t graphics_mask(interp_t *in, uint32_t colour);
-void     graphics_paint(interp_t *in, int32_t x, int32_t y, uint32_t colour, uint32_t border,
-                        const uint8_t *pattern, uint32_t line);
 void     exec_paint(interp_t *in, const ast_node_t *node);
-void     graphics_draw(interp_t *in, const char *text, size_t length, int nested, uint32_t line);
 void     exec_draw(interp_t *in, const ast_node_t *node);
-double   graphics_point(interp_t *in, const ast_node_t *node);
+
+/* view.c: what a drawing statement draws on. */
+typedef struct {
+    gfx_surface_t s;      /* the view's rectangle of the work page, or an image */
+    int32_t       x, y;   /* s's top left corner on the screen; 0, 0 on an image */
+    bool          screen; /* coordinates count from the screen's corner (VIEW SCREEN) */
+} canvas_t;
+
+void   view_reset(interp_t *in);
+void   graphics_canvas(interp_t *in, const ast_node_t *image, canvas_t *c, uint32_t line);
+void   graphics_map(interp_t *in, const canvas_t *c, float x, float y, int32_t *px, int32_t *py,
+                    uint32_t line);
+void   view_centre(interp_t *in);
+void   view_fill(interp_t *in, uint32_t colour);
+void   exec_view(interp_t *in, const ast_node_t *node);
+void   exec_window(interp_t *in, const ast_node_t *node);
+double view_pmap(interp_t *in, const ast_node_t *node);
+double graphics_point(interp_t *in, const ast_node_t *node);
+
+/* paint.c and draw.c, which take a canvas */
+void graphics_paint(interp_t *in, const canvas_t *c, int32_t x, int32_t y, uint32_t colour,
+                    uint32_t border, const uint8_t *pattern, uint32_t line);
+void graphics_draw(interp_t *in, const canvas_t *c, const char *text, size_t length, int nested,
+                   uint32_t line);
 
 /* image.c */
 void     image_read(interp_t *in, uint64_t address, gfx_surface_t *s, uint32_t line);
 uint64_t image_address(interp_t *in, const ast_node_t *node, uint64_t *end);
-void     image_target(interp_t *in, const ast_node_t *image, gfx_surface_t *s, uint32_t line);
+bool     image_target(interp_t *in, const ast_node_t *image, gfx_surface_t *s, uint32_t line);
 cell_t   image_create(interp_t *in, const ast_node_t *node);
 void     image_destroy(interp_t *in, const ast_node_t *node);
 cell_t   image_info(interp_t *in, const ast_node_t *node);

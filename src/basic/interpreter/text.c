@@ -176,12 +176,13 @@ void exec_draw_string(interp_t *in, const ast_node_t *node) {
     if (!in->graphics.shown) {
         return;
     }
-    gfx_surface_t dst;
-    float         fx, fy;
-    image_target(in, node->a, &dst, node->line);
+    canvas_t c;
+    float    fx, fy;
+    int32_t  x, y;
+    graphics_canvas(in, node->a, &c, node->line);
     graphics_place(in, node->b, &fx, &fy);
-    int64_t x = graphics_pixel(in, fx, node->line);
-    int64_t y = graphics_pixel(in, fy, node->line);
+    graphics_map(in, &c, fx, fy, &x, &y, node->line);
+    const gfx_surface_t *dst = &c.s;
 
     /* Without a font (or with one of 0), the 8x8 font in the colour. */
     const ast_node_t *mode    = node->d;
@@ -189,7 +190,7 @@ void exec_draw_string(interp_t *in, const ast_node_t *node) {
     if (!address) {
         uint32_t colour = graphics_pen(in, mode->a, node->line);
         if (text) {
-            draw_8x8(&dst, x, y, text, colour);
+            draw_8x8(dst, x, y, text, colour);
         }
         return;
     }
@@ -198,7 +199,7 @@ void exec_draw_string(interp_t *in, const ast_node_t *node) {
     putter_t p;
     font_t   f;
     put_mode(in, mode, &p, node->line);
-    if (font_read(in, address, &dst, y, &f, node->line) && text) {
-        draw_font(&p, &f, &dst, x, y, text);
+    if (font_read(in, address, dst, y, &f, node->line) && text) {
+        draw_font(&p, &f, dst, x, y, text);
     }
 }

@@ -156,25 +156,27 @@ uint64_t image_address(interp_t *in, const ast_node_t *node, uint64_t *end) {
 }
 
 /**
- * What a graphics statement draws on or reads: an image, or the screen if
- * none is given or its address is 0, as in fbc. Either needs a graphics
- * mode.
+ * What a graphics statement draws on or reads: an image, or the screen's
+ * work page if none is given or its address is 0, as in fbc. Either
+ * needs a graphics mode.
  *
  * @param in     the interpreter
  * @param image  the image's expression, or NULL
  * @param s      receives the surface
  * @param line   the program line, for errors
+ * @return       true for the screen
  */
-void image_target(interp_t *in, const ast_node_t *image, gfx_surface_t *s, uint32_t line) {
+bool image_target(interp_t *in, const ast_node_t *image, gfx_surface_t *s, uint32_t line) {
     uint64_t address = image ? image_address(in, image, NULL) : 0;
     if (!in->graphics.shown) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, line);
     }
     if (!address) {
         *s = in->graphics.surface;
-        return;
+        return true;
     }
     image_read(in, address, s, line);
+    return false;
 }
 
 /**
@@ -344,23 +346,23 @@ cell_t image_info(interp_t *in, const ast_node_t *node) {
 /**
  * Works out GET's corners, as fbc does: the first relative to the last
  * point if written STEP, the second to the first; the second becomes the
- * last point. They are put in order, and must lie on the surface.
+ * last point. They are put in order, and must lie on the canvas (in the
+ * view, on the screen).
  *
  * @param in      the interpreter
  * @param points  the two POINTs
- * @param s       the surface read
+ * @param c       the canvas read
  * @param corner  receives x1, y1, x2, y2
  */
-static void get_corners(interp_t *in, const ast_node_t *points, const gfx_surface_t *s,
+static void get_corners(interp_t *in, const ast_node_t *points, const canvas_t *c,
                         int32_t corner[4]) {
-    uint32_t line = points->line;
-    float    x, y;
+    uint32_t             line = points->line;
+    const gfx_surface_t *s    = &c->s;
+    float                x, y;
     graphics_place(in, points, &x, &y);
-    corner[0] = graphics_pixel(in, x, line);
-    corner[1] = graphics_pixel(in, y, line);
+    graphics_map(in, c, x, y, &corner[0], &corner[1], line);
     graphics_place(in, points->next, &x, &y);
-    corner[2] = graphics_pixel(in, x, line);
-    corner[3] = graphics_pixel(in, y, line);
+    graphics_map(in, c, x, y, &corner[2], &corner[3], line);
     for (int i = 0; i < 2; i++) {
         if (corner[i + 2] < corner[i]) {
             int32_t t     = corner[i];
@@ -385,13 +387,14 @@ static void get_corners(interp_t *in, const ast_node_t *points, const gfx_surfac
  * @param node  the IMAGE_GET
  */
 void exec_image_get(interp_t *in, const ast_node_t *node) {
-    gfx_surface_t s;
-    int32_t       c[4];
-    image_target(in, node->a, &s, node->line);
-    get_corners(in, node->b, &s, c);
-    uint32_t bytes = s.depth / 8, width = (uint32_t)(c[2] - c[0] + 1);
-    uint32_t height = (uint32_t)(c[3] - c[1] + 1);
-    uint64_t pitch  = padded_row(width, bytes);
+    canvas_t canvas;
+    int32_t  c[4];
+    graphics_canvas(in, node->a, &canvas, node->line);
+    get_corners(in, node->b, &canvas, c);
+    const gfx_surface_t s     = canvas.s;
+    uint32_t            bytes = s.depth / 8, width = (uint32_t)(c[2] - c[0] + 1);
+    uint32_t            height = (uint32_t)(c[3] - c[1] + 1);
+    uint64_t            pitch  = padded_row(width, bytes);
 
     /* The header, then the room for the rows is checked. */
     uint64_t end, address = image_address(in, node->c, &end);

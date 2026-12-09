@@ -429,7 +429,7 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
     case KERNAL_GFX_SET:
         return graphics_set((uint32_t)a1, (uint32_t)a2, (uint32_t)a3, (uint32_t)a4);
     case KERNAL_GFX_COPY:
-        return graphics_copy((uint32_t)a1, (uint32_t)a2);
+        return graphics_copy((uint32_t)a1, (uint32_t)a2, a3, a4);
     case KERNAL_GFX_SYNC:
         return graphics_sync();
     default:

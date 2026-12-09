@@ -16,6 +16,10 @@
  * As in fbc, a character that is no command is passed over, and a
  * command lacking its number ends the string there: the pen's place is
  * then not kept as the last point.
+ *
+ * DRAW draws on an image or on the screen, cut to the view; as fbc's
+ * manual says, a window does not change its coordinates, and they count
+ * from the screen's corner, after VIEW too (VIEW SCREEN's).
  */
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
@@ -25,13 +29,14 @@
 
 /* A pen moving through a string's commands. */
 typedef struct {
-    interp_t   *in;
-    const char *at, *end; /* the commands still to run */
-    float       x, y;     /* the pen */
-    bool        draw;     /* B not given: the next move draws */
-    bool        stay;     /* N given: the next move goes back */
-    int         nested;   /* how many X's this string runs within */
-    uint32_t    line;
+    interp_t       *in;
+    const canvas_t *c;        /* what it draws on */
+    const char     *at, *end; /* the commands still to run */
+    float           x, y;     /* the pen */
+    bool            draw;     /* B not given: the next move draws */
+    bool            stay;     /* N given: the next move goes back */
+    int             nested;   /* how many X's this string runs within */
+    uint32_t        line;
 } pen_t;
 
 /**
@@ -122,8 +127,9 @@ static int64_t nearest(float v) {
 
 /**
  * Moves the pen to a point, drawing a line there unless B came before,
- * and going back after it if N did. A line beyond src/gfx's range is
- * ILLEGAL FUNCTION CALL.
+ * and going back after it if N did: in the screen's pixels, the canvas's
+ * corner taken off. A line beyond src/gfx's range is ILLEGAL FUNCTION
+ * CALL.
  *
  * @param p   the pen
  * @param x2  the point's x
@@ -131,15 +137,15 @@ static int64_t nearest(float v) {
  */
 static void move_to(pen_t *p, float x2, float y2) {
     if (p->draw) {
-        int64_t a = nearest(p->x), b = nearest(p->y), c = nearest(x2), d = nearest(y2);
+        int64_t a = nearest(p->x) - p->c->x, b = nearest(p->y) - p->c->y;
+        int64_t c = nearest(x2) - p->c->x, d = nearest(y2) - p->c->y;
         bool    in_range = a >= -GFX_COORD_MAX && a <= GFX_COORD_MAX && b >= -GFX_COORD_MAX
                            && b <= GFX_COORD_MAX && c >= -GFX_COORD_MAX && c <= GFX_COORD_MAX
                            && d >= -GFX_COORD_MAX && d <= GFX_COORD_MAX;
         if (!in_range) {
             interp_raise(p->in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, p->line);
         }
-        gfx_line(&p->in->graphics.surface, (int32_t)a, (int32_t)b, (int32_t)c, (int32_t)d,
-                 p->in->fg);
+        gfx_line(&p->c->s, (int32_t)a, (int32_t)b, (int32_t)c, (int32_t)d, p->in->fg);
     }
     if (!p->stay) {
         p->x = x2;
@@ -228,8 +234,8 @@ static bool run_string(pen_t *p) {
     /* The string runs as a DRAW of its own, with the pen's place. */
     p->in->graphics.x = p->x;
     p->in->graphics.y = p->y;
-    graphics_draw(p->in, d->data ? d->data : "", d->data ? (size_t)d->length : 0, p->nested + 1,
-                  p->line);
+    graphics_draw(p->in, p->c, d->data ? d->data : "", d->data ? (size_t)d->length : 0,
+                  p->nested + 1, p->line);
     p->x = p->in->graphics.x;
     p->y = p->in->graphics.y;
     return true;
@@ -237,7 +243,8 @@ static bool run_string(pen_t *p) {
 
 /**
  * Runs P n [, b]: PAINT at the pen with colour n, as far as colour b (n
- * if left out).
+ * if left out). The pen's pixel is the one the lines take; fbc's goes
+ * through a window, which the lines do not (see "Where fbc has a bug").
  *
  * @param p  the pen, after the P
  * @return   false if a number is missing
@@ -258,9 +265,9 @@ static bool paint_command(pen_t *p) {
     /* PAINT's point is the last point, while the string goes on. */
     p->in->graphics.x = p->x;
     p->in->graphics.y = p->y;
-    graphics_paint(p->in, (int32_t)nearest(p->x), (int32_t)nearest(p->y),
-                   graphics_mask(p->in, (uint32_t)colour), graphics_mask(p->in, (uint32_t)border),
-                   NULL, p->line);
+    graphics_paint(p->in, p->c, (int32_t)(nearest(p->x) - p->c->x),
+                   (int32_t)(nearest(p->y) - p->c->y), graphics_mask(p->in, (uint32_t)colour),
+                   graphics_mask(p->in, (uint32_t)border), NULL, p->line);
     return true;
 }
 
@@ -355,15 +362,23 @@ static bool run_commands(pen_t *p) {
  * point as it was. It ends at a NUL, as fbc's does.
  *
  * @param in      the interpreter
+ * @param c       what it draws on
  * @param text    the commands
  * @param length  their length
  * @param nested  how many X's it runs within
  * @param line    the program line, for errors
  */
-void graphics_draw(interp_t *in, const char *text, size_t length, int nested, uint32_t line) {
-    pen_t p = {
-        in, text, text + length, in->graphics.x, in->graphics.y, true, false, nested, line
-    };
+void graphics_draw(interp_t *in, const canvas_t *c, const char *text, size_t length, int nested,
+                   uint32_t line) {
+    pen_t p = { .in     = in,
+                .c      = c,
+                .at     = text,
+                .end    = text + length,
+                .x      = in->graphics.x,
+                .y      = in->graphics.y,
+                .draw   = true,
+                .nested = nested,
+                .line   = line };
     if (run_commands(&p)) {
         in->graphics.x = p.x;
         in->graphics.y = p.y;
@@ -371,17 +386,18 @@ void graphics_draw(interp_t *in, const char *text, size_t length, int nested, ui
 }
 
 /**
- * Runs DRAW commands: a string of the pen's commands. Only in a graphics
- * mode.
+ * Runs DRAW [image,] commands: a string of the pen's commands. Only in a
+ * graphics mode.
  *
  * @param in    the interpreter
  * @param node  the DRAW
  */
 void exec_draw(interp_t *in, const ast_node_t *node) {
+    canvas_t c;
+    graphics_canvas(in, node->body, &c, node->line);
     basic_string_t *text = eval_string(in, node->a);
-    graphics_pen(in, NULL, node->line);
     if (text) {
-        graphics_draw(in, text->text, text->length, 0, node->line);
+        graphics_draw(in, &c, text->text, text->length, 0, node->line);
     }
     string_release(in->heap, text);
 }

@@ -77,8 +77,10 @@ cell_t pages_set(interp_t *in, const ast_node_t *node) {
 
 /**
  * SCREENCOPY [from] [, to], FLIP and PCOPY the same: copies a page onto
- * another, the work page onto the visible one if they are left out. In
- * text mode PCOPY copies text's one page onto itself; the others fail.
+ * another, the work page onto the visible one if they are left out. As
+ * fbc's, it copies the view's pixels (all of them without a VIEW) and all
+ * the text. In text mode PCOPY copies text's one page onto itself; the
+ * others fail.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN or COMMAND
@@ -98,7 +100,8 @@ cell_t pages_copy(interp_t *in, const ast_node_t *node) {
     if (from >= g->pages || to >= g->pages) {
         return result(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL);
     }
-    int64_t r = in->io->gfx_copy(in->io, (uint32_t)from, (uint32_t)to);
+    int64_t r = in->io->gfx_copy(in->io, (uint32_t)from, (uint32_t)to, (uint32_t)g->view_x,
+                                 (uint32_t)g->view_y, g->view_w, g->view_h);
     return result(in, r < 0 ? BASIC_ERR_ILLEGAL_FUNCTION_CALL : BASIC_OK);
 }
 

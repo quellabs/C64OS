@@ -181,6 +181,7 @@
     X(PCOPY, "PCOPY")               \
     X(PEEK, "PEEK")                 \
     X(PEEK32, "PEEK32")             \
+    X(PMAP, "PMAP")                 \
     X(POINT, "POINT")               \
     X(POINTER, "POINTER")           \
     X(POKE, "POKE")                 \
@@ -279,11 +280,13 @@
     X(VALULNG, "VALULNG")           \
     X(VAR, "VAR")                   \
     X(VARPTR, "VARPTR")             \
+    X(VIEW, "VIEW")                 \
     X(VIRTUAL, "VIRTUAL")           \
     X(WAIT, "WAIT")                 \
     X(WEND, "WEND")                 \
     X(WHILE, "WHILE")               \
     X(WIDTH, "WIDTH")               \
+    X(WINDOW, "WINDOW")             \
     X(WITH, "WITH")                 \
     X(WRITE, "WRITE")               \
     X(XOR, "XOR")                   \

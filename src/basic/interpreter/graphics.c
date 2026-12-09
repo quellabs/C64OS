@@ -159,6 +159,7 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
     g->work = g->visible = 0;
     g->dac_index = g->dac_part = g->dac_levels = 0;
     g->retrace                                 = false;
+    view_reset(in);
 
     /* Text mode's colours are kept for when it comes back. */
     if (!g->shown) {
@@ -560,19 +561,23 @@ int32_t graphics_pixel(interp_t *in, float v, uint32_t line) {
 }
 
 /**
- * Runs PSET [STEP] (x, y) [, colour], or PRESET the same.
+ * Runs PSET [image,] [STEP] (x, y) [, colour], or PRESET the same.
  *
  * @param in    the interpreter
  * @param node  the PSET
  */
 void exec_pset(interp_t *in, const ast_node_t *node) {
-    float x, y;
+    canvas_t c;
+    float    x, y;
+    int32_t  px, py;
+    graphics_canvas(in, node->body, &c, node->line);
     place(in, node->a, in->graphics.x, in->graphics.y, &x, &y);
     uint32_t colour = pen(in, node->c, node->flags & AST_PRESET, node->line);
 
     in->graphics.x = x;
     in->graphics.y = y;
-    gfx_plot(&in->graphics.surface, pixel(in, x, node->line), pixel(in, y, node->line), colour);
+    graphics_map(in, &c, x, y, &px, &py, node->line);
+    gfx_plot(&c.s, px, py, colour);
 }
 
 /**
@@ -587,15 +592,17 @@ static uint32_t line_style(interp_t *in, const ast_node_t *style) {
 }
 
 /**
- * Runs LINE [[STEP] (x1, y1)] - [STEP] (x2, y2) [, colour [, B | BF
- * [, style]]]: a line, a box or a filled box. Without a start it starts
- * where drawing last ended, where the end becomes the last point. A
- * filled box takes no style.
+ * Runs LINE [image,] [[STEP] (x1, y1)] - [STEP] (x2, y2) [, colour
+ * [, B | BF [, style]]]: a line, a box or a filled box. Without a start
+ * it starts where drawing last ended, where the end becomes the last
+ * point. A filled box takes no style.
  *
  * @param in    the interpreter
  * @param node  the LINE
  */
 void exec_line(interp_t *in, const ast_node_t *node) {
+    canvas_t c;
+    graphics_canvas(in, node->body, &c, node->line);
     float x0 = in->graphics.x, y0 = in->graphics.y, x1, y1;
     if (node->a) {
         place(in, node->a, x0, y0, &x0, &y0);
@@ -607,45 +614,15 @@ void exec_line(interp_t *in, const ast_node_t *node) {
     in->graphics.y  = y1;
 
     /* The points' pixels, then the shape between them. */
-    int                  l = node->line;
-    int                  a = pixel(in, x0, l), b = pixel(in, y0, l);
-    int                  c = pixel(in, x1, l), d = pixel(in, y1, l);
-    const gfx_surface_t *s = &in->graphics.surface;
+    int32_t              a, b, cx, d;
+    const gfx_surface_t *s = &c.s;
+    graphics_map(in, &c, x0, y0, &a, &b, node->line);
+    graphics_map(in, &c, x1, y1, &cx, &d, node->line);
     if (node->flags & AST_FILLED) {
-        gfx_fill(s, a, b, c, d, colour);
+        gfx_fill(s, a, b, cx, d, colour);
     } else if (node->flags & AST_BOX) {
-        gfx_box_styled(s, a, b, c, d, colour, style);
+        gfx_box_styled(s, a, b, cx, d, colour, style);
     } else {
-        gfx_line_styled(s, a, b, c, d, colour, style);
+        gfx_line_styled(s, a, b, cx, d, colour, style);
     }
-}
-
-/**
- * Moves the last point to the middle of the screen, as FreeBASIC's CLS
- * does in a graphics mode.
- *
- * @param in  the interpreter
- */
-void graphics_cleared(interp_t *in) {
-    if (in->graphics.shown) {
-        in->graphics.x = (float)(in->graphics.surface.width / 2);
-        in->graphics.y = (float)(in->graphics.surface.height / 2);
-    }
-}
-
-/**
- * POINT(x, y): a pixel's colour (a palette number at 8 bits), or -1 off
- * the bitmap, as in FreeBASIC.
- *
- * @param in    the interpreter
- * @param node  the BUILTIN
- * @return      the colour
- */
-double graphics_point(interp_t *in, const ast_node_t *node) {
-    int x = pixel(in, (float)eval_number(in, node->a), node->line);
-    int y = pixel(in, (float)eval_number(in, required(in, node, 1)), node->line);
-    if (!in->graphics.shown) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
-    }
-    return (double)gfx_point(&in->graphics.surface, x, y);
 }

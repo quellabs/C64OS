@@ -18,7 +18,7 @@
 int64_t graphics_mode(int32_t mode);
 int64_t graphics_set(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages);
 void    graphics_info(kernal_gfx_info_t *info);
-int64_t graphics_copy(uint32_t from, uint32_t to);
+int64_t graphics_copy(uint32_t from, uint32_t to, uint64_t at, uint64_t size);
 int64_t graphics_sync(void);
 
 void graphics_suspend(void);

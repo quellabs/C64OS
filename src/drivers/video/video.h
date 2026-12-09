@@ -92,7 +92,7 @@ typedef struct {
 
 bool video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages);
 bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages, bool native);
-bool video_copy_page(uint32_t from, uint32_t to);
+bool video_copy_page(uint32_t from, uint32_t to, uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 const video_bitmap_t *video_bitmap(void);
 
 bool    video_display_add(device_t *device, display_t *display);

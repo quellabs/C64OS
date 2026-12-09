@@ -5518,6 +5518,254 @@ static void test_paint_draw(void) {
 }
 
 /**
+ * Tests VIEW, WINDOW, PMAP, POINT's last point and drawing on images:
+ * each program's output, and a checksum of the screen's pixels at its
+ * end, are fbc 1.10.1's.
+ */
+static void test_view_window(void) {
+    CHECK(prints("SCREENRES 32, 32\n"
+                 "DIM o AS STRING\n"
+                 "VIEW (4, 4)-(11, 11), 2, 3\n"
+                 "PSET (0, 0), 5\n"
+                 "PSET (8, 0), 6\n"
+                 "LINE (-5, 3)-(20, 3), 7\n"
+                 "o = STR(POINT(0, 0)) & STR(POINT(8, 0)) & STR(POINT(-1, 0)) & STR(POINT(7, 7))\n"
+                 "CIRCLE (4, 4), 6, 9\n"
+                 "LINE (1, 1)-(30, 30), 10, B\n"
+                 "VIEW SCREEN (20, 20)-(27, 27), , 11\n"
+                 "PSET (20, 20), 4\n"
+                 "PSET (19, 20), 4\n"
+                 "o &= STR(POINT(20, 20)) & STR(POINT(19, 20))\n"
+                 "VIEW\n"
+                 "o &= STR(POINT(3, 3)) & STR(POINT(19, 20))\n"
+                 "DIM AS LONG hh\n"
+                 "FOR yy AS INTEGER = 0 TO 32 - 1: FOR xx AS INTEGER = 0 TO 32 - 1\n"
+                 "  hh = (hh * 33 + POINT(xx, yy)) AND &HFFFFFF\n"
+                 "NEXT: NEXT\n"
+                 "o &= STR(hh)\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 32x32x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000>"
+                 "54294967295429496729524429496729531113352686\n"));
+    CHECK(prints("SCREENRES 64, 48\n"
+                 "DIM o AS STRING\n"
+                 "WINDOW (-1, -1)-(1, 1)\n"
+                 "PSET (0, 0), 2\n"
+                 "LINE (-1, -1)-(1, 1), 3\n"
+                 "CIRCLE (0, 0), 0.5, 4\n"
+                 "o = STR(PMAP(0, 0)) & STR(PMAP(0, 1)) & STR(PMAP(32, 2)) & STR(PMAP(24, 3)) & STR(PMAP(1, 7))\n"
+                 "o &= STR(POINT(0)) & STR(POINT(1)) & STR(POINT(2)) & STR(POINT(3)) & STR(POINT(9))\n"
+                 "PSET (0.5, 0.75), 5\n"
+                 "o &= STR(POINT(0)) & STR(POINT(1)) & STR(POINT(2)) & STR(POINT(3))\n"
+                 "o &= STR(POINT(0.5, 0.75)) & STR(POINT(1, 1)) & STR(POINT(-1, -1))\n"
+                 "WINDOW SCREEN (0, 0)-(100, 100)\n"
+                 "PSET (50, 50), 6\n"
+                 "o &= STR(PMAP(50, 1)) & STR(PMAP(12, 3))\n"
+                 "WINDOW\n"
+                 "VIEW (8, 8)-(39, 31)\n"
+                 "WINDOW (0, 0)-(10, 10)\n"
+                 "PSET (5, 5), 7\n"
+                 "CIRCLE (5, 5), 2, 8, , , , F\n"
+                 "LINE (0, 0)-(10, 10), 9, B\n"
+                 "o &= STR(PMAP(5, 0)) & STR(PMAP(5, 1)) & STR(PMAP(16, 2)) & STR(PMAP(12, 3))\n"
+                 "WINDOW (10, 10)-(0, 0)\n"
+                 "PSET (1, 1), 12\n"
+                 "WINDOW\n"
+                 "VIEW\n"
+                 "DIM AS LONG hh\n"
+                 "FOR yy AS INTEGER = 0 TO 48 - 1: FOR xx AS INTEGER = 0 TO 64 - 1\n"
+                 "  hh = (hh * 33 + POINT(xx, yy)) AND &HFFFFFF\n"
+                 "NEXT: NEXT\n"
+                 "o &= STR(hh)\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 64x48x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000>"
+                 "32230-0.0416666903223000485005332425161154.5833336818458\n"));
+    CHECK(prints("SCREENRES 32, 32\n"
+                 "DIM o AS STRING\n"
+                 "DIM img AS ANY PTR = IMAGECREATE(8, 8, 1)\n"
+                 "PSET img, (1, 1), 2\n"
+                 "LINE img, (0, 7)-(7, 7), 3\n"
+                 "LINE img, -(0, 3), 4\n"
+                 "CIRCLE img, (4, 4), 3, 5\n"
+                 "PAINT img, (4, 4), 6, 5\n"
+                 "DRAW img, \"BM0,0 C7 R3\"\n"
+                 "o = STR(POINT(1, 1, img)) & STR(POINT(0, 7, img)) & STR(POINT(4, 4, img)) & STR(POINT(100, 0, img))\n"
+                 "o &= STR(POINT(0, 0)) & STR(POINT(1, 0, img))\n"
+                 "WINDOW (0, 0)-(1, 1)\n"
+                 "PSET img, (1, 1), 9\n"
+                 "PRESET img, (0, 0)\n"
+                 "o &= STR(POINT(1, 1, img)) & STR(POINT(7, 0, img))\n"
+                 "WINDOW\n"
+                 "PUT (10, 10), img, PSET\n"
+                 "VIEW (20, 0)-(27, 7)\n"
+                 "PUT (0, 0), img, PSET\n"
+                 "PUT (4, 4), img, PSET\n"
+                 "DIM a(100) AS LONG\n"
+                 "PSET a(0), (0, 0), 1\n"
+                 "DIM AS LONG hh\n"
+                 "FOR yy AS INTEGER = 0 TO 32 - 1: FOR xx AS INTEGER = 0 TO 32 - 1\n"
+                 "  hh = (hh * 33 + POINT(xx, yy)) AND &HFFFFFF\n"
+                 "NEXT: NEXT\n"
+                 "o &= STR(hh)\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 32x32x8><MODE 1><00000F/000000><000007/000000><MODE 0><FFFFFF/000000>"
+                 "236429496729507942949672955596619\n"));
+    CHECK(prints("SCREENRES 32, 32\n"
+                 "DIM o AS STRING\n"
+                 "DIM p AS STRING\n"
+                 "FOR i AS INTEGER = 0 TO 63\n"
+                 "  p &= CHR(i MOD 7 + 1)\n"
+                 "NEXT\n"
+                 "VIEW (3, 2)-(20, 12), , 15\n"
+                 "PAINT (5, 5), p, 15\n"
+                 "VIEW SCREEN (3, 14)-(20, 30), , 15\n"
+                 "PAINT (5, 20), p, 15\n"
+                 "VIEW\n"
+                 "DIM AS LONG hh\n"
+                 "FOR yy AS INTEGER = 0 TO 32 - 1: FOR xx AS INTEGER = 0 TO 32 - 1\n"
+                 "  hh = (hh * 33 + POINT(xx, yy)) AND &HFFFFFF\n"
+                 "NEXT: NEXT\n"
+                 "o &= STR(hh)\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 32x32x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000>"
+                 "7173826\n"));
+    CHECK(prints("SCREENRES 32, 32\n"
+                 "DIM o AS STRING\n"
+                 "LINE (0, 0)-(31, 31), 3, BF\n"
+                 "VIEW (4, 4)-(11, 11)\n"
+                 "CLS\n"
+                 "o = STR(POINT(0, 0)) & STR(POINT(-1, -1))\n"
+                 "CLS 3\n"
+                 "VIEW SCREEN (20, 20)-(27, 27), 5\n"
+                 "o &= STR(POINT(20, 20))\n"
+                 "VIEW\n"
+                 "o &= STR(POINT(3, 3)) & STR(POINT(4, 4)) & STR(POINT(20, 20)) & STR(POINT(28, 28))\n"
+                 "CLS 1\n"
+                 "o &= STR(POINT(0, 0))\n"
+                 "DIM AS LONG hh\n"
+                 "FOR yy AS INTEGER = 0 TO 32 - 1: FOR xx AS INTEGER = 0 TO 32 - 1\n"
+                 "  hh = (hh * 33 + POINT(xx, yy)) AND &HFFFFFF\n"
+                 "NEXT: NEXT\n"
+                 "o &= STR(hh)\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 32x32x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000>"
+                 "042949672955305300\n"));
+    CHECK(prints("SCREENRES 32, 32\n"
+                 "DIM o AS STRING\n"
+                 "VIEW (4, 4)-(19, 19)\n"
+                 "PSET (0, 0), 1\n"
+                 "DRAW \"C2 R10\"\n"
+                 "DRAW \"BM5,5 C3 R3 D3 P4,3\"\n"
+                 "WINDOW (0, 0)-(1, 1)\n"
+                 "DRAW \"BM9,9 C5 R2\"\n"
+                 "WINDOW\n"
+                 "DRAW STRING (2, 2), \"A\", 6\n"
+                 "DIM img AS ANY PTR = IMAGECREATE(4, 4)\n"
+                 "GET (0, 0)-(3, 3), img\n"
+                 "o = STR(POINT(0, 0, img)) & STR(POINT(2, 2, img))\n"
+                 "VIEW SCREEN (4, 4)-(19, 19)\n"
+                 "GET (4, 4)-(7, 7), img\n"
+                 "o &= STR(POINT(0, 0, img))\n"
+                 "VIEW\n"
+                 "DIM AS LONG hh\n"
+                 "FOR yy AS INTEGER = 0 TO 32 - 1: FOR xx AS INTEGER = 0 TO 32 - 1\n"
+                 "  hh = (hh * 33 + POINT(xx, yy)) AND &HFFFFFF\n"
+                 "NEXT: NEXT\n"
+                 "o &= STR(hh)\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 32x32x8><MODE 1><00000F/000000><000002/000000><000003/000000><000005/000000><MODE 0><FFFFFF/000000>"
+                 "1015692349\n"));
+    CHECK(prints("SCREENRES 32, 32\n"
+                 "DIM o AS STRING\n"
+                 "VIEW (-10, -10)-(5, 5), 4, 6\n"
+                 "VIEW (40, 40)-(50, 50), 7, 8\n"
+                 "PSET (0, 0), 9\n"
+                 "VIEW (25, 25)-(40, 40), 10, 11\n"
+                 "PSET (0, 0), 12\n"
+                 "VIEW\n"
+                 "WINDOW (0, 0)-(0, 0)\n"
+                 "PSET (1, 1), 13\n"
+                 "DIM AS LONG hh\n"
+                 "FOR yy AS INTEGER = 0 TO 32 - 1: FOR xx AS INTEGER = 0 TO 32 - 1\n"
+                 "  hh = (hh * 33 + POINT(xx, yy)) AND &HFFFFFF\n"
+                 "NEXT: NEXT\n"
+                 "o &= STR(hh)\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 32x32x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000>"
+                 "6470717\n"));
+
+    /* SCREENCOPY copies the view's pixels only, as fbc's (checksum fbc's). */
+    CHECK(prints("SCREENRES 16, 16, 8, 2\n"
+                 "DIM o AS STRING\n"
+                 "SCREENSET 1, 0\n"
+                 "LINE (0, 0)-(15, 15), 4, BF\n"
+                 "VIEW (2, 3)-(9, 12)\n"
+                 "SCREENCOPY\n"
+                 "VIEW\n"
+                 "SCREENSET 0, 0\n"
+                 "DIM AS LONG hh\n"
+                 "FOR yy AS INTEGER = 0 TO 15: FOR xx AS INTEGER = 0 TO 15\n"
+                 "  hh = (hh * 33 + POINT(xx, yy)) AND &HFFFFFF\n"
+                 "NEXT: NEXT\n"
+                 "o = STR(POINT(1, 3)) & STR(POINT(2, 3)) & STR(POINT(9, 12)) & STR(POINT(10, 12))"
+                 " & STR(hh)\n"
+                 "SCREEN 0\n"
+                 "PRINT o",
+                 "<GFX 16x16x8><PAGES 2><MODE 1><00000F/000000><PAGE 1 0><PAGE 0 0><MODE 0>"
+                 "<FFFFFF/000000>0440736576\n"));
+
+    /* Where fbc has a bug: WINDOW without SCREEN counts y up again after
+     * a WINDOW SCREEN (fbc's keeps it counting down: PMAP gives 24). */
+    CHECK(prints("SCREENRES 64, 48\n"
+                 "WINDOW SCREEN (0, 0)-(100, 100)\n"
+                 "WINDOW (0, 0)-(10, 10)\n"
+                 "PRINT PMAP(5, 1)",
+                 "<GFX 64x48x8><MODE 1><00000F/000000> 23\n"));
+
+    /* CLS puts the last point at the view's middle pixel, in the
+     * program's coordinates (fbc's is off it after VIEW or WINDOW). */
+    CHECK(prints("SCREENRES 32, 32\n"
+                 "DIM o AS STRING\n"
+                 "VIEW (4, 4)-(11, 11)\n"
+                 "CLS\n"
+                 "PSET STEP (0, 0), 5\n"
+                 "VIEW\n"
+                 "o = STR(POINT(8, 8)) & STR(POINT(12, 12))\n"
+                 "WINDOW (-1, -1)-(1, 1)\n"
+                 "CLS 0\n"
+                 "PSET STEP (0, 0), 6\n"
+                 "WINDOW\n"
+                 "PRINT o; POINT(16, 16)",
+                 "<GFX 32x32x8><MODE 1><00000F/000000><CLS>506\n"));
+
+    /* DRAW's P paints at the pen's pixel under a window too (fbc's maps it
+     * through the window, which DRAW's lines do not take). */
+    CHECK(prints("SCREENRES 32, 32\n"
+                 "LINE (10, 10)-(20, 20), 15, B\n"
+                 "WINDOW (0, 0)-(1, 1)\n"
+                 "DRAW \"BM15,15 P4,15\"\n"
+                 "WINDOW\n"
+                 "PRINT POINT(15, 15)",
+                 "<GFX 32x32x8><MODE 1><00000F/000000>4\n"));
+
+    /* In text mode VIEW, WINDOW and PMAP do nothing, as in fbc; POINT's
+     * last point needs a graphics mode, as POINT does. A degenerate window
+     * puts points beyond what can be drawn. */
+    CHECK(prints("VIEW (1, 1)-(5, 5)\nWINDOW (0, 0)-(1, 1)\nPRINT PMAP(5, 0)", " 0\n"));
+    CHECK(stops("PRINT POINT(0)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SCREENRES 32, 32\nWINDOW (0, 0)-(0, 10)\nPSET (1, 1)",
+                BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
+    CHECK(stops("SCREENRES 32, 32\nDIM p AS ANY PTR\nPSET p + 1, (1, 1)",
+                BASIC_ERR_ILLEGAL_ADDRESS, 3));
+}
+
+/**
  * Tests the bitmap's pages: SCREENSET draws on one page and shows another,
  * SCREENCOPY, FLIP and PCOPY copy the work page onto the visible one, and
  * their values and failures are fbc's.
@@ -29201,6 +29449,7 @@ void test_interpreter(void) {
     test_screen_pointer();
     test_screen_arguments();
     test_pages();
+    test_view_window();
     test_ports();
     test_graphics_points();
     test_circle();

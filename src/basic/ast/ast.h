@@ -303,11 +303,14 @@ typedef enum {
     AST_FUNCTION,
     AST_DECLARE,
     AST_POINT,
-    AST_PSET,
+    AST_PSET, /* PSET, LINE, CIRCLE, PAINT, DRAW: body the image drawn on, or NULL */
     AST_LINE,
     AST_CIRCLE,
     AST_PAINT,
     AST_DRAW,
+    AST_VIEW,        /* VIEW [SCREEN] [a - a->next [, c [, d]]]: the corners' POINTs, the
+                   fill and border colours; AST_SCREEN for SCREEN */
+    AST_WINDOW,      /* WINDOW [SCREEN] [a - a->next]: the corners' POINTs; AST_SCREEN */
     AST_DRAW_STRING, /* DRAW STRING [a,] b, c, d: a the image drawn on or NULL, b the POINT,
                         c the text, d a PUT_MODE (a the colour or NULL, d the font or NULL) */
     AST_IMAGE_GET,   /* GET [a,] b - b->next, c: a the image read or NULL, b the POINTs,
@@ -406,6 +409,7 @@ enum {
     AST_BOX         = 1 << 13,
     AST_STEP        = 1 << 13, /* a POINT written STEP (x, y): relative */
     AST_PRESET      = 1 << 12, /* a PSET written PRESET */
+    AST_SCREEN      = 1 << 12, /* a VIEW or WINDOW written VIEW SCREEN, WINDOW SCREEN */
     AST_STAY        = 1 << 13, /* an INPUT written INPUT; or LINE INPUT; a WRITE whose
                                   values end with a comma: no line end */
     AST_FILLED      = 1 << 14,

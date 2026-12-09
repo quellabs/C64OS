@@ -529,16 +529,21 @@ static void io_gfx_page(basic_io_t *io, uint32_t work, uint32_t visible) {
 }
 
 /**
- * Copies a page of the bitmap onto another.
+ * Copies a rectangle of a page of the bitmap onto another, and the text.
  *
  * @param io    the machine
  * @param from  the page copied
  * @param to    the page copied onto
+ * @param x     the rectangle's left column
+ * @param y     its top row
+ * @param w     its width
+ * @param h     its height
  * @return      0, or a KERNAL_ERR_* code
  */
-static int64_t io_gfx_copy(basic_io_t *io, uint32_t from, uint32_t to) {
+static int64_t io_gfx_copy(basic_io_t *io, uint32_t from, uint32_t to, uint32_t x, uint32_t y,
+                           uint32_t w, uint32_t h) {
     (void)io;
-    return k_gfx_copy(from, to);
+    return k_gfx_copy(from, to, x, y, w, h);
 }
 
 /**

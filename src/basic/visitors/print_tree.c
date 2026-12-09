@@ -683,9 +683,23 @@ static void put_input(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes a graphics statement or a point: (x, y), STEP (x, y),
- * (PSET point colour), (PRESET point), (LINE from to colour B style); a
- * part of LINE left out before one that is there has "_" in its place.
+ * Writes the image a graphics statement draws on, if any: " [image]".
+ *
+ * @param w      the writer
+ * @param image  the image's expression, or NULL
+ */
+static void put_image(writer_t *w, const ast_node_t *image) {
+    if (image) {
+        put(w, " [");
+        put_node(w, image);
+        put(w, "]");
+    }
+}
+
+/**
+ * Writes a point, or PSET or LINE: (PSET [image] point colour), (LINE
+ * [image] point point colour B style), a part left out before one that
+ * is there as "_".
  *
  * @param w     the writer
  * @param node  the node
@@ -702,6 +716,7 @@ static void put_graphics(writer_t *w, const ast_node_t *node) {
 
     bool box = node->kind == AST_LINE && (node->flags & AST_BOX);
     put_head(w, node->kind == AST_LINE ? "LINE" : (node->flags & AST_PRESET) ? "PRESET" : "PSET");
+    put_image(w, node->body);
     put(w, node->kind == AST_LINE && !node->a ? " _" : "");
     put_part(w, node->a);
     put_part(w, node->b);
@@ -742,11 +757,7 @@ static void put_image_statement(writer_t *w, const ast_node_t *node) {
     put_head(w, node->kind == AST_IMAGE_GET   ? "GET"
                 : node->kind == AST_IMAGE_PUT ? "PUT"
                                               : "DRAW STRING");
-    if (node->a) {
-        put(w, " [");
-        put_node(w, node->a);
-        put(w, "]");
-    }
+    put_image(w, node->a);
     put_part(w, node->b);
     if (node->kind == AST_IMAGE_GET && node->b) {
         put(w, " -");
@@ -770,7 +781,7 @@ static void put_image_statement(writer_t *w, const ast_node_t *node) {
 }
 
 /**
- * Writes CIRCLE: (CIRCLE centre colour radius start end aspect F), a
+ * Writes CIRCLE: (CIRCLE [image] centre colour radius start end aspect F), a
  * part left out before one that is there as "_".
  *
  * @param w     the writer
@@ -778,6 +789,7 @@ static void put_image_statement(writer_t *w, const ast_node_t *node) {
  */
 static void put_circle(writer_t *w, const ast_node_t *node) {
     put_head(w, "CIRCLE");
+    put_image(w, node->body);
     put_part(w, node->a);
     put(w, node->c ? "" : " _");
     put_part(w, node->c);
@@ -786,6 +798,27 @@ static void put_circle(writer_t *w, const ast_node_t *node) {
         put_part(w, v->kind == AST_OMITTED ? NULL : v);
     }
     put(w, (node->flags & AST_FILLED) ? " F)" : ")");
+}
+
+/**
+ * Writes VIEW or WINDOW: (VIEW [SCREEN] point - point fill border), a
+ * fill left out before a border as "_".
+ *
+ * @param w     the writer
+ * @param node  the VIEW or WINDOW
+ */
+static void put_view(writer_t *w, const ast_node_t *node) {
+    put_head(w, node->kind == AST_VIEW ? "VIEW" : "WINDOW");
+    put(w, (node->flags & AST_SCREEN) ? " SCREEN" : "");
+    if (node->a) {
+        put_part(w, node->a);
+        put(w, " -");
+        put_part(w, node->a->next);
+    }
+    put(w, !node->c && node->d ? " _" : "");
+    put_part(w, node->c);
+    put_part(w, node->d);
+    put(w, ")");
 }
 
 /**
@@ -1056,6 +1089,7 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         break;
     case AST_PAINT:
         put_head(w, "PAINT");
+        put_image(w, node->body);
         put_part(w, node->a);
         put(w, !node->c && node->d ? " _" : "");
         put_part(w, node->c);
@@ -1069,8 +1103,13 @@ static void put_node(writer_t *w, const ast_node_t *node) {
         break;
     case AST_DRAW:
         put_head(w, "DRAW");
+        put_image(w, node->body);
         put_part(w, node->a);
         put(w, ")");
+        break;
+    case AST_VIEW:
+    case AST_WINDOW:
+        put_view(w, node);
         break;
     case AST_OPEN:
         put_open(w, node);

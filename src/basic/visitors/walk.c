@@ -48,8 +48,21 @@ static bool has_body(ast_kind_t kind) {
 }
 
 /**
- * Walks one node: enter, its operands (a, b, c, d), its blocks (the body,
- * and an IF's ELSE part in b), then leave.
+ * Whether a kind of node keeps in its body the image it draws on (an
+ * operand, written before the others): PSET, LINE, CIRCLE, PAINT, DRAW.
+ *
+ * @param kind  the kind
+ * @return      true if it does
+ */
+static bool draws_on_image(ast_kind_t kind) {
+    return kind == AST_PSET || kind == AST_LINE || kind == AST_CIRCLE || kind == AST_PAINT
+           || kind == AST_DRAW;
+}
+
+/**
+ * Walks one node: enter, its operands (the image a drawing statement's
+ * body holds, a, b, c, d), its blocks (the body, and an IF's ELSE part in
+ * b), then leave.
  *
  * @param v     the visitor
  * @param node  the node
@@ -60,6 +73,9 @@ static void walk_node(ast_visitor_t *v, ast_node_t *node) {
     /* An IF's b is a block of statements, not an operand. */
     bool if_node = node->kind == AST_IF;
     if (operands) {
+        if (draws_on_image(node->kind)) {
+            ast_walk(v, node->body);
+        }
         ast_walk(v, node->a);
         if (!if_node) {
             ast_walk(v, node->b);

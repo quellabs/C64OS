@@ -1,13 +1,17 @@
 /*
  * The graphics rules (docs/basic.md, "The screen"), for the statements
  * with coordinates in parentheses:
- *   PSET [STEP] (x, y) [, colour]       (PRESET the same)
- *   LINE [[STEP] (x1, y1)] - [STEP] (x2, y2) [, [colour] [, [B | BF] [, style]]]
- *   CIRCLE [STEP] (x, y), radius [, [colour] [, [start] [, [end] [, [aspect] [, F]]]]]
- *   PAINT [STEP] (x, y) [, [colour | pattern] [, border]]
- *   DRAW commands
+ *   PSET [image,] [STEP] (x, y) [, colour]       (PRESET the same)
+ *   LINE [image,] [[STEP] (x1, y1)] - [STEP] (x2, y2) [, [colour] [, [B | BF] [, style]]]
+ *   CIRCLE [image,] [STEP] (x, y), radius [, [colour] [, [start] [, [end] [, [aspect] [, F]]]]]
+ *   PAINT [image,] [STEP] (x, y) [, [colour | pattern] [, border]]
+ *   DRAW [image,] commands
  *   GET [image,] [STEP] (x1, y1) - [STEP] (x2, y2), image
  *   PUT [image,] [STEP] (x, y), image [, [(x1, y1) - [STEP] (x2, y2)] [, mode]]
+ *   VIEW [SCREEN] [(x1, y1) - (x2, y2) [, [fill] [, border]]]
+ *   WINDOW [SCREEN] [(x1, y1) - (x2, y2)]
+ * An image is drawn on instead of the screen; PSET, LINE, CIRCLE, PAINT
+ * and DRAW keep it in their node's body, an operand there (walk.c).
  * A point written STEP is relative: to where the last drawing ended, or
  * for LINE's second point to its first. LINE without a start point (or
  * with STEP alone) starts where the last drawing ended, as in FreeBASIC.
@@ -46,7 +50,70 @@ static bool step(parser_t *p) {
 }
 
 /**
- * Reads PSET [STEP] (x, y) [, colour], or PRESET the same.
+ * Checks an image a statement draws on: a number or a string cannot be
+ * one, EXPECTED POINTER, as fbc says, at once.
+ *
+ * @param p      the parser
+ * @param image  the image's expression
+ * @return       it
+ */
+static ast_node_t *image_checked(parser_t *p, ast_node_t *image) {
+    bool literal = image->kind == AST_NUMBER || image->kind == AST_STRING;
+    if (literal && !(image->flags & AST_HALTED)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_POINTER, image->line);
+    }
+    return image;
+}
+
+/**
+ * Reads the image a statement draws on or reads, if one comes before its
+ * point: "image," where no "(" or STEP comes. Where the source was
+ * stopped for a parse error right after it (lexer_halted), the statement
+ * ends there, so that the analysis checks the image first, as fbc does
+ * (PUT n: EXPECTED POINTER for an n that is no pointer).
+ *
+ * @param p  the parser
+ * @return   the image's expression, or NULL for the screen
+ */
+static ast_node_t *image_in_front(parser_t *p) {
+    token_type_t next = lexer_peek(&p->lx).type;
+    if (next == TOK_PAREN_OPEN || next == TOK_STEP || lexer_halted(&p->lx)) {
+        return NULL;
+    }
+    ast_node_t *image = image_checked(p, rule_expression(p));
+    if (!lexer_halted(&p->lx)) {
+        lexer_match(&p->lx, TOK_COMMA);
+    }
+    return image;
+}
+
+/**
+ * Whether a statement ends after the image in front of its point, the
+ * source stopped there (image_in_front).
+ *
+ * @param p      the parser
+ * @param image  the image read, or NULL
+ * @return       true if it does
+ */
+static bool cut_after_image(const parser_t *p, const ast_node_t *image) {
+    return image && lexer_halted(&p->lx);
+}
+
+/**
+ * Reads the image PSET, LINE, CIRCLE or PAINT draws on, if one comes
+ * before its point, into its node's body.
+ *
+ * @param p     the parser
+ * @param node  the statement
+ * @return      false if the statement ends there (cut_after_image)
+ */
+static bool drawn_on(parser_t *p, ast_node_t *node) {
+    node->body = image_in_front(p);
+    return !cut_after_image(p, node->body);
+}
+
+/**
+ * Reads PSET [image,] [STEP] (x, y) [, colour], or PRESET the same.
  *
  * @param p  the parser
  * @return   its PSET node, AST_PRESET for PRESET
@@ -55,7 +122,10 @@ ast_node_t *rule_pset(parser_t *p) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_PSET, t.line);
     node->flags      = t.type == TOK_PRESET ? AST_PRESET : 0;
-    node->a          = point(p, step(p));
+    if (!drawn_on(p, node)) {
+        return node;
+    }
+    node->a = point(p, step(p));
     if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
         node->c = rule_expression(p);
     }
@@ -107,8 +177,9 @@ static void line_options(parser_t *p, ast_node_t *node) {
 }
 
 /**
- * Reads LINE [[STEP] (x1, y1)] - [STEP] (x2, y2) [, [colour] [, [B | BF]
- * [, style]]].
+ * Reads LINE [image,] [[STEP] (x1, y1)] - [STEP] (x2, y2) [, [colour]
+ * [, [B | BF] [, style]]]. Where "-" comes first there is no image, as
+ * in fbc.
  *
  * @param p  the parser
  * @return   its LINE node
@@ -116,6 +187,9 @@ static void line_options(parser_t *p, ast_node_t *node) {
 ast_node_t *rule_line(parser_t *p) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_LINE, t.line);
+    if (lexer_peek(&p->lx).type != TOK_MINUS && !drawn_on(p, node)) {
+        return node;
+    }
 
     /* The start point may be left out: "LINE -(x, y)", "LINE STEP -(x, y)". */
     if (lexer_peek(&p->lx).type != TOK_MINUS) {
@@ -179,8 +253,8 @@ static void circle_options(parser_t *p, ast_node_t *node) {
 }
 
 /**
- * Reads CIRCLE [STEP] (x, y), radius [, [colour] [, [start] [, [end]
- * [, [aspect] [, F]]]]].
+ * Reads CIRCLE [image,] [STEP] (x, y), radius [, [colour] [, [start]
+ * [, [end] [, [aspect] [, F]]]]].
  *
  * @param p  the parser
  * @return   its CIRCLE node: a the centre, b the radius followed by the
@@ -189,7 +263,10 @@ static void circle_options(parser_t *p, ast_node_t *node) {
 ast_node_t *rule_circle(parser_t *p) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_CIRCLE, t.line);
-    node->a          = point(p, step(p));
+    if (!drawn_on(p, node)) {
+        return node;
+    }
+    node->a = point(p, step(p));
     lexer_match(&p->lx, TOK_COMMA);
     node->b = rule_expression(p);
     circle_options(p, node);
@@ -197,7 +274,7 @@ ast_node_t *rule_circle(parser_t *p) {
 }
 
 /**
- * Reads PAINT [STEP] (x, y) [, [colour | pattern] [, border]].
+ * Reads PAINT [image,] [STEP] (x, y) [, [colour | pattern] [, border]].
  *
  * @param p  the parser
  * @return   its PAINT node: a the point, c the colour or pattern, d the
@@ -206,7 +283,10 @@ ast_node_t *rule_circle(parser_t *p) {
 ast_node_t *rule_paint(parser_t *p) {
     token_t     t    = lexer_next(&p->lx);
     ast_node_t *node = parser_node(p, AST_PAINT, t.line);
-    node->a          = point(p, step(p));
+    if (!drawn_on(p, node)) {
+        return node;
+    }
+    node->a = point(p, step(p));
     if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
         if (rule_starts_operand(p)) {
             node->c = rule_expression(p);
@@ -216,45 +296,6 @@ ast_node_t *rule_paint(parser_t *p) {
         }
     }
     return node;
-}
-
-/**
- * Reads the image a statement draws on or reads, if one comes before its
- * point: "image," where no "(" or STEP comes. A number or a string
- * cannot be one: EXPECTED POINTER, as fbc says, at once. Where the source
- * was stopped for a parse error right after it (lexer_halted), the
- * statement ends there, so that the analysis checks the image first, as
- * fbc does (PUT n: EXPECTED POINTER for an n that is no pointer).
- *
- * @param p  the parser
- * @return   the image's expression, or NULL for the screen
- */
-static ast_node_t *image_in_front(parser_t *p) {
-    token_type_t next = lexer_peek(&p->lx).type;
-    if (next == TOK_PAREN_OPEN || next == TOK_STEP || lexer_halted(&p->lx)) {
-        return NULL;
-    }
-    ast_node_t *image   = rule_expression(p);
-    bool        literal = image->kind == AST_NUMBER || image->kind == AST_STRING;
-    if (literal && !(image->flags & AST_HALTED)) {
-        parser_raise(p, BASIC_ERR_EXPECTED_POINTER, image->line);
-    }
-    if (!lexer_halted(&p->lx)) {
-        lexer_match(&p->lx, TOK_COMMA);
-    }
-    return image;
-}
-
-/**
- * Whether a statement ends after the image in front of its point, the
- * source stopped there (image_in_front).
- *
- * @param p     the parser
- * @param node  the statement, its image read
- * @return      true if it does
- */
-static bool cut_after_image(const parser_t *p, const ast_node_t *node) {
-    return node->a && lexer_halted(&p->lx);
 }
 
 /**
@@ -362,7 +403,7 @@ static ast_node_t *mode_node(parser_t *p, put_mode_t mode, uint32_t line) {
 static ast_node_t *image_drawing(parser_t *p, ast_kind_t kind, put_mode_t mode, uint32_t line) {
     ast_node_t *node = parser_node(p, kind, line);
     node->a          = image_in_front(p);
-    if (cut_after_image(p, node)) {
+    if (cut_after_image(p, node->a)) {
         return node;
     }
     node->b = point(p, step(p));
@@ -401,10 +442,12 @@ static ast_node_t *draw_string(parser_t *p, uint32_t line) {
 }
 
 /**
- * Reads DRAW commands, or DRAW STRING, FreeBASIC's drawing of text.
+ * Reads DRAW [image,] commands, or DRAW STRING, FreeBASIC's drawing of
+ * text. As in fbc, the first expression is the image if a comma follows.
  *
  * @param p  the parser
- * @return   its DRAW node: a the commands; or a DRAW_STRING
+ * @return   its DRAW node: a the commands, body the image or NULL; or a
+ *           DRAW_STRING
  */
 ast_node_t *rule_draw(parser_t *p) {
     token_t t = lexer_next(&p->lx);
@@ -413,6 +456,50 @@ ast_node_t *rule_draw(parser_t *p) {
     }
     ast_node_t *node = parser_node(p, AST_DRAW, t.line);
     node->a          = rule_expression(p);
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        node->body = image_checked(p, node->a);
+        node->a    = rule_expression(p);
+    }
+    return node;
+}
+
+/**
+ * Reads VIEW [SCREEN] [(x1, y1) - (x2, y2) [, [fill] [, border]]], the
+ * graphics VIEW, or WINDOW [SCREEN] [(x1, y1) - (x2, y2)]. Without the
+ * corners each sets back what it set. A "-" missing between them is
+ * EXPECTED '-', as fbc says.
+ *
+ * @param p  the parser
+ * @return   its VIEW or WINDOW node: a the corners' POINTs or NULL,
+ *           AST_SCREEN for SCREEN; a VIEW's c the fill colour, d the border's
+ */
+ast_node_t *rule_view(parser_t *p) {
+    token_t     t    = lexer_next(&p->lx);
+    ast_node_t *node = parser_node(p, t.type == TOK_VIEW ? AST_VIEW : AST_WINDOW, t.line);
+    if (lexer_optional_match(&p->lx, TOK_SCREEN, NULL)) {
+        node->flags = AST_SCREEN;
+    }
+    if (lexer_peek(&p->lx).type != TOK_PAREN_OPEN) {
+        return node;
+    }
+
+    /* The corners. */
+    node->a = point(p, false);
+    if (!lexer_optional_match(&p->lx, TOK_MINUS, NULL)) {
+        parser_raise(p, BASIC_ERR_EXPECTED_MINUS, lexer_line(&p->lx));
+    }
+    node->a->next = point(p, false);
+
+    /* A VIEW's colours, either left out. */
+    if (node->kind != AST_VIEW || !lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        return node;
+    }
+    if (rule_starts_operand(p)) {
+        node->c = rule_expression(p);
+    }
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        node->d = rule_expression(p);
+    }
     return node;
 }
 
@@ -441,7 +528,7 @@ static ast_node_t *point_pair(parser_t *p, ast_node_t *first) {
 static ast_node_t *image_get(parser_t *p, uint32_t line) {
     ast_node_t *node = parser_node(p, AST_IMAGE_GET, line);
     node->a          = image_in_front(p);
-    if (cut_after_image(p, node)) {
+    if (cut_after_image(p, node->a)) {
         return node;
     }
     node->b = point_pair(p, point(p, step(p)));

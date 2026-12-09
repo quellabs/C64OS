@@ -170,19 +170,26 @@ __attribute__((noreturn)) static void stop_program(interp_t *in, const ast_node_
 }
 
 /**
- * Runs CLS [mode]: clears the screen. In a graphics mode the last point
- * moves to its middle, unless the mode is 2 (FreeBASIC's text viewport
- * only).
+ * Runs CLS [mode]: clears the screen. In a graphics mode, as in
+ * FreeBASIC, mode 0 clears it all, 2 the text (FreeBASIC's text
+ * viewport: the whole screen), and any other only the view's pixels,
+ * which CLS without a mode does too where VIEW set a view. Unless the
+ * mode is 2 the last point moves to the view's middle.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
  */
 static void cls(interp_t *in, const ast_node_t *node) {
     const ast_node_t *mode = argument(node, 0);
-    bool              text = mode && eval_integer(in, mode) == 2;
+    int64_t           n    = mode ? eval_integer(in, mode) : 0;
+    bool              view = mode ? n != 0 && n != 2 : in->graphics.view_set;
+    if (in->graphics.shown && view) {
+        view_fill(in, in->bg);
+        return;
+    }
     in->io->clear(in->io);
-    if (!text) {
-        graphics_cleared(in);
+    if (n != 2) {
+        view_centre(in);
     }
 }
 

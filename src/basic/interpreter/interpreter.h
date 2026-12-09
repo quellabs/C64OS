@@ -88,6 +88,16 @@ typedef struct {
     uint32_t      text_fg, text_bg; /* text mode's colours, while graphics are shown */
     uint32_t      palette[256];     /* the default palette, for PALETTE on its own */
 
+    /* VIEW (view.c): the view's corner on the screen and its size; whether
+     * VIEW set one, and whether coordinates then count from the screen's
+     * corner (VIEW SCREEN). WINDOW: whether there is one, whether its y
+     * counts down (WINDOW SCREEN), and its corner and size. */
+    int32_t  view_x, view_y;
+    uint32_t view_w, view_h;
+    bool     view_set, view_screen;
+    bool     window, window_screen;
+    float    win_x, win_y, win_w, win_h;
+
     /* The bitmap's pages (pages.c): surface is the work page. */
     uint32_t pages, page_size; /* how many, and bytes from one to the next */
     uint32_t work, visible;    /* drawn on, and shown */

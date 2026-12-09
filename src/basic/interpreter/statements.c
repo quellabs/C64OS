@@ -1303,6 +1303,12 @@ static void exec_simple(interp_t *in, ast_node_t *node) {
     case AST_DRAW:
         exec_draw(in, node);
         break;
+    case AST_VIEW:
+        exec_view(in, node);
+        break;
+    case AST_WINDOW:
+        exec_window(in, node);
+        break;
     case AST_OPEN:
         exec_open(in, node);
         in->err = 0;

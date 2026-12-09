@@ -1036,17 +1036,22 @@ static void expect_memory(semantic_t *s, ast_node_t *arg) {
     check_expression(s, arg);
 }
 
+static void expect_image(semantic_t *s, ast_node_t *image);
+
 /**
  * Checks one argument of a built-in against its letter in the signature.
  *
  * @param s       the analysis
  * @param arg     the argument
- * @param letter  D, S, X, A, V, T, Z or R (builtins.h)
+ * @param letter  D, S, X, A, V, T, Z, R or I (builtins.h)
  */
 static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
     switch (letter) {
     case 'D':
         expect(s, arg, TYPE_DOUBLE);
+        break;
+    case 'I':
+        expect_image(s, arg);
         break;
     case 'S':
         expect(s, arg, TYPE_STRING);
@@ -3082,13 +3087,19 @@ static void check_select(semantic_t *s, ast_node_t *node) {
     }
 }
 
+static void expect_image(semantic_t *s, ast_node_t *image);
+
 /**
- * Checks PSET and LINE: coordinates and colour are numbers.
+ * Checks PSET, LINE and CIRCLE: the image drawn on, if any; coordinates
+ * and colour are numbers.
  *
  * @param s     the analysis
  * @param node  the statement
  */
 static void check_graphics(semantic_t *s, const ast_node_t *node) {
+    if (node->body) {
+        expect_image(s, node->body);
+    }
     const ast_node_t *points[] = { node->a, node->kind == AST_CIRCLE ? NULL : node->b };
     for (int i = 0; i < 2; i++) {
         if (points[i]) {
@@ -3112,13 +3123,19 @@ static void check_graphics(semantic_t *s, const ast_node_t *node) {
 }
 
 /**
- * Checks PAINT: its point and border are numbers, its colour a number or
- * a string, which is a pattern.
+ * Checks PAINT: the image drawn on, if any; its point and border are
+ * numbers, its colour a number or a string, which is a pattern.
  *
  * @param s     the analysis
  * @param node  the PAINT
  */
 static void check_paint(semantic_t *s, ast_node_t *node) {
+    if (node->body) {
+        expect_image(s, node->body);
+    }
+    if (!node->a) {
+        return; /* cut short after the image, for a parse error (image_in_front) */
+    }
     expect(s, node->a->a, TYPE_DOUBLE);
     expect(s, node->a->b, TYPE_DOUBLE);
     basic_type_t colour = node->c ? check_expression(s, node->c) : TYPE_DOUBLE;
@@ -3165,6 +3182,22 @@ static void check_points(semantic_t *s, const ast_node_t *point) {
     for (; point; point = point->next) {
         expect(s, point->a, TYPE_DOUBLE);
         expect(s, point->b, TYPE_DOUBLE);
+    }
+}
+
+/**
+ * Checks VIEW or WINDOW: the corners and a VIEW's colours are numbers.
+ *
+ * @param s     the analysis
+ * @param node  the VIEW or WINDOW
+ */
+static void check_view(semantic_t *s, const ast_node_t *node) {
+    check_points(s, node->a);
+    if (node->c) {
+        expect(s, node->c, TYPE_DOUBLE);
+    }
+    if (node->d) {
+        expect(s, node->d, TYPE_DOUBLE);
     }
 }
 
@@ -4138,7 +4171,14 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         check_paint(s, node);
         break;
     case AST_DRAW:
+        if (node->body) {
+            expect_image(s, node->body);
+        }
         expect(s, node->a, TYPE_STRING);
+        break;
+    case AST_VIEW:
+    case AST_WINDOW:
+        check_view(s, node);
         break;
     case AST_DRAW_STRING:
     case AST_IMAGE_GET:

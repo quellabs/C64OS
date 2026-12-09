@@ -243,7 +243,7 @@ static float single_value(interp_t *in, const ast_node_t *node, float none) {
  * Draws a line from an arc's centre to the point at an angle on it, for
  * a pie slice: CIRCLE's negative angles.
  *
- * @param in      the interpreter
+ * @param s       the surface
  * @param x       the centre's column
  * @param y       its row
  * @param angle   the angle, positive
@@ -251,18 +251,18 @@ static float single_value(interp_t *in, const ast_node_t *node, float none) {
  * @param b       the vertical semi-axis
  * @param colour  the colour
  */
-static void spoke(interp_t *in, int32_t x, int32_t y, float angle, float a, float b,
+static void spoke(const gfx_surface_t *s, int32_t x, int32_t y, float angle, float a, float b,
                   uint32_t colour) {
     int32_t dx, dy;
     arc_point(angle, a, b, &dx, &dy);
-    gfx_line(&in->graphics.surface, x, y, x + dx, y - dy, colour);
+    gfx_line(s, x, y, x + dx, y - dy, colour);
 }
 
 /**
  * Draws CIRCLE's arc: from the start angle to the end one, with a line
  * from the centre for each angle given negative.
  *
- * @param in      the interpreter
+ * @param s       the surface
  * @param x       the centre's column
  * @param y       its row
  * @param a       the horizontal semi-axis
@@ -271,28 +271,31 @@ static void spoke(interp_t *in, int32_t x, int32_t y, float angle, float a, floa
  * @param colour  the colour
  * @return        false if an angle is out of range
  */
-static bool circle_arc(interp_t *in, int32_t x, int32_t y, float a, float b, float angles[2],
-                       uint32_t colour) {
+static bool circle_arc(const gfx_surface_t *s, int32_t x, int32_t y, float a, float b,
+                       float angles[2], uint32_t colour) {
     for (int i = 0; i < 2; i++) {
         if (angles[i] < 0) {
             angles[i] = -angles[i];
-            spoke(in, x, y, angles[i], a, b, colour);
+            spoke(s, x, y, angles[i], a, b, colour);
         }
     }
-    return arc(&in->graphics.surface, x, y, a, b, angles[0], angles[1], colour);
+    return arc(s, x, y, a, b, angles[0], angles[1], colour);
 }
 
 /**
- * Runs CIRCLE [STEP] (x, y), radius [, [colour] [, [start] [, [end]
- * [, [aspect] [, F]]]]]: an ellipse, filled with F, or an arc of it
- * between two angles. The aspect is the height over the width; one
+ * Runs CIRCLE [image,] [STEP] (x, y), radius [, [colour] [, [start]
+ * [, [end] [, [aspect] [, F]]]]]: an ellipse, filled with F, or an arc of
+ * it between two angles. The aspect is the height over the width; one
  * above 1 shrinks the width, below 1 the height. A radius of 0 or less
- * draws nothing. The centre becomes the last point.
+ * draws nothing. The centre becomes the last point. With a window the
+ * radius is in its x's units, as fbc takes it.
  *
  * @param in    the interpreter
  * @param node  the CIRCLE
  */
 void exec_circle(interp_t *in, const ast_node_t *node) {
+    canvas_t c;
+    graphics_canvas(in, node->body, &c, node->line);
     float    radius    = (float)eval_number(in, node->b);
     uint32_t colour    = graphics_pen(in, node->c, node->line);
     float    angles[2] = { single_value(in, circle_value(node, 0), 0),
@@ -303,18 +306,21 @@ void exec_circle(interp_t *in, const ast_node_t *node) {
     }
 
     /* The centre, then the semi-axes from the radius and the aspect. */
-    float x, y;
+    float   x, y;
+    int32_t cx, cy;
     graphics_place(in, node->a, &x, &y);
-    int32_t cx = graphics_pixel(in, x, node->line), cy = graphics_pixel(in, y, node->line);
+    graphics_map(in, &c, x, y, &cx, &cy, node->line);
+    if (in->graphics.window) {
+        radius *= (float)c.s.width / in->graphics.win_w;
+    }
     aspect  = aspect == 0 ? in->graphics.aspect : aspect;
     float a = aspect > 1 ? radius / aspect : radius;
     float b = aspect > 1 ? radius : radius * aspect;
 
     /* Without angles it is the whole ellipse; with them, as fbc, an arc. */
-    bool drawn =
-        angles[0] == 0 && angles[1] == CIRCLE_FULL
-            ? ellipse(&in->graphics.surface, cx, cy, a, b, colour, node->flags & AST_FILLED)
-            : circle_arc(in, cx, cy, a, b, angles, colour);
+    bool drawn = angles[0] == 0 && angles[1] == CIRCLE_FULL
+                     ? ellipse(&c.s, cx, cy, a, b, colour, node->flags & AST_FILLED)
+                     : circle_arc(&c.s, cx, cy, a, b, angles, colour);
     if (!drawn) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }

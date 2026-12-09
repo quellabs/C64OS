@@ -65,15 +65,21 @@ int64_t graphics_set(uint32_t width, uint32_t height, uint32_t depth, uint32_t p
 }
 
 /**
- * KERNAL_GFX_COPY: copies one page of the bitmap onto another, with the
- * text drawn into it, as FreeBASIC's SCREENCOPY.
+ * KERNAL_GFX_COPY: copies a rectangle of one page of the bitmap onto the
+ * same place of another, and all of the text drawn into it, as
+ * FreeBASIC's SCREENCOPY.
  *
  * @param from  the page copied
  * @param to    the page copied onto
- * @return      0, or KERNAL_ERR_BAD_ARGUMENT if either is not a page
+ * @param at    the rectangle's top left corner: x | y << 32
+ * @param size  its size, width | height << 32; 0 for the whole page
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT if either is not a page or
+ *              the rectangle is not on it
  */
-int64_t graphics_copy(uint32_t from, uint32_t to) {
-    return video_copy_page(from, to) ? 0 : KERNAL_ERR_BAD_ARGUMENT;
+int64_t graphics_copy(uint32_t from, uint32_t to, uint64_t at, uint64_t size) {
+    bool done = video_copy_page(from, to, (uint32_t)at, (uint32_t)(at >> 32), (uint32_t)size,
+                                (uint32_t)(size >> 32));
+    return done ? 0 : KERNAL_ERR_BAD_ARGUMENT;
 }
 
 /**

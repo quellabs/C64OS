@@ -478,14 +478,23 @@ static inline int64_t k_gfx_set(uint32_t width, uint32_t height, uint32_t depth,
 }
 
 /**
- * Copies one page of the bitmap onto another, the text drawn into it too.
+ * Copies a rectangle of one page of the bitmap onto the same place of
+ * another, and all the text drawn into the page.
  *
  * @param from  the page copied
  * @param to    the page copied onto
- * @return      0, or KERNAL_ERR_BAD_ARGUMENT if either is not a page
+ * @param x     the rectangle's left column
+ * @param y     its top row
+ * @param w     its width; 0 for the whole page
+ * @param h     its height
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT if either is not a page or
+ *              the rectangle is not on it
  */
-static inline int64_t k_gfx_copy(uint32_t from, uint32_t to) {
-    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_COPY, (uint32_t, uint32_t))(from, to);
+static inline int64_t k_gfx_copy(uint32_t from, uint32_t to, uint32_t x, uint32_t y, uint32_t w,
+                                 uint32_t h) {
+    uint64_t at = x | (uint64_t)y << 32, size = w | (uint64_t)h << 32;
+    return KERNAL_FUNCTION(int64_t, KERNAL_GFX_COPY,
+                           (uint32_t, uint32_t, uint64_t, uint64_t))(from, to, at, size);
 }
 
 /**

@@ -463,20 +463,29 @@ static void io_gfx_page(basic_io_t *io, uint32_t work, uint32_t visible) {
 }
 
 /**
- * Copies a pretend page onto another.
+ * Copies a rectangle of a pretend page onto another.
  *
  * @param io    the machine
  * @param from  the page copied
  * @param to    the page copied onto
+ * @param x     the rectangle's left column
+ * @param y     its top row
+ * @param w     its width
+ * @param h     its height
  * @return      0, or KERNAL_ERR_BAD_ARGUMENT for a page there is not
  */
-static int64_t io_gfx_copy(basic_io_t *io, uint32_t from, uint32_t to) {
+static int64_t io_gfx_copy(basic_io_t *io, uint32_t from, uint32_t to, uint32_t x, uint32_t y,
+                           uint32_t w, uint32_t h) {
     (void)io;
-    if (from >= pages || to >= pages) {
+    if (from >= pages || to >= pages || x + w > bitmap.width || y + h > bitmap.height) {
         return KERNAL_ERR_BAD_ARGUMENT;
     }
     gfx_surface_t a = page_surface(from), b = page_surface(to);
-    memmove(b.pixels, a.pixels, (size_t)a.pitch * a.height);
+    size_t        offset = (size_t)y * a.pitch + (size_t)x * (a.depth / 8);
+    for (uint32_t row = 0; row < h; row++) {
+        memmove(b.pixels + offset + (size_t)row * b.pitch, a.pixels + offset + (size_t)row * a.pitch,
+                (size_t)w * (a.depth / 8));
+    }
     return 0;
 }
 

@@ -129,7 +129,7 @@ Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `DATE`, `EOF`, `FLIP`, `FRE`, `FREEFILE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`,
 `INP`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
-`MKDIR`, `OCT`, `OUT`, `PCOPY`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
+`MKDIR`, `OCT`, `OUT`, `PCOPY`, `PMAP`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
 `SCREENCOPY`, `SCREENINFO`, `SCREENLIST`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`,
 `SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
@@ -2043,15 +2043,15 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `PALETTE index, colour` / `PALETTE index, r, g, b` | changes one colour of the 8-bit palette: `colour` as in FreeBASIC, `&HBBGGRR` with each part 0-63; `r`, `g`, `b` 0-255. `PALETTE` alone puts the default back |
 | `PRINT a; b, c` | prints: `;` joins, `,` jumps to the next 14-column zone, a final `;` or `,` keeps the line open. Numbers get a space in front when they are not negative (where the sign would go), as in FreeBASIC. `?` is short for `PRINT`; `SPC`, `TAB` and `USING` are below |
 | `WIDTH` | see below: the screen keeps its size |
-| `CLS [mode]` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it). In a graphics mode, as in FreeBASIC, the last point (for `STEP` and `LINE -(x, y)`) moves to the middle of the screen, unless `mode` is 2 |
+| `CLS [mode]` | clears the screen shown to the background colour; typed at READY., it leaves the screen clear (no READY. after it). In a graphics mode, as in FreeBASIC, `mode` 0 clears all of it, 2 the text, and any other only the view's pixels (see "Views and windows"), which `CLS` without a mode does too after `VIEW` set a view; the text and the cursor then stay. Unless `mode` is 2, the last point (for `STEP` and `LINE -(x, y)`) moves to the middle of the view |
 | `LOCATE row, col, cursor` | moves the cursor (from 1); either may be left out (or 0: stays). As in FreeBASIC, a place off the screen does nothing, and is no error. `cursor` 0 hides the cursor in text mode, 1 shows it again (a program's end shows it too); FreeBASIC's fourth and fifth numbers, the cursor's shape, change nothing. As a function, `LOCATE(...)` gives where the cursor is then: column + row * 256, plus `&H10000` if the cursor showed before; in a graphics mode column + row * 256 + `&H101` |
 | `COLOR fg, bg` | text colours; `COLOR fg` keeps the background. In graphics modes `fg` is also the drawing colour |
-| `PSET (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
-| `PRESET (x, y), colour` | the same, but a colour left out is the background colour |
-| `LINE (x1, y1)-(x2, y2), colour, B, style` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. `style`, a 16-bit pattern, draws a line or box's outline dotted or dashed: its top bit is for the first pixel, each pixel takes the next, and after 16 it starts over (`&HF0F0`: 4 drawn, 4 left alone); a box's pattern runs on along its bottom edge, its top edge, then its right and left edges, as in FreeBASIC. Any part may be left out, with its comma: `LINE -(9, 9), , , &HAAAA` |
-| `CIRCLE (x, y), radius, colour, start, end, aspect, F` | an ellipse around `(x, y)`; `F` fills it. `aspect` is its height over its width: above 1 the width is `radius / aspect`, otherwise the height is `radius * aspect`. Left out (or 0) it is 1 after `SCREENRES`, and after `SCREEN` what makes a circle round on a 4:3 screen (`SCREEN 13`: 0.83), as in FreeBASIC. `start` and `end`, angles in radians (0 to the right, counter-clockwise), draw an arc between them instead, which is never filled; a negative angle also draws a line from the centre to that end of the arc, for a pie slice. Any part after the radius may be left out, with its comma: `CIRCLE (40, 30), 10, , , , 0.5`. A radius of 0 or less draws nothing; one above 131070, or an angle beyond ±65535, is `?ILLEGAL FUNCTION CALL ERROR`. The pixels are FreeBASIC's |
-| `PAINT (x, y), colour, border` | fills the area around `(x, y)`: every pixel reached going left, right, up and down without crossing the `border` colour (left out: the fill colour) or the screen's edge. Nothing happens if `(x, y)` is off the screen or of the border colour. With a string in place of the colour, the area gets its pattern: 8 by 8 pixels, each as many bytes as a pixel has (1, 2 or 4), row by row, the pixel at column `x AND 7` of row `y AND 7`; a short string ends in 0 bytes. As in FreeBASIC, a pattern's border left out is `&HFFFF0000`, which at 8 bits is 0 |
-| `DRAW commands` | moves a pen by the commands of a string, drawing as it goes: see below |
+| `PSET [image,] (x, y), colour` | sets a pixel; the colour may be left out (the `COLOR` colour). Only in a graphics mode |
+| `PRESET [image,] (x, y), colour` | the same, but a colour left out is the background colour |
+| `LINE [image,] (x1, y1)-(x2, y2), colour, B, style` | a line; `B` makes it a box, `BF` a filled box. Without `(x1, y1)` it starts where the last drawing ended. `style`, a 16-bit pattern, draws a line or box's outline dotted or dashed: its top bit is for the first pixel, each pixel takes the next, and after 16 it starts over (`&HF0F0`: 4 drawn, 4 left alone); a box's pattern runs on along its bottom edge, its top edge, then its right and left edges, as in FreeBASIC. Any part may be left out, with its comma: `LINE -(9, 9), , , &HAAAA` |
+| `CIRCLE [image,] (x, y), radius, colour, start, end, aspect, F` | an ellipse around `(x, y)`; `F` fills it. `aspect` is its height over its width: above 1 the width is `radius / aspect`, otherwise the height is `radius * aspect`. Left out (or 0) it is 1 after `SCREENRES`, and after `SCREEN` what makes a circle round on a 4:3 screen (`SCREEN 13`: 0.83), as in FreeBASIC. `start` and `end`, angles in radians (0 to the right, counter-clockwise), draw an arc between them instead, which is never filled; a negative angle also draws a line from the centre to that end of the arc, for a pie slice. Any part after the radius may be left out, with its comma: `CIRCLE (40, 30), 10, , , , 0.5`. A radius of 0 or less draws nothing; one above 131070, or an angle beyond ±65535, is `?ILLEGAL FUNCTION CALL ERROR`. The pixels are FreeBASIC's |
+| `PAINT [image,] (x, y), colour, border` | fills the area around `(x, y)`: every pixel reached going left, right, up and down without crossing the `border` colour (left out: the fill colour) or the screen's edge. Nothing happens if `(x, y)` is off the screen or of the border colour. With a string in place of the colour, the area gets its pattern: 8 by 8 pixels, each as many bytes as a pixel has (1, 2 or 4), row by row, the pixel at column `x AND 7` of row `y AND 7`; a short string ends in 0 bytes. As in FreeBASIC, a pattern's border left out is `&HFFFF0000`, which at 8 bits is 0 |
+| `DRAW [image,] commands` | moves a pen by the commands of a string, drawing as it goes: see below |
 | `DRAW STRING (x, y), text, colour` | draws text with its top left corner at `(x, y)`: see "Drawing text" below |
 | `GET (x1, y1)-(x2, y2), image` | copies a rectangle of the screen into an image: see "Images" below |
 | `PUT (x, y), image, mode` | puts an image on the screen: see "Images" below |
@@ -2062,7 +2062,9 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 
 | Function | Gives |
 |---|---|
-| `POINT(x, y)` | a pixel's colour (a palette number at 8 bits); -1 off the screen |
+| `POINT(x, y [, image])` | a pixel's colour (a palette number at 8 bits); -1 off the view or the image |
+| `POINT(n)` | the last point: 0 and 1 its x and y as the view's pixels (`PMAP`'s 0 and 1), 2 and 3 as the program gave them; any other `n` 0. As in FreeBASIC the value is a `ULONG`: the whole part of the coordinate |
+| `PMAP(coordinate, n)` | maps a coordinate between the window's and the view's pixels: see "Views and windows" |
 | `IMAGECREATE(width, height, colour, depth)` | a new image, as an `ANY PTR`: see "Images" below |
 | `IMAGEINFO(image, width, height, bpp, pitch, pixels, size)` | an image's facts: see "Images" below |
 | `SCREENLIST(depth)`, `SCREENLIST()` | the real modes of the display (`SHOW DISPLAYS`) in a depth, one a call, as `width SHL 16 OR height`, smallest first: `SCREENLIST(32)` gives the first, `SCREENLIST()` the next, 0 after the last. A `SCREENRES` of another size works too: its bitmap is drawn scaled into the screen |
@@ -2081,6 +2083,16 @@ ended, or, as `LINE`'s second point, to its first (`LINE (5, 5)-STEP(10,
 centre, `PAINT`'s point, where `DRAW`'s pen ends, `GET`'s second point,
 `PUT`'s point, `DRAW STRING`'s point; `LINE STEP -(x, y)` starts there
 too.
+
+With an image in front of the point (`PSET img, (x, y)`, `LINE img,
+(0, 0)-(9, 9)`, `DRAW img, "R5"`, `POINT(x, y, img)`), as in
+FreeBASIC, a statement draws on or reads the image instead of the
+screen: an `ANY PTR` from `IMAGECREATE`, or an array that holds one
+(`GET` and `PUT` take images so too). An image of address 0 is the
+screen. The image is a view of its own: what falls off it is not
+drawn, and a window's corners are its own corners. A number or a string
+in front is `?EXPECTED POINTER ERROR`, as in fbc: `PSET 10, 20` reads
+10 as the image.
 
 `DRAW` moves a pen by the commands of a string, as in FreeBASIC. The pen
 starts at the last point and leaves it where it ends. Letters may be
@@ -2105,7 +2117,46 @@ The scale and the angle stay for the next `DRAW` until the program ends.
 `M` to a point. As in FreeBASIC, a command without its number (`C`
 alone) ends the string there, and the pen's place is then not kept as
 the last point; it is no error. A move to beyond ±65535 is `?ILLEGAL
-FUNCTION CALL ERROR`.
+FUNCTION CALL ERROR`. As in FreeBASIC, a view cuts what `DRAW` draws,
+but its coordinates are always the screen's pixels: a window does not
+change them, and after `VIEW` they still count from the screen's corner.
+
+### Views and windows
+
+A *view* is a rectangle of the screen that drawing is cut to; a
+*window* gives it coordinates of the program's choosing. Both work as
+in FreeBASIC, and `SCREEN` and `SCREENRES` set both back.
+
+```
+SCREENRES 320, 200
+VIEW (20, 20)-(149, 179), 1, 15     ' blue, with a white border
+WINDOW (-1, -1)-(1, 1)              ' the view's corners: x and y -1 to 1
+CIRCLE (0, 0), 0.8, 10              ' in the middle of the view
+LINE (-1, 0)-(1, 0), 12             ' across it
+```
+
+| Statement or function | Does |
+|---|---|
+| `VIEW (x1, y1)-(x2, y2) [, [fill] [, border]]` | cuts drawing to the rectangle, whose corner (x1, y1) is then point (0, 0). `fill` fills it, `border` draws a box one pixel around it. The corners may come in any order; of a rectangle partly off the screen the part on it is the view, and one wholly off it changes nothing |
+| `VIEW SCREEN (x1, y1)-(x2, y2) [, [fill] [, border]]` | the same, but points stay the screen's: (x1, y1) is (x1, y1) |
+| `VIEW` | the whole screen again |
+| `WINDOW (x1, y1)-(x2, y2)` | gives the view's corners these coordinates, `SINGLE`s: the smaller x is its left edge, the smaller y its bottom edge, so y counts up |
+| `WINDOW SCREEN (x1, y1)-(x2, y2)` | the same, but y counts down: the smaller y is the top edge |
+| `WINDOW` | no window: points are pixels again (as are all four corners 0) |
+| `PMAP(c, n)` | maps a coordinate: `n` 0 a window's x onto the view's pixels, 1 its y, 2 a pixel's x onto the window, 3 its y; without a window `c` itself, and for any other `n` 0. In text mode 0 |
+
+Every statement that draws or reads the screen takes the view: `PSET`,
+`LINE`, `CIRCLE`, `PAINT`, `DRAW`, `DRAW STRING`, `POINT` (-1 outside
+it), `GET` (whose rectangle must lie in it), `PUT`, `CLS` and
+`SCREENCOPY`, which copies only the view's pixels and all the text. A
+window maps points as FreeBASIC does, in `SINGLE`s: its corners are the
+view's corner pixels, so a point lands on the pixel nearest to
+`(x - x1) * (width - 1) / (x2 - x1)`; `CIRCLE`'s radius is in the
+window's x units. `PMAP` maps onto `width` rather than `width - 1`, as
+FreeBASIC's does, so it can differ from the pixel drawn by a fraction.
+A pattern `PAINT` lays stays lined up with the screen's pixels, as in
+FreeBASIC, whatever the view. In text mode `VIEW` and `WINDOW` do
+nothing, as in FreeBASIC.
 
 ### Pages
 
@@ -2137,7 +2188,7 @@ copied.
 | Statement or function | Does |
 |---|---|
 | `SCREENSET [work] [, visible]` | the page drawn on and the page shown; one left out stays as it is, both left out are page 0, and a page there is not changes nothing. As a function it gives the pages before, `work OR visible SHL 8`; in text mode it does nothing and gives -1 |
-| `SCREENCOPY [from] [, to]` | copies a page onto another, the text printed on it too; left out, the work page onto the visible one |
+| `SCREENCOPY [from] [, to]` | copies a page onto another, the text printed on it too; left out, the work page onto the visible one. After `VIEW`, as in FreeBASIC, only the view's pixels are copied |
 | `FLIP [from] [, to]`, `PCOPY [from] [, to]` | the same as `SCREENCOPY`. In text mode `PCOPY` copies text's one page (0) onto itself |
 | `SCREENSYNC` | waits for the next frame: a visible page set before it shows |
 
@@ -3356,14 +3407,24 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   IDENTIFIER ERROR` on its own line; fbc reports it on the next line.
 - `REDIM` alone is `?EXPECTED IDENTIFIER ERROR` on its own line; fbc
   reports EXPECTED VAR-LEN ARRAY in the next line.
+- `WINDOW` without `SCREEN` counts y up, also after a `WINDOW SCREEN`;
+  fbc's keeps counting it down until `WINDOW` alone. Not reported yet.
+- `CLS`, and `VIEW` with a fill, put the last point on the view's middle
+  pixel; fbc's counts the middle from the screen's corner, and in pixels
+  under a window, which puts it elsewhere after `VIEW` or `WINDOW`. Not
+  reported yet.
+- `DRAW`'s `P` paints at the pen's pixel under a window too; fbc's maps
+  the pen through the window, which `DRAW`'s lines do not take. Not
+  reported yet.
+- `VIEW (-32768, 0)-(0, 0)` sets a view, as any corners do; fbc's takes
+  corners whose bits together make -32768 as none given, and sets the
+  view back. Not reported yet.
 
 ## Not in the first version
 
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
-- More graphics statements: `VIEW`/`WINDOW`,
-  and drawing with `PSET`, `LINE`, `CIRCLE`, `PAINT` and `DRAW` on an
-  image (`PSET img, (x, y)`), or reading it with `POINT(x, y, img)`.
+- `VIEW PRINT`, which keeps text to some rows of the screen.
 - An image given as a record whose `CAST` gives an `ANY PTR`.
 - Sound.
 - `PROCPTR(name, type)`, which picks a procedure by a type written in it.

@@ -628,7 +628,27 @@ static void test_graphics(void) {
     CHECK(fails("LINE (0, 0)-(9, 9), 1, X", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("LINE (0, 0)-(9, 9), 1,", "(LINE (0, 0) (9, 9) 1)"));
     CHECK(fails("LINE (0, 0)-(9, 9), ~", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
-    CHECK(fails("PSET 10, 20", false, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PSET 10, 20", false, BASIC_ERR_EXPECTED_POINTER, 1)); /* 10 as the image */
+
+    /* An image drawn on, in front of the point; LINE's "-" first means none. */
+    CHECK(tree_is("PSET img, (1, 2), 3", "(PSET [img] (1, 2) 3)"));
+    CHECK(tree_is("PRESET p, STEP (1, 2)", "(PRESET [p] STEP (1, 2))"));
+    CHECK(tree_is("LINE img, (0, 0)-(9, 9), 1, B", "(LINE [img] (0, 0) (9, 9) 1 B)"));
+    CHECK(tree_is("LINE img, -(5, 5)", "(LINE [img] _ (5, 5))"));
+    CHECK(tree_is("CIRCLE img, STEP (1, 2), 3", "(CIRCLE [img] STEP (1, 2) _ 3)"));
+    CHECK(tree_is("PAINT img, (1, 2), 3, 4", "(PAINT [img] (1, 2) 3 4)"));
+    CHECK(tree_is("DRAW img, \"U5\"", "(DRAW [img] \"U5\")"));
+    CHECK(fails("DRAW \"x\", \"U5\"", false, BASIC_ERR_EXPECTED_POINTER, 1));
+    CHECK(fails("CIRCLE 5, (1, 2), 3", false, BASIC_ERR_EXPECTED_POINTER, 1));
+
+    /* VIEW and WINDOW. */
+    CHECK(tree_is("VIEW: VIEW SCREEN", "(VIEW) (VIEW SCREEN)"));
+    CHECK(tree_is("VIEW SCREEN (1, 2)-(3, 4), 5, 6", "(VIEW SCREEN (1, 2) - (3, 4) 5 6)"));
+    CHECK(tree_is("VIEW (1, 2)-(3, 4), , 6", "(VIEW (1, 2) - (3, 4) _ 6)"));
+    CHECK(tree_is("VIEW (1, 2)-(3, 4), 5", "(VIEW (1, 2) - (3, 4) 5)"));
+    CHECK(tree_is("WINDOW: WINDOW SCREEN (0, 0)-(1, 1)", "(WINDOW) (WINDOW SCREEN (0, 0) - (1, 1))"));
+    CHECK(fails("VIEW (1, 2), (3, 4)", false, BASIC_ERR_EXPECTED_MINUS, 1));
+    CHECK(fails("WINDOW (0, 0)-(1, 1), 5", false, BASIC_ERR_EXPECTED_END_OF_LINE, 1));
     CHECK(fails("LINE (0, 0), (9, 9)", false, BASIC_ERR_EXPECTED_MINUS, 1));
     CHECK(tree_is("PRESET STEP (1, 2): PRESET (3, 4), 5",
                   "(PRESET STEP (1, 2)) (PRESET (3, 4) 5)"));

@@ -82,9 +82,11 @@ struct basic_io {
     int64_t (*gfx_info)(basic_io_t *io, kernal_gfx_info_t *info);
     int64_t (*gfx_surface)(basic_io_t *io, gfx_surface_t *s);
     /* The pages: the screen registers' work and visible page, as
-     * k_gfx_copy a page onto another, and as k_gfx_sync the next frame. */
+     * k_gfx_copy a rectangle of a page onto another (and the text), and as
+     * k_gfx_sync the next frame. */
     void    (*gfx_page)(basic_io_t *io, uint32_t work, uint32_t visible);
-    int64_t (*gfx_copy)(basic_io_t *io, uint32_t from, uint32_t to);
+    int64_t (*gfx_copy)(basic_io_t *io, uint32_t from, uint32_t to, uint32_t x, uint32_t y,
+                        uint32_t w, uint32_t h);
     int64_t (*gfx_sync)(basic_io_t *io);
     /* The 8-bit palette in the screen registers, 0x00RRGGBB. */
     uint32_t (*palette_get)(basic_io_t *io, uint32_t index);

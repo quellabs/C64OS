@@ -28,6 +28,7 @@ typedef struct {
 typedef struct {
     interp_t            *in;
     const gfx_surface_t *s;
+    int32_t              ox, oy;  /* s's corner on the screen, which a pattern lines up with */
     uint32_t             border;  /* the border's pixel value */
     uint32_t             colour;  /* the fill's pixel value */
     const uint8_t       *pattern; /* PATTERN_SIZE bytes, or NULL for the colour */
@@ -56,7 +57,8 @@ static bool stops(const paint_t *p, int32_t x, int32_t y) {
 
 /**
  * Paints a run and marks its pixels found. A pattern's pixel is the one
- * at the column and row, each taken modulo 8, of its 8 by 8 pixels.
+ * at the column and row on the screen (or the image), each taken modulo
+ * 8, of its 8 by 8 pixels, as in fbc.
  *
  * @param p    the fill
  * @param run  the run
@@ -64,11 +66,12 @@ static bool stops(const paint_t *p, int32_t x, int32_t y) {
 static void paint_run(paint_t *p, const run_t *run) {
     uint8_t *row   = p->s->pixels + (size_t)run->y * p->s->pitch;
     uint32_t bytes = p->s->depth / 8;
+    int32_t  y     = run->y + p->oy;
     for (int32_t x = run->x0; x <= run->x1; x++) {
         size_t at = (size_t)run->y * p->s->width + (size_t)x;
         p->seen[at / 8] |= (uint8_t)(1u << (at % 8));
         if (p->pattern) {
-            memcpy(row + (size_t)x * bytes, p->pattern + ((run->y & 7) * 8 + (x & 7)) * bytes,
+            memcpy(row + (size_t)x * bytes, p->pattern + ((y & 7) * 8 + ((x + p->ox) & 7)) * bytes,
                    bytes);
         } else {
             gfx_write_raw(row, (uint32_t)x, p->s->depth, p->colour);
@@ -139,10 +142,11 @@ static void search(paint_t *p, run_t run, int32_t y) {
 
 /**
  * Fills the area around a point, as far as a border colour. Nothing is
- * painted if the point is off the surface or of the border colour.
+ * painted if the point is off the canvas or of the border colour.
  *
  * @param in       the interpreter
- * @param x        the point's column
+ * @param c        the canvas
+ * @param x        the point's column, on the canvas
  * @param y        its row
  * @param colour   the fill colour, as programs give it
  * @param border   the border colour, the same
@@ -150,16 +154,20 @@ static void search(paint_t *p, run_t run, int32_t y) {
  *                 the colour
  * @param line     the program line, for errors
  */
-void graphics_paint(interp_t *in, int32_t x, int32_t y, uint32_t colour, uint32_t border,
-                    const uint8_t *pattern, uint32_t line) {
-    const gfx_surface_t *s = &in->graphics.surface;
+void graphics_paint(interp_t *in, const canvas_t *c, int32_t x, int32_t y, uint32_t colour,
+                    uint32_t border, const uint8_t *pattern, uint32_t line) {
+    const gfx_surface_t *s = &c->s;
     if (!s->pixels || x < 0 || y < 0 || (uint32_t)x >= s->width || (uint32_t)y >= s->height) {
         return;
     }
-    paint_t p = {
-        in, s,   gfx_encode(s->depth, border), gfx_encode(s->depth, colour), pattern, NULL, NULL, 0,
-        0,  line
-    };
+    paint_t p = { .in      = in,
+                  .s       = s,
+                  .ox      = c->x,
+                  .oy      = c->y,
+                  .border  = gfx_encode(s->depth, border),
+                  .colour  = gfx_encode(s->depth, colour),
+                  .pattern = pattern,
+                  .line    = line };
     if (gfx_read_raw(s->pixels + (size_t)y * s->pitch, (uint32_t)x, s->depth) == p.border) {
         return;
     }
@@ -193,7 +201,7 @@ static void read_pattern(interp_t *in, const ast_node_t *node, uint8_t pattern[P
 }
 
 /**
- * Runs PAINT [STEP] (x, y) [, [colour | pattern] [, border]]. With a
+ * Runs PAINT [image,] [STEP] (x, y) [, [colour | pattern] [, border]]. With a
  * string the area is filled with its pattern, and the colour it would
  * have had is FreeBASIC's &HFFFF0000 (0 at 8 bits), which a border left
  * out is, as in fbc; otherwise a border left out is the fill colour.
@@ -203,6 +211,8 @@ static void read_pattern(interp_t *in, const ast_node_t *node, uint8_t pattern[P
  * @param node  the PAINT
  */
 void exec_paint(interp_t *in, const ast_node_t *node) {
+    canvas_t c;
+    graphics_canvas(in, node->body, &c, node->line);
     uint8_t pattern[PATTERN_SIZE];
     bool    patterned = node->c && node->c->type == TYPE_STRING;
     if (patterned) {
@@ -212,8 +222,9 @@ void exec_paint(interp_t *in, const ast_node_t *node) {
         patterned ? graphics_mask(in, 0xFFFF0000u) : graphics_pen(in, node->c, node->line);
     uint32_t border = node->d ? colour_value(in, node->d) : colour;
 
-    float x, y;
+    float   x, y;
+    int32_t px, py;
     graphics_place(in, node->a, &x, &y);
-    graphics_paint(in, graphics_pixel(in, x, node->line), graphics_pixel(in, y, node->line), colour,
-                   border, patterned ? pattern : NULL, node->line);
+    graphics_map(in, &c, x, y, &px, &py, node->line);
+    graphics_paint(in, &c, px, py, colour, border, patterned ? pattern : NULL, node->line);
 }

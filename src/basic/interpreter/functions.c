@@ -506,6 +506,8 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return file_function(in, node);
     case TOK_POINT:
         return graphics_point(in, node);
+    case TOK_PMAP:
+        return view_pmap(in, node);
     case TOK_FILEEXISTS:
         return file_exists(in, node);
     case TOK_FILELEN:
