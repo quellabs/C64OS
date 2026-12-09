@@ -23,11 +23,12 @@ published, an address does not move.
 | `0x00010000` | up to 960 KiB | Text memory | done |
 | `0x01000000` | 16 MiB | BASIC area | done (mapped, zeroed RAM) |
 | `0x02000000` | 32 MiB | BASIC's "ROM": its code, then its stack at the top | done |
-| `0x04000000` | 192 MiB | Program area: the running `.PRG`, its stack at the top | done |
-| `0x40000000` | | Native application regions | later (milestone 5/6) |
+| `0x04000000` | 192 MiB | Program area: the running `.PRG`, its stack at the top | done; to be replaced (below) |
 | `0xD0000000` | up to 256 MiB | Bitmap | done |
 | `0xE0000000` | up to 256 MiB | Framebuffer (kernel only) | done |
 | `0xF0000000` | 1 MiB | Device registers | later (milestone 3+) |
+| `0x100000000` | as much as RAM allows | The running `.PRG`: its code and data, then its heap, growing up | planned |
+| up to `0x7FFFFFFFF000` | set by the program | The `.PRG`'s stack, growing down | planned |
 
 ### KERNAL jump table: `0x0000F000`
 
@@ -77,11 +78,83 @@ ending at `0x10000000`. Mapped as the program starts and grows, and freed
 when it ends. See
 [programs.md](programs.md).
 
-### Native application regions: from `0x40000000`
+This area's fixed size is to go: programs are to move above 4 GiB, where
+their memory can grow as far as the RAM allows (next section).
 
-Programs other than BASIC (written in C, for example) get their own regions,
-placed by a program loader (see section 11 of the architecture brief). Not
-designed yet.
+### Programs: from 4 GiB (planned)
+
+The program area's fixed 192 MiB is a limit that has nothing to do with
+the PC: on a machine with 16 GB of RAM a program still cannot use more
+than about 191 MiB. It is to be replaced by a layout in which a program
+can use as much memory as there is.
+
+```
+0                    4 GiB                                       128 TiB
+|-- the public map --|-- code, data, heap -->   ...   <-- stack --|
+   (fixed, as above)    growing up                       growing down
+```
+
+- **The public map stays as it is.** The screen registers, text memory,
+  the jump table, the BASIC area, BASIC's code and the bitmap keep their
+  fixed addresses below 4 GiB.
+- **A program's code and data start at 4 GiB** (`0x100000000`), as much
+  of them as the file holds: there is no size limit for the image.
+- **Its heap follows directly after them, and grows upwards** with
+  `k_mem_grow`, as far as the PC's RAM allows.
+- **Its stack sits at the top of the lower half** (just under
+  `0x800000000000`, 128 TiB) and grows downwards, with an unmapped guard
+  page below it.
+- Between heap and stack lies about 128 TiB of address space, so they can
+  never meet: the only limit is the RAM.
+- The program area at `0x04000000` is then empty, and stays reserved.
+
+#### Growing while the program runs
+
+A program starts with the memory its code and data need, plus the heap
+its header asks for (below). When it needs more, it asks the KERNAL with
+`k_mem_grow(bytes)`; in C, `malloc` does that when the memory it has runs
+out. The KERNAL takes free 4 KiB pages of RAM, wherever they are, and
+maps them at the addresses right after the end of the heap, so the
+program sees one unbroken stretch of memory that has become longer.
+Nothing is copied or moved, so growing is quick even by a large amount.
+
+RAM is taken when the heap grows, never promised ahead: if there is not
+enough free RAM, `k_mem_grow` returns `KERNAL_ERR_NO_MEMORY` and the
+program can say so, instead of being stopped later. A program shrinks its
+heap with a negative amount, and when it ends, all of its memory is free
+again.
+
+Because the page table puts any page of RAM at any address, a program's
+memory never has to be one piece of RAM, and RAM cannot fragment: a
+program that needs 50 MiB gets it whenever 50 MiB is free in total,
+however scattered.
+
+#### What a program asks for when it starts
+
+The `.PRG` file says what it needs, as an Amiga program's icon gave its
+stack size: a stack size and a smallest heap. The loader sets them aside
+before the program starts; if there is not enough free RAM, `RUN` fails
+with `?OUT OF MEMORY ERROR` at once, rather than the program failing
+halfway. A program that asks for nothing gets a 1 MiB stack and no heap
+until it grows one.
+
+The loader reads the file straight into the program's memory, rather
+than reading all of it into the KERNAL's own memory first, so a large
+program is not limited by the KERNAL's heap.
+
+#### More than one screen (milestone 5)
+
+Each screen of its own, a virtual C64 with its own `READY.`, gets its own
+page table, with this same layout. A program at 4 GiB on one screen and
+another at 4 GiB on the next do not meet: the same addresses lead to
+different RAM. What can be shared is mapped once into all of them: the
+KERNAL, BASIC's code and the jump table. Each screen's BASIC area and
+screen memory are its own, filled in only as they are used.
+
+All screens take RAM from one pool. The KERNAL counts what each one
+uses, so that it can be shown (`SHOW MEMORY`); a limit per screen may
+come later, should one screen's program need to be kept from taking all
+of it.
 
 ### Screen memory: `0x00001000`, `0x00010000`, `0xD0000000`
 
