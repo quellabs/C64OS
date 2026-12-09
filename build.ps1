@@ -73,13 +73,16 @@ $elf = '--target=x86_64-unknown-none-elf'
 # How each kind of image is built: the target, the code model and the object
 # format NASM writes. The KERNAL lies in the top 2 GB of the address space
 # (-mcmodel=kernel); extensions are moved to wherever there is room, so their
-# code works at any address (-fpie); BASIC and programs lie in the low 2 GB.
+# code works at any address (-fpie); BASIC lies in the low 2 GB; programs
+# lie above 4 GB, out of reach of 32-bit addresses, so their code addresses
+# relative to itself (-fpie), though it is linked at one place.
 # Shared code (lib.c, src/gfx) is compiled once for each kind that uses it.
 $kinds = @{
     loader = @{ cflags = @('--target=x86_64-unknown-windows-gnu', '-mno-stack-arg-probe'); asm = 'win64' }
     kernel = @{ cflags = @($elf, '-fno-pic', '-mcmodel=kernel'); asm = 'elf64' }
     kxt    = @{ cflags = @($elf, '-fpie', '-fvisibility=hidden'); asm = 'elf64' }
     user   = @{ cflags = @($elf, '-fno-pic'); asm = 'elf64' }
+    prg    = @{ cflags = @($elf, '-fpie', '-fvisibility=hidden'); asm = 'elf64' }
 }
 
 # How ld.lld lays out every ELF image: each segment starts on a page of its
@@ -215,15 +218,15 @@ foreach ($dir in Get-ChildItem (Join-Path $src 'kxt') -Directory) {
 }
 
 # Programs: every folder in src/programs becomes build/programs/NAME.PRG,
-# linked at the program area (MEMMAP_PROGRAM_BASE in src/kernel/memmap.h)
+# linked at 4 GiB (MEMMAP_PROGRAM_BASE in src/kernel/memmap.h)
 # with the SDK's start-up code, lib.c and the drawing library (src/gfx).
 # run.ps1 puts them on drive A.
-$programBase = '0x04000000'
+$programBase = '0x100000000'
 $programs    = Join-Path $root 'build\programs'
-$startup     = Build-Objects 'user' @('sdk')
-$libUser     = @(Build-Objects 'user' @('lib') | Where-Object { $_ -like '*\lib.c.o' }) + @(Build-Objects 'user' @('gfx'))
+$startup     = Build-Objects 'prg' @('sdk')
+$libUser     = @(Build-Objects 'prg' @('lib') | Where-Object { $_ -like '*\lib.c.o' }) + @(Build-Objects 'prg' @('gfx'))
 foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
-    $objects = Build-Objects 'user' @("programs\$($dir.Name)")
+    $objects = Build-Objects 'prg' @("programs\$($dir.Name)")
     Link-Elf (Join-Path $programs "$($dir.Name.ToUpper()).PRG") (@($startup) + @($objects) + @($libUser)) @(
         '-e', '_start', "--image-base=$programBase")
 }

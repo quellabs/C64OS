@@ -3,10 +3,11 @@
  *
  * The k_* functions are the KERNAL jump table (shared/kernal.h): each calls
  * a fixed address in the table, which passes the call to the kernel. A
- * program's main() runs in ring 3 in the program area (0x04000000); its
- * return value is the exit code. There is no C library: only these calls,
- * lib/lib.h for memset, memcpy, strlen and the like, and gfx/gfx.h for
- * drawing into the bitmap.
+ * program's main() runs in ring 3, its code and data from 4 GiB
+ * (0x100000000), its heap right after them (k_mem_grow), its stack at the
+ * top of the lower half; its return value is the exit code. There is no C
+ * library: only these calls, lib/lib.h for memset, memcpy, strlen and the
+ * like, and gfx/gfx.h for drawing into the bitmap.
  *
  * Build: each folder in src/programs becomes a .PRG of that name (see
  * build.ps1).
@@ -19,6 +20,17 @@
 #include "gfx/gfx.h"
 #include "shared/kernal.h"
 #include "shared/keys.h"
+
+/* What the program needs as it starts: its stack's size, and heap set
+ * aside for it (k_mem_grow up to that much cannot fail), in bytes. RUN
+ * fails with ?OUT OF MEMORY ERROR if there is not that much RAM. Write it
+ * once, outside any function: SIXTYFOUR_MEMORY(8 * 1024 * 1024, 0); */
+#define SIXTYFOUR_MEMORY(stack_bytes, heap_bytes)                                           \
+    __attribute__((used, retain, section(".note.sixtyfour"),                                \
+                   aligned(8))) static const kernal_memory_note_t sixtyfour_memory_note = { \
+        sizeof KERNAL_NOTE_NAME, 16,          KERNAL_NOTE_MEMORY, KERNAL_NOTE_NAME,         \
+        (stack_bytes),           (heap_bytes)                                               \
+    }
 
 /* The function at KERNAL table entry n, returning type and taking the
  * parameters params (in parentheses), with the table's calling convention. */

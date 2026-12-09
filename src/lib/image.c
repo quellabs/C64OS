@@ -17,6 +17,7 @@
  * @return           NULL on success, or a short error message
  */
 const char *image_inspect(const uint8_t *file, uint64_t file_size, image_t *out) {
+    out->stack_size = out->heap_size = 0; /* only an ELF program's note gives them */
     if (pe_recognize(file, file_size)) {
         out->format = IMAGE_FORMAT_PE;
         return pe_inspect(file, file_size, out);

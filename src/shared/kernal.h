@@ -238,14 +238,33 @@ typedef struct {
     char     label[KERNAL_LABEL_MAX + 1]; /* may be empty */
 } kernal_drive_info_t;
 
+/* What a program asks for as it starts (SIXTYFOUR_MEMORY in the SDK): an
+ * ELF note, name "SIXTYFOUR", type KERNAL_NOTE_MEMORY, in its file. The
+ * loader sets the memory aside before the program runs, or does not run
+ * it (KERNAL_ERR_NO_MEMORY). Without the note: KERNAL_STACK_DEFAULT of
+ * stack, no heap set aside. */
+#define KERNAL_NOTE_NAME     "SIXTYFOUR"
+#define KERNAL_NOTE_MEMORY   1
+#define KERNAL_STACK_DEFAULT 0x100000ULL /* 1 MiB */
+
+typedef struct {
+    uint32_t name_size; /* sizeof KERNAL_NOTE_NAME, 10 */
+    uint32_t desc_size; /* 16: the two sizes below */
+    uint32_t type;      /* KERNAL_NOTE_MEMORY */
+    char     name[12];  /* KERNAL_NOTE_NAME, padded to 4 bytes */
+    uint64_t stack;     /* the stack's size in bytes; 0: KERNAL_STACK_DEFAULT */
+    uint64_t heap;      /* heap set aside: KERNAL_MEM_GROW up to this cannot fail */
+} kernal_memory_note_t;
+
 /* The program's memory, as KERNAL_MEM_INFO describes it. The heap lies
  * between the program's image and its stack, from heap_start to heap_end;
  * KERNAL_MEM_GROW moves heap_end, up to heap_limit at most. */
 typedef struct {
     uint64_t heap_start; /* just after the image, page-aligned */
     uint64_t heap_end;   /* the end now: the next byte KERNAL_MEM_GROW hands out */
-    uint64_t heap_limit; /* the furthest heap_end can go (a guard page below the stack) */
-    uint64_t free_bytes; /* RAM not in use: the heap may not reach heap_limit */
+    uint64_t heap_limit; /* the furthest heap_end can go (a guard page below the stack):
+                            terabytes away, so the RAM is the real limit */
+    uint64_t free_bytes; /* RAM not in use, besides the heap set aside and not yet used */
 } kernal_mem_info_t;
 
 /* The screen, as KERNAL_GFX_INFO describes it. Bitmap colours are palette

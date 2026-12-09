@@ -23,12 +23,13 @@ published, an address does not move.
 | `0x00010000` | up to 960 KiB | Text memory | done |
 | `0x01000000` | 16 MiB | BASIC area | done (mapped, zeroed RAM) |
 | `0x02000000` | 32 MiB | BASIC's "ROM": its code, then its stack at the top | done |
-| `0x04000000` | 192 MiB | Program area: the running `.PRG`, its stack at the top | done; to be replaced (below) |
+| `0x04000000` | 192 MiB | Reserved (programs were here until December 2026) | |
 | `0xD0000000` | up to 256 MiB | Bitmap | done |
 | `0xE0000000` | up to 256 MiB | Framebuffer (kernel only) | done |
 | `0xF0000000` | 1 MiB | Device registers | later (milestone 3+) |
-| `0x100000000` | as much as RAM allows | The running `.PRG`: its code and data, then its heap, growing up | planned |
-| up to `0x7FFFFFFFF000` | set by the program | The `.PRG`'s stack, growing down | planned |
+| `0x100000000` | as much as RAM allows | The running `.PRG`: its code and data, then its heap, growing up | done |
+| `0x400000000000` | the file's size | A `.PRG` file while it is loaded (kernel only) | done |
+| up to `0x7FFFFFFFF000` | 1 MiB, or as the program asks | The `.PRG`'s stack, growing down | done |
 
 ### KERNAL jump table: `0x0000F000`
 
@@ -69,44 +70,40 @@ data, stack or working memory: touching them ends the program with
 `?ILLEGAL ADDRESS ERROR`. BASIC waits in `k_run`
 meanwhile; when the program ends, the area is BASIC's again.
 
-### Program area: `0x04000000`, 192 MiB
+### Programs: from 4 GiB
 
 The one program (`.PRG`) that runs at a time, like CP/M's transient program
-area: its image from `0x04000000`, then its heap, which the program grows
-with `k_mem_grow`; an unmapped guard page at `0x0FEFF000`; its 1 MiB stack
-ending at `0x10000000`. Mapped as the program starts and grows, and freed
-when it ends. See
-[programs.md](programs.md).
-
-This area's fixed size is to go: programs are to move above 4 GiB, where
-their memory can grow as far as the RAM allows (next section).
-
-### Programs: from 4 GiB (planned)
-
-The program area's fixed 192 MiB is a limit that has nothing to do with
-the PC: on a machine with 16 GB of RAM a program still cannot use more
-than about 191 MiB. It is to be replaced by a layout in which a program
-can use as much memory as there is.
+area, but with no fixed size: a program can use as much memory as the PC
+has. (Until December 2026 programs had 192 MiB at `0x04000000`, however
+much RAM there was.)
 
 ```
-0                    4 GiB                                       128 TiB
-|-- the public map --|-- code, data, heap -->   ...   <-- stack --|
-   (fixed, as above)    growing up                       growing down
+0                    4 GiB                   64 TiB                  128 TiB
+|-- the public map --|-- code, data, heap -->  |  ...  <-- stack ------|
+   (fixed, as above)    growing up               |         growing down
+                                     the file while it loads
 ```
 
 - **The public map stays as it is.** The screen registers, text memory,
   the jump table, the BASIC area, BASIC's code and the bitmap keep their
   fixed addresses below 4 GiB.
 - **A program's code and data start at 4 GiB** (`0x100000000`), as much
-  of them as the file holds: there is no size limit for the image.
+  of them as the file holds: they may reach as far as 64 TiB.
 - **Its heap follows directly after them, and grows upwards** with
   `k_mem_grow`, as far as the PC's RAM allows.
-- **Its stack sits at the top of the lower half** (just under
-  `0x800000000000`, 128 TiB) and grows downwards, with an unmapped guard
-  page below it.
+- **Its stack ends at `0x7FFFFFFFF000`**, just under the top of the lower
+  half (128 TiB), and grows downwards, with an unmapped guard page below
+  it. It is 1 MiB unless the program asks for more (below).
 - Between heap and stack lies about 128 TiB of address space, so they can
   never meet: the only limit is the RAM.
-- The program area at `0x04000000` is then empty, and stays reserved.
+- **While a program is loaded,** its file lies at `0x400000000000`
+  (64 TiB), in pages that only the KERNAL can reach and that are freed
+  before the program starts.
+- `0x04000000` to `0x10000000` is empty, and stays reserved.
+
+Programs are linked at `0x100000000`. Addresses that high do not fit in
+32 bits, so their code is compiled position-independent (`-fpie`, see
+`build.ps1`) and addresses its data relative to itself.
 
 #### Growing while the program runs
 
@@ -118,7 +115,8 @@ maps them at the addresses right after the end of the heap, so the
 program sees one unbroken stretch of memory that has become longer.
 Nothing is copied or moved, so growing is quick even by a large amount.
 
-RAM is taken when the heap grows, never promised ahead: if there is not
+RAM is taken when the heap grows, never promised ahead (except the heap
+a program asks to have set aside, below): if there is not
 enough free RAM, `k_mem_grow` returns `KERNAL_ERR_NO_MEMORY` and the
 program can say so, instead of being stopped later. A program shrinks its
 heap with a negative amount, and when it ends, all of its memory is free
@@ -132,15 +130,18 @@ however scattered.
 #### What a program asks for when it starts
 
 The `.PRG` file says what it needs, as an Amiga program's icon gave its
-stack size: a stack size and a smallest heap. The loader sets them aside
-before the program starts; if there is not enough free RAM, `RUN` fails
-with `?OUT OF MEMORY ERROR` at once, rather than the program failing
-halfway. A program that asks for nothing gets a 1 MiB stack and no heap
+stack size: a stack size and a heap to set aside. In C this is one line,
+`SIXTYFOUR_MEMORY(stack, heap);` (`src/sdk/sixtyfour.h`), which puts a note
+in the file (an ELF note named `SIXTYFOUR`, see `src/shared/kernal.h`).
+The loader maps both before the program starts; if there is not enough
+free RAM, `RUN` fails with `?OUT OF MEMORY ERROR` at once, rather than the
+program failing halfway. `k_mem_grow` within the heap set aside cannot
+fail. A program that asks for nothing gets a 1 MiB stack and no heap
 until it grows one.
 
-The loader reads the file straight into the program's memory, rather
-than reading all of it into the KERNAL's own memory first, so a large
-program is not limited by the KERNAL's heap.
+The loader reads the file into pages of its own (at 64 TiB, above), not
+into the KERNAL's heap, so a large program is limited only by the RAM;
+it then copies the code and data into place and frees the file's pages.
 
 #### More than one screen (milestone 5)
 

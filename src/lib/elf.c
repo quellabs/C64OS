@@ -1,6 +1,7 @@
 #include "lib/elf.h"
 #include "lib/analyzer.h"
 #include "lib/lib.h"
+#include "shared/kernal.h"
 
 /* Values from the ELF-64 Object File Format and the System V x86-64 psABI. */
 #define PAGE_SIZE          4096
@@ -11,6 +12,7 @@
 #define ELF_MACHINE_X86_64 62
 #define PT_LOAD            1 /* a segment to lay out in memory */
 #define PT_DYNAMIC         2 /* the dynamic section: relocations, needed libraries */
+#define PT_NOTE            4 /* notes: a name, a type and data each */
 #define PF_X               1 /* segment flags */
 #define PF_W               2
 #define DT_NULL            0 /* dynamic section tags */
@@ -247,11 +249,84 @@ bool elf_recognize(const uint8_t *file, uint64_t file_size) {
 }
 
 /**
+ * Takes a program's memory note (shared/kernal.h) from one note entry, if
+ * it is that note.
+ *
+ * @param entry  the entry: name and data sizes, type, then name and data
+ * @param name   where its name starts
+ * @param desc   where its data starts
+ * @param out    receives the stack and heap sizes
+ */
+static void take_note(const uint8_t *entry, const uint8_t *name, const uint8_t *desc,
+                      image_t *out) {
+    uint32_t name_size, desc_size, type;
+    memcpy(&name_size, entry, 4);
+    memcpy(&desc_size, entry + 4, 4);
+    memcpy(&type, entry + 8, 4);
+    if (type != KERNAL_NOTE_MEMORY || name_size != sizeof KERNAL_NOTE_NAME || desc_size != 16
+        || memcmp(name, KERNAL_NOTE_NAME, sizeof KERNAL_NOTE_NAME) != 0) {
+        return;
+    }
+    memcpy(&out->stack_size, desc, 8);
+    memcpy(&out->heap_size, desc + 8, 8);
+}
+
+/**
+ * Reads the notes of one PT_NOTE segment: each a 12-byte head (name size,
+ * data size, type), the name and the data, each padded to the segment's
+ * alignment (4, or 8).
+ *
+ * @param notes  the segment's bytes in the file
+ * @param size   how many
+ * @param align  the segment's alignment
+ * @param out    receives what take_note finds
+ */
+static void read_notes(const uint8_t *notes, uint64_t size, uint64_t align, image_t *out) {
+    uint64_t pad = align == 8 ? 7 : 3;
+    uint64_t at  = 0;
+    while (at + 12 <= size) {
+        uint32_t name_size, desc_size;
+        memcpy(&name_size, notes + at, 4);
+        memcpy(&desc_size, notes + at + 4, 4);
+        uint64_t name = at + 12;
+        uint64_t desc = (name + name_size + pad) & ~pad;
+        uint64_t next = (desc + desc_size + pad) & ~pad;
+        if (desc + desc_size > size) {
+            return;
+        }
+        take_note(notes + at, notes + name, notes + desc, out);
+        at = next;
+    }
+}
+
+/**
+ * Finds what a program asks for as it starts, in its notes (PT_NOTE
+ * segments): the memory note SIXTYFOUR_MEMORY writes.
+ *
+ * @param file       the file's contents
+ * @param file_size  its size in bytes
+ * @param eh         its ELF header
+ * @param ph         its program headers
+ * @param out        receives the stack and heap sizes; 0 without the note
+ */
+static void read_memory_note(const uint8_t *file, uint64_t file_size, const elf_header_t *eh,
+                             const segment_t *ph, image_t *out) {
+    out->stack_size = out->heap_size = 0;
+    for (int i = 0; i < eh->phnum; i++) {
+        bool inside = ph[i].offset <= file_size && ph[i].filesz <= file_size - ph[i].offset;
+        if (ph[i].type == PT_NOTE && inside) {
+            read_notes(file + ph[i].offset, ph[i].filesz, ph[i].align, out);
+        }
+    }
+}
+
+/**
  * Validates an ELF64 x86-64 image in memory and describes it.
  *
  * @param file       the file's contents
  * @param file_size  its size in bytes
- * @param out        receives the image base, size and entry point
+ * @param out        receives the image base, size and entry point, and what
+ *                   a program asks for as it starts
  * @return           NULL on success, or a short error message
  */
 const char *elf_inspect(const uint8_t *file, uint64_t file_size, image_t *out) {
@@ -261,6 +336,7 @@ const char *elf_inspect(const uint8_t *file, uint64_t file_size, image_t *out) {
     if (error || (error = check_segments(eh, ph, file_size, out)) != NULL) {
         return error;
     }
+    read_memory_note(file, file_size, eh, ph, out);
 
     if (eh->entry < out->image_base || eh->entry - out->image_base >= out->image_size) {
         return "entry point outside the image";

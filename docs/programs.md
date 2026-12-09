@@ -8,14 +8,14 @@ with `LOAD "HELLO.PRG"` and `RUN` (docs/basic.md). BASIC runs it with
 ## The model
 
 Like CP/M's transient program area, there is **one program at a time**, at
-a **fixed address**:
+a **fixed address**; unlike it, the program can use all the RAM there is:
 
 | Address | Size | What |
 |---|---|---|
 | `0x0000F000` | 4 KiB | KERNAL jump table (read-only for programs) |
-| `0x04000000` | up to 191 MiB | The program's image, then its heap |
-| `0x0FEFF000` | 4 KiB | Guard page: never mapped, so the stack cannot run into the heap |
-| `0x0FF00000` | 1 MiB | The program's stack (top at `0x10000000`) |
+| `0x100000000` | as much as RAM allows | The program's image, then its heap |
+| below the stack | 4 KiB | Guard page: never mapped, so the stack cannot run into the heap |
+| up to `0x7FFFFFFFF000` | 1 MiB, or as asked | The program's stack |
 
 The program runs in **ring 3**. It can reach its own image, its stack, the
 jump table and screen memory (registers, text memory, bitmap); kernel
@@ -46,9 +46,10 @@ Only an exception in the kernel itself shows the panic screen.
 ## The file
 
 A `.PRG` is an ELF executable (`ET_EXEC`, the same format as the kernel),
-linked at `0x04000000`, with no imports. The kernel copies its segments into
-the program area and calls the entry point like a function, with a return
-address of 0. A PE32+ image linked there (as MinGW builds one) is run too.
+linked at `0x100000000` (4 GiB), with no imports. The kernel copies its
+segments there and calls the entry point like a function, with a return
+address of 0. Its code is compiled position-independent (`-fpie`), since
+addresses that high do not fit in 32 bits. A PE32+ image linked there (as MinGW builds one) is run too.
 A file that is neither, or not for that address, gives `?FILE TYPE
 MISMATCH ERROR`.
 
@@ -226,10 +227,23 @@ A program's **heap** lies between its image and its stack. It starts empty,
 at the first page after the image, and `k_mem_grow` moves its end, like
 `sbrk` on Unix: a positive size adds memory (zeroed) and returns where it
 starts, a negative one gives memory back. Whole pages are mapped and freed
-as the end crosses them. The heap can grow up to the guard page below the
-stack, about 190 MiB minus the image, as far as RAM allows; past that
-`k_mem_grow` returns `NULL`. A `malloc` for a program is built on top of
-it. Everything is freed when the program ends.
+as the end crosses them, from wherever RAM is free: the program sees one
+unbroken stretch. Between heap and stack lie terabytes of addresses, so
+the heap can grow as far as the RAM allows; past that `k_mem_grow`
+returns `NULL`. A `malloc` for a program is built on top of it.
+Everything is freed when the program ends.
+
+A program that needs a larger stack than 1 MiB, or wants to be sure of
+some heap, says so once in its source, outside any function:
+
+```c
+SIXTYFOUR_MEMORY(8 * 1024 * 1024, 64 * 1024 * 1024);  /* stack, heap */
+```
+
+The loader maps both before the program starts; if there is not that much
+free RAM, `RUN` fails with `?OUT OF MEMORY ERROR` and the program does not
+start. `k_mem_grow` within the heap set aside cannot fail (`HUNGRY.PRG`
+asks for a terabyte, to show the refusal).
 
 `k_mem_info` tells where the heap starts and ends now, how far it can
 grow (`heap_limit`), and how much RAM is free.
@@ -254,7 +268,7 @@ the exception's `vector`, `address` and, for a page fault,
 `fault_address`), or a negative error if it could not be started. The
 program gets its own file handles; the caller's stay open meanwhile.
 
-There is only one program area, so a `.PRG` cannot start another: it gets
+There is only one program at a time, so a `.PRG` cannot start another: it gets
 `KERNAL_ERR_BUSY`. `k_run` is there for BASIC, which runs from its own
 memory outside the program area (its "ROM" at `0x02000000`, see
 memory-map.md) and starts programs this way.
@@ -277,13 +291,14 @@ int main(void) {
 
 Every folder in `src/programs/` is built by `build.ps1` into
 `build/programs/NAME.PRG`, and `run.ps1 -NewDisk` puts them on drive A.
-Six examples come with it: `HELLO` (colours, input, the timer), `CRASH`
+Seven examples come with it: `HELLO` (colours, input, the timer), `CRASH`
 (asks whether to read kernel memory, run a privileged instruction or write
 into BASIC, to show that each ends only the program),
 `FILES` (lists the drives and directories, reads `README.TXT`, and
 checks every file call, also the ones that must fail), `WRITE` (checks the
 calls that write, in a directory `WTEST` it removes again), `MEMORY` (checks
-the heap and `k_run`) and `GFX` (four graphics screens, drawn with
+the heap, the stack and `k_run`), `HUNGRY` (asks for a terabyte of heap,
+which `RUN` must refuse) and `GFX` (four graphics screens, drawn with
 `src/gfx`).
 
 `EDIT` is not an example but the system's text editor, for `.BAS` programs

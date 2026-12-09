@@ -31,6 +31,11 @@ typedef struct {
     uint32_t reloc_size;
     uint32_t import_rva;
     uint32_t import_size;
+
+    /* What a program asks for as it starts (shared/kernal.h's memory note,
+     * ELF only): its stack's size and the heap set aside; 0 if it does not. */
+    uint64_t stack_size;
+    uint64_t heap_size;
 } image_t;
 
 /* What the memory at an address of an image may be used for

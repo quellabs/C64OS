@@ -59,11 +59,11 @@ not.
   FreeBASIC, and the bugs in FreeBASIC's compiler it does not copy, is
   listed under "Known differences from FreeBASIC" in docs/basic.md
 - Programs ([docs/programs.md](docs/programs.md)): `LOAD "HELLO.PRG"` and
-  `RUN` load `HELLO.PRG` (an ELF file) into the program area at
-  `0x04000000` and run it in ring 3, one program at a time, then come back
-  to BASIC. Programs call the kernel through a
+  `RUN` load `HELLO.PRG` (an ELF file) at 4 GiB (`0x100000000`) and run
+  it in ring 3, one program at a time, then come back to BASIC; its heap
+  can grow as far as the RAM allows. Programs call the kernel through a
   KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
-  program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 04001279`)
+  program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 00000001000012E6`)
   and SIXTYFOUR OS carries on. Programs can read and write files, list,
   make and remove directories, rename, delete, change directory and select
   drives through handles (`k_open_mode`, `k_read`, `k_write`, `k_readdir`,
