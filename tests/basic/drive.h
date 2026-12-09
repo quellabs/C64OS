@@ -34,7 +34,7 @@ int64_t drive_readdir(basic_io_t *io, int64_t handle, kernal_file_info_t *info);
 int64_t drive_chdir(basic_io_t *io, const char *path);
 int64_t drive_getcwd(basic_io_t *io, char *buf, uint64_t size);
 int64_t drive_get(basic_io_t *io);
-int64_t drive_select(basic_io_t *io, int letter);
-int64_t drive_info(basic_io_t *io, int letter, kernal_drive_info_t *info);
+int64_t drive_select(basic_io_t *io, int device);
+int64_t drive_info(basic_io_t *io, int device, kernal_drive_info_t *info);
 
 #endif

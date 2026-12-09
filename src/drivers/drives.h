@@ -5,7 +5,7 @@
  * (CMD_READ, CMD_WRITE, CMD_FLUSH; shared/kxt.h). Drives are numbered 0,
  * 1, ...: NVMe drives first, then SATA, then USB, each kind in the order
  * they were found, so that adding a disk of a later kind does not move
- * the letters of the others.
+ * the device numbers of the others.
  */
 #ifndef SIXTYFOUR_DRIVES_H
 #define SIXTYFOUR_DRIVES_H

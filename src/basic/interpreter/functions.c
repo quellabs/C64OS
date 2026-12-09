@@ -465,7 +465,6 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
         return format_function(in, node);
     case TOK_CURDIR:
     case TOK_CD:
-    case TOK_DRIVE:
     case TOK_DIR:
         return drive_function(in, node);
     default: /* UCASE, LCASE and the TRIMs */
@@ -513,6 +512,8 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return graphics_point(in, node);
     case TOK_PMAP:
         return view_pmap(in, node);
+    case TOK_DRIVE:
+        return drive_number(in, node);
     case TOK_FILEEXISTS:
         return file_exists(in, node);
     case TOK_FILELEN:

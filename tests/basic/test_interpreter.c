@@ -12823,22 +12823,22 @@ static const char *dir_row(const char *name, const char *size) {
  */
 static void test_drives(void) {
     char wanted[512];
-    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"SIXTYFOUR  \"<FFFFFF/000000> /\n%s",
+    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>8 \"SIXTYFOUR  \"<FFFFFF/000000> /\n%s",
              dir_row("README.TXT", "12"));
     strcat(wanted, dir_row("SCORES.TXT", "27"));
     strcat(wanted, "2 FILES, 0 DIRECTORIES, 64 MB FREE\n");
     CHECK(prints("SixtyFour.Dir \"*.TXT\"", wanted));
     CHECK(machine_open_handles() == 0);
 
-    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>A \"SIXTYFOUR  \"<FFFFFF/000000> GAMES\n%s",
+    snprintf(wanted, sizeof wanted, "<000000/FFFFFF>8 \"SIXTYFOUR  \"<FFFFFF/000000> GAMES\n%s",
              dir_row("MAZE.BAS", "41"));
     strcat(wanted, "1 FILE, 0 DIRECTORIES, 64 MB FREE\n");
     CHECK(prints("SixtyFour.Dir(\"games/\")", wanted));
     CHECK(prints("SixtyFour.Cd \"GAMES\": SixtyFour.Cd: PRINT CURDIR; \" \"; SixtyFour.Cd()\n"
                  "CHDIR \"..\": PRINT CURDIR",
                  " CURRENT DIRECTORY: /GAMES\n/GAMES /GAMES\n/\n"));
-    CHECK(prints("SixtyFour.Drive: SixtyFour.Drive \"a\": PRINT SixtyFour.Drive()",
-                 " CURRENT DRIVE: A \"SIXTYFOUR\"\nA\n"));
+    CHECK(prints("SixtyFour.Drive: SixtyFour.Drive 8: PRINT SixtyFour.Drive()",
+                 " CURRENT DRIVE: 8 \"SIXTYFOUR\"\n 8\n"));
 
     /* In a program, DIR is FreeBASIC's function: called, nothing listed. */
     CHECK(prints("DIR \"*.TXT\": PRINT DIR(); \"|\"", "SCORES.TXT|\n"));
@@ -12852,15 +12852,16 @@ static void test_drives(void) {
 
     CHECK(stops("CHDIR \"NOWHERE\"", BASIC_ERR_PATH_NOT_FOUND, 1));
     CHECK(stops("SixtyFour.Cd \"README.TXT\"", BASIC_ERR_PATH_NOT_FOUND, 1));
-    CHECK(stops("SixtyFour.Drive \"B\"", BASIC_ERR_DRIVE_NOT_READY, 1));
-    CHECK(stops("SixtyFour.Drive \"AB\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Drive 9", BASIC_ERR_DRIVE_NOT_READY, 1));
+    CHECK(stops("SixtyFour.Drive -1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Drive \"A\"", BASIC_ERR_TYPE_MISMATCH, 1));
     CHECK(prints("DIM drive AS INTEGER = 5, cd AS STRING = \"X\": PRINT drive; cd", " 5X\n"));
 
-    /* At READY., bare: a letter is the drive, never a variable. */
+    /* At READY., paths may be bare; DRIVE takes a device number. */
     reset();
     CHECK(strcmp(prompt_line("CD GAMES: PRINT CURDIR: CD ..: PRINT CURDIR"), "/GAMES\n/\n") == 0);
-    CHECK(strcmp(prompt_line("VAR a = 5: DRIVE a: PRINT a"), " 5\n") == 0);
-    CHECK(strcmp(prompt_line("DRIVE b"), "") == 0 && errors.code == BASIC_ERR_DRIVE_NOT_READY);
+    CHECK(strcmp(prompt_line("VAR a = 8: DRIVE a: PRINT a"), " 8\n") == 0);
+    CHECK(strcmp(prompt_line("DRIVE 9"), "") == 0 && errors.code == BASIC_ERR_DRIVE_NOT_READY);
 
     /* ESC stops a listing, and the directory is closed. */
     reset();
@@ -12874,8 +12875,8 @@ static void test_drives(void) {
  * Tests SHOW: the tables BASIC lays out from the KERNAL's device data.
  */
 static void test_show(void) {
-    CHECK(prints("SixtyFour.Show \"DRIVES\"", " DRIVE  TYPE  SIZE      TABLE  LETTERS  MODEL\n"
-                                " 0      NVME  64 MB     GPT    A        QEMU NVME\n"));
+    CHECK(prints("SixtyFour.Show \"DRIVES\"", " DISK   TYPE  SIZE      TABLE  DEVICES  MODEL\n"
+                                " 0      NVME  64 MB     GPT    8        QEMU NVME\n"));
     CHECK(prints("SixtyFour.Show(\"pci\")", " ADDRESS  VENDOR          DEVICE  TYPE\n"
                              " 00:1F.2  8086 INTEL      2922    MASS STORAGE\n"
                              " 01:00.0  1234            0001    CLASS 12.34.56\n"

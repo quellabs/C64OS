@@ -68,8 +68,8 @@ struct basic_io {
     int64_t (*chdir)(basic_io_t *io, const char *path);
     int64_t (*getcwd)(basic_io_t *io, char *buf, uint64_t size);
     int64_t (*drive_get)(basic_io_t *io);
-    int64_t (*drive_set)(basic_io_t *io, int letter);
-    int64_t (*drive_info)(basic_io_t *io, int letter, kernal_drive_info_t *info);
+    int64_t (*drive_set)(basic_io_t *io, int device);
+    int64_t (*drive_info)(basic_io_t *io, int device, kernal_drive_info_t *info);
     /* Runs a native program (.PRG), as k_run. */
     int64_t (*run)(basic_io_t *io, const char *path, kernal_run_info_t *info);
     /* Describes hardware, as k_device: the count of a kind, and one device. */

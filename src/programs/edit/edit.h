@@ -81,7 +81,7 @@ typedef struct {
     size_t   col;             /* the cursor's column; at a line's end it may be past it */
     bool     changed;         /* changed since loaded or saved */
     bool     overwrite;       /* typing replaces the character at the cursor */
-    char     drive;           /* the file's drive letter */
+    int      drive;           /* the file's drive: its device number */
     char     path[PATH_SIZE]; /* the file's path from the drive's root; "" for a new text */
     char     message[128];    /* shown in the status line until the next key */
 } editor_t;
@@ -97,9 +97,10 @@ void     view_help(void);
 /* ---- document.c ---- */
 
 void        document_new(editor_t *ed);
-bool        document_load(editor_t *ed, char drive, const char *path);
-bool        document_save(editor_t *ed, char drive, const char *path);
-bool        document_exists(char drive, const char *path);
+bool        document_load(editor_t *ed, int drive, const char *path);
+bool        document_save(editor_t *ed, int drive, const char *path);
+bool        document_exists(int drive, const char *path);
+void        device_text(char *out, int device);
 const char *document_name(const editor_t *ed);
 const char *error_text(int64_t code);
 
@@ -110,7 +111,7 @@ typedef enum {
     DIALOG_SAVE
 } dialog_kind_t;
 
-bool dialog_choose(dialog_kind_t kind, char *drive, char *path);
+bool dialog_choose(dialog_kind_t kind, int *drive, char *path);
 
 /* ---- commands.c ---- */
 

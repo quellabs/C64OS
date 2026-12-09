@@ -137,8 +137,8 @@ static void test_simple_statements(void) {
     CHECK(ready_tree_is("POKE32 $1004, RGB(255, 0, 0)",
                         "(POKE32 4100 (ULONG (OR (OR (OR (SHL (ULONG (UBYTE 255)) 16) (SHL (ULONG (UBYTE 0)) 8)) (ULONG (UBYTE 0))) 4278190080)))"));
     CHECK(ready_tree_is("LOAD \"GUESS.BAS\": RUN", "(LOAD \"GUESS.BAS\") (RUN)"));
-    CHECK(ready_tree_is("CD \"..\": DRIVE \"B\"", "(CD \"..\") (DRIVE \"B\")"));
-    CHECK(ready_tree_is("DRIVE b: DRIVE disk", "(DRIVE \"b\") (DRIVE disk)"));
+    CHECK(ready_tree_is("CD \"..\": DRIVE 9", "(CD \"..\") (DRIVE 9)"));
+    CHECK(ready_tree_is("DRIVE b: DRIVE disk", "(DRIVE b) (DRIVE disk)"));
     CHECK(ready_tree_is("CD games/2024: CD ..: CD /",
                         "(CD \"games/2024\") (CD \"..\") (CD \"/\")"));
     CHECK(ready_tree_is("DIR *.TXT ' text files", "(DIR \"*.TXT\")"));

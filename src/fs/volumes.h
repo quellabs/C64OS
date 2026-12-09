@@ -1,7 +1,8 @@
 /*
- * Volumes: the FAT32 filesystems found on the drives, each with a drive
- * letter (A, B, ... in the order found: drive 0's partitions first), and the
- * selected drive that DIR and TYPE work on.
+ * Volumes: the FAT32 filesystems found on the drives, each with a device
+ * number (8, 9, ... in the order found: drive 0's partitions first, as on
+ * the C64 the first disk drive is device 8), and the selected device that
+ * paths are on.
  *
  * Each volume has its own current directory. Paths use '/' between names:
  * "GAMES/SNAKE.BAS" starts in the current directory, "/GAMES" at the top;
@@ -15,9 +16,12 @@
 
 #define VOLUME_PATH_MAX 255
 
+#define VOLUME_FIRST_DEVICE 8  /* the first volume's device number, as the C64's first drive */
+#define VOLUME_LAST_DEVICE  30 /* the last, as on the C64's serial bus */
+
 typedef struct {
-    char     letter;
-    size_t   drive; /* number of the drive it is on (drives_get) */
+    uint8_t  device; /* its device number, VOLUME_FIRST_DEVICE and up */
+    size_t   drive;  /* number of the drive it is on (drives_get) */
     fat32_t  fs;
     uint32_t directory;                 /* current directory: its first cluster */
     char     path[VOLUME_PATH_MAX + 1]; /* current directory: "/" or "/GAMES/ELITE" */
@@ -37,7 +41,7 @@ size_t volumes_count(void);
 
 volume_t *volumes_get(size_t index);
 
-volume_t *volumes_find(char letter);
+volume_t *volumes_find(int64_t device);
 
 volume_t *volumes_selected(void);
 

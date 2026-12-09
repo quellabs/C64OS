@@ -838,41 +838,41 @@ int64_t drive_getcwd(basic_io_t *io, char *buf, uint64_t size) {
 }
 
 /**
- * The selected drive: always A.
+ * The selected drive: always device 8.
  *
  * @param io  the machine
- * @return    'A'
+ * @return    8
  */
 int64_t drive_get(basic_io_t *io) {
     (void)io;
-    return 'A';
+    return 8;
 }
 
 /**
- * Selects a drive: only A exists.
+ * Selects a drive: only device 8 exists.
  *
  * @param io      the machine
- * @param letter  its letter
+ * @param device  its device number
  * @return        0, or KERNAL_ERR_NO_DRIVE
  */
-int64_t drive_select(basic_io_t *io, int letter) {
+int64_t drive_select(basic_io_t *io, int device) {
     (void)io;
-    return letter == 'A' ? 0 : KERNAL_ERR_NO_DRIVE;
+    return device == 8 ? 0 : KERNAL_ERR_NO_DRIVE;
 }
 
 /**
- * Describes a drive: A "SIXTYFOUR", 64 MB free.
+ * Describes a drive: 8 "SIXTYFOUR", 64 MB free.
  *
  * @param io      the machine
- * @param letter  its letter
+ * @param device  its device number
  * @param info    receives the description
  * @return        0, or KERNAL_ERR_NO_DRIVE
  */
-int64_t drive_info(basic_io_t *io, int letter, kernal_drive_info_t *info) {
+int64_t drive_info(basic_io_t *io, int device, kernal_drive_info_t *info) {
     (void)io;
-    if (letter != 'A') {
+    if (device != 8) {
         return KERNAL_ERR_NO_DRIVE;
     }
-    *info = (kernal_drive_info_t){ 67108864, 64000000, 'A', "SIXTYFOUR" };
+    *info = (kernal_drive_info_t){ 67108864, 64000000, 8, "SIXTYFOUR" };
     return 0;
 }

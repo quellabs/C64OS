@@ -4,12 +4,12 @@
  * the values the command takes at READY.:
  *
  *   SixtyFour.Dir ["*.BAS"]        lists the directory, as DIR at READY.
- *   SixtyFour.Drive ["B"]          selects a drive, or prints it
+ *   SixtyFour.Drive [9]            selects a drive, or prints it
  *   SixtyFour.Cd ["GAMES"]         changes directory, or prints it
  *   SixtyFour.Border colour        the border's colour
  *   SixtyFour.Show "DRIVES"        the drives, "PCI" or "USB" devices
  *
- * and as functions SixtyFour.Drive() (the drive's letter) and
+ * and as functions SixtyFour.Drive() (the drive's device number) and
  * SixtyFour.Cd() (the current directory). The values may
  * be written in parentheses, as any SUB's. At READY. the namespace works
  * as well.

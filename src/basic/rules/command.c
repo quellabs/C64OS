@@ -3,9 +3,7 @@
  * separated by commas, any of which may be left out ("COLOR , 2"). What
  * each takes and what it does is for the later passes; here they all read
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
- * PRINT) have rules of their own. At READY., DRIVE also takes a bare
- * letter, as at the kernel's prompt: DRIVE B is DRIVE "B", and the
- * commands that take paths (CD, CHDIR, DIR, KILL, MKDIR, RMDIR, NAME,
+ * PRINT) have rules of their own. At READY., the commands that take paths (CD, CHDIR, DIR, KILL, MKDIR, RMDIR, NAME,
  * FILECOPY) take them bare: CD GAMES is CD "GAMES", NAME A.TXT, B.TXT is
  * NAME "A.TXT", "B.TXT". A program reads them as FreeBASIC does: DIR is
  * its function, called and its value let go (AST_DISCARD), as is file.bi's
@@ -35,34 +33,6 @@ static ast_node_t *argument(parser_t *p) {
         return parser_node(p, AST_OMITTED, lexer_line(&p->lx));
     }
     return rule_expression(p);
-}
-
-/**
- * Reads DRIVE's bare letter (DRIVE B), as the string "B". A name of one
- * letter after DRIVE is always the letter, never a variable.
- *
- * @param p  the parser
- * @return   the STRING node, or NULL if a letter is not next
- */
-static ast_node_t *drive_letter(parser_t *p) {
-    token_t t = lexer_peek(&p->lx);
-    if (t.type != TOK_IDENTIFIER || t.length != 1) {
-        return NULL;
-    }
-    char c = p->lx.source[t.offset];
-    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) {
-        return NULL;
-    }
-
-    /* The letter is the whole statement. */
-    lexer_next(&p->lx);
-    ast_node_t *node = parser_node(p, AST_STRING, t.line);
-    node->text       = p->lx.source + t.offset;
-    node->length     = 1;
-    if (!parser_at_statement_end(p)) {
-        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
-    }
-    return node;
 }
 
 /**
@@ -139,9 +109,6 @@ void rule_command_values(parser_t *p, ast_node_t *node) {
         parser_raise(p, BASIC_ERR_RESULT_OUTSIDE_FUNCTION, node->line); /* CLS = 3, as fbc */
     }
     if (parser_at_statement_end(p)) {
-        return;
-    }
-    if (type == TOK_DRIVE && p->prompt && (node->a = drive_letter(p)) != NULL) {
         return;
     }
 

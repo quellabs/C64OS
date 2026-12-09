@@ -2,8 +2,8 @@
 #include "fs/partitions.h"
 #include "lib/lib.h"
 
-#define MAX_VOLUMES 26 /* one per letter */
-#define MAX_DEPTH   64 /* directories in a path */
+#define MAX_VOLUMES (VOLUME_LAST_DEVICE - VOLUME_FIRST_DEVICE + 1) /* one per device number */
+#define MAX_DEPTH   64                                             /* directories in a path */
 
 /* The drive whose partitions are being scanned. */
 typedef struct {
@@ -16,7 +16,7 @@ static size_t    volume_total;
 static volume_t *selected;
 
 /**
- * Gives a partition the next letter if it holds FAT32 (partitions_scan
+ * Gives a partition the next device number if it holds FAT32 (partitions_scan
  * callback).
  *
  * @param start    the partition's first sector
@@ -34,7 +34,7 @@ static void add_partition(uint64_t start, uint64_t sectors, void *context) {
     /* A volume starts out at its top directory. */
     volume_t *v = &volumes[volume_total];
     if (fat32_mount(&v->fs, scan->drive, start, sectors)) {
-        v->letter    = (char)('A' + volume_total);
+        v->device    = (uint8_t)(VOLUME_FIRST_DEVICE + volume_total);
         v->drive     = scan->index;
         v->directory = v->fs.root_cluster;
         v->path[0]   = '/';
@@ -44,8 +44,8 @@ static void add_partition(uint64_t start, uint64_t sectors, void *context) {
 }
 
 /**
- * Finds the FAT32 filesystems on all drives and gives them letters. Drive A,
- * if there is one, becomes the selected drive. Call after the disk extensions have started.
+ * Finds the FAT32 filesystems on all drives and gives them device numbers.
+ * Device 8, if there is one, becomes the selected device. Call after the disk extensions have started.
  */
 void volumes_init(void) {
     for (size_t i = 0; i < drives_count(); i++) {
@@ -67,7 +67,7 @@ size_t volumes_count(void) {
 /**
  * A volume by number.
  *
- * @param index  volume number, from 0 (drive A)
+ * @param index  volume number, from 0 (device 8)
  * @return       the volume, or NULL if there is no such volume
  */
 volume_t *volumes_get(size_t index) {
@@ -75,23 +75,20 @@ volume_t *volumes_get(size_t index) {
 }
 
 /**
- * A volume by drive letter.
+ * A volume by device number.
  *
- * @param letter  the letter, upper or lower case
- * @return        the volume, or NULL if no volume has that letter
+ * @param device  the device number
+ * @return        the volume, or NULL if no volume has that number
  */
-volume_t *volumes_find(char letter) {
-    if (letter >= 'a' && letter <= 'z') {
-        letter = (char)(letter - 'a' + 'A');
-    }
-    if (letter < 'A' || letter > 'Z') {
+volume_t *volumes_find(int64_t device) {
+    if (device < VOLUME_FIRST_DEVICE || device > VOLUME_LAST_DEVICE) {
         return NULL;
     }
-    return volumes_get((size_t)(letter - 'A'));
+    return volumes_get((size_t)(device - VOLUME_FIRST_DEVICE));
 }
 
 /**
- * The selected drive.
+ * The selected device.
  *
  * @return  the volume, or NULL if there are no volumes
  */
@@ -100,7 +97,7 @@ volume_t *volumes_selected(void) {
 }
 
 /**
- * Makes a volume the selected drive.
+ * Makes a volume the selected device.
  *
  * @param volume  the volume (from volumes_get or volumes_find)
  */

@@ -78,7 +78,7 @@ static bool init_cpu(void) {
  * their extensions. Memory management comes after init_cpu: the firmware's
  * tables were in boot-services memory, which the page allocator hands out,
  * and identity-mapped, which memmap_init removes. The extensions need memory
- * (queues, buffers) and the timer; the drive letters need the drives.
+ * (queues, buffers) and the timer; the device numbers need the drives.
  *
  * @param info  the boot info
  */

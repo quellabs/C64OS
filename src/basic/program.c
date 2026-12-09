@@ -8,7 +8,7 @@
 
 /* Where #INCLUDE finds FreeBASIC's headers when the name is not found as
  * it is: drive A's BASIC folder (include_header). */
-#define INCLUDE_DRIVE  'A'
+#define INCLUDE_DRIVE  8
 #define INCLUDE_FOLDER "/BASIC/"
 
 /**
@@ -285,7 +285,7 @@ static int64_t include_header(preprocessor_t *pp, program_t *pr, uint32_t index,
     }
     path[n] = '\0';
 
-    /* On drive A, whichever drive the program is on. */
+    /* On device 8, whichever drive the program is on. */
     int64_t selected = pr->io->drive_get(pr->io);
     if (selected != INCLUDE_DRIVE && pr->io->drive_set(pr->io, INCLUDE_DRIVE) < 0) {
         return KERNAL_ERR_NOT_FOUND;

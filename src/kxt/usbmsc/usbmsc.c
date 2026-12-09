@@ -9,7 +9,7 @@
  * Command Status Wrapper comes back on bulk IN; each is a request to the
  * host controller. The extension asks the device what it is (INQUIRY), waits
  * until it is ready (TEST UNIT READY), reads its size (READ CAPACITY) and
- * adds it as a "USB" drive, so its FAT32 partitions get drive letters
+ * adds it as a "USB" drive, so its FAT32 partitions get device numbers
  * like any other disk. Reads and writes; only the first LUN is used.
  * Devices that speak only UAS (USB Attached SCSI) are not supported.
  */

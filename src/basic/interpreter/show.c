@@ -165,8 +165,8 @@ static void add_size(row_t *r, uint64_t bytes) {
 }
 
 /**
- * SHOW DRIVES: the drives with their number, controller type, size,
- * partition table, drive letters and model.
+ * SHOW DRIVES: the disks with their number, controller type, size,
+ * partition table, the device numbers of their partitions, and model.
  *
  * @param in    the interpreter
  * @param line  the program line, for errors
@@ -180,7 +180,7 @@ static void show_drives(interp_t *in, uint32_t line) {
     }
 
     /* One row per drive, in the columns of the header. */
-    put_line(in, " DRIVE  TYPE  SIZE      TABLE  LETTERS  MODEL");
+    put_line(in, " DISK   TYPE  SIZE      TABLE  DEVICES  MODEL");
     for (uint64_t i = 0; i < count; i++) {
         row_t r = { .length = 0 };
         device(in, KERNAL_DEVICE_DISK, i, &info, line);
@@ -193,7 +193,7 @@ static void show_drives(interp_t *in, uint32_t line) {
         pad(&r, 24);
         add(&r, info.table);
         pad(&r, 31);
-        add(&r, info.letters[0] ? info.letters : "-");
+        add(&r, info.devices[0] ? info.devices : "-");
         pad(&r, 40);
         add_upper(&r, info.name);
         put_row(in, &r);

@@ -31,23 +31,28 @@ static void copy_text(char *dst, size_t size, const char *src) {
 }
 
 /**
- * Writes the letters of the volumes on a drive, such as "A B".
+ * Writes the device numbers of the volumes on a drive, such as "8 9".
  *
  * @param drive  the drive's number
  * @param out    receives the text
  * @param size   the size of out
  */
-static void drive_letters(size_t drive, char *out, size_t size) {
+static void drive_devices(size_t drive, char *out, size_t size) {
     size_t n = 0;
-    for (size_t i = 0; i < volumes_count() && n + 2 < size; i++) {
+    for (size_t i = 0; i < volumes_count() && n + 4 < size; i++) {
         const volume_t *v = volumes_get(i);
         if (v->drive != drive) {
             continue;
         }
+
+        /* A space between numbers, each of one or two digits. */
         if (n > 0) {
             out[n++] = ' ';
         }
-        out[n++] = v->letter;
+        if (v->device >= 10) {
+            out[n++] = (char)('0' + v->device / 10);
+        }
+        out[n++] = (char)('0' + v->device % 10);
     }
     out[n] = '\0';
 }
@@ -65,7 +70,7 @@ static void describe_disk(size_t index, kernal_device_info_t *info) {
     copy_text(info->type, sizeof info->type, drive->type);
     copy_text(info->table, sizeof info->table,
               partitions_table_name(partitions_scan(drive, NULL, NULL)));
-    drive_letters(index, info->letters, sizeof info->letters);
+    drive_devices(index, info->devices, sizeof info->devices);
     copy_text(info->name, sizeof info->name, drive->model);
 }
 

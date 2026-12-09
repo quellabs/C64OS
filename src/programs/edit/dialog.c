@@ -35,7 +35,7 @@ typedef struct {
 
 typedef struct {
     dialog_kind_t kind;
-    char          drive;
+    int           drive;           /* its device number */
     char          dir[PATH_SIZE];  /* the directory shown, from the root */
     char          name[PATH_SIZE]; /* the name line */
     char          error[64];       /* shown in the help line until the next key */
@@ -122,8 +122,8 @@ static void add_entry(dialog_t *d, entry_kind_t kind, const char *name, uint64_t
 }
 
 /**
- * Adds every drive letter to the list, as "A:", from the disks the KERNAL
- * lists (each disk names its letters, as "A B").
+ * Adds every drive to the list, as "#8", from the disks the KERNAL lists
+ * (each disk names the device numbers on it, as "8 9").
  *
  * @param d  the dialog
  */
@@ -133,13 +133,47 @@ static void add_drives(dialog_t *d) {
 
     for (int64_t i = 0; i < disks; i++) {
         k_device(KERNAL_DEVICE_DISK, (uint64_t)i, &info);
-        for (const char *c = info.letters; *c; c++) {
-            if (*c != ' ') {
-                const char name[3] = { *c, ':', 0 };
+
+        /* Each number, ended by a space or the end, becomes "#n". */
+        char   name[8] = "#";
+        size_t n       = 1;
+        for (const char *c = info.devices;; c++) {
+            if (*c >= '0' && *c <= '9' && n + 1 < sizeof name) {
+                name[n++] = *c;
+                continue;
+            }
+            if (n > 1) {
+                name[n] = 0;
                 add_entry(d, ENTRY_DRIVE, name, 0);
+                n = 1;
+            }
+            if (!*c) {
+                break;
             }
         }
     }
+}
+
+/**
+ * Reads a drive as the dialog names it: "#" and a device number.
+ *
+ * @param text  the text, such as "#9"
+ * @return      the device number, or -1 if the text is not one
+ */
+static int parse_device(const char *text) {
+    if (text[0] != '#' || !text[1]) {
+        return -1;
+    }
+
+    /* Digits only, and no more than a device number needs. */
+    int device = 0;
+    for (const char *c = text + 1; *c; c++) {
+        if (*c < '0' || *c > '9' || device > 255) {
+            return -1;
+        }
+        device = device * 10 + (*c - '0');
+    }
+    return device;
 }
 
 /**
@@ -230,15 +264,15 @@ static void go_up(dialog_t *d) {
  * Shows another drive, in its current directory.
  *
  * @param d       the dialog
- * @param letter  the drive's letter
+ * @param device  the drive's device number
  */
-static void go_drive(dialog_t *d, char letter) {
+static void go_drive(dialog_t *d, int device) {
     char path[PATH_SIZE];
-    if (k_drive_set(letter) < 0 || k_getcwd(path, sizeof path) < 0) {
+    if (k_drive_set(device) < 0 || k_getcwd(path, sizeof path) < 0) {
         text_append(d->error, sizeof d->error, error_text(KERNAL_ERR_NO_DRIVE));
         return;
     }
-    d->drive = upper(letter);
+    d->drive = device;
     show_directory(d, path);
 }
 
@@ -295,8 +329,10 @@ static void draw(const dialog_t *d) {
     char title[PATH_SIZE + 16];
     title[0] = 0;
     text_append(title, sizeof title, d->kind == DIALOG_OPEN ? " OPEN FILE  " : " SAVE AS  ");
-    const char drive[3] = { d->drive, ':', 0 };
+    char drive[8];
+    device_text(drive, d->drive);
     text_append(title, sizeof title, drive);
+    text_append(title, sizeof title, " ");
     text_append(title, sizeof title, d->dir);
     screen_text(0, 0, title, screen_cols(), true);
     screen_text(0, 1, "", screen_cols(), false);
@@ -368,7 +404,7 @@ static bool choose_entry(dialog_t *d, char *path) {
         show_directory(d, sub);
         return false;
     case ENTRY_DRIVE:
-        go_drive(d, e->name[0]);
+        go_drive(d, parse_device(e->name));
         return false;
     default:
         join_path(path, d->dir, e->name);
@@ -377,7 +413,7 @@ static bool choose_entry(dialog_t *d, char *path) {
 }
 
 /**
- * Acts on the name typed: "B:" goes to a drive, ".." up, the name of a
+ * Acts on the name typed: "#9" goes to a drive, ".." up, the name of a
  * directory into it; any other name is the file.
  *
  * @param d     the dialog
@@ -389,8 +425,9 @@ static bool choose_name(dialog_t *d, char *path) {
     memcpy(typed, d->name, strlen(d->name) + 1);
     d->name[0] = 0;
 
-    if (typed[0] && typed[1] == ':' && typed[2] == 0) {
-        go_drive(d, typed[0]);
+    int device = parse_device(typed);
+    if (device >= 0) {
+        go_drive(d, device);
         return false;
     }
     if (strcmp(typed, "..") == 0) {
@@ -460,10 +497,10 @@ static int handle_key(dialog_t *d, int key, char *path) {
  * directory if there is no file yet.
  *
  * @param d      the dialog
- * @param drive  the drive letter
+ * @param drive  the drive's device number
  * @param path   the file's path from the root, or ""
  */
-static void start(dialog_t *d, char drive, const char *path) {
+static void start(dialog_t *d, int drive, const char *path) {
     d->drive    = drive;
     d->name[0]  = 0;
     d->error[0] = 0;
@@ -494,7 +531,7 @@ static void start(dialog_t *d, char drive, const char *path) {
  *               file chosen (PATH_SIZE bytes)
  * @return       true if a file was chosen, false if cancelled
  */
-bool dialog_choose(dialog_kind_t kind, char *drive, char *path) {
+bool dialog_choose(dialog_kind_t kind, int *drive, char *path) {
     static dialog_t d;
     char            chosen[PATH_SIZE];
     d.kind = kind;

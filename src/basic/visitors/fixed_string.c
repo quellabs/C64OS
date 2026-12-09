@@ -132,7 +132,6 @@ bool fixed_reads_whole(token_type_t op) {
     case TOK_CD:
     case TOK_CHDIR:
     case TOK_DIR:
-    case TOK_DRIVE:
     case TOK_KILL:
     case TOK_LOAD:
     case TOK_MKDIR:

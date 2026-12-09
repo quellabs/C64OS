@@ -320,32 +320,33 @@ static inline int64_t k_getcwd(char *buf, uint64_t size) {
 /**
  * The selected drive.
  *
- * @return  its letter ('A', 'B', ...), or KERNAL_ERR_NO_DRIVE
+ * @return  its device number (8, 9, ...), or KERNAL_ERR_NO_DRIVE
  */
 static inline int64_t k_drive_get(void) {
     return KERNAL_FUNCTION(int64_t, KERNAL_DRIVE_GET, (void))();
 }
 
 /**
- * Selects a drive, as DRIVE B does. It stays selected after the program.
+ * Selects a drive by its device number, as @#9 does. It stays selected
+ * after the program.
  *
- * @param letter  the drive's letter
+ * @param device  the drive's device number
  * @return        0, or KERNAL_ERR_NO_DRIVE
  */
-static inline int64_t k_drive_set(int letter) {
-    return KERNAL_FUNCTION(int64_t, KERNAL_DRIVE_SET, (int))(letter);
+static inline int64_t k_drive_set(int device) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_DRIVE_SET, (int))(device);
 }
 
 /**
- * Describes a drive: its size, free space and label. Going from 'A' up
- * until KERNAL_ERR_NO_DRIVE lists all drives.
+ * Describes a drive: its size, free space and label. Going from device 8
+ * up until KERNAL_ERR_NO_DRIVE lists all drives.
  *
- * @param letter  the drive's letter
+ * @param device  the drive's device number
  * @param info    receives the description
  * @return        0, or a KERNAL_ERR_* code
  */
-static inline int64_t k_drive_info(int letter, kernal_drive_info_t *info) {
-    return KERNAL_FUNCTION(int64_t, KERNAL_DRIVE_INFO, (int, kernal_drive_info_t *))(letter, info);
+static inline int64_t k_drive_info(int device, kernal_drive_info_t *info) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_DRIVE_INFO, (int, kernal_drive_info_t *))(device, info);
 }
 
 /**

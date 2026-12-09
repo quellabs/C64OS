@@ -47,9 +47,9 @@ enum kernal_call {
     KERNAL_READDIR, /* int64 readdir(int64 handle, kernal_file_info_t *info): 1, 0 at the end */
     KERNAL_CHDIR,   /* int64 chdir(const char *path): 0, or an error */
     KERNAL_GETCWD,  /* int64 getcwd(char *buf, uint64 size): the path's length, or an error */
-    KERNAL_DRIVE_GET,  /* int64 drive_get(void): the selected drive's letter, or an error */
-    KERNAL_DRIVE_SET,  /* int64 drive_set(int letter): 0, or an error */
-    KERNAL_DRIVE_INFO, /* int64 drive_info(int letter, kernal_drive_info_t *info) */
+    KERNAL_DRIVE_GET,  /* int64 drive_get(void): the selected drive's device number, or an error */
+    KERNAL_DRIVE_SET,  /* int64 drive_set(int device): 0, or an error */
+    KERNAL_DRIVE_INFO, /* int64 drive_info(int device, kernal_drive_info_t *info) */
     KERNAL_MEM_GROW,   /* int64 mem_grow(int64 bytes): the heap's old end, or an error */
     KERNAL_MEM_INFO,   /* int64 mem_info(kernal_mem_info_t *info): 0, or an error */
     KERNAL_RUN,        /* int64 run(const char *path, kernal_run_info_t *info) */
@@ -86,7 +86,7 @@ enum kernal_error {
     KERNAL_ERR_TOO_LONG       = -5,  /* a path too long, or a buffer too small for it */
     KERNAL_ERR_DISK           = -6,  /* the drive could not be read, or is damaged */
     KERNAL_ERR_TOO_MANY_FILES = -7,  /* all handles are in use */
-    KERNAL_ERR_NO_DRIVE       = -8,  /* no drive with that letter, or no drives at all */
+    KERNAL_ERR_NO_DRIVE       = -8,  /* no drive with that device number, or no drives at all */
     KERNAL_ERR_BAD_HANDLE     = -9,  /* not an open handle, or the wrong kind */
     KERNAL_ERR_NO_MEMORY      = -10, /* not enough memory, or no room left in the area */
     KERNAL_ERR_NOT_PROGRAM    = -11, /* not a program (.PRG) for the program area */
@@ -170,7 +170,7 @@ typedef struct {
     char     place[24];       /* USB: controller, root port and hub ports, as "1-2.3" */
     char     speed[8];        /* USB: "HIGH", "SUPER", ... */
     char     table[8];        /* DISK: partition table, "GPT", "MBR" or "NONE" */
-    char     letters[56];     /* DISK: the drive letters on it, as "A B", or "" */
+    char     devices[56];     /* DISK: the device numbers on it, as "8 9", or "" */
     char     name[48];        /* DISK, DISPLAY: the model; USB: product name, else manufacturer */
     char     id[24];          /* DISPLAY: its device ID, "PCI 00:02.0", or "GOP" */
     uint32_t width, height;   /* DISPLAY: the mode it shows now; 0 if none */
@@ -234,7 +234,7 @@ typedef struct {
 typedef struct {
     uint64_t total_bytes;
     uint64_t free_bytes;
-    char     letter;
+    uint8_t  device;                      /* its device number, 8 and up */
     char     label[KERNAL_LABEL_MAX + 1]; /* may be empty */
 } kernal_drive_info_t;
 

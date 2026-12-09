@@ -426,7 +426,7 @@ static int64_t io_getcwd(basic_io_t *io, char *buf, uint64_t size) {
  * The selected drive.
  *
  * @param io  the machine
- * @return    its letter, or a KERNAL_ERR_* code
+ * @return    its device number, or a KERNAL_ERR_* code
  */
 static int64_t io_drive_get(basic_io_t *io) {
     (void)io;
@@ -437,25 +437,25 @@ static int64_t io_drive_get(basic_io_t *io) {
  * Selects a drive.
  *
  * @param io      the machine
- * @param letter  its letter
+ * @param device  its device number
  * @return        0, or a KERNAL_ERR_* code
  */
-static int64_t io_drive_set(basic_io_t *io, int letter) {
+static int64_t io_drive_set(basic_io_t *io, int device) {
     (void)io;
-    return k_drive_set(letter);
+    return k_drive_set(device);
 }
 
 /**
  * Describes a drive.
  *
  * @param io      the machine
- * @param letter  its letter
+ * @param device  its device number
  * @param info    receives the description
  * @return        0, or a KERNAL_ERR_* code
  */
-static int64_t io_drive_info(basic_io_t *io, int letter, kernal_drive_info_t *info) {
+static int64_t io_drive_info(basic_io_t *io, int device, kernal_drive_info_t *info) {
     (void)io;
-    return k_drive_info(letter, info);
+    return k_drive_info(device, info);
 }
 
 /**

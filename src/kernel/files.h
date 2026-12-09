@@ -56,8 +56,8 @@ int64_t files_getcwd(char *buf, uint64_t size);
 
 int64_t files_drive_get(void);
 
-int64_t files_drive_set(int64_t letter);
+int64_t files_drive_set(int64_t device);
 
-int64_t files_drive_info(int64_t letter, kernal_drive_info_t *info);
+int64_t files_drive_info(int64_t device, kernal_drive_info_t *info);
 
 #endif

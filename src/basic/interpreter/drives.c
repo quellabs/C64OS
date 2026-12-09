@@ -121,23 +121,23 @@ static void put_grouped(interp_t *in, uint64_t value, int width) {
 }
 
 /**
- * Prints the selected drive's letter and label: A "SIXTYFOUR", the label
- * padded to its full length when asked.
+ * Prints the selected drive's device number and label: 8 "SIXTYFOUR", the
+ * label padded to its full length when asked.
  *
  * @param in    the interpreter
  * @param pad   pad the label, as DIR's header does
  * @param line  the program line, for errors
  */
 static void put_drive(interp_t *in, bool pad, uint32_t line) {
-    int64_t             letter = in->io->drive_get(in->io);
+    int64_t             device = in->io->drive_get(in->io);
     kernal_drive_info_t info;
-    int64_t             r = letter < 0 ? letter : in->io->drive_info(in->io, (int)letter, &info);
+    int64_t             r = device < 0 ? device : in->io->drive_info(in->io, (int)device, &info);
     if (r < 0) {
         kernal_error(in, r, line);
     }
 
-    char head[3] = { (char)letter, ' ', '"' };
-    in->io->write(in->io, head, 3);
+    put_grouped(in, (uint64_t)device, 0);
+    put(in, " \"");
     put_upper(in, info.label);
     uint32_t n = 0;
     while (info.label[n]) {
@@ -373,8 +373,8 @@ static void put_footer(interp_t *in, const listing_t *list) {
 
     /* The free space, if the drive can tell. */
     kernal_drive_info_t info;
-    int64_t             letter = in->io->drive_get(in->io);
-    if (letter >= 0 && in->io->drive_info(in->io, (int)letter, &info) == 0) {
+    int64_t             device = in->io->drive_get(in->io);
+    if (device >= 0 && in->io->drive_info(in->io, (int)device, &info) == 0) {
         put(in, ", ");
         put_grouped(in, info.free_bytes / 1000000, 0);
         put(in, " MB FREE");
@@ -440,7 +440,8 @@ static void change_directory(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * DRIVE "B": selects a drive; DRIVE alone prints the one selected.
+ * DRIVE 9: selects a drive by its device number; DRIVE alone prints the
+ * one selected.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
@@ -453,14 +454,12 @@ static void drive(interp_t *in, const ast_node_t *node) {
         return;
     }
 
-    /* One letter, either case. */
-    char name[KERNAL_NAME_MAX + 1];
-    eval_path(in, argument(node, 0), name);
-    char letter = wildcard_upper(name[0]);
-    if (letter < 'A' || letter > 'Z' || name[1] != '\0') {
+    /* A device number; the KERNAL says whether there is such a drive. */
+    int64_t device = eval_integer(in, argument(node, 0));
+    if (device < 0 || device > 255) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
-    int64_t r = in->io->drive_set(in->io, letter);
+    int64_t r = in->io->drive_set(in->io, (int)device);
     if (r < 0) {
         kernal_error(in, r, node->line);
     }
@@ -562,7 +561,7 @@ static basic_string_t *next_match(interp_t *in, const ast_node_t *node) {
 
 /**
  * The drive functions that give a string: CURDIR and SixtyFour.Cd() (the
- * current directory), SixtyFour.Drive() (the drive's letter) and DIR().
+ * current directory), and DIR().
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
@@ -572,20 +571,27 @@ basic_string_t *drive_function(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_DIR) {
         return next_match(in, node);
     }
-    if (node->op == TOK_DRIVE) {
-        int64_t letter = in->io->drive_get(in->io);
-        if (letter < 0) {
-            kernal_error(in, letter, node->line);
-        }
-        char text = (char)letter;
-        return string_new(in->heap, &text, 1, node->line);
-    }
     char    path[KERNAL_NAME_MAX + 1];
     int64_t length = in->io->getcwd(in->io, path, sizeof path);
     if (length < 0) {
         kernal_error(in, length, node->line);
     }
     return string_new(in->heap, path, (uint64_t)length, node->line);
+}
+
+/**
+ * SixtyFour.Drive(): the selected drive's device number.
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      the device number
+ */
+double drive_number(interp_t *in, const ast_node_t *node) {
+    int64_t device = in->io->drive_get(in->io);
+    if (device < 0) {
+        kernal_error(in, device, node->line);
+    }
+    return (double)device;
 }
 
 /**

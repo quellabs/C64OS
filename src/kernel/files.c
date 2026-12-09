@@ -428,34 +428,21 @@ int64_t files_getcwd(char *buf, uint64_t size) {
 /**
  * KERNAL_DRIVE_GET: the selected drive.
  *
- * @return  its letter, or KERNAL_ERR_NO_DRIVE if there are no drives
+ * @return  its device number, or KERNAL_ERR_NO_DRIVE if there are no drives
  */
 int64_t files_drive_get(void) {
     const volume_t *volume = volumes_selected();
-    return volume ? volume->letter : KERNAL_ERR_NO_DRIVE;
+    return volume ? volume->device : KERNAL_ERR_NO_DRIVE;
 }
 
 /**
- * A drive by the letter a program passed.
+ * KERNAL_DRIVE_SET: selects a drive by its device number.
  *
- * @param letter  the letter, upper or lower case
- * @return        the volume, or NULL
- */
-static volume_t *drive_by_letter(int64_t letter) {
-    if (letter < 0 || letter > 0x7F) {
-        return NULL;
-    }
-    return volumes_find((char)letter);
-}
-
-/**
- * KERNAL_DRIVE_SET: selects a drive, as DRIVE B does.
- *
- * @param letter  the drive's letter, upper or lower case
+ * @param device  the drive's device number
  * @return        0, or KERNAL_ERR_NO_DRIVE
  */
-int64_t files_drive_set(int64_t letter) {
-    volume_t *volume = drive_by_letter(letter);
+int64_t files_drive_set(int64_t device) {
+    volume_t *volume = volumes_find(device);
     if (!volume) {
         return KERNAL_ERR_NO_DRIVE;
     }
@@ -468,12 +455,12 @@ int64_t files_drive_set(int64_t letter) {
  * KERNAL_DRIVE_INFO: describes a drive. The first call for a drive may take
  * a moment, if the free space has to be counted.
  *
- * @param letter  the drive's letter, upper or lower case
+ * @param device  the drive's device number
  * @param info    filled in
  * @return        0, or a KERNAL_ERR_* code
  */
-int64_t files_drive_info(int64_t letter, kernal_drive_info_t *info) {
-    volume_t *volume = drive_by_letter(letter);
+int64_t files_drive_info(int64_t device, kernal_drive_info_t *info) {
+    volume_t *volume = volumes_find(device);
     if (!volume) {
         return KERNAL_ERR_NO_DRIVE;
     }
@@ -485,7 +472,7 @@ int64_t files_drive_info(int64_t letter, kernal_drive_info_t *info) {
 
     info->total_bytes = (uint64_t)volume->fs.cluster_count * volume->fs.cluster_bytes;
     info->free_bytes  = free;
-    info->letter      = volume->letter;
+    info->device      = volume->device;
     memcpy(info->label, volume->fs.label, sizeof info->label);
     return 0;
 }

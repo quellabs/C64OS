@@ -13,7 +13,7 @@
  * @return    true if it was saved
  */
 bool command_save_as(editor_t *ed) {
-    char drive = ed->drive;
+    int  drive = ed->drive;
     char path[PATH_SIZE];
     memcpy(path, ed->path, strlen(ed->path) + 1);
     if (!dialog_choose(DIALOG_SAVE, &drive, path)) {
@@ -73,7 +73,7 @@ void command_open(editor_t *ed) {
     if (!may_discard(ed)) {
         return;
     }
-    char drive = ed->drive;
+    int  drive = ed->drive;
     char path[PATH_SIZE];
     memcpy(path, ed->path, strlen(ed->path) + 1);
     if (dialog_choose(DIALOG_OPEN, &drive, path)) {
@@ -88,7 +88,7 @@ void command_open(editor_t *ed) {
  */
 void command_new(editor_t *ed) {
     if (may_discard(ed)) {
-        char drive = ed->drive;
+        int drive = ed->drive;
         document_new(ed);
         ed->drive = drive;
     }

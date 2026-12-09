@@ -279,6 +279,7 @@ void                           eval_path(interp_t *in, const ast_node_t *node, c
 void                           exec_drive_command(interp_t *in, const ast_node_t *node);
 void                           exec_show(interp_t *in, const ast_node_t *node);
 basic_string_t                *drive_function(interp_t *in, const ast_node_t *node);
+double                         drive_number(interp_t *in, const ast_node_t *node);
 double                         file_exists(interp_t *in, const ast_node_t *node);
 
 /* graphics.c */

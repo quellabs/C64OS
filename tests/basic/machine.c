@@ -378,7 +378,7 @@ static int64_t io_run(basic_io_t *io, const char *path, kernal_run_info_t *info)
 /* The pretend hardware: one drive, two PCI devices (the second of a class
  * without a name), one USB controller with one device. */
 static const kernal_device_info_t disks[] = {
-    { .size = 64000000, .type = "NVME", .table = "GPT", .letters = "A", .name = "QEMU nvme" },
+    { .size = 64000000, .type = "NVME", .table = "GPT", .devices = "8", .name = "QEMU nvme" },
 };
 static const kernal_device_info_t pci_devices[] = {
     { .bus = 0, .dev = 0x1F, .fn = 2, .vendor = 0x8086, .product = 0x2922,

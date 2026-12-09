@@ -14,9 +14,9 @@
  */
 static void list_drives(void) {
     kernal_drive_info_t drive;
-    for (int letter = 'A'; letter <= 'Z' && k_drive_info(letter, &drive) == 0; letter++) {
-        k_puts("DRIVE ");
-        k_putchar(drive.letter);
+    for (int device = 8; k_drive_info(device, &drive) == 0; device++) {
+        k_puts("DEVICE ");
+        put_number(drive.device);
         k_puts(" \"");
         k_puts(drive.label);
         k_puts("\" ");
@@ -61,9 +61,9 @@ static int64_t list_directory(const char *path) {
  */
 static void put_cwd(void) {
     char cwd[KERNAL_NAME_MAX + 1];
-    k_puts("CURRENT DIRECTORY: ");
-    k_putchar((int)k_drive_get());
-    k_putchar(':');
+    k_puts("CURRENT DIRECTORY: #");
+    put_number(k_drive_get());
+    k_putchar(' ');
     if (k_getcwd(cwd, sizeof cwd) >= 0) {
         k_puts(cwd);
     }
@@ -123,7 +123,8 @@ static void check_errors(void) {
     check("PATH IN KERNEL MEMORY", k_stat((const char *)KERNEL_IMAGE, &info),
           KERNAL_ERR_BAD_ARGUMENT);
     check("GETCWD TINY BUFFER", k_getcwd(buf, 1), KERNAL_ERR_TOO_LONG);
-    check("SELECT DRIVE Z", k_drive_set('Z'), KERNAL_ERR_NO_DRIVE);
+    check("SELECT DEVICE 30", k_drive_set(30), KERNAL_ERR_NO_DRIVE);
+    check("SELECT DEVICE 7", k_drive_set(7), KERNAL_ERR_NO_DRIVE);
 
     int64_t opened[KERNAL_FILES_MAX];
     int     all = 1;

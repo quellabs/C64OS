@@ -1,8 +1,8 @@
 /*
  * The file being edited: starting a new text, loading a file, saving it.
  *
- * Paths are kept from the drive's root ("/GAMES/GUESS.BAS") with the drive
- * letter apart, and the drive is selected before each file call: the KERNAL
+ * Paths are kept from the drive's root ("/GAMES/GUESS.BAS") with the drive's
+ * device number apart, and the drive is selected before each file call: the KERNAL
  * takes paths on the selected drive. Files are loaded with CR LF line ends
  * turned into LF, and saved with LF, as BASIC writes them.
  */
@@ -57,7 +57,7 @@ void document_new(editor_t *ed) {
     ed->path[0] = 0;
 
     int64_t drive = k_drive_get();
-    ed->drive     = drive > 0 ? (char)drive : 'A';
+    ed->drive     = drive > 0 ? (int)drive : 8;
 }
 
 /**
@@ -115,11 +115,11 @@ static int64_t read_file(editor_t *ed, const char *path, uint64_t size) {
  * text with that name, which saving creates.
  *
  * @param ed     the editor
- * @param drive  the file's drive letter
+ * @param drive  the file's drive: its device number
  * @param path   the file's path from the drive's root
  * @return       true if the editor now holds the file
  */
-bool document_load(editor_t *ed, char drive, const char *path) {
+bool document_load(editor_t *ed, int drive, const char *path) {
     kernal_file_info_t info;
     int64_t            result = k_drive_set(drive);
     result                    = result < 0 ? result : k_stat(path, &info);
@@ -155,11 +155,11 @@ bool document_load(editor_t *ed, char drive, const char *path) {
  * Writes the text to a file, replacing what was in it.
  *
  * @param ed     the editor
- * @param drive  the file's drive letter
+ * @param drive  the file's drive: its device number
  * @param path   the file's path from the drive's root
  * @return       true if it was saved; the editor then names that file
  */
-bool document_save(editor_t *ed, char drive, const char *path) {
+bool document_save(editor_t *ed, int drive, const char *path) {
     int64_t handle = k_drive_set(drive);
     handle         = handle < 0 ? handle : k_open_mode(path, KERNAL_MODE_WRITE);
     if (handle < 0) {
@@ -191,29 +191,40 @@ bool document_save(editor_t *ed, char drive, const char *path) {
 /**
  * Whether a file or directory exists.
  *
- * @param drive  its drive letter
+ * @param drive  its drive: its device number
  * @param path   its path from the drive's root
  * @return       true if it does
  */
-bool document_exists(char drive, const char *path) {
+bool document_exists(int drive, const char *path) {
     kernal_file_info_t info;
     return k_drive_set(drive) == 0 && k_stat(path, &info) == 0;
 }
 
 /**
- * The file's name for the status bar: drive and path, or UNTITLED.
+ * Writes a drive's device number as the wedge's @# names it: "#8".
+ *
+ * @param out     receives the text, NUL-terminated (8 bytes are enough)
+ * @param device  the device number
+ */
+void device_text(char *out, int device) {
+    out[0] = '#';
+    format_number(out + 1, (uint64_t)device);
+}
+
+/**
+ * The file's name for the status bar: device and path, as "#8 /GUESS.BAS",
+ * or UNTITLED.
  *
  * @param ed  the editor
  * @return    the name (valid until the next call)
  */
 const char *document_name(const editor_t *ed) {
-    static char name[PATH_SIZE + 2];
+    static char name[PATH_SIZE + 8];
     if (!ed->path[0]) {
         return "UNTITLED";
     }
-    name[0] = ed->drive;
-    name[1] = ':';
-    name[2] = 0;
+    device_text(name, ed->drive);
+    text_append(name, sizeof name, " ");
     text_append(name, sizeof name, ed->path);
     return name;
 }
