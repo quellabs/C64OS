@@ -11273,6 +11273,41 @@ static void test_show(void) {
 }
 
 /**
+ * Tests SHOW DISPLAYS and SHOW DISPLAY "id": the displays, and one with its
+ * modes, found by its ID in any case.
+ */
+static void test_show_displays(void) {
+    CHECK(prints("SixtyFour.Show \"Displays\"",
+                 " ID            EXTENSION  MEMORY   SHOWING       MODEL\n"
+                 " PCI 00:02.0   BOCHSVBE   16 MB    1280X800X32   QEMU STANDARD VGA\n"));
+    CHECK(strcmp(prompt_line("show display \"pci 00:02.0\""),
+                 " ID         PCI 00:02.0\n"
+                 " MODEL      QEMU STANDARD VGA\n"
+                 " EXTENSION  BOCHSVBE\n"
+                 " MEMORY     16 MB\n"
+                 " SHOWING    1280X800X32\n"
+                 " LARGEST    2560X1600\n"
+                 " DEPTHS     8 16 32\n"
+                 " MODES      640X480 320X200 2560X1600 (8)\n"
+                 "            OR ANY WIDTH IN STEPS OF 8\n")
+          == 0);
+    CHECK(prints("DIM id AS STRING = \"PCI 00:02.0\"\nSixtyFour.Show(\"DISPLAY\", id)",
+                 " ID         PCI 00:02.0\n"
+                 " MODEL      QEMU STANDARD VGA\n"
+                 " EXTENSION  BOCHSVBE\n"
+                 " MEMORY     16 MB\n"
+                 " SHOWING    1280X800X32\n"
+                 " LARGEST    2560X1600\n"
+                 " DEPTHS     8 16 32\n"
+                 " MODES      640X480 320X200 2560X1600 (8)\n"
+                 "            OR ANY WIDTH IN STEPS OF 8\n"));
+
+    CHECK(stops("SixtyFour.Show \"DISPLAY\", \"PCI 00:03.0\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Show \"DISPLAY\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Show \"DRIVES\", \"A\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+}
+
+/**
  * Tests graphics: SCREEN, SCREENRES, PSET, LINE, POINT, COLOR in a
  * graphics mode, PALETTE, SCREENINFO, and back to text.
  */
@@ -11296,6 +11331,12 @@ static void test_graphics(void) {
     CHECK(prints("DIM w AS DOUBLE, h AS DOUBLE, d AS DOUBLE\nSCREENINFO w, h, d\nPRINT w; h; d\n"
                  "SCREENRES 64, 48, 16\nSCREENINFO w, , d\nPRINT w; h; d",
                  " 0 0 0\n<GFX 64x48x16><MODE 1><FFFFFF/000000> 64 0 16\n"));
+
+    CHECK(prints("PRINT SCREENLIST(8); SCREENLIST(); SCREENLIST(0); SCREENLIST()",
+                 " 20971720 41943520 167773760 0\n"));
+    CHECK(prints("PRINT SCREENLIST(32); SCREENLIST(); SCREENLIST(); SCREENLIST(24)",
+                 " 20971720 41943520 0 0\n"));
+    CHECK(prints("PRINT SCREENLIST()", " 0\n"));
 
     CHECK(stops("PSET (0, 0)", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(stops("SCREEN 3", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
@@ -29088,6 +29129,7 @@ void test_interpreter(void) {
     test_made_constructors();
     test_drives();
     test_show();
+    test_show_displays();
     test_graphics();
     test_print_using();
     test_print_using_more();

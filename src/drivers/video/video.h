@@ -37,6 +37,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "shared/boot_info.h" /* framebuffer_t, pixel_format_t */
+#include "shared/kernal.h"    /* kernal_device_info_t, kernal_display_info_t */
 #include "shared/kxt.h"
 #include "shared/screen.h"
 
@@ -51,6 +52,7 @@ typedef struct {
     uint32_t width, height; /* framebuffer size in pixels */
     uint32_t cols, rows;    /* text memory's grid size in cells */
     uint32_t scale;         /* glyph magnification (cell = 8*scale pixels) */
+    uint64_t memory;        /* the framebuffer's size in bytes */
 } video_info_t;
 
 typedef struct {
@@ -77,10 +79,22 @@ void          video_clear(uint32_t fg, uint32_t bg);
 void          video_scroll_up(uint32_t fg, uint32_t bg);
 void          video_set_cursor(uint32_t col, uint32_t row, bool visible);
 
+/* The display the screen is on, as SHOW DISPLAYS lists it. */
+typedef struct {
+    const char *id;        /* its device ID, "PCI 00:02.0"; "GOP": the firmware's screen */
+    const char *extension; /* the extension that drives it; "" for none */
+    const char *model;     /* its name; may be "" */
+    uint64_t    memory;    /* bytes */
+    uint32_t    width, height, depth; /* the mode it shows now */
+} video_display_t;
+
 bool video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth);
 bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, bool native);
 const video_bitmap_t *video_bitmap(void);
 
-bool video_display_add(device_t *device, display_t *display);
+bool    video_display_add(device_t *device, display_t *display);
+int64_t video_display_count(void);
+void    video_display_get(video_display_t *out);
+void    video_display_modes(kernal_display_info_t *info);
 
 #endif

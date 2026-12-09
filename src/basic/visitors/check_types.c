@@ -4167,6 +4167,9 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         if (node->a) {
             expect(s, node->a, TYPE_STRING); /* SixtyFour.Show's word */
         }
+        if (node->b) {
+            expect(s, node->b, TYPE_STRING); /* SHOW DISPLAY's ID */
+        }
         break;
     case AST_ON:
     case AST_ERROR:

@@ -70,6 +70,8 @@ struct basic_io {
     int64_t (*run)(basic_io_t *io, const char *path, kernal_run_info_t *info);
     /* Describes hardware, as k_device: the count of a kind, and one device. */
     int64_t (*device)(basic_io_t *io, int kind, uint64_t index, kernal_device_info_t *info);
+    /* A display's modes, as k_display: the count of displays, and one's modes. */
+    int64_t (*display)(basic_io_t *io, uint64_t index, kernal_display_info_t *info);
 
     /* Graphics, as k_gfx_mode, k_gfx_set and k_gfx_surface: the mode and
      * the bitmap's size, and the bitmap to draw into with src/gfx. */

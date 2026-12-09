@@ -68,6 +68,29 @@ static token_t member(parser_t *p, bool value) {
 }
 
 /**
+ * Reads SixtyFour.Show's values, as a command's: its word and, for
+ * "DISPLAY", the display's ID, both worked out as the program runs.
+ *
+ * @param p     the parser, after Show
+ * @param name  the Show token
+ * @return      the SHOW: a the word's expression, b the ID's or NULL
+ */
+static ast_node_t *show_statement(parser_t *p, token_t name) {
+    ast_node_t *node = parser_node(p, AST_SHOW, name.line);
+    node->op         = TOK_SHOW;
+    rule_command_values(p, node);
+    if (!node->a || (node->a->next && node->a->next->next)) {
+        parser_raise(p, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, name.line);
+    }
+
+    /* The ID is b, as in SHOW DISPLAY "id" at READY. */
+    node->b       = node->a->next;
+    node->a->next = NULL;
+    node->op      = TOK_NONE;
+    return node;
+}
+
+/**
  * Reads a statement of the namespace: SixtyFour.Show's word, worked out as
  * the program runs, or any other member's values, as its command takes
  * them.
@@ -78,9 +101,7 @@ static token_t member(parser_t *p, bool value) {
 ast_node_t *rule_sixtyfour_statement(parser_t *p) {
     token_t name = member(p, false);
     if (name.type == TOK_SHOW) {
-        ast_node_t *node = parser_node(p, AST_SHOW, name.line);
-        node->a          = rule_expression(p);
-        return node;
+        return show_statement(p, name);
     }
     ast_node_t *node = parser_node(p, AST_COMMAND, name.line);
     node->op         = name.type;

@@ -293,6 +293,62 @@ cell_t graphics_pointer(const interp_t *in) {
 }
 
 /**
+ * Makes SCREENLIST's list: the real modes of the display the screen is
+ * on (display 0) in a depth, sorted by width, then height, as fbc's.
+ *
+ * @param in     the interpreter
+ * @param depth  bits per pixel; one no display shows gives an empty list
+ * @param line   the program line, for errors
+ */
+static void list_modes(interp_t *in, int64_t depth, uint32_t line) {
+    graphics_t           *g = &in->graphics;
+    kernal_display_info_t info;
+    int64_t               count = in->io->display(in->io, 0, &info);
+    if (count < 0) {
+        kernal_error(in, count, line);
+    }
+
+    /* Each mode in the depth, put in its place among those before. */
+    uint32_t bit  = depth == 8 ? KERNAL_DEPTH_8 : depth == 16 ? KERNAL_DEPTH_16 : 0;
+    bit           = depth == 32 ? KERNAL_DEPTH_32 : bit;
+    g->mode_count = g->mode_next = 0;
+    for (uint32_t i = 0; count > 0 && i < info.mode_count && i < KERNAL_DISPLAY_MODES_MAX; i++) {
+        uint32_t mode = info.modes[i].width << 16 | (info.modes[i].height & 0xFFFF);
+        uint32_t at   = g->mode_count;
+        if (!(info.modes[i].depths & bit)) {
+            continue;
+        }
+        for (; at > 0 && g->modes[at - 1] > mode; at--) {
+            g->modes[at] = g->modes[at - 1];
+        }
+        g->modes[at] = mode;
+        g->mode_count++;
+    }
+}
+
+/**
+ * SCREENLIST(depth): with a depth, the first of the display's real modes
+ * in it, as width SHL 16 OR height; without one (or 0), the next; 0 after
+ * the last, as fbc. A bitmap of another size still works, drawn scaled
+ * into the screen.
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN: a the depth, or NULL
+ * @return      the mode, a LONG
+ */
+cell_t graphics_list(interp_t *in, const ast_node_t *node) {
+    graphics_t *g     = &in->graphics;
+    int64_t     depth = node->a ? eval_integer(in, node->a) : 0;
+    if (depth > 0) {
+        list_modes(in, depth, node->line);
+    }
+
+    uint32_t mode = g->mode_next < g->mode_count ? g->modes[g->mode_next] : 0;
+    g->mode_next += mode ? 1 : 0;
+    return cell_whole(TOK_LONG, (int32_t)mode);
+}
+
+/**
  * Whether bytes are all in the bitmap shown, SCREENPTR's: its rows, pitch
  * bytes each.
  *

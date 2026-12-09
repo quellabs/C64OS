@@ -689,6 +689,8 @@ static void test_files_and_data(void) {
                   "(RESTORE levels) (READ level speed(i)) (LABEL levels) "
                   "(DATA \"EASY\" 1 \"HARD\" (- 4) (+ 2.5)) (RESTORE)"));
     CHECK(ready_tree_is("SHOW DRIVES: show pci: SHOW Usb", "(SHOW DRIVES) (SHOW pci) (SHOW Usb)"));
+    CHECK(ready_tree_is("SHOW DISPLAYS: SHOW display \"PCI \" + n",
+                        "(SHOW DISPLAYS) (SHOW display (+ \"PCI \" n))"));
     CHECK(fails("OPEN \"X\" FOR READ AS 1", false, BASIC_ERR_SYNTAX, 1));
     CHECK(tree_is("OPEN f FOR BINARY ACCESS READ AS 1 LEN = 4: GET #1, , x, 2, n: PUT #1, 3, y\n"
                   "SEEK #1, 2: z = GET(#1, , x)",

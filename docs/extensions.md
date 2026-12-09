@@ -135,6 +135,7 @@ Version 2 has:
 | input | `keyboard_add`, `keyboard_push` |
 | USB | `usb_add` (for host controller extensions); `usb_control`, `usb_request`, `usb_read_config` (control transfers, for class extensions) |
 | display (version 2) | `display_add`: the KERNAL shows its screen on the card from then on |
+| display (version 3) | `display_t` also has the card's `model`, its `depths` and the `sizes` it calls its modes, for `SHOW DISPLAY` and `SCREENLIST`; the KERNAL lists those that fit in its memory |
 
 Writing to the kernel log (`SHOW LOG`) and interrupts join the table later.
 

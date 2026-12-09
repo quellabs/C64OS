@@ -214,6 +214,7 @@
     X(SCOPE, "SCOPE")               \
     X(SCREEN, "SCREEN")             \
     X(SCREENINFO, "SCREENINFO")     \
+    X(SCREENLIST, "SCREENLIST")     \
     X(SCREENLOCK, "SCREENLOCK")     \
     X(SCREENPTR, "SCREENPTR")       \
     X(SCREENRES, "SCREENRES")       \

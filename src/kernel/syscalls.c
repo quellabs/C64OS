@@ -485,6 +485,11 @@ ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, ui
             return (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;
         }
         return (uint64_t)devices_info((int)a1, a2, (kernal_device_info_t *)(uintptr_t)a3);
+    case KERNAL_DISPLAY:
+        if (!user_memory(a2, sizeof(kernal_display_info_t), true)) {
+            return (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return (uint64_t)devices_display(a1, (kernal_display_info_t *)(uintptr_t)a2);
     case KERNAL_CLOCK:
         if (!user_memory(a1, sizeof(kernal_clock_t), true)) {
             return (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;

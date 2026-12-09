@@ -130,7 +130,7 @@ rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `DATE`, `EOF`, `FRE`, `FREEFILE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`, `KILL`,
 `LEFT`, `LOC`, `LOCATE`, `LOF`,
 `MKDIR`, `OCT`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
-`SCREENINFO`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`, `SCREENUNLOCK`,
+`SCREENINFO`, `SCREENLIST`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`, `SCREENUNLOCK`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
 `VALINT`, `VALLNG`, `VALUINT` and `VALULNG`. Their
 names are free for fields, member procedures, `TYPE`s and labels; inside
@@ -2064,6 +2064,7 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `POINT(x, y)` | a pixel's colour (a palette number at 8 bits); -1 off the screen |
 | `IMAGECREATE(width, height, colour, depth)` | a new image, as an `ANY PTR`: see "Images" below |
 | `IMAGEINFO(image, width, height, bpp, pitch, pixels, size)` | an image's facts: see "Images" below |
+| `SCREENLIST(depth)`, `SCREENLIST()` | the real modes of the display (`SHOW DISPLAYS`) in a depth, one a call, as `width SHL 16 OR height`, smallest first: `SCREENLIST(32)` gives the first, `SCREENLIST()` the next, 0 after the last. A `SCREENRES` of another size works too: its bitmap is drawn scaled into the screen |
 | `SCREENPTR` | an `ANY PTR` to the bitmap shown, its top row's first byte: a pixel is at `y * pitch + x * bpp` (`SCREENINFO`). A pointer may reach the bitmap's bytes, no further (`?ILLEGAL ADDRESS ERROR`); 0 in text mode |
 | `CSRLIN`, `POS` | the cursor's row and column |
 | `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255, alpha `&HFF` |
@@ -2842,6 +2843,8 @@ statements:
 |---|---|
 | `HELP` | lists the statements and functions |
 | `SHOW DRIVES` / `SHOW PCI` / `SHOW USB` | lists the hardware (fixed words, not strings) |
+| `SHOW DISPLAYS` | lists the displays: device ID, extension, memory, the mode each shows now and its model |
+| `SHOW DISPLAY "PCI 00:02.0"` | one display by its device ID (in any case): what `SHOW DISPLAYS` lists of it, its largest mode, its depths and its modes, with the depths a mode is real in after it where it is not all of them: `2560X1600 (8 16)` |
 
 ### The SixtyFour namespace
 
@@ -2858,7 +2861,8 @@ in parentheses:
 | `SixtyFour.Drive ["B"]` / `SixtyFour.Drive()` | selects a drive, or prints it / gives its letter |
 | `SixtyFour.Cd ["GAMES"]` / `SixtyFour.Cd()` | changes directory, or prints it / gives it |
 | `SixtyFour.Border colour` | the border's colour |
-| `SixtyFour.Show "DRIVES"` | lists the hardware: `"DRIVES"`, `"PCI"` or `"USB"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
+| `SixtyFour.Show "DRIVES"` | lists the hardware: `"DRIVES"`, `"PCI"`, `"USB"` or `"DISPLAYS"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
+| `SixtyFour.Show "DISPLAY", "PCI 00:02.0"` | one display, as `SHOW DISPLAY` at READY.; an unknown ID, a missing one, or an ID after another word is `?ILLEGAL FUNCTION CALL ERROR` |
 
 A name the namespace does not have is `?UNDEFINED SYMBOL ERROR`, and a
 statement used for a value (`x = SixtyFour.Border`) `?TYPE MISMATCH

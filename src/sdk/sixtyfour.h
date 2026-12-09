@@ -514,10 +514,10 @@ static inline int64_t k_gfx_surface(gfx_surface_t *s) {
 
 /**
  * How many devices of a kind there are, and a description of one of them:
- * the data BASIC's SHOW DRIVES, SHOW PCI and SHOW USB lay out. Ask for
+ * the data BASIC's SHOW DRIVES, SHOW PCI, SHOW USB and SHOW DISPLAYS lay out. Ask for
  * index 0 to learn the count, then for the others.
  *
- * @param kind   KERNAL_DEVICE_DISK, _PCI, _USB or _USB_HOST (only counted)
+ * @param kind   KERNAL_DEVICE_DISK, _PCI, _USB, _DISPLAY or _USB_HOST (only counted)
  * @param index  which device, from 0; past the last, info is only cleared
  * @param info   receives the description (shared/kernal.h)
  * @return       the number of devices of that kind, or KERNAL_ERR_BAD_ARGUMENT
@@ -525,6 +525,20 @@ static inline int64_t k_gfx_surface(gfx_surface_t *s) {
 static inline int64_t k_device(int kind, uint64_t index, kernal_device_info_t *info) {
     return KERNAL_FUNCTION(int64_t, KERNAL_DEVICE,
                            (int, uint64_t, kernal_device_info_t *))(kind, index, info);
+}
+
+/**
+ * How many displays there are, and the modes of one of them: the data
+ * BASIC's SHOW DISPLAY and SCREENLIST use. Display n is the same as
+ * k_device's KERNAL_DEVICE_DISPLAY n.
+ *
+ * @param index  which display, from 0; past the last, info is only cleared
+ * @param info   receives its modes (shared/kernal.h)
+ * @return       the number of displays
+ */
+static inline int64_t k_display(uint64_t index, kernal_display_info_t *info) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_DISPLAY, (uint64_t, kernal_display_info_t *))(index,
+                                                                                         info);
 }
 
 #endif

@@ -10,5 +10,6 @@
 #include "shared/kernal.h"
 
 int64_t devices_info(int kind, uint64_t index, kernal_device_info_t *info);
+int64_t devices_display(uint64_t index, kernal_display_info_t *info);
 
 #endif

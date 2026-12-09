@@ -177,7 +177,8 @@
  *   DATA      a: the values (NUMBERs and STRINGs)
  *   READ      a: the variables (NAMEs)
  *   RESTORE   text: the label, if any
- *   SHOW      text: what to show (DRIVES, PCI or USB)
+ *   SHOW      text: what to show (DRIVES, PCI, USB, DISPLAYS or DISPLAY), or a:
+ *             its expression (SixtyFour.Show); b: DISPLAY's ID, a string
  *   SUB       text: the name; a: the parameters (DECLs); body; d: for a
  *             member procedure (SUB Vec.show), the TYPE's name (a NAME),
  *             or for one of a namespace's defined outside it (SUB

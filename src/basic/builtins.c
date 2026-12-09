@@ -75,6 +75,7 @@ static const builtin_t builtins[] = {
     { TOK_ERFN,         D, 0, 0,  "",                                 0                      },
     { TOK_ERMN,         D, 0, 0,  "",                                 0                      },
     { TOK_SCREENPTR,    D, 0, 0,  "",                                 0                      },
+    { TOK_SCREENLIST,   D, 0, 1,  "D",                                0                      },
     { TOK_IMAGECREATE,  D, 2, 4,  "DDdd",                             BUILTIN_OMIT           },
     { TOK_IMAGEINFO,    D, 1, 7,  "DVVVVVV",                          BUILTIN_OMIT           },
 

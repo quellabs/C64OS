@@ -874,6 +874,10 @@ static void put_named(writer_t *w, const ast_node_t *node) {
         put(w, " ");
         put_expression(w, node->a); /* SixtyFour.Show's word */
     }
+    if (node->kind == AST_SHOW && node->b) {
+        put(w, " ");
+        put_expression(w, node->b); /* SHOW DISPLAY's ID */
+    }
 }
 
 /**

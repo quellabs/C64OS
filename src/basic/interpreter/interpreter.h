@@ -87,6 +87,11 @@ typedef struct {
     int           draw_angle;       /* DRAW's A and TA: degrees, 0 to 359 */
     uint32_t      text_fg, text_bg; /* text mode's colours, while graphics are shown */
     uint32_t      palette[256];     /* the default palette, for PALETTE on its own */
+
+    /* SCREENLIST's list: the display's real modes in one depth, as
+     * width SHL 16 OR height, smallest first, and the next to give. */
+    uint32_t modes[KERNAL_DISPLAY_MODES_MAX];
+    uint32_t mode_count, mode_next;
 } graphics_t;
 
 /* A list of cells, grown on the heap as needed (objects.c). */

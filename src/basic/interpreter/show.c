@@ -1,13 +1,27 @@
 /*
- * SHOW DRIVES, SHOW PCI and SHOW USB (docs/basic.md): tables of the
- * hardware. The KERNAL describes each device as data (k_device); the
+ * SHOW DRIVES, SHOW PCI, SHOW USB and SHOW DISPLAYS (docs/basic.md): tables
+ * of the hardware, and SHOW DISPLAY "id": one display and its modes. The KERNAL describes each device as data (k_device); the
  * layout is BASIC's (docs/kernel-boundary.md). Each row is built in a
  * buffer, with fields padded to the columns of the header, then printed.
  */
 #include "basic/interpreter/runtime.h"
 #include "lib/wildcard.h"
 
-#define ROW_MAX 160 /* longest row: the fields' widths and a 47-character name */
+#define ROW_MAX      160 /* longest row: the fields' widths and a 47-character name */
+#define MODES_WRAP   64  /* SHOW DISPLAY starts a new row of modes past this column */
+#define VALUE_COLUMN 12  /* where SHOW DISPLAY's values start, after their labels */
+
+/* The words SHOW takes, in the order of show_kind_t. */
+static const char *const words[] = { "DRIVES", "PCI", "USB", "DISPLAYS", "DISPLAY" };
+
+typedef enum {
+    SHOW_DRIVES,
+    SHOW_PCI,
+    SHOW_USB,
+    SHOW_DISPLAYS,
+    SHOW_DISPLAY,
+    SHOW_NONE, /* none of the words */
+} show_kind_t;
 
 /* A row being built. */
 typedef struct {
@@ -313,46 +327,289 @@ static void show_usb(interp_t *in, uint32_t line) {
 }
 
 /**
- * The word SixtyFour.Show is given, as the program runs: DRIVES, PCI or
- * USB, in either case; any other is ILLEGAL FUNCTION CALL.
+ * Adds a memory size in binary units, as a computer's memory is stated:
+ * 64 MB is 64 times 1024 * 1024 bytes.
+ *
+ * @param r      the row
+ * @param bytes  the size in bytes
+ */
+static void add_memory(row_t *r, uint64_t bytes) {
+    static const char *const units[] = { " KB", " MB", " GB" };
+
+    /* The largest unit that still leaves four digits or fewer. */
+    uint64_t value = bytes / 1024;
+    uint32_t unit  = 0;
+    while (value >= 10000 && unit < 2) {
+        value /= 1024;
+        unit++;
+    }
+    add_uint(r, value);
+    add(r, units[unit]);
+}
+
+/**
+ * Adds a size as WIDTHXHEIGHT, and with the depth as WIDTHXHEIGHTXDEPTH.
+ *
+ * @param r       the row
+ * @param width   pixels across
+ * @param height  pixels down
+ * @param depth   bits per pixel; 0 to leave it out
+ */
+static void add_mode(row_t *r, uint32_t width, uint32_t height, uint32_t depth) {
+    add_uint(r, width);
+    add(r, "X");
+    add_uint(r, height);
+    if (depth) {
+        add(r, "X");
+        add_uint(r, depth);
+    }
+}
+
+/**
+ * SHOW DISPLAYS: the displays with their device ID, extension, memory, the
+ * mode each shows now and its model.
  *
  * @param in    the interpreter
- * @param word  the word's expression
- * @return      its first letter, in capitals
+ * @param line  the program line, for errors
  */
-static char show_word(interp_t *in, const ast_node_t *word) {
-    static const char *const words[] = { "DRIVES", "PCI", "USB" };
-    basic_string_t          *s       = eval_string(in, word);
-    const char              *text    = string_text(s);
-    uint64_t                 length  = string_length(s);
-    char                     found   = 0;
-    for (uint32_t w = 0; w < 3 && !found; w++) {
-        uint64_t i = 0;
-        while (i < length && words[w][i] && wildcard_upper(text[i]) == words[w][i]) {
-            i++;
+static void show_displays(interp_t *in, uint32_t line) {
+    kernal_device_info_t info;
+    uint64_t             count = device(in, KERNAL_DEVICE_DISPLAY, 0, &info, line);
+
+    put_line(in, " ID            EXTENSION  MEMORY   SHOWING       MODEL");
+    for (uint64_t i = 0; i < count; i++) {
+        row_t r = { .length = 0 };
+        device(in, KERNAL_DEVICE_DISPLAY, i, &info, line);
+        add(&r, " ");
+        add(&r, info.id);
+        pad(&r, 15);
+        add(&r, info.type[0] ? info.type : "-");
+        pad(&r, 26);
+        add_memory(&r, info.size);
+        pad(&r, 35);
+        if (info.width) {
+            add_mode(&r, info.width, info.height, info.depth);
+        } else {
+            add(&r, "-");
         }
-        found = (i == length && words[w][i] == '\0') ? words[w][0] : 0;
+        pad(&r, 49);
+        add_upper(&r, info.name[0] ? info.name : "-");
+        put_row(in, &r);
+    }
+}
+
+/**
+ * Whether text is a word, letters compared in capitals.
+ *
+ * @param text    the text
+ * @param length  its length
+ * @param word    the word, in capitals
+ * @return        true if they are the same
+ */
+static bool same_word(const char *text, uint64_t length, const char *word) {
+    uint64_t i = 0;
+    while (i < length && word[i] && wildcard_upper(text[i]) == word[i]) {
+        i++;
+    }
+    return i == length && word[i] == '\0';
+}
+
+/**
+ * Finds a display by its device ID, which is compared in capitals: "pci
+ * 00:02.0" is "PCI 00:02.0".
+ *
+ * @param in    the interpreter
+ * @param id    the ID's expression
+ * @param info  receives the display's description
+ * @return      its index; an unknown ID is ILLEGAL FUNCTION CALL
+ */
+static uint64_t find_display(interp_t *in, const ast_node_t *id, kernal_device_info_t *info) {
+    basic_string_t *s     = eval_string(in, id);
+    uint64_t        count = device(in, KERNAL_DEVICE_DISPLAY, 0, info, id->line);
+    uint64_t        found = count;
+    for (uint64_t i = 0; i < count && found == count; i++) {
+        device(in, KERNAL_DEVICE_DISPLAY, i, info, id->line);
+        found = same_word(string_text(s), string_length(s), info->id) ? i : count;
     }
     string_release(in->heap, s);
-    if (!found) {
-        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, word->line);
+    if (found == count) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, id->line);
     }
     return found;
 }
 
 /**
- * SHOW DRIVES, SHOW PCI or SHOW USB; SixtyFour.Show "DRIVES" and the like.
+ * Prints one line of SHOW DISPLAY: a label in a column of its own, then
+ * the value, and empties the value for the next.
+ *
+ * @param in     the interpreter
+ * @param label  the label, such as "MODEL"
+ * @param value  the value, in capitals; empty shows as "-"
+ */
+static void put_field(interp_t *in, const char *label, row_t *value) {
+    row_t r = { .length = 0 };
+    add(&r, " ");
+    add(&r, label);
+    pad(&r, VALUE_COLUMN);
+    value->text[value->length] = '\0';
+    add(&r, value->length ? value->text : "-");
+    put_row(in, &r);
+    value->length = 0;
+}
+
+/**
+ * Adds the depths a set of KERNAL_DEPTH_* bits stands for: "8 16 32".
+ *
+ * @param r       the row
+ * @param depths  the bits
+ */
+static void add_depths(row_t *r, uint32_t depths) {
+    static const uint32_t bits[] = { 8, 16, 32 };
+    bool                  first  = true;
+    for (uint32_t i = 0; i < 3; i++) {
+        if (depths & (1u << i)) {
+            add(r, first ? "" : " ");
+            add_uint(r, bits[i]);
+            first = false;
+        }
+    }
+}
+
+/**
+ * Prints SHOW DISPLAY's modes, as many to a row as fit, a mode that is
+ * real in only some of the display's depths with those after it:
+ * "2560X1600 (8 16)". Then what other widths the display shows.
  *
  * @param in    the interpreter
- * @param node  the SHOW: text the word, or a its expression
+ * @param info  the display's modes
+ */
+static void put_modes(interp_t *in, const kernal_display_info_t *info) {
+    row_t r = { .length = 0 };
+    add(&r, " MODES");
+    pad(&r, VALUE_COLUMN);
+    for (uint32_t i = 0; i < info->mode_count && i < KERNAL_DISPLAY_MODES_MAX; i++) {
+        const kernal_display_mode_t *m = &info->modes[i];
+        if (r.length > MODES_WRAP) {
+            put_row(in, &r);
+            pad(&r, VALUE_COLUMN);
+        }
+        add(&r, r.length > VALUE_COLUMN ? " " : "");
+        add_mode(&r, m->width, m->height, 0);
+        if (m->depths != info->depths) {
+            add(&r, " (");
+            add_depths(&r, m->depths);
+            add(&r, ")");
+        }
+    }
+
+    /* Any width in steps: the listed ones are only the usual sizes. */
+    if (info->mode_count == 0) {
+        add(&r, info->width_step ? "ANY WIDTH IN STEPS OF " : "-");
+    } else if (info->width_step) {
+        put_row(in, &r);
+        pad(&r, VALUE_COLUMN);
+        add(&r, "OR ANY WIDTH IN STEPS OF ");
+    }
+    if (info->width_step) {
+        add_uint(&r, info->width_step);
+    }
+    put_row(in, &r);
+}
+
+/**
+ * SHOW DISPLAY "id": one display: what SHOW DISPLAYS lists of it, its
+ * largest mode, its depths and its modes.
+ *
+ * @param in  the interpreter
+ * @param id  the display's device ID's expression
+ */
+static void show_display(interp_t *in, const ast_node_t *id) {
+    kernal_device_info_t  info;
+    kernal_display_info_t modes;
+    uint64_t              index = find_display(in, id, &info);
+    int64_t               count = in->io->display(in->io, index, &modes);
+    if (count < 0) {
+        kernal_error(in, count, id->line);
+    }
+
+    /* The description, one line each, then the modes. */
+    row_t v = { .length = 0 };
+    add(&v, info.id);
+    put_field(in, "ID", &v);
+    add_upper(&v, info.name);
+    put_field(in, "MODEL", &v);
+    add(&v, info.type);
+    put_field(in, "EXTENSION", &v);
+    add_memory(&v, info.size);
+    put_field(in, "MEMORY", &v);
+    if (info.width) {
+        add_mode(&v, info.width, info.height, info.depth);
+    }
+    put_field(in, "SHOWING", &v);
+    add_mode(&v, modes.max_width, modes.max_height, 0);
+    put_field(in, "LARGEST", &v);
+    add_depths(&v, modes.depths);
+    put_field(in, "DEPTHS", &v);
+    put_modes(in, &modes);
+}
+
+/**
+ * The word SixtyFour.Show is given, as the program runs: DRIVES, PCI, USB,
+ * DISPLAYS or DISPLAY, in either case; any other is ILLEGAL FUNCTION CALL.
+ *
+ * @param in    the interpreter
+ * @param word  the word's expression
+ * @return      which it is
+ */
+static show_kind_t show_word(interp_t *in, const ast_node_t *word) {
+    basic_string_t *s    = eval_string(in, word);
+    show_kind_t     kind = SHOW_DRIVES;
+    while (kind < SHOW_NONE && !same_word(string_text(s), string_length(s), words[kind])) {
+        kind++;
+    }
+    string_release(in->heap, s);
+    if (kind == SHOW_NONE) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, word->line);
+    }
+    return kind;
+}
+
+/**
+ * SHOW DRIVES, PCI, USB, DISPLAYS or DISPLAY "id"; SixtyFour.Show "DRIVES"
+ * and the like. SHOW DISPLAY needs the ID, the others take none (ILLEGAL
+ * FUNCTION CALL, for SixtyFour.Show's).
+ *
+ * @param in    the interpreter
+ * @param node  the SHOW: text the word, or a its expression; b the ID
  */
 void exec_show(interp_t *in, const ast_node_t *node) {
-    char first = node->a ? show_word(in, node->a) : wildcard_upper(node->text[0]);
-    if (first == 'D') {
-        show_drives(in, node->line);
-    } else if (first == 'P') {
-        show_pci(in, node->line);
+    show_kind_t kind = SHOW_DRIVES;
+    if (node->a) {
+        kind = show_word(in, node->a);
     } else {
+        while (kind < SHOW_DISPLAY && !same_word(node->text, node->length, words[kind])) {
+            kind++;
+        }
+    }
+    if ((kind == SHOW_DISPLAY) != (node->b != NULL)) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+    }
+
+    switch (kind) {
+    case SHOW_DRIVES:
+        show_drives(in, node->line);
+        break;
+    case SHOW_PCI:
+        show_pci(in, node->line);
+        break;
+    case SHOW_USB:
         show_usb(in, node->line);
+        break;
+    case SHOW_DISPLAYS:
+        show_displays(in, node->line);
+        break;
+    default:
+        show_display(in, node->b);
+        break;
     }
 }

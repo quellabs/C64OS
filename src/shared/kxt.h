@@ -22,7 +22,7 @@
 #include <stdint.h>
 
 #define KXT_MAGIC       0x58343653u /* "S64X", in the tag */
-#define KXT_API_VERSION 2           /* 2: display_add */
+#define KXT_API_VERSION 3           /* 2: display_add; 3: display_t lists its modes */
 #define KXT_TICKS_HZ    60          /* timer ticks per second (api->ticks) */
 
 /* The calling convention of every function the KERNAL and an extension call
@@ -198,6 +198,16 @@ typedef struct {
     uint64_t start;         /* the top-left pixel's offset in VRAM */
 } display_mode_t;
 
+/* Colour depths a card shows (display_t.depths). */
+#define DISPLAY_DEPTH_8  0x1 /* 8 bits per pixel, a palette */
+#define DISPLAY_DEPTH_16 0x2 /* 16, RGB565 */
+#define DISPLAY_DEPTH_32 0x4 /* 32 */
+
+/* A size a card lists as one of its modes (display_t.sizes). */
+typedef struct {
+    uint16_t width, height; /* pixels */
+} display_size_t;
+
 /* A graphics card, as its extension adds it (api->display_add). The extension
  * keeps it alive for good. */
 typedef struct {
@@ -208,6 +218,14 @@ typedef struct {
     uint32_t  max_start_rows; /* a mode's start is at most this many of its rows in */
     device_t *device;         /* set by display_add */
     void     *unit;           /* the extension's own: passed in each request */
+
+    /* Version 3: what SHOW DISPLAY and SCREENLIST tell about it. The sizes
+     * are the ones it calls its modes; the KERNAL lists those that fit in
+     * its memory. */
+    const char           *model;      /* the card's name, such as "QEMU STANDARD VGA" */
+    uint32_t              depths;     /* DISPLAY_DEPTH_*: the depths it shows */
+    uint32_t              size_count; /* entries in sizes */
+    const display_size_t *sizes;      /* smallest first */
 } display_t;
 
 /* ---- The extension API ----------------------------------------------------- */
@@ -280,7 +298,7 @@ typedef struct {
     uint16_t vendor, product;
 } kxt_match_t;
 
-/* What an extension file starts with (its PE entry point points here). */
+/* What an extension file starts with (its ELF entry point points here). */
 struct kxt_tag {
     uint32_t           magic;    /* KXT_MAGIC */
     uint16_t           api;      /* the KXT_API_VERSION it was built for */

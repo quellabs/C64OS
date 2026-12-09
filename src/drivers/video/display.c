@@ -65,8 +65,35 @@ bool video_display_add(device_t *device, display_t *display) {
 }
 
 /**
- * Whether a bitmap can be a mode of the card's own: a width the card
- * shows exactly, within its largest mode, and room below the text screen.
+ * The depths the card shows: what its extension says from version 3 of
+ * the interface on, all three the KERNAL draws in before that.
+ *
+ * @return  DISPLAY_DEPTH_* bits
+ */
+static uint32_t card_depths(void) {
+    const kxt_tag_t *tag = card->device->extension;
+    if (tag && tag->api >= 3) {
+        return card->depths;
+    }
+    return DISPLAY_DEPTH_8 | DISPLAY_DEPTH_16 | DISPLAY_DEPTH_32;
+}
+
+/**
+ * A depth as its DISPLAY_DEPTH_* bit (the same bits as KERNAL_DEPTH_*).
+ *
+ * @param depth  bits per pixel
+ * @return       its bit; 0 for a depth no card shows
+ */
+static uint32_t depth_bit(uint32_t depth) {
+    return depth == 8    ? DISPLAY_DEPTH_8
+           : depth == 16 ? DISPLAY_DEPTH_16
+           : depth == 32 ? DISPLAY_DEPTH_32
+                         : 0;
+}
+
+/**
+ * Whether a bitmap can be a mode of the card's own: a depth and a width the
+ * card shows exactly, within its largest mode, and room below the text screen.
  *
  * @param width   pixels across
  * @param height  pixels down
@@ -79,8 +106,79 @@ bool display_can_show(uint32_t width, uint32_t height, uint32_t depth) {
     }
 
     uint64_t bytes = (uint64_t)width * (depth / 8) * height;
-    return width % card->width_step == 0 && width <= card->max_width && height <= card->max_height
-           && bytes <= text_mode.start;
+    return (card_depths() & depth_bit(depth)) && width % card->width_step == 0
+           && width <= card->max_width && height <= card->max_height && bytes <= text_mode.start;
+}
+
+/**
+ * How many displays there are: the card, or else the firmware's screen.
+ * A second card is not taken (video_display_add), so it is not one.
+ *
+ * @return  1
+ */
+int64_t video_display_count(void) {
+    return 1;
+}
+
+/**
+ * Describes the display the screen is on, for SHOW DISPLAYS.
+ *
+ * @param out  receives the description
+ */
+void video_display_get(video_display_t *out) {
+    const video_info_t *v = video_info();
+    if (!card) {
+        *out =
+            (video_display_t){ "GOP", "", "UEFI FRAMEBUFFER", v->memory, v->width, v->height, 32 };
+        return;
+    }
+
+    /* Until the first refresh has set a mode, the card shows the text screen's. */
+    const kxt_tag_t      *tag  = card->device->extension;
+    const display_mode_t *mode = shown.width ? &shown : &text_mode;
+    *out                       = (video_display_t){
+        .id        = card->device->id,
+        .extension = tag ? tag->name : "",
+        .model     = tag && tag->api >= 3 && card->model ? card->model : "",
+        .memory    = card->vram_size,
+        .width     = mode->width,
+        .height    = mode->height,
+        .depth     = mode->depth,
+    };
+}
+
+/**
+ * The modes of the display the screen is on: the sizes its extension
+ * names, each with the depths a bitmap of that size is a real mode in.
+ * The firmware's screen has none: every bitmap there is drawn into it.
+ *
+ * @param info  receives the modes, cleared first
+ */
+void video_display_modes(kernal_display_info_t *info) {
+    memset(info, 0, sizeof *info);
+    if (!card) {
+        info->max_width  = video_info()->width;
+        info->max_height = video_info()->height;
+        info->depths     = KERNAL_DEPTH_32;
+        return;
+    }
+
+    info->max_width  = card->max_width;
+    info->max_height = card->max_height;
+    info->width_step = card->width_step;
+    info->depths     = card_depths();
+    if (!card->device->extension || card->device->extension->api < 3 || !card->sizes) {
+        return; /* an extension that names no modes */
+    }
+    for (uint32_t i = 0; i < card->size_count && info->mode_count < KERNAL_DISPLAY_MODES_MAX; i++) {
+        uint32_t w = card->sizes[i].width, h = card->sizes[i].height, depths = 0;
+        for (uint32_t depth = 8; depth <= 32; depth *= 2) {
+            depths |= display_can_show(w, h, depth) ? depth_bit(depth) : 0;
+        }
+        if (depths) {
+            info->modes[info->mode_count++] = (kernal_display_mode_t){ w, h, depths, 0 };
+        }
+    }
 }
 
 /**

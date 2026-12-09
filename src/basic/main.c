@@ -460,6 +460,19 @@ static int64_t io_device(basic_io_t *io, int kind, uint64_t index, kernal_device
 }
 
 /**
+ * Describes a display's modes.
+ *
+ * @param io     the machine
+ * @param index  which display
+ * @param info   receives its modes
+ * @return       the number of displays, or a KERNAL_ERR_* code
+ */
+static int64_t io_display(basic_io_t *io, uint64_t index, kernal_display_info_t *info) {
+    (void)io;
+    return k_display(index, info);
+}
+
+/**
  * Shows text or the bitmap.
  *
  * @param io    the machine
@@ -555,6 +568,7 @@ static basic_io_t machine = {
     .drive_info  = io_drive_info,
     .run         = io_run,
     .device      = io_device,
+    .display     = io_display,
     .gfx_mode    = io_gfx_mode,
     .gfx_set     = io_gfx_set,
     .gfx_surface = io_gfx_surface,

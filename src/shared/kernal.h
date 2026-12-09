@@ -66,6 +66,7 @@ enum kernal_call {
     KERNAL_CLOCK,     /* int64 clock(kernal_clock_t *now): 0, or an error */
     KERNAL_CURSOR_SHOW, /* int cursor_show(int show): shows (1) or hides (0) the text
                            cursor, -1 leaves it; whether it showed before, 1 or 0 */
+    KERNAL_DISPLAY,     /* int64 display(uint64 index, kernal_display_info_t *info): count */
     KERNAL_CALL_COUNT
 };
 
@@ -105,6 +106,14 @@ enum kernal_error {
 #define KERNAL_DEVICE_PCI      1 /* a PCI device */
 #define KERNAL_DEVICE_USB      2 /* a USB device */
 #define KERNAL_DEVICE_USB_HOST 3 /* a USB host controller: only counted */
+#define KERNAL_DEVICE_DISPLAY  4 /* a display: a graphics card, or the firmware's screen */
+
+/* Colour depths, as bits in kernal_display_info_t and kernal_display_mode_t. */
+#define KERNAL_DEPTH_8  0x1 /* 8 bits per pixel, a palette */
+#define KERNAL_DEPTH_16 0x2 /* 16, RGB565 */
+#define KERNAL_DEPTH_32 0x4 /* 32, 0x00RRGGBB */
+
+#define KERNAL_DISPLAY_MODES_MAX 32 /* modes kernal_display_info_t lists at most */
 
 /* How KERNAL_OPEN_MODE opens a file. */
 #define KERNAL_MODE_READ   0 /* read; the file must exist (as KERNAL_OPEN) */
@@ -142,20 +151,47 @@ typedef struct {
  * SHOW lays out. Which fields count depends on the kind; the others are
  * zero or empty. Text is cut short if it does not fit. */
 typedef struct {
-    uint64_t size;            /* DISK: bytes */
+    uint64_t size;            /* DISK: bytes; DISPLAY: its memory in bytes */
     uint16_t vendor, product; /* PCI: vendor and device ID; USB: vendor and product ID */
     uint8_t  bus, dev, fn;    /* PCI: where it is, written bus:dev.fn */
     uint8_t  class_code;      /* PCI, USB: the class code */
     uint8_t  subclass;        /* PCI, USB */
     uint8_t  prog_if;         /* PCI: programming interface; USB: protocol */
-    char     type[24];        /* DISK: controller ("NVME"); PCI, USB: the class by name, or "" */
+    char     type[24];        /* DISK: controller ("NVME"); PCI, USB: the class by name, or "";
+                                 DISPLAY: the extension that drives it, or "" */
     char     vendor_name[16]; /* PCI: the vendor by name, or "" */
     char     place[24];       /* USB: controller, root port and hub ports, as "1-2.3" */
     char     speed[8];        /* USB: "HIGH", "SUPER", ... */
     char     table[8];        /* DISK: partition table, "GPT", "MBR" or "NONE" */
     char     letters[56];     /* DISK: the drive letters on it, as "A B", or "" */
-    char     name[48];        /* DISK: the model; USB: product name, else manufacturer */
+    char     name[48];        /* DISK, DISPLAY: the model; USB: product name, else manufacturer */
+    char     id[24];          /* DISPLAY: its device ID, "PCI 00:02.0", or "GOP" */
+    uint32_t width, height;   /* DISPLAY: the mode it shows now; 0 if none */
+    uint32_t depth;           /* DISPLAY: that mode's bits per pixel */
+    uint32_t reserved;
 } kernal_device_info_t;
+
+/* A mode a display can show: a size, and the depths it shows it in. */
+typedef struct {
+    uint32_t width, height; /* pixels */
+    uint32_t depths;        /* KERNAL_DEPTH_* */
+    uint32_t reserved;
+} kernal_display_mode_t;
+
+/* A display, as KERNAL_DISPLAY describes it: what its modes are. Index n is
+ * the same display as KERNAL_DEVICE_DISPLAY's n. A bitmap of a size and
+ * depth listed here is a real mode of the card; any other is kept in RAM
+ * and drawn scaled into the screen. */
+typedef struct {
+    uint32_t              max_width; /* the largest mode, in pixels */
+    uint32_t              max_height;
+    uint32_t              width_step; /* any width that is a multiple of this, up to
+                                         max_width, is shown exactly; 0: only those listed */
+    uint32_t              depths;     /* KERNAL_DEPTH_*: the depths it shows */
+    uint32_t              mode_count; /* entries used in modes */
+    uint32_t              reserved;
+    kernal_display_mode_t modes[KERNAL_DISPLAY_MODES_MAX]; /* smallest first */
+} kernal_display_info_t;
 
 /* A drive, as KERNAL_DRIVE_INFO describes it. */
 typedef struct {

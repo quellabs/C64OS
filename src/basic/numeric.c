@@ -335,6 +335,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
         return TOK_ULONG;
     case TOK_VALINT:
     case TOK_IMAGEINFO:
+    case TOK_SCREENLIST:
         return TOK_LONG;
     case TOK_FILEATTR:
     case TOK_LEN:

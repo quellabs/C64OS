@@ -417,6 +417,7 @@ bool token_runtime(token_type_t type) {
     case TOK_DIR:
     case TOK_EOF:
     case TOK_SCREENPTR:
+    case TOK_SCREENLIST:
     case TOK_ERFN:
     case TOK_ERL:
     case TOK_ERMN:

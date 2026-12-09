@@ -1402,7 +1402,7 @@ static const kxt_match_t matches[] = {
     { 0 },
 };
 
-/* The tag: the file's PE entry point points here (build.ps1 links with -e kxt_tag). */
+/* The tag: the file's ELF entry point points here (build.ps1 links with -e kxt_tag). */
 const kxt_tag_t kxt_tag = {
     .magic    = KXT_MAGIC,
     .api      = KXT_API_VERSION,

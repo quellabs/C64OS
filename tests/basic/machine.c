@@ -328,6 +328,10 @@ static const kernal_device_info_t usb_devices[] = {
     { .place = "1-1", .speed = "HIGH", .vendor = 0x0627, .product = 0x0001,
       .type = "HID", .name = "QEMU USB Tablet" },
 };
+static const kernal_device_info_t displays[] = {
+    { .id = "PCI 00:02.0", .type = "BOCHSVBE", .size = 16 * 1024 * 1024,
+      .name = "QEMU Standard VGA", .width = 1280, .height = 800, .depth = 32 },
+};
 
 /**
  * Describes the pretend hardware.
@@ -340,9 +344,9 @@ static const kernal_device_info_t usb_devices[] = {
  */
 static int64_t io_device(basic_io_t *io, int kind, uint64_t index, kernal_device_info_t *info) {
     (void)io;
-    const kernal_device_info_t *list[]  = { disks, pci_devices, usb_devices, NULL };
-    const uint64_t              count[] = { 1, 2, 1, 1 };
-    if (kind < 0 || kind > KERNAL_DEVICE_USB_HOST) {
+    const kernal_device_info_t *list[]  = { disks, pci_devices, usb_devices, NULL, displays };
+    const uint64_t              count[] = { 1, 2, 1, 1, 1 };
+    if (kind < 0 || kind > KERNAL_DEVICE_DISPLAY) {
         return KERNAL_ERR_BAD_ARGUMENT;
     }
 
@@ -352,6 +356,32 @@ static int64_t io_device(basic_io_t *io, int kind, uint64_t index, kernal_device
         *info = list[kind][index];
     }
     return (int64_t)count[kind];
+}
+
+/**
+ * Describes the pretend display's modes: three named sizes, not in order
+ * (SCREENLIST sorts them), the largest only in 8 bits, and any width in
+ * steps of 8.
+ *
+ * @param io     the machine
+ * @param index  which display
+ * @param info   receives its modes
+ * @return       the number of displays
+ */
+static int64_t io_display(basic_io_t *io, uint64_t index, kernal_display_info_t *info) {
+    (void)io;
+    memset(info, 0, sizeof *info);
+    if (index == 0) {
+        *info = (kernal_display_info_t){
+            .max_width  = 2560,
+            .max_height = 1600,
+            .width_step = 8,
+            .depths     = KERNAL_DEPTH_8 | KERNAL_DEPTH_16 | KERNAL_DEPTH_32,
+            .mode_count = 3,
+            .modes      = { { 640, 480, 7, 0 }, { 320, 200, 7, 0 }, { 2560, 1600, 1, 0 } },
+        };
+    }
+    return 1;
 }
 
 /**
@@ -474,6 +504,7 @@ basic_io_t machine_io = {
     .drive_info  = drive_info,
     .run         = io_run,
     .device      = io_device,
+    .display     = io_display,
     .gfx_mode    = io_gfx_mode,
     .gfx_set     = io_gfx_set,
     .gfx_surface = io_gfx_surface,

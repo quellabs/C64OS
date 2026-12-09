@@ -48,6 +48,33 @@ static const kxt_api_t *api;
 static volatile uint8_t *regs;
 static display_t         card;
 
+/* The sizes SHOW DISPLAY and SCREENLIST name as the card's modes: the
+ * usual ones of PC screens. The card shows any width that is a multiple
+ * of 8 as well (width_step); the KERNAL keeps those that fit. */
+static const display_size_t sizes[] = {
+    { 320,  200  },
+    { 320,  240  },
+    { 400,  300  },
+    { 512,  384  },
+    { 640,  400  },
+    { 640,  480  },
+    { 800,  600  },
+    { 1024, 768  },
+    { 1152, 864  },
+    { 1280, 720  },
+    { 1280, 800  },
+    { 1280, 960  },
+    { 1280, 1024 },
+    { 1440, 900  },
+    { 1600, 900  },
+    { 1600, 1200 },
+    { 1680, 1050 },
+    { 1920, 1080 },
+    { 1920, 1200 },
+    { 2560, 1440 },
+    { 2560, 1600 },
+};
+
 /**
  * Reads a DISPI register.
  *
@@ -214,6 +241,12 @@ static KXT_CALL bool start(const kxt_api_t *kernal, device_t *device) {
     card.width_step = 8;
     read_maxima();
     card.max_start_rows = card.max_height;
+
+    /* What SHOW DISPLAY and SCREENLIST tell about it. */
+    card.model      = "QEMU STANDARD VGA";
+    card.depths     = DISPLAY_DEPTH_8 | DISPLAY_DEPTH_16 | DISPLAY_DEPTH_32;
+    card.sizes      = sizes;
+    card.size_count = sizeof sizes / sizeof sizes[0];
     return api->display_add(device, &card);
 }
 
@@ -226,7 +259,7 @@ static const kxt_match_t matches[] = {
     { 0 },
 };
 
-/* The tag: the file's PE entry point points here (build.ps1 links with -e kxt_tag). */
+/* The tag: the file's ELF entry point points here (build.ps1 links with -e kxt_tag). */
 const kxt_tag_t kxt_tag = {
     .magic    = KXT_MAGIC,
     .api      = KXT_API_VERSION,

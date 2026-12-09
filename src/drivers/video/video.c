@@ -252,6 +252,7 @@ void video_refresh(void) {
 bool video_init(const framebuffer_t *framebuffer) {
     info.width  = framebuffer->width;
     info.height = framebuffer->height;
+    info.memory = framebuffer->size;
     format      = framebuffer->format;
     pitch       = framebuffer->pitch;
 

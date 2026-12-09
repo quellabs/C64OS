@@ -3,6 +3,7 @@
 #include "drivers/drives.h"
 #include "drivers/pci.h"
 #include "drivers/usb/usb.h"
+#include "drivers/video/video.h"
 #include "fs/partitions.h"
 #include "fs/volumes.h"
 #include "lib/lib.h"
@@ -117,6 +118,40 @@ static void describe_usb(size_t index, kernal_device_info_t *info) {
 }
 
 /**
+ * Describes the display the screen is on.
+ *
+ * @param info  receives the description
+ */
+static void describe_display(kernal_device_info_t *info) {
+    video_display_t d;
+    video_display_get(&d);
+
+    copy_text(info->id, sizeof info->id, d.id);
+    copy_text(info->type, sizeof info->type, d.extension);
+    copy_text(info->name, sizeof info->name, d.model);
+    info->size   = d.memory;
+    info->width  = d.width;
+    info->height = d.height;
+    info->depth  = d.depth;
+}
+
+/**
+ * KERNAL_DISPLAY: how many displays there are, and the modes of one of
+ * them (the same one as KERNAL_DEVICE_DISPLAY's index).
+ *
+ * @param index  which display, from 0; past the last, info is only cleared
+ * @param info   receives its modes, cleared first
+ * @return       the number of displays
+ */
+int64_t devices_display(uint64_t index, kernal_display_info_t *info) {
+    memset(info, 0, sizeof *info);
+    if (index < (uint64_t)video_display_count()) {
+        video_display_modes(info);
+    }
+    return video_display_count();
+}
+
+/**
  * KERNAL_DEVICE: how many devices of a kind there are, and a description
  * of one of them.
  *
@@ -146,6 +181,12 @@ int64_t devices_info(int kind, uint64_t index, kernal_device_info_t *info) {
             describe_usb(index, info);
         }
         return (int64_t)usb_device_count();
+    }
+    if (kind == KERNAL_DEVICE_DISPLAY) {
+        if (index < (uint64_t)video_display_count()) {
+            describe_display(info);
+        }
+        return video_display_count();
     }
     return kind == KERNAL_DEVICE_USB_HOST ? (int64_t)usb_controller_count()
                                           : KERNAL_ERR_BAD_ARGUMENT;

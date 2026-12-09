@@ -106,7 +106,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 26 | `k_gfx_mode(mode)` | show text or the bitmap |
 | 27 | `k_gfx_info(&info)` | bitmap size and depth, text size, current mode |
 | 28 | `k_gfx_set(width, height, depth)` | give the bitmap a new size and depth (8, 16 or 32 bits) |
-| 29 | `k_device(kind, index, &info)` | how many drives, PCI or USB devices there are (`KERNAL_DEVICE_*`), and one's description |
+| 29 | `k_device(kind, index, &info)` | how many drives, PCI or USB devices or displays there are (`KERNAL_DEVICE_*`), and one's description |
 | 30 | `k_open_mode(path, mode)` | open a file to read, write, append or update: a handle |
 | 31 | `k_write(handle, buf, size)` | write to a file: bytes written |
 | 32 | `k_delete(path)` | delete a file |
@@ -115,6 +115,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 35 | `k_rmdir(path)` | remove an empty directory |
 | 36 | `k_clock(&now)` | the real-time clock's date and time, a `kernal_clock_t` |
 | 37 | `k_cursor_show(show)` | show (1) or hide (0) the text cursor, or leave it (-1): whether it showed before. A program's end puts it back as its caller had it |
+| 38 | `k_display(index, &info)` | how many displays there are, and one's modes (`kernal_display_info_t`): its largest, its depths, the width step and the sizes that are real modes, each with its depths |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,

@@ -2,8 +2,9 @@
 
 *Partly built. The Bochs VBE extension (`src/kxt/bochsvbe`, `BOCHSVBE.KXT`)
 and native bitmaps work: a bitmap the card can show is a real video mode in
-its memory. Still to come: tracking written pages for offscreen bitmaps
-(they are still compared row by row on every tick), `SCREENLIST`,
+its memory. `SHOW DISPLAYS`, `SHOW DISPLAY` and `SCREENLIST` list the
+modes. Still to come: tracking written pages for offscreen bitmaps
+(they are still compared row by row on every tick),
 `SCREENLOCK`, `SCREENSYNC`, pages, and the GOP driver's copy on a switch.
 With the GOP driver every bitmap is offscreen, as before.*
 
@@ -29,8 +30,19 @@ start), and is then sent two commands:
   pitch, and where in VRAM the picture starts),
 - `CMD_DISPLAY_PALETTE`: set palette entries, for 8-bit modes.
 
-Which modes the card can show is worked out in the KERNAL from the
-`display_t` for now; a command that lists them comes with `SCREENLIST`.
+Since version 3 of the interface the `display_t` also names the card
+(`model`), the depths it shows and the sizes it calls its modes: for the
+Bochs card the usual PC sizes, from 320x200 to 2560x1600. The KERNAL lists
+those it can place below the text screen in VRAM, each with the depths it
+fits in (`KERNAL_DISPLAY`, `k_display`). They are only the usual sizes: the
+card shows any width in steps of 8, and a bitmap of such a size is a real
+mode as well.
+
+Modes are a property of the card, so BASIC shows them per display: `SHOW
+DISPLAYS` lists the displays, with the mode each shows now, and `SHOW
+DISPLAY "PCI 00:02.0"` one display, by its device ID, with its modes.
+Without a display extension the one display is the firmware's screen, ID
+`GOP`, which lists no modes: every bitmap is drawn into it.
 
 The video code above it (text, bitmap, the tick) does not know which extension
 it talks to. There are two ways to the monitor:
@@ -188,9 +200,9 @@ When a program ends, its caller's mode and bitmap come back the same way.
 - `SCREEN` and `SCREENRES` set a real mode where the card can show it, and
   fall back to an offscreen bitmap where it cannot, so every size from 8 to
   4096 pixels each way keeps working.
-- `SCREENLIST` lists the real modes the extension offers for a depth: a fixed
-  list of common sizes (320x200 to 1920x1080) that fit in VRAM. With the
-  GOP driver, only the screen's own size.
+- `SCREENLIST` lists the real modes of the display in a depth, as fbc
+  does (`width SHL 16 OR height`, smallest first). With the GOP driver
+  there are none yet.
 - `SCREENLOCK` and `SCREENUNLOCK` hold back the drawing of an offscreen
   bitmap: while the screen is locked the tick does not draw it, and
   unlocking shows everything drawn meanwhile at once, so a frame shows
