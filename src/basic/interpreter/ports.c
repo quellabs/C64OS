@@ -1,9 +1,9 @@
 /*
  * INP, OUT and WAIT (docs/basic.md, "Ports"). A program reaches no
  * hardware, but while a graphics mode is shown the VGA ports FreeBASIC's
- * graphics emulate work as there (gfxlib2, gfx_vgaemu.c): reading &H3DA
- * waits for the next frame and gives 8, its bit 3 (the VGA's "in vertical
- * retrace"), and at 8 bits &H3C7, &H3C8 and &H3C9 read and write the
+ * graphics emulate work as there (gfxlib2, gfx_vgaemu.c): &H3DA's bit 3
+ * (the VGA's "in vertical retrace") is set at the next frame and clear
+ * after, in turn (retrace: not fbc's, which is always set), and at 8 bits &H3C7, &H3C8 and &H3C9 read and write the
  * palette, an entry as three 6-bit levels, red first. Any other port is
  * NO PRIVILEGES, as fbc's on a system that keeps programs from the ports:
  * INP gives its number, negated, and sets ERR; OUT and WAIT stop.
@@ -29,6 +29,27 @@ static void next_level(graphics_t *g) {
 }
 
 /**
+ * Reads &H3DA. Its bit 3 is set during the vertical retrace and clear the
+ * rest of the time, as on a VGA: reads alternate, and the read that finds
+ * it set comes at the next frame; the first after a mode is set finds it
+ * clear. So both WAIT &H3DA, 8 and QB's WAIT &H3DA, 8, 8 end, where fbc's
+ * always gives 8 and never ends the second (docs/fbc-bug-wait-3da.md).
+ *
+ * @param in  the interpreter
+ * @return    8 in the retrace, else 0
+ */
+static int64_t retrace(interp_t *in) {
+    graphics_t *g   = &in->graphics;
+    bool        set = g->retrace;
+    g->retrace      = !set;
+    if (!set) {
+        return 0;
+    }
+    in->io->gfx_sync(in->io);
+    return 8;
+}
+
+/**
  * Reads a port, if it is one the graphics mode emulates.
  *
  * @param in    the interpreter
@@ -41,8 +62,7 @@ static int64_t port_in(interp_t *in, uint32_t port) {
         return -1;
     }
     if (port == PORT_STATUS) {
-        in->io->gfx_sync(in->io);
-        return 8;
+        return retrace(in);
     }
     if (port != PORT_DAC_DATA || g->surface.depth > 8) {
         return -1;

@@ -5569,9 +5569,19 @@ static void test_pages(void) {
  * fbc's, and NO PRIVILEGES for any other.
  */
 static void test_ports(void) {
-    /* &H3DA waits for the next frame and gives bit 3. */
+    /* &H3DA's bit 3: clear after a mode is set, then set at the next
+     * frame, and clear after it, in turn. */
     CHECK(prints("SCREEN 13\nPRINT INP(&H3DA)\nWAIT &H3DA, 8",
-                 "<GFX 320x200x8><MODE 1><00000F/000000><SYNC> 8\n<SYNC>"));
+                 "<GFX 320x200x8><MODE 1><00000F/000000> 0\n<SYNC>"));
+    CHECK(prints("SCREEN 13\nPRINT INP(&H3DA); INP(&H3DA); INP(&H3DA)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000> 0<SYNC> 8 0\n"));
+
+    /* QB's vsync: out of the retrace, then into the next: one frame
+     * (fbc's never ends, docs/fbc-bug-wait-3da.md). */
+    CHECK(prints("SCREEN 13\nWAIT &H3DA, 8, 8\nWAIT &H3DA, 8\nPRINT \"OK\"",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><SYNC>OK\n"));
+    CHECK(prints("SCREEN 13\nDO WHILE INP(&H3DA) AND 8: LOOP\nDO UNTIL INP(&H3DA) AND 8: LOOP",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><SYNC>"));
 
     /* The palette, three 6-bit levels an entry, red first. */
     CHECK(prints("SCREEN 13\nOUT &H3C8, 1: OUT &H3C9, 63: OUT &H3C9, 0: OUT &H3C9, 32\n"
@@ -5585,10 +5595,10 @@ static void test_ports(void) {
     CHECK(stops("WAIT &H3DA, 8", BASIC_ERR_NO_PRIVILEGES, 1));
     CHECK(stops("SCREENRES 32, 32, 32\nOUT &H3C8, 1", BASIC_ERR_NO_PRIVILEGES, 2));
 
-    /* A WAIT that is never met, as fbc's &H3DA, 8, 8, until STOP. */
+    /* A WAIT that is never met (no bit of 0 is ever set) waits until STOP. */
     reset();
     machine_add_key(KEY_STOP);
-    CHECK(!execute("SCREEN 13\nWAIT &H3DA, 8, 8", false) && errors.code == BASIC_ERR_BREAK
+    CHECK(!execute("SCREEN 13\nWAIT &H3DA, 0", false) && errors.code == BASIC_ERR_BREAK
           && errors.line == 2);
     interp_clear(&interp);
 }

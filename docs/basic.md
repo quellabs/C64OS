@@ -2154,7 +2154,7 @@ programs:
 
 | Port | Does |
 |---|---|
-| `INP(&H3DA)` | waits for the next frame and gives 8: bit 3, the VGA's "in vertical retrace". `WAIT &H3DA, 8` waits for the next frame |
+| `INP(&H3DA)` | bit 3, the VGA's "in vertical retrace": clear (0) and set (8) in turn, the first read after `SCREEN` or `SCREENRES` clear; a read that finds it set waits for the next frame first. `WAIT &H3DA, 8` waits for the next frame, and so does QB's `WAIT &H3DA, 8, 8: WAIT &H3DA, 8` |
 | `OUT &H3C8, n` / `OUT &H3C7, n` | picks palette entry `n` to write / read (8-bit modes) |
 | `OUT &H3C9, level` / `INP(&H3C9)` | writes / reads the entry's red, green and blue in turn, each 0-63 (the DAC's 6 bits); after blue the next entry |
 
@@ -2167,9 +2167,7 @@ programs:
 Any other port, a palette port at 16 or 32 bits, and every port in text
 mode is hardware no program reaches: `?NO PRIVILEGES ERROR`, as with
 FreeBASIC on a system that keeps programs from the ports. `OUT` and
-`WAIT` stop for it; `INP` gives -8 and sets `ERR` to 8. As in FreeBASIC,
-`&H3DA` always gives 8, so `WAIT &H3DA, 8, 8` (wait until the retrace is
-over) waits until STOP.
+`WAIT` stop for it; `INP` gives -8 and sets `ERR` to 8.
 
 ### Images
 
@@ -3294,6 +3292,9 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   for a constant.
 - `CSIGN` of a string in quotes leaves the string as it is; fbc reads it
   into a `BYTE`.
+- Port `&H3DA`'s bit 3 is set and clear in turn, as on a VGA, so QB's
+  `WAIT &H3DA, 8, 8` ends; fbc's is always set, and that `WAIT` never
+  ends. Not reported yet: docs/fbc-bug-wait-3da.md is the report.
 - A record's starting value with a string for a numeric field, such as
   `DIM v AS Vec = ("A", 2)` or `= ("A")`, is `?INVALID DATA TYPES
   ERROR`. fbc gives other errors, or drops the string.

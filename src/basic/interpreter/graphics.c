@@ -158,6 +158,7 @@ static void open_mode(interp_t *in, int64_t width, int64_t height, int64_t depth
     g->page_size = info.page_size;
     g->work = g->visible = 0;
     g->dac_index = g->dac_part = g->dac_levels = 0;
+    g->retrace                                 = false;
 
     /* Text mode's colours are kept for when it comes back. */
     if (!g->shown) {

@@ -95,6 +95,7 @@ typedef struct {
     /* The VGA's palette ports, &H3C7 to &H3C9 (ports.c): the entry, which
      * of its red, green and blue is next, and the levels written so far. */
     uint32_t dac_index, dac_part, dac_levels;
+    bool     retrace; /* the next read of &H3DA finds bit 3 set, at the next frame */
 
     /* SCREENLIST's list: the display's real modes in one depth, as
      * width SHL 16 OR height, smallest first, and the next to give. */
