@@ -67,7 +67,7 @@ static void expect_procedure_name(parser_t *p) {
 static ast_node_t *procedure_name(parser_t *p, token_type_t keyword) {
     ast_kind_t kind = keyword == TOK_FUNCTION ? AST_FUNCTION : AST_SUB;
     token_t    t    = lexer_peek(&p->lx);
-    if (token_file_bi(t.type)) {
+    if (token_declared(t.type)) {
         parser_raise(p, BASIC_ERR_RETURN_TYPE_MISMATCH, t.line); /* SUB filelen */
     }
     expect_procedure_name(p);
@@ -558,7 +558,7 @@ static ast_node_t *named_declaration(parser_t *p, token_t t, bool member) {
     /* A keyword proper is no name for it (FreeBASIC: DUPLICATED DEFINITION),
      * nor is one of file.bi's functions once declared (runtime_declaration). */
     token_t name = lexer_peek(&p->lx);
-    if (token_reserved(name.type) || (!member && token_file_bi(name.type))) {
+    if (token_reserved(name.type) || (!member && token_declared(name.type))) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, name.line);
     }
     rule_expect_unsuffixed(p, t.type);
@@ -571,7 +571,9 @@ static ast_node_t *named_declaration(parser_t *p, token_t t, bool member) {
     node->text       = p->lx.source + name.offset;
     node->length     = name.length;
     procedure_attributes(p, node);
-    node->a = rule_parameters(p);
+    p->prototype = true;
+    node->a      = rule_parameters(p);
+    p->prototype = false;
     if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);
     } else if (t.type == TOK_FUNCTION) {

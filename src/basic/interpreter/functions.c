@@ -458,6 +458,9 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
     case TOK_TIME:
     case TOK_DATE:
         return clock_text(in, node);
+    case TOK_MONTHNAME:
+    case TOK_WEEKDAYNAME:
+        return datetime_name(in, node);
     case TOK_CURDIR:
     case TOK_CD:
     case TOK_DRIVE:
@@ -678,6 +681,9 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node) {
     }
     if (node->op == TOK_ERFN || node->op == TOK_ERMN) {
         return interp_error_name(in, node->op == TOK_ERMN);
+    }
+    if (token_datetime_bi(node->op)) {
+        return datetime_function(in, node);
     }
     if (node->op == TOK_VAL || node->op == TOK_VALINT || node->op == TOK_VALLNG
         || node->op == TOK_VALUINT || node->op == TOK_VALULNG) {

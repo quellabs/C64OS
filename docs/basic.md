@@ -2727,6 +2727,61 @@ instead of stopping the program:
 IF PUT(#1, , x) <> 0 THEN PRINT "CANNOT WRITE"
 ```
 
+## Dates and times
+
+`#include "datetime.bi"` reads FreeBASIC's own header from drive A's
+`BASIC` folder, as `file.bi` is read (see [Drives and files](#drives-and-files)):
+its `DECLARE`s make its functions known from there on, with its
+constants (`fbSunday` to `fbSaturday`, `fbFirstJan1`, `fbFirstFourDays`,
+`fbFirstFullWeek`, `fbUseSystem`). Without it, and at `READY.`, `DAY`,
+`MONTH`, `YEAR`, `NOW` and the others are ordinary names. Once declared,
+one may not name a variable, `CONST` or parameter (`?DUPLICATED
+DEFINITION ERROR`, as in fbc), but may name a field, a `TYPE` or a
+`DECLARE`'s parameter, as `datetime.bi` itself names `MonthName`'s
+`month`.
+
+They work on FreeBASIC's **date serial numbers**: the days since 30
+December 1899, with the time of day as the fraction (`0.5` is noon), as
+`FILEDATETIME` gives them. They work as fbc's run-time library does
+without a locale: a date is written month first, names are English, a
+week starts on Sunday and the year's first week is the one with 1
+January, where fbc would ask the system.
+
+| Function | Gives |
+|---|---|
+| `DATESERIAL(y, m, d)` | the serial number of a date, a `LONG`; a month or day out of range carries over (`DATESERIAL(2000, 13, 1)` is 1 January 2001, day 0 the last day of the month before) |
+| `TIMESERIAL(h, m, s)` | the fraction of a day a time is, a `DOUBLE`; parts out of range carry over too |
+| `NOW` | the clock's date and time as a serial number |
+| `YEAR(x)`, `MONTH(x)`, `DAY(x)` | the date's parts of a serial number, `LONG`s |
+| `HOUR(x)`, `MINUTE(x)`, `SECOND(x)` | the time's parts; between 0 and -1 (before 30 December 1899) the fraction counts forward, as in QB, before that back from midnight |
+| `WEEKDAY(x [, first])` | the day of the week, 1 to 7: 1 for the first day of the week, `first` (1 `fbSunday`, the default, to 7 `fbSaturday`) |
+| `DATEVALUE(text)`, `TIMEVALUE(text)` | the date's serial number, the time's fraction, read from text; 0 with `ERR` 1 if there is none, else `ERR` 0 |
+| `ISDATE(text)` | -1 if `DATEVALUE` would read a date from the text, else 0 |
+| `DATEADD(interval, n, x)` | the serial number `n` intervals on (`n` cut to a whole number toward 0); a month or year on keeps the day within the month (31 January plus a month is 29 February 2000) |
+| `DATEPART(interval, x [, first [, week1]])` | one part of a serial number, a `LONG` |
+| `DATEDIFF(interval, x1, x2 [, first [, week1]])` | how many intervals from `x1` to `x2`, a `LONGINT` |
+| `MONTHNAME(m [, short])`, `WEEKDAYNAME(d [, short [, first]])` | the month's or day's name (`"January"`, `"Sunday"`), its first three letters if `short` is not 0; out of range `""` with `ERR` 1 |
+
+An interval is written as in FreeBASIC, in small letters: `"yyyy"`
+years, `"q"` quarters, `"m"` months, `"y"` or `"d"` days, `"w"` weekdays
+(`DATEDIFF`: weeks, one less where the later day's weekday comes before
+the earlier's), `"ww"` weeks of the year, `"h"` hours, `"n"` minutes, `"s"`
+seconds. Another is 0 with `ERR` 1 (`DATEADD` then gives the serial
+number, to the whole second). `week1` says which week is the year's first:
+1 (`fbFirstJan1`, the default) the one with 1 January, 2
+(`fbFirstFourDays`) the first with four days of the year, 3
+(`fbFirstFullWeek`) the first whole one.
+
+`DATEVALUE` and `ISDATE` read a date as `"m/d/y"`, `"m-d-y"` or
+`"m.d.y"`, `"d Month[,] y"`, `"d. Month y"` or `"Month d, y"`, the month
+named in full or by its first three letters (and a dot), written as
+`January` is; a year of two digits is in the 1900s. `TIMEVALUE` reads
+`"h:m[:s]"`, with `AM` or `PM` if the hour is 1 to 12, or `"h AM"`. A date
+and a time may both be there, either first, a comma between them;
+nothing but spaces may follow.
+
+Each may be called as a statement, its value let go: `MONTHNAME 3`.
+
 ## Data in the program
 
 ```basic
@@ -2881,7 +2936,8 @@ A file is included again each time it is named, as in FreeBASIC, unless
 (the current directory, unless it starts with `/`) is looked for in the
 `BASIC` folder of drive A, whichever drive is selected, as fbc looks in
 its `inc` folder. FreeBASIC 1.10.1's own headers are there, as fbc has
-them: `file.bi` (see [Drives and files](#drives-and-files)), `dir.bi`
+them: `file.bi` (see [Drives and files](#drives-and-files)),
+`datetime.bi` (see [Dates and times](#dates-and-times)), `dir.bi`
 (`fbDirectory` and the other attributes) and `fblimits.bi`
 (`FB.MAX_VALUE_INTEGER` and the other limits) and `fbgfx.bi` (the
 graphics constants, the `EVENT` and `IMAGE` records, the key scan codes,
@@ -3198,7 +3254,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value; anything of an alias of a name that nothing defines but a pointer to it, or what such a pointer points to (`DIM f AS FILE`, `*f`) (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF`; a bit field as a `BYREF` argument, in `INPUT` or `READ` (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type (another keyword, even of the same kind: `BYTE` for `INTEGER`; another pointer, fixed length or `CONST`), or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`); a `DECLARE` of one of file.bi's functions once it is declared (`DECLARE FUNCTION FileCopy ...` after `#include "file.bi"`, whatever its `ALIAS`) |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type (another keyword, even of the same kind: `BYTE` for `INTEGER`; another pointer, fixed length or `CONST`), or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`); a `DECLARE` of one of file.bi's or datetime.bi's functions once it is declared (`DECLARE FUNCTION FileCopy ...` after `#include "file.bi"`, whatever its `ALIAS`); a variable, `CONST` or parameter named as one of them once declared (`DIM month` after `#include "datetime.bi"`) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*); one of FreeBASIC's macros with parameters given the wrong number of arguments, or an empty one (`__FB_JOIN__(, x)`) (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
@@ -3529,6 +3585,10 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `VIEW (-32768, 0)-(0, 0)` sets a view, as any corners do; fbc's takes
   corners whose bits together make -32768 as none given, and sets the
   view back. Not reported yet.
+- `DATEVALUE("Dec 31, 99")` is 31 December 1999, as `"12/31/99"` and
+  `"31 Dec 99"` are; fbc counts the space after the comma as a digit of
+  the year, and reads the year 99. Not reported yet:
+  docs/fbc-bug-datevalue-year.md is the report.
 - `TYPEOF` of a bit field is the type it is declared with: of `b : 3 AS
   LONG` after `a : 3 AS UBYTE`, a `LONG`. fbc's is the type of the bytes
   it shares with the fields before it, a `UBYTE`, so `DIM y AS

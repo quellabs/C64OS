@@ -329,6 +329,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_SEEK:
     case TOK_VALLNG:
     case TOK_FILELEN:
+    case TOK_DATEDIFF:
         return TOK_LONGINT;
     case TOK_VALULNG:
         return TOK_ULONGINT;
@@ -368,6 +369,17 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_FILEFLUSH:
     case TOK_FILESETEOF:
     case TOK_LOCATE:
+    case TOK_DATESERIAL:
+    case TOK_DATEVALUE:
+    case TOK_ISDATE:
+    case TOK_YEAR:
+    case TOK_MONTH:
+    case TOK_DAY:
+    case TOK_WEEKDAY:
+    case TOK_HOUR:
+    case TOK_MINUTE:
+    case TOK_SECOND:
+    case TOK_DATEPART:
         return TOK_LONG;
     default:
         return TOK_DOUBLE; /* RND, TIMER, VAL, SIN and the others */

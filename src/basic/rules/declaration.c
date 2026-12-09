@@ -1067,7 +1067,9 @@ static void expect_passable(parser_t *p, const ast_node_t *decl) {
 
 /**
  * Reads a parameter's name, which a procedure pointer's type may leave
- * out (SUB(AS INTEGER)), as fbc allows it there.
+ * out (SUB(AS INTEGER)), as fbc allows it there. A DECLARE's parameter
+ * may be named as a function a header has declared, as datetime.bi names
+ * MONTHNAME's "month": its names declare nothing.
  *
  * @param p          the parser
  * @param signature  true in a procedure pointer's type
@@ -1077,6 +1079,14 @@ static ast_node_t *parameter_name(parser_t *p, bool signature) {
     if (signature && lexer_peek(&p->lx).type == TOK_AS) {
         ast_node_t *decl = parser_node(p, AST_DECL, lexer_line(&p->lx));
         decl->text       = "";
+        return decl;
+    }
+    token_t t = lexer_peek(&p->lx);
+    if (p->prototype && token_declared(t.type) && !t.suffixed) {
+        lexer_next(&p->lx);
+        ast_node_t *decl = parser_node(p, AST_DECL, t.line);
+        decl->text       = p->lx.source + t.offset;
+        decl->length     = t.length;
         return decl;
     }
     parser_expect_free_name(p);

@@ -5,6 +5,9 @@ The .bi files in this directory are FreeBASIC's own headers, as FreeBASIC
 
   file.bi      FILECOPY, FILEEXISTS, FILELEN and the other file functions,
                and the fbFileMode... and fbFileEncod... constants
+  datetime.bi  DATESERIAL, DATEVALUE, YEAR, NOW, DATEADD and the other
+               date and time functions, and the fbSunday... and
+               fbFirst... constants
   dir.bi       the attributes DIR takes and gives (fbDirectory, ...)
   fblimits.bi  the smallest and largest value of each number type
                (FB.MAX_VALUE_INTEGER, ...)

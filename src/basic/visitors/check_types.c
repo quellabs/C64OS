@@ -1144,7 +1144,8 @@ static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
 /**
  * The error for a call of a built-in with too few or too many arguments:
  * ARGUMENT COUNT MISMATCH; for CHR, ERR and a run-time procedure of
- * FreeBASIC's without parameters EXPECTED ')', and for an overloaded one NO MATCHING
+ * FreeBASIC's or a header's (NOW) without parameters EXPECTED ')', and for
+ * an overloaded one NO MATCHING
  * OVERLOADED FUNCTION, as fbc says. fbc reads IMAGECREATE's by its own
  * rule: EXPECTED ',' for too few, EXPECTED ')' for too many.
  *
@@ -1159,7 +1160,9 @@ static basic_error_code_t count_error(const builtin_t *sig, uint32_t count) {
     if (sig->keyword == TOK_CHR) {
         return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS; /* fbc reads 32 codes at most */
     }
-    if (sig->max == 0 && (token_runtime(sig->keyword) || sig->keyword == TOK_ERR)) {
+    if (sig->max == 0
+        && (token_runtime(sig->keyword) || token_declared(sig->keyword)
+            || sig->keyword == TOK_ERR)) {
         return BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS; /* TIMER(1), ERR(1) */
     }
     if (!token_runtime(sig->keyword)) {

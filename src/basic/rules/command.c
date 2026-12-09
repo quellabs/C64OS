@@ -212,8 +212,8 @@ ast_node_t *rule_command(parser_t *p) {
         parser_raise(p, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, t.line);
     }
     if ((!p->prompt && (t.type == TOK_DIR || t.type == TOK_FILECOPY))
-        || (token_file_bi(t.type) && t.type != TOK_FILECOPY) || called_function(t.type)) {
-        node->flags |= AST_DISCARD; /* FILESETEOF 1, FILELEN "x" */
+        || (token_declared(t.type) && t.type != TOK_FILECOPY) || called_function(t.type)) {
+        node->flags |= AST_DISCARD; /* FILESETEOF 1, FILELEN "x", MONTHNAME 3 */
     }
     rule_command_values(p, node);
     return node;

@@ -76,6 +76,12 @@
     X(CUSHORT, "CUSHORT")           \
     X(DATA, "DATA")                 \
     X(DATE, "DATE")                 \
+    X(DATEADD, "DATEADD")           \
+    X(DATEDIFF, "DATEDIFF")         \
+    X(DATEPART, "DATEPART")         \
+    X(DATESERIAL, "DATESERIAL")     \
+    X(DATEVALUE, "DATEVALUE")       \
+    X(DAY, "DAY")                   \
     X(DEALLOCATE, "DEALLOCATE")     \
     X(DECLARE, "DECLARE")           \
     X(DEFINED, "DEFINED")           \
@@ -124,6 +130,7 @@
     X(GOTO, "GOTO")                 \
     X(HELP, "HELP")                 \
     X(HEX, "HEX")                   \
+    X(HOUR, "HOUR")                 \
     X(IF, "IF")                     \
     X(IIF, "IIF")                   \
     X(IMAGECREATE, "IMAGECREATE")   \
@@ -138,6 +145,7 @@
     X(INT, "INT")                   \
     X(INTEGER, "INTEGER")           \
     X(IS, "IS")                     \
+    X(ISDATE, "ISDATE")             \
     X(KILL, "KILL")                 \
     X(LBOUND, "LBOUND")             \
     X(LCASE, "LCASE")               \
@@ -159,13 +167,17 @@
     X(LSET, "LSET")                 \
     X(LTRIM, "LTRIM")               \
     X(MID, "MID")                   \
+    X(MINUTE, "MINUTE")             \
     X(MKDIR, "MKDIR")               \
     X(MOD, "MOD")                   \
+    X(MONTH, "MONTH")               \
+    X(MONTHNAME, "MONTHNAME")       \
     X(NAME, "NAME")                 \
     X(NAMESPACE, "NAMESPACE")       \
     X(NEW, "NEW")                   \
     X(NEXT, "NEXT")                 \
     X(NOT, "NOT")                   \
+    X(NOW, "NOW")                   \
     X(OCT, "OCT")                   \
     X(ON, "ON")                     \
     X(OPEN, "OPEN")                 \
@@ -227,6 +239,7 @@
     X(SCREENSET, "SCREENSET")       \
     X(SCREENSYNC, "SCREENSYNC")     \
     X(SCREENUNLOCK, "SCREENUNLOCK") \
+    X(SECOND, "SECOND")             \
     X(SEEK, "SEEK")                 \
     X(SELECT, "SELECT")             \
     X(SGN, "SGN")                   \
@@ -258,6 +271,8 @@
     X(THIS, "THIS")                 \
     X(TIME, "TIME")                 \
     X(TIMER, "TIMER")               \
+    X(TIMESERIAL, "TIMESERIAL")     \
+    X(TIMEVALUE, "TIMEVALUE")       \
     X(TO, "TO")                     \
     X(TRIM, "TRIM")                 \
     X(TYPE, "TYPE")                 \
@@ -283,6 +298,8 @@
     X(VIEW, "VIEW")                 \
     X(VIRTUAL, "VIRTUAL")           \
     X(WAIT, "WAIT")                 \
+    X(WEEKDAY, "WEEKDAY")           \
+    X(WEEKDAYNAME, "WEEKDAYNAME")   \
     X(WEND, "WEND")                 \
     X(WHILE, "WHILE")               \
     X(WIDTH, "WIDTH")               \
@@ -290,6 +307,7 @@
     X(WITH, "WITH")                 \
     X(WRITE, "WRITE")               \
     X(XOR, "XOR")                   \
+    X(YEAR, "YEAR")                 \
     X(ZSTRING, "ZSTRING")
 
 #define BASIC_KEYWORD_ENUM(name, text) TOK_##name,
@@ -360,6 +378,8 @@ bool         token_runtime(token_type_t type);
 bool         token_command_only(token_type_t type);
 bool         token_macro(token_type_t type);
 bool         token_file_bi(token_type_t type);
+bool         token_datetime_bi(token_type_t type);
+bool         token_declared(token_type_t type);
 uint32_t     token_runtime_bit(token_type_t type);
 const char  *token_runtime_alias(token_type_t type);
 bool         token_overloaded(token_type_t type);

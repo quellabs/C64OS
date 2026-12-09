@@ -48,7 +48,8 @@ typedef struct {
     basic_error_t *errors;   /* where errors are raised to */
     const char    *halt;     /* errors->halt if in this source: it ends there */
     uint32_t       mode;     /* LEXER_COMMANDS and LEXER_FILE_BI */
-    uint32_t       declared; /* file.bi's functions declared so far (token_runtime_bit) */
+    uint32_t       declared; /* file.bi's and datetime.bi's functions declared so far
+                                (token_runtime_bit) */
 } lexer_t;
 
 void          lexer_init(lexer_t *lx, const char *source, uint32_t length, basic_error_t *errors);

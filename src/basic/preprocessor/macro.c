@@ -47,8 +47,9 @@ pp_macro_t *pp_find(preprocessor_t *pp, const char *name, uint32_t length) {
  */
 bool pp_keyword(const preprocessor_t *pp, const char *name, uint32_t length) {
     token_type_t type = token_keyword(name, length);
-    if (type == TOK_IDENTIFIER || token_command_only(type) || token_macro(type)) {
-        return false;
+    if (type == TOK_IDENTIFIER || token_command_only(type) || token_macro(type)
+        || token_datetime_bi(type)) {
+        return false; /* datetime.bi's are names until their DECLARE */
     }
     return !token_file_bi(type) || pp->file_bi;
 }

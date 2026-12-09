@@ -368,8 +368,8 @@ bool token_command_only(token_type_t type) {
     }
 }
 
-/* file.bi's functions and the names FreeBASIC's run-time library gives
- * them, which file.bi's DECLAREs name in their ALIAS. */
+/* file.bi's and datetime.bi's functions and the names FreeBASIC's
+ * run-time library gives them, which their DECLAREs name in their ALIAS. */
 static const struct {
     token_type_t type;
     const char  *alias;
@@ -381,10 +381,29 @@ static const struct {
     { TOK_FILEFLUSH,    "fb_FileFlush"    },
     { TOK_FILELEN,      "fb_FileLen"      },
     { TOK_FILESETEOF,   "fb_FileSetEof"   },
+    { TOK_DATEADD,      "fb_DateAdd"      },
+    { TOK_DATEDIFF,     "fb_DateDiff"     },
+    { TOK_DATEPART,     "fb_DatePart"     },
+    { TOK_DATESERIAL,   "fb_DateSerial"   },
+    { TOK_DATEVALUE,    "fb_DateValue"    },
+    { TOK_DAY,          "fb_Day"          },
+    { TOK_HOUR,         "fb_Hour"         },
+    { TOK_ISDATE,       "fb_IsDate"       },
+    { TOK_MINUTE,       "fb_Minute"       },
+    { TOK_MONTH,        "fb_Month"        },
+    { TOK_MONTHNAME,    "fb_MonthName"    },
+    { TOK_NOW,          "fb_Now"          },
+    { TOK_SECOND,       "fb_Second"       },
+    { TOK_TIMESERIAL,   "fb_TimeSerial"   },
+    { TOK_TIMEVALUE,    "fb_TimeValue"    },
+    { TOK_WEEKDAY,      "fb_Weekday"      },
+    { TOK_WEEKDAYNAME,  "fb_WeekdayName"  },
+    { TOK_YEAR,         "fb_Year"         },
 };
 
 /**
- * One of file.bi's functions as a bit of a set (lexer_t.declared).
+ * One of file.bi's or datetime.bi's functions as a bit of a set
+ * (lexer_t.declared).
  *
  * @param type  the token type
  * @return      its bit; 0 for any other token
@@ -399,8 +418,9 @@ uint32_t token_runtime_bit(token_type_t type) {
 }
 
 /**
- * The name FreeBASIC's run-time library gives one of file.bi's functions,
- * as a DECLARE of it names it in its ALIAS: "fb_FileCopy" for FILECOPY.
+ * The name FreeBASIC's run-time library gives one of file.bi's or
+ * datetime.bi's functions, as a DECLARE of it names it in its ALIAS:
+ * "fb_FileCopy" for FILECOPY, "fb_DateSerial" for DATESERIAL.
  *
  * @param type  the token type
  * @return      the name; NULL for any other token
@@ -436,6 +456,30 @@ bool token_file_bi(token_type_t type) {
     default:
         return false;
     }
+}
+
+/**
+ * Whether a keyword is one of the functions FreeBASIC's datetime.bi
+ * declares: a keyword only after its DECLARE (#INCLUDE "datetime.bi"),
+ * at READY. too, else an ordinary name, as DAY, MONTH and the others often
+ * are.
+ *
+ * @param type  the token type
+ * @return      true for DATESERIAL, YEAR, NOW and the others
+ */
+bool token_datetime_bi(token_type_t type) {
+    return type != TOK_NONE && token_runtime_bit(type) && !token_file_bi(type);
+}
+
+/**
+ * Whether a keyword is a function a DECLARE of FreeBASIC's headers makes
+ * known: file.bi's or datetime.bi's (token_runtime_alias).
+ *
+ * @param type  the token type
+ * @return      true if it is
+ */
+bool token_declared(token_type_t type) {
+    return token_runtime_bit(type) != 0;
 }
 
 /**

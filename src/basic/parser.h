@@ -44,6 +44,8 @@ typedef struct {
     bool               own_sixtyfour; /* the program has a NAMESPACE SixtyFour of its own:
                                         SixtyFour.name is its (rule_at_sixtyfour) */
     bool               procedure;     /* reading a SUB's, FUNCTION's or the like's statements */
+    bool               prototype;     /* reading a DECLARE's parameters, whose names are not
+                                        declared: a header's function's may be one */
     const ast_node_t  *routine;       /* that SUB or FUNCTION, for __FUNCTION__; NULL: none */
     bool               all_static; /* reading those of one written ... STATIC: its variables are */
     parser_type_t     *types;      /* the TYPEs read so far */

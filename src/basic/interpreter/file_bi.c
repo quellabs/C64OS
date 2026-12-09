@@ -8,16 +8,14 @@
 #include "basic/interpreter/runtime.h"
 
 /* FILEATTR's questions and its answers for a file's mode (file.bi). */
-#define ATTR_MODE         1
-#define ATTR_HANDLE       2
-#define ATTR_ENCODING     3
-#define ATTR_MODE_INPUT   1
-#define ATTR_MODE_OUTPUT  2
-#define ATTR_MODE_RANDOM  4
-#define ATTR_MODE_APPEND  8
-#define ATTR_MODE_BINARY  32
-#define SECONDS_PER_DAY   86400.0
-#define SERIAL_1900_01_01 2 /* FreeBASIC's date serial of 1 January 1900 */
+#define ATTR_MODE        1
+#define ATTR_HANDLE      2
+#define ATTR_ENCODING    3
+#define ATTR_MODE_INPUT  1
+#define ATTR_MODE_OUTPUT 2
+#define ATTR_MODE_RANDOM 4
+#define ATTR_MODE_APPEND 8
+#define ATTR_MODE_BINARY 32
 
 /**
  * FILELEN(name): a file's size in bytes; 0 for one that is not there, ERR
@@ -38,41 +36,6 @@ static double file_len(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * The days from 1 January 1900 to the start of a year, as fb_DateSerial
- * counts them (negative before 1900).
- *
- * @param year  the year
- * @return      the days
- */
-static int64_t days_to_year(int64_t year) {
-    int64_t days = 0;
-    for (int64_t y = 1900; y < year; y++) {
-        days += (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 ? 366 : 365;
-    }
-    return days;
-}
-
-/**
- * FreeBASIC's serial number of a date and time: the days since 30
- * December 1899, the time of day as the fraction (fb_DateSerial plus
- * fb_TimeSerial).
- *
- * @param c  the date and time
- * @return   the serial number
- */
-static double date_serial(const kernal_clock_t *c) {
-    static const uint8_t month_days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-    bool                 leap = (c->year % 4 == 0 && c->year % 100 != 0) || c->year % 400 == 0;
-
-    int64_t days = SERIAL_1900_01_01 + days_to_year(c->year) + (c->day - 1);
-    for (uint32_t m = 1; m < c->month && m <= 12; m++) {
-        days += month_days[m - 1] + (m == 2 && leap);
-    }
-    double seconds = c->hour * 3600.0 + c->minute * 60.0 + c->second;
-    return (double)days + seconds / SECONDS_PER_DAY;
-}
-
-/**
  * FILEDATETIME(name): when a file last changed, as a date serial number;
  * 0 for one that is not there. ERR is left as it is, as in fbc.
  *
@@ -87,7 +50,7 @@ static double file_date_time(interp_t *in, const ast_node_t *node) {
     if (in->io->stat(in->io, path, &info) != 0 || info.modified.year == 0) {
         return 0; /* the top directory has no date */
     }
-    return date_serial(&info.modified);
+    return datetime_serial(&info.modified);
 }
 
 /**

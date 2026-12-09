@@ -30,6 +30,7 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     p->declarations  = 0;
     p->own_sixtyfour = false;
     p->procedure     = false;
+    p->prototype     = false;
     p->routine       = NULL;
     p->all_static    = false;
     p->types         = NULL;
@@ -156,14 +157,16 @@ void parser_expect_unmarked(parser_t *p, basic_error_code_t code) {
 
 /**
  * Raises DUPLICATED DEFINITION, as fbc does, if the name a variable, CONST
- * or parameter is about to be given is a run-time procedure's, or any
+ * or parameter is about to be given is a run-time procedure's or one a
+ * header has declared (MONTH after #include "datetime.bi"), or any
  * keyword with "$" (left$, mid$).
  *
  * @param p  the parser, before the name
  */
 void parser_expect_free_name(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
-    if ((token_runtime(t.type) && !t.suffixed) || (t.type >= TOK_KEYWORD_FIRST && t.suffixed)) {
+    if ((token_runtime(t.type) && !t.suffixed) || (t.type >= TOK_KEYWORD_FIRST && t.suffixed)
+        || token_declared(t.type)) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
     }
 }

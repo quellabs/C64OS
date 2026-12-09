@@ -571,12 +571,13 @@ static token_t scan_name(lexer_t *lx) {
         lx->state.pos++;
     }
 
-    uint32_t     length = lx->state.pos - start;
-    token_type_t type   = token_keyword(lx->source + start, length);
-    bool         undeclared =
-        !(lx->mode & (LEXER_COMMANDS | LEXER_FILE_BI)) && !(lx->declared & token_runtime_bit(type));
+    uint32_t     length   = lx->state.pos - start;
+    token_type_t type     = token_keyword(lx->source + start, length);
+    bool         declared = lx->declared & token_runtime_bit(type);
+    bool         file_bi  = lx->mode & (LEXER_COMMANDS | LEXER_FILE_BI);
     if (((token_command_only(type) || token_macro(type)) && !(lx->mode & LEXER_COMMANDS))
-        || (token_file_bi(type) && undeclared)) {
+        || (token_file_bi(type) && !file_bi && !declared)
+        || (token_datetime_bi(type) && !declared)) {
         type = TOK_IDENTIFIER; /* a name in a program (lexer_mode) */
     }
     if (type == TOK_REM) {
@@ -797,7 +798,7 @@ void lexer_mode(lexer_t *lx, uint32_t mode) {
 }
 
 /**
- * Makes one of file.bi's functions a keyword from here on, as its DECLARE
+ * Makes one of file.bi's or datetime.bi's functions a keyword from here on, as its DECLARE
  * with fbc's ALIAS makes it known in FreeBASIC (token_runtime_alias). The
  * two tokens already scanned ahead are scanned again.
  *

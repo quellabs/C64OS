@@ -244,6 +244,21 @@ double file_location(interp_t *in, const ast_node_t *node);
 /* file_bi.c */
 double file_bi_function(interp_t *in, const ast_node_t *node);
 
+/* datetime.c, datetime_parse.c: a date and time taken apart. */
+typedef struct {
+    int32_t year, month, day;
+    int32_t hour, minute, second;
+} datetime_parts_t;
+
+cell_t          datetime_function(interp_t *in, const ast_node_t *node);
+basic_string_t *datetime_name(interp_t *in, const ast_node_t *node);
+double          datetime_serial(const kernal_clock_t *c);
+int64_t         datetime_date_serial(int64_t year, int64_t month, int64_t day);
+int32_t         datetime_days_in_month(int32_t month, int64_t year);
+const char     *datetime_month_name(int32_t month);
+bool            datetime_parse(const basic_string_t *s, datetime_parts_t *parts, bool want_date,
+                               bool want_time);
+
 /* file_manage.c */
 void   exec_manage_command(interp_t *in, const ast_node_t *node);
 double manage_function(interp_t *in, const ast_node_t *node);
