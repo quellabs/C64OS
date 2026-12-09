@@ -260,11 +260,97 @@ static value_t defined(eval_t *e) {
 }
 
 /**
- * A name: defined(...), TRUE or FALSE, and in an #IF __FUNCTION__ (the
- * main program's name, as the directives read here are outside any
- * procedure) or a string of the name in capitals. A function called (a
- * name with "(" after it), or another name in __FB_EVAL__, cannot be
- * worked out here: EXPECTED CONSTANT.
+ * The size of a built-in type, as fbc's SIZEOF gives it: a number's, a
+ * BOOLEAN's, a STRING's descriptor (24 bytes), a ZSTRING's character.
+ *
+ * @param type  the type's keyword
+ * @return      its size in bytes; 0 for no built-in type (ANY too)
+ */
+static uint32_t builtin_size(token_type_t type) {
+    switch (type) {
+    case TOK_STRING:
+        return 24;
+    case TOK_ZSTRING:
+        return 1;
+    case TOK_BOOLEAN:
+    case TOK_BYTE:
+    case TOK_UBYTE:
+    case TOK_SHORT:
+    case TOK_USHORT:
+    case TOK_LONG:
+    case TOK_ULONG:
+    case TOK_INTEGER:
+    case TOK_UINTEGER:
+    case TOK_LONGINT:
+    case TOK_ULONGINT:
+    case TOK_SINGLE:
+    case TOK_DOUBLE:
+        return numeric_bytes(type);
+    default:
+        return 0;
+    }
+}
+
+/**
+ * Reads the <bits> of INTEGER<bits> or UINTEGER<bits>, if it is there:
+ * 8, 16, 32 or 64 (EXPECTED CONSTANT for another).
+ *
+ * @param e     the expression, after the type's keyword
+ * @param size  the size so far; gets bits / 8
+ */
+static void sized_integer(eval_t *e, uint32_t *size) {
+    if (!take(e, TOK_LESS)) {
+        return;
+    }
+    token_t bits = lexer_next(&e->lx);
+    bool    ok   = bits.type == TOK_NUMBER && numeric_whole(bits.kind)
+                   && (bits.whole == 8 || bits.whole == 16 || bits.whole == 32 || bits.whole == 64);
+    if (!ok || !take(e, TOK_GREATER)) {
+        pp_raise(e->pp, BASIC_ERR_EXPECTED_CONSTANT, e->line);
+    }
+    *size = (uint32_t)bits.whole / 8;
+}
+
+/**
+ * SIZEOF(type) of a built-in type, "SIZEOF" taken: its size in bytes, as
+ * in fbc, where fblimits.bi asks #IF SIZEOF(INTEGER) = SIZEOF(LONGINT).
+ * The type may be CONST, INTEGER<bits>, and a pointer (8 bytes, ANY PTR
+ * too). The program's names are not known here: SIZEOF of a variable or
+ * a TYPE is EXPECTED CONSTANT, as any other call.
+ *
+ * @param e  the expression, at the "("
+ * @return   the value
+ */
+static value_t size_of(eval_t *e) {
+    take(e, TOK_PAREN_OPEN);
+    take(e, TOK_CONST);
+    token_t  t    = lexer_next(&e->lx);
+    uint32_t size = builtin_size(t.type);
+    if (t.type == TOK_INTEGER || t.type == TOK_UINTEGER) {
+        sized_integer(e, &size);
+    }
+
+    /* Any pointer is 8 bytes. */
+    bool pointer = false;
+    while (take(e, TOK_PTR) || take(e, TOK_POINTER)) {
+        pointer = true;
+    }
+    if (!pointer && size == 0) {
+        pp_raise(e->pp, BASIC_ERR_EXPECTED_CONSTANT, e->line);
+    }
+    if (!take(e, TOK_PAREN_CLOSE)) {
+        pp_raise(e->pp, BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, e->line);
+    }
+    return whole(pointer ? 8 : size);
+}
+
+/**
+ * A name: defined(...), TRUE or FALSE, SIZEOF of a built-in type
+ * (size_of), and in an #IF __FUNCTION__ (the main program's name, as the
+ * directives read here are outside any procedure) or a string of the name
+ * in capitals. Another function called (a name with "(" after it), or
+ * another name in __FB_EVAL__, cannot be worked out here: EXPECTED
+ * CONSTANT.
  *
  * @param e  the expression
  * @param t  the name, taken
@@ -281,6 +367,9 @@ static value_t name(eval_t *e, token_t t) {
     bool truth = pp_word(text, t.length, "TRUE");
     if (truth || pp_word(text, t.length, "FALSE")) {
         return (value_t){ .boolean = true, .whole = truth ? -1 : 0 };
+    }
+    if (t.type == TOK_SIZEOF && lexer_peek(&e->lx).type == TOK_PAREN_OPEN) {
+        return size_of(e);
     }
     if (e->names && pp_word(text, t.length, "__FUNCTION__")) {
         return (value_t){ .string = true, .text = "__FB_MAINPROC__", .length = 15, .quoted = true };

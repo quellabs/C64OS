@@ -128,19 +128,14 @@ static void skip_to_line_end(lexer_t *lx) {
 
 /**
  * Reads a mark the preprocessor left in the text (preprocessor.h): "L",
- * the next line's number and ";", "B", after which file.bi's functions
- * are keywords, or "M" before a name (scan_name reads it).
+ * the next line's number and ";", or "M" before a name (scan_name reads
+ * it).
  *
  * @param lx  the lexer, at the mark
  */
 static void skip_mark(lexer_t *lx) {
     lx->state.pos++;
     if (char_at(lx, 0) == 'M') {
-        lx->state.pos++;
-        return;
-    }
-    if (char_at(lx, 0) == 'B') {
-        lx->mode |= LEXER_FILE_BI;
         lx->state.pos++;
         return;
     }
@@ -578,8 +573,10 @@ static token_t scan_name(lexer_t *lx) {
 
     uint32_t     length = lx->state.pos - start;
     token_type_t type   = token_keyword(lx->source + start, length);
+    bool         undeclared =
+        !(lx->mode & (LEXER_COMMANDS | LEXER_FILE_BI)) && !(lx->declared & token_runtime_bit(type));
     if (((token_command_only(type) || token_macro(type)) && !(lx->mode & LEXER_COMMANDS))
-        || (token_file_bi(type) && !(lx->mode & (LEXER_COMMANDS | LEXER_FILE_BI)))) {
+        || (token_file_bi(type) && undeclared)) {
         type = TOK_IDENTIFIER; /* a name in a program (lexer_mode) */
     }
     if (type == TOK_REM) {
@@ -771,6 +768,7 @@ void lexer_init_at(lexer_t *lx, const char *source, uint32_t length, uint32_t fi
     lx->errors      = errors;
     lx->halt        = errors->halt && inside ? errors->halt : NULL;
     lx->mode        = LEXER_COMMANDS;
+    lx->declared    = 0;
     lx->state       = (lexer_state_t){ 0 };
     lx->state.line  = first_line;
     lx->state.next  = scan_token(lx);
@@ -796,6 +794,19 @@ void lexer_mode(lexer_t *lx, uint32_t mode) {
     lx->state.line  = lx->state.next.line;
     lx->state.next  = scan_token(lx);
     lx->state.after = scan_token(lx);
+}
+
+/**
+ * Makes one of file.bi's functions a keyword from here on, as its DECLARE
+ * with fbc's ALIAS makes it known in FreeBASIC (token_runtime_alias). The
+ * two tokens already scanned ahead are scanned again.
+ *
+ * @param lx    the lexer
+ * @param type  the function's token
+ */
+void lexer_declare(lexer_t *lx, token_type_t type) {
+    lx->declared |= token_runtime_bit(type);
+    lexer_mode(lx, lx->mode);
 }
 
 /**

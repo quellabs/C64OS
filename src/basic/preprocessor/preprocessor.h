@@ -31,7 +31,7 @@
 #include "basic/interpreter/io.h"
 
 #define PP_NEWLINE     '\x1E' /* a line end inside one line: between a #MACRO's lines */
-#define PP_MARK        '\x1F' /* "L", a line number and ";"; "B" for file.bi; "M" (lexer.c) */
+#define PP_MARK        '\x1F' /* "L", a line number and ";"; "M" (lexer.c) */
 #define PP_MACROS_MAX  2048   /* macros defined at one time, and since */
 #define PP_FILES_MAX   32     /* files, as the program keeps them */
 #define PP_UNIQUES_MAX 256    /* names __FB_UNIQUEID_PUSH__ made, not popped */
@@ -58,7 +58,7 @@ typedef struct {
     uint32_t    length;
     uint32_t    index;   /* its number among the program's files (BASIC_LINE) */
     const char *name;    /* for __FILE__ */
-    bool        file_bi; /* FreeBASIC's file.bi, built in */
+    bool        file_bi; /* FreeBASIC's file.bi: its functions are keywords to #IF */
 } pp_source_t;
 
 /* A name __FB_UNIQUEID_PUSH__ made. */
@@ -110,9 +110,6 @@ struct preprocessor {
     int                pending_function; /* which of FreeBASIC's (pp_function) */
     basic_jump_t       stop;             /* where it stops when checked again */
 };
-
-extern const char     pp_file_bi_text[];
-extern const uint32_t pp_file_bi_length;
 
 void  pp_init(preprocessor_t *pp, basic_error_t *errors, basic_io_t *io, char *out, uint64_t room);
 void  pp_program(preprocessor_t *pp, const pp_source_t *source);

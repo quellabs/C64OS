@@ -37,9 +37,45 @@ static void reset(void) {
 }
 
 /**
+ * Finds a file an #INCLUDE names on the pretend drive, as program.c does
+ * on a real one: where the name says, else in the BASIC folder, where
+ * FreeBASIC's headers are (drive_add_headers).
+ *
+ * @param pp      the preprocessor
+ * @param name    the file's name
+ * @param length  its length
+ * @param line    the #INCLUDE's line
+ * @param source  gets the file
+ */
+static void include_file(preprocessor_t *pp, const char *name, uint32_t length, uint32_t line,
+                         pp_source_t *source) {
+    static char names[PP_FILES_MAX][KERNAL_NAME_MAX + 1];
+    char        path[KERNAL_NAME_MAX + 1];
+    snprintf(path, sizeof path, "%.*s", (int)length, name);
+    const char *text = drive_file(path);
+    if (!text) {
+        snprintf(path, sizeof path, "BASIC/%.*s", (int)length, name);
+        text = drive_file(path);
+    }
+    if (!text) {
+        pp_raise(pp, BASIC_ERR_FILE_NOT_FOUND, line);
+    }
+
+    /* The same file has the same place each time (the program is 0). */
+    uint32_t index = 1;
+    while (index < PP_FILES_MAX - 1 && names[index][0] && strcasecmp(names[index], path) != 0) {
+        index++;
+    }
+    snprintf(names[index], sizeof names[index], "%s", path);
+    bool file_bi = strcasecmp(path, "BASIC/file.bi") == 0 || strcasecmp(path, "file.bi") == 0;
+    *source = (pp_source_t){ text, (uint32_t)strlen(text), index, names[index], file_bi };
+}
+
+/**
  * Parses and analyses a source text, as the session does (check_line):
  * after REPARSE only parsed, to the cut. A program goes through the
- * preprocessor first, as program.c does; it serves file.bi itself.
+ * preprocessor first, as program.c does, its #INCLUDEs read from the
+ * pretend drive (include_file).
  *
  * @param src     the source text
  * @param prompt  true for a line at READY.
@@ -56,6 +92,7 @@ static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parse
     errors.position              = NULL;
     if (!prompt) {
         pp_init(&pp, &errors, &machine_io, text, sizeof text);
+        pp.include = include_file;
         pp_program(&pp, &(pp_source_t){ src, length, 0, "TEST.BAS", false });
         src    = pp.out;
         length = (uint32_t)pp.used;
@@ -2829,6 +2866,59 @@ static void test_clock_and_file_bi(void) {
     CHECK(stops("#include \"file.bi\"\nSUB filelen\nEND SUB", BASIC_ERR_RETURN_TYPE_MISMATCH, 2));
     CHECK(stops("#include \"file.bi\"\nPRINT FILEATTR()", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
     CHECK(stops("#include \"file.bi\"\nPRINT FILEATTR(, 1)", BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 2));
+
+    /* file.bi's DECLAREs make them known, so a program's own DECLARE with
+     * fbc's ALIAS does too; declared again, they are DUPLICATED, as in fbc.
+     * With another ALIAS the name is the program's own procedure. */
+    CHECK(prints("DECLARE FUNCTION FileExists ALIAS \"fb_FileExists\" (BYVAL f AS ZSTRING PTR) "
+                 "AS LONG\nPRINT FileExists(\"README.TXT\"); FileExists(\"NONE.TXT\")",
+                 "-1 0\n"));
+    CHECK(prints("DECLARE FUNCTION FileLen ALIAS \"myLen\" (BYVAL f AS STRING) AS LONGINT\n"
+                 "FUNCTION FileLen (BYVAL f AS STRING) AS LONGINT\nRETURN 7\nEND FUNCTION\n"
+                 "PRINT FileLen(\"README.TXT\")",
+                 " 7\n"));
+    CHECK(stops("#include \"file.bi\"\nDECLARE FUNCTION FileCopy ALIAS \"fb_FileCopy\" "
+                "(BYVAL s AS ZSTRING PTR, BYVAL d AS ZSTRING PTR) AS LONG",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("DECLARE FUNCTION FileLen ALIAS \"fb_FileLen\" (BYVAL f AS ZSTRING PTR) AS LONGINT\n"
+                "DECLARE FUNCTION FileLen ALIAS \"fb_FileLen\" (BYVAL f AS ZSTRING PTR) AS LONGINT",
+                BASIC_ERR_DUPLICATED_DEFINITION, 2));
+    CHECK(stops("#include \"nothere.bi\"", BASIC_ERR_FILE_NOT_FOUND, 1));
+}
+
+/**
+ * Tests FreeBASIC's headers from the disk's BASIC folder (disk/BASIC), as
+ * fbc 1.10.1 runs the same program with its own: fblimits.bi's limits
+ * (which its #IF SIZEOF(INTEGER) picks), dir.bi's attributes, file.bi's
+ * constants. They are fbc's files as they are.
+ */
+static void test_headers(void) {
+    CHECK(prints("#include \"fblimits.bi\"\n#include \"dir.bi\"\n#include \"file.bi\"\n"
+                 "PRINT FB.MAX_VALUE_LONG; FB.MIN_VALUE_BYTE; FB.MAX_VALUE_INTEGER; "
+                 "FB.MAX_VALUE_ULONGINT\n"
+                 "PRINT FB.MIN_VALUE_UINTEGER; FB.MAX_VALUE_UINTEGER; SIZEOF(FB.MAX_VALUE_INTEGER)\n"
+                 "PRINT fbDirectory; fbNormal; fbHidden; fbFileModeBinary; fbFileEncodUTF32\n",
+                 " 2147483647-128 922337203685477580718446744073709551615\n"
+                 "018446744073709551615 8\n 16 33 2 32 3\n"));
+
+    /* Included again, a header's guard (#IFNDEF, #PRAGMA ONCE) keeps it
+     * from being read twice. */
+    CHECK(prints("#include \"file.bi\"\n#include \"file.bi\"\n#include \"fblimits.bi\"\n"
+                 "#include once \"fblimits.bi\"\nPRINT FileExists(\"README.TXT\")",
+                 "-1\n"));
+
+    /* CONST AS type, as fblimits.bi writes its constants: one type for all
+     * the names, which then have none of their own. The outputs are fbc's. */
+    CHECK(prints("CONST AS LONG a = 1, b = 2\nCONST AS STRING s = \"x\", u = \"yz\"\n"
+                 "CONST AS BYTE c = 300\nCONST AS ULONG d = 4294967295\n"
+                 "CONST AS INTEGER PTR p = 0\nCONST AS SINGLE f = 1.5, g = 2\n"
+                 "CONST AS CONST LONG h = 1 , _\n  i = 2\n"
+                 "PRINT a; b; SIZEOF(a); s; u; c; d; p; f; g; h; i",
+                 " 1 2 4xyz 4442949672950 1.5 2 1 2\n"));
+    CHECK(stops("CONST AS LONG a AS INTEGER = 1", BASIC_ERR_EXPECTED_EQUAL, 1));
+    CHECK(stops("CONST AS LONG a = 1, b AS BYTE = 2", BASIC_ERR_EXPECTED_EQUAL, 1));
+    CHECK(stops("CONST AS LONG", BASIC_ERR_EXPECTED_IDENTIFIER, 1));
+    CHECK(stops("CONST AS STRING * 3 s = \"x\"", BASIC_ERR_INVALID_DATA_TYPES, 1));
 }
 
 /**
@@ -8083,6 +8173,23 @@ static void test_pp_conditions(void) {
     CHECK(stops("#if f(1)\n"
                 "#endif",
                 BASIC_ERR_EXPECTED_CONSTANT, 1));
+
+    /* SIZEOF of a built-in type, as fbc's fblimits.bi asks it; the
+     * program's names are not known there. */
+    CHECK(prints("#if sizeof(integer) = 8 andalso sizeof(long) = 4 andalso sizeof(byte) = 1 "
+                 "andalso sizeof(double) = 8 andalso sizeof(boolean) = 1\nPRINT \"a\"\n#endif\n"
+                 "#if sizeof(string) = 24 andalso sizeof(zstring) = 1 andalso "
+                 "sizeof(integer ptr) = 8 andalso sizeof(any ptr) = 8 andalso sizeof(single) = 4\n"
+                 "PRINT \"b\"\n#endif\n"
+                 "#if sizeof(const integer) = 8 andalso sizeof(integer<16>) = 2 andalso "
+                 "sizeof(ulongint) = 8\nPRINT \"c\"\n#endif\n"
+                 "#define T integer\n#if sizeof(T) = sizeof(longint)\nPRINT \"d\"\n#endif",
+                 "a\nb\nc\nd\n"));
+    CHECK(stops("#if sizeof(integer\n#endif", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("#if sizeof integer = 8\n#endif", BASIC_ERR_EXPECTED_END_OF_LINE, 1));
+    CHECK(stops("DIM x AS LONG\n#if sizeof(x) = 4\n#endif", BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(stops("#if sizeof(any) = 8\n#endif", BASIC_ERR_EXPECTED_CONSTANT, 1));
+    CHECK(stops("#if sizeof(integer<12>) = 8\n#endif", BASIC_ERR_EXPECTED_CONSTANT, 1));
 }
 
 /**
@@ -29485,6 +29592,7 @@ void test_interpreter(void) {
     test_writing();
     test_manage();
     test_clock_and_file_bi();
+    test_headers();
     test_procedure_attributes();
     test_redim_fixed();
     test_references();

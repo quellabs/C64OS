@@ -876,11 +876,64 @@ static void expect_value(parser_t *p, ast_kind_t kind, const ast_node_t *decl) {
                  decl->line);
 }
 
+/* The type "CONST AS type" gives all its names, as rule_type reads it. */
+typedef struct {
+    token_type_t type; /* TOK_NONE if the statement gives none */
+    ast_node_t  *name;
+    bool         readonly;
+} shared_type_t;
+
+/**
+ * Reads the type that may follow CONST, for all its names ("CONST AS LONG
+ * a = 1, b = 2", as fbc's fblimits.bi has them); a STRING * n cannot be
+ * one (INVALID DATA TYPES, as fbc says).
+ *
+ * @param p     the parser, after CONST
+ * @param kind  AST_VAR or AST_CONST: only a CONST has one
+ * @return      the type, TOK_NONE if none is written
+ */
+static shared_type_t shared_const_type(parser_t *p, ast_kind_t kind) {
+    shared_type_t shared = { TOK_NONE, NULL, false };
+    if (kind != AST_CONST || !lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+        return shared;
+    }
+    shared.type = rule_type(p, &shared.name, &shared.readonly);
+    if (shared.type == TOK_STRING && shared.name) {
+        parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, lexer_line(&p->lx));
+    }
+    return shared;
+}
+
+/**
+ * Gives a CONST's name its type: the one "CONST AS type" gave all of
+ * them, after which a name's own AS is EXPECTED '=' (as fbc says), else
+ * its own if it has one.
+ *
+ * @param p       the parser, after the name
+ * @param kind    AST_VAR or AST_CONST: only a CONST's names have types
+ * @param shared  the statement's type, if it gave one
+ * @param decl    the name's DECL
+ */
+static void const_type(parser_t *p, ast_kind_t kind, const shared_type_t *shared,
+                       ast_node_t *decl) {
+    if (shared->type != TOK_NONE) {
+        rule_set_type(decl, shared->type, shared->name, shared->readonly);
+        return;
+    }
+    if (kind == AST_CONST && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
+        rule_typed(p, decl);
+        if (decl->op == TOK_STRING && decl->c) {
+            parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, decl->line); /* STRING * n */
+        }
+    }
+}
+
 /**
  * Reads VAR [SHARED] or CONST: names, each with a value; CONST's may
- * have a type. A VAR's name written BYREF is a reference to the variable
- * its value names, of that variable's type; VAR SHARED's are the
- * program's, seen in its procedures, as DIM SHARED's.
+ * have a type, each its own or one for all ("CONST AS type a = 1, ...").
+ * A VAR's name written BYREF is a reference to the variable its value
+ * names, of that variable's type; VAR SHARED's are the program's, seen in
+ * its procedures, as DIM SHARED's.
  *
  * @param p     the parser
  * @param kind  AST_VAR or AST_CONST
@@ -897,19 +950,15 @@ static ast_node_t *valued(parser_t *p, ast_kind_t kind) {
         parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line); /* VAR alone */
     }
 
-    ast_list_t list;
+    shared_type_t shared = shared_const_type(p, kind);
+    ast_list_t    list;
     ast_list_init(&list);
     do {
         bool byref = kind == AST_VAR && lexer_optional_match(&p->lx, TOK_BYREF, NULL);
         parser_expect_free_name(p);
         parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
         ast_node_t *decl = kind == AST_VAR ? declared_name(p) : parser_name(p, AST_DECL);
-        if (kind == AST_CONST && lexer_optional_match(&p->lx, TOK_AS, NULL)) {
-            rule_typed(p, decl);
-            if (decl->op == TOK_STRING && decl->c) {
-                parser_raise(p, BASIC_ERR_INVALID_DATA_TYPES, decl->line); /* STRING * n */
-            }
-        }
+        const_type(p, kind, &shared, decl);
         lexer_match(&p->lx, TOK_EQUAL);
         expect_value(p, kind, decl);
         decl->b = byref ? referred(p) : rule_expression(p);
@@ -931,7 +980,8 @@ ast_node_t *rule_var(parser_t *p) {
 }
 
 /**
- * Reads CONST name [AS type] = value, ...
+ * Reads CONST name [AS type] = value, ... or CONST AS type name = value,
+ * ...
  *
  * @param p  the parser
  * @return   its CONST node

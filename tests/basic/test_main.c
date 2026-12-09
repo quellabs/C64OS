@@ -4,6 +4,7 @@
  */
 #include <stdio.h>
 #include "test.h"
+#include "drive.h"
 
 static int checks, failures;
 
@@ -32,6 +33,11 @@ void test_check(bool ok, const char *what, const char *file, int line) {
  */
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0); /* every line out at once, also before a hang */
+
+    /* FreeBASIC's headers, from the disk's BASIC folder, are on the drive. */
+    if (argc > 1) {
+        drive_add_headers(argv[1]);
+    }
 
     test_lexer();
     test_parser();

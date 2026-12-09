@@ -368,6 +368,52 @@ bool token_command_only(token_type_t type) {
     }
 }
 
+/* file.bi's functions and the names FreeBASIC's run-time library gives
+ * them, which file.bi's DECLAREs name in their ALIAS. */
+static const struct {
+    token_type_t type;
+    const char  *alias;
+} runtime[] = {
+    { TOK_FILEATTR,     "fb_FileAttr"     },
+    { TOK_FILECOPY,     "fb_FileCopy"     },
+    { TOK_FILEDATETIME, "fb_FileDateTime" },
+    { TOK_FILEEXISTS,   "fb_FileExists"   },
+    { TOK_FILEFLUSH,    "fb_FileFlush"    },
+    { TOK_FILELEN,      "fb_FileLen"      },
+    { TOK_FILESETEOF,   "fb_FileSetEof"   },
+};
+
+/**
+ * One of file.bi's functions as a bit of a set (lexer_t.declared).
+ *
+ * @param type  the token type
+ * @return      its bit; 0 for any other token
+ */
+uint32_t token_runtime_bit(token_type_t type) {
+    for (uint32_t i = 0; i < sizeof runtime / sizeof runtime[0]; i++) {
+        if (runtime[i].type == type) {
+            return 1u << i;
+        }
+    }
+    return 0;
+}
+
+/**
+ * The name FreeBASIC's run-time library gives one of file.bi's functions,
+ * as a DECLARE of it names it in its ALIAS: "fb_FileCopy" for FILECOPY.
+ *
+ * @param type  the token type
+ * @return      the name; NULL for any other token
+ */
+const char *token_runtime_alias(token_type_t type) {
+    for (uint32_t i = 0; i < sizeof runtime / sizeof runtime[0]; i++) {
+        if (runtime[i].type == type) {
+            return runtime[i].alias;
+        }
+    }
+    return NULL;
+}
+
 /**
  * Whether a keyword is one of the functions FreeBASIC's file.bi declares:
  * a keyword at READY. (FILECOPY, FILEEXISTS, FILELEN ...) and in a program

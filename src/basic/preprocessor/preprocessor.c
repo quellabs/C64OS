@@ -244,10 +244,7 @@ void pp_run_file(preprocessor_t *pp, const pp_source_t *source) {
     pp->source = source;
     pp->line   = f->mark;
     pp->included[source->index]++;
-    if (source->file_bi) {
-        pp_put(pp, (char[]){ PP_MARK, 'B' }, 2);
-        pp->file_bi = true;
-    }
+    pp->file_bi = pp->file_bi || source->file_bi;
 
     while (f->pos < source->length) {
         read_line(pp, f);

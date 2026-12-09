@@ -360,6 +360,8 @@ bool         token_runtime(token_type_t type);
 bool         token_command_only(token_type_t type);
 bool         token_macro(token_type_t type);
 bool         token_file_bi(token_type_t type);
+uint32_t     token_runtime_bit(token_type_t type);
+const char  *token_runtime_alias(token_type_t type);
 bool         token_overloaded(token_type_t type);
 const char  *token_name(token_type_t type);
 const char  *token_self_name(token_type_t type);

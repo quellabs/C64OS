@@ -6,6 +6,11 @@
 #include "basic/preprocessor/preprocessor.h"
 #include "lib/wildcard.h"
 
+/* Where #INCLUDE finds FreeBASIC's headers when the name is not found as
+ * it is: drive A's BASIC folder (include_header). */
+#define INCLUDE_DRIVE  'A'
+#define INCLUDE_FOLDER "/BASIC/"
+
 /**
  * Sets up an empty program.
  *
@@ -104,13 +109,15 @@ static int64_t text_size(program_t *pr, const char *name, uint64_t *size) {
  *
  * @param pr     the program
  * @param index  which of its files
+ * @param path   where it is: its name, or where #INCLUDE found it
  * @param text   where it goes
  * @param size   its size
  * @return       0, or a KERNAL_ERR_* code
  */
-static int64_t read_text(program_t *pr, uint32_t index, char *text, uint64_t size) {
+static int64_t read_text(program_t *pr, uint32_t index, const char *path, char *text,
+                         uint64_t size) {
     program_file_t *f      = &pr->files[index];
-    int64_t         handle = pr->io->open(pr->io, f->name, KERNAL_MODE_READ);
+    int64_t         handle = pr->io->open(pr->io, path, KERNAL_MODE_READ);
     int64_t         r      = handle < 0 ? handle : read_all(pr, handle, size, text);
     if (handle >= 0) {
         pr->io->close(pr->io, handle);
@@ -150,7 +157,7 @@ static void load_text(program_t *pr) {
     if (r == 0 && (size > pr->room || size > UINT32_MAX)) {
         basic_raise(pr->errors, BASIC_ERR_OUT_OF_MEMORY, 0);
     }
-    r = r < 0 ? r : read_text(pr, 0, pr->area, size);
+    r = r < 0 ? r : read_text(pr, 0, pr->files[0].name, pr->area, size);
     if (r < 0) {
         basic_raise(pr->errors, basic_kernal_error(r), 0);
     }
@@ -210,7 +217,8 @@ static int find_file(const program_t *pr, const char *name, uint32_t length) {
 }
 
 /**
- * Whether a name is FreeBASIC's file.bi, in either case.
+ * Whether a name is FreeBASIC's file.bi, in either case, in whatever
+ * directory.
  *
  * @param name    the name
  * @param length  its length
@@ -218,6 +226,13 @@ static int find_file(const program_t *pr, const char *name, uint32_t length) {
  */
 static bool is_file_bi(const char *name, uint32_t length) {
     const char *file_bi = "FILE.BI";
+    for (uint32_t i = length; i > 0; i--) {
+        if (name[i - 1] == '/') {
+            name += i;
+            length -= i;
+            break;
+        }
+    }
     for (uint32_t i = 0; i < length; i++) {
         if (file_bi[i] == '\0' || wildcard_upper(name[i]) != file_bi[i]) {
             return false;
@@ -227,29 +242,77 @@ static bool is_file_bi(const char *name, uint32_t length) {
 }
 
 /**
- * Reads the text of a file an #INCLUDE names, at the top of the
- * preprocessor's free room; file.bi's is built in.
+ * Reads the text of a file an #INCLUDE names from one place, at the top of
+ * the preprocessor's free room.
  *
- * @param pp       the preprocessor
- * @param pr       the program
- * @param index    the file's place, its name noted
- * @param line     the #INCLUDE's line
- * @param file_bi  true for file.bi
+ * @param pp     the preprocessor
+ * @param pr     the program
+ * @param index  the file's place, its name noted
+ * @param path   where to read it from
+ * @param line   the #INCLUDE's line
+ * @return       0, or a KERNAL_ERR_* code (KERNAL_ERR_NOT_FOUND if it is not there)
  */
-static void include_text(preprocessor_t *pp, program_t *pr, uint32_t index, uint32_t line,
-                         bool file_bi) {
-    program_file_t *f = &pr->files[index];
-    if (file_bi) {
-        f->text   = pp_file_bi_text;
-        f->length = pp_file_bi_length;
-        return;
-    }
+static int64_t include_from(preprocessor_t *pp, program_t *pr, uint32_t index, const char *path,
+                            uint32_t line) {
     uint64_t size;
-    int64_t  r = text_size(pr, f->name, &size);
+    int64_t  r = text_size(pr, path, &size);
     if (r == 0 && size > UINT32_MAX) {
         pp_raise(pp, BASIC_ERR_OUT_OF_MEMORY, line);
     }
-    r = r < 0 ? r : read_text(pr, index, pp_reserve(pp, size, line), size);
+    return r < 0 ? r : read_text(pr, index, path, pp_reserve(pp, size, line), size);
+}
+
+/**
+ * Reads a file an #INCLUDE names from drive A's BASIC folder, where
+ * FreeBASIC's headers are (file.bi, fbgfx.bi, ...), as fbc reads them
+ * from its inc folder. The selected drive is selected again after.
+ *
+ * @param pp     the preprocessor
+ * @param pr     the program
+ * @param index  the file's place, its name noted
+ * @param line   the #INCLUDE's line
+ * @return       0, or a KERNAL_ERR_* code
+ */
+static int64_t include_header(preprocessor_t *pp, program_t *pr, uint32_t index, uint32_t line) {
+    static char path[KERNAL_NAME_MAX + 1];
+    const char *name = pr->files[index].name;
+    uint32_t    n    = 0;
+    for (const char *folder = INCLUDE_FOLDER; *folder; folder++) {
+        path[n++] = *folder;
+    }
+    for (uint32_t i = 0; name[i] && n < KERNAL_NAME_MAX; i++) {
+        path[n++] = name[i];
+    }
+    path[n] = '\0';
+
+    /* On drive A, whichever drive the program is on. */
+    int64_t selected = pr->io->drive_get(pr->io);
+    if (selected != INCLUDE_DRIVE && pr->io->drive_set(pr->io, INCLUDE_DRIVE) < 0) {
+        return KERNAL_ERR_NOT_FOUND;
+    }
+    int64_t r = include_from(pp, pr, index, path, line);
+    if (selected != INCLUDE_DRIVE) {
+        pr->io->drive_set(pr->io, (int)selected);
+    }
+    return r;
+}
+
+/**
+ * Reads the text of a file an #INCLUDE names: where the name says, else,
+ * for a name that does not start at the top ('/'), from the BASIC folder
+ * on drive A (include_header).
+ *
+ * @param pp     the preprocessor
+ * @param pr     the program
+ * @param index  the file's place, its name noted
+ * @param line   the #INCLUDE's line
+ */
+static void include_text(preprocessor_t *pp, program_t *pr, uint32_t index, uint32_t line) {
+    const char *name = pr->files[index].name;
+    int64_t     r    = include_from(pp, pr, index, name, line);
+    if (r == KERNAL_ERR_NOT_FOUND && name[0] != '/') {
+        r = include_header(pp, pr, index, line);
+    }
     if (r < 0) {
         pp_raise(pp, basic_kernal_error(r), line);
     }
@@ -277,7 +340,7 @@ static void include_file(preprocessor_t *pp, const char *name, uint32_t length, 
         if (index < 0) {
             pp_raise(pp, BASIC_ERR_TOO_MANY_FILES, line);
         }
-        include_text(pp, pr, (uint32_t)index, line, is_file_bi(name, length));
+        include_text(pp, pr, (uint32_t)index, line);
     }
     const program_file_t *f = &pr->files[index];
     *source =

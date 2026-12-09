@@ -16,6 +16,7 @@
  */
 #include "basic/numeric.h"
 #include "basic/rules/rules.h"
+#include "lib/lib.h"
 
 /**
  * Makes the NAME of what a procedure's name is inside, from the name read
@@ -554,9 +555,10 @@ static void result_as(parser_t *p) {
  * @return        its DECLARE node
  */
 static ast_node_t *named_declaration(parser_t *p, token_t t, bool member) {
-    /* A keyword proper is no name for it (FreeBASIC: DUPLICATED DEFINITION). */
+    /* A keyword proper is no name for it (FreeBASIC: DUPLICATED DEFINITION),
+     * nor is one of file.bi's functions once declared (runtime_declaration). */
     token_t name = lexer_peek(&p->lx);
-    if (token_reserved(name.type)) {
+    if (token_reserved(name.type) || (!member && token_file_bi(name.type))) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, name.line);
     }
     rule_expect_unsuffixed(p, t.type);
@@ -580,6 +582,30 @@ static ast_node_t *named_declaration(parser_t *p, token_t t, bool member) {
 }
 
 /**
+ * Whether a DECLARE is FreeBASIC's own of one of file.bi's functions: a
+ * FUNCTION of that name whose ALIAS is the run-time library's name for it,
+ * as file.bi has them (DECLARE FUNCTION FileCopy ALIAS "fb_FileCopy" ...).
+ * In fbc that makes the library's function known; here it makes the
+ * built-in one a keyword from then on (lexer_declare). Declared again, it
+ * is a DUPLICATED DEFINITION, as in fbc (named_declaration).
+ *
+ * @param p     the parser
+ * @param t     SUB or FUNCTION
+ * @param node  the DECLARE, as read
+ * @return      true if it is one: the DECLARE has done its work
+ */
+static bool runtime_declaration(parser_t *p, token_t t, const ast_node_t *node) {
+    token_type_t type  = token_keyword(node->text, node->length);
+    const char  *alias = token_runtime_alias(type);
+    if (!alias || t.type != TOK_FUNCTION || node->b->length != strlen(alias)
+        || memcmp(node->b->text, alias, node->b->length) != 0) {
+        return false;
+    }
+    lexer_declare(&p->lx, type);
+    return true;
+}
+
+/**
  * Reads DECLARE SUB name [(parameters)], DECLARE FUNCTION name
  * [(parameters)] AS type, DECLARE PROPERTY name [(parameters)] [AS type]
  * or DECLARE OPERATOR op [(parameters)] [AS type]; in a TYPE, a member
@@ -594,7 +620,8 @@ static ast_node_t *named_declaration(parser_t *p, token_t t, bool member) {
  * @param p       the parser
  * @param member  true in a TYPE
  * @param rtti    true in a TYPE that extends OBJECT
- * @return        its DECLARE node
+ * @return        its DECLARE node; NULL for one of file.bi's functions
+ *                (runtime_declaration)
  */
 static ast_node_t *declaration(parser_t *p, bool member, bool rtti) {
     lexer_match(&p->lx, TOK_DECLARE);
@@ -622,6 +649,9 @@ static ast_node_t *declaration(parser_t *p, bool member, bool rtti) {
         node = operator_declaration(p, t, member, is_static);
     } else {
         node = named_declaration(p, t, member);
+        if (!member && runtime_declaration(p, t, node)) {
+            return NULL;
+        }
     }
     node->flags |= flags | (is_static ? AST_STATIC : 0) | (member ? override_attribute(p) : 0);
     return node;
@@ -645,7 +675,7 @@ ast_node_t *rule_member_declaration(parser_t *p, bool rtti) {
  * called.
  *
  * @param p  the parser
- * @return   its DECLARE node
+ * @return   its DECLARE node; NULL for one of file.bi's functions
  */
 ast_node_t *rule_declare(parser_t *p) {
     if (p->prompt) {

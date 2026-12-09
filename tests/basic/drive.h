@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include "basic/interpreter/io.h"
 
+void        drive_add_headers(const char *disk);
 void        drive_reset(void);
 uint32_t    drive_open_handles(void);
 bool        drive_has(const char *path);

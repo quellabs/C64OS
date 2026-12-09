@@ -363,12 +363,18 @@ DIM AS STRING first_name, last_name     ' several of one type
 DIM lives AS DOUBLE = 3                 ' with a starting value
 VAR title = "MAZE"                      ' the type from the value: STRING
 CONST SIZE = 320                        ' cannot change
+CONST AS LONG LOW = 1, HIGH = 9         ' several CONSTs of one type
 FOR i AS INTEGER = 1 TO 10              ' a loop variable declared by FOR,
 NEXT                                    ' for this loop only
 ```
 
 A `CONST` has its value from where it stands on, also where a `GOTO`
-jumps past it, as FreeBASIC knows it before the program runs.
+jumps past it, as FreeBASIC knows it before the program runs. Its type
+is written after its name (`CONST k AS BYTE = 5`), or once after
+`CONST` for all its names (`CONST AS LONG a = 1, b = 2`, as FreeBASIC's
+`fblimits.bi` writes them); a name then has no `AS` of its own
+(`?EXPECTED '=' ERROR`), and `STRING * n` is no type for it (`?INVALID
+DATA TYPES ERROR`).
 
 A variable, array, parameter, field or `FUNCTION` result may be declared
 `AS CONST type`, as in FreeBASIC: it is read as any other, but nothing may
@@ -2487,10 +2493,16 @@ renamed and deleted.
 | `SixtyFour.Drive()` | the selected drive's letter, such as `A` |
 | `FILEEXISTS("NAME.TXT")` | true if the file exists (in a program after `#include "file.bi"`, as in FreeBASIC) |
 
-`#include "file.bi"` is built in, as FreeBASIC's header: it makes its
-functions known to the program from there on, with its constants
-(`fbFileModeBinary` and the others); without it they are ordinary names.
-Besides `FILECOPY` and `FILEEXISTS` these are:
+`#include "file.bi"` reads FreeBASIC's own header from drive A's
+`BASIC` folder (see [The preprocessor](#the-preprocessor)): its
+`DECLARE`s make the functions known to the program from there on, with
+its constants (`fbFileModeBinary` and the others); without it they are
+ordinary names. A program may declare one itself as file.bi does, with
+FreeBASIC's name for it (`DECLARE FUNCTION FileExists ALIAS
+"fb_FileExists" (BYVAL f AS ZSTRING PTR) AS LONG`), and then has it
+without file.bi, as with fbc; declared a second time it is `?DUPLICATED
+DEFINITION ERROR`, as in fbc. With another `ALIAS` the name is the
+program's own `FUNCTION`. Besides `FILECOPY` and `FILEEXISTS` these are:
 
 | Function | Gives |
 |---|---|
@@ -2701,7 +2713,7 @@ PRINT SQUARE(LIMIT + 1)       ' 121
 | `#undef NAME` | forgets a macro |
 | `#ifdef NAME`, `#ifndef NAME` | the lines up to `#else`, `#elseif` or `#endif` count only if `NAME` is (not) defined |
 | `#if expr`, `#elseif expr`, `#else`, `#endif` | the lines count only if the expression is true |
-| `#include "FILE.BAS"` | reads the file in at that point; `#include once` skips a file already read |
+| `#include "FILE.BAS"` | reads the file in at that point, from drive A's `BASIC` folder if it is not where its name says (FreeBASIC's headers, such as `file.bi`); `#include once` skips a file already read |
 | `#pragma once` | in an included file: it is read only once |
 | `#print text` | shows the text when the program is read, before it runs |
 | `#error text` | stops with `?TEXT ERROR` |
@@ -2756,10 +2768,14 @@ counts those as defined). A name that is no macro in `__FB_EVAL__` is
 `?EXPECTED CONSTANT ERROR`, a `CONST` too.
 
 `#if`, `#assert` and `__FB_EVAL__` call no functions, conversions
-included: `SIN(0)`, `LEN("abc")`, `CINT(2.5)` and `SIZEOF(INTEGER)`,
-which FreeBASIC works out there, are `?EXPECTED CONSTANT ERROR`; so is
-`TYPEOF(x) = INTEGER`, which needs the program's names, while the
-preprocessor sees only its text. A
+included: `SIN(0)`, `LEN("abc")` and `CINT(2.5)`, which FreeBASIC works
+out there, are `?EXPECTED CONSTANT ERROR`; so are `SIZEOF(x)` of a
+variable or `TYPE` and `TYPEOF(x) = INTEGER`, which need the program's
+names, while the preprocessor sees only its text. `SIZEOF` of a built-in
+type is known there, with FreeBASIC's sizes, as its `fblimits.bi` asks
+`#if sizeof(integer) = sizeof(longint)`: a number type, `BOOLEAN`,
+`STRING` (24), `ZSTRING` (1), `INTEGER<bits>`, `CONST` before one, and
+any pointer (8, `ANY PTR` too). A
 preprocessor expression is made of numbers, strings, macros and
 operators only; `__FB_64BIT__` and the other macros say what a program
 needs to know. So `LOBYTE` and the other macros that stand for
@@ -2780,8 +2796,14 @@ keyword in a program too, as in FreeBASIC: `DIM defined` is
 END-OF-LINE ERROR`.
 
 A file is included again each time it is named, as in FreeBASIC, unless
-`ONCE` or `#pragma once` says otherwise. `#include "file.bi"` is built in
-(see [Drives and files](#drives-and-files)).
+`ONCE` or `#pragma once` says otherwise. A name not found where it says
+(the current directory, unless it starts with `/`) is looked for in the
+`BASIC` folder of drive A, whichever drive is selected, as fbc looks in
+its `inc` folder. FreeBASIC 1.10.1's own headers are there, as fbc has
+them: `file.bi` (see [Drives and files](#drives-and-files)), `dir.bi`
+(`fbDirectory` and the other attributes) and `fblimits.bi`
+(`FB.MAX_VALUE_INTEGER` and the other limits). `fbgfx.bi` follows when
+`TYPE`s have bit fields, which it uses.
 
 FreeBASIC's own macros are defined, with fbc 1.10.1's values:
 
@@ -3093,7 +3115,7 @@ EXPRESSION ERROR` for an array.
 | `BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION` | a `GOTO` past the declaration of a local `STRING`, array or record with a constructor whose scope its label is in (see "Control flow"); reported at the procedure's `END`, or after everything else (*before*) |
 | `INCOMPLETE TYPE` | `TYPE(...)` or `TYPE` where nothing says which `TYPE` it is: `PRINT TYPE(1, 2)`, `IF n = TYPE(5)`, `WITH TYPE(1, 2)`, a `CONST`'s value (*before*) |
 | `TYPE MISMATCH` | a string where a number belongs, or the other way round (but see `INVALID ASSIGNMENT/CONVERSION` and `INVALID DATA TYPES`); a conversion it cannot make (see "Built-in functions"); a record no `CAST` converts where a number or string belongs, or a record of another `TYPE`, or too many values for its fields; a parameter of a definition that differs from its `DECLARE`; an array element after `ERASE`; a number as `USING`'s format, or a record that `CAST`s neither to `STRING` nor to `DOUBLE` as one of its values (*before*); an `EXTERN` variable defined with another `TYPE`, length or `BYREF` (*before*) |
-| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type (another keyword, even of the same kind: `BYTE` for `INTEGER`; another pointer, fixed length or `CONST`), or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`) |
+| `DUPLICATED DEFINITION` | a name declared twice in the same place, or below a `TYPE` of its name that has member procedures, `STATIC` members or a base; a `TYPE` named as one seen where it stands (*before*); at `READY.` only with a different type (another keyword, even of the same kind: `BYTE` for `INTEGER`; another pointer, fixed length or `CONST`), or as a reference where it was none or the other way round; `BYREF` written twice for one name (`DIM BYREF BYREF r`, or after `DIM BYREF AS type`); in a member procedure, a parameter or local named as one of its `TYPE`'s member procedures or `CONST`s (a field's name is allowed); `DIM stop` or another name of a run-time procedure (`STOP`, `SYSTEM`); an `EXTERN` variable defined with another kind of type, `CONST` or `STRING * n`, or declared after its `DIM` (*before*); the name of a macro with parameters, written without them, declared (`DIM f` after `#define F(x) x`), or one of FreeBASIC's ordinary macros (`RGB`, `LOBYTE`) defined again (*before*); a keyword as a `SUB`'s, `FUNCTION`'s or `DECLARE`'s name (`SUB print`, `SUB defined`); a `DECLARE` of one of file.bi's functions once it is declared (`DECLARE FUNCTION FileCopy ...` after `#include "file.bi"`, whatever its `ALIAS`) |
 | `ARGUMENT COUNT MISMATCH` | a `SUB`, `FUNCTION`, built-in function or statement given the wrong number of arguments (`NO MATCHING OVERLOADED FUNCTION` for an overloaded run-time procedure such as `LEFT`, `EXPECTED ')'` for one without parameters such as `TIMER(1)`, as fbc says); a definition with another number of parameters than its `DECLARE`; an argument left out for a parameter with no value to pass, or for a run-time procedure; a `SUB` with parameters written `CONSTRUCTOR` or `DESTRUCTOR` after them (*before*); one of FreeBASIC's macros with parameters given the wrong number of arguments, or an empty one (`__FB_JOIN__(, x)`) (*before*) |
 | `UNDEFINED LABEL` | a `GOTO` in a procedure, a `RESTORE`, or `ON ERROR GOTO` or `ON n GOTO` anywhere, to a missing label; reported without a line, as fbc does (*before*) |
 | `CANNOT MODIFY A CONSTANT` | a value put into a `CONST`, or into anything declared `AS CONST type` (also `SWAP`, `INPUT`, `ERASE`, `FOR i AS CONST INTEGER`, a field of a `CONST` record, `THIS` in a `CONST` member procedure); `MID`, `LSET` or `RSET` on a `CONST` or a string in quotes (*before*) |
@@ -3154,7 +3176,7 @@ EXPRESSION ERROR` for an array.
 | `INVALID RESULT TYPE FOR THIS OPERATOR` | `NEXT` that gives anything but an `INTEGER` (*before*) |
 | `INVALID PARAMETER TYPE, IT MUST BE THE SAME AS THE PARENT TYPE/CLASS` | `FOR`, `STEP` or `NEXT` whose parameter is no record of its `TYPE` (*before*) |
 | `CLONING OPERATORS (LET, COPY CONSTRUCTORS) CAN'T TAKE A BYVAL ARG OF THE PARENT'S TYPE` | `LET (BYVAL b AS Type)` in that `TYPE` (*before*) |
-| `EXPECTED '='` | a variable or field alone as a statement, `v` or `r.x` (or a conversion that stands for one, `CINT(n)`), or with values after it as if it were a `SUB`, `v 1`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`, `a(1)(2) = 3`); a character of a string alone, or with more after it than `=` and a value (`s[0]`, `s[0].x = 1`) (*before*) |
+| `EXPECTED '='` | a variable or field alone as a statement, `v` or `r.x` (or a conversion that stands for one, `CINT(n)`), or with values after it as if it were a `SUB`, `v 1`; `=` missing, or a `(` after the field or variable assigned to (`r.x(1) = 2`, `a(1)(2) = 3`); a character of a string alone, or with more after it than `=` and a value (`s[0]`, `s[0].x = 1`); an `AS` after a name of `CONST AS type` (`CONST AS LONG a AS BYTE = 1`) (*before*) |
 | `UNDEFINED REFERENCE` | a call of a `SUB`, `FUNCTION` or member procedure, or a constructor or destructor that would run, that is declared but never written (*before*); an `EXTERN` variable used but never defined (*before*) |
 | `EXTERN OR COMMON VARIABLES CANNOT BE INITIALIZED` | a starting value in `EXTERN name AS type = ...`, or for a `STATIC` field in its `TYPE` (*before*) |
 | `ARRAY BOUNDARIES DO NOT MATCH THE ORIGINAL EXTERN DECLARATION` | an `EXTERN` array, or a `STATIC` array field, defined with other bounds (*before*) |

@@ -2,12 +2,15 @@
  * The test machine's pretend drive (drive.h).
  */
 #include "drive.h"
+#include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#define ENTRIES  40   /* files and directories the drive can hold */
-#define TEXT_MAX 8192 /* the largest file; writing past it is a full disk */
+#define ENTRIES  48    /* files and directories the drive can hold */
+#define TEXT_MAX 16384 /* the largest file; writing past it is a full disk */
 #define HANDLES  8
+#define HEADERS  16 /* FreeBASIC headers taken from the disk's BASIC folder */
 
 /* What the drive holds after drive_reset (see machine.h). */
 typedef struct {
@@ -72,6 +75,79 @@ typedef struct {
 static entry_t  entries[ENTRIES];
 static handle_t handles[HANDLES];
 static char     cwd[64]; /* without the leading slash */
+static initial_t headers[HEADERS]; /* the headers drive_add_headers read */
+static uint32_t  header_count;
+
+/**
+ * Reads a whole host file.
+ *
+ * @param path  its path
+ * @return      its text, NUL-terminated, to keep; NULL if unreadable or too large
+ */
+static char *read_host_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *text = size >= 0 && size <= TEXT_MAX ? malloc((size_t)size + 1) : NULL;
+    if (text) {
+        text[fread(text, 1, (size_t)size, f)] = '\0';
+    }
+    fclose(f);
+    return text;
+}
+
+/**
+ * Puts the FreeBASIC headers of the disk's BASIC folder (its .bi files)
+ * on the drive, in a BASIC directory, as they are on drive A; drive_reset
+ * puts them back each time. Without it the drive has no BASIC folder.
+ *
+ * @param disk  the host folder the disk is made from
+ */
+void drive_add_headers(const char *disk) {
+    char folder[512];
+    snprintf(folder, sizeof folder, "%s/BASIC", disk);
+    DIR *d = opendir(folder);
+    if (!d) {
+        return;
+    }
+
+    /* The folder itself, then each .bi file in it. */
+    headers[header_count++] = (initial_t){ "BASIC", NULL, KERNAL_ATTR_DIRECTORY };
+    for (struct dirent *e = readdir(d); e && header_count < HEADERS; e = readdir(d)) {
+        size_t length = strlen(e->d_name);
+        if (length < 4 || strcmp(e->d_name + length - 3, ".bi") != 0) {
+            continue;
+        }
+        char path[600], name[KERNAL_NAME_MAX + 1];
+        snprintf(path, sizeof path, "%s/%s", folder, e->d_name);
+        snprintf(name, sizeof name, "BASIC/%s", e->d_name);
+        char *text = read_host_file(path);
+        if (text) {
+            headers[header_count++] = (initial_t){ strdup(name), text, 0 };
+        }
+    }
+    closedir(d);
+}
+
+/**
+ * Puts one file or directory on the drive.
+ *
+ * @param e     the entry to fill
+ * @param from  what it holds
+ */
+static void put_initial(entry_t *e, const initial_t *from) {
+    e->used       = true;
+    e->attributes = from->attributes;
+    snprintf(e->path, sizeof e->path, "%s", from->path);
+    if (from->text) {
+        e->size = (uint32_t)strlen(from->text);
+        memcpy(e->text, from->text, e->size + 1);
+    }
+}
 
 /**
  * Puts the drive back as machine.h lists it: those files, none open, the
@@ -79,15 +155,12 @@ static char     cwd[64]; /* without the leading slash */
  */
 void drive_reset(void) {
     memset(entries, 0, sizeof entries);
-    for (size_t i = 0; i < sizeof initial / sizeof initial[0]; i++) {
-        entry_t *e    = &entries[i];
-        e->used       = true;
-        e->attributes = initial[i].attributes;
-        snprintf(e->path, sizeof e->path, "%s", initial[i].path);
-        if (initial[i].text) {
-            e->size = (uint32_t)strlen(initial[i].text);
-            memcpy(e->text, initial[i].text, e->size + 1);
-        }
+    size_t n = sizeof initial / sizeof initial[0];
+    for (size_t i = 0; i < n; i++) {
+        put_initial(&entries[i], &initial[i]);
+    }
+    for (uint32_t i = 0; i < header_count; i++) {
+        put_initial(&entries[n + i], &headers[i]);
     }
     memset(handles, 0, sizeof handles);
     cwd[0] = '\0';

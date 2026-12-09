@@ -20,5 +20,8 @@ Sample BASIC programs: LOAD "NAME.BAS", then RUN.
   COLORS.BAS   the 256 colours of the palette, in SCREEN 13
   LINES.BAS    fans of lines on a 640x480, 32-bit screen
 
+FreeBASIC's headers, which a program reads with #include "file.bi", are
+in the BASIC directory (see BASIC/README.TXT there).
+
 In the GAMES directory (CD GAMES first):
   KEEPER.BAS   THE KEEPER'S LIGHT, a text adventure on a lighthouse island

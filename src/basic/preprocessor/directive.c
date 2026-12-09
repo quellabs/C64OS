@@ -15,22 +15,6 @@ typedef struct {
     uint32_t    line;
 } directive_t;
 
-/* FreeBASIC's file.bi, which is no file here: its constants, as it has
- * them; its functions are built in, keywords once it is included. */
-const char     pp_file_bi_text[] = "CONST fbFileAttrMode = 1\n"
-                                   "CONST fbFileAttrHandle = 2\n"
-                                   "CONST fbFileAttrEncoding = 3\n"
-                                   "CONST fbFileModeInput = 1\n"
-                                   "CONST fbFileModeOutput = 2\n"
-                                   "CONST fbFileModeRandom = 4\n"
-                                   "CONST fbFileModeAppend = 8\n"
-                                   "CONST fbFileModeBinary = 32\n"
-                                   "CONST fbFileEncodASCII = 0\n"
-                                   "CONST fbFileEncodUTF8 = 1\n"
-                                   "CONST fbFileEncodUTF16 = 2\n"
-                                   "CONST fbFileEncodUTF32 = 3\n";
-const uint32_t pp_file_bi_length = sizeof pp_file_bi_text - 1;
-
 /**
  * Finds where a directive's line ends: at a comment (outside strings) or
  * the line end, line continuations taken.
@@ -431,8 +415,6 @@ static void run_include(preprocessor_t *pp, pp_file_t *f, const directive_t *d) 
     pp_source_t source;
     if (pp->include) {
         pp->include(pp, name.text, name.length, d->line, &source);
-    } else if (pp_word(name.text, name.length, "FILE.BI")) {
-        source = (pp_source_t){ pp_file_bi_text, pp_file_bi_length, 1, "file.bi", true };
     } else {
         pp_raise(pp, BASIC_ERR_FILE_NOT_FOUND, d->line); /* a text alone includes no files */
     }
