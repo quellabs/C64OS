@@ -236,6 +236,7 @@ typedef struct {
     uint32_t           outer_count;
     interp_request_t   request;
     char               request_name[KERNAL_NAME_MAX + 1];
+    int                request_device;      /* LOAD's device; 0: the one selected */
     int32_t            err;                 /* ERR: the number of the last error, 0 if none */
     uint32_t           erl;                 /* ERL: the line of the last error ON ERROR took */
     const program_t   *program;             /* the program loaded, for ERMN's file names */

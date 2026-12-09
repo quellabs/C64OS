@@ -90,8 +90,7 @@ static const builtin_t builtins[] = {
 
     /* Files and drives. */
     { TOK_CURDIR,       S, 0, 0,  "",                                 0                      },
-    { TOK_CD,           S, 0, 0,  "",                                 0                      },
-    { TOK_DRIVE,        D, 0, 0,  "",                                 0                      },
+    { TOK_DEVICE,       D, 0, 0,  "",                                 0                      },
     { TOK_DIR,          S, 0, 1,  "S",                                0                      },
     { TOK_EOF,          D, 1, 1,  "D",                                0                      },
     { TOK_FILEEXISTS,   D, 1, 1,  "Z",                                0                      },
@@ -142,14 +141,13 @@ static const builtin_t builtins[] = {
  * function gives where the cursor went. */
 static const builtin_t commands[] = {
     { TOK_BORDER,       N, 1, 1, "D",       0            },
-    { TOK_CD,           N, 0, 1, "S",       0            },
     { TOK_CHDIR,        N, 1, 1, "S",       0            },
     { TOK_CLR,          N, 0, 0, "",        0            },
     { TOK_CLS,          N, 0, 1, "D",       0            },
     { TOK_DEALLOCATE,   N, 1, 1, "D",       0            },
     { TOK_COLOR,        N, 1, 2, "DD",      BUILTIN_OMIT },
     { TOK_DIR,          N, 0, 1, "S",       0            },
-    { TOK_DRIVE,        N, 0, 1, "D",       0            },
+    { TOK_DEVICE,       N, 0, 1, "D",       0            },
     { TOK_FILECOPY,     N, 2, 2, "ZZ",      0            },
     { TOK_DATESERIAL,   N, 3, 3, "DDD",     0            },
     { TOK_DATEVALUE,    N, 1, 1, "S",       0            },
@@ -181,7 +179,7 @@ static const builtin_t commands[] = {
     { TOK_IMAGEDESTROY, N, 1, 1, "D",       0            },
     { TOK_IMAGEINFO,    N, 1, 7, "DVVVVVV", BUILTIN_OMIT },
     { TOK_KILL,         N, 1, 1, "S",       0            },
-    { TOK_LOAD,         N, 1, 1, "S",       0            },
+    { TOK_LOAD,         N, 1, 2, "Sd",      BUILTIN_OMIT },
     { TOK_LOCATE,       N, 0, 5, "DDDDD",   BUILTIN_OMIT },
     { TOK_MKDIR,        N, 1, 1, "S",       0            },
     { TOK_NAME,         N, 2, 2, "SS",      0            },

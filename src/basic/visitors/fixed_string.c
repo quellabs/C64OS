@@ -129,7 +129,6 @@ bool fixed_reads_whole(token_type_t op) {
         return false;
     }
     switch (op) {
-    case TOK_CD:
     case TOK_CHDIR:
     case TOK_DIR:
     case TOK_KILL:

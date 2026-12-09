@@ -74,7 +74,8 @@ typedef struct {
 
 static entry_t  entries[ENTRIES];
 static handle_t handles[HANDLES];
-static char     cwd[64]; /* without the leading slash */
+static char     cwd[64];  /* without the leading slash */
+static int      selected; /* the device selected: 8, or 9, which shows the same files */
 static initial_t headers[HEADERS]; /* the headers drive_add_headers read */
 static uint32_t  header_count;
 
@@ -163,7 +164,8 @@ void drive_reset(void) {
         put_initial(&entries[n + i], &headers[i]);
     }
     memset(handles, 0, sizeof handles);
-    cwd[0] = '\0';
+    cwd[0]   = '\0';
+    selected = 8;
 }
 
 /**
@@ -838,18 +840,18 @@ int64_t drive_getcwd(basic_io_t *io, char *buf, uint64_t size) {
 }
 
 /**
- * The selected drive: always device 8.
+ * The selected drive.
  *
  * @param io  the machine
- * @return    8
+ * @return    its device number, 8 or 9
  */
 int64_t drive_get(basic_io_t *io) {
     (void)io;
-    return 8;
+    return selected;
 }
 
 /**
- * Selects a drive: only device 8 exists.
+ * Selects a drive: devices 8 and 9 exist, with the same files.
  *
  * @param io      the machine
  * @param device  its device number
@@ -857,11 +859,15 @@ int64_t drive_get(basic_io_t *io) {
  */
 int64_t drive_select(basic_io_t *io, int device) {
     (void)io;
-    return device == 8 ? 0 : KERNAL_ERR_NO_DRIVE;
+    if (device != 8 && device != 9) {
+        return KERNAL_ERR_NO_DRIVE;
+    }
+    selected = device;
+    return 0;
 }
 
 /**
- * Describes a drive: 8 "SIXTYFOUR", 64 MB free.
+ * Describes a drive: 8 "SIXTYFOUR" or 9 "SECOND", 64 MB free.
  *
  * @param io      the machine
  * @param device  its device number
@@ -870,9 +876,10 @@ int64_t drive_select(basic_io_t *io, int device) {
  */
 int64_t drive_info(basic_io_t *io, int device, kernal_drive_info_t *info) {
     (void)io;
-    if (device != 8) {
+    if (device != 8 && device != 9) {
         return KERNAL_ERR_NO_DRIVE;
     }
-    *info = (kernal_drive_info_t){ 67108864, 64000000, 8, "SIXTYFOUR" };
+    *info = (kernal_drive_info_t){ 67108864, 64000000, (uint8_t)device, "" };
+    strcpy(info->label, device == 8 ? "SIXTYFOUR" : "SECOND");
     return 0;
 }

@@ -137,11 +137,14 @@ static void test_simple_statements(void) {
     CHECK(ready_tree_is("POKE32 $1004, RGB(255, 0, 0)",
                         "(POKE32 4100 (ULONG (OR (OR (OR (SHL (ULONG (UBYTE 255)) 16) (SHL (ULONG (UBYTE 0)) 8)) (ULONG (UBYTE 0))) 4278190080)))"));
     CHECK(ready_tree_is("LOAD \"GUESS.BAS\": RUN", "(LOAD \"GUESS.BAS\") (RUN)"));
-    CHECK(ready_tree_is("CD \"..\": DRIVE 9", "(CD \"..\") (DRIVE 9)"));
-    CHECK(ready_tree_is("DRIVE b: DRIVE disk", "(DRIVE b) (DRIVE disk)"));
-    CHECK(ready_tree_is("CD games/2024: CD ..: CD /",
-                        "(CD \"games/2024\") (CD \"..\") (CD \"/\")"));
-    CHECK(ready_tree_is("DIR *.TXT ' text files", "(DIR \"*.TXT\")"));
+    CHECK(ready_tree_is("LOAD \"GUESS.BAS\", 9: LOAD x, d", "(LOAD \"GUESS.BAS\" 9) (LOAD x d)"));
+    CHECK(ready_tree_is("CHDIR games/2024: CHDIR ..: CHDIR /",
+                        "(CHDIR \"games/2024\") (CHDIR \"..\") (CHDIR \"/\")"));
+
+    /* CD, DRIVE and DEVICE are names at READY. too (the wedge has @CD and
+     * @#), and DIR is FreeBASIC's function, its value let go. */
+    CHECK(ready_tree_is("CD x: DRIVE 9: device = 2", "(CALL CD x) (CALL DRIVE 9) (= device 2)"));
+    CHECK(ready_tree_is("DIR \"*.TXT\"", "(DIR \"*.TXT\")"));
     CHECK(ready_tree_is("NAME a.txt, games/b.txt: FILECOPY a.txt , \"B\" + x: KILL old.txt",
                         "(NAME \"a.txt\" \"games/b.txt\") (FILECOPY \"a.txt\" (+ \"B\" x)) "
                         "(KILL \"old.txt\")"));
@@ -154,10 +157,11 @@ static void test_simple_statements(void) {
                   "(= border 1) (= drive 2) (CALL show 3)"));
     CHECK(tree_is("CD x", "(CALL CD x)"));
     CHECK(tree_is("DIR \"*.TXT\"", "(DIR \"*.TXT\")"));
-    CHECK(tree_is("POKE32 $1004, 5: sixtyfour.BORDER(2): SIXTYFOUR.Drive",
-                  "(POKE32 4100 5) (BORDER 2) (DRIVE)"));
-    CHECK(tree_is("x = SixtyFour.Drive() + SixtyFour.Cd + HEX(PEEK32(4))",
-                  "(= x (+ (+ DRIVE() CD) HEX(PEEK32(4))))"));
+    CHECK(tree_is("POKE32 $1004, 5: sixtyfour.BORDER(2): SIXTYFOUR.Device",
+                  "(POKE32 4100 5) (BORDER 2) (DEVICE)"));
+    CHECK(tree_is("x = SixtyFour.Device() + PEEK32(4)", "(= x (+ DEVICE() PEEK32(4)))"));
+    CHECK(fails("SixtyFour.Cd \"GAMES\"", false, BASIC_ERR_UNDEFINED_SYMBOL, 1));
+    CHECK(fails("SixtyFour.Drive 9", false, BASIC_ERR_UNDEFINED_SYMBOL, 1));
     CHECK(fails("NEW", false, BASIC_ERR_EXPECTED_IDENTIFIER, 1));
     CHECK(fails("RUN", false, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 1));
     CHECK(fails("SixtyFour.Load \"X\"", false, BASIC_ERR_UNDEFINED_SYMBOL, 1));

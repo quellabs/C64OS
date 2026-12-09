@@ -351,14 +351,12 @@ bool token_macro(token_type_t type) {
  * namespace").
  *
  * @param type  the token type
- * @return      true for BORDER, CD, CLR, DRIVE, HELP, LOAD and SHOW
+ * @return      true for BORDER, CLR, HELP, LOAD and SHOW
  */
 bool token_command_only(token_type_t type) {
     switch (type) {
     case TOK_BORDER:
-    case TOK_CD:
     case TOK_CLR:
-    case TOK_DRIVE:
     case TOK_HELP:
     case TOK_LOAD:
     case TOK_SHOW:
@@ -366,6 +364,18 @@ bool token_command_only(token_type_t type) {
     default:
         return false;
     }
+}
+
+/**
+ * Whether a keyword is only a member of the SixtyFour namespace, with no
+ * command at READY.: an ordinary name everywhere else (SixtyFour.Device;
+ * at READY. @#9 selects a device).
+ *
+ * @param type  the token type
+ * @return      true for DEVICE
+ */
+bool token_member_only(token_type_t type) {
+    return type == TOK_DEVICE;
 }
 
 /* file.bi's, datetime.bi's and string.bi's functions and the names

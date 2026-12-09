@@ -16,8 +16,9 @@ static const char help_text[] =
     "CONSTRUCTOR DESTRUCTOR PROPERTY OPERATOR RETURN ON ERROR ERROR DATA READ\n"
     "RESTORE CLS COLOR LOCATE BORDER\n"
     "SLEEP RANDOMIZE POKE POKE32 SCREEN SCREENRES PALETTE SCREENINFO PSET LINE OPEN\n"
-    "CLOSE WRITE DIR CD CHDIR DRIVE MKDIR RMDIR KILL NAME FILECOPY LOAD RUN CLR NEW\n"
-    "SHOW HELP #INCLUDE\n"
+    "CLOSE WRITE CHDIR MKDIR RMDIR KILL NAME FILECOPY LOAD RUN CLR NEW SHOW HELP\n"
+    "#INCLUDE\n"
+    "DISK: @ @$ @#9 @CD @S @R @C @MD @RD @T /NAME ^NAME\n"
     "FUNCTIONS: ABS SGN INT FIX FRAC SQR SIN COS TAN ASIN ACOS ATN EXP LOG RND\n"
     "LEN LEFT RIGHT MID INSTR UCASE LCASE LTRIM RTRIM TRIM SPACE STRING STR VAL\n"
     "VALINT VALLNG VALUINT VALULNG CBYTE CUBYTE CSHORT CUSHORT CINT CUINT CLNG\n"
@@ -125,6 +126,21 @@ static void poke(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * LOAD's device: LOAD "GUESS.BAS",9 loads from device 9.
+ *
+ * @param in    the interpreter
+ * @param node  the LOAD
+ * @return      the device number
+ */
+static int load_device(interp_t *in, const ast_node_t *node) {
+    int64_t device = eval_integer(in, argument(node, 1));
+    if (device < 1 || device > 255) {
+        interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
+    }
+    return (int)device;
+}
+
+/**
  * Stops the line, and asks its caller to forget the variables (CLR), the
  * program too (NEW), to load a program (LOAD) or run it (RUN): they cannot
  * be done while the line still runs. A program cannot ask for them.
@@ -140,6 +156,7 @@ __attribute__((noreturn)) static void stop_for(interp_t *in, const ast_node_t *n
     }
     if (request == REQUEST_LOAD) {
         eval_path(in, required(in, node, 0), in->request_name);
+        in->request_device = argument(node, 1) ? load_device(in, node) : 0;
     }
     in->request = request;
     basic_longjmp(&in->end, 1);
@@ -317,7 +334,7 @@ void exec_command(interp_t *in, const ast_node_t *node) {
     case TOK_FILECOPY:
         exec_manage_command(in, node);
         break;
-    default: /* DIR, CD, CHDIR, DRIVE */
+    default: /* SixtyFour.Dir, CHDIR, SixtyFour.Device */
         exec_drive_command(in, node);
         break;
     }

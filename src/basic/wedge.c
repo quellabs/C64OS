@@ -565,8 +565,9 @@ wedge_result_t wedge_run(session_t *s, const char *line, uint32_t length) {
         return WEDGE_DONE;
     }
 
-    /* / and ^: the program's name, for LOAD. */
-    uint32_t n = 0;
+    /* / and ^: the program's name, for LOAD, from the device selected. */
+    uint32_t n               = 0;
+    s->interp.request_device = 0;
     append(s->interp.request_name, &n, path(rest), NULL);
     return kind == '^' ? WEDGE_LOAD_RUN : WEDGE_LOAD;
 }

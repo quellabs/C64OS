@@ -37,6 +37,7 @@ void program_clear(program_t *pr) {
     pr->used       = 0;
     pr->loaded     = false;
     pr->native     = false;
+    pr->device     = 0;
     pr->file_count = 0;
 }
 
@@ -263,6 +264,33 @@ static int64_t include_from(preprocessor_t *pp, program_t *pr, uint32_t index, c
 }
 
 /**
+ * Reads a file an #INCLUDE names from a device, which is selected for the
+ * while and the one selected before after.
+ *
+ * @param pp      the preprocessor
+ * @param pr      the program
+ * @param index   the file's place, its name noted
+ * @param path    the path to read
+ * @param line    the #INCLUDE's line
+ * @param device  the device; 0 for the one selected
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t include_on(preprocessor_t *pp, program_t *pr, uint32_t index, const char *path,
+                          uint32_t line, int device) {
+    int64_t selected = pr->io->drive_get(pr->io);
+    bool    moved    = device > 0 && selected != device;
+    if (moved && pr->io->drive_set(pr->io, device) < 0) {
+        return KERNAL_ERR_NOT_FOUND;
+    }
+
+    int64_t r = include_from(pp, pr, index, path, line);
+    if (moved && selected >= 0) {
+        pr->io->drive_set(pr->io, (int)selected);
+    }
+    return r;
+}
+
+/**
  * Reads a file an #INCLUDE names from drive A's BASIC folder, where
  * FreeBASIC's headers are (file.bi, fbgfx.bi, ...), as fbc reads them
  * from its inc folder. The selected drive is selected again after.
@@ -286,15 +314,7 @@ static int64_t include_header(preprocessor_t *pp, program_t *pr, uint32_t index,
     path[n] = '\0';
 
     /* On device 8, whichever drive the program is on. */
-    int64_t selected = pr->io->drive_get(pr->io);
-    if (selected != INCLUDE_DRIVE && pr->io->drive_set(pr->io, INCLUDE_DRIVE) < 0) {
-        return KERNAL_ERR_NOT_FOUND;
-    }
-    int64_t r = include_from(pp, pr, index, path, line);
-    if (selected != INCLUDE_DRIVE) {
-        pr->io->drive_set(pr->io, (int)selected);
-    }
-    return r;
+    return include_on(pp, pr, index, path, line, INCLUDE_DRIVE);
 }
 
 /**
@@ -309,7 +329,7 @@ static int64_t include_header(preprocessor_t *pp, program_t *pr, uint32_t index,
  */
 static void include_text(preprocessor_t *pp, program_t *pr, uint32_t index, uint32_t line) {
     const char *name = pr->files[index].name;
-    int64_t     r    = include_from(pp, pr, index, name, line);
+    int64_t     r    = include_on(pp, pr, index, name, line, pr->device);
     if (r == KERNAL_ERR_NOT_FOUND && name[0] != '/') {
         r = include_header(pp, pr, index, line);
     }

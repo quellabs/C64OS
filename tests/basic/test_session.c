@@ -85,6 +85,16 @@ static void test_load_and_run(void) {
     CHECK(gives("PRINT n", "?VARIABLE NOT DECLARED ERROR\n"));
     CHECK(heap_empty());
 
+    /* LOAD from another device leaves the one selected as it was; the
+     * program's #INCLUDEs are read from where it was loaded. */
+    CHECK(gives("LOAD \"GUESS.BAS\", 9", "") && gives("@#", "08\n"));
+    CHECK(gives("RUN", "HI 3\nDONE\n") && gives("@#", "08\n"));
+    CHECK(gives("LOAD \"GUESS.BAS\", 10", "?DRIVE NOT READY ERROR\n") && gives("@#", "08\n"));
+    CHECK(gives("RUN", "?NO PROGRAM ERROR\n"));
+    CHECK(gives("LOAD \"GUESS.BAS\", 0", "?ILLEGAL FUNCTION CALL ERROR\n"));
+    CHECK(gives("@#9", "") && gives("LOAD \"NONE.BAS\", 8", "?FILE NOT FOUND ERROR\n"));
+    CHECK(gives("@#", "09\n") && gives("@#8", ""));
+
     CHECK(gives("LOAD \"NONE.BAS\"", "?FILE NOT FOUND ERROR\n"));
     CHECK(gives("RUN", "?NO PROGRAM ERROR\n"));
     CHECK(gives("LOAD \"GAMES\"", "?FILE TYPE MISMATCH ERROR\n"));
@@ -261,7 +271,8 @@ static void test_wedge_basics(void) {
     /* Devices: only 8 is there. */
     CHECK(gives("@#", "08\n"));
     CHECK(gives("@#8", ""));
-    CHECK(gives("@#9", "74, DRIVE NOT READY,00,00\n"));
+    CHECK(gives("@#9", "") && gives("@#", "09\n") && gives("@#8", ""));
+    CHECK(gives("@#10", "74, DRIVE NOT READY,00,00\n"));
     CHECK(gives("@#X", "30, SYNTAX ERROR,00,00\n"));
 
     /* Directories, CMD's // for the top. */

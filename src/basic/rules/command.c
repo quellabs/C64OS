@@ -3,11 +3,13 @@
  * separated by commas, any of which may be left out ("COLOR , 2"). What
  * each takes and what it does is for the later passes; here they all read
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
- * PRINT) have rules of their own. At READY., the commands that take paths (CD, CHDIR, DIR, KILL, MKDIR, RMDIR, NAME,
- * FILECOPY) take them bare: CD GAMES is CD "GAMES", NAME A.TXT, B.TXT is
- * NAME "A.TXT", "B.TXT". A program reads them as FreeBASIC does: DIR is
- * its function, called and its value let go (AST_DISCARD), as is file.bi's
- * FILECOPY; NEW is no statement, and RUN is no program's: programs start at READY.
+ * PRINT) have rules of their own. At READY., the commands that take paths
+ * (CHDIR, KILL, MKDIR, RMDIR, NAME, FILECOPY) take them bare: KILL OLD.TXT
+ * is KILL "OLD.TXT", NAME A.TXT, B.TXT is NAME "A.TXT", "B.TXT". A program
+ * reads them as FreeBASIC does, and DIR is FreeBASIC's function at READY.
+ * too, called and its value let go (AST_DISCARD), as is file.bi's FILECOPY
+ * in a program; NEW is no statement, and RUN is no program's: programs
+ * start at READY.
  */
 #include "basic/builtins.h"
 #include "basic/rules/rules.h"
@@ -43,9 +45,7 @@ static ast_node_t *argument(parser_t *p) {
  */
 static bool takes_paths(token_type_t type) {
     switch (type) {
-    case TOK_CD:
     case TOK_CHDIR:
-    case TOK_DIR:
     case TOK_KILL:
     case TOK_MKDIR:
     case TOK_RMDIR:
@@ -178,7 +178,7 @@ ast_node_t *rule_command(parser_t *p) {
     if (!p->prompt && t.type == TOK_RUN) { /* no program starts another */
         parser_raise(p, BASIC_ERR_ARGUMENT_COUNT_MISMATCH, t.line);
     }
-    if ((!p->prompt && (t.type == TOK_DIR || t.type == TOK_FILECOPY))
+    if (t.type == TOK_DIR || (!p->prompt && t.type == TOK_FILECOPY)
         || (token_declared(t.type) && t.type != TOK_FILECOPY) || called_function(t.type)) {
         node->flags |= AST_DISCARD; /* FILESETEOF 1, FILELEN "x", MONTHNAME 3 */
     }

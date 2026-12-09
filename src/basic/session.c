@@ -215,6 +215,20 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
 }
 
 /**
+ * Selects a device again after a while on another: the one selected
+ * before, if there was one and it was another.
+ *
+ * @param s         the session
+ * @param selected  the device selected before, or a KERNAL_ERR_* code
+ * @param device    the device used for the while
+ */
+static void select_again(session_t *s, int64_t selected, int64_t device) {
+    if (selected >= 0 && selected != device) {
+        s->io->drive_set(s->io, (int)selected);
+    }
+}
+
+/**
  * Runs the loaded native program (.PRG) and says how it crashed, if it
  * did: "?ILLEGAL ADDRESS ERROR AT 04001020".
  *
@@ -222,7 +236,14 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
  */
 static void run_native(session_t *s) {
     kernal_run_info_t info;
-    int64_t           r = s->io->run(s->io, s->program.files[0].name, &info);
+    int64_t           selected = s->io->drive_get(s->io);
+    int64_t           device   = s->program.device > 0 ? s->program.device : selected;
+
+    /* From the device it was loaded from; the one selected is selected
+     * again after. */
+    int64_t r = device != selected ? s->io->drive_set(s->io, (int)device) : 0;
+    r         = r < 0 ? r : s->io->run(s->io, s->program.files[0].name, &info);
+    select_again(s, selected, device);
     if (r < 0) {
         s->errors.code = basic_kernal_error(r);
         report(s, false);
@@ -312,17 +333,31 @@ static void run_program(session_t *s) {
 }
 
 /**
- * Loads a program, saying why if it cannot.
+ * Loads a program, saying why if it cannot: from the device LOAD named
+ * (LOAD "X",9), which stays selected only while it loads, as on the C64.
  *
  * @param s  the session
  * @return   true if it was loaded
  */
 static bool load(session_t *s) {
+    static int64_t selected, device;
+    selected = s->io->drive_get(s->io);
+    device   = s->interp.request_device > 0 ? s->interp.request_device : selected;
     if (basic_setjmp(&s->errors.jump) != 0) {
+        select_again(s, selected, device);
         report(s, false);
         return false;
     }
+
+    /* Not there: no program is left, as after any LOAD that failed. */
+    int64_t r = device != selected ? s->io->drive_set(s->io, (int)device) : 0;
+    if (r < 0) {
+        program_clear(&s->program);
+        basic_raise(&s->errors, basic_kernal_error(r), 0);
+    }
     program_load(&s->program, s->interp.request_name);
+    s->program.device = device > 0 ? (int)device : 0;
+    select_again(s, selected, device);
     return true;
 }
 

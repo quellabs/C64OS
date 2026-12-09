@@ -45,7 +45,6 @@
     X(CAST, "CAST")                 \
     X(CBOOL, "CBOOL")               \
     X(CBYTE, "CBYTE")               \
-    X(CD, "CD")                     \
     X(CDBL, "CDBL")                 \
     X(CDECL, "CDECL")               \
     X(CHDIR, "CHDIR")               \
@@ -88,12 +87,12 @@
     X(DEFINED, "DEFINED")           \
     X(DELETE, "DELETE")             \
     X(DESTRUCTOR, "DESTRUCTOR")     \
+    X(DEVICE, "DEVICE")             \
     X(DIM, "DIM")                   \
     X(DIR, "DIR")                   \
     X(DO, "DO")                     \
     X(DOUBLE, "DOUBLE")             \
     X(DRAW, "DRAW")                 \
-    X(DRIVE, "DRIVE")               \
     X(ELSE, "ELSE")                 \
     X(ELSEIF, "ELSEIF")             \
     X(END, "END")                   \
@@ -378,6 +377,7 @@ bool         token_reserved(token_type_t type);
 bool         token_operator(token_type_t type);
 bool         token_runtime(token_type_t type);
 bool         token_command_only(token_type_t type);
+bool         token_member_only(token_type_t type);
 bool         token_macro(token_type_t type);
 bool         token_file_bi(token_type_t type);
 bool         token_declared_only(token_type_t type);

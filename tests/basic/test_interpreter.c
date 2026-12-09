@@ -12818,8 +12818,8 @@ static const char *dir_row(const char *name, const char *size) {
 }
 
 /**
- * Tests the drive statements and functions: DIR, TYPE, CD, DRIVE,
- * DIR(), CURDIR and FILEEXISTS.
+ * Tests the drive statements and functions: SixtyFour.Dir, CHDIR,
+ * SixtyFour.Device, DIR(), CURDIR and FILEEXISTS.
  */
 static void test_drives(void) {
     char wanted[512];
@@ -12834,11 +12834,9 @@ static void test_drives(void) {
              dir_row("MAZE.BAS", "41"));
     strcat(wanted, "1 FILE, 0 DIRECTORIES, 64 MB FREE\n");
     CHECK(prints("SixtyFour.Dir(\"games/\")", wanted));
-    CHECK(prints("SixtyFour.Cd \"GAMES\": SixtyFour.Cd: PRINT CURDIR; \" \"; SixtyFour.Cd()\n"
-                 "CHDIR \"..\": PRINT CURDIR",
-                 " CURRENT DIRECTORY: /GAMES\n/GAMES /GAMES\n/\n"));
-    CHECK(prints("SixtyFour.Drive: SixtyFour.Drive 8: PRINT SixtyFour.Drive()",
-                 " CURRENT DRIVE: 8 \"SIXTYFOUR\"\n 8\n"));
+    CHECK(prints("CHDIR \"GAMES\": PRINT CURDIR\nCHDIR \"..\": PRINT CURDIR", "/GAMES\n/\n"));
+    CHECK(prints("SixtyFour.Device: SixtyFour.Device 8: PRINT SixtyFour.Device()",
+                 " CURRENT DEVICE: 8 \"SIXTYFOUR\"\n 8\n"));
 
     /* In a program, DIR is FreeBASIC's function: called, nothing listed. */
     CHECK(prints("DIR \"*.TXT\": PRINT DIR(); \"|\"", "SCORES.TXT|\n"));
@@ -12851,17 +12849,20 @@ static void test_drives(void) {
                  "-1 0 0\n"));
 
     CHECK(stops("CHDIR \"NOWHERE\"", BASIC_ERR_PATH_NOT_FOUND, 1));
-    CHECK(stops("SixtyFour.Cd \"README.TXT\"", BASIC_ERR_PATH_NOT_FOUND, 1));
-    CHECK(stops("SixtyFour.Drive 9", BASIC_ERR_DRIVE_NOT_READY, 1));
-    CHECK(stops("SixtyFour.Drive -1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
-    CHECK(stops("SixtyFour.Drive \"A\"", BASIC_ERR_TYPE_MISMATCH, 1));
-    CHECK(prints("DIM drive AS INTEGER = 5, cd AS STRING = \"X\": PRINT drive; cd", " 5X\n"));
+    CHECK(stops("CHDIR \"README.TXT\"", BASIC_ERR_PATH_NOT_FOUND, 1));
+    CHECK(stops("SixtyFour.Device 10", BASIC_ERR_DRIVE_NOT_READY, 1));
+    CHECK(stops("SixtyFour.Device -1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Device \"A\"", BASIC_ERR_TYPE_MISMATCH, 1));
+    CHECK(prints("DIM drive AS INTEGER = 5, cd AS STRING = \"X\", device AS INTEGER = 6\n"
+                 "PRINT drive; cd; device",
+                 " 5X 6\n"));
 
-    /* At READY., paths may be bare; DRIVE takes a device number. */
+    /* At READY., CHDIR's path may be bare; DEVICE and CD are names there too. */
     reset();
-    CHECK(strcmp(prompt_line("CD GAMES: PRINT CURDIR: CD ..: PRINT CURDIR"), "/GAMES\n/\n") == 0);
-    CHECK(strcmp(prompt_line("VAR a = 8: DRIVE a: PRINT a"), " 8\n") == 0);
-    CHECK(strcmp(prompt_line("DRIVE 9"), "") == 0 && errors.code == BASIC_ERR_DRIVE_NOT_READY);
+    CHECK(strcmp(prompt_line("CHDIR GAMES: PRINT CURDIR: CHDIR ..: PRINT CURDIR"), "/GAMES\n/\n")
+          == 0);
+    CHECK(strcmp(prompt_line("VAR device = 8, cd = 2: PRINT device; cd"), " 8 2\n") == 0);
+    CHECK(strcmp(prompt_line("DIR \"*.TXT\": PRINT DIR()"), "SCORES.TXT\n") == 0);
 
     /* ESC stops a listing, and the directory is closed. */
     reset();

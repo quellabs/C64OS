@@ -38,6 +38,7 @@ typedef struct {
     uint64_t       used;
     bool           loaded;
     bool           native; /* a .PRG: files[0].name only */
+    int            device; /* the device it was loaded from (LOAD "X",9); 0: not known */
     uint32_t       file_count;
     program_file_t files[PROGRAM_FILES_MAX];
 } program_t;

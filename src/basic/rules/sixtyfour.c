@@ -3,16 +3,14 @@
  * words are all a program has (token_command_only). As statements, with
  * the values the command takes at READY.:
  *
- *   SixtyFour.Dir ["*.BAS"]        lists the directory, as DIR at READY.
- *   SixtyFour.Drive [9]            selects a drive, or prints it
- *   SixtyFour.Cd ["GAMES"]         changes directory, or prints it
+ *   SixtyFour.Dir ["*.BAS"]        lists the directory, as @$ at READY.
+ *   SixtyFour.Device [9]           selects a drive by device number, or prints it
  *   SixtyFour.Border colour        the border's colour
  *   SixtyFour.Show "DRIVES"        the drives, "PCI" or "USB" devices
  *
- * and as functions SixtyFour.Drive() (the drive's device number) and
- * SixtyFour.Cd() (the current directory). The values may
- * be written in parentheses, as any SUB's. At READY. the namespace works
- * as well.
+ * and as a function SixtyFour.Device() (the drive's device number). The
+ * values may be written in parentheses, as any SUB's. At READY. the
+ * namespace works as well.
  */
 #include "basic/builtins.h"
 #include "basic/rules/rules.h"
@@ -59,8 +57,7 @@ static token_t member(parser_t *p, bool value) {
             parser_raise(p, BASIC_ERR_TYPE_MISMATCH, name.line); /* a SUB has no value */
         }
         return name;
-    case TOK_DRIVE:
-    case TOK_CD:
+    case TOK_DEVICE:
         return name;
     default:
         parser_raise(p, BASIC_ERR_UNDEFINED_SYMBOL, name.line);

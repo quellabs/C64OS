@@ -297,7 +297,7 @@ static inline int64_t k_readdir(int64_t handle, kernal_file_info_t *info) {
 }
 
 /**
- * Changes the selected drive's current directory, as CD does.
+ * Changes the selected drive's current directory, as CHDIR and @CD do.
  *
  * @param path  the new directory
  * @return      0, or a KERNAL_ERR_* code

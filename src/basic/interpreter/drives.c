@@ -1,7 +1,7 @@
 /*
  * Drives and directories (docs/basic.md, "Drives and files" and "At
- * READY."): DIR, CD and CHDIR, DRIVE, and the functions DIR(),
- * CURDIR and FILEEXISTS, through the KERNAL's file calls; for the wedge
+ * READY."): SixtyFour.Dir, CHDIR, SixtyFour.Device, and the functions
+ * DIR(), CURDIR and FILEEXISTS, through the KERNAL's file calls; for the wedge
  * (session.c) the listing and a text file shown (@$ and @T). SHOW is in
  * show.c.
  */
@@ -486,41 +486,30 @@ void interp_type(interp_t *in, const char *path, uint32_t line) {
 }
 
 /**
- * CD and CHDIR: change the directory; CD alone prints it.
+ * CHDIR: changes the directory.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
  */
 static void change_directory(interp_t *in, const ast_node_t *node) {
-    char    path[KERNAL_NAME_MAX + 1];
-    int64_t r;
-    if (argument(node, 0)) {
-        eval_path(in, argument(node, 0), path);
-        r = in->io->chdir(in->io, path);
-        r = r == KERNAL_ERR_NOT_FOUND ? KERNAL_ERR_NOT_DIRECTORY : r; /* PATH NOT FOUND */
-    } else {
-        r = in->io->getcwd(in->io, path, sizeof path);
-    }
+    char path[KERNAL_NAME_MAX + 1];
+    eval_path(in, argument(node, 0), path);
+    int64_t r = in->io->chdir(in->io, path);
     if (r < 0) {
-        kernal_error(in, r, node->line);
-    }
-    if (!argument(node, 0)) {
-        put(in, " CURRENT DIRECTORY: ");
-        put_upper(in, path);
-        put(in, "\n");
+        kernal_error(in, r == KERNAL_ERR_NOT_FOUND ? KERNAL_ERR_NOT_DIRECTORY : r, node->line);
     }
 }
 
 /**
- * DRIVE 9: selects a drive by its device number; DRIVE alone prints the
- * one selected.
+ * SixtyFour.Device 9: selects a drive by its device number; alone it
+ * prints the one selected.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
  */
-static void drive(interp_t *in, const ast_node_t *node) {
+static void select_device(interp_t *in, const ast_node_t *node) {
     if (!argument(node, 0)) {
-        put(in, " CURRENT DRIVE: ");
+        put(in, " CURRENT DEVICE: ");
         put_drive(in, false, node->line);
         put(in, "\n");
         return;
@@ -538,7 +527,7 @@ static void drive(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Runs DIR, CD, CHDIR or DRIVE.
+ * Runs SixtyFour.Dir, CHDIR or SixtyFour.Device.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
@@ -548,10 +537,10 @@ void exec_drive_command(interp_t *in, const ast_node_t *node) {
     case TOK_DIR:
         dir(in, node);
         break;
-    case TOK_DRIVE:
-        drive(in, node);
+    case TOK_DEVICE:
+        select_device(in, node);
         break;
-    default: /* CD, CHDIR */
+    default: /* CHDIR */
         change_directory(in, node);
         break;
     }
@@ -632,8 +621,8 @@ static basic_string_t *next_match(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * The drive functions that give a string: CURDIR and SixtyFour.Cd() (the
- * current directory), and DIR().
+ * The drive functions that give a string: CURDIR (the current directory)
+ * and DIR().
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
@@ -652,13 +641,13 @@ basic_string_t *drive_function(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * SixtyFour.Drive(): the selected drive's device number.
+ * SixtyFour.Device(): the selected drive's device number.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
  * @return      the device number
  */
-double drive_number(interp_t *in, const ast_node_t *node) {
+double device_number(interp_t *in, const ast_node_t *node) {
     int64_t device = in->io->drive_get(in->io);
     if (device < 0) {
         kernal_error(in, device, node->line);
