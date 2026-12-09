@@ -27560,6 +27560,54 @@ static void test_open_gaps_misc(void) {
 }
 
 /**
+ * Parameters without a name: in any DECLARE, as fbc allows them, but not
+ * in a SUB's or FUNCTION's own head.
+ */
+static void test_unnamed_parameters(void) {
+    CHECK(prints("DECLARE SUB g(BYVAL AS LONG, AS STRING, BYREF AS DOUBLE)\n"
+                 "SUB g(BYVAL x AS LONG, s AS STRING, BYREF d AS DOUBLE)\n"
+                 "  PRINT x; s; d\n"
+                 "END SUB\n"
+                 "g 3, \"a\", 1.5\n"
+                 "DECLARE FUNCTION f(AS LONG = 7, () AS INTEGER) AS LONG\n"
+                 "DIM a(2) AS INTEGER\n"
+                 "FUNCTION f(x AS LONG = 7, b() AS INTEGER) AS LONG\n"
+                 "  RETURN x + UBOUND(b)\n"
+                 "END FUNCTION\n"
+                 "PRINT f(, a())\n"
+                 "TYPE T\n"
+                 "  DECLARE SUB m(AS LONG)\n"
+                 "  DECLARE OPERATOR LET(BYREF AS INTEGER)\n"
+                 "  DECLARE CONSTRUCTOR(AS LONG)\n"
+                 "  v AS LONG\n"
+                 "END TYPE\n"
+                 "SUB T.m(x AS LONG)\n"
+                 "  PRINT x\n"
+                 "END SUB\n"
+                 "OPERATOR T.LET(BYREF y AS INTEGER)\n"
+                 "  v = y\n"
+                 "END OPERATOR\n"
+                 "CONSTRUCTOR T(x AS LONG)\n"
+                 "END CONSTRUCTOR\n"
+                 "DIM u AS T = 1\n"
+                 "u.m 4\n"
+                 "u = 5\n"
+                 "PRINT u.v",
+                 " 3a 1.5\n 9\n 4\n 5\n"));
+    CHECK(stops("SUB g(BYVAL AS LONG)\nEND SUB", BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(stops("DECLARE SUB g(AS LONG)\nSUB g(AS LONG)\nEND SUB",
+                BASIC_ERR_ILLEGAL_SPECIFICATION, 2));
+    CHECK(stops("DECLARE SUB g(BYVAL AS LONG)\nSUB g(BYVAL x AS LONG)\nEND SUB\ng",
+                BASIC_ERR_ARGUMENT_COUNT_MISMATCH, 4));
+    CHECK(stops("DECLARE SUB g(BYVAL AS)", BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(stops("DECLARE SUB g(BYVAL)", BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(stops("DECLARE SUB g(x AS LONG, )", BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(stops("DECLARE SUB g(BYREF, x AS LONG)", BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(stops("DECLARE SUB g(BYVAL 3 AS LONG)", BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+    CHECK(stops("SUB g(BYVAL)\nEND SUB", BASIC_ERR_ILLEGAL_SPECIFICATION, 1));
+}
+
+/**
  * DECLARE ... LIB, TYPE<type> value for types that are no TYPE, INTEGER<n>, and a few statements fbc reads differently.
  */
 static void test_declare_lib_and_bits(void) {
@@ -30860,6 +30908,7 @@ void test_interpreter(void) {
     test_sizeof_records();
     test_open_gaps_misc();
     test_declare_lib_and_bits();
+    test_unnamed_parameters();
     test_unsigned_types();
     test_preprocessor_functions();
     test_preprocessor_functions_more();

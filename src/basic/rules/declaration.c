@@ -1066,9 +1066,11 @@ static void expect_passable(parser_t *p, const ast_node_t *decl) {
 }
 
 /**
- * Reads a parameter's name, which a procedure pointer's type may leave
- * out (SUB(AS INTEGER)), as fbc allows it there. A DECLARE's parameter
- * may be named as a function a header has declared, as datetime.bi names
+ * Reads a parameter's name, which a procedure pointer's type or a DECLARE
+ * may leave out (SUB(AS INTEGER), DECLARE SUB f(BYVAL AS LONG, () AS
+ * INTEGER)), as fbc allows it there; a SUB's or FUNCTION's own head may
+ * not (ILLEGAL SPECIFICATION, as fbc says). A DECLARE's parameter may be
+ * named as a function a header has declared, as datetime.bi names
  * MONTHNAME's "month": its names declare nothing.
  *
  * @param p          the parser
@@ -1076,12 +1078,21 @@ static void expect_passable(parser_t *p, const ast_node_t *decl) {
  * @return           its DECL node, without a name if none is written
  */
 static ast_node_t *parameter_name(parser_t *p, bool signature) {
-    if (signature && lexer_peek(&p->lx).type == TOK_AS) {
-        ast_node_t *decl = parser_node(p, AST_DECL, lexer_line(&p->lx));
+    token_t t = lexer_peek(&p->lx);
+    if (t.type == TOK_AS || (t.type == TOK_PAREN_OPEN && !signature)) {
+        if (!signature && !p->prototype) {
+            parser_raise(p, BASIC_ERR_ILLEGAL_SPECIFICATION, t.line);
+        }
+        ast_node_t *decl = parser_node(p, AST_DECL, t.line);
         decl->text       = "";
         return decl;
     }
-    token_t t = lexer_peek(&p->lx);
+
+    /* Neither a name nor its leaving out: f(BYVAL), f(x AS LONG, ), f(3). */
+    if (t.type == TOK_PAREN_CLOSE || t.type == TOK_COMMA || t.type == TOK_NUMBER
+        || t.type == TOK_STRING_LITERAL) {
+        parser_raise(p, BASIC_ERR_ILLEGAL_SPECIFICATION, t.line);
+    }
     if (p->prototype && token_declared(t.type) && !t.suffixed) {
         lexer_next(&p->lx);
         ast_node_t *decl = parser_node(p, AST_DECL, t.line);

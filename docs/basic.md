@@ -1794,9 +1794,12 @@ PRINT max(3, 7)
 - They can be written anywhere in the file, before or after their use.
   A `DECLARE SUB name(parameters)` or `DECLARE FUNCTION name(parameters)
   AS type` in the program itself (outside every block) may announce one;
-  its definition must then match it, as in FreeBASIC. One declared but
-  never written cannot be called (`?UNDEFINED REFERENCE ERROR`). A
-  `TYPE`'s member procedures are declared in it (see "Records").
+  its definition must then match it, as in FreeBASIC. A `DECLARE`'s
+  parameters may leave out their names (`DECLARE SUB f(BYVAL AS LONG, ()
+  AS INTEGER)`); the definition's may not (`?ILLEGAL SPECIFICATION
+  ERROR`). One declared but never written cannot be called
+  (`?UNDEFINED REFERENCE ERROR`). A `TYPE`'s member procedures are
+  declared in it (see "Records").
 - A `FUNCTION` gives its result with `RETURN value`, which also leaves it.
   `FUNCTION = value`, or its name, `max = value`, sets the result without
   leaving.

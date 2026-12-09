@@ -571,9 +571,7 @@ static ast_node_t *named_declaration(parser_t *p, token_t t, bool member) {
     node->text       = p->lx.source + name.offset;
     node->length     = name.length;
     procedure_attributes(p, node);
-    p->prototype = true;
-    node->a      = rule_parameters(p);
-    p->prototype = false;
+    node->a = rule_parameters(p);
     if (t.type == TOK_PROPERTY) {
         property_tail(p, node, t.line);
     } else if (t.type == TOK_FUNCTION) {
@@ -643,17 +641,21 @@ static ast_node_t *declaration(parser_t *p, bool member, bool rtti) {
     expect_virtual_allowed(p, flags, t);
     lexer_next(&p->lx);
 
-    /* The head, as its keyword has it, then what follows it. */
+    /* The head, as its keyword has it, then what follows it; its
+     * parameters are a prototype's (parameter_name). */
     ast_node_t *node;
+    p->prototype = true;
     if (t.type == TOK_CONSTRUCTOR || t.type == TOK_DESTRUCTOR) {
         node = special_declaration(p, t);
     } else if (t.type == TOK_OPERATOR) {
         node = operator_declaration(p, t, member, is_static);
     } else {
         node = named_declaration(p, t, member);
-        if (!member && runtime_declaration(p, t, node)) {
-            return NULL;
-        }
+    }
+    p->prototype = false;
+    if (t.type != TOK_CONSTRUCTOR && t.type != TOK_DESTRUCTOR && t.type != TOK_OPERATOR && !member
+        && runtime_declaration(p, t, node)) {
+        return NULL;
     }
     node->flags |= flags | (is_static ? AST_STATIC : 0) | (member ? override_attribute(p) : 0);
     return node;
