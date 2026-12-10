@@ -387,6 +387,22 @@ static void take_bitmap(const bitmap_mem_t *fresh, const video_bitmap_t *shape) 
 }
 
 /**
+ * Fills character cells with spaces in the given colours, without drawing.
+ *
+ * @param cells  a page's cells
+ * @param first  index of the first cell
+ * @param count  number of cells
+ * @param fg     text colour
+ * @param bg     background colour
+ */
+static void blank_cells(screen_cell_t *cells, uint32_t first, uint32_t count, uint32_t fg,
+                        uint32_t bg) {
+    for (uint32_t i = first; i < first + count; i++) {
+        cells[i] = (screen_cell_t){ ' ', fg, bg, 0 };
+    }
+}
+
+/**
  * Makes a fresh, black bitmap of a new size, depth and number of pages, in
  * place of the old one, at the same public address. An 8-bit bitmap gets
  * the default palette. Check the request with video_bitmap_valid first.
@@ -408,9 +424,15 @@ bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t 
         native && display_can_show(width, height, depth) && display_fits_pages(pitch, pages, size);
 
     bitmap_mem_t fresh;
-    if (!alloc_mem(&fresh, size, pages, (uint64_t)(width / 8) * (height / 8), native)) {
+    uint32_t     cells = (width / 8) * (height / 8);
+    if (!alloc_mem(&fresh, size, pages, cells, native)) {
         return false;
     }
+
+    /* Nothing printed yet: spaces, which the screen editor leaves off the
+     * end of a line, in the colours text starts with. */
+    blank_cells(fresh.cells, 0, cells * pages, depth == 8 ? 15 : 0xFFFFFF, 0);
+
     bitmap_mem_t   old   = bm->mem;
     video_bitmap_t shape = { .width     = width,
                              .height    = height,
@@ -759,22 +781,6 @@ static void fill_rows(uint8_t *pixels, uint32_t first, uint32_t count, uint32_t 
         for (uint32_t x = 0; x < bm->geometry.width; x++) {
             write_pixel(line, x, v);
         }
-    }
-}
-
-/**
- * Fills character cells with spaces in the given colours, without drawing.
- *
- * @param cells  a page's cells
- * @param first  index of the first cell
- * @param count  number of cells
- * @param fg     text colour
- * @param bg     background colour
- */
-static void blank_cells(screen_cell_t *cells, uint32_t first, uint32_t count, uint32_t fg,
-                        uint32_t bg) {
-    for (uint32_t i = first; i < first + count; i++) {
-        cells[i] = (screen_cell_t){ ' ', fg, bg, 0 };
     }
 }
 
