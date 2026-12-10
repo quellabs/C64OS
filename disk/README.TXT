@@ -26,3 +26,4 @@ in the BASIC directory (see BASIC/README.TXT there).
 
 In the GAMES directory (@CD:GAMES first):
   KEEPER.BAS   THE KEEPER'S LIGHT, a text adventure on a lighthouse island
+  BRICKS.BAS   knock down the wall, with the mouse or the keys; with sound

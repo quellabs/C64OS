@@ -195,8 +195,30 @@ static uint32_t put_pixel(const putter_t *p, uint32_t src, uint32_t dst, uint32_
 }
 
 /**
- * Puts a rectangle of pixels of one surface on another, pixel by pixel in
- * a mode. Both rectangles must lie on their surfaces.
+ * Puts a row of pixels of one surface on another, pixel by pixel in a mode.
+ *
+ * @param p      the putter
+ * @param from   the row's first pixel
+ * @param depth  bits per pixel there
+ * @param to     where it goes
+ * @param under  bits per pixel there
+ * @param w      how many pixels
+ */
+static void put_row(const putter_t *p, const uint8_t *from, uint32_t depth, uint8_t *to,
+                    uint32_t under, uint32_t w) {
+    for (uint32_t col = 0; col < w; col++) {
+        uint32_t s = gfx_read_raw(from, col, depth);
+        uint32_t d = gfx_read_raw(to, col, under);
+        bool     keep;
+        uint32_t v = put_pixel(p, s, d, under / 8, &keep);
+        if (!keep) {
+            gfx_write_raw(to, col, under, v);
+        }
+    }
+}
+
+/**
+ * Puts a rectangle of pixels of one surface on another in a mode. Both rectangles must lie on their surfaces.
  *
  * @param p    the putter
  * @param src  the surface put
@@ -213,17 +235,17 @@ void put_block(const putter_t *p, const gfx_surface_t *src, uint32_t sx, uint32_
     if ((p->mode == PUT_BLEND && p->alpha == 0) || !w || !h) {
         return; /* ALPHA 0 puts nothing, as in fbc */
     }
+
+    /* PSET takes the pixels as they are: whole rows at a time. */
+    bool   copied = p->mode == PUT_PSET && src->depth == dst->depth;
+    size_t left = (size_t)sx * (src->depth / 8), left_to = (size_t)dx * (dst->depth / 8);
     for (uint32_t row = 0; row < h; row++) {
-        const uint8_t *from = src->pixels + (size_t)(sy + row) * src->pitch;
-        uint8_t       *to   = dst->pixels + (size_t)(dy + row) * dst->pitch;
-        for (uint32_t col = 0; col < w; col++) {
-            uint32_t s = gfx_read_raw(from, sx + col, src->depth);
-            uint32_t d = gfx_read_raw(to, dx + col, dst->depth);
-            bool     keep;
-            uint32_t v = put_pixel(p, s, d, dst->depth / 8, &keep);
-            if (!keep) {
-                gfx_write_raw(to, dx + col, dst->depth, v);
-            }
+        const uint8_t *from = src->pixels + (size_t)(sy + row) * src->pitch + left;
+        uint8_t       *to   = dst->pixels + (size_t)(dy + row) * dst->pitch + left_to;
+        if (copied) {
+            memmove(to, from, (size_t)w * (src->depth / 8));
+        } else {
+            put_row(p, from, src->depth, to, dst->depth, w);
         }
     }
 }
