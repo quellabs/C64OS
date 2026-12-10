@@ -110,6 +110,17 @@ static void test_compare(void) {
     check(lib_memcmp("ABC", "ABD", 3) < 0, "memcmp less", 0, 0);
     check(lib_memcmp("\xFF", "\x01", 1) > 0, "memcmp unsigned", 0, 0);
     check(lib_memcmp("A", "B", 0) == 0, "memcmp empty", 0, 0);
+
+    /* Long ones, which it compares eight bytes at a time. */
+    char one[21] = "ABCDEFGHIJKLMNOPQRST";
+    for (size_t i = 0; i < 20; i++) {
+        char other[21];
+        memcpy(other, one, sizeof other);
+        other[i]++;
+        check(lib_memcmp(one, other, 20) < 0, "memcmp long less", i, 20);
+        check(lib_memcmp(other, one, 20) > 0, "memcmp long more", i, 20);
+        check(lib_memcmp(one, other, i) == 0, "memcmp long equal", i, i);
+    }
     check(lib_strlen("") == 0 && lib_strlen("HELLO") == 5, "strlen", 0, 0);
     check(lib_strcmp("AB", "AB") == 0, "strcmp equal", 0, 0);
     check(lib_strcmp("AB", "ABC") < 0 && lib_strcmp("B", "A") > 0, "strcmp order", 0, 0);

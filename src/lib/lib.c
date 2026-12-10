@@ -82,6 +82,15 @@ void *memmove(void *dst, const void *src, size_t n) {
  */
 int memcmp(const void *a, const void *b, size_t n) {
     const uint8_t *x = a, *y = b;
+
+    /* Eight bytes at a time while they are equal: the refresh compares
+     * whole bitmaps. */
+    typedef uint64_t __attribute__((may_alias, aligned(1))) eight_t;
+    while (n >= 8 && *(const eight_t *)x == *(const eight_t *)y) {
+        x += 8;
+        y += 8;
+        n -= 8;
+    }
     for (; n; n--, x++, y++) {
         if (*x != *y) {
             return *x - *y;

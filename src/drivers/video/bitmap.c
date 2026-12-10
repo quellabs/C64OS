@@ -317,8 +317,9 @@ static bool shadowed(const bitmap_mem_t *m) {
 /**
  * Allocates the memory for a bitmap: room for its characters, and RAM for
  * its pixels, which a native bitmap whose screen is on the monitor has at
- * the start of the card's memory, cleared, instead. Any other bitmap, and
- * one with a mouse pointer over it, also gets the refresh's copy of one page.
+ * the start of the card's memory, cleared, instead. Any other bitmap, one
+ * of several pages and one with a mouse pointer over it (bitmap_shadow)
+ * also get the refresh's copy of one page.
  *
  * @param m       receives the memory
  * @param size    bytes from one page to the next, whole memory pages
@@ -328,7 +329,7 @@ static bool shadowed(const bitmap_mem_t *m) {
  * @return        false, allocating nothing, if there is not enough memory
  */
 static bool alloc_mem(bitmap_mem_t *m, uint64_t size, uint32_t pages, uint64_t cells, bool native) {
-    bool copied    = !native || bm->pointer;
+    bool copied    = !native || bm->pointer || pages > 1;
     *m             = (bitmap_mem_t){ 0 };
     m->shown_pages = size / PAGE_SIZE;
     m->ram_pages   = m->shown_pages * pages;
@@ -429,6 +430,9 @@ void bitmap_to_front(video_screen_t *s) {
  * Has a native bitmap drawn in RAM, from where the refresh copies it to the
  * card, or on the card itself. With a mouse pointer over it, it must be the
  * first: a program would find the pointer in its pixels, and draw over it.
+ * One of several pages always is: an emulator goes on reading the page its
+ * window showed last, which the program by then draws on, so its window
+ * would flicker if the card moved from page to page.
  * Without memory for the copy it stays on the card, and has no pointer.
  *
  * @param s   the running task's screen
@@ -437,6 +441,7 @@ void bitmap_to_front(video_screen_t *s) {
 void bitmap_shadow(video_screen_t *s, bool on) {
     bitmap_mem_t *m = &bm->mem;
     bm->pointer     = on;
+    on              = on || bm->geometry.pages > 1;
     if (!m->native || on == shadowed(m)) {
         return;
     }
@@ -544,16 +549,14 @@ static void blank_cells(screen_cell_t *cells, uint32_t first, uint32_t count, ui
  * @param depth   bits per pixel: 8, 16 or 32
  * @param pages   how many pages
  * @param native  in the graphics card's memory, as a mode of its own, if
- *                the card can show it and all pages fit; otherwise in RAM,
- *                drawn scaled
+ *                the card can show it; otherwise in RAM, drawn scaled
  * @return        false, keeping the old bitmap, if there is not enough memory
  */
 static bool make_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages,
                         bool native) {
     uint32_t pitch = width * (depth / 8);
     uint32_t size  = (uint32_t)page_bytes(width, height, depth);
-    native =
-        native && display_can_show(width, height, depth) && display_fits_pages(pitch, pages, size);
+    native         = native && display_can_show(width, height, depth);
 
     bitmap_mem_t fresh;
     uint32_t     cells = (width / 8) * (height / 8);
@@ -592,7 +595,7 @@ static bool make_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_
  * @param depth   bits per pixel: 8, 16 or 32
  * @param pages   how many pages
  * @param native  as a mode of the graphics card's own, if the card can show
- *                it and all pages fit; otherwise drawn scaled
+ *                it; otherwise drawn scaled
  * @return        false, keeping the old bitmap, if there is not enough memory
  */
 bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages,
@@ -661,12 +664,11 @@ void bitmap_put_regs(screen_regs_t *regs) {
 }
 
 /**
- * Has the card show a native bitmap's visible page: the first, if the
- * refresh copies it there (bitmap_shadow).
+ * Has the card show a native bitmap: its only page, or the one that the
+ * refresh copies there (bitmap_shadow).
  */
 void bitmap_show_native(void) {
-    uint32_t page = shadowed(&bm->mem) ? 0 : bm->visible;
-    display_show_bitmap(&bm->geometry, (uint64_t)page * bm->geometry.page_size);
+    display_show_bitmap(&bm->geometry);
 }
 
 /**

@@ -77,8 +77,8 @@ typedef struct {
  * uses it), and the characters drawn into each page. A native bitmap's
  * pixels are the graphics card's memory, shown as they are, with no copy,
  * while its screen is on the monitor, and RAM while another is. With the
- * mouse pointer on they stay in RAM, and have the copy too (bitmap_shadow):
- * the pointer is drawn on the card, not into the program's pixels.
+ * mouse pointer on, or several pages, they stay in RAM, and have the copy
+ * too (bitmap_shadow).
  * Sizes are in memory pages (PAGE_SIZE). */
 typedef struct {
     uint8_t       *ram;  /* where the pixels are now: home, or the card's memory */

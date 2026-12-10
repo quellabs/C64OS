@@ -236,34 +236,13 @@ void display_show_text(void) {
 }
 
 /**
- * Has the card show a native bitmap's page. Another page of the same
- * bitmap differs only in its start: the extension moves where the card
- * reads, a real page flip.
+ * Has the card show a native bitmap, at the start of VRAM.
  *
  * @param bitmap  its size, depth and pitch
- * @param start   the page's offset in VRAM
  */
-void display_show_bitmap(const video_bitmap_t *bitmap, uint64_t start) {
-    display_mode_t mode = { bitmap->width, bitmap->height, bitmap->depth, bitmap->pitch, start };
+void display_show_bitmap(const video_bitmap_t *bitmap) {
+    display_mode_t mode = { bitmap->width, bitmap->height, bitmap->depth, bitmap->pitch, 0 };
     show(&mode);
-}
-
-/**
- * Whether a native bitmap's pages fit on the card: all of them below the
- * text screen in VRAM, and the last starting where the card can start a
- * mode (display_t.max_start_rows).
- *
- * @param pitch      bytes per row
- * @param pages      how many pages
- * @param page_size  bytes from one page to the next
- * @return           true if they fit
- */
-bool display_fits_pages(uint32_t pitch, uint32_t pages, uint32_t page_size) {
-    uint64_t last = (uint64_t)(pages - 1) * page_size;
-    if (!card || !pages || !pitch) {
-        return false;
-    }
-    return last + page_size <= text_mode.start && last / pitch <= card->max_start_rows;
 }
 
 /**

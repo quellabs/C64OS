@@ -2322,9 +2322,9 @@ LOOP UNTIL LEN(INKEY)
 ```
 
 The screen takes a new visible page at the start of the next frame (60
-times a second), never in the middle of one. On a graphics card's own
-mode (`SHOW DISPLAY`) the card moves to the page's memory: nothing is
-copied.
+times a second), never in the middle of one. Pages are kept in RAM, and
+the rows that differ from what is on the screen are copied to it: a page
+may be drawn on as soon as another one shows.
 
 | Statement or function | Does |
 |---|---|
@@ -2625,7 +2625,7 @@ the prompt alike.
 
 | Statement | Does |
 |---|---|
-| `SixtyFour.Dir()` / `SixtyFour.Dir("*.BAS")` / `SixtyFour.Dir("GAMES/")` | lists the current directory, or matching entries, or another directory, as `@$` does at READY.; STOP (CTRL+ESC) stops it. `DIR` is FreeBASIC's function (below), at READY. too |
+| `SixtyFour.Dir()` / `SixtyFour.Dir("*.BAS")` / `SixtyFour.Dir("GAMES/")` | lists the current directory, or matching entries, or another directory, as `@$` does at READY.; STOP (CTRL+ESC) stops it. `DIR` is FreeBASIC's function (below) |
 | `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name; `@CD:GAMES` at READY.) |
 | `SixtyFour.Device(9)` | selects a drive by its device number; `SixtyFour.Device()` on its own prints it (`@#9` and `@#` at READY.) |
 | `MKDIR "SAVES"` | makes a directory; the directory it goes in must exist |
@@ -2669,7 +2669,7 @@ renamed and deleted.
 
 | Function | Gives |
 |---|---|
-| `DIR("*.BAS")` then `DIR()` | the first matching file, then the next ones, in the order on the disk; `""` at the end. Directories, hidden and system files are left out |
+| `DIR("*.BAS")` then `DIR()` | in programs only (`?SYNTAX ERROR` at READY.): the first matching file, then the next ones, in the order on the disk; `""` at the end. Directories, hidden and system files are left out |
 | `CURDIR` | the current directory, such as `/GAMES` |
 | `SixtyFour.Device()` | the selected drive's device number, such as 8 |
 | `FILEEXISTS("NAME.TXT")` | true if the file exists (in a program after `#include "file.bi"`, as in FreeBASIC) |

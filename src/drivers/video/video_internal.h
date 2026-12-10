@@ -57,10 +57,9 @@ void pointer_draw(const gfx_surface_t *s, uint32_t x, uint32_t y, uint32_t scale
                   uint32_t light);
 
 bool     display_can_show(uint32_t width, uint32_t height, uint32_t depth);
-bool     display_fits_pages(uint32_t pitch, uint32_t pages, uint32_t page_size);
 uint8_t *display_vram(void);
 void     display_show_text(void);
-void     display_show_bitmap(const video_bitmap_t *bitmap, uint64_t start);
+void     display_show_bitmap(const video_bitmap_t *bitmap);
 void     display_set_palette(const uint32_t *palette);
 
 #endif

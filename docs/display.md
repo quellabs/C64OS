@@ -218,12 +218,12 @@ When a program ends, its caller's mode and bitmap come back the same way.
   in the bitmap's memory, each starting on a 4 KiB page. The screen
   registers name the work page (where the kernel's text goes) and the
   visible page, which the tick takes at its start, so a page shows from
-  the next frame on, whole. A native bitmap's pages all lie in VRAM below
-  the text screen, and showing another one is the same mode from another
-  start: the Bochs extension only moves `X_OFFSET` and `Y_OFFSET`, a real
-  flip, with nothing copied. A native bitmap needs all its pages to fit,
-  and the last one to start within the card's reach (`max_start_rows`);
-  otherwise it is offscreen, and the tick draws the visible page.
+  the next frame on, whole. The pages of a native bitmap of more than one
+  lie in RAM, and the tick copies the visible page's rows that changed to
+  VRAM. Moving the card's start from page to page would copy nothing, but
+  flickers: QEMU's window goes on reading the page it showed last, while
+  the program already draws the next picture on it, and QEMU's VGA has no
+  vertical blank to wait for.
   `SCREENCOPY` copies the pixels of one page onto another in the
   program itself, the pages being its memory; `KERNAL_TEXT_COPY` copies
   the text printed on the page, which the KERNAL keeps.
