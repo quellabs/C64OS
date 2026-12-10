@@ -660,7 +660,9 @@ void symbols_give_slot(symbols_t *table, symbol_t *procedure, symbol_t *sym) {
  * @return     true if it does
  */
 bool symbols_holds_address(const symbol_t *sym) {
-    if (sym->node && sym->node->kind == AST_WITH) {
+    /* A WITH's has no name. One with a name may be of a line at READY. before
+     * this one, its node gone. */
+    if (sym->length == 0 && sym->node && sym->node->kind == AST_WITH) {
         return true;
     }
     return (sym->flags & SYM_BYREF) || (sym->kind == SYM_ARRAY && (sym->flags & SYM_PARAMETER));

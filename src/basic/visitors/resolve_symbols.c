@@ -83,6 +83,18 @@ static void pop(resolver_t *r) {
 }
 
 /**
+ * Whether a variable or array lives in the frame of the procedure being
+ * resolved, not in a global slot.
+ *
+ * @param r      the pass
+ * @param flags  the variable's SYM_* flags
+ * @return       true if it does
+ */
+static bool in_frame(const resolver_t *r, uint32_t flags) {
+    return r->procedure && !(flags & SYM_STATIC);
+}
+
+/**
  * Gives a variable or array the slot its value lives in: in the frame of
  * the procedure it belongs to, or a global one.
  *
@@ -90,8 +102,7 @@ static void pop(resolver_t *r) {
  * @param sym  the symbol
  */
 static void give_slot(resolver_t *r, symbol_t *sym) {
-    bool local = r->procedure && !(sym->flags & SYM_STATIC);
-    symbols_give_slot(r->s->symbols, local ? r->procedure : NULL, sym);
+    symbols_give_slot(r->s->symbols, in_frame(r, sym->flags) ? r->procedure : NULL, sym);
 }
 
 /**
@@ -247,9 +258,10 @@ static symbol_t *declare(resolver_t *r, ast_node_t *decl, symbol_kind_t kind, ba
         return existing;
     }
 
-    /* The main program's symbols live as long as it does (at READY., for
-     * good); the others only as long as the analysis. */
-    ast_arena_t *arena = main ? r->s->symbols->arena : r->s->arena;
+    /* A variable with a global slot lives as long as the main program (at
+     * READY., for good), also one in a block: the list of those slots keeps
+     * it. One in a frame lives only as long as the analysis. */
+    ast_arena_t *arena = main || !in_frame(r, flags) ? r->s->symbols->arena : r->s->arena;
     symbol_t    *sym   = symbols_add(arena, &r->scope->symbols, decl, kind);
     sym->type          = type;
     sym->record        = record;

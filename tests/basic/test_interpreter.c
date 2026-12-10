@@ -16,7 +16,7 @@
 
 /* What a program runs with. */
 static uint8_t       tree_memory[512 * 1024]; /* KEEPER.BAS takes 257 KiB */
-static uint8_t       symbol_memory[64 * 1024];
+static uint8_t       symbol_memory[128 * 1024];
 static uint8_t       heap_memory[1024 * 1024] __attribute__((aligned(16)));
 static basic_error_t errors;
 static heap_t        heap;

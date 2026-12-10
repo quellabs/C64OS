@@ -248,6 +248,25 @@ static void test_declared_again(void) {
 }
 
 /**
+ * Tests variables inside a block of a line at READY., again and again: each
+ * line makes them anew, and leaves the prompt's own as they are.
+ */
+static void test_block_variables(void) {
+    start();
+    CHECK(gives("DIM s AS STRING = \"KEPT\": DIM n AS INTEGER = 7", ""));
+    CHECK(gives("DIM r AS OBJECT", ""));
+    for (int i = 0; i < 5; i++) {
+        CHECK(gives("FOR i AS INTEGER = 1 TO 3: PRINT i;: NEXT: PRINT", " 1 2 3\n"));
+        CHECK(gives("SCOPE: DIM t AS STRING: t += \"AB\": PRINT t: END SCOPE", "AB\n"));
+        CHECK(gives("SCOPE: DIM a(1 TO 2) AS STRING: a(2) += \"X\": PRINT a(2): END SCOPE", "X\n"));
+        CHECK(gives("WITH r: PRINT 3: END WITH", " 3\n"));
+        CHECK(gives("PRINT s; n", "KEPT 7\n"));
+    }
+    CHECK(gives("CLR", ""));
+    CHECK(heap_empty());
+}
+
+/**
  * Tests the wedge's status, @$, @# and @CD.
  */
 static void test_wedge_basics(void) {
@@ -350,6 +369,7 @@ void test_session(void) {
     test_error_names();
     test_procedure_pointer();
     test_declared_again();
+    test_block_variables();
     test_wedge_basics();
     test_wedge_files();
     test_wedge_load();
