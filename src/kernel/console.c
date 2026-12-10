@@ -1,6 +1,7 @@
 #include "kernel/console.h"
 #include "kernel/task.h"
 #include "drivers/keyboard.h"
+#include "drivers/sound/sound.h"
 #include "drivers/timer.h"
 #include "drivers/video/video.h"
 #include "lib/grouped.h"
@@ -613,6 +614,9 @@ static void edit_key(int key) {
 static int next_end_key(bool stop) {
     for (;;) {
         int key = console_getkey();
+        if (key == KEY_STOP) {
+            sound_silence(); /* music may be playing while a line is typed */
+        }
         if (key == KEY_RETURN || (key == KEY_STOP && stop)) {
             return key;
         }

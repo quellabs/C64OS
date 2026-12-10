@@ -93,6 +93,10 @@ struct basic_io {
     int64_t (*gfx_sync)(basic_io_t *io);
     /* Plays a tone, as k_sound. */
     int64_t (*sound)(basic_io_t *io, uint32_t hz, uint32_t ms);
+    /* Music, as k_play, k_playing and k_silence. */
+    int64_t (*play)(basic_io_t *io, uint32_t track, const kernal_midi_t *events, uint64_t count);
+    int64_t (*playing)(basic_io_t *io, uint32_t track);
+    void    (*silence)(basic_io_t *io);
     /* The 8-bit palette in the screen registers, 0x00RRGGBB. */
     uint32_t (*palette_get)(basic_io_t *io, uint32_t index);
     void     (*palette_set)(basic_io_t *io, uint32_t index, uint32_t colour);

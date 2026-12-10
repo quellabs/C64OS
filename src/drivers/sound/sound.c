@@ -1,4 +1,4 @@
-#include "drivers/sound.h"
+#include "drivers/sound/sound.h"
 #include "arch/x86_64/cpu.h"
 #include "lib/lib.h"
 
@@ -16,9 +16,11 @@ static sound_state_t *state;    /* the running task's (sound_use) */
 /**
  * Adds a task's sound to what is heard, for good.
  *
- * @param s  its state
+ * @param s  its state, all zero
  */
 void sound_add(sound_state_t *s) {
+    synth_reset(&s->synth);
+
     uint64_t flags = cpu_irq_save();
     s->next        = states;
     states         = s;
@@ -57,6 +59,53 @@ bool sound_tone(uint32_t hz, uint32_t ms) {
 }
 
 /**
+ * Adds music to a track, behind what is waiting on it. Returns at once.
+ * Without sound hardware it is thrown away.
+ *
+ * @param track   the track, from 0
+ * @param events  the MIDI messages
+ * @param count   how many
+ * @return        how many were taken: fewer if the track is full; or
+ *                KERNAL_ERR_BAD_ARGUMENT if there is no such track
+ */
+int64_t sound_play(uint32_t track, const kernal_midi_t *events, uint64_t count) {
+    if (track >= KERNAL_TRACKS) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    if (!hardware) {
+        return (int64_t)count;
+    }
+
+    uint64_t flags = cpu_irq_save();
+    uint32_t taken = tracks_add(&state->tracks, track, events, count);
+    cpu_irq_restore(flags);
+    return taken;
+}
+
+/**
+ * How much music is waiting on a track.
+ *
+ * @param track  the track, from 0
+ * @return       how many MIDI messages, 0 once it has ended; or
+ *               KERNAL_ERR_BAD_ARGUMENT if there is no such track
+ */
+int64_t sound_playing(uint32_t track) {
+    return track < KERNAL_TRACKS ? state->tracks.track[track].count : KERNAL_ERR_BAD_ARGUMENT;
+}
+
+/**
+ * Ends all the running task plays, and gives its channels their first
+ * instruments back.
+ */
+void sound_silence(void) {
+    uint64_t flags = cpu_irq_save();
+    state->frames  = 0;
+    tracks_clear(&state->tracks);
+    synth_reset(&state->synth);
+    cpu_irq_restore(flags);
+}
+
+/**
  * Takes sound hardware into use.
  *
  * @param device  the device
@@ -84,18 +133,6 @@ void sound_off(void) {
 }
 
 /**
- * A sine wave, nearly: two parabolas, which sound as soft.
- *
- * @param phase  where in the wave: 2^32 is all of it
- * @return       its height there, -VOLUME to VOLUME
- */
-static int32_t wave(uint32_t phase) {
-    int32_t x    = (int32_t)(phase >> 16) - 32768; /* -32768 to 32767 */
-    int32_t size = x < 0 ? -x : x;
-    return -(x * (32768 - size) / 32768) * VOLUME / 8192;
-}
-
-/**
  * The next sample of a task's tone.
  *
  * @param s  its state
@@ -110,7 +147,7 @@ static int32_t next_sample(sound_state_t *s) {
     uint64_t left  = s->frames - s->played;
     uint64_t edge  = s->played < left ? s->played : left;
     int32_t  level = edge < FADE ? (int32_t)edge : FADE;
-    int32_t  v     = wave(s->phase) * level / FADE;
+    int32_t  v     = synth_sine(s->phase) * VOLUME / 32768 * level / FADE;
 
     s->played++;
     s->phase += s->step;
@@ -118,20 +155,30 @@ static int32_t next_sample(sound_state_t *s) {
 }
 
 /**
- * Writes one frame, both its samples, of all tasks' sound together.
+ * Writes one block of frames, of all tasks' sound together.
  *
- * @param frame  which, in the hardware's buffer
+ * @param frame  where it starts, in the hardware's buffer
  */
-static void mix_frame(uint32_t frame) {
-    int32_t sum = 0;
+static void mix_block(uint32_t frame) {
+    int32_t sum[SYNTH_BLOCK * 2];
+    memset(sum, 0, sizeof sum);
     for (sound_state_t *s = states; s; s = s->next) {
-        sum += next_sample(s);
+        tracks_run(&s->tracks, &s->synth);
+        synth_render(&s->synth, sum);
+        for (uint32_t i = 0; i < SYNTH_BLOCK; i++) {
+            int32_t v = next_sample(s);
+            sum[i * 2] += v;
+            sum[i * 2 + 1] += v;
+        }
     }
 
     /* Too loud together: as loud as there is. */
-    sum                             = sum > 32767 ? 32767 : sum < -32768 ? -32768 : sum;
-    hardware->buffer[frame * 2]     = (int16_t)sum;
-    hardware->buffer[frame * 2 + 1] = (int16_t)sum;
+    for (uint32_t i = 0; i < SYNTH_BLOCK * 2; i++) {
+        int32_t  v  = sum[i] > 32767 ? 32767 : sum[i] < -32768 ? -32768 : sum[i];
+        uint32_t at = (frame + i / 2) % hardware->frames;
+
+        hardware->buffer[at * 2 + i % 2] = (int16_t)v;
+    }
 }
 
 /**
@@ -153,7 +200,7 @@ void sound_tick(void) {
     last            = at;
     ready           = played < ready ? ready - played : 0;
 
-    for (; ready < AHEAD; ready++) {
-        mix_frame((at + ready) % hardware->frames);
+    for (; ready + SYNTH_BLOCK <= AHEAD; ready += SYNTH_BLOCK) {
+        mix_block((at + ready) % hardware->frames);
     }
 }

@@ -7,8 +7,13 @@
  *   SixtyFour.Device [9]           selects a drive by device number, or prints it
  *   SixtyFour.Border colour        the border's colour
  *   SixtyFour.Show "DRIVES"        the drives, "PCI" or "USB" devices
+ *   SixtyFour.Play [1,] "CDE"      plays notes on a channel
+ *   SixtyFour.Instrument 1, "ORGAN"  a channel's instrument, or its number
+ *   SixtyFour.Sound 440, 500       a plain tone
+ *   SixtyFour.Silence              ends all sound
  *
- * and as a function SixtyFour.Device() (the drive's device number). The
+ * and as functions SixtyFour.Device() (the drive's device number) and
+ * SixtyFour.Playing() (how much music is still to play). The
  * values may be written in parentheses, as any SUB's. At READY. the
  * namespace works as well.
  */
@@ -53,11 +58,16 @@ static token_t member(parser_t *p, bool value) {
     case TOK_DIR:
     case TOK_BORDER:
     case TOK_SHOW:
+    case TOK_PLAY:
+    case TOK_SOUND:
+    case TOK_INSTRUMENT:
+    case TOK_SILENCE:
         if (value) {
             parser_raise(p, BASIC_ERR_TYPE_MISMATCH, name.line); /* a SUB has no value */
         }
         return name;
     case TOK_DEVICE:
+    case TOK_PLAYING:
         return name;
     default:
         parser_raise(p, BASIC_ERR_UNDEFINED_SYMBOL, name.line);

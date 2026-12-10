@@ -12,7 +12,7 @@
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
 #include "fs/volumes.h"
-#include "drivers/sound.h"
+#include "drivers/sound/sound.h"
 #include "lib/lib.h"
 #include "lib/image.h"
 #include <stdbool.h>
@@ -408,7 +408,7 @@ static void end_program(void) {
     files_close_all();
     files_resume();
     graphics_resume();
-    sound_tone(0, 0);
+    sound_silence();
     console_show_cursor(state->program.cursor ? 1 : 0);
 
     free_layout(&state->program.layout, state->program.mapped_end);

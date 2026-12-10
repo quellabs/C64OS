@@ -7070,6 +7070,29 @@ static void test_pages(void) {
     CHECK(prints("BEEP\nBEEP()\nPRINT 1", "<SOUND 1000 250><SOUND 1000 250> 1\n"));
     CHECK(prints("TYPE T\nbeep AS LONG\nEND TYPE\nDIM v AS T\nv.beep = 3\nPRINT v.beep", " 3\n"));
 
+    /* PLAY: notes on and off, seven eighths of their length; the rest of
+     * the last one is a pause. 24000 is a quarter at 120 a minute. */
+    CHECK(prints("SixtyFour.Play \"CR\"", "<0: 0 903C64 21000 803C00 27000 000000>"));
+    CHECK(prints("SixtyFour.Play 2, \"t60 o5 ml c#8. d-\"",
+                 "<1: 0 914964 36000 814900 0 914964 48000 814900>"));
+    CHECK(prints("SixtyFour.Play 1, \"O3L2\"\nSixtyFour.Play 1, \"V9>MSBN1\"",
+                 "<0: 0 904709 36000 804700 12000 900C09 36000 800C00 12000 000000>"));
+    CHECK(prints("SixtyFour.Play 10, \"mlb+\"", "<9: 0 994864 24000 894800>"));
+    CHECK(prints("SixtyFour.Instrument 3, \"flute\"\nSixtyFour.Instrument 1, 128",
+                 "<2: 0 C24900><0: 0 C07F00>"));
+    CHECK(prints("SixtyFour.Sound 440, 500\nSixtyFour.Silence()\nPRINT SixtyFour.Playing(); "
+                 "SixtyFour.Playing(2); SixtyFour.Playing(1)",
+                 "<SOUND 440 500> 7 7 0\n"));
+    CHECK(prints("DIM play AS LONG = 3, sound AS LONG = 4\nPRINT play; sound", " 3 4\n"));
+
+    /* A mistake in a string plays none of it. */
+    CHECK(stops("SixtyFour.Play \"CDX\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Play \"T20\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Play 17, \"C\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Play 1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Instrument 1, \"KAZOO\"", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(stops("SixtyFour.Instrument 1, 0", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+
     /* SCREEN's modes have fbc's pages unless SCREEN names them. */
     CHECK(prints("SCREEN 7\nPRINT SCREENSET(7, 7)",
                  "<GFX 320x200x8><PAGES 8><MODE 1><00000F/000000><PAGE 7 7> 0\n"));

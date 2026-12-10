@@ -350,6 +350,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
         return TOK_LONG;
     case TOK_FILEATTR:
     case TOK_LEN:
+    case TOK_PLAYING:
     case TOK_INSTR:
     case TOK_LBOUND:
     case TOK_UBOUND:

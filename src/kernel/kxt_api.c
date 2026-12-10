@@ -11,7 +11,7 @@
 #include "drivers/drives.h"
 #include "drivers/keyboard.h"
 #include "drivers/pci.h"
-#include "drivers/sound.h"
+#include "drivers/sound/sound.h"
 #include "drivers/timer.h"
 #include "drivers/usb/usb.h"
 #include "drivers/video/video.h"

@@ -523,6 +523,48 @@ static int64_t io_text_copy(basic_io_t *io, uint32_t from, uint32_t to) {
 }
 
 /**
+ * Adds music to a track: noted as <track: wait message ...>.
+ *
+ * @param io      the machine
+ * @param track   the track
+ * @param events  the MIDI messages
+ * @param count   how many
+ * @return        how many were taken
+ */
+static int64_t io_play(basic_io_t *io, uint32_t track, const kernal_midi_t *events,
+                       uint64_t count) {
+    (void)io;
+    note("<%u:", track, 0, 0);
+    for (uint64_t i = 0; i < count; i++) {
+        const kernal_midi_t *e = &events[i];
+        note(" %u %06X", e->wait, (unsigned)(e->status << 16 | e->data1 << 8 | e->data2), 0);
+    }
+    note(">", 0, 0, 0);
+    return (int64_t)count;
+}
+
+/**
+ * How much music is waiting on a track.
+ *
+ * @param io     the machine
+ * @param track  the track
+ * @return       how many messages
+ */
+static int64_t io_playing(basic_io_t *io, uint32_t track) {
+    (void)io;
+    return track == 1 ? 7 : 0;
+}
+
+/**
+ * Ends all sound: nothing to see.
+ *
+ * @param io  the machine
+ */
+static void io_silence(basic_io_t *io) {
+    (void)io;
+}
+
+/**
  * Plays a tone: noted as <SOUND hz ms>.
  *
  * @param io  the machine
@@ -660,6 +702,9 @@ basic_io_t machine_io = {
     .text_copy   = io_text_copy,
     .gfx_sync    = io_gfx_sync,
     .sound       = io_sound,
+    .play        = io_play,
+    .playing     = io_playing,
+    .silence     = io_silence,
     .gfx_surface = io_gfx_surface,
     .palette_get = io_palette_get,
     .palette_set = io_palette_set,

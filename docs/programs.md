@@ -123,6 +123,9 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 41 | `k_text_view(top, bottom)` | keep text to these rows (from 0) of the screen shown: printing on the bottom one scrolls only them (`VIEW PRINT`); all rows again when the program ends |
 | 42 | `k_text_clear(top, bottom)` | clear these rows of the screen shown and move the cursor to the start of the first (`CLS 2`) |
 | 43 | `k_sound(hz, ms)` | play a plain tone and return at once; 0 ms is silence (`BEEP`); it ends with the program |
+| 44 | `k_play(track, events, count)` | add music to one of 16 tracks, as MIDI messages with the time between them (`kernal_midi_t`), and return at once: how many were taken (a track holds 512). General MIDI: 16 channels, drums on the tenth; it ends with the program |
+| 45 | `k_playing(track)` | how many messages are waiting on a track; 0 once its music has ended |
+| 46 | `k_silence()` | end all sound, and make every channel a piano again |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,

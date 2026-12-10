@@ -75,6 +75,10 @@ enum kernal_call {
     KERNAL_TEXT_CLEAR,  /* int64 text_clear(uint32 top, uint32 bottom): clear these rows and go
                            to the start of the first: 0, or an error */
     KERNAL_SOUND,       /* int64 sound(uint32 hz, uint32 ms): play a tone; 0 ms: silence */
+    KERNAL_PLAY,        /* int64 play(uint32 track, const kernal_midi_t *events, uint64 count):
+                           add music to a track: how many were taken, or an error */
+    KERNAL_PLAYING,     /* int64 playing(uint32 track): events still to play, or an error */
+    KERNAL_SILENCE,     /* int64 silence(void): end all sound of this screen: 0 */
     KERNAL_CALL_COUNT
 };
 
@@ -213,6 +217,20 @@ typedef struct {
     uint32_t depths;        /* KERNAL_DEPTH_* */
     uint32_t reserved;
 } kernal_display_mode_t;
+
+#define KERNAL_TRACKS  16    /* tracks of music */
+#define KERNAL_MIDI_HZ 48000 /* its clock */
+
+/* A piece of music for KERNAL_PLAY: a MIDI message, and when. General
+ * MIDI: 16 channels, whose number is the low half of the status, with
+ * 128 instruments, and drums on the tenth (9). A status of 0 is only a
+ * pause. */
+typedef struct {
+    uint32_t wait;   /* after the one before it, in 1/KERNAL_MIDI_HZ seconds */
+    uint8_t  status; /* 0x90 + channel: note on; 0x80: off; 0xC0: instrument; ... */
+    uint8_t  data1, data2;
+    uint8_t  unused; /* 0 */
+} kernal_midi_t;
 
 /* A display, as KERNAL_DISPLAY describes it: what its modes are. Index n is
  * the same display as KERNAL_DEVICE_DISPLAY's n. A bitmap of a size and

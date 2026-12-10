@@ -9,7 +9,7 @@
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
 #include "drivers/timer.h"
-#include "drivers/sound.h"
+#include "drivers/sound/sound.h"
 #include "drivers/rtc.h"
 #include "drivers/video/video.h"
 #include "shared/kernal.h"
@@ -502,6 +502,16 @@ static uint64_t do_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, 
             return (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;
         }
         rtc_read((kernal_clock_t *)(uintptr_t)a1);
+        return 0;
+    case KERNAL_PLAY:
+        if (a3 > UINT32_MAX || !user_memory(a2, a3 * sizeof(kernal_midi_t), false)) {
+            return (uint64_t)(int64_t)KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return (uint64_t)sound_play((uint32_t)a1, (const kernal_midi_t *)(uintptr_t)a2, a3);
+    case KERNAL_PLAYING:
+        return (uint64_t)sound_playing((uint32_t)a1);
+    case KERNAL_SILENCE:
+        sound_silence();
         return 0;
     case KERNAL_SOUND:
         return sound_tone((uint32_t)a1, (uint32_t)a2) ? 0 : (uint64_t)KERNAL_ERR_BAD_ARGUMENT;

@@ -20,7 +20,8 @@ static const char help_text[] =
     "WITH SCOPE IF SELECT FOR DO WHILE GOTO ON EXIT CONTINUE END SUB FUNCTION\n"
     "CONSTRUCTOR DESTRUCTOR PROPERTY OPERATOR RETURN ON ERROR ERROR DATA READ\n"
     "RESTORE CLS COLOR LOCATE BORDER\n"
-    "SLEEP BEEP RANDOMIZE POKE POKE32 SCREEN SCREENRES PALETTE SCREENINFO PSET LINE OPEN\n"
+    "BEEP SOUND PLAY INSTRUMENT SILENCE\n"
+    "SLEEP RANDOMIZE POKE POKE32 SCREEN SCREENRES PALETTE SCREENINFO PSET LINE OPEN\n"
     "CLOSE WRITE CHDIR MKDIR RMDIR KILL NAME FILECOPY LOAD RUN CLR NEW SHOW HELP\n"
     "#INCLUDE\n"
     "DISK: @ @$ @#9 @CD @S @R @C @MD @RD @T /NAME ^NAME\n"
@@ -290,6 +291,12 @@ void exec_command(interp_t *in, const ast_node_t *node) {
     case TOK_BEEP:
         in->io->sound(in->io, BEEP_HZ, BEEP_MS);
         interp_wait(in, BEEP_TICKS, node->line);
+        break;
+    case TOK_INSTRUMENT:
+    case TOK_PLAY:
+    case TOK_SILENCE:
+    case TOK_SOUND:
+        exec_music(in, node);
         break;
     case TOK_BORDER:
         in->io->border(in->io, rgb_value(in, required(in, node, 0)));

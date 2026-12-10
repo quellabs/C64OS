@@ -32,6 +32,7 @@ void interp_init(interp_t *in, heap_t *heap, basic_io_t *io, basic_error_t *erro
     for (uint32_t i = 0; i < 256; i++) {
         in->graphics.palette[i] = io->palette_get(io, i);
     }
+    interp_silence(in);
 }
 
 /**

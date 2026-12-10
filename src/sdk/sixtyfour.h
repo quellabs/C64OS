@@ -488,6 +488,42 @@ static inline int64_t k_sound(uint32_t hz, uint32_t ms) {
     return KERNAL_FUNCTION(int64_t, KERNAL_SOUND, (uint32_t, uint32_t))(hz, ms);
 }
 
+/**
+ * Adds music to a track, behind what is waiting on it, and returns at once.
+ * The 16 tracks play side by side; each has room for 512 messages.
+ *
+ * @param track   the track, 0 to KERNAL_TRACKS - 1
+ * @param events  the MIDI messages (shared/kernal.h)
+ * @param count   how many
+ * @return        how many were taken, fewer if the track is full, or
+ *                KERNAL_ERR_BAD_ARGUMENT
+ */
+static inline int64_t k_play(uint32_t track, const kernal_midi_t *events, uint64_t count) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_PLAY,
+                           (uint32_t, const kernal_midi_t *, uint64_t))(track, events, count);
+}
+
+/**
+ * How much music is waiting on a track.
+ *
+ * @param track  the track, 0 to KERNAL_TRACKS - 1
+ * @return       how many MIDI messages, 0 once it has ended, or
+ *               KERNAL_ERR_BAD_ARGUMENT
+ */
+static inline int64_t k_playing(uint32_t track) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_PLAYING, (uint32_t))(track);
+}
+
+/**
+ * Ends all that plays, music and tone, and makes every channel a piano
+ * again.
+ *
+ * @return  0
+ */
+static inline int64_t k_silence(void) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_SILENCE, (void))();
+}
+
 /* ---- Graphics -------------------------------------------------------------
  * Like the C64's VIC-II, the screen shows either text or a bitmap. Each keeps
  * its contents while the other is shown, and both can be drawn on at any

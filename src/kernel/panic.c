@@ -2,7 +2,7 @@
 #include "kernel/console.h"
 #include "drivers/kxt.h"
 #include "arch/x86_64/cpu.h"
-#include "drivers/sound.h"
+#include "drivers/sound/sound.h"
 #include "drivers/video/video.h"
 
 /* CPU exception names by vector, four to a line (Intel SDM vol. 3, 6.3.1). */

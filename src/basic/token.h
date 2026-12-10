@@ -144,6 +144,7 @@
     X(INP, "INP")                   \
     X(INPUT, "INPUT")               \
     X(INSTR, "INSTR")               \
+    X(INSTRUMENT, "INSTRUMENT")     \
     X(INT, "INT")                   \
     X(INTEGER, "INTEGER")           \
     X(IS, "IS")                     \
@@ -195,6 +196,8 @@
     X(PCOPY, "PCOPY")               \
     X(PEEK, "PEEK")                 \
     X(PEEK32, "PEEK32")             \
+    X(PLAY, "PLAY")                 \
+    X(PLAYING, "PLAYING")           \
     X(PMAP, "PMAP")                 \
     X(POINT, "POINT")               \
     X(POINTER, "POINTER")           \
@@ -250,10 +253,12 @@
     X(SHORT, "SHORT")               \
     X(SHOW, "SHOW")                 \
     X(SHR, "SHR")                   \
+    X(SILENCE, "SILENCE")           \
     X(SIN, "SIN")                   \
     X(SINGLE, "SINGLE")             \
     X(SIZEOF, "SIZEOF")             \
     X(SLEEP, "SLEEP")               \
+    X(SOUND, "SOUND")               \
     X(SPACE, "SPACE")               \
     X(SPC, "SPC")                   \
     X(SQR, "SQR")                   \

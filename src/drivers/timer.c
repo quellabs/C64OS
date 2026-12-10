@@ -1,7 +1,7 @@
 #include "drivers/timer.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/interrupts.h"
-#include "drivers/sound.h"
+#include "drivers/sound/sound.h"
 
 #define PIT_CHANNEL0 0x40
 #define PIT_COMMAND  0x43

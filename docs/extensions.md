@@ -137,7 +137,7 @@ Version 2 has:
 | USB | `usb_add` (for host controller extensions); `usb_control`, `usb_request`, `usb_read_config` (control transfers, for class extensions) |
 | display (version 2) | `display_add`: the KERNAL shows its screen on the card from then on |
 | display (version 3) | `display_t` also has the card's `model`, its `depths` and the `sizes` it calls its modes, for `SHOW DISPLAY` and `SCREENLIST`; the KERNAL lists those that fit in its memory |
-| sound (version 4) | `sound_add`: hardware that plays a buffer round and round, 48 kHz 16-bit stereo; the KERNAL writes its sound into it, 64 ms ahead of where the hardware says it is, on every tick (`src/drivers/sound.c`) |
+| sound (version 4) | `sound_add`: hardware that plays a buffer round and round, 48 kHz 16-bit stereo; the KERNAL writes its sound into it, 64 ms ahead of where the hardware says it is, on every tick (`src/drivers/sound/sound.c`) |
 
 Writing to the kernel log (`SHOW LOG`) and interrupts join the table later.
 

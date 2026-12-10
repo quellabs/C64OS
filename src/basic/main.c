@@ -568,6 +568,43 @@ static int64_t io_text_copy(basic_io_t *io, uint32_t from, uint32_t to) {
 }
 
 /**
+ * Adds music to a track.
+ *
+ * @param io      the machine
+ * @param track   the track
+ * @param events  the MIDI messages
+ * @param count   how many
+ * @return        how many were taken
+ */
+static int64_t io_play(basic_io_t *io, uint32_t track, const kernal_midi_t *events,
+                       uint64_t count) {
+    (void)io;
+    return k_play(track, events, count);
+}
+
+/**
+ * How much music is waiting on a track.
+ *
+ * @param io     the machine
+ * @param track  the track
+ * @return       how many messages
+ */
+static int64_t io_playing(basic_io_t *io, uint32_t track) {
+    (void)io;
+    return k_playing(track);
+}
+
+/**
+ * Ends all sound.
+ *
+ * @param io  the machine
+ */
+static void io_silence(basic_io_t *io) {
+    (void)io;
+    k_silence();
+}
+
+/**
  * Plays a tone.
  *
  * @param io  the machine
@@ -671,6 +708,9 @@ static basic_io_t machine = {
     .text_copy   = io_text_copy,
     .gfx_sync    = io_gfx_sync,
     .sound       = io_sound,
+    .play        = io_play,
+    .playing     = io_playing,
+    .silence     = io_silence,
     .gfx_surface = io_gfx_surface,
     .palette_get = io_palette_get,
     .palette_set = io_palette_set,

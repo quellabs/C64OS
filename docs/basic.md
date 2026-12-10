@@ -3254,6 +3254,49 @@ statements:
 partition table, the device numbers of its FAT32 partitions, and its
 model.
 
+### Sound
+
+Apart from FreeBASIC's `BEEP` these are SIXTYFOUR OS's own. A program
+writes them as `SixtyFour.Play` and so on; at READY. `PLAY` will do.
+
+```basic
+SixtyFour.Instrument 1, "PIANO"
+SixtyFour.Instrument 2, "BASS"
+SixtyFour.Play 1, "T120 O4 C E G >C"
+SixtyFour.Play 2, "T120 O2 C2 G2"
+```
+
+| Statement | Does |
+|---|---|
+| `SixtyFour.Play [channel,] notes` | plays a string of notes on a channel, 1 to 16 (1 if none is given), and goes on at once: the music plays in the background. Notes for a channel that is still playing come after those; strings for several channels given one after the other start together. Channel 10 has the drums. A mistake in the string is `?ILLEGAL FUNCTION CALL ERROR`, and none of it plays |
+| `SixtyFour.Instrument channel, which` | what plays that channel's next notes: one of General MIDI's instruments by number (1 to 128) or name. Part of the name will do, the first that has it is taken: `"ORGAN"` is 17, `DRAWBAR ORGAN`. There is one sound for each family of eight, so some sound alike |
+| `SixtyFour.Sound hz, ms` | a plain tone, 20 to 20000 Hz, in place of the one that plays. Goes on at once; `SixtyFour.Sound 0, 0` ends it |
+| `SixtyFour.Silence` | ends all sound, and makes every channel a piano again |
+| `SixtyFour.Playing([channel])` | how much music is still to play, on one channel or all: not 0 until it has ended |
+
+The notes, as in QBasic's `PLAY`; capitals or not, blanks between them or
+not:
+
+| Letters | Mean |
+|---|---|
+| `C` `D` `E` `F` `G` `A` `B` | a note; `#` or `+` after it is sharp, `-` flat; then its length: `C8` is an eighth, `C` one of `L`'s. A dot makes it half as long again |
+| `N n` | a note by number, 1 to 84 (1 is the C of octave 0); 0 is a pause |
+| `P n`, `R n` | a pause, as long as a note of that length |
+| `O n`, `<`, `>` | the octave, 0 to 8: 4, at first, starts with middle C; one lower; one higher |
+| `L n` | how long notes are: 1 a whole note, 4 a quarter (at first), up to 64 |
+| `T n` | the tempo: 32 to 255 quarter notes a minute; 120 at first |
+| `V n` | how loud, 0 to 127; 100 at first |
+| `ML`, `MN`, `MS` | notes sound for all of their length, for seven eighths (at first), for three quarters. `MB` and `MF` do nothing |
+
+On channel 10 each note is a drum, General MIDI's: `O2 C` is the bass drum,
+`O2 D` the snare, `O2 F#` the closed hi-hat, `O2 A#` the open one.
+
+A channel keeps its octave, length, tempo and the rest for its next string.
+Music plays on after its program has ended; STOP (CTRL+ESC) ends it, at
+READY. too, and so do an error in a program, `RUN` and `NEW`. Each screen has
+its own, and is heard while another is shown. Without sound hardware nothing
+is heard, and music takes no time.
+
 ### The wedge
 
 A line typed at READY. that starts with `@`, `/` or `^` is a disk command,
@@ -3311,7 +3354,8 @@ does (`?FILE NOT FOUND ERROR`): those are BASIC's, not the drive's.
 ### The SixtyFour namespace
 
 A program reads names as FreeBASIC does: SIXTYFOUR OS's own commands
-(`BORDER`, `CLR`, `HELP`, `LOAD`, `SHOW`) are no keywords
+(`BORDER`, `CLR`, `HELP`, `INSTRUMENT`, `LOAD`, `PLAY`, `SHOW`,
+`SILENCE`, `SOUND`) are no keywords
 there, and may be variables or procedures
 (`DIM border AS INTEGER`). What a program can use of them is in the
 `SixtyFour` namespace, with the values the command takes at READY., also
@@ -3322,6 +3366,7 @@ in parentheses:
 | `SixtyFour.Dir ["*.BAS"]` | lists the directory, as `@$` at READY. |
 | `SixtyFour.Device [9]` / `SixtyFour.Device()` | selects a drive by its device number, or prints it / gives it; `DEVICE` is a name everywhere else, at READY. too |
 | `SixtyFour.Border colour` | the border's colour |
+| `SixtyFour.Play`, `SixtyFour.Instrument`, `SixtyFour.Sound`, `SixtyFour.Silence`, `SixtyFour.Playing()` | music and tones: see "Sound" |
 | `SixtyFour.Show "DRIVES"` | lists the hardware: `"DRIVES"`, `"PCI"`, `"USB"` or `"DISPLAYS"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
 | `SixtyFour.Show "DISPLAY", "PCI 00:02.0"` | one display, as `SHOW DISPLAY` at READY.; an unknown ID, a missing one, or an ID after another word is `?ILLEGAL FUNCTION CALL ERROR` |
 
@@ -3811,4 +3856,4 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
 - An image given as a record whose `CAST` gives an `ANY PTR`.
-- Sound other than `BEEP`.
+- Playing sound files.

@@ -205,6 +205,9 @@ static void run_line(session_t *s, const char *line, uint32_t length) {
             s->interp.err = basic_error_value(&s->errors);
         }
         interp_recover(&s->interp);
+        if (s->errors.code == BASIC_ERR_BREAK) {
+            interp_silence(&s->interp);
+        }
         report(s, false);
         return;
     }
@@ -316,6 +319,7 @@ static void run_program(session_t *s) {
         if (running) {
             interp_recover(&s->interp);
             interp_leave_program(&s->interp);
+            interp_silence(&s->interp);
             s->interp.err = basic_error_value(&s->errors);
         }
         report(s, true);
@@ -325,6 +329,7 @@ static void run_program(session_t *s) {
     /* Checked before the first line runs. */
     ast_node_t *tree = check_program(s, &arena, &symbols, &sem);
 
+    interp_silence(&s->interp);
     interp_enter_program(&s->interp);
     running = true;
     interp_run(&s->interp, tree, &symbols);
@@ -383,6 +388,7 @@ static void handle(session_t *s, interp_request_t request) {
         }
         break;
     case REQUEST_NEW:
+        interp_silence(&s->interp);
         program_clear(&s->program);
         forget(s);
         break;

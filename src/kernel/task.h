@@ -23,7 +23,7 @@
 
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
-#include "drivers/sound.h"
+#include "drivers/sound/sound.h"
 #include "drivers/video/video.h"
 #include "fs/volumes.h"
 #include "kernel/console.h"

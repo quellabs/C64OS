@@ -113,6 +113,17 @@ typedef struct {
     uint32_t mode_count, mode_next;
 } graphics_t;
 
+#define MUSIC_CHANNELS KERNAL_TRACKS
+
+/* How PLAY plays on a channel, set by the letters in its strings. */
+typedef struct {
+    uint8_t  octave; /* O: 4 has middle C */
+    uint8_t  length; /* L: 4 is a quarter note */
+    uint8_t  volume; /* V: 0 to 127 */
+    uint8_t  sounds; /* ML, MN, MS: eighths of a note that it sounds */
+    uint32_t tempo;  /* T: quarter notes a minute */
+} tune_t;
+
 /* A list of cells, grown on the heap as needed (objects.c). */
 typedef struct {
     cell_t **cells;
@@ -221,6 +232,7 @@ typedef struct {
     uint32_t           countdown; /* statements until the next look for STOP */
     uint32_t           fg, bg;    /* the colours of the screen shown (text or graphics) */
     graphics_t         graphics;
+    tune_t             tunes[MUSIC_CHANNELS];
     int32_t            text_top, text_bottom; /* VIEW PRINT's rows, from 1; top 0: all */
     basic_file_t       files[FILES_MAX];
     device_width_t     devices[DEVICES_MAX]; /* the widths WIDTH gave devices */
@@ -262,6 +274,7 @@ int64_t interp_flush_files(interp_t *in);
 void    interp_enter_program(interp_t *in);
 void    interp_leave_program(interp_t *in);
 void    interp_close_files(interp_t *in);
+void    interp_silence(interp_t *in);
 
 /* For the wedge at READY. (session.c): what @$, @T and the file
  * commands do, raising errors as the statements do. */

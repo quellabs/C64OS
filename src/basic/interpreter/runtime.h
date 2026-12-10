@@ -11,6 +11,7 @@
  *   record.c       records: making them, their fields' places, WITH;
  *   pointer.c      pointers: addresses, what they point to, checked;
  *   allocate.c     memory the program takes: ALLOCATE, NEW, DELETE;
+ *   music.c        PLAY, SOUND, INSTRUMENT and SILENCE;
  *   objects.c      destroying records: variables, parameters, temporaries;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);
@@ -145,6 +146,10 @@ cell_t          read_place(interp_t *in, const ast_node_t *node, place_t p);
 void            assign(interp_t *in, const ast_node_t *target, cell_t value);
 void            unfilled(interp_t *in, const ast_node_t *target);
 void            fill(interp_t *in, const ast_node_t *target, cell_t value);
+
+/* music.c */
+void   exec_music(interp_t *in, const ast_node_t *node);
+double music_playing(interp_t *in, const ast_node_t *node);
 
 /* allocate.c */
 uint8_t allocate_taker(const interp_t *in);

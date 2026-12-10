@@ -351,15 +351,20 @@ bool token_macro(token_type_t type) {
  * namespace").
  *
  * @param type  the token type
- * @return      true for BORDER, CLR, HELP, LOAD and SHOW
+ * @return      true for BORDER, CLR, HELP, INSTRUMENT, LOAD, PLAY, SHOW,
+ *              SILENCE and SOUND
  */
 bool token_command_only(token_type_t type) {
     switch (type) {
     case TOK_BORDER:
     case TOK_CLR:
     case TOK_HELP:
+    case TOK_INSTRUMENT:
     case TOK_LOAD:
+    case TOK_PLAY:
     case TOK_SHOW:
+    case TOK_SILENCE:
+    case TOK_SOUND:
         return true;
     default:
         return false;
@@ -369,13 +374,13 @@ bool token_command_only(token_type_t type) {
 /**
  * Whether a keyword is only a member of the SixtyFour namespace, with no
  * command at READY.: an ordinary name everywhere else (SixtyFour.Device;
- * at READY. @#9 selects a device).
+ * at READY. @#9 selects a device; SixtyFour.Playing).
  *
  * @param type  the token type
- * @return      true for DEVICE
+ * @return      true for DEVICE and PLAYING
  */
 bool token_member_only(token_type_t type) {
-    return type == TOK_DEVICE;
+    return type == TOK_DEVICE || type == TOK_PLAYING;
 }
 
 /* file.bi's, datetime.bi's and string.bi's functions and the names

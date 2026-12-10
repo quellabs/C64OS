@@ -513,6 +513,8 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return view_pmap(in, node);
     case TOK_DEVICE:
         return device_number(in, node);
+    case TOK_PLAYING:
+        return music_playing(in, node);
     case TOK_FILEEXISTS:
         return file_exists(in, node);
     case TOK_FILELEN:

@@ -91,6 +91,7 @@ static const builtin_t builtins[] = {
     /* Files and drives. */
     { TOK_CURDIR,       S, 0, 0,  "",                                 0                      },
     { TOK_DEVICE,       D, 0, 0,  "",                                 0                      },
+    { TOK_PLAYING,      D, 0, 1,  "D",                                0                      },
     { TOK_DIR,          S, 0, 1,  "S",                                0                      },
     { TOK_EOF,          D, 1, 1,  "D",                                0                      },
     { TOK_FILEEXISTS,   D, 1, 1,  "Z",                                0                      },
@@ -149,6 +150,10 @@ static const builtin_t commands[] = {
     { TOK_COLOR,        N, 1, 2, "DD",      BUILTIN_OMIT },
     { TOK_DIR,          N, 0, 1, "S",       0            },
     { TOK_DEVICE,       N, 0, 1, "D",       0            },
+    { TOK_INSTRUMENT,   N, 2, 2, "DX",      0            },
+    { TOK_PLAY,         N, 1, 2, "XS",      0            },
+    { TOK_SILENCE,      N, 0, 0, "",        0            },
+    { TOK_SOUND,        N, 2, 2, "DD",      0            },
     { TOK_FILECOPY,     N, 2, 2, "ZZ",      0            },
     { TOK_DATESERIAL,   N, 3, 3, "DDD",     0            },
     { TOK_DATEVALUE,    N, 1, 1, "S",       0            },

@@ -11,7 +11,7 @@
  *
  * All the DACs found play one stream: a ring of samples in memory that the
  * controller goes round for good. The KERNAL writes the samples, just ahead
- * of where the controller is (src/drivers/sound.c).
+ * of where the controller is (src/drivers/sound/sound.c).
  */
 #include "shared/kxt.h"
 #include "lib/lib.h"
