@@ -367,6 +367,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_MKDIR:
     case TOK_RMDIR:
     case TOK_FILECOPY:
+    case TOK_PLAYFILE:
     case TOK_FILEFLUSH:
     case TOK_FILESETEOF:
     case TOK_LOCATE:

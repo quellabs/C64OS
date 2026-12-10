@@ -150,6 +150,7 @@ void            fill(interp_t *in, const ast_node_t *target, cell_t value);
 /* music.c */
 void   exec_music(interp_t *in, const ast_node_t *node);
 double music_playing(interp_t *in, const ast_node_t *node);
+double music_play_file(interp_t *in, const ast_node_t *node);
 
 /* allocate.c */
 uint8_t allocate_taker(const interp_t *in);

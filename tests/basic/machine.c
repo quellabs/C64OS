@@ -544,13 +544,16 @@ static int64_t io_play(basic_io_t *io, uint32_t track, const kernal_midi_t *even
 }
 
 /**
- * Plays a music or sound file: noted as <PLAYFILE path>.
+ * Plays a music or sound file: noted as <PLAYFILE path>; there is no NONE.MID.
  *
  * @param io    the machine
  * @param path  the file
  * @return      0
  */
 static int64_t io_play_file(basic_io_t *io, const char *path) {
+    if (strcmp(path, "NONE.MID") == 0) {
+        return KERNAL_ERR_NOT_FOUND;
+    }
     char text[KERNAL_NAME_MAX + 16];
     snprintf(text, sizeof text, "<PLAYFILE %s>", path);
     io_write(io, text, (uint32_t)strlen(text));

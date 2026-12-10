@@ -7084,6 +7084,14 @@ static void test_pages(void) {
                  "SixtyFour.Playing(2); SixtyFour.Playing(1)",
                  "<SOUND 440 500> 7 7 0\n"));
     CHECK(prints("SixtyFour.PlayFile \"A/\" & \"B.MID\"", "<PLAYFILE A/B.MID>"));
+    CHECK(prints("SixtyFour.PlayFile(\"B.MID\")", "<PLAYFILE B.MID>"));
+    CHECK(prints("DIM f AS STRING * 20 = \"B.MID\"\nSixtyFour.PlayFile(f)", "<PLAYFILE B.MID>"));
+
+    /* As a function it gives the error instead of stopping the program. */
+    CHECK(prints("DIM r AS LONG = SixtyFour.PlayFile(\"B.MID\")\nPRINT r; ERR",
+                 "<PLAYFILE B.MID> 0 0\n"));
+    CHECK(prints("IF SixtyFour.PlayFile(\"NONE.MID\") THEN PRINT ERR", " 2\n"));
+    CHECK(stops("SixtyFour.PlayFile(\"NONE.MID\")", BASIC_ERR_FILE_NOT_FOUND, 1));
     CHECK(prints("DIM play AS LONG = 3, sound AS LONG = 4\nPRINT play; sound", " 3 4\n"));
 
     /* A mistake in a string plays none of it. */

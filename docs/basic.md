@@ -97,7 +97,7 @@ celebrate tries
 END
 
 SUB celebrate (n AS DOUBLE)
-    SixtyFour.Border RGB(255, 0, 0)
+    SixtyFour.Border(RGB(255, 0, 0))
     PRINT "GOT IT IN"; n; " TRIES!"
 END SUB
 ```
@@ -2194,7 +2194,7 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `GET (x1, y1)-(x2, y2), image` | copies a rectangle of the screen into an image: see "Images" below |
 | `PUT (x, y), image, mode` | puts an image on the screen: see "Images" below |
 | `IMAGEDESTROY image` | gives an image's memory back |
-| `SixtyFour.Border colour` | the border around the screen (an RGB colour; SIXTYFOUR OS's own; `BORDER colour` at READY.) |
+| `SixtyFour.Border(colour)` | the border around the screen (an RGB colour; SIXTYFOUR OS's own; `BORDER colour` at READY.) |
 | `SCREENINFO w, h, depth, bpp, pitch, rate, driver` | puts the graphics mode's width, height, bits and bytes per pixel, bytes per row of `SCREENPTR`'s bitmap, the screen's refresh (60) and the driver's name (`"SIXTYFOUR"`) into the variables named, `driver` a `STRING`; any may be left out. 0 and `""` in text mode, but the rate |
 | `SCREENLOCK`, `SCREENUNLOCK` | do nothing: the screen shows the bitmap's memory as it is, so drawing through `SCREENPTR` needs no lock (FreeBASIC programs call them around it) |
 
@@ -2579,9 +2579,9 @@ the prompt alike.
 
 | Statement | Does |
 |---|---|
-| `SixtyFour.Dir` / `SixtyFour.Dir "*.BAS"` / `SixtyFour.Dir "GAMES/"` | lists the current directory, or matching entries, or another directory, as `@$` does at READY.; STOP (CTRL+ESC) stops it. `DIR` is FreeBASIC's function (below), at READY. too |
+| `SixtyFour.Dir()` / `SixtyFour.Dir("*.BAS")` / `SixtyFour.Dir("GAMES/")` | lists the current directory, or matching entries, or another directory, as `@$` does at READY.; STOP (CTRL+ESC) stops it. `DIR` is FreeBASIC's function (below), at READY. too |
 | `CHDIR "GAMES"` / `CHDIR ".."` / `CHDIR "/"` | changes directory (FreeBASIC's name; `@CD:GAMES` at READY.) |
-| `SixtyFour.Device 9` | selects a drive by its device number; `SixtyFour.Device` alone prints it (`@#9` and `@#` at READY.) |
+| `SixtyFour.Device(9)` | selects a drive by its device number; `SixtyFour.Device()` on its own prints it (`@#9` and `@#` at READY.) |
 | `MKDIR "SAVES"` | makes a directory; the directory it goes in must exist |
 | `RMDIR "SAVES"` | removes an empty directory |
 | `KILL "OLD.TXT"` | deletes a file (not a directory: that is `RMDIR`) |
@@ -3260,19 +3260,19 @@ Apart from FreeBASIC's `BEEP` these are SIXTYFOUR OS's own. A program
 writes them as `SixtyFour.Play` and so on; at READY. `PLAY` will do.
 
 ```basic
-SixtyFour.Instrument 1, "PIANO"
-SixtyFour.Instrument 2, "BASS"
-SixtyFour.Play 1, "T120 O4 C E G >C"
-SixtyFour.Play 2, "T120 O2 C2 G2"
+SixtyFour.Instrument(1, "PIANO")
+SixtyFour.Instrument(2, "BASS")
+SixtyFour.Play(1, "T120 O4 C E G >C")
+SixtyFour.Play(2, "T120 O2 C2 G2")
 ```
 
 | Statement | Does |
 |---|---|
-| `SixtyFour.Play [channel,] notes` | plays a string of notes on a channel, 1 to 16 (1 if none is given), and goes on at once: the music plays in the background. Notes for a channel that is still playing come after those; strings for several channels given one after the other start together. Channel 10 has the drums. A mistake in the string is `?ILLEGAL FUNCTION CALL ERROR`, and none of it plays |
-| `SixtyFour.PlayFile file` | plays a file in the background: a tune (`.MID`) or recorded sound (`.WAV`: 8, 16 or 24 bits, mono or stereo, at any rate). A tune comes in place of the one that plays, and makes every channel a piano first; up to eight sounds play at once, with music, and one more is not heard. The whole file is kept in memory while it plays. Any other file is `?FILE TYPE MISMATCH ERROR`. At READY. the name needs no quotes: `PLAYFILE TUNE.MID` |
-| `SixtyFour.Instrument channel, which` | what plays that channel's next notes: one of General MIDI's instruments by number (1 to 128) or name. Part of the name will do, the first that has it is taken: `"ORGAN"` is 17, `DRAWBAR ORGAN`. There is one sound for each family of eight, so some sound alike |
-| `SixtyFour.Sound hz, ms` | a plain tone, 20 to 20000 Hz, in place of the one that plays. Goes on at once; `SixtyFour.Sound 0, 0` ends it |
-| `SixtyFour.Silence` | ends all sound, and makes every channel a piano again |
+| `SixtyFour.Play([channel,] notes)` | plays a string of notes on a channel, 1 to 16 (1 if none is given), and goes on at once: the music plays in the background. Notes for a channel that is still playing come after those; strings for several channels given one after the other start together. Channel 10 has the drums. A mistake in the string is `?ILLEGAL FUNCTION CALL ERROR`, and none of it plays |
+| `SixtyFour.PlayFile(file)` | plays a file in the background: a tune (`.MID`) or recorded sound (`.WAV`: 8, 16 or 24 bits, mono or stereo, at any rate). A tune comes in place of the one that plays, and makes every channel a piano first; up to eight sounds play at once, with music, and one more is not heard. The whole file is kept in memory while it plays. Any other file is `?FILE TYPE MISMATCH ERROR`. Used for its value, as in `IF SixtyFour.PlayFile("TUNE.MID") <> 0 THEN`, it gives 0, or the error's number (also in `ERR`) instead of stopping the program. At READY. the name needs no quotes: `PLAYFILE TUNE.MID` |
+| `SixtyFour.Instrument(channel, which)` | what plays that channel's next notes: one of General MIDI's instruments by number (1 to 128) or name. Part of the name will do, the first that has it is taken: `"ORGAN"` is 17, `DRAWBAR ORGAN`. There is one sound for each family of eight, so some sound alike |
+| `SixtyFour.Sound(hz, ms)` | a plain tone, 20 to 20000 Hz, in place of the one that plays. Goes on at once; `SixtyFour.Sound(0, 0)` ends it |
+| `SixtyFour.Silence()` | ends all sound, and makes every channel a piano again |
 | `SixtyFour.Playing([channel])` | how much music is still to play, on one channel, or on all and from files: not 0 until it has ended |
 
 The notes, as in QBasic's `PLAY`; capitals or not, blanks between them or
@@ -3308,7 +3308,7 @@ BASIC would run.
 | Command | Does |
 |---|---|
 | `@` | shows the drive status, `00, OK,00,00`; reading it makes it 00 again |
-| `@$` / `@$:*.BAS` / `@$:GAMES/` | lists the current directory, the entries that match, or another directory (as `SixtyFour.Dir`) |
+| `@$` / `@$:*.BAS` / `@$:GAMES/` | lists the current directory, the entries that match, or another directory (as `SixtyFour.Dir()`) |
 | `@#9` / `@#` | selects device 9 / shows the device selected, `08` |
 | `@CD:GAMES` / `@CD:..` / `@CD//` / `@CD` | changes directory, goes up, goes to the top (CMD's `//`, also in paths: `@CD//GAMES`) / shows the current directory |
 | `@S:OLD.TXT` / `@S:A.TXT,B*.BAS` | scratches (deletes) files, several separated by commas, `*` and `?` as in `@$`; says how many: `01, FILES SCRATCHED,03,00`. A file that is not there is no error, as on a 1541: none is scratched |
@@ -3359,17 +3359,17 @@ A program reads names as FreeBASIC does: SIXTYFOUR OS's own commands
 `PLAYFILE`, `SHOW`, `SILENCE`, `SOUND`) are no keywords
 there, and may be variables or procedures
 (`DIM border AS INTEGER`). What a program can use of them is in the
-`SixtyFour` namespace, with the values the command takes at READY., also
-in parentheses:
+`SixtyFour` namespace, with the values the command takes at READY., in
+parentheses; a statement may leave those out, as FreeBASIC's may:
 
 | Member | Does |
 |---|---|
-| `SixtyFour.Dir ["*.BAS"]` | lists the directory, as `@$` at READY. |
-| `SixtyFour.Device [9]` / `SixtyFour.Device()` | selects a drive by its device number, or prints it / gives it; `DEVICE` is a name everywhere else, at READY. too |
-| `SixtyFour.Border colour` | the border's colour |
-| `SixtyFour.Play`, `SixtyFour.PlayFile`, `SixtyFour.Instrument`, `SixtyFour.Sound`, `SixtyFour.Silence`, `SixtyFour.Playing()` | music and tones: see "Sound" |
-| `SixtyFour.Show "DRIVES"` | lists the hardware: `"DRIVES"`, `"PCI"`, `"USB"` or `"DISPLAYS"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
-| `SixtyFour.Show "DISPLAY", "PCI 00:02.0"` | one display, as `SHOW DISPLAY` at READY.; an unknown ID, a missing one, or an ID after another word is `?ILLEGAL FUNCTION CALL ERROR` |
+| `SixtyFour.Dir(["*.BAS"])` | lists the directory, as `@$` at READY. |
+| `SixtyFour.Device(9)` / `SixtyFour.Device()` | selects a drive by its device number / gives it, or as a statement prints it; `DEVICE` is a name everywhere else, at READY. too |
+| `SixtyFour.Border(colour)` | the border's colour |
+| `SixtyFour.Play()`, `SixtyFour.PlayFile()`, `SixtyFour.Instrument()`, `SixtyFour.Sound()`, `SixtyFour.Silence()`, `SixtyFour.Playing()` | music and tones: see "Sound" |
+| `SixtyFour.Show("DRIVES")` | lists the hardware: `"DRIVES"`, `"PCI"`, `"USB"` or `"DISPLAYS"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
+| `SixtyFour.Show("DISPLAY", "PCI 00:02.0")` | one display, as `SHOW DISPLAY` at READY.; an unknown ID, a missing one, or an ID after another word is `?ILLEGAL FUNCTION CALL ERROR` |
 
 A name the namespace does not have is `?UNDEFINED SYMBOL ERROR`, and a
 statement used for a value (`x = SixtyFour.Border`) `?TYPE MISMATCH

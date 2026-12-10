@@ -135,6 +135,7 @@ bool fixed_reads_whole(token_type_t op) {
     case TOK_LOAD:
     case TOK_MKDIR:
     case TOK_NAME:
+    case TOK_PLAYFILE:
     case TOK_RMDIR:
         return false;
     default:

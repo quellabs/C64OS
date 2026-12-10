@@ -13,8 +13,9 @@
  *   SixtyFour.Sound 440, 500       a plain tone
  *   SixtyFour.Silence              ends all sound
  *
- * and as functions SixtyFour.Device() (the drive's device number) and
- * SixtyFour.Playing() (how much music is still to play). The
+ * and as functions SixtyFour.Device() (the drive's device number),
+ * SixtyFour.Playing() (how much music is still to play) and
+ * SixtyFour.PlayFile("X.MID") (0, or the number of what went wrong). The
  * values may be written in parentheses, as any SUB's. At READY. the
  * namespace works as well.
  */
@@ -60,7 +61,6 @@ static token_t member(parser_t *p, bool value) {
     case TOK_BORDER:
     case TOK_SHOW:
     case TOK_PLAY:
-    case TOK_PLAYFILE:
     case TOK_SOUND:
     case TOK_INSTRUMENT:
     case TOK_SILENCE:
@@ -70,6 +70,7 @@ static token_t member(parser_t *p, bool value) {
         return name;
     case TOK_DEVICE:
     case TOK_PLAYING:
+    case TOK_PLAYFILE:
         return name;
     default:
         parser_raise(p, BASIC_ERR_UNDEFINED_SYMBOL, name.line);

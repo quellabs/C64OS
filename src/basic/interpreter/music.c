@@ -478,19 +478,45 @@ static void sound(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * PLAYFILE path: plays a tune (.MID) or recorded sound (.WAV).
+ * Plays the file PLAYFILE names: a tune (.MID) or recorded sound (.WAV).
+ *
+ * @param in    the interpreter
+ * @param node  the COMMAND or BUILTIN, with the path as its argument
+ * @return      BASIC_OK, or the error
+ */
+static basic_error_code_t start_file(interp_t *in, const ast_node_t *node) {
+    char path[KERNAL_NAME_MAX + 1];
+    eval_path(in, required(in, node, 0), path);
+
+    int64_t r = in->io->play_file(in->io, path);
+    return r < 0 ? basic_kernal_error(r) : BASIC_OK;
+}
+
+/**
+ * PLAYFILE as a statement: an error stops the program.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
  */
 static void play_file(interp_t *in, const ast_node_t *node) {
-    char path[KERNAL_NAME_MAX + 1];
-    eval_path(in, required(in, node, 0), path);
-
-    int64_t r = in->io->play_file(in->io, path);
-    if (r < 0) {
-        kernal_error(in, r, node->line);
+    basic_error_code_t code = start_file(in, node);
+    if (code != BASIC_OK) {
+        interp_raise(in, code, node->line);
     }
+}
+
+/**
+ * SixtyFour.PlayFile(path) as a function: like KILL() and the others, it
+ * does not stop the program for a file that does not play, but gives the
+ * error's number, and sets ERR.
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      0 if it worked, else the error's number
+ */
+double music_play_file(interp_t *in, const ast_node_t *node) {
+    in->err = basic_error_number(start_file(in, node));
+    return in->err;
 }
 
 /**
