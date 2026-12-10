@@ -325,18 +325,22 @@ void video_map_public(uint64_t base, const void *virt, uint64_t size, uint64_t f
 }
 
 /**
- * Switches drawing to the framebuffer's write-combining mapping, maps
- * screen memory at its public addresses and makes the first bitmap: 32-bit,
- * 8x8 pixels per text cell, so it shows at the glyph scale. Needs the page
- * allocator and the kernel's page tables, so it runs after memmap_init.
- * Without memory for the bitmap the screen just has no bitmap mode (the
+ * Switches drawing to the framebuffer's write-combining mapping, which
+ * memmap_init made.
+ */
+void video_map_framebuffer(void) {
+    fb = (uint32_t *)(uintptr_t)(MEMMAP_FB_BASE + (fb_phys & (PAGE_SIZE - 1)));
+}
+
+/**
+ * Maps the running task's screen memory at its public addresses and makes
+ * its first bitmap: 32-bit, 8x8 pixels per text cell, so it shows at the
+ * glyph scale. Needs the task's address space in use. Without memory for
+ * the bitmap the screen just has no bitmap mode (the
  * height register reads 0).
  */
 void video_map(void) {
     uint64_t text_bytes = (uint64_t)info.cols * info.rows * sizeof(screen_cell_t);
-
-    /* From now on draw through memmap_init's write-combining mapping. */
-    fb = (uint32_t *)(uintptr_t)(MEMMAP_FB_BASE + (fb_phys & (PAGE_SIZE - 1)));
 
     video_map_public(SCREEN_REGS_BASE, screen->regs, PAGE_SIZE, 0);
     video_map_public(SCREEN_TEXT_BASE, screen->text, text_bytes, 0);
@@ -372,8 +376,9 @@ bool video_move_text(const display_t *card, display_mode_t *text) {
     uint64_t flags = cpu_irq_save();
     for (uint64_t off = 0; off < size; off += PAGE_SIZE) {
         uint64_t old;
-        paging_unmap(MEMMAP_FB_BASE + off, &old);
-        if (!paging_map(MEMMAP_FB_BASE + off, card->vram_phys + off, PAGE_WRITABLE | PAGE_WC)) {
+        paging_unmap_kernel(MEMMAP_FB_BASE + off, &old);
+        if (!paging_map_kernel(MEMMAP_FB_BASE + off, card->vram_phys + off,
+                               PAGE_WRITABLE | PAGE_WC)) {
             panic("?OUT OF MEMORY ERROR: CANNOT MAP THE GRAPHICS CARD");
         }
     }

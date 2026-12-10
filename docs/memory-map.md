@@ -12,7 +12,9 @@ x86-64 splits the address space into a lower half (from `0`) and an upper half
 ## Lower half: the public map
 
 What programs see. These addresses are part of the OS's interface: once
-published, an address does not move.
+published, an address does not move. Each task (one program running on its
+own; only one so far) has a lower half of its own: the same addresses, with
+its own memory behind them.
 
 | Address | Size | What | Status |
 |---|---|---|---|
@@ -25,7 +27,7 @@ published, an address does not move.
 | `0x02000000` | 32 MiB | BASIC's "ROM": its code, then its stack at the top | done |
 | `0x04000000` | 192 MiB | Reserved (programs were here until December 2026) | |
 | `0xD0000000` | up to 256 MiB | Bitmap | done |
-| `0xE0000000` | up to 256 MiB | Framebuffer (kernel only) | done |
+| `0xE0000000` | 256 MiB | Reserved (the framebuffer was here until December 2026) | |
 | `0xF0000000` | 1 MiB | Device registers | later (milestone 3+) |
 | `0x100000000` | as much as RAM allows | The running `.PRG`: its code and data, then its heap, growing up | done |
 | `0x400000000000` | the file's size | A `.PRG` file while it is loaded (kernel only) | done |
@@ -210,16 +212,16 @@ of the room for text memory (960 KiB) and the bitmap (256 MiB) stays empty.
 How screen memory gets onto the monitor, and how `SCREEN` changes the real
 video mode, is in [display.md](display.md).
 
-### Framebuffer: `0xE0000000`
+### Framebuffer: `0xFFFFC07FF0000000` (upper half)
 
 The screen's pixels, as the graphics card shows them, mapped write-combining
 (writes are gathered and sent in bursts, many times faster than uncached).
 **Only the kernel uses this address**: programs draw in text memory and the
 bitmap, which the kernel draws here. A program writing the framebuffer
-itself would fight that (the kernel redraws only what it thinks changed),
-so the page is not user-accessible and touching it gives
-`?ILLEGAL ADDRESS ERROR`. It stays at a fixed address so the kernel can map
-it with its own caching type. With a display extension that sets modes, this
+itself would fight that (the kernel redraws only what it thinks changed).
+It is in the upper half because the kernel draws on it whichever task is
+running, and at a fixed address so the kernel can map it with its own
+caching type. With a display extension that sets modes, this
 is all of the card's memory (VRAM); a bitmap shown in a mode of its own
 reaches its part of it through `0xD0000000` (docs/display.md).
 
@@ -237,12 +239,13 @@ kernel, so it needs no registers here.
 ## Upper half: the kernel
 
 Not reachable by programs, which run in ring 3: these pages are not marked
-user-accessible.
+user-accessible. This half is the same in every task's address space.
 
 | Address | What |
 |---|---|
-| `0xFFFF800000000000` | All physical memory: physical address + this base. The kernel's only way to reach RAM and the loader's data (and the framebuffer, until it is mapped at `0xE0000000`) |
+| `0xFFFF800000000000` | All physical memory: physical address + this base. The kernel's only way to reach RAM and the loader's data (and the framebuffer, until it is mapped at `0xFFFFC07FF0000000`) |
 | `0xFFFFC00000000000` | Device registers (MMIO), mapped uncached for extensions (`map_registers` in the extension API, `paging_map_mmio`), one after another. A device's registers may lie above the physical memory window, so extensions never reach them through it |
+| `0xFFFFC07FF0000000` | The framebuffer, up to 256 MiB (see above) |
 | `0xFFFFFFFF80000000` | The kernel image (`KERNAL`), as linked |
 | `0xFFFFFFFFC0000000` | KERNAL extensions (`\EXTENSIONS\*.KXT`, docs/extensions.md), one after another, up to `0xFFFFFFFFE0000000`: code read-only, data not executable |
 
@@ -253,11 +256,15 @@ user-accessible.
    tables) and at `0xFFFF800000000000`. It also maps the kernel image.
 2. The kernel uses only the upper-half addresses. Once its page allocator
    runs, `memmap_init` (`src/kernel/memmap.c`) removes the identity map,
-   leaving the lower half empty, and maps the public areas above with
-   `paging_map` (`src/arch/x86_64/paging.c`).
+   leaving the lower half empty, and `tasks_map` (`src/kernel/task.c`) maps
+   the first task's public areas there with `paging_map`
+   (`src/arch/x86_64/paging.c`). An address space for another task starts
+   as a new top page table with the kernel's upper half in it and nothing
+   in its lower half (`paging_space_new`).
 3. A self-test at every boot checks the result: nothing at address 0, no
    identity map left, the BASIC area exactly 16 MiB of working RAM, the
-   framebuffer in place, nothing at the device registers.
+   framebuffer in place, nothing at the device registers, and that the same
+   address in two address spaces leads to different memory.
 
 The lower-half pages are marked user-accessible, except the framebuffer; the
 upper half is not, so a program that touches kernel memory gets

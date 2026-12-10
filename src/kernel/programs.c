@@ -38,6 +38,8 @@ typedef struct {
 
 static programs_t *state; /* the running task's (programs_use) */
 
+static uint64_t table_page; /* the KERNAL jump table's physical page */
+
 /**
  * Makes a task's state the one every function here works on: the running
  * task's.
@@ -59,17 +61,17 @@ static uint64_t page_up(uint64_t address) {
 }
 
 /**
- * Writes the KERNAL jump table and maps it read-only for programs: entry n
- * is "mov r10, rcx; mov eax, n; syscall; ret", padded with int3.
+ * Writes the KERNAL jump table, one page that every task shares: entry n is
+ * "mov r10, rcx; mov eax, n; syscall; ret", padded with int3.
  */
 static void build_kernal_table(void) {
-    uint64_t page = page_alloc(1);
-    if (!page) {
-        panic("?OUT OF MEMORY ERROR: CANNOT MAP THE KERNAL TABLE");
+    table_page = page_alloc(1);
+    if (!table_page) {
+        panic("?OUT OF MEMORY ERROR: NO ROOM FOR THE KERNAL TABLE");
     }
 
     /* Unused bytes are int3, so a jump into the middle of an entry traps. */
-    uint8_t *table = phys_to_virt(page);
+    uint8_t *table = phys_to_virt(table_page);
     memset(table, 0xCC, PAGE_SIZE);
     for (uint32_t n = 0; n < KERNAL_CALL_COUNT; n++) {
         uint8_t *e = table + n * KERNAL_STRIDE;
@@ -82,10 +84,16 @@ static void build_kernal_table(void) {
         e[9]  = 0x05;
         e[10] = 0xC3; /* ret */
     }
+}
 
-    if (!paging_map(MEMMAP_KERNAL_TABLE, page, PAGE_USER)) {
-        panic("?OUT OF MEMORY ERROR: CANNOT MAP THE KERNAL TABLE");
-    }
+/**
+ * Maps the KERNAL jump table, read-only, for the programs of the task
+ * whose address space is in use.
+ *
+ * @return  false if a page table could not be allocated
+ */
+bool programs_map_table(void) {
+    return paging_map(MEMMAP_KERNAL_TABLE, table_page, PAGE_USER);
 }
 
 /**
@@ -117,47 +125,6 @@ void programs_stop_check(void) {
 }
 
 /**
- * Unmaps a range of the program area and frees its pages.
- *
- * @param base  start, page-aligned
- * @param size  length in bytes
- */
-static void unmap_range(uint64_t base, uint64_t size) {
-    for (uint64_t va = base; va < base + size; va += PAGE_SIZE) {
-        uint64_t phys;
-        if (paging_unmap(va, &phys)) {
-            page_free(phys, 1);
-        }
-    }
-}
-
-/**
- * Backs a range of the lower half with zeroed, writable pages.
- *
- * @param base   start, page-aligned
- * @param size   length in bytes, a multiple of PAGE_SIZE
- * @param flags  PAGE_USER for program memory, 0 for the kernel's own
- * @return       false if memory ran out (what was mapped is undone)
- */
-static bool map_pages(uint64_t base, uint64_t size, uint64_t flags) {
-    for (uint64_t va = base; va < base + size; va += PAGE_SIZE) {
-        uint64_t page = page_alloc(1);
-        if (!page) {
-            unmap_range(base, va - base);
-            return false;
-        }
-
-        memset(phys_to_virt(page), 0, PAGE_SIZE);
-        if (!paging_map(va, page, PAGE_WRITABLE | flags)) {
-            page_free(page, 1);
-            unmap_range(base, va - base);
-            return false;
-        }
-    }
-    return true;
-}
-
-/**
  * Backs a range of program memory with zeroed, writable pages ring 3 may
  * use.
  *
@@ -166,7 +133,7 @@ static bool map_pages(uint64_t base, uint64_t size, uint64_t flags) {
  * @return      false if memory ran out (what was mapped is undone)
  */
 static bool map_range(uint64_t base, uint64_t size) {
-    return map_pages(base, size, PAGE_USER);
+    return memmap_add(base, size, PAGE_USER);
 }
 
 /**
@@ -279,12 +246,12 @@ static bool read_program(const char *path, file_buffer_t *file, program_result_t
     file->data   = (uint8_t *)(uintptr_t)MEMMAP_LOAD_BASE;
     file->length = 0;
     file->mapped = page_up(entry.size ? entry.size : 1);
-    if (!map_pages(MEMMAP_LOAD_BASE, file->mapped, 0)) {
+    if (!memmap_add(MEMMAP_LOAD_BASE, file->mapped, 0)) {
         *result = PROGRAM_OUT_OF_MEMORY;
         return false;
     }
     if (fat32_read(&v->fs, &entry, collect_data, file) != FAT32_OK) {
-        unmap_range(MEMMAP_LOAD_BASE, file->mapped);
+        memmap_remove(MEMMAP_LOAD_BASE, file->mapped);
         *result = PROGRAM_DISK_ERROR;
         return false;
     }
@@ -297,7 +264,7 @@ static bool read_program(const char *path, file_buffer_t *file, program_result_t
  * @param file  the file, as read_program read it
  */
 static void free_program_file(const file_buffer_t *file) {
-    unmap_range(MEMMAP_LOAD_BASE, file->mapped);
+    memmap_remove(MEMMAP_LOAD_BASE, file->mapped);
 }
 
 /**
@@ -330,9 +297,9 @@ static bool plan_layout(const image_t *image, program_layout_t *layout) {
  * @param mapped_end  where the heap's pages end
  */
 static void free_layout(const program_layout_t *layout, uint64_t mapped_end) {
-    unmap_range(MEMMAP_PROGRAM_BASE, layout->image_size);
-    unmap_range(layout->heap_start, mapped_end - layout->heap_start);
-    unmap_range(layout->stack_base, STACK_TOP - layout->stack_base);
+    memmap_remove(MEMMAP_PROGRAM_BASE, layout->image_size);
+    memmap_remove(layout->heap_start, mapped_end - layout->heap_start);
+    memmap_remove(layout->stack_base, STACK_TOP - layout->stack_base);
 }
 
 /**
@@ -512,7 +479,7 @@ static program_result_t load_rom(const uint8_t *file, uint64_t size, image_t *im
         return PROGRAM_OUT_OF_MEMORY;
     }
     if (!map_range(ROM_STACK_BASE, MEMMAP_STACK_SIZE)) {
-        unmap_range(MEMMAP_ROM_BASE, image->image_size);
+        memmap_remove(MEMMAP_ROM_BASE, image->image_size);
         return PROGRAM_OUT_OF_MEMORY;
     }
     image_load(file, image, (uint8_t *)(uintptr_t)MEMMAP_ROM_BASE);
@@ -544,8 +511,8 @@ program_result_t programs_run_basic(const uint8_t *file, uint64_t size) {
 
     files_close_all();
     graphics_mode(SCREEN_MODE_TEXT);
-    unmap_range(MEMMAP_ROM_BASE, image.image_size);
-    unmap_range(ROM_STACK_BASE, MEMMAP_STACK_SIZE);
+    memmap_remove(MEMMAP_ROM_BASE, image.image_size);
+    memmap_remove(ROM_STACK_BASE, MEMMAP_STACK_SIZE);
     return state->crashed ? PROGRAM_CRASHED : PROGRAM_EXITED;
 }
 
@@ -578,7 +545,7 @@ static bool move_heap_pages(uint64_t new_end) {
         }
     }
     if (wanted < mapped) {
-        unmap_range(wanted, mapped - wanted);
+        memmap_remove(wanted, mapped - wanted);
     }
     state->program.mapped_end = wanted;
     return true;

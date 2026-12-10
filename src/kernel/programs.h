@@ -63,6 +63,7 @@ typedef struct {
 } programs_t;
 
 void programs_init(void);
+bool programs_map_table(void);
 void programs_use(programs_t *p);
 
 program_result_t program_run(const char *path, uint64_t *exit_code);

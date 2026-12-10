@@ -69,7 +69,7 @@ are the Bochs "DISPI" interface, documented in Bochs' `vbe.h` and QEMU's
 `hw/display/vga.c`:
 
 - **BAR 0** is VRAM, 16 MiB by default (`vgamem_mb`). Once the extension
-  has added the card, the whole of it is the framebuffer at `0xE0000000`,
+  has added the card, the whole of it is the framebuffer at `0xFFFFC07FF0000000`,
   mapped write-combining for the kernel.
 - **BAR 2** holds the registers: the DISPI registers at `0x500`, 16 bits
   each at `0x500 + index * 2`, and the VGA ports `0x3C0`-`0x3DF` at `0x400`.

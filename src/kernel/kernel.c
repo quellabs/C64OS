@@ -75,7 +75,8 @@ static bool init_cpu(void) {
 }
 
 /**
- * Sets up memory management, screen memory, programs, and the devices with
+ * Sets up memory management, programs, the first task's memory, and the
+ * devices with
  * their extensions. Memory management comes after init_cpu: the firmware's
  * tables were in boot-services memory, which the page allocator hands out,
  * and identity-mapped, which memmap_init removes. The extensions need memory
@@ -86,9 +87,10 @@ static bool init_cpu(void) {
 static void init_memory_and_drives(const boot_info_t *info) {
     pages_init(info);
     memmap_init(info);
-    selftest_memory();
-    video_map();
+    video_map_framebuffer();
     programs_init();
+    tasks_map();
+    selftest_memory();
 
     kxt_load_files(info);
     kxt_start(&kxt_api);

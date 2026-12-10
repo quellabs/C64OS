@@ -1,10 +1,13 @@
 /*
  * The public memory map: the lower half of the address space, with the same
- * areas at the same addresses on every PC. See docs/memory-map.md.
+ * areas at the same addresses on every PC. Every task has a lower half of
+ * its own, in its address space: the same addresses, but its own memory.
+ * See docs/memory-map.md.
  */
 #ifndef SIXTYFOUR_MEMMAP_H
 #define SIXTYFOUR_MEMMAP_H
 
+#include <stdbool.h>
 #include "shared/boot_info.h"
 #include "shared/kernal.h"
 
@@ -20,11 +23,17 @@
 #define MEMMAP_SCREEN_REGS  SCREEN_REGS_BASE   /* screen registers, one page */
 #define MEMMAP_SCREEN_TEXT  SCREEN_TEXT_BASE   /* text memory */
 #define MEMMAP_SCREEN_BMP   SCREEN_BITMAP_BASE /* bitmap */
-#define MEMMAP_FB_BASE      0xE0000000ULL      /* framebuffer */
-#define MEMMAP_FB_MAX       0x10000000ULL      /* room for up to 256 MiB */
 #define MEMMAP_DEVICES_BASE 0xF0000000ULL      /* device registers (not memory) */
 #define MEMMAP_DEVICES_SIZE 0x00100000ULL
 
+/* The framebuffer, in the upper half: the kernel draws on it whichever
+ * task is running. */
+#define MEMMAP_FB_BASE 0xFFFFC07FF0000000ULL
+#define MEMMAP_FB_MAX  0x10000000ULL /* room for up to 256 MiB */
+
 void memmap_init(const boot_info_t *bi);
+
+bool memmap_add(uint64_t base, uint64_t size, uint64_t flags);
+void memmap_remove(uint64_t base, uint64_t size);
 
 #endif

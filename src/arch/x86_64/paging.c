@@ -18,6 +18,7 @@
 static uint64_t          *pml4;
 static uint64_t           pml4_phys;
 static page_table_alloc_t alloc_table;
+static page_table_free_t  free_table;
 static uint64_t           flag_mask = PAGE_WRITABLE | PAGE_USER | PAGE_NOCACHE; /* map_page keeps */
 
 /**
@@ -82,11 +83,13 @@ static void load_cr3(uint64_t value) {
  *
  * @param pml4_address  physical address of the loader's PML4
  * @param alloc         supplies physical pages for new page tables
+ * @param release       takes them back
  */
-void paging_init(uint64_t pml4_address, page_table_alloc_t alloc) {
+void paging_init(uint64_t pml4_address, page_table_alloc_t alloc, page_table_free_t release) {
     pml4_phys   = pml4_address;
     pml4        = phys_to_virt(pml4_address);
     alloc_table = alloc;
+    free_table  = release;
 
     /* PAT entry 1 (PWT set, PCD clear) becomes write-combining instead of
      * write-through, for PAGE_WC. Nothing has used PWT alone so far; every
@@ -103,6 +106,78 @@ void paging_init(uint64_t pml4_address, page_table_alloc_t alloc) {
     }
     load_cr3(pml4_phys); /* flushes the old translations, and those of the old PAT */
     enable_protection();
+}
+
+/**
+ * The address space in use.
+ *
+ * @return  the physical address of its top page table
+ */
+uint64_t paging_space(void) {
+    return pml4_phys;
+}
+
+/**
+ * Makes an address space with an empty lower half. Its upper half is the
+ * kernel's, shared rather than copied: only the top table's entries are its
+ * own, and the kernel adds none after start-up.
+ *
+ * @return  the space, or 0 if there is no memory for it
+ */
+uint64_t paging_space_new(void) {
+    uint64_t page = alloc_table();
+    if (!page) {
+        return 0;
+    }
+
+    uint64_t *top = phys_to_virt(page);
+    for (unsigned i = 0; i < ENTRIES; i++) {
+        top[i] = i < ENTRIES / 2 ? 0 : pml4[i];
+    }
+    return page;
+}
+
+/**
+ * Switches to another address space. The kernel itself sees no difference:
+ * its half is the same in all of them.
+ *
+ * @param space  the space
+ */
+void paging_space_use(uint64_t space) {
+    pml4_phys = space;
+    pml4      = phys_to_virt(space);
+    load_cr3(space);
+}
+
+/**
+ * Gives back the page tables that a table's entries point to, and the ones
+ * below them. The pages they map are left alone.
+ *
+ * @param table  the table
+ * @param level  its level: 4 for the top one, down to 2
+ * @param count  how many of its entries, from the first
+ */
+static void free_tables(const uint64_t *table, int level, unsigned count) {
+    for (unsigned i = 0; i < count; i++) {
+        if (!(table[i] & PTE_PRESENT) || (table[i] & PTE_LARGE)) {
+            continue;
+        }
+        if (level > 2) {
+            free_tables(table_at(table[i]), level - 1, ENTRIES);
+        }
+        free_table(table[i] & PTE_ADDR_MASK);
+    }
+}
+
+/**
+ * Gives back an address space: the page tables of its lower half, but not
+ * the pages mapped there, which the caller unmaps and frees first.
+ *
+ * @param space  the space; not the one in use
+ */
+void paging_space_free(uint64_t space) {
+    free_tables(phys_to_virt(space), 4, ENTRIES / 2);
+    free_table(space);
 }
 
 /**
@@ -177,11 +252,11 @@ bool paging_map(uint64_t virt, uint64_t phys, uint64_t flags) {
 
 /**
  * Maps one 4 KiB page in the upper half, for the kernel only: extension
- * files (kernel/kxt_load.c).
+ * files (kernel/kxt_load.c) and the framebuffer.
  *
  * @param virt   page-aligned virtual address, in the upper half
  * @param phys   page-aligned physical address
- * @param flags  PAGE_WRITABLE and/or PAGE_NOEXEC
+ * @param flags  PAGE_WRITABLE, PAGE_WC and/or PAGE_NOEXEC
  * @return       false if virt is not in the upper half or already mapped,
  *               an address is unaligned, or a page table could not be
  *               allocated
@@ -190,22 +265,18 @@ bool paging_map_kernel(uint64_t virt, uint64_t phys, uint64_t flags) {
     if (virt < PHYS_WINDOW_BASE || virt % 4096 != 0 || phys % 4096 != 0) {
         return false;
     }
-    return map_page(virt, phys, flags & (PAGE_WRITABLE | PAGE_NOEXEC));
+    return map_page(virt, phys, flags & (PAGE_WRITABLE | PAGE_WC | PAGE_NOEXEC));
 }
 
 /**
- * Removes the mapping of one 4 KiB page in the lower half. Page tables that
- * become empty are kept.
+ * Removes the mapping of one 4 KiB page anywhere in the address space. Page
+ * tables that become empty are kept.
  *
  * @param virt  page-aligned virtual address
- * @param phys  receives the physical page it mapped, for freeing
+ * @param phys  receives the physical page it mapped
  * @return      false if nothing was mapped there
  */
-bool paging_unmap(uint64_t virt, uint64_t *phys) {
-    if (virt >= LOWER_HALF_END || virt % 4096 != 0) {
-        return false;
-    }
-
+static bool unmap_page(uint64_t virt, uint64_t *phys) {
     uint64_t *table = pml4;
     for (int level = 4; level > 1 && table; level--) {
         table = next_table(table, index_of(virt, level), false);
@@ -218,6 +289,29 @@ bool paging_unmap(uint64_t virt, uint64_t *phys) {
     table[index_of(virt, 1)] = 0;
     __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
     return true;
+}
+
+/**
+ * Removes the mapping of one 4 KiB page in the lower half.
+ *
+ * @param virt  page-aligned virtual address
+ * @param phys  receives the physical page it mapped, for freeing
+ * @return      false if nothing was mapped there
+ */
+bool paging_unmap(uint64_t virt, uint64_t *phys) {
+    return virt < LOWER_HALF_END && virt % 4096 == 0 && unmap_page(virt, phys);
+}
+
+/**
+ * Removes the mapping of one 4 KiB page in the upper half, which
+ * paging_map_kernel made.
+ *
+ * @param virt  page-aligned virtual address
+ * @param phys  receives the physical page it mapped
+ * @return      false if nothing was mapped there
+ */
+bool paging_unmap_kernel(uint64_t virt, uint64_t *phys) {
+    return virt >= PHYS_WINDOW_BASE && virt % 4096 == 0 && unmap_page(virt, phys);
 }
 
 /**

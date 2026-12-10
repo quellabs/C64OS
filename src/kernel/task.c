@@ -1,4 +1,7 @@
 #include "kernel/task.h"
+#include "kernel/memmap.h"
+#include "kernel/panic.h"
+#include "arch/x86_64/paging.h"
 
 static task_t first; /* the task the kernel starts with */
 
@@ -25,4 +28,17 @@ void tasks_init(void) {
     video_boot_screen(&first.screen);
     console_fresh(&first.console);
     use_task(&first);
+}
+
+/**
+ * Fills the first task's lower half of the address space, the loader's:
+ * the KERNAL jump table, the BASIC area and screen memory. Call after
+ * memmap_init and programs_init; panics if memory runs out.
+ */
+void tasks_map(void) {
+    first.space = paging_space();
+    if (!programs_map_table() || !memmap_add(MEMMAP_BASIC_BASE, MEMMAP_BASIC_SIZE, PAGE_USER)) {
+        panic("?OUT OF MEMORY ERROR: CANNOT MAP THE BASIC AREA");
+    }
+    video_map();
 }

@@ -153,12 +153,48 @@ static void test_memmap(void) {
     *first = 0;
     *last  = 0;
 
-    /* The framebuffer is at its public address; device registers are not
-     * memory. */
+    /* The framebuffer is at its address; device registers are not memory:
+     * they are handled in software. */
     check(paging_translate(MEMMAP_FB_BASE, &phys) && phys == boot_info->framebuffer.base,
           "MEMORY MAP SELF-TEST: FRAMEBUFFER");
     check(!paging_translate(MEMMAP_DEVICES_BASE, &phys),
           "MEMORY MAP SELF-TEST: DEVICE AREA IS MAPPED");
+}
+
+/**
+ * Tests address spaces: a new one has nothing in its lower half, the same
+ * address there leads to other memory than in the one in use, the kernel's
+ * half is the same, and giving it back loses nothing.
+ */
+static void test_spaces(void) {
+    uint64_t           before = pages_free();
+    uint64_t           home   = paging_space();
+    uint64_t           other  = paging_space_new();
+    uint64_t           page   = page_alloc(1);
+    uint64_t           phys;
+    volatile uint32_t *word = (volatile uint32_t *)(uintptr_t)MEMMAP_BASIC_BASE;
+    check(other && page, "ADDRESS SPACE SELF-TEST: OUT OF MEMORY");
+
+    /* Nothing of this space's lower half is in the other one. */
+    *word = 0x64;
+    paging_space_use(other);
+    check(!paging_translate(MEMMAP_BASIC_BASE, &phys)
+              && !paging_translate(MEMMAP_SCREEN_TEXT, &phys),
+          "ADDRESS SPACE SELF-TEST: NOT EMPTY");
+    check(paging_translate(MEMMAP_FB_BASE, &phys) && phys == boot_info->framebuffer.base,
+          "ADDRESS SPACE SELF-TEST: NO FRAMEBUFFER");
+
+    /* The same address, two memories. */
+    check(paging_map(MEMMAP_BASIC_BASE, page, PAGE_WRITABLE), "ADDRESS SPACE SELF-TEST: MAPPING");
+    *word = 0xC6;
+    paging_space_use(home);
+    check(*word == 0x64, "ADDRESS SPACE SELF-TEST: MEMORY IS SHARED");
+    check(*(const uint32_t *)phys_to_virt(page) == 0xC6, "ADDRESS SPACE SELF-TEST: WRONG MEMORY");
+
+    *word = 0;
+    paging_space_free(other);
+    page_free(page, 1);
+    check(pages_free() == before, "ADDRESS SPACE SELF-TEST: PAGES LOST");
 }
 
 /**
@@ -169,4 +205,5 @@ void selftest_memory(void) {
     test_pages();
     test_heap();
     test_memmap();
+    test_spaces();
 }

@@ -1,7 +1,8 @@
 /*
  * Tasks: what the kernel keeps for each thing that runs on its own (for now
  * only one, BASIC with the program it runs). Everything a program can see
- * or change that is not its memory is in its task: its screen, its files,
+ * or change is in its task: its address space with all its memory, its
+ * screen, its files,
  * where it is on the drives, and the keys typed to it.
  *
  * Each part belongs to a module, which knows what is in it and works on the
@@ -21,6 +22,7 @@
 #include "kernel/programs.h"
 
 typedef struct {
+    uint64_t       space; /* its address space (paging_space_new) */
     video_screen_t screen;
     console_t      console;
     keyboard_t     keyboard;
@@ -31,5 +33,6 @@ typedef struct {
 } task_t;
 
 void tasks_init(void);
+void tasks_map(void);
 
 #endif

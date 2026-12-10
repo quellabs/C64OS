@@ -107,6 +107,7 @@ void video_boot_screen(video_screen_t *s);
 void video_use(video_screen_t *s);
 
 bool                video_init(const framebuffer_t *fb);
+void                video_map_framebuffer(void);
 void                video_map(void);
 void                video_refresh(void);
 const video_info_t *video_info(void);
