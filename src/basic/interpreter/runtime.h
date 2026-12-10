@@ -71,6 +71,7 @@ void   interp_poll(interp_t *in, uint32_t line);
 void   interp_check_break(interp_t *in, uint32_t line);
 int    interp_key(interp_t *in, bool wait, uint32_t line);
 void   interp_sleep(interp_t *in, int64_t ms, uint32_t line);
+void   interp_wait(interp_t *in, uint64_t ticks, uint32_t line);
 const ast_node_t *argument(const ast_node_t *node, uint32_t i);
 const ast_node_t *required(interp_t *in, const ast_node_t *node, uint32_t i);
 void              frame_free(interp_t *in, frame_t *f);

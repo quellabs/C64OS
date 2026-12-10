@@ -9,6 +9,7 @@
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
 #include "drivers/timer.h"
+#include "drivers/sound.h"
 #include "drivers/rtc.h"
 #include "drivers/video/video.h"
 #include "shared/kernal.h"
@@ -502,6 +503,8 @@ static uint64_t do_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, 
         }
         rtc_read((kernal_clock_t *)(uintptr_t)a1);
         return 0;
+    case KERNAL_SOUND:
+        return sound_tone((uint32_t)a1, (uint32_t)a2) ? 0 : (uint64_t)KERNAL_ERR_BAD_ARGUMENT;
     case KERNAL_CURSOR_SHOW:
         return console_show_cursor((int)a1) ? 1 : 0;
     case KERNAL_TEXT_VIEW:

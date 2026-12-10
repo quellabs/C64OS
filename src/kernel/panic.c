@@ -2,6 +2,7 @@
 #include "kernel/console.h"
 #include "drivers/kxt.h"
 #include "arch/x86_64/cpu.h"
+#include "drivers/sound.h"
 #include "drivers/video/video.h"
 
 /* CPU exception names by vector, four to a line (Intel SDM vol. 3, 6.3.1). */
@@ -26,6 +27,7 @@ static const char *const exception_names[32] = {
  */
 static void begin(void) {
     cpu_cli();
+    sound_off();
     video_show_running();
     video_set_mode(SCREEN_MODE_TEXT); /* the report is text, whatever was shown */
     video_set_border(COLOR_RED);

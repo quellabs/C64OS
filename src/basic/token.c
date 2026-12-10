@@ -507,6 +507,7 @@ bool token_declared(token_type_t type) {
 bool token_runtime(token_type_t type) {
     switch (type) {
     case TOK_ALLOCATE:
+    case TOK_BEEP:
     case TOK_BIN:
     case TOK_CALLOCATE:
     case TOK_CHDIR:

@@ -7066,6 +7066,10 @@ static void test_pages(void) {
     CHECK(prints("SCREEN 13\nSCREENSYNC\nPRINT SCREENSYNC(); ERR",
                  "<GFX 320x200x8><MODE 1><00000F/000000><SYNC><SYNC> 0 0\n"));
 
+    /* BEEP is a tone; a run-time procedure, so its name is free for fields. */
+    CHECK(prints("BEEP\nBEEP()\nPRINT 1", "<SOUND 1000 250><SOUND 1000 250> 1\n"));
+    CHECK(prints("TYPE T\nbeep AS LONG\nEND TYPE\nDIM v AS T\nv.beep = 3\nPRINT v.beep", " 3\n"));
+
     /* SCREEN's modes have fbc's pages unless SCREEN names them. */
     CHECK(prints("SCREEN 7\nPRINT SCREENSET(7, 7)",
                  "<GFX 320x200x8><PAGES 8><MODE 1><00000F/000000><PAGE 7 7> 0\n"));

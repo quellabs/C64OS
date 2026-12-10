@@ -1,6 +1,7 @@
 #include "drivers/timer.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/interrupts.h"
+#include "drivers/sound.h"
 
 #define PIT_CHANNEL0 0x40
 #define PIT_COMMAND  0x43
@@ -12,7 +13,8 @@ static timer_hook_t      hooks[MAX_HOOKS];
 static size_t            hook_count;
 
 /**
- * IRQ 0 handler: counts one tick and runs the tick hooks, in the order they
+ * IRQ 0 handler: counts one tick, keeps the sound going, which cannot wait,
+ * and runs the tick hooks, in the order they
  * were added, with interrupts on. The hooks (the screen refresh above all)
  * may take longer than a tick: ticks that come in meanwhile are still
  * counted, and keys still come in, but the hooks do not start again until
@@ -21,6 +23,7 @@ static size_t            hook_count;
 static void timer_irq(void) {
     static bool running;
     ticks++;
+    sound_tick();
     if (running) {
         return;
     }

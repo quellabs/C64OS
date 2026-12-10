@@ -140,6 +140,7 @@ static const builtin_t builtins[] = {
  * pages' and ports' (SCREENSET, FLIP, OUT and the others); LOCATE's
  * function gives where the cursor went. */
 static const builtin_t commands[] = {
+    { TOK_BEEP,         N, 0, 0, "",        0            },
     { TOK_BORDER,       N, 1, 1, "D",       0            },
     { TOK_CHDIR,        N, 1, 1, "S",       0            },
     { TOK_CLR,          N, 0, 0, "",        0            },

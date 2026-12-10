@@ -12,6 +12,7 @@
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
 #include "fs/volumes.h"
+#include "drivers/sound.h"
 #include "lib/lib.h"
 #include "lib/image.h"
 #include <stdbool.h>
@@ -398,7 +399,7 @@ static void start_program(const program_layout_t *layout) {
 
 /**
  * Cleans up after a program, however it ended: closes its files, gives the
- * caller's back with its display mode and pen, opens BASIC to ring 3 again,
+ * caller's back with its display mode and pen, ends its sound, opens BASIC to ring 3 again,
  * and frees the program's image, heap and stack.
  *
  */
@@ -407,6 +408,7 @@ static void end_program(void) {
     files_close_all();
     files_resume();
     graphics_resume();
+    sound_tone(0, 0);
     console_show_cursor(state->program.cursor ? 1 : 0);
 
     free_layout(&state->program.layout, state->program.mapped_end);

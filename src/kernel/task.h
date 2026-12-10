@@ -23,6 +23,7 @@
 
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
+#include "drivers/sound.h"
 #include "drivers/video/video.h"
 #include "fs/volumes.h"
 #include "kernel/console.h"
@@ -43,6 +44,7 @@ typedef struct task {
     files_t        files;
     graphics_t     graphics;
     programs_t     programs;
+    sound_state_t  sound;
 } task_t;
 
 void tasks_init(void);

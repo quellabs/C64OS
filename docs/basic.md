@@ -130,7 +130,7 @@ operators (`DECLARE FUNCTION get`, `SUB T.open`, then `v.get()`);
 `DIM print AS INTEGER` is `?DUPLICATED DEFINITION ERROR`, as in FreeBASIC.
 
 Some built-ins are, as in FreeBASIC, procedures of its run-time library
-rather than keywords: `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
+rather than keywords: `BEEP`, `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `DATE`, `EOF`, `FLIP`, `FRE`, `FREEFILE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`,
 `INP`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
 `MKDIR`, `OCT`, `OUT`, `PCOPY`, `PMAP`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
@@ -2548,6 +2548,7 @@ area: it is shut off while the program runs.
 | `LINE INPUT "PROMPT"; s` | a whole line, commas included; the prompt may be any string (`LINE INPUT name + ": ", s`); `;` after it adds `? `, `,` adds nothing, and without a prompt nothing is printed |
 | `INPUT; ...`, `LINE INPUT; ...` | the same, but the cursor stays just after what was typed instead of going to the next line |
 | `INKEY` | the key pressed, or `""` if none; does not wait |
+| `BEEP` | a short tone (1000 Hz, a quarter of a second), and waits for its end |
 | `SLEEP` / `SLEEP ms` | waits for a key / for ms milliseconds or a key |
 
 `INKEY` gives a character for ordinary keys, `CHR(13)` for RETURN, and for
@@ -3810,4 +3811,4 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
 - An image given as a record whose `CAST` gives an `ANY PTR`.
-- Sound.
+- Sound other than `BEEP`.

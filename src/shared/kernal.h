@@ -74,6 +74,7 @@ enum kernal_call {
                            (from 0) of the screen shown: 0, or an error */
     KERNAL_TEXT_CLEAR,  /* int64 text_clear(uint32 top, uint32 bottom): clear these rows and go
                            to the start of the first: 0, or an error */
+    KERNAL_SOUND,       /* int64 sound(uint32 hz, uint32 ms): play a tone; 0 ms: silence */
     KERNAL_CALL_COUNT
 };
 

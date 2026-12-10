@@ -767,6 +767,20 @@ void interp_sleep(interp_t *in, int64_t ms, uint32_t line) {
 }
 
 /**
+ * Waits a while, whatever keys are pressed but STOP.
+ *
+ * @param in     the interpreter
+ * @param ticks  how long, in timer ticks
+ * @param line   the program line, for BREAK
+ */
+void interp_wait(interp_t *in, uint64_t ticks, uint32_t line) {
+    uint64_t start = in->io->ticks(in->io);
+    while (in->io->ticks(in->io) - start < ticks) {
+        take_key(in, in->io->try_key(in->io), line);
+    }
+}
+
+/**
  * An argument of a built-in function or command statement.
  *
  * @param node  the BUILTIN or COMMAND

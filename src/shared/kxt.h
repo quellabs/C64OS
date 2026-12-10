@@ -21,9 +21,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define KXT_MAGIC       0x58343653u /* "S64X", in the tag */
-#define KXT_API_VERSION 3           /* 2: display_add; 3: display_t lists its modes */
-#define KXT_TICKS_HZ    60          /* timer ticks per second (api->ticks) */
+#define KXT_MAGIC 0x58343653u /* "S64X", in the tag */
+/* 2: display_add; 3: display_t lists its modes; 4: sound_add */
+#define KXT_API_VERSION 4
+#define KXT_TICKS_HZ    60 /* timer ticks per second (api->ticks) */
 
 /* The calling convention of every function the KERNAL and an extension call
  * in each other (the pointers below): the Microsoft x64 one, whatever
@@ -228,6 +229,21 @@ typedef struct {
     const display_size_t *sizes;      /* smallest first */
 } display_t;
 
+#define KXT_SOUND_HZ 48000 /* frames a second */
+
+/* Sound hardware, as its extension adds it (api->sound_add): a buffer it
+ * plays round and round, for good, which the KERNAL fills just ahead of
+ * where it is. A frame is two samples, left and right. The extension keeps
+ * it alive for good. */
+typedef struct {
+    int16_t  *buffer; /* silent at first */
+    uint32_t  frames; /* its size; at least 6144 */
+    device_t *device; /* set by sound_add */
+
+    /* The frame it plays now; called with interrupts off. */
+    uint32_t(KXT_CALL *position)(void);
+} sound_t;
+
 /* ---- The extension API ----------------------------------------------------- */
 
 typedef void(KXT_CALL *tick_hook_t)(void);
@@ -287,6 +303,10 @@ typedef struct {
      * KERNAL shows its screen on it from then on (false: it keeps the
      * screen the firmware set up). */
     bool(KXT_CALL *display_add)(device_t *device, display_t *display);
+
+    /* Sound (version 4): hardware that plays it. The KERNAL plays its sound
+     * on it from then on (false: it has some already). */
+    bool(KXT_CALL *sound_add)(device_t *device, sound_t *sound);
 } kxt_api_t;
 
 /* ---- The tag ------------------------------------------------------------ */

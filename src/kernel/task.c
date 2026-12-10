@@ -32,6 +32,7 @@ static void use_task(task_t *t) {
     files_use(&t->files);
     graphics_use(&t->graphics);
     programs_use(&t->programs);
+    sound_use(&t->sound);
 }
 
 /**
@@ -64,6 +65,7 @@ void tasks_init(void) {
     console_fresh(&first.console);
     files_add(&first.files);
     volumes_add(&first.places);
+    sound_add(&first.sound);
     use_task(&first);
     tasks_show(&first);
 }
@@ -136,6 +138,7 @@ task_t *tasks_new(task_main_t run) {
     volumes_fresh(&t->places);
     volumes_add(&t->places);
     files_add(&t->files);
+    sound_add(&t->sound);
 
     /* Fill its memory as if it ran, then be the running task again. */
     use_task(t);

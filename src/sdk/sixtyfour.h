@@ -473,6 +473,21 @@ static inline int64_t k_run(const char *path, kernal_run_info_t *info) {
     return KERNAL_FUNCTION(int64_t, KERNAL_RUN, (const char *, kernal_run_info_t *))(path, info);
 }
 
+/* ---- Sound ---------------------------------------------------------------- */
+
+/**
+ * Plays a plain tone, in place of the one that plays, if any. Returns at
+ * once; the tone ends with the program at the latest. Without sound
+ * hardware nothing is heard.
+ *
+ * @param hz  its pitch, 20 to 20000
+ * @param ms  how long, in milliseconds; 0: silence, whatever the pitch
+ * @return    0, or KERNAL_ERR_BAD_ARGUMENT for another pitch
+ */
+static inline int64_t k_sound(uint32_t hz, uint32_t ms) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_SOUND, (uint32_t, uint32_t))(hz, ms);
+}
+
 /* ---- Graphics -------------------------------------------------------------
  * Like the C64's VIC-II, the screen shows either text or a bitmap. Each keeps
  * its contents while the other is shown, and both can be drawn on at any

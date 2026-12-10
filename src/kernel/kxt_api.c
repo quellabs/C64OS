@@ -11,6 +11,7 @@
 #include "drivers/drives.h"
 #include "drivers/keyboard.h"
 #include "drivers/pci.h"
+#include "drivers/sound.h"
 #include "drivers/timer.h"
 #include "drivers/usb/usb.h"
 #include "drivers/video/video.h"
@@ -319,6 +320,17 @@ static KXT_CALL bool api_display_add(device_t *device, display_t *display) {
     return video_display_add(device, display);
 }
 
+/**
+ * Adds sound hardware an extension found (the API's sound_add).
+ *
+ * @param device  the device
+ * @param sound   the hardware, which the extension keeps alive
+ * @return        false if the KERNAL has some already
+ */
+static KXT_CALL bool api_sound_add(device_t *device, sound_t *sound) {
+    return sound_card_add(device, sound);
+}
+
 /* The table every extension gets when it starts. Entries are only ever added
  * at the end (shared/kxt.h). */
 const kxt_api_t kxt_api = {
@@ -346,4 +358,5 @@ const kxt_api_t kxt_api = {
     .usb_request     = api_usb_request,
     .usb_read_config = api_usb_read_config,
     .display_add     = api_display_add,
+    .sound_add       = api_sound_add,
 };

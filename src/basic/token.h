@@ -33,6 +33,7 @@
     X(ASIN, "ASIN")                 \
     X(ATN, "ATN")                   \
     X(BASE, "BASE")                 \
+    X(BEEP, "BEEP")                 \
     X(BIN, "BIN")                   \
     X(BINARY, "BINARY")             \
     X(BOOLEAN, "BOOLEAN")           \

@@ -20,6 +20,8 @@
 # The window scales each mode to its size (zoom-to-fit), so SCREEN 13's
 # 320x200 is not a tiny window.
 #
+# The sound card is Intel HD Audio (HDAUDIO.KXT), heard through Windows.
+#
 # There is also a USB controller (xHCI) with a tablet on it, for SHOW USB.
 # To type on a USB keyboard instead of PS/2, add one:
 #   .\run.ps1 -device usb-kbd,bus=xhci.0
@@ -60,5 +62,6 @@ $diskPath = $disk -replace '\\', '/'
     -drive "if=none,id=disk0,format=raw,file=$diskPath" `
     -device "nvme,serial=sixtyfour,drive=disk0" `
     -device "nec-usb-xhci,id=xhci" -device "usb-tablet,bus=xhci.0" `
+    -audiodev "dsound,id=sound" -device ich9-intel-hda -device "hda-output,audiodev=sound" `
     -net none `
     @QemuArgs

@@ -568,6 +568,19 @@ static int64_t io_text_copy(basic_io_t *io, uint32_t from, uint32_t to) {
 }
 
 /**
+ * Plays a tone.
+ *
+ * @param io  the machine
+ * @param hz  its pitch
+ * @param ms  how long
+ * @return    0, or an error
+ */
+static int64_t io_sound(basic_io_t *io, uint32_t hz, uint32_t ms) {
+    (void)io;
+    return k_sound(hz, ms);
+}
+
+/**
  * Waits for the next frame.
  *
  * @param io  the machine
@@ -657,6 +670,7 @@ static basic_io_t machine = {
     .gfx_page    = io_gfx_page,
     .text_copy   = io_text_copy,
     .gfx_sync    = io_gfx_sync,
+    .sound       = io_sound,
     .gfx_surface = io_gfx_surface,
     .palette_get = io_palette_get,
     .palette_set = io_palette_set,

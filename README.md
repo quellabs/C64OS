@@ -299,7 +299,8 @@ src/
 │   ├── ahci/               SATA disks (AHCI)
 │   ├── xhci/               USB host controllers (xHCI)
 │   ├── usbhub/, usbkbd/, usbmsc/   USB hubs, keyboards, mass storage
-│   └── bochsvbe/           QEMU's standard VGA: real video modes
+│   ├── bochsvbe/           QEMU's standard VGA: real video modes
+│   └── hdaudio/            sound (Intel HD Audio)
 ├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point), check.c (test helpers)
 └── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
