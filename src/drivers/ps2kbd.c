@@ -34,6 +34,7 @@ static const char keymap_shift[] =
 #define SC_CTRL     0x1D /* left Ctrl; E0 1D is the right one */
 #define SC_LSHIFT   0x2A
 #define SC_RSHIFT   0x36
+#define SC_ALT      0x38 /* left Alt; E0 38 is the right one */
 #define SC_CAPSLOCK 0x3A
 #define SC_F1       0x3B /* F1-F10 are 0x3B-0x44 */
 #define SC_F10      0x44
@@ -43,6 +44,7 @@ static const char keymap_shift[] =
 
 static bool shift_left, shift_right, caps_lock;
 static bool ctrl_left, ctrl_right;
+static bool alt_left, alt_right;
 static bool extended;   /* previous byte was the 0xE0 prefix */
 static int  skip_bytes; /* remaining bytes of a Pause (0xE1) sequence */
 
@@ -166,11 +168,39 @@ static bool handle_special_byte(uint8_t sc) {
 }
 
 /**
- * Keeps track of Shift, Ctrl and Caps Lock.
+ * Puts a key in the key buffer, as Alt changes it if it is held.
+ *
+ * @param key  an ASCII character or KEY_* code; KEY_NONE is ignored
+ */
+static void push(int key) {
+    if (key != KEY_NONE) {
+        keyboard_push(alt_left || alt_right ? keys_alt(key) : key);
+    }
+}
+
+/**
+ * Deals with the second byte of an 0xE0 pair: cursor keys and the like, and
+ * the right Ctrl and Alt.
  *
  * @param code      the scancode without its release bit
  * @param released  whether the key was released
- * @return          true if the key was Shift, Ctrl or Caps Lock
+ */
+static void handle_extended(uint8_t code, bool released) {
+    if (code == SC_CTRL) {
+        ctrl_right = !released;
+    } else if (code == SC_ALT) {
+        alt_right = !released;
+    } else if (!released) {
+        push(extended_key(code));
+    }
+}
+
+/**
+ * Keeps track of Shift, Ctrl, Alt and Caps Lock.
+ *
+ * @param code      the scancode without its release bit
+ * @param released  whether the key was released
+ * @return          true if the key was Shift, Ctrl, Alt or Caps Lock
  */
 static bool track_modifier(uint8_t code, bool released) {
     switch (code) {
@@ -182,6 +212,9 @@ static bool track_modifier(uint8_t code, bool released) {
         return true;
     case SC_CTRL:
         ctrl_left = !released;
+        return true;
+    case SC_ALT:
+        alt_left = !released;
         return true;
     case SC_CAPSLOCK:
         if (!released) {
@@ -232,7 +265,7 @@ static int function_key(uint8_t code) {
 }
 
 /**
- * Processes one byte from the keyboard: tracks Shift, Caps Lock and prefix
+ * Processes one byte from the keyboard: tracks Shift, Ctrl, Alt, Caps Lock and prefix
  * bytes, and pushes a key into the key buffer for each key press.
  *
  * @param sc  a scancode-set-1 byte
@@ -244,17 +277,9 @@ static void handle_scancode(uint8_t sc) {
     bool    released = sc & SC_RELEASE;
     uint8_t code     = sc & ~SC_RELEASE;
 
-    /* The second byte of an 0xE0 pair: cursor keys and the like. */
     if (extended) {
         extended = false;
-        if (code == SC_CTRL) {
-            ctrl_right = !released;
-            return;
-        }
-        int key = released ? KEY_NONE : extended_key(code);
-        if (key != KEY_NONE) {
-            keyboard_push(key);
-        }
+        handle_extended(code, released);
         return;
     }
 
@@ -264,14 +289,11 @@ static void handle_scancode(uint8_t sc) {
         return;
     }
     if (code == SC_ESC) {
-        keyboard_push(ctrl_left || ctrl_right ? KEY_STOP : KEY_CLEAR);
+        push(ctrl_left || ctrl_right ? KEY_STOP : KEY_CLEAR);
     } else if (function_key(code) != KEY_NONE) {
-        keyboard_push(function_key(code));
+        push(function_key(code));
     } else if (code < sizeof keymap_normal - 1) {
-        int key = key_character(code);
-        if (key != KEY_NONE) {
-            keyboard_push(key);
-        }
+        push(key_character(code));
     }
 }
 

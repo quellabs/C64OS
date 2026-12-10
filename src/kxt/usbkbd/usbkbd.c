@@ -10,9 +10,9 @@
  * keys held down; a key that was not in the last report has just been
  * pressed. Keys go to the KERNAL's key buffer as the PS/2 extension puts
  * them there: a US layout with Shift and Caps Lock, ESC as KEY_CLEAR,
- * Ctrl with a letter as KEY_CTRL. USB keyboards do not repeat keys
- * themselves, so a held key is repeated here, on the timer tick: after
- * half a second, 30 times a second.
+ * Ctrl with a letter as KEY_CTRL, Alt with a function key as KEY_SCREEN.
+ * USB keyboards do not repeat keys themselves, so a held key is repeated
+ * here, on the timer tick: after half a second, 30 times a second.
  */
 #include "shared/keys.h"
 #include "shared/kxt.h"
@@ -39,6 +39,7 @@
 /* Modifier bits in byte 0 of a report; usage IDs of keys (HID usage tables, 10). */
 #define MOD_SHIFT   0x22 /* left or right Shift */
 #define MOD_CTRL    0x11 /* left or right Ctrl */
+#define MOD_ALT     0x44 /* left or right Alt */
 #define USAGE_FIRST 0x04 /* A */
 #define USAGE_CAPS  0x39
 #define ROLLOVER    0x01 /* more keys held than a report can list */
@@ -119,7 +120,8 @@ static int special_key(uint8_t usage) {
  */
 static int translate(uint8_t usage, uint8_t modifiers) {
     if (usage < USAGE_FIRST || usage - USAGE_FIRST >= (int)sizeof keymap_normal - 1) {
-        return special_key(usage);
+        int key = special_key(usage);
+        return modifiers & MOD_ALT ? keys_alt(key) : key;
     }
 
     /* Ctrl with a letter is a KEY_CTRL code; Caps Lock turns Shift around,
@@ -158,7 +160,8 @@ static bool holds(const uint8_t keys[6], uint8_t usage) {
 
 /**
  * Handles a key that has just gone down: Caps Lock toggles; any other key
- * goes into the key buffer and becomes the key that repeats.
+ * goes into the key buffer and becomes the key that repeats, but for one
+ * that chooses a screen.
  *
  * @param k      the keyboard
  * @param usage  the key's usage ID
@@ -172,7 +175,7 @@ static void press(keyboard_t *k, uint8_t usage) {
     int key = translate(usage, k->modifiers);
     if (key != KEY_NONE) {
         api->keyboard_push(key);
-        k->repeat_usage = usage;
+        k->repeat_usage = KEY_IS_SCREEN(key) ? 0 : usage;
         k->repeat_at    = api->ticks() + REPEAT_DELAY;
     }
 }

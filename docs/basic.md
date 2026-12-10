@@ -3598,8 +3598,8 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - **Drives, files, graphics and native programs** go through the KERNAL's
   calls (programs.md); `SHOW` asks the kernel to describe the hardware
   (`k_device`) and lays out the table itself.
-- **At milestone 5**, BASIC becomes one application among others, with its
-  own screen memory (see the milestone 5 plan).
+- **Each screen** (Alt+F1 to F12) runs a BASIC of its own, with its own
+  variables, program and files.
 
 ## Design rules
 

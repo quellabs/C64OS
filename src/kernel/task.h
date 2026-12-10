@@ -49,6 +49,7 @@ void tasks_init(void);
 void tasks_map(void);
 
 task_t *tasks_new(task_main_t run);
+task_t *tasks_running(void);
 void    tasks_show(task_t *t);
 
 void tasks_wait(void);

@@ -2,6 +2,7 @@
 #include "kernel/memmap.h"
 #include "kernel/pages.h"
 #include "kernel/panic.h"
+#include "kernel/screens.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/paging.h"
@@ -31,6 +32,15 @@ static void use_task(task_t *t) {
     files_use(&t->files);
     graphics_use(&t->graphics);
     programs_use(&t->programs);
+}
+
+/**
+ * The running task.
+ *
+ * @return  the task
+ */
+task_t *tasks_running(void) {
+    return current;
 }
 
 /**
@@ -178,6 +188,7 @@ static task_t *next_ready(void) {
  * interrupts on; other tasks run the kernel's code meanwhile.
  */
 void tasks_wait(void) {
+    screens_check();
     current->idle = wakes;
 
     task_t *t = next_ready();
@@ -203,6 +214,7 @@ void tasks_check(void) {
 
     last = now;
     wakes++;
+    screens_check();
     if (current->next != current) {
         switch_to(current->next);
     }

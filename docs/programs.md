@@ -7,7 +7,8 @@ with `LOAD "HELLO.PRG"` and `RUN` (docs/basic.md). BASIC runs it with
 
 ## The model
 
-Like CP/M's transient program area, there is **one program at a time**, at
+Like CP/M's transient program area, there is **one program at a time** on
+each screen (Alt+F1 to F12 choose one; programs on the others run on), at
 a **fixed address**; unlike it, the program can use all the RAM there is:
 
 | Address | Size | What |
@@ -269,7 +270,7 @@ the exception's `vector`, `address` and, for a page fault,
 `fault_address`), or a negative error if it could not be started. The
 program gets its own file handles; the caller's stay open meanwhile.
 
-There is only one program at a time, so a `.PRG` cannot start another: it gets
+There is only one program at a time on a screen, so a `.PRG` cannot start another: it gets
 `KERNAL_ERR_BUSY`. `k_run` is there for BASIC, which runs from its own
 memory outside the program area (its "ROM" at `0x02000000`, see
 memory-map.md) and starts programs this way.

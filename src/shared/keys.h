@@ -33,4 +33,32 @@ enum {
 #define KEY_CTRL(letter) (KEY_CTRL_BASE + ((letter) & 0x1F))
 #define KEY_IS_CTRL(key) ((key) > KEY_CTRL_BASE && (key) <= KEY_CTRL_BASE + 26)
 
+/* The keys that choose the screen on the monitor: KEY_SCREEN(1) to
+ * KEY_SCREEN(12), and the screen before and after. Keyboard drivers push
+ * them as other keys (keys_alt), but the KERNAL takes them: no program gets
+ * them. */
+#define KEY_SCREEN_BASE    0x300
+#define KEY_SCREENS        12
+#define KEY_SCREEN(n)      (KEY_SCREEN_BASE + (n))
+#define KEY_SCREEN_BEFORE  (KEY_SCREEN_BASE + KEY_SCREENS + 1)
+#define KEY_SCREEN_AFTER   (KEY_SCREEN_BASE + KEY_SCREENS + 2)
+#define KEY_IS_SCREEN(key) ((key) > KEY_SCREEN_BASE && (key) <= KEY_SCREEN_AFTER)
+
+/**
+ * What a key gives with Alt held, with Ctrl or without: F1 to F12 and the
+ * cursor keys left and right choose a screen, as on Linux.
+ *
+ * @param key  the key
+ * @return     its KEY_SCREEN code; any other key as it is
+ */
+static inline int keys_alt(int key) {
+    if (key >= KEY_F1 && key <= KEY_F12) {
+        return KEY_SCREEN(key - KEY_F1 + 1);
+    }
+    if (key == KEY_LEFT) {
+        return KEY_SCREEN_BEFORE;
+    }
+    return key == KEY_RIGHT ? KEY_SCREEN_AFTER : key;
+}
+
 #endif

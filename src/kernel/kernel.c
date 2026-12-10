@@ -6,6 +6,7 @@
 #include "kernel/pages.h"
 #include "kernel/programs.h"
 #include "kernel/memmap.h"
+#include "kernel/screens.h"
 #include "kernel/selftest.h"
 #include "kernel/task.h"
 #include "arch/x86_64/cpu.h"
@@ -165,6 +166,23 @@ __attribute__((noreturn)) static void run_basic(const boot_info_t *info) {
 }
 
 /**
+ * Gives the running task's screen its colours, clear.
+ */
+static void start_screen(void) {
+    video_set_border(COLOR_LIGHT_BLUE);
+    console_init(COLOR_LIGHT_BLUE, COLOR_BLUE);
+    console_clear();
+}
+
+/**
+ * What each screen but the first runs: BASIC.
+ */
+static void screen_main(void) {
+    start_screen();
+    run_basic(boot_info);
+}
+
+/**
  * The kernel: checks the boot info, sets up the screen, CPU tables,
  * interrupts, devices and memory, shows the banner and runs BASIC.
  * Called by kernel_entry (arch/x86_64/entry.asm) on the kernel stack.
@@ -186,10 +204,9 @@ ASM_CALL void kernel_main(uint64_t boot_info_phys) {
     timer_add_tick_hook(video_refresh); /* the screen follows screen memory from now on */
 
     bool have_keyboard = init_cpu();
-    video_set_border(COLOR_LIGHT_BLUE);
-    console_init(COLOR_LIGHT_BLUE, COLOR_BLUE);
-    console_clear();
+    start_screen();
     init_memory_and_drives(info);
     banner_print(have_keyboard);
+    screens_init(screen_main);
     run_basic(info);
 }

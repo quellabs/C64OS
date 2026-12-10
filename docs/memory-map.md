@@ -145,18 +145,23 @@ The loader reads the file into pages of its own (at 64 TiB, above), not
 into the KERNAL's heap, so a large program is limited only by the RAM;
 it then copies the code and data into place and frees the file's pages.
 
-#### More than one screen (milestone 5)
+#### More than one screen
 
-Each screen of its own, a virtual C64 with its own `READY.`, gets its own
-page table, with this same layout. A program at 4 GiB on one screen and
+Each of the twelve screens (Alt+F1 to F12), a virtual C64 with its own
+`READY.`, has its own page table, with this same layout. A program at 4 GiB on one screen and
 another at 4 GiB on the next do not meet: the same addresses lead to
-different RAM. What can be shared is mapped once into all of them: the
-KERNAL, BASIC's code and the jump table. Each screen's BASIC area and
-screen memory are its own, filled in only as they are used.
+different RAM. The KERNAL and the jump table are shared; BASIC, the BASIC
+area and screen memory are each screen's own.
 
-All screens take RAM from one pool. The KERNAL counts what each one
+A screen takes no RAM until it is first chosen. Then it gets all that its
+BASIC needs at once, about 20 MiB (16 MiB of it the BASIC area), so that
+a program elsewhere that takes the rest of the RAM cannot leave BASIC
+without. A screen there is not enough RAM for does not start: nothing
+happens.
+
+All screens take RAM from one pool. The KERNAL may later count what each one
 uses, so that it can be shown (`SHOW MEMORY`); a limit per screen may
-come later, should one screen's program need to be kept from taking all
+come later too, should one screen's program need to be kept from taking all
 of it.
 
 ### Screen memory: `0x00001000`, `0x00010000`, `0xD0000000`

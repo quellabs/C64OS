@@ -1,5 +1,6 @@
 /*
- * Keyboard: a key buffer shared by all keyboard drivers.
+ * Keyboard: a key buffer for each task. All keyboard drivers push into the
+ * visible task's.
  * Drivers (currently PS/2, see ps2kbd.c) translate their scancodes and call
  * keyboard_push() from their interrupt handler; the rest of the system reads
  * ASCII for printable keys and KEY_* codes (shared/keys.h) for the others.
@@ -27,6 +28,7 @@ typedef struct {
 } keyboard_t;
 
 typedef void (*keyboard_stop_handler_t)(void);
+typedef void (*keyboard_screen_handler_t)(int key);
 
 void   keyboard_use(keyboard_t *k);
 void   keyboard_show(keyboard_t *k);
@@ -35,6 +37,7 @@ int    keyboard_trygetkey(void);
 void   keyboard_flush(void);
 bool   keyboard_stop_pending(void);
 void   keyboard_set_stop_handler(keyboard_stop_handler_t handler);
+void   keyboard_set_screen_handler(keyboard_screen_handler_t handler);
 void   keyboard_add(void);
 size_t keyboard_count(void);
 

@@ -1,9 +1,10 @@
 #include "drivers/keyboard.h"
 #include "arch/x86_64/cpu.h"
 
-static keyboard_t             *keys;         /* the running task's (keyboard_use) */
-static keyboard_t             *typed;        /* the visible task's (keyboard_show) */
-static keyboard_stop_handler_t stop_handler; /* told when STOP is taken */
+static keyboard_t               *keys;           /* the running task's (keyboard_use) */
+static keyboard_t               *typed;          /* the visible task's (keyboard_show) */
+static keyboard_stop_handler_t   stop_handler;   /* told when STOP is taken */
+static keyboard_screen_handler_t screen_handler; /* told of keys that choose a screen */
 
 static size_t keyboards_added; /* keyboards the drivers found (USB ones) */
 
@@ -28,6 +29,7 @@ void keyboard_show(keyboard_t *k) {
 /**
  * Adds a key to the buffer. For keyboard drivers, from their interrupt
  * handler or elsewhere. When the buffer is full the key is dropped, like on the C64.
+ * A key that chooses a screen goes to its handler instead.
  *
  * @param key  an ASCII character or a KEY_* code
  */
@@ -35,6 +37,13 @@ void keyboard_push(int key) {
     /* Several drivers push (PS/2 and USB, from different interrupts and
      * from setup code): one at a time. */
     uint64_t flags = cpu_irq_save();
+    if (KEY_IS_SCREEN(key)) {
+        if (screen_handler) {
+            screen_handler(key);
+        }
+        cpu_irq_restore(flags);
+        return;
+    }
 
     uint8_t next = (typed->head + 1) & (KEYBOARD_BUFFER - 1);
     if (next != typed->tail) { /* full: drop the key, like the C64's 10-key buffer */
@@ -95,6 +104,16 @@ bool keyboard_stop_pending(void) {
  */
 void keyboard_set_stop_handler(keyboard_stop_handler_t handler) {
     stop_handler = handler;
+}
+
+/**
+ * Sets the function called when a key that chooses a screen is pressed
+ * (KEY_IS_SCREEN). It runs with interrupts off, often in an interrupt.
+ *
+ * @param handler  the function, or NULL
+ */
+void keyboard_set_screen_handler(keyboard_screen_handler_t handler) {
+    screen_handler = handler;
 }
 
 /**

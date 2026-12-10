@@ -82,10 +82,7 @@ void video_use(video_screen_t *s) {
  * @param s  the task's screen; shown until the next call
  */
 void video_show(video_screen_t *s) {
-    uint64_t flags = cpu_irq_save();
-    on_monitor     = s;
-    shown_valid    = false;
-    cpu_irq_restore(flags);
+    on_monitor = s;
 }
 
 /**
@@ -328,7 +325,16 @@ void video_refresh(void) {
     /* Everything here works on the screen in use. The code a tick
      * interrupts does not go on until the running task's is back. */
     video_screen_t *running = screen;
-    video_use(on_monitor);
+    video_screen_t *showing = on_monitor;
+    video_use(showing);
+
+    /* Another screen than the last time: all of it is new. Looked at here,
+     * as a key may choose it at any moment, also during a refresh. */
+    static const video_screen_t *drawn;
+    if (showing != drawn) {
+        drawn       = showing;
+        shown_valid = false;
+    }
     refresh_screen();
     video_use(running);
     busy = false;

@@ -61,7 +61,7 @@ not.
   listed under "Known differences from FreeBASIC" in docs/basic.md
 - Programs ([docs/programs.md](docs/programs.md)): `LOAD "HELLO.PRG"` and
   `RUN` load `HELLO.PRG` (an ELF file) at 4 GiB (`0x100000000`) and run
-  it in ring 3, one program at a time, then come back to BASIC; its heap
+  it in ring 3, one program at a time on each screen, then come back to BASIC; its heap
   can grow as far as the RAM allows. Programs call the kernel through a
   KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
   program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 00000001000012E6`)
@@ -137,10 +137,11 @@ devices plugged in later are not seen yet.
 3. Interactive environment: BASIC at the `READY.` prompt (started: files, drives, graphics, programs)
 4. Privilege separation: TSS, ring 3, system calls, page permissions
    (started: programs run in ring 3, with file, memory and run calls)
-5. Cooperative tasks
+5. Several programs at once, each with its own screen (started: twelve screens,
+   Alt+F1 to F12)
 6. Hardware abstraction: PCI, USB (xHCI) keyboard, virtual device registers
 7. Graphics and an optional desktop
-8. Preemptive multitasking (and APIC instead of the legacy PIC)
+8. APIC instead of the legacy PIC
 
 ## Requirements (Windows)
 
@@ -223,6 +224,8 @@ and `.\run.ps1` directly.)
 | Delete | Delete under the cursor |
 | Return | Enter the line under the cursor, all its rows if it runs over several |
 | Esc | Clear the screen |
+| Alt+F1 to F12 | puts that screen on the monitor, with a `READY.` of its own; Ctrl+Alt with the key does too |
+| Alt+Left, Alt+Right | the screen before or after, of those in use |
 | Ctrl+Esc | STOP (the C64's RUN/STOP): stops a BASIC program, a listing or a running .PRG |
 
 ## Source layout
@@ -240,6 +243,8 @@ src/
 │   └── efi.h               minimal UEFI type definitions
 ├── kernel/               the OS proper (KERNAL, with drivers/, arch/, lib/)
 │   ├── kernel.c/h          kernel_main: sets everything up and runs BASIC
+│   ├── task.c/h            tasks: a program's screen, memory and files; taking turns
+│   ├── screens.c/h         the twelve screens and the keys that choose one
 │   ├── programs.c/h        load and run .PRG files and BASIC's ROM, KERNAL jump table, crashes
 │   ├── syscalls.c/h        what the jump table's entries do
 │   ├── files.c/h           files and drives for programs: handles, paths, reading
