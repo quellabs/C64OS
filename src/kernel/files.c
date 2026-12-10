@@ -11,12 +11,17 @@
 #define ATTRIBUTE_MASK \
     (KERNAL_ATTR_READ_ONLY | KERNAL_ATTR_HIDDEN | KERNAL_ATTR_SYSTEM | KERNAL_ATTR_DIRECTORY)
 
-/* Handle n (from 1) is handles[n - 1]. While a program started with
- * KERNAL_RUN runs, its caller's handles wait in saved_handles (suspended
- * is then true): they are still open. */
-static handle_t handles[KERNAL_FILES_MAX];
-static handle_t saved_handles[KERNAL_FILES_MAX];
-static bool     suspended;
+static files_t *files; /* the running task's handles (files_use) */
+
+/**
+ * Makes a set of handles the one every function here works on: the running
+ * task's.
+ *
+ * @param f  the state; kept in use until the next call
+ */
+void files_use(files_t *f) {
+    files = f;
+}
 
 /**
  * Turns the result of following a path into a KERNAL error code.
@@ -67,9 +72,9 @@ int64_t files_find(const char *path, fat32_entry_t *entry, volume_t **volume) {
  */
 int64_t files_take_handle(handle_kind_t kind, volume_t *volume) {
     for (int64_t i = 0; i < KERNAL_FILES_MAX; i++) {
-        if (handles[i].kind == HANDLE_FREE) {
-            handles[i].kind   = kind;
-            handles[i].volume = volume;
+        if (files->open[i].kind == HANDLE_FREE) {
+            files->open[i].kind   = kind;
+            files->open[i].volume = volume;
             return i + 1;
         }
     }
@@ -84,10 +89,10 @@ int64_t files_take_handle(handle_kind_t kind, volume_t *volume) {
  * @return        the handle, or NULL if it is not open as that kind
  */
 handle_t *files_get_handle(int64_t handle, handle_kind_t kind) {
-    if (handle < 1 || handle > KERNAL_FILES_MAX || handles[handle - 1].kind != kind) {
+    if (handle < 1 || handle > KERNAL_FILES_MAX || files->open[handle - 1].kind != kind) {
         return NULL;
     }
-    return &handles[handle - 1];
+    return &files->open[handle - 1];
 }
 
 /**
@@ -124,8 +129,8 @@ static bool open_in(const handle_t *list, const volume_t *volume, const fat32_en
  * @return        true if it is
  */
 bool files_file_open(const volume_t *volume, const fat32_entry_t *entry, bool any) {
-    return open_in(handles, volume, entry, any)
-           || (suspended && open_in(saved_handles, volume, entry, any));
+    return open_in(files->open, volume, entry, any)
+           || (files->suspended && open_in(files->saved, volume, entry, any));
 }
 
 /**
@@ -139,8 +144,8 @@ bool files_file_open(const volume_t *volume, const fat32_entry_t *entry, bool an
 bool files_directory_open(const volume_t *volume, uint32_t directory) {
     for (size_t i = 0; i < 2 * KERNAL_FILES_MAX; i++) {
         const handle_t *h =
-            i < KERNAL_FILES_MAX ? &handles[i] : &saved_handles[i - KERNAL_FILES_MAX];
-        if ((i < KERNAL_FILES_MAX || suspended) && h->kind == HANDLE_DIRECTORY
+            i < KERNAL_FILES_MAX ? &files->open[i] : &files->saved[i - KERNAL_FILES_MAX];
+        if ((i < KERNAL_FILES_MAX || files->suspended) && h->kind == HANDLE_DIRECTORY
             && h->volume == volume && h->directory == directory) {
             return true;
         }
@@ -276,10 +281,10 @@ static int64_t release(handle_t *h) {
  *                KERNAL_ERR_DISK if what was written could not be saved
  */
 int64_t files_close(int64_t handle) {
-    if (handle < 1 || handle > KERNAL_FILES_MAX || handles[handle - 1].kind == HANDLE_FREE) {
+    if (handle < 1 || handle > KERNAL_FILES_MAX || files->open[handle - 1].kind == HANDLE_FREE) {
         return KERNAL_ERR_BAD_HANDLE;
     }
-    return release(&handles[handle - 1]);
+    return release(&files->open[handle - 1]);
 }
 
 /**
@@ -287,7 +292,7 @@ int64_t files_close(int64_t handle) {
  */
 void files_close_all(void) {
     for (size_t i = 0; i < KERNAL_FILES_MAX; i++) {
-        release(&handles[i]);
+        release(&files->open[i]);
     }
 }
 
@@ -296,11 +301,11 @@ void files_close_all(void) {
  * gets all handles free, and the caller's stay open for when it ends.
  */
 void files_suspend(void) {
-    memcpy(saved_handles, handles, sizeof handles);
+    memcpy(files->saved, files->open, sizeof files->open);
     for (size_t i = 0; i < KERNAL_FILES_MAX; i++) {
-        handles[i].kind = HANDLE_FREE;
+        files->open[i].kind = HANDLE_FREE;
     }
-    suspended = true;
+    files->suspended = true;
 }
 
 /**
@@ -308,8 +313,8 @@ void files_suspend(void) {
  * ones (close those first).
  */
 void files_resume(void) {
-    memcpy(handles, saved_handles, sizeof handles);
-    suspended = false;
+    memcpy(files->open, files->saved, sizeof files->open);
+    files->suspended = false;
 }
 
 /**
@@ -354,8 +359,8 @@ int64_t files_opendir(const char *path) {
     /* The handle starts at the directory's first entry. */
     int64_t handle = files_take_handle(HANDLE_DIRECTORY, volume);
     if (handle > 0) {
-        fat32_dir_start(entry.first_cluster, &handles[handle - 1].cursor);
-        handles[handle - 1].directory = entry.first_cluster;
+        fat32_dir_start(entry.first_cluster, &files->open[handle - 1].cursor);
+        files->open[handle - 1].directory = entry.first_cluster;
     }
     return handle;
 }
@@ -395,7 +400,7 @@ int64_t files_readdir(int64_t handle, kernal_file_info_t *info) {
  * @return      0, or a KERNAL_ERR_* code
  */
 int64_t files_chdir(const char *path) {
-    volume_t *volume = volumes_selected();
+    const volume_t *volume = volumes_selected();
     if (!volume) {
         return KERNAL_ERR_NO_DRIVE;
     }
@@ -417,11 +422,12 @@ int64_t files_getcwd(char *buf, uint64_t size) {
         return KERNAL_ERR_NO_DRIVE;
     }
 
-    size_t len = strlen(volume->path);
+    const char *path = volumes_path(volume);
+    size_t      len  = strlen(path);
     if (len >= size) {
         return KERNAL_ERR_TOO_LONG;
     }
-    memcpy(buf, volume->path, len + 1);
+    memcpy(buf, path, len + 1);
     return (int64_t)len;
 }
 

@@ -1,7 +1,7 @@
 /*
  * What files.c (handles, reading, directories, drives) shares with
  * files_write.c (opening for writing, writing, and changing what is on a
- * drive): the handles and the helpers around them. Not for use outside
+ * drive): the helpers around the handles. Not for use outside
  * src/kernel/files*.c.
  */
 #ifndef SIXTYFOUR_FILES_INTERNAL_H
@@ -9,23 +9,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "fs/volumes.h"
-
-typedef enum {
-    HANDLE_FREE,
-    HANDLE_FILE,
-    HANDLE_DIRECTORY,
-} handle_kind_t;
-
-typedef struct {
-    handle_kind_t  kind;
-    volume_t      *volume;    /* the drive it was opened on */
-    fat32_file_t   file;      /* HANDLE_FILE */
-    uint64_t       position;  /* HANDLE_FILE: where the next read or write starts */
-    int64_t        mode;      /* HANDLE_FILE: KERNAL_MODE_* */
-    fat32_cursor_t cursor;    /* HANDLE_DIRECTORY */
-    uint32_t       directory; /* HANDLE_DIRECTORY: the directory's first cluster */
-} handle_t;
+#include "kernel/files.h"
 
 int64_t files_path_error(path_result_t result);
 

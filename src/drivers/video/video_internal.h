@@ -26,6 +26,7 @@ void           video_invalidate(void);
 void           video_map_public(uint64_t base, const void *virt, uint64_t size, uint64_t flags);
 bool           video_move_text(const display_t *card, display_mode_t *text);
 
+void         bitmap_use(bitmap_t *b);
 void         bitmap_init_palette(void);
 bool         bitmap_ready(void);
 video_rect_t bitmap_area(void);

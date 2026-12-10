@@ -7,6 +7,7 @@
 #include "kernel/programs.h"
 #include "kernel/memmap.h"
 #include "kernel/selftest.h"
+#include "kernel/task.h"
 #include "arch/x86_64/cpu.h"
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/paging.h"
@@ -176,6 +177,7 @@ ASM_CALL void kernel_main(uint64_t boot_info_phys) {
         halt();
     }
     boot_info = info;
+    tasks_init();
     if (!video_init(&info->framebuffer)) {
         halt();
     }

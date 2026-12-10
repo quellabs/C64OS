@@ -36,28 +36,17 @@ typedef struct {
     uint64_t mapped; /* bytes of pages at MEMMAP_LOAD_BASE */
 } file_buffer_t;
 
-/* Where a program's memory goes, from its image and what it asks for. */
-typedef struct {
-    uint64_t image_size; /* from MEMMAP_PROGRAM_BASE, whole pages */
-    uint64_t heap_start; /* just after the image */
-    uint64_t reserved;   /* heap set aside: mapped from heap_start, whole pages */
-    uint64_t stack_base; /* the stack, up to STACK_TOP */
-} layout_t;
+static programs_t *state; /* the running task's (programs_use) */
 
-/* The running program. */
-typedef struct {
-    bool     running;
-    bool     cursor;     /* whether the caller's cursor showed (console_show_cursor) */
-    layout_t layout;     /* where its memory is */
-    uint64_t heap_start; /* just after the image, page-aligned */
-    uint64_t heap_end;   /* the next byte KERNAL_MEM_GROW hands out */
-    uint64_t mapped_end; /* pages are mapped up to this: at least the heap set aside */
-} program_t;
-
-static program_t       program;
-static program_crash_t crash;
-static bool            crashed;
-static bool            stopped; /* by STOP */
+/**
+ * Makes a task's state the one every function here works on: the running
+ * task's.
+ *
+ * @param p  the state; kept in use until the next call
+ */
+void programs_use(programs_t *p) {
+    state = p;
+}
 
 /**
  * Rounds an address up to the start of the next page, if it is not at one.
@@ -119,11 +108,11 @@ void programs_init(void) {
  * nothing: BASIC gets the key and stops its own program.
  */
 void programs_stop_check(void) {
-    if (!program.running || !keyboard_stop_pending()) {
+    if (!state->program.running || !keyboard_stop_pending()) {
         return;
     }
     keyboard_flush();
-    stopped = true;
+    state->stopped = true;
     usermode_return(0);
 }
 
@@ -320,7 +309,7 @@ static void free_program_file(const file_buffer_t *file) {
  * @param layout  receives the places
  * @return        false if they do not fit the address space
  */
-static bool plan_layout(const image_t *image, layout_t *layout) {
+static bool plan_layout(const image_t *image, program_layout_t *layout) {
     uint64_t room  = STACK_TOP - MEMMAP_PROGRAM_BASE;
     uint64_t stack = image->stack_size ? image->stack_size : KERNAL_STACK_DEFAULT;
     if (image->image_size > IMAGE_MAX || stack > room || image->heap_size > room) {
@@ -340,7 +329,7 @@ static bool plan_layout(const image_t *image, layout_t *layout) {
  * @param layout      where they are
  * @param mapped_end  where the heap's pages end
  */
-static void free_layout(const layout_t *layout, uint64_t mapped_end) {
+static void free_layout(const program_layout_t *layout, uint64_t mapped_end) {
     unmap_range(MEMMAP_PROGRAM_BASE, layout->image_size);
     unmap_range(layout->heap_start, mapped_end - layout->heap_start);
     unmap_range(layout->stack_base, STACK_TOP - layout->stack_base);
@@ -353,7 +342,7 @@ static void free_layout(const layout_t *layout, uint64_t mapped_end) {
  * @param layout  where they go
  * @return        false if RAM ran out
  */
-static bool map_layout(const layout_t *layout) {
+static bool map_layout(const program_layout_t *layout) {
     uint64_t pages =
         (layout->image_size + layout->reserved + STACK_TOP - layout->stack_base) / PAGE_SIZE;
     if (pages > pages_free()) {
@@ -382,7 +371,8 @@ static bool map_layout(const layout_t *layout) {
  * @return        PROGRAM_EXITED if it is ready to run (a placeholder for
  *                "fine"), else why not
  */
-static program_result_t load_image(const file_buffer_t *file, image_t *image, layout_t *layout) {
+static program_result_t load_image(const file_buffer_t *file, image_t *image,
+                                   program_layout_t *layout) {
     /* It must be an image linked for MEMMAP_PROGRAM_BASE. */
     if (image_inspect(file->data, file->length, image)
         || image->image_base != MEMMAP_PROGRAM_BASE) {
@@ -425,19 +415,19 @@ static void basic_set_user(bool user) {
  *
  * @param layout  where its memory is
  */
-static void start_program(const layout_t *layout) {
-    program.running    = true;
-    program.cursor     = console_show_cursor(1);
-    program.layout     = *layout;
-    program.heap_start = layout->heap_start;
-    program.heap_end   = layout->heap_start;
-    program.mapped_end = layout->heap_start + layout->reserved;
+static void start_program(const program_layout_t *layout) {
+    state->program.running    = true;
+    state->program.cursor     = console_show_cursor(1);
+    state->program.layout     = *layout;
+    state->program.heap_start = layout->heap_start;
+    state->program.heap_end   = layout->heap_start;
+    state->program.mapped_end = layout->heap_start + layout->reserved;
 
     files_suspend();
     graphics_suspend();
     basic_set_user(false);
-    crashed = false;
-    stopped = false;
+    state->crashed = false;
+    state->stopped = false;
 }
 
 /**
@@ -451,10 +441,10 @@ static void end_program(void) {
     files_close_all();
     files_resume();
     graphics_resume();
-    console_show_cursor(program.cursor ? 1 : 0);
+    console_show_cursor(state->program.cursor ? 1 : 0);
 
-    free_layout(&program.layout, program.mapped_end);
-    program.running = false;
+    free_layout(&state->program.layout, state->program.mapped_end);
+    state->program.running = false;
 }
 
 /**
@@ -469,10 +459,10 @@ static void end_program(void) {
 program_result_t program_run(const char *path, uint64_t *exit_code) {
     file_buffer_t    file;
     image_t          image;
-    layout_t         layout;
+    program_layout_t layout;
     program_result_t result;
 
-    if (program.running) {
+    if (state->program.running) {
         return PROGRAM_BUSY;
     }
     if (!read_program(path, &file, &result)) {
@@ -491,10 +481,10 @@ program_result_t program_run(const char *path, uint64_t *exit_code) {
     cpu_sti(); /* a crash returns with interrupts off */
 
     end_program();
-    if (crashed) {
+    if (state->crashed) {
         return PROGRAM_CRASHED;
     }
-    if (stopped) {
+    if (state->stopped) {
         return PROGRAM_STOPPED;
     }
     *exit_code = code;
@@ -548,7 +538,7 @@ program_result_t programs_run_basic(const uint8_t *file, uint64_t size) {
     }
 
     /* Called like a program's entry point (see program_run). */
-    crashed = false;
+    state->crashed = false;
     usermode_enter(MEMMAP_ROM_BASE + image.entry_rva, ROM_STACK_TOP - 40);
     cpu_sti();
 
@@ -556,7 +546,7 @@ program_result_t programs_run_basic(const uint8_t *file, uint64_t size) {
     graphics_mode(SCREEN_MODE_TEXT);
     unmap_range(MEMMAP_ROM_BASE, image.image_size);
     unmap_range(ROM_STACK_BASE, MEMMAP_STACK_SIZE);
-    return crashed ? PROGRAM_CRASHED : PROGRAM_EXITED;
+    return state->crashed ? PROGRAM_CRASHED : PROGRAM_EXITED;
 }
 
 /**
@@ -566,7 +556,7 @@ program_result_t programs_run_basic(const uint8_t *file, uint64_t size) {
  * @return  the address
  */
 static uint64_t heap_limit(void) {
-    return program.layout.stack_base - PAGE_SIZE;
+    return state->program.layout.stack_base - PAGE_SIZE;
 }
 
 /**
@@ -578,8 +568,8 @@ static uint64_t heap_limit(void) {
  * @return         false if RAM ran out (nothing changed)
  */
 static bool move_heap_pages(uint64_t new_end) {
-    uint64_t mapped = program.mapped_end;
-    uint64_t kept   = program.heap_start + program.layout.reserved;
+    uint64_t mapped = state->program.mapped_end;
+    uint64_t kept   = state->program.heap_start + state->program.layout.reserved;
     uint64_t wanted = page_up(new_end) > kept ? page_up(new_end) : kept;
 
     if (wanted > mapped) {
@@ -590,7 +580,7 @@ static bool move_heap_pages(uint64_t new_end) {
     if (wanted < mapped) {
         unmap_range(wanted, mapped - wanted);
     }
-    program.mapped_end = wanted;
+    state->program.mapped_end = wanted;
     return true;
 }
 
@@ -604,13 +594,13 @@ static bool move_heap_pages(uint64_t new_end) {
  *               the heap's limit), or KERNAL_ERR_BAD_ARGUMENT (below its start)
  */
 int64_t programs_mem_grow(int64_t bytes) {
-    uint64_t old_end = program.heap_end;
-    if (!program.running) {
+    uint64_t old_end = state->program.heap_end;
+    if (!state->program.running) {
         return KERNAL_ERR_NO_MEMORY;
     }
 
     /* The new end must stay between the heap's start and its limit. */
-    uint64_t in_use = old_end - program.heap_start;
+    uint64_t in_use = old_end - state->program.heap_start;
     uint64_t room   = heap_limit() - old_end;
     if (bytes < 0 && (uint64_t)(-(bytes + 1)) >= in_use) { /* -bytes > in_use, safely */
         return KERNAL_ERR_BAD_ARGUMENT;
@@ -620,7 +610,7 @@ int64_t programs_mem_grow(int64_t bytes) {
     }
 
     uint64_t new_end    = old_end + (uint64_t)bytes;
-    uint64_t was_mapped = program.mapped_end;
+    uint64_t was_mapped = state->program.mapped_end;
     if (!move_heap_pages(new_end)) {
         return KERNAL_ERR_NO_MEMORY;
     }
@@ -631,7 +621,7 @@ int64_t programs_mem_grow(int64_t bytes) {
         uint64_t used_to = new_end < was_mapped ? new_end : was_mapped;
         memset((void *)(uintptr_t)old_end, 0, used_to > old_end ? used_to - old_end : 0);
     }
-    program.heap_end = new_end;
+    state->program.heap_end = new_end;
     return (int64_t)old_end;
 }
 
@@ -642,8 +632,8 @@ int64_t programs_mem_grow(int64_t bytes) {
  * @return      0
  */
 int64_t programs_mem_info(kernal_mem_info_t *info) {
-    info->heap_start = program.heap_start;
-    info->heap_end   = program.heap_end;
+    info->heap_start = state->program.heap_start;
+    info->heap_end   = state->program.heap_end;
     info->heap_limit = heap_limit();
     info->free_bytes = pages_free() * PAGE_SIZE;
     return 0;
@@ -655,7 +645,7 @@ int64_t programs_mem_info(kernal_mem_info_t *info) {
  * @return  the details, valid after program_run returned PROGRAM_CRASHED
  */
 const program_crash_t *programs_crash(void) {
-    return &crash;
+    return &state->crash;
 }
 
 /**
@@ -666,9 +656,9 @@ const program_crash_t *programs_crash(void) {
  * @param frame  the registers when the exception happened
  */
 void programs_fault(const interrupt_frame_t *frame) {
-    crash.vector  = frame->vector;
-    crash.rip     = frame->rip;
-    crash.address = cpu_read_cr2();
-    crashed       = true;
+    state->crash.vector  = frame->vector;
+    state->crash.rip     = frame->rip;
+    state->crash.address = cpu_read_cr2();
+    state->crashed       = true;
     usermode_return(0);
 }

@@ -4,9 +4,10 @@
  * the C64 the first disk drive is device 8), and the selected device that
  * paths are on.
  *
- * Each volume has its own current directory. Paths use '/' between names:
- * "GAMES/SNAKE.BAS" starts in the current directory, "/GAMES" at the top;
- * ".." is the directory above, "." the directory itself.
+ * Each volume has its own current directory, and every task its own selected
+ * device and current directories (places_t in its task_t). Paths use '/'
+ * between names: "GAMES/SNAKE.BAS" starts in the current directory,
+ * "/GAMES" at the top; ".." is the directory above, "." the directory itself.
  */
 #ifndef SIXTYFOUR_FS_VOLUMES_H
 #define SIXTYFOUR_FS_VOLUMES_H
@@ -20,12 +21,24 @@
 #define VOLUME_LAST_DEVICE  30 /* the last, as on the C64's serial bus */
 
 typedef struct {
-    uint8_t  device; /* its device number, VOLUME_FIRST_DEVICE and up */
-    size_t   drive;  /* number of the drive it is on (drives_get) */
-    fat32_t  fs;
-    uint32_t directory;                 /* current directory: its first cluster */
-    char     path[VOLUME_PATH_MAX + 1]; /* current directory: "/" or "/GAMES/ELITE" */
+    uint8_t device; /* its device number, VOLUME_FIRST_DEVICE and up */
+    size_t  drive;  /* number of the drive it is on (drives_get) */
+    fat32_t fs;
 } volume_t;
+
+#define VOLUMES_MAX (VOLUME_LAST_DEVICE - VOLUME_FIRST_DEVICE + 1) /* one per device number */
+
+/* Where a task is on the volumes: the selected device (NULL if there are
+ * none), and each volume's current directory, "/" or "/GAMES/ELITE". */
+typedef struct {
+    volume_t *selected;
+    char      path[VOLUMES_MAX][VOLUME_PATH_MAX + 1];
+} places_t;
+
+void volumes_use(places_t *p);
+void volumes_fresh(places_t *p);
+
+char *volumes_path(const volume_t *volume);
 
 typedef enum {
     PATH_OK,
@@ -55,6 +68,6 @@ path_result_t volumes_resolve_parent(const volume_t *volume, const char *path, f
 
 bool volumes_in_current_path(const volume_t *volume, const char *full_path);
 
-path_result_t volumes_change_directory(volume_t *volume, const char *path);
+path_result_t volumes_change_directory(const volume_t *volume, const char *path);
 
 #endif

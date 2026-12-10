@@ -117,7 +117,7 @@ static int64_t copy_string(uint64_t address, char *out, size_t size) {
  *                 KERNAL_ERR_STOPPED if STOP ended the editing
  */
 static uint64_t read_line(uint64_t address, uint64_t size, uint64_t flags) {
-    static char line[READLINE_MAX + 1];
+    char line[READLINE_MAX + 1]; /* not static: every task may be typing one */
 
     if (size == 0 || !paging_user_accessible(address, size, true)) {
         return FAILED;

@@ -1,20 +1,20 @@
 #include "drivers/keyboard.h"
 #include "arch/x86_64/cpu.h"
 
-#define BUFFER_SIZE 64 /* power of two */
-
-/* Producers (the keyboard drivers) and one consumer (the main loop): each
- * index is written by one side only. Producers take turns, with interrupts
- * off while they push. */
-static int              buffer[BUFFER_SIZE];
-static volatile uint8_t head; /* written by the producers */
-static volatile uint8_t tail; /* written by the consumer */
-
-/* STOP is in the buffer, not yet taken; and who is told when it is. */
-static volatile bool           stop_pending;
-static keyboard_stop_handler_t stop_handler;
+static keyboard_t             *keys;         /* the running task's (keyboard_use) */
+static keyboard_stop_handler_t stop_handler; /* told when STOP is taken */
 
 static size_t keyboards_added; /* keyboards the drivers found (USB ones) */
+
+/**
+ * Makes a key buffer the one keys go into and are taken from: the running
+ * task's.
+ *
+ * @param k  the state; kept in use until the next call
+ */
+void keyboard_use(keyboard_t *k) {
+    keys = k;
+}
 
 /**
  * Adds a key to the buffer. For keyboard drivers, from their interrupt
@@ -27,11 +27,11 @@ void keyboard_push(int key) {
      * from setup code): one at a time. */
     uint64_t flags = cpu_irq_save();
 
-    uint8_t next = (head + 1) & (BUFFER_SIZE - 1);
-    if (next != tail) { /* full: drop the key, like the C64's 10-key buffer */
-        buffer[head] = key;
-        head         = next;
-        stop_pending = stop_pending || key == KEY_STOP;
+    uint8_t next = (keys->head + 1) & (KEYBOARD_BUFFER - 1);
+    if (next != keys->tail) { /* full: drop the key, like the C64's 10-key buffer */
+        keys->buffer[keys->head] = key;
+        keys->head               = next;
+        keys->stop_pending       = keys->stop_pending || key == KEY_STOP;
     }
     cpu_irq_restore(flags);
 }
@@ -42,19 +42,19 @@ void keyboard_push(int key) {
  * @return  an ASCII character or a KEY_* code, or KEY_NONE if the buffer is empty
  */
 int keyboard_trygetkey(void) {
-    if (tail == head) {
+    if (keys->tail == keys->head) {
         return KEY_NONE;
     }
 
-    int key = buffer[tail];
-    tail    = (tail + 1) & (BUFFER_SIZE - 1);
+    int key    = keys->buffer[keys->tail];
+    keys->tail = (keys->tail + 1) & (KEYBOARD_BUFFER - 1);
 
     /* STOP goes to the handler first, which may end a running program. */
     if (key == KEY_STOP) {
         if (stop_handler) {
             stop_handler();
         }
-        stop_pending = false;
+        keys->stop_pending = false;
     }
     return key;
 }
@@ -63,9 +63,9 @@ int keyboard_trygetkey(void) {
  * Drops every key in the buffer, STOP too.
  */
 void keyboard_flush(void) {
-    uint64_t flags = cpu_irq_save();
-    tail           = head;
-    stop_pending   = false;
+    uint64_t flags     = cpu_irq_save();
+    keys->tail         = keys->head;
+    keys->stop_pending = false;
     cpu_irq_restore(flags);
 }
 
@@ -75,7 +75,7 @@ void keyboard_flush(void) {
  * @return  true if it is
  */
 bool keyboard_stop_pending(void) {
-    return stop_pending;
+    return keys->stop_pending;
 }
 
 /**

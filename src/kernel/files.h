@@ -11,13 +11,43 @@
  * drive it was opened on. Handles are numbered from 1; all of them are
  * closed when the program ends. A file open for writing is open only once;
  * closing it saves it (the drive's write cache is emptied). Results are
- * KERNAL_ERR_* codes when they are negative.
+ * KERNAL_ERR_* codes when they are negative. Every task has handles of its
+ * own (files_t in its task_t).
  */
 #ifndef SIXTYFOUR_FILES_H
 #define SIXTYFOUR_FILES_H
 
+#include <stdbool.h>
 #include <stdint.h>
+#include "fs/volumes.h"
 #include "shared/kernal.h"
+
+typedef enum {
+    HANDLE_FREE,
+    HANDLE_FILE,
+    HANDLE_DIRECTORY,
+} handle_kind_t;
+
+typedef struct {
+    handle_kind_t  kind;
+    volume_t      *volume;    /* the drive it was opened on */
+    fat32_file_t   file;      /* HANDLE_FILE */
+    uint64_t       position;  /* HANDLE_FILE: where the next read or write starts */
+    int64_t        mode;      /* HANDLE_FILE: KERNAL_MODE_* */
+    fat32_cursor_t cursor;    /* HANDLE_DIRECTORY */
+    uint32_t       directory; /* HANDLE_DIRECTORY: the directory's first cluster */
+} handle_t;
+
+/* A task's handles. Handle n (from 1) is open[n - 1]. While a program
+ * started with KERNAL_RUN runs, its caller's handles wait in saved
+ * (suspended is then true): they are still open. */
+typedef struct {
+    handle_t open[KERNAL_FILES_MAX];
+    handle_t saved[KERNAL_FILES_MAX];
+    bool     suspended;
+} files_t;
+
+void files_use(files_t *f);
 
 void    files_init(void);
 int64_t files_open(const char *path);

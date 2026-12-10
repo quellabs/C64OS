@@ -28,6 +28,9 @@
  * own (a native bitmap) is that memory: shown, the card switches to its
  * size and depth, without a border, and nothing is copied or scanned.
  *
+ * Every task has screen memory of its own (video_screen_t in its task_t); the
+ * functions work on the one video_use named last.
+ *
  * video.c holds the framebuffer, text memory and the refresh; bitmap.c the
  * bitmap; display.c the graphics card.
  */
@@ -63,6 +66,45 @@ typedef struct {
     uint32_t page_size;     /* bytes from one page to the next: whole memory pages */
     bool     native;        /* in the graphics card's memory, shown as a mode of its own */
 } video_bitmap_t;
+
+/* The memory behind one bitmap: its pixels, every page one after another,
+ * a copy of what the screen shows of the visible page (only the refresh
+ * uses it), and the characters drawn into each page. A native bitmap's
+ * pixels are the graphics card's memory, shown as they are, with no copy.
+ * Sizes are in memory pages (PAGE_SIZE). */
+typedef struct {
+    uint8_t       *ram;
+    uint8_t       *shown;
+    screen_cell_t *cells;
+    uint64_t       ram_pages, shown_pages, cell_pages;
+    bool           native;
+} bitmap_mem_t;
+
+/* A task's bitmap. Its fields are for bitmap.c. */
+typedef struct {
+    bitmap_mem_t   mem;
+    video_bitmap_t geometry; /* all zero until the first video_set_bitmap */
+    uint32_t       cols, rows;
+
+    /* The work and the visible page, as the registers last named them. */
+    uint32_t work, visible;
+
+    /* The cursor of a native bitmap is drawn into its pixels: the cell and
+     * page it is on, what its pixels were, and what the cursor made them. */
+    uint32_t cursor_cell;
+    uint32_t cursor_page;
+    uint32_t cursor_saved[64], cursor_drawn[64];
+} bitmap_t;
+
+/* A task's screen memory: the registers, text memory and the bitmap. */
+typedef struct {
+    screen_regs_t *regs; /* one page */
+    screen_cell_t *text;
+    bitmap_t       bitmap;
+} video_screen_t;
+
+void video_boot_screen(video_screen_t *s);
+void video_use(video_screen_t *s);
 
 bool                video_init(const framebuffer_t *fb);
 void                video_map(void);

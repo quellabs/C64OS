@@ -4,9 +4,16 @@
 #include "drivers/timer.h"
 #include "kernel/console.h"
 
-/* The caller's mode and bitmap while a program runs (graphics_suspend). */
-static uint32_t       saved_mode;
-static video_bitmap_t saved_bitmap;
+static graphics_t *caller; /* the running task's (graphics_use) */
+
+/**
+ * Makes a task's state the one graphics_suspend and graphics_resume work on.
+ *
+ * @param g  the state; kept in use until the next call
+ */
+void graphics_use(graphics_t *g) {
+    caller = g;
+}
 
 /**
  * KERNAL_GFX_MODE: shows text or the bitmap.
@@ -117,8 +124,8 @@ void graphics_info(kernal_gfx_info_t *info) {
  * start. The program keeps the screen as it is.
  */
 void graphics_suspend(void) {
-    saved_mode   = video_mode();
-    saved_bitmap = *video_bitmap();
+    caller->mode   = video_mode();
+    caller->bitmap = *video_bitmap();
 }
 
 /**
@@ -128,12 +135,12 @@ void graphics_suspend(void) {
  */
 void graphics_resume(void) {
     const video_bitmap_t *bm = video_bitmap();
-    bool changed             = bm->width != saved_bitmap.width || bm->height != saved_bitmap.height
-                               || bm->depth != saved_bitmap.depth || bm->pages != saved_bitmap.pages
-                               || bm->native != saved_bitmap.native;
-    if (changed && saved_bitmap.width) {
-        new_bitmap(saved_bitmap.width, saved_bitmap.height, saved_bitmap.depth, saved_bitmap.pages,
-                   saved_bitmap.native);
+    bool changed = bm->width != caller->bitmap.width || bm->height != caller->bitmap.height
+                   || bm->depth != caller->bitmap.depth || bm->pages != caller->bitmap.pages
+                   || bm->native != caller->bitmap.native;
+    if (changed && caller->bitmap.width) {
+        new_bitmap(caller->bitmap.width, caller->bitmap.height, caller->bitmap.depth,
+                   caller->bitmap.pages, caller->bitmap.native);
     }
-    video_set_mode(saved_mode);
+    video_set_mode(caller->mode);
 }

@@ -14,8 +14,21 @@
 #include <stdint.h>
 #include "shared/keys.h"
 
+#define KEYBOARD_BUFFER 64 /* keys; a power of two */
+
+/* A task's key buffer. Producers (the keyboard drivers) and one consumer
+ * (the task): each index is written by one side only. Producers take
+ * turns, with interrupts off while they push. */
+typedef struct {
+    int              buffer[KEYBOARD_BUFFER];
+    volatile uint8_t head;         /* written by the producers */
+    volatile uint8_t tail;         /* written by the consumer */
+    volatile bool    stop_pending; /* STOP is in the buffer, not yet taken */
+} keyboard_t;
+
 typedef void (*keyboard_stop_handler_t)(void);
 
+void   keyboard_use(keyboard_t *k);
 void   keyboard_push(int key);
 int    keyboard_trygetkey(void);
 void   keyboard_flush(void);

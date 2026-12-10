@@ -11,6 +11,7 @@
 #ifndef SIXTYFOUR_PROGRAMS_H
 #define SIXTYFOUR_PROGRAMS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "arch/x86_64/interrupts.h"
 #include "shared/kernal.h"
@@ -34,7 +35,35 @@ typedef struct {
     uint64_t address; /* for a page fault: the address it touched */
 } program_crash_t;
 
+/* Where a program's memory goes, from its image and what it asks for. */
+typedef struct {
+    uint64_t image_size; /* from MEMMAP_PROGRAM_BASE, whole pages */
+    uint64_t heap_start; /* just after the image */
+    uint64_t reserved;   /* heap set aside: mapped from heap_start, whole pages */
+    uint64_t stack_base; /* the stack, up to MEMMAP_PROGRAM_TOP */
+} program_layout_t;
+
+/* The program a task runs, if any. */
+typedef struct {
+    bool             running;
+    bool             cursor;     /* whether the caller's cursor showed (console_show_cursor) */
+    program_layout_t layout;     /* where its memory is */
+    uint64_t         heap_start; /* just after the image, page-aligned */
+    uint64_t         heap_end;   /* the next byte KERNAL_MEM_GROW hands out */
+    uint64_t         mapped_end; /* pages are mapped up to this: at least the heap set aside */
+} program_t;
+
+/* A task's program, and how its last one ended. Its fields are for
+ * programs.c. */
+typedef struct {
+    program_t       program;
+    program_crash_t crash;
+    bool            crashed;
+    bool            stopped; /* by STOP */
+} programs_t;
+
 void programs_init(void);
+void programs_use(programs_t *p);
 
 program_result_t program_run(const char *path, uint64_t *exit_code);
 program_result_t programs_run_basic(const uint8_t *file, uint64_t size);

@@ -2,8 +2,7 @@
 #include "fs/partitions.h"
 #include "lib/lib.h"
 
-#define MAX_VOLUMES (VOLUME_LAST_DEVICE - VOLUME_FIRST_DEVICE + 1) /* one per device number */
-#define MAX_DEPTH   64                                             /* directories in a path */
+#define MAX_DEPTH 64 /* directories in a path */
 
 /* The drive whose partitions are being scanned. */
 typedef struct {
@@ -11,9 +10,44 @@ typedef struct {
     size_t         index;
 } scan_t;
 
-static volume_t  volumes[MAX_VOLUMES];
+static volume_t  volumes[VOLUMES_MAX];
 static size_t    volume_total;
-static volume_t *selected;
+static places_t *places; /* where the running task is (volumes_use) */
+
+/**
+ * Makes a task's places the ones every function here works on: the running
+ * task's.
+ *
+ * @param p  the state; kept in use until the next call
+ */
+void volumes_use(places_t *p) {
+    places = p;
+}
+
+/**
+ * Sets where a task is to how it starts: at the top directory of every
+ * volume, with device 8 selected if there is one.
+ *
+ * @param p  the task's places
+ */
+void volumes_fresh(places_t *p) {
+    memset(p, 0, sizeof *p);
+    for (size_t i = 0; i < VOLUMES_MAX; i++) {
+        p->path[i][0] = '/';
+    }
+    p->selected = volume_total > 0 ? &volumes[0] : NULL;
+}
+
+/**
+ * A volume's current directory.
+ *
+ * @param volume  the volume
+ * @return        its path, "/" or such as "/GAMES/ELITE", in the running
+ *                task's places
+ */
+char *volumes_path(const volume_t *volume) {
+    return places->path[volume->device - VOLUME_FIRST_DEVICE];
+}
 
 /**
  * Gives a partition the next device number if it holds FAT32 (partitions_scan
@@ -27,32 +61,30 @@ static volume_t *selected;
 // cppcheck-suppress constParameterCallback
 static void add_partition(uint64_t start, uint64_t sectors, void *context) {
     const scan_t *scan = context;
-    if (volume_total == MAX_VOLUMES) {
+    if (volume_total == VOLUMES_MAX) {
         return;
     }
 
-    /* A volume starts out at its top directory. */
     volume_t *v = &volumes[volume_total];
     if (fat32_mount(&v->fs, scan->drive, start, sectors)) {
-        v->device    = (uint8_t)(VOLUME_FIRST_DEVICE + volume_total);
-        v->drive     = scan->index;
-        v->directory = v->fs.root_cluster;
-        v->path[0]   = '/';
-        v->path[1]   = '\0';
+        v->device = (uint8_t)(VOLUME_FIRST_DEVICE + volume_total);
+        v->drive  = scan->index;
         volume_total++;
     }
 }
 
 /**
  * Finds the FAT32 filesystems on all drives and gives them device numbers.
- * Device 8, if there is one, becomes the selected device. Call after the disk extensions have started.
+ * The
+ * running task starts at device 8, if there is one. Call after the disk
+ * extensions have started.
  */
 void volumes_init(void) {
     for (size_t i = 0; i < drives_count(); i++) {
         scan_t scan = { drives_get(i), i };
         partitions_scan(scan.drive, add_partition, &scan);
     }
-    selected = volume_total > 0 ? &volumes[0] : NULL;
+    volumes_fresh(places);
 }
 
 /**
@@ -93,7 +125,7 @@ volume_t *volumes_find(int64_t device) {
  * @return  the volume, or NULL if there are no volumes
  */
 volume_t *volumes_selected(void) {
-    return selected;
+    return places->selected;
 }
 
 /**
@@ -102,7 +134,7 @@ volume_t *volumes_selected(void) {
  * @param volume  the volume (from volumes_get or volumes_find)
  */
 void volumes_select(volume_t *volume) {
-    selected = volume;
+    places->selected = volume;
 }
 
 /**
@@ -124,8 +156,9 @@ static path_result_t join_path(const volume_t *v, const char *path, char *buffer
 
     *total = 0;
     if (path[0] != '/') {
-        *total = strlen(v->path);
-        memcpy(buffer, v->path, *total);
+        const char *current = volumes_path(v);
+        *total              = strlen(current);
+        memcpy(buffer, current, *total);
         buffer[(*total)++] = '/';
     }
     memcpy(buffer + *total, path, given + 1);
@@ -332,11 +365,12 @@ path_result_t volumes_resolve_parent(const volume_t *volume, const char *path, f
  * @return           true if the current directory is it or lies inside it
  */
 bool volumes_in_current_path(const volume_t *volume, const char *full_path) {
-    size_t n = strlen(full_path);
-    if (strlen(volume->path) < n || memcmp(volume->path, full_path, n) != 0) {
+    const char *current = volumes_path(volume);
+    size_t      n       = strlen(full_path);
+    if (strlen(current) < n || memcmp(current, full_path, n) != 0) {
         return false;
     }
-    return volume->path[n] == '\0' || volume->path[n] == '/' || n == 1;
+    return current[n] == '\0' || current[n] == '/' || n == 1;
 }
 
 /**
@@ -347,7 +381,7 @@ bool volumes_in_current_path(const volume_t *volume, const char *full_path) {
  * @return        PATH_OK, PATH_NOT_DIRECTORY if the path leads to a file, or
  *                why the path could not be followed
  */
-path_result_t volumes_change_directory(volume_t *volume, const char *path) {
+path_result_t volumes_change_directory(const volume_t *volume, const char *path) {
     static fat32_entry_t entry;
     static char          full_path[VOLUME_PATH_MAX + 1];
 
@@ -359,7 +393,6 @@ path_result_t volumes_change_directory(volume_t *volume, const char *path) {
         return PATH_NOT_DIRECTORY;
     }
 
-    volume->directory = entry.first_cluster;
-    memcpy(volume->path, full_path, strlen(full_path) + 1);
+    memcpy(volumes_path(volume), full_path, strlen(full_path) + 1);
     return PATH_OK;
 }

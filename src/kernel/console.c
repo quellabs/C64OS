@@ -6,63 +6,52 @@
 #include "lib/grouped.h"
 #include "lib/lib.h"
 
-#define BLINK_TICKS 20   /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
-#define MAX_ROWS    1024 /* rows the line link table can follow */
+#define BLINK_TICKS 20 /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
 #define NO_ROW      (-1)
 #define ALL_ROWS    UINT32_MAX /* a view's bottom: the screen's last row, whatever it is */
 
-static uint32_t col, row;
-static uint32_t fg, bg;   /* colours for new text, 0x00RRGGBB */
-static bool     reversed; /* fg and bg are swapped (console_reverse) */
+static console_t *con; /* the running task's console (console_use) */
 
-static bool     cursor_on;   /* currently drawn in reverse video */
-static bool     editing;     /* the screen editor is reading a line */
-static bool     hidden;      /* the program turned the cursor off (console_show_cursor) */
-static uint64_t blink_start; /* tick at which the current "on" phase began */
+/**
+ * Sets a console's state to how a task starts: the top-left corner of both
+ * kinds of screen, the whole screen for text, and white on black over
+ * graphics. The text screen's colours are for console_init.
+ *
+ * @param c  the state
+ */
+void console_fresh(console_t *c) {
+    memset(c, 0, sizeof *c);
+    c->surface     = SCREEN_MODE_TEXT;
+    c->view_bottom = ALL_ROWS;
+    c->prompt_row  = NO_ROW;
 
-/* The console's state for one kind of screen. Text memory and the bitmap
- * each keep their own cursor and colours, so switching modes and back
- * carries on where it was. The variables above hold the shown one's. */
-typedef struct {
-    uint32_t col, row, fg, bg;
-    bool     reversed;
-    uint32_t top, bottom; /* the rows text scrolls in (VIEW PRINT) */
-} surface_t;
+    c->saved[SCREEN_MODE_TEXT].bottom   = ALL_ROWS;
+    c->saved[SCREEN_MODE_BITMAP].bottom = ALL_ROWS;
+    c->saved[SCREEN_MODE_BITMAP].fg     = 0xFFFFFF;
+}
 
-static uint32_t  surface  = SCREEN_MODE_TEXT; /* which one the variables hold */
-static surface_t saved[2] = {
-    [SCREEN_MODE_TEXT]   = { 0, 0, 0,        0, false, 0, ALL_ROWS },
-    [SCREEN_MODE_BITMAP] = { 0, 0, 0xFFFFFF, 0, false, 0, ALL_ROWS }, /* white on black */
-};
-
-/* The shown surface's view: the rows text scrolls in, as FreeBASIC's
- * VIEW PRINT sets them. Text printed on its bottom row scrolls only its
- * rows; the rows outside stay. */
-static uint32_t view_top, view_bottom = ALL_ROWS;
-
-/* The line link table, as on the C64: joined[s][r] is true when row r of
- * surface s continues row r - 1, because text ran past the right edge. The
- * rows of one logical line are read together on RETURN. */
-static bool joined[2][MAX_ROWS];
-
-/* While the screen editor reads a line: the row it started on, so that the
- * prompt left of it can be left out (NO_ROW once it has scrolled away). */
-static int32_t  prompt_row = NO_ROW;
-static uint32_t prompt_col;
+/**
+ * Makes a console the one every function here works on: the running task's.
+ *
+ * @param c  the state; kept in use until the next call
+ */
+void console_use(console_t *c) {
+    con = c;
+}
 
 /**
  * Loads a surface's state into the console's variables.
  *
  * @param st  the state
  */
-static void load_surface(surface_t st) {
-    col         = st.col;
-    row         = st.row;
-    fg          = st.fg;
-    bg          = st.bg;
-    reversed    = st.reversed;
-    view_top    = st.top;
-    view_bottom = st.bottom;
+static void load_surface(console_surface_t st) {
+    con->col         = st.col;
+    con->row         = st.row;
+    con->fg          = st.fg;
+    con->bg          = st.bg;
+    con->reversed    = st.reversed;
+    con->view_top    = st.top;
+    con->view_bottom = st.bottom;
 }
 
 /**
@@ -73,7 +62,7 @@ static void load_surface(surface_t st) {
  */
 static uint32_t last_row(void) {
     uint32_t last = video_rows() - 1;
-    return view_bottom < last ? view_bottom : last;
+    return con->view_bottom < last ? con->view_bottom : last;
 }
 
 /**
@@ -84,7 +73,7 @@ static uint32_t last_row(void) {
  * @return  true if the cursor may show
  */
 static bool cursor_allowed(void) {
-    return !hidden && (surface == SCREEN_MODE_TEXT || editing);
+    return !con->hidden && (con->surface == SCREEN_MODE_TEXT || con->editing);
 }
 
 /**
@@ -94,17 +83,19 @@ static bool cursor_allowed(void) {
  */
 static void sync_surface(void) {
     uint32_t mode = video_mode();
-    if (mode == surface) {
+    if (mode == con->surface) {
         return;
     }
 
-    saved[surface] = (surface_t){ col, row, fg, bg, reversed, view_top, view_bottom };
-    surface        = mode;
-    load_surface(saved[mode]);
+    con->saved[con->surface] =
+        (console_surface_t){ con->col,      con->row,      con->fg,         con->bg,
+                             con->reversed, con->view_top, con->view_bottom };
+    con->surface = mode;
+    load_surface(con->saved[mode]);
 
     /* A cursor on in text mode must not stay on over graphics. */
-    cursor_on = cursor_on && cursor_allowed();
-    video_set_cursor(col, row, cursor_on);
+    con->cursor_on = con->cursor_on && cursor_allowed();
+    video_set_cursor(con->col, con->row, con->cursor_on);
 }
 
 /**
@@ -115,13 +106,13 @@ static void sync_surface(void) {
  * @param background  background colour, the same way
  */
 void console_reset_bitmap(uint32_t text, uint32_t background) {
-    surface_t fresh = { 0, 0, text, background, false, 0, ALL_ROWS };
+    console_surface_t fresh = { 0, 0, text, background, false, 0, ALL_ROWS };
 
     sync_surface();
-    if (surface == SCREEN_MODE_BITMAP) {
+    if (con->surface == SCREEN_MODE_BITMAP) {
         load_surface(fresh);
     } else {
-        saved[SCREEN_MODE_BITMAP] = fresh;
+        con->saved[SCREEN_MODE_BITMAP] = fresh;
     }
 }
 
@@ -132,7 +123,7 @@ void console_reset_bitmap(uint32_t text, uint32_t background) {
  */
 bool console_at_home(void) {
     sync_surface();
-    return col == 0 && row == 0;
+    return con->col == 0 && con->row == 0;
 }
 
 /**
@@ -140,9 +131,9 @@ bool console_at_home(void) {
  * its blink cycle, so it stays solid while typing.
  */
 static void update_cursor(void) {
-    cursor_on   = cursor_allowed();
-    blink_start = timer_ticks();
-    video_set_cursor(col, row, cursor_on);
+    con->cursor_on   = cursor_allowed();
+    con->blink_start = timer_ticks();
+    video_set_cursor(con->col, con->row, con->cursor_on);
 }
 
 /**
@@ -150,10 +141,10 @@ static void update_cursor(void) {
  * waiting for input.
  */
 static void blink(void) {
-    bool on = cursor_allowed() && ((timer_ticks() - blink_start) / BLINK_TICKS) % 2 == 0;
-    if (on != cursor_on) {
-        cursor_on = on;
-        video_set_cursor(col, row, on);
+    bool on = cursor_allowed() && ((timer_ticks() - con->blink_start) / BLINK_TICKS) % 2 == 0;
+    if (on != con->cursor_on) {
+        con->cursor_on = on;
+        video_set_cursor(con->col, con->row, on);
     }
 }
 
@@ -165,10 +156,10 @@ static void blink(void) {
  * @return      whether it was on before
  */
 bool console_show_cursor(int show) {
-    bool before = !hidden;
+    bool before = !con->hidden;
     if (show == 0 || show == 1) {
         sync_surface();
-        hidden = show == 0;
+        con->hidden = show == 0;
         update_cursor();
     }
     return before;
@@ -179,8 +170,8 @@ bool console_show_cursor(int show) {
  */
 void console_hide_cursor(void) {
     sync_surface();
-    cursor_on = false;
-    video_set_cursor(col, row, false);
+    con->cursor_on = false;
+    video_set_cursor(con->col, con->row, false);
 }
 
 /**
@@ -190,7 +181,7 @@ void console_hide_cursor(void) {
  * @return   true if it does
  */
 static bool row_joined(uint32_t r) {
-    return r > 0 && r < MAX_ROWS && r < video_rows() && joined[surface][r];
+    return r > 0 && r < CONSOLE_MAX_ROWS && r < video_rows() && con->joined[con->surface][r];
 }
 
 /**
@@ -200,8 +191,8 @@ static bool row_joined(uint32_t r) {
  * @param on  true if it does
  */
 static void set_joined(uint32_t r, bool on) {
-    if (r < MAX_ROWS) {
-        joined[surface][r] = on;
+    if (r < CONSOLE_MAX_ROWS) {
+        con->joined[con->surface][r] = on;
     }
 }
 
@@ -210,16 +201,16 @@ static void set_joined(uint32_t r, bool on) {
  * up one; the link table and the prompt's row move with them.
  */
 static void scroll_up(void) {
-    uint32_t top = view_top, last = last_row();
-    video_scroll_up(top, last, fg, bg);
+    uint32_t top = con->view_top, last = last_row();
+    video_scroll_up(top, last, con->fg, con->bg);
 
-    for (uint32_t r = top; r < last && r + 1 < MAX_ROWS; r++) {
-        joined[surface][r] = joined[surface][r + 1];
+    for (uint32_t r = top; r < last && r + 1 < CONSOLE_MAX_ROWS; r++) {
+        con->joined[con->surface][r] = con->joined[con->surface][r + 1];
     }
     set_joined(top, false);
     set_joined(last, false);
-    if (prompt_row >= (int32_t)top && prompt_row <= (int32_t)last) {
-        prompt_row = prompt_row > (int32_t)top ? prompt_row - 1 : NO_ROW;
+    if (con->prompt_row >= (int32_t)top && con->prompt_row <= (int32_t)last) {
+        con->prompt_row = con->prompt_row > (int32_t)top ? con->prompt_row - 1 : NO_ROW;
     }
 }
 
@@ -229,13 +220,13 @@ static void scroll_up(void) {
  * cursor stays. The new row starts a line of its own.
  */
 static void newline(void) {
-    col = 0;
-    if (row != last_row() && row + 1 < video_rows()) {
-        row++;
+    con->col = 0;
+    if (con->row != last_row() && con->row + 1 < video_rows()) {
+        con->row++;
     } else {
         scroll_up();
     }
-    set_joined(row, false);
+    set_joined(con->row, false);
 }
 
 /**
@@ -271,10 +262,10 @@ static void open_row(uint32_t r) {
         set_joined(to, row_joined(to - 1));
     }
     for (uint32_t c = 0; c < cols; c++) {
-        video_put(c, r, ' ', fg, bg);
+        video_put(c, r, ' ', con->fg, con->bg);
     }
     set_joined(r, false);
-    prompt_row = prompt_row >= (int32_t)r ? prompt_row + 1 : prompt_row;
+    con->prompt_row = con->prompt_row >= (int32_t)r ? con->prompt_row + 1 : con->prompt_row;
 }
 
 /**
@@ -283,12 +274,12 @@ static void open_row(uint32_t r) {
  * line is moved down first, so the two do not run together.
  */
 static void wrap(void) {
-    uint32_t next = row + 1;
-    if (editing && next < video_rows() && !row_joined(next) && !row_empty(next)) {
+    uint32_t next = con->row + 1;
+    if (con->editing && next < video_rows() && !row_joined(next) && !row_empty(next)) {
         open_row(next);
     }
     newline();
-    set_joined(row, true);
+    set_joined(con->row, true);
 }
 
 /**
@@ -299,9 +290,9 @@ static void wrap(void) {
  * @param background  background colour, 0x00RRGGBB
  */
 void console_init(uint32_t text, uint32_t background) {
-    fg  = text;
-    bg  = background;
-    col = row = 0;
+    con->fg  = text;
+    con->bg  = background;
+    con->col = con->row = 0;
 }
 
 /**
@@ -312,9 +303,9 @@ void console_init(uint32_t text, uint32_t background) {
  */
 void console_set_color(uint32_t text, uint32_t background) {
     sync_surface();
-    fg       = text;
-    bg       = background;
-    reversed = false;
+    con->fg       = text;
+    con->bg       = background;
+    con->reversed = false;
 }
 
 /**
@@ -322,10 +313,10 @@ void console_set_color(uint32_t text, uint32_t background) {
  */
 void console_clear(void) {
     sync_surface();
-    video_clear(fg, bg);
-    memset(joined[surface], 0, sizeof joined[surface]);
-    prompt_row = NO_ROW;
-    col = row = 0;
+    video_clear(con->fg, con->bg);
+    memset(con->joined[con->surface], 0, sizeof con->joined[con->surface]);
+    con->prompt_row = NO_ROW;
+    con->col = con->row = 0;
     update_cursor();
 }
 
@@ -341,11 +332,11 @@ static void put_raw(char c) {
         newline();
         break;
     case '\r':
-        col = 0;
+        con->col = 0;
         break;
     default:
-        video_put(col, row, (uint8_t)c, fg, bg);
-        if (++col >= video_cols()) {
+        video_put(con->col, con->row, (uint8_t)c, con->fg, con->bg);
+        if (++con->col >= video_cols()) {
             wrap();
         }
         break;
@@ -413,11 +404,11 @@ void console_put_grouped(uint64_t value, int width) {
  */
 void console_reverse(bool on) {
     sync_surface();
-    if (on != reversed) {
-        uint32_t t = fg;
-        fg         = bg;
-        bg         = t;
-        reversed   = on;
+    if (on != con->reversed) {
+        uint32_t t    = con->fg;
+        con->fg       = con->bg;
+        con->bg       = t;
+        con->reversed = on;
     }
 }
 
@@ -451,7 +442,7 @@ void console_put_hex(uint64_t value, int digits) {
 static void delete_at(uint32_t from) {
     uint32_t cols = video_cols();
 
-    for (uint32_t r = row;; r++, from = 0) {
+    for (uint32_t r = con->row;; r++, from = 0) {
         for (uint32_t c = from; c + 1 < cols; c++) {
             screen_cell_t next = video_get(c + 1, r);
             video_put(c, r, next.ch, next.fg, next.bg);
@@ -459,7 +450,7 @@ static void delete_at(uint32_t from) {
 
         /* The last column: from the next row of the line, or a space. */
         if (!row_joined(r + 1)) {
-            video_put(cols - 1, r, ' ', fg, bg);
+            video_put(cols - 1, r, ' ', con->fg, con->bg);
             return;
         }
         screen_cell_t first = video_get(0, r + 1);
@@ -493,9 +484,9 @@ int console_getkey(void) {
  * @param c  the column; the row's width or more for the next row
  */
 static void leave_line(uint32_t r, uint32_t c) {
-    row = r;
+    con->row = r;
     if (c < video_cols()) {
-        col = c;
+        con->col = c;
     } else {
         newline();
     }
@@ -515,7 +506,7 @@ static void leave_line(uint32_t r, uint32_t c) {
  * @return            length of the text in buf
  */
 static size_t take_line(char *buf, size_t size, bool from_start, bool stay) {
-    uint32_t cols = video_cols(), start = row, end = row;
+    uint32_t cols = video_cols(), start = con->row, end = start;
     while (row_joined(start)) {
         start--;
     }
@@ -525,7 +516,7 @@ static size_t take_line(char *buf, size_t size, bool from_start, bool stay) {
 
     /* The rows one after the other; spaces at the very end go. */
     size_t   len   = 0;
-    uint32_t first = from_start && prompt_row == (int32_t)start ? prompt_col : 0;
+    uint32_t first = from_start && con->prompt_row == (int32_t)start ? con->prompt_col : 0;
     uint32_t after = first, after_row = start; /* just after the last character */
     for (uint32_t r = start; r <= end; r++, first = 0) {
         for (uint32_t c = first; c < cols && len + 1 < size; c++) {
@@ -554,30 +545,30 @@ static size_t take_line(char *buf, size_t size, bool from_start, bool stay) {
  */
 static void move_cursor(int key) {
     uint32_t cols = video_cols(), rows = video_rows();
-    if (key == KEY_LEFT && col > 0) {
-        col--;
-    } else if (key == KEY_LEFT && row > 0) {
-        col = cols - 1;
-        row--;
-    } else if (key == KEY_RIGHT && col + 1 < cols) {
-        col++;
-    } else if (key == KEY_RIGHT && row + 1 < rows) {
-        col = 0;
-        row++;
-    } else if (key == KEY_UP && row > 0) {
-        row--;
-    } else if (key == KEY_DOWN && row != last_row() && row + 1 < rows) {
-        row++;
+    if (key == KEY_LEFT && con->col > 0) {
+        con->col--;
+    } else if (key == KEY_LEFT && con->row > 0) {
+        con->col = cols - 1;
+        con->row--;
+    } else if (key == KEY_RIGHT && con->col + 1 < cols) {
+        con->col++;
+    } else if (key == KEY_RIGHT && con->row + 1 < rows) {
+        con->col = 0;
+        con->row++;
+    } else if (key == KEY_UP && con->row > 0) {
+        con->row--;
+    } else if (key == KEY_DOWN && con->row != last_row() && con->row + 1 < rows) {
+        con->row++;
     } else if (key == KEY_DOWN) {
         scroll_up();
     } else if (key == KEY_HOME) {
-        col = 0;
+        con->col = 0;
     } else if (key == KEY_END) {
         uint32_t end = cols;
-        while (end > 0 && video_get(end - 1, row).ch == ' ') {
+        while (end > 0 && video_get(end - 1, con->row).ch == ' ') {
             end--;
         }
-        col = end < cols ? end : cols - 1;
+        con->col = end < cols ? end : cols - 1;
     }
 }
 
@@ -590,16 +581,16 @@ static void move_cursor(int key) {
 static void edit_key(int key) {
     switch (key) {
     case KEY_BACKSPACE:
-        if (col > 0) {
-            delete_at(--col);
-        } else if (row_joined(row)) {
-            row--;
-            col = video_cols() - 1;
-            delete_at(col);
+        if (con->col > 0) {
+            delete_at(--con->col);
+        } else if (row_joined(con->row)) {
+            con->row--;
+            con->col = video_cols() - 1;
+            delete_at(con->col);
         }
         break;
     case KEY_DELETE:
-        delete_at(col);
+        delete_at(con->col);
         break;
     case KEY_CLEAR: /* ESC clears the screen, like SHIFT+CLR/HOME */
         console_clear();
@@ -654,9 +645,9 @@ static int next_end_key(bool stop) {
  */
 static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped, bool stay) {
     sync_surface();
-    prompt_row = (int32_t)row;
-    prompt_col = col;
-    editing    = true;
+    con->prompt_row = (int32_t)con->row;
+    con->prompt_col = con->col;
+    con->editing    = true;
     update_cursor();
 
     if (stopped) {
@@ -665,7 +656,7 @@ static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped, 
 
     /* Edit until RETURN, or STOP when it is wanted. */
     int key       = next_end_key(stopped != NULL);
-    editing       = false;
+    con->editing  = false;
     size_t length = take_line(buf, size, from_start, stay);
 
     /* STOP leaves the line as RETURN would, but hands back nothing. */
@@ -712,8 +703,8 @@ size_t console_read_input(char *buf, size_t size, bool *stopped, bool stay) {
  */
 void console_get_cursor(uint32_t *out_col, uint32_t *out_row) {
     sync_surface();
-    *out_col = col;
-    *out_row = row;
+    *out_col = con->col;
+    *out_row = con->row;
 }
 
 /**
@@ -728,8 +719,8 @@ bool console_set_cursor(uint32_t new_col, uint32_t new_row) {
     if (new_col >= video_cols() || new_row >= video_rows()) {
         return false;
     }
-    col = new_col;
-    row = new_row;
+    con->col = new_col;
+    con->row = new_row;
     update_cursor();
     return true;
 }
@@ -749,8 +740,8 @@ bool console_set_view(uint32_t top, uint32_t bottom) {
     if (top > bottom || bottom >= video_rows()) {
         return false;
     }
-    view_top    = top;
-    view_bottom = bottom;
+    con->view_top    = top;
+    con->view_bottom = bottom;
     return true;
 }
 
@@ -769,15 +760,15 @@ bool console_clear_rows(uint32_t top, uint32_t bottom) {
         return false;
     }
 
-    video_clear_rows(top, bottom, fg, bg);
-    for (uint32_t r = top; r <= bottom && r < MAX_ROWS; r++) {
-        joined[surface][r] = false;
+    video_clear_rows(top, bottom, con->fg, con->bg);
+    for (uint32_t r = top; r <= bottom && r < CONSOLE_MAX_ROWS; r++) {
+        con->joined[con->surface][r] = false;
     }
-    if (prompt_row >= (int32_t)top && prompt_row <= (int32_t)bottom) {
-        prompt_row = NO_ROW;
+    if (con->prompt_row >= (int32_t)top && con->prompt_row <= (int32_t)bottom) {
+        con->prompt_row = NO_ROW;
     }
-    col = 0;
-    row = top;
+    con->col = 0;
+    con->row = top;
     update_cursor();
     return true;
 }
@@ -788,10 +779,10 @@ bool console_clear_rows(uint32_t top, uint32_t bottom) {
  */
 void console_reset_views(void) {
     sync_surface();
-    view_top    = 0;
-    view_bottom = ALL_ROWS;
+    con->view_top    = 0;
+    con->view_bottom = ALL_ROWS;
     for (int s = 0; s < 2; s++) {
-        saved[s].top    = 0;
-        saved[s].bottom = ALL_ROWS;
+        con->saved[s].top    = 0;
+        con->saved[s].bottom = ALL_ROWS;
     }
 }

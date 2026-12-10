@@ -17,10 +17,10 @@
 /* The largest text grid must fit its room in the memory map. */
 _Static_assert(MAX_CELLS * sizeof(screen_cell_t) <= SCREEN_TEXT_ROOM, "text memory too big");
 
-/* Screen memory that must exist from boot, before the page allocator: the
- * registers (one page) and text memory, in the kernel image. video_map
- * also maps them at their public addresses. The bitmap (bitmap.c) comes
- * later. */
+/* The first task's screen memory, which must exist from boot, before the
+ * page allocator: the registers (one page) and text memory, in the kernel
+ * image. video_map also maps them at their public addresses. The bitmap
+ * (bitmap.c) comes later. */
 static union {
     screen_regs_t regs;
     uint8_t       page[PAGE_SIZE];
@@ -28,7 +28,7 @@ static union {
 
 static screen_cell_t text_ram[MAX_CELLS] __attribute__((aligned(PAGE_SIZE)));
 
-static screen_regs_t *const regs = &regs_page.regs;
+static video_screen_t *screen; /* the running task's (video_use) */
 
 /* What the framebuffer shows now, to compare screen memory with. */
 static screen_cell_t shown_text[MAX_CELLS];
@@ -42,6 +42,29 @@ static uint64_t       fb_phys;            /* its physical address */
 static uint32_t       pitch;              /* pixels per scan line */
 static uint32_t       cell;               /* cell size in pixels */
 static uint32_t       origin_x, origin_y; /* top-left of the text area */
+
+/**
+ * Sets up the screen memory of the first task, which exists from boot. Its
+ * bitmap comes with video_map.
+ *
+ * @param s  the task's screen
+ */
+void video_boot_screen(video_screen_t *s) {
+    s->regs               = &regs_page.regs;
+    s->text               = text_ram;
+    s->bitmap.cursor_cell = NO_CELL;
+}
+
+/**
+ * Makes a task's screen memory the one every function here works on: the
+ * running task's.
+ *
+ * @param s  the state; kept in use until the next call
+ */
+void video_use(video_screen_t *s) {
+    screen = s;
+    bitmap_use(&s->bitmap);
+}
 
 /**
  * Converts a colour to the framebuffer's pixel format.
@@ -141,7 +164,7 @@ static bool same_cell(const screen_cell_t *a, const screen_cell_t *b) {
  */
 static void invalidate_cell(uint32_t i) {
     if (i != NO_CELL) {
-        shown_text[i].reserved = ~text_ram[i].reserved;
+        shown_text[i].reserved = ~screen->text[i].reserved;
     }
 }
 
@@ -151,10 +174,11 @@ static void invalidate_cell(uint32_t i) {
  * @return  the cell's index, or NO_CELL if the cursor is off or off screen
  */
 static uint32_t cursor_cell(void) {
-    if (!regs->cursor_on || regs->cursor_col >= info.cols || regs->cursor_row >= info.rows) {
+    if (!screen->regs->cursor_on || screen->regs->cursor_col >= info.cols
+        || screen->regs->cursor_row >= info.rows) {
         return NO_CELL;
     }
-    return regs->cursor_row * info.cols + regs->cursor_col;
+    return screen->regs->cursor_row * info.cols + screen->regs->cursor_col;
 }
 
 /**
@@ -175,7 +199,7 @@ static void refresh_text(bool full) {
 
     /* Take a copy of each cell first: a program may be writing it right now. */
     for (uint32_t i = 0; i < n; i++) {
-        screen_cell_t c = text_ram[i];
+        screen_cell_t c = screen->text[i];
         if (full || !same_cell(&c, &shown_text[i])) {
             draw_cell(i % info.cols, i / info.cols, c, i == cursor);
             shown_text[i] = c;
@@ -190,14 +214,14 @@ static void refresh_text(bool full) {
  * @return  the mode to show
  */
 static uint32_t check_regs(void) {
-    regs->cols = info.cols;
-    regs->rows = info.rows;
-    bitmap_put_regs(regs);
+    screen->regs->cols = info.cols;
+    screen->regs->rows = info.rows;
+    bitmap_put_regs(screen->regs);
 
-    if (regs->mode != SCREEN_MODE_BITMAP || !bitmap_ready()) {
-        regs->mode = SCREEN_MODE_TEXT;
+    if (screen->regs->mode != SCREEN_MODE_BITMAP || !bitmap_ready()) {
+        screen->regs->mode = SCREEN_MODE_TEXT;
     }
-    return regs->mode;
+    return screen->regs->mode;
 }
 
 /**
@@ -226,13 +250,14 @@ void video_refresh(void) {
 
     /* The border, where there is one. */
     bool full = !shown_valid || mode != shown_mode;
-    if (!native && (full || regs->border != shown_border)) {
-        shown_border = regs->border;
+    if (!native && (full || screen->regs->border != shown_border)) {
+        shown_border = screen->regs->border;
         draw_border(shown_border, mode == SCREEN_MODE_BITMAP ? bitmap_area() : video_text_area());
     }
 
     if (mode == SCREEN_MODE_BITMAP) {
-        bitmap_refresh(full, regs->cursor_col, regs->cursor_row, regs->cursor_on);
+        bitmap_refresh(full, screen->regs->cursor_col, screen->regs->cursor_row,
+                       screen->regs->cursor_on);
     } else {
         refresh_text(full);
     }
@@ -313,8 +338,8 @@ void video_map(void) {
     /* From now on draw through memmap_init's write-combining mapping. */
     fb = (uint32_t *)(uintptr_t)(MEMMAP_FB_BASE + (fb_phys & (PAGE_SIZE - 1)));
 
-    video_map_public(SCREEN_REGS_BASE, &regs_page, PAGE_SIZE, 0);
-    video_map_public(SCREEN_TEXT_BASE, text_ram, text_bytes, 0);
+    video_map_public(SCREEN_REGS_BASE, screen->regs, PAGE_SIZE, 0);
+    video_map_public(SCREEN_TEXT_BASE, screen->text, text_bytes, 0);
     video_set_bitmap(info.cols * 8, info.rows * 8, 32, 1, false);
 }
 
@@ -376,7 +401,7 @@ const video_info_t *video_info(void) {
  * @return  the kernel's pointer to them
  */
 screen_regs_t *video_regs(void) {
-    return regs;
+    return screen->regs;
 }
 
 /**
@@ -422,7 +447,7 @@ uint32_t video_rows(void) {
  * @param rgb  colour as 0x00RRGGBB
  */
 void video_set_border(uint32_t rgb) {
-    regs->border = rgb & 0xFFFFFF;
+    screen->regs->border = rgb & 0xFFFFFF;
 }
 
 /**
@@ -437,7 +462,7 @@ bool video_set_mode(uint32_t mode) {
     if (mode == SCREEN_MODE_BITMAP && !bitmap_ready()) {
         return false;
     }
-    regs->mode = mode == SCREEN_MODE_BITMAP ? SCREEN_MODE_BITMAP : SCREEN_MODE_TEXT;
+    screen->regs->mode = mode == SCREEN_MODE_BITMAP ? SCREEN_MODE_BITMAP : SCREEN_MODE_TEXT;
     return true;
 }
 
@@ -447,8 +472,8 @@ bool video_set_mode(uint32_t mode) {
  * @return  SCREEN_MODE_TEXT or SCREEN_MODE_BITMAP
  */
 uint32_t video_mode(void) {
-    return regs->mode == SCREEN_MODE_BITMAP && bitmap_ready() ? SCREEN_MODE_BITMAP
-                                                              : SCREEN_MODE_TEXT;
+    return screen->regs->mode == SCREEN_MODE_BITMAP && bitmap_ready() ? SCREEN_MODE_BITMAP
+                                                                      : SCREEN_MODE_TEXT;
 }
 
 /**
@@ -466,7 +491,8 @@ void video_put(uint32_t col, uint32_t row, uint32_t ch, uint32_t fg, uint32_t bg
     if (video_mode() == SCREEN_MODE_BITMAP) {
         bitmap_put_char(col, row, (screen_cell_t){ ch, fg, bg, 0 });
     } else if (col < info.cols && row < info.rows) {
-        text_ram[row * info.cols + col] = (screen_cell_t){ ch, fg & 0xFFFFFF, bg & 0xFFFFFF, 0 };
+        screen->text[row * info.cols + col] =
+            (screen_cell_t){ ch, fg & 0xFFFFFF, bg & 0xFFFFFF, 0 };
     }
 }
 
@@ -484,7 +510,7 @@ screen_cell_t video_get(uint32_t col, uint32_t row) {
     if (col >= info.cols || row >= info.rows) {
         return (screen_cell_t){ 0, 0, 0, 0 };
     }
-    return text_ram[row * info.cols + col];
+    return screen->text[row * info.cols + col];
 }
 
 /**
@@ -498,7 +524,7 @@ screen_cell_t video_get(uint32_t col, uint32_t row) {
 static void fill_cells(uint32_t first, uint32_t count, uint32_t fg, uint32_t bg) {
     screen_cell_t blank = { ' ', fg & 0xFFFFFF, bg & 0xFFFFFF, 0 };
     for (uint32_t i = 0; i < count; i++) {
-        text_ram[first + i] = blank;
+        screen->text[first + i] = blank;
     }
 }
 
@@ -558,7 +584,7 @@ void video_scroll_up(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg) {
     if (top > bottom) {
         return;
     }
-    memmove(text_ram + top * info.cols, text_ram + (top + 1) * info.cols,
+    memmove(screen->text + top * info.cols, screen->text + (top + 1) * info.cols,
             (size_t)(bottom - top) * info.cols * sizeof(screen_cell_t));
     fill_cells(bottom * info.cols, info.cols, fg, bg);
 }
@@ -571,7 +597,7 @@ void video_scroll_up(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg) {
  * @param visible  show the cell with its colours swapped
  */
 void video_set_cursor(uint32_t col, uint32_t row, bool visible) {
-    regs->cursor_col = col;
-    regs->cursor_row = row;
-    regs->cursor_on  = visible;
+    screen->regs->cursor_col = col;
+    screen->regs->cursor_row = row;
+    screen->regs->cursor_on  = visible;
 }

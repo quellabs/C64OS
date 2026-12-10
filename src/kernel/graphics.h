@@ -13,7 +13,17 @@
 #define SIXTYFOUR_GRAPHICS_H
 
 #include <stdint.h>
+#include "drivers/video/video.h"
 #include "shared/kernal.h"
+
+/* A task's mode and bitmap of before the program it runs started
+ * (graphics_suspend). */
+typedef struct {
+    uint32_t       mode;
+    video_bitmap_t bitmap;
+} graphics_t;
+
+void graphics_use(graphics_t *g);
 
 int64_t graphics_mode(int32_t mode);
 int64_t graphics_set(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages);
