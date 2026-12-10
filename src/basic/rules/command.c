@@ -6,9 +6,9 @@
  * PRINT) have rules of their own. At READY., the commands that take paths
  * (CHDIR, KILL, MKDIR, RMDIR, NAME, FILECOPY, PLAYFILE) take them bare: KILL OLD.TXT
  * is KILL "OLD.TXT", NAME A.TXT, B.TXT is NAME "A.TXT", "B.TXT". A program
- * reads them as FreeBASIC does, and DIR is FreeBASIC's function at READY.
- * too, called and its value let go (AST_DISCARD), as is file.bi's FILECOPY
- * in a program; NEW is no statement, and RUN is no program's: programs
+ * reads them as FreeBASIC does: DIR and file.bi's FILECOPY are functions
+ * there, called and their value let go (AST_DISCARD). At READY. there is
+ * no DIR, as @$ lists the directory; NEW is no statement, and RUN is no program's: programs
  * start at READY.
  */
 #include "basic/builtins.h"
@@ -176,6 +176,9 @@ ast_node_t *rule_command(parser_t *p) {
     node->op         = t.type;
 
     /* A program has FreeBASIC's statements only (see the top). */
+    if (p->prompt && t.type == TOK_DIR) { /* for programs only: @$ lists the directory */
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    }
     if (!p->prompt && t.type == TOK_NEW) {
         parser_raise(p, BASIC_ERR_EXPECTED_IDENTIFIER, t.line);
     }

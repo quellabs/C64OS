@@ -872,6 +872,9 @@ ast_node_t *rule_primary(parser_t *p) {
         missing_operand(p);
     }
     lexer_next(&p->lx);
+    if (p->prompt && t.type == TOK_DIR) { /* for programs only: @$ lists the directory */
+        parser_raise(p, BASIC_ERR_SYNTAX, t.line);
+    }
     if (sig->min > 0 && !token_runtime(t.type) && !token_declared(t.type)) {
         intrinsic_open(p); /* the headers' are declared functions: FILELEN() is a count */
     }

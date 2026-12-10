@@ -12917,7 +12917,6 @@ static void test_drives(void) {
     CHECK(strcmp(prompt_line("CHDIR GAMES: PRINT CURDIR: CHDIR ..: PRINT CURDIR"), "/GAMES\n/\n")
           == 0);
     CHECK(strcmp(prompt_line("VAR device = 8, cd = 2: PRINT device; cd"), " 8 2\n") == 0);
-    CHECK(strcmp(prompt_line("DIR \"*.TXT\": PRINT DIR()"), "SCORES.TXT\n") == 0);
 
     /* ESC stops a listing, and the directory is closed. */
     reset();

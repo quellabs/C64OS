@@ -142,9 +142,11 @@ static void test_simple_statements(void) {
                         "(CHDIR \"games/2024\") (CHDIR \"..\") (CHDIR \"/\")"));
 
     /* CD, DRIVE and DEVICE are names at READY. too (the wedge has @CD and
-     * @#), and DIR is FreeBASIC's function, its value let go. */
+     * @#), and DIR is for programs only (the wedge has @$). */
     CHECK(ready_tree_is("CD x: DRIVE 9: device = 2", "(CALL CD x) (CALL DRIVE 9) (= device 2)"));
-    CHECK(ready_tree_is("DIR \"*.TXT\"", "(DIR \"*.TXT\")"));
+    CHECK(fails("DIR", true, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT DIR(\"*.TXT\")", true, BASIC_ERR_SYNTAX, 1));
+    CHECK(fails("PRINT 1: DIR(\"*.TXT\")", true, BASIC_ERR_SYNTAX, 1));
     CHECK(ready_tree_is("NAME a.txt, games/b.txt: FILECOPY a.txt , \"B\" + x: KILL old.txt",
                         "(NAME \"a.txt\" \"games/b.txt\") (FILECOPY \"a.txt\" (+ \"B\" x)) "
                         "(KILL \"old.txt\")"));
