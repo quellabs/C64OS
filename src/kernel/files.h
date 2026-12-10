@@ -41,13 +41,15 @@ typedef struct {
 /* A task's handles. Handle n (from 1) is open[n - 1]. While a program
  * started with KERNAL_RUN runs, its caller's handles wait in saved
  * (suspended is then true): they are still open. */
-typedef struct {
-    handle_t open[KERNAL_FILES_MAX];
-    handle_t saved[KERNAL_FILES_MAX];
-    bool     suspended;
+typedef struct files {
+    handle_t      open[KERNAL_FILES_MAX];
+    handle_t      saved[KERNAL_FILES_MAX];
+    bool          suspended;
+    struct files *next; /* another task's */
 } files_t;
 
 void files_use(files_t *f);
+void files_add(files_t *f);
 
 void    files_init(void);
 int64_t files_open(const char *path);

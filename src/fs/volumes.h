@@ -30,13 +30,15 @@ typedef struct {
 
 /* Where a task is on the volumes: the selected device (NULL if there are
  * none), and each volume's current directory, "/" or "/GAMES/ELITE". */
-typedef struct {
-    volume_t *selected;
-    char      path[VOLUMES_MAX][VOLUME_PATH_MAX + 1];
+typedef struct places {
+    volume_t      *selected;
+    char           path[VOLUMES_MAX][VOLUME_PATH_MAX + 1];
+    struct places *next; /* another task's */
 } places_t;
 
 void volumes_use(places_t *p);
 void volumes_fresh(places_t *p);
+void volumes_add(places_t *p);
 
 char *volumes_path(const volume_t *volume);
 

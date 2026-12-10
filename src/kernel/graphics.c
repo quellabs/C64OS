@@ -1,8 +1,8 @@
 #include "kernel/graphics.h"
 #include "drivers/video/video.h"
-#include "arch/x86_64/cpu.h"
 #include "drivers/timer.h"
 #include "kernel/console.h"
+#include "kernel/task.h"
 
 static graphics_t *caller; /* the running task's (graphics_use) */
 
@@ -94,7 +94,7 @@ int64_t graphics_copy_text(uint32_t from, uint32_t to) {
 int64_t graphics_sync(void) {
     uint64_t now = timer_ticks();
     while (timer_ticks() == now) {
-        cpu_halt(); /* the tick's refresh runs before the halt ends */
+        tasks_wait(); /* the tick's refresh runs before it returns */
     }
     return 0;
 }

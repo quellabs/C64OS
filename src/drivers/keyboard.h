@@ -29,6 +29,7 @@ typedef struct {
 typedef void (*keyboard_stop_handler_t)(void);
 
 void   keyboard_use(keyboard_t *k);
+void   keyboard_show(keyboard_t *k);
 void   keyboard_push(int key);
 int    keyboard_trygetkey(void);
 void   keyboard_flush(void);

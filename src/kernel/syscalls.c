@@ -4,6 +4,7 @@
 #include "kernel/files.h"
 #include "kernel/graphics.h"
 #include "kernel/programs.h"
+#include "kernel/task.h"
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
@@ -440,8 +441,7 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
 }
 
 /**
- * Handles a system call from a program (the syscall handler registered with
- * usermode_init). Runs with interrupts on, on the kernel stack.
+ * Does what a system call asks.
  *
  * @param number  which KERNAL function (enum kernal_call)
  * @param a1      first argument
@@ -450,8 +450,7 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
  * @param a4      fourth argument
  * @return        the function's result; FAILED for an unknown function
  */
-ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3,
-                                   uint64_t a4) {
+static uint64_t do_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
     if (number <= KERNAL_TICKS) {
         return console_call(number, a1, a2, a3);
     }
@@ -513,4 +512,24 @@ ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, ui
     default:
         return FAILED;
     }
+}
+
+/**
+ * Handles a system call from a program (the syscall handler registered with
+ * usermode_init). Runs with interrupts on, on the task's kernel stack. Other
+ * tasks get their turn when it is done: a program that does little but
+ * calls is hardly ever caught outside one by the timer.
+ *
+ * @param number  which KERNAL function (enum kernal_call)
+ * @param a1      first argument
+ * @param a2      second argument
+ * @param a3      third argument
+ * @param a4      fourth argument
+ * @return        the function's result; FAILED for an unknown function
+ */
+ASM_CALL uint64_t syscall_dispatch(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3,
+                                   uint64_t a4) {
+    uint64_t result = do_call(number, a1, a2, a3, a4);
+    tasks_check();
+    return result;
 }

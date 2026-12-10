@@ -1,5 +1,5 @@
 #include "kernel/console.h"
-#include "arch/x86_64/cpu.h"
+#include "kernel/task.h"
 #include "drivers/keyboard.h"
 #include "drivers/timer.h"
 #include "drivers/video/video.h"
@@ -459,7 +459,7 @@ static void delete_at(uint32_t from) {
 }
 
 /**
- * Waits for the next key, blinking the cursor and sleeping between timer ticks.
+ * Waits for the next key, blinking the cursor and letting other tasks run.
  *
  * @return  an ASCII character or a KEY_* code
  */
@@ -471,7 +471,7 @@ int console_getkey(void) {
             return key;
         }
         blink();
-        cpu_halt(); /* the 60 Hz timer guarantees we wake up again soon */
+        tasks_wait();
     }
 }
 

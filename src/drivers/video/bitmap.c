@@ -15,6 +15,7 @@ static bitmap_t *bm; /* the running task's (bitmap_use) */
 /* Where the bitmap shows on the framebuffer: the area, and for every bitmap
  * column and row the framebuffer offset it starts at (one more at the end). */
 static video_rect_t area;
+static uint32_t     laid_width, laid_height; /* the bitmap size it is for */
 static uint32_t     col_start[SCREEN_BITMAP_MAX + 1];
 static uint32_t     row_start[SCREEN_BITMAP_MAX + 1];
 
@@ -228,8 +229,11 @@ static uint64_t page_bytes(uint32_t width, uint32_t height, uint32_t depth) {
 static void compute_layout(void) {
     video_rect_t t  = video_text_area();
     uint32_t     bw = bm->geometry.width, bh = bm->geometry.height;
-    uint32_t     sx = t.w / bw, sy = t.h / bh;
-    uint32_t     dw, dh;
+
+    laid_width  = bw;
+    laid_height = bh;
+    uint32_t sx = t.w / bw, sy = t.h / bh;
+    uint32_t dw, dh;
 
     if (sx >= 1 && sy >= 1) {
         uint32_t s = sx < sy ? sx : sy;
@@ -250,6 +254,16 @@ static void compute_layout(void) {
     }
     for (uint32_t y = 0; y <= bh; y++) {
         row_start[y] = (uint32_t)((uint64_t)y * dh / bh);
+    }
+}
+
+/**
+ * Works out where the bitmap shows again, if it has another size than the
+ * one shown last.
+ */
+static void check_layout(void) {
+    if (bm->geometry.width != laid_width || bm->geometry.height != laid_height) {
+        compute_layout();
     }
 }
 
@@ -376,9 +390,7 @@ static void take_bitmap(const bitmap_mem_t *fresh, const video_bitmap_t *shape) 
     bm->work = bm->visible     = 0;
     video_regs()->work_page    = 0;
     video_regs()->visible_page = 0;
-    shown_cursor               = VIDEO_NO_CELL;
     bm->cursor_cell            = VIDEO_NO_CELL; /* the old pixels are gone with it */
-    compute_layout();
     if (shape->depth == 8) {
         bitmap_init_palette();
     }
@@ -485,6 +497,7 @@ bool bitmap_native(void) {
  * @return  the area; the border fills the rest of the screen
  */
 video_rect_t bitmap_area(void) {
+    check_layout();
     return area;
 }
 
@@ -684,6 +697,12 @@ void bitmap_refresh(bool full, uint32_t cursor_col, uint32_t cursor_row, bool cu
     if (bm->mem.native) {
         native_refresh(cell);
         return;
+    }
+
+    /* If all is drawn afresh, no cursor is on the screen yet. */
+    check_layout();
+    if (full) {
+        shown_cursor = VIDEO_NO_CELL;
     }
 
     /* A new palette changes every pixel's colour. */

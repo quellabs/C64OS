@@ -29,7 +29,9 @@
  * size and depth, without a border, and nothing is copied or scanned.
  *
  * Every task has screen memory of its own (video_screen_t in its task_t); the
- * functions work on the one video_use named last.
+ * functions work on the one video_use named last, the running task's. The
+ * refresh draws the one video_show named last, the visible task's: the others
+ * go on writing their own, unseen.
  *
  * video.c holds the framebuffer, text memory and the refresh; bitmap.c the
  * bitmap; display.c the graphics card.
@@ -104,7 +106,10 @@ typedef struct {
 } video_screen_t;
 
 void video_boot_screen(video_screen_t *s);
+bool video_new_screen(video_screen_t *s);
 void video_use(video_screen_t *s);
+void video_show(video_screen_t *s);
+void video_show_running(void);
 
 bool                video_init(const framebuffer_t *fb);
 void                video_map_framebuffer(void);

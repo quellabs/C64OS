@@ -46,14 +46,14 @@ static void exception_handler(const interrupt_frame_t *frame) {
 }
 
 /**
- * Stops for good once the screen is running: interrupts stay on, so the
- * 60 Hz refresh still draws what was printed last. The cursor goes, as
+ * Stops this task for good: interrupts stay on, so the 60 Hz refresh still
+ * draws what was printed last, and other tasks go on. The cursor goes, as
  * nothing more can be typed.
  */
 __attribute__((noreturn)) static void stop(void) {
     console_hide_cursor();
     for (;;) {
-        cpu_halt();
+        tasks_wait();
     }
 }
 

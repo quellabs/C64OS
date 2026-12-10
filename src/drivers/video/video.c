@@ -28,7 +28,8 @@ static union {
 
 static screen_cell_t text_ram[MAX_CELLS] __attribute__((aligned(PAGE_SIZE)));
 
-static video_screen_t *screen; /* the running task's (video_use) */
+static video_screen_t *screen;     /* the running task's (video_use) */
+static video_screen_t *on_monitor; /* the visible task's (video_show) */
 
 /* What the framebuffer shows now, to compare screen memory with. */
 static screen_cell_t shown_text[MAX_CELLS];
@@ -42,6 +43,15 @@ static uint64_t       fb_phys;            /* its physical address */
 static uint32_t       pitch;              /* pixels per scan line */
 static uint32_t       cell;               /* cell size in pixels */
 static uint32_t       origin_x, origin_y; /* top-left of the text area */
+
+/**
+ * The size of text memory.
+ *
+ * @return  its bytes
+ */
+static uint64_t text_bytes(void) {
+    return (uint64_t)info.cols * info.rows * sizeof(screen_cell_t);
+}
 
 /**
  * Sets up the screen memory of the first task, which exists from boot. Its
@@ -64,6 +74,51 @@ void video_boot_screen(video_screen_t *s) {
 void video_use(video_screen_t *s) {
     screen = s;
     bitmap_use(&s->bitmap);
+}
+
+/**
+ * Puts a task's screen on the monitor, from the next refresh on.
+ *
+ * @param s  the task's screen; shown until the next call
+ */
+void video_show(video_screen_t *s) {
+    uint64_t flags = cpu_irq_save();
+    on_monitor     = s;
+    shown_valid    = false;
+    cpu_irq_restore(flags);
+}
+
+/**
+ * Puts the running task's screen on the monitor, for the panic screen.
+ */
+void video_show_running(void) {
+    video_show(screen);
+}
+
+/**
+ * Allocates the screen memory of a new task, but for its bitmap, which
+ * comes with video_map.
+ *
+ * @param s  the task's screen, all zero
+ * @return   false, allocating nothing, if there is not enough memory
+ */
+bool video_new_screen(video_screen_t *s) {
+    uint64_t text_pages = text_bytes() / PAGE_SIZE + 1;
+    uint64_t text_phys  = page_alloc(text_pages);
+    uint64_t regs_phys  = text_phys ? page_alloc(1) : 0;
+    if (!regs_phys) {
+        if (text_phys) {
+            page_free(text_phys, text_pages);
+        }
+        return false;
+    }
+
+    s->regs               = phys_to_virt(regs_phys);
+    s->text               = phys_to_virt(text_phys);
+    s->bitmap.cursor_cell = NO_CELL;
+    memset(s->regs, 0, PAGE_SIZE);
+    memset(s->text, 0, text_pages * PAGE_SIZE);
+    return true;
 }
 
 /**
@@ -225,18 +280,11 @@ static uint32_t check_regs(void) {
 }
 
 /**
- * Brings the framebuffer up to date with screen memory: redraws the border
- * if its colour changed, and whatever changed in the memory the mode shows
- * (all of it after a mode switch). Runs on every timer tick; call it
- * directly where interrupts are off, as on the panic screen.
+ * Brings the framebuffer up to date with the screen in use: redraws the
+ * border if its colour changed, and whatever changed in the memory the mode
+ * shows (all of it after a mode switch).
  */
-void video_refresh(void) {
-    static bool busy;
-    if (busy || !fb) {
-        return; /* already running (an interrupt during a direct call), or no screen */
-    }
-    busy = true;
-
+static void refresh_screen(void) {
     /* A native bitmap is a mode of the card's own; anything else shows in
      * the text screen's mode. */
     uint32_t mode   = check_regs();
@@ -263,7 +311,27 @@ void video_refresh(void) {
     }
     shown_mode  = mode;
     shown_valid = true;
-    busy        = false;
+}
+
+/**
+ * Brings the framebuffer up to date with the visible task's screen memory.
+ * Runs on every timer tick; call it directly where interrupts are off, as
+ * on the panic screen.
+ */
+void video_refresh(void) {
+    static bool busy;
+    if (busy || !fb) {
+        return; /* already running (an interrupt during a direct call), or no screen */
+    }
+    busy = true;
+
+    /* Everything here works on the screen in use. The code a tick
+     * interrupts does not go on until the running task's is back. */
+    video_screen_t *running = screen;
+    video_use(on_monitor);
+    refresh_screen();
+    video_use(running);
+    busy = false;
 }
 
 /**
@@ -296,7 +364,6 @@ bool video_init(const framebuffer_t *framebuffer) {
     info.rows = info.rows > MAX_ROWS ? MAX_ROWS : info.rows;
     origin_x  = (info.width - info.cols * cell) / 2;
     origin_y  = (info.height - info.rows * cell) / 2;
-    bitmap_init_palette();
 
     /* Until memmap_init has mapped it write-combining, through the window. */
     fb_phys = framebuffer->base;
@@ -340,10 +407,10 @@ void video_map_framebuffer(void) {
  * height register reads 0).
  */
 void video_map(void) {
-    uint64_t text_bytes = (uint64_t)info.cols * info.rows * sizeof(screen_cell_t);
-
+    bitmap_init_palette();
+    check_regs();
     video_map_public(SCREEN_REGS_BASE, screen->regs, PAGE_SIZE, 0);
-    video_map_public(SCREEN_TEXT_BASE, screen->text, text_bytes, 0);
+    video_map_public(SCREEN_TEXT_BASE, screen->text, text_bytes(), 0);
     video_set_bitmap(info.cols * 8, info.rows * 8, 32, 1, false);
 }
 

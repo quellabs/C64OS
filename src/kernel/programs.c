@@ -104,7 +104,6 @@ void programs_init(void) {
     usermode_init(syscall_dispatch);
     build_kernal_table();
     keyboard_set_stop_handler(programs_stop_check);
-    irq_set_user_hook(programs_stop_check);
 }
 
 /**

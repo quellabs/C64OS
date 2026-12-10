@@ -13,6 +13,7 @@ typedef struct {
 static volume_t  volumes[VOLUMES_MAX];
 static size_t    volume_total;
 static places_t *places; /* where the running task is (volumes_use) */
+static places_t *all;    /* where every task is, linked (volumes_add) */
 
 /**
  * Makes a task's places the ones every function here works on: the running
@@ -31,11 +32,22 @@ void volumes_use(places_t *p) {
  * @param p  the task's places
  */
 void volumes_fresh(places_t *p) {
-    memset(p, 0, sizeof *p);
     for (size_t i = 0; i < VOLUMES_MAX; i++) {
         p->path[i][0] = '/';
+        p->path[i][1] = '\0';
     }
     p->selected = volume_total > 0 ? &volumes[0] : NULL;
+}
+
+/**
+ * Adds a new task's places to the ones looked through for who is in a
+ * directory.
+ *
+ * @param p  the task's places; they stay in the list for good
+ */
+void volumes_add(places_t *p) {
+    p->next = all;
+    all     = p;
 }
 
 /**
@@ -356,8 +368,23 @@ path_result_t volumes_resolve_parent(const volume_t *volume, const char *path, f
 }
 
 /**
- * Whether a directory is the volume's current directory or one above it,
- * which must then not be removed or renamed.
+ * Whether a directory is a current directory or one above it.
+ *
+ * @param current    the current directory's path
+ * @param full_path  the directory's, spelled the same way
+ * @return           true if the current directory is it or lies inside it
+ */
+static bool is_inside(const char *current, const char *full_path) {
+    size_t n = strlen(full_path);
+    if (strlen(current) < n || memcmp(current, full_path, n) != 0) {
+        return false;
+    }
+    return current[n] == '\0' || current[n] == '/' || n == 1;
+}
+
+/**
+ * Whether a directory is any task's current directory on a volume or one
+ * above it, which must then not be removed or renamed.
  *
  * @param volume     the volume
  * @param full_path  the directory's path from the top, as volumes_resolve
@@ -365,12 +392,12 @@ path_result_t volumes_resolve_parent(const volume_t *volume, const char *path, f
  * @return           true if the current directory is it or lies inside it
  */
 bool volumes_in_current_path(const volume_t *volume, const char *full_path) {
-    const char *current = volumes_path(volume);
-    size_t      n       = strlen(full_path);
-    if (strlen(current) < n || memcmp(current, full_path, n) != 0) {
-        return false;
+    for (const places_t *p = all; p; p = p->next) {
+        if (is_inside(p->path[volume->device - VOLUME_FIRST_DEVICE], full_path)) {
+            return true;
+        }
     }
-    return current[n] == '\0' || current[n] == '/' || n == 1;
+    return false;
 }
 
 /**

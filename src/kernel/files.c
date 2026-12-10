@@ -12,6 +12,18 @@
     (KERNAL_ATTR_READ_ONLY | KERNAL_ATTR_HIDDEN | KERNAL_ATTR_SYSTEM | KERNAL_ATTR_DIRECTORY)
 
 static files_t *files; /* the running task's handles (files_use) */
+static files_t *all;   /* every task's, linked (files_add) */
+
+/**
+ * Adds a new task's handles to the ones looked through for who has a file
+ * open.
+ *
+ * @param f  the handles, all free; they stay in the list for good
+ */
+void files_add(files_t *f) {
+    f->next = all;
+    all     = f;
+}
 
 /**
  * Makes a set of handles the one every function here works on: the running
@@ -120,8 +132,8 @@ static bool open_in(const handle_t *list, const volume_t *volume, const fat32_en
 }
 
 /**
- * Whether a file is open, also by the program waiting for the one now
- * running (see files_suspend).
+ * Whether any task has a file open, also as a program waiting for the one
+ * it runs (see files_suspend).
  *
  * @param volume  the file's drive
  * @param entry   the file's entry
@@ -129,24 +141,45 @@ static bool open_in(const handle_t *list, const volume_t *volume, const fat32_en
  * @return        true if it is
  */
 bool files_file_open(const volume_t *volume, const fat32_entry_t *entry, bool any) {
-    return open_in(files->open, volume, entry, any)
-           || (files->suspended && open_in(files->saved, volume, entry, any));
+    for (const files_t *f = all; f; f = f->next) {
+        if (open_in(f->open, volume, entry, any)
+            || (f->suspended && open_in(f->saved, volume, entry, any))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
- * Whether a directory is open for reading its entries, also by the program
- * waiting for the one now running.
+ * Whether a handle in a list is open on a directory.
+ *
+ * @param list       the handles
+ * @param volume     the directory's drive
+ * @param directory  its first cluster
+ * @return           true if one is
+ */
+static bool directory_open_in(const handle_t *list, const volume_t *volume, uint32_t directory) {
+    for (size_t i = 0; i < KERNAL_FILES_MAX; i++) {
+        const handle_t *h = &list[i];
+        if (h->kind == HANDLE_DIRECTORY && h->volume == volume && h->directory == directory) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether any task has a directory open for reading its entries, also as a
+ * program waiting for the one it runs.
  *
  * @param volume     the directory's drive
  * @param directory  its first cluster
  * @return           true if it is
  */
 bool files_directory_open(const volume_t *volume, uint32_t directory) {
-    for (size_t i = 0; i < 2 * KERNAL_FILES_MAX; i++) {
-        const handle_t *h =
-            i < KERNAL_FILES_MAX ? &files->open[i] : &files->saved[i - KERNAL_FILES_MAX];
-        if ((i < KERNAL_FILES_MAX || files->suspended) && h->kind == HANDLE_DIRECTORY
-            && h->volume == volume && h->directory == directory) {
+    for (const files_t *f = all; f; f = f->next) {
+        if (directory_open_in(f->open, volume, directory)
+            || (f->suspended && directory_open_in(f->saved, volume, directory))) {
             return true;
         }
     }

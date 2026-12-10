@@ -243,6 +243,55 @@ usermode_return:
     mov rax, rcx
     ret
 
+;  Tasks: each has a kernel stack of its own. usermode_switch leaves on the
+;  old task's stack all that must survive until it runs again: the registers
+;  a function call keeps, the floating-point and SSE state (the program's:
+;  the kernel's interrupt stubs save only xmm0-5), and the two variables
+;  above, which belong to the task. Then it picks the same up from the new
+;  task's stack. usermode_new_stack (usermode.c) writes one by hand, so the
+;  layout must match its switch_frame_t. Call with interrupts off.
+
+; void usermode_switch(uint64_t *save, uint64_t load)
+global usermode_switch
+usermode_switch:
+    push rbx
+    push rbp
+    push rdi
+    push rsi
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 520                    ; fxsave's 512 bytes, 16-byte aligned
+    o64 fxsave [rsp]
+    push qword [rel kernel_resume_rsp]
+    push qword [rel usermode_tss + 4]
+    mov [rcx], rsp
+
+    mov rsp, rdx
+    pop qword [rel usermode_tss + 4]
+    pop qword [rel kernel_resume_rsp]
+    o64 fxrstor [rsp]
+    add rsp, 520
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rsi
+    pop rdi
+    pop rbp
+    pop rbx
+    ret
+
+; Where a new task starts: usermode_switch returns here, with the function
+; to run in rbx (usermode_new_stack). It must not return.
+global usermode_task_entry
+usermode_task_entry:
+    sti
+    sub rsp, 32                     ; shadow space
+    call rbx
+    ud2
+
 ; System call entry (LSTAR). The KERNAL jump table entries put the number in
 ; EAX and the arguments in R10, RDX, R8, R9. The CPU has put the program's RIP
 ; in RCX and RFLAGS in R11, and cleared IF (SFMASK); RSP is still the

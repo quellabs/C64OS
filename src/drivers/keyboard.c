@@ -2,18 +2,27 @@
 #include "arch/x86_64/cpu.h"
 
 static keyboard_t             *keys;         /* the running task's (keyboard_use) */
+static keyboard_t             *typed;        /* the visible task's (keyboard_show) */
 static keyboard_stop_handler_t stop_handler; /* told when STOP is taken */
 
 static size_t keyboards_added; /* keyboards the drivers found (USB ones) */
 
 /**
- * Makes a key buffer the one keys go into and are taken from: the running
- * task's.
+ * Makes a key buffer the one keys are taken from: the running task's.
  *
  * @param k  the state; kept in use until the next call
  */
 void keyboard_use(keyboard_t *k) {
     keys = k;
+}
+
+/**
+ * Makes a key buffer the one that keys typed go into: the visible task's.
+ *
+ * @param k  the buffer; kept in use until the next call
+ */
+void keyboard_show(keyboard_t *k) {
+    typed = k;
 }
 
 /**
@@ -27,11 +36,11 @@ void keyboard_push(int key) {
      * from setup code): one at a time. */
     uint64_t flags = cpu_irq_save();
 
-    uint8_t next = (keys->head + 1) & (KEYBOARD_BUFFER - 1);
-    if (next != keys->tail) { /* full: drop the key, like the C64's 10-key buffer */
-        keys->buffer[keys->head] = key;
-        keys->head               = next;
-        keys->stop_pending       = keys->stop_pending || key == KEY_STOP;
+    uint8_t next = (typed->head + 1) & (KEYBOARD_BUFFER - 1);
+    if (next != typed->tail) { /* full: drop the key, like the C64's 10-key buffer */
+        typed->buffer[typed->head] = key;
+        typed->head                = next;
+        typed->stop_pending        = typed->stop_pending || key == KEY_STOP;
     }
     cpu_irq_restore(flags);
 }
@@ -70,7 +79,7 @@ void keyboard_flush(void) {
 }
 
 /**
- * Whether STOP (CTRL+ESC) is in the buffer and has not been taken yet.
+ * Whether STOP (CTRL+ESC) is in the running task's buffer and has not been taken yet.
  *
  * @return  true if it is
  */
