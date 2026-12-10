@@ -248,6 +248,16 @@ static KXT_CALL void api_keyboard_add(void) {
 }
 
 /**
+ * Notes that a key went down or up (the API's keyboard_hold).
+ *
+ * @param scancode  the key, in scancode set 1
+ * @param down      true if it went down
+ */
+static KXT_CALL void api_keyboard_hold(uint32_t scancode, bool down) {
+    keyboard_hold(scancode, down);
+}
+
+/**
  * Hands a key press to the keyboard buffer (the API's keyboard_push).
  *
  * @param key  ASCII or KEY_*
@@ -359,4 +369,5 @@ const kxt_api_t kxt_api = {
     .usb_read_config = api_usb_read_config,
     .display_add     = api_display_add,
     .sound_add       = api_sound_add,
+    .keyboard_hold   = api_keyboard_hold,
 };

@@ -472,6 +472,18 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * MULTIKEY(scancode): whether a key is held down.
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      -1 if it is, 0 if not or there is no such key
+ */
+static double multikey(interp_t *in, const ast_node_t *node) {
+    int64_t scancode = eval_integer(in, node->a);
+    return scancode >= 0 && scancode < 128 && in->io->key_down(in->io, (uint32_t)scancode) ? -1 : 0;
+}
+
+/**
  * The functions on numbers, strings and the machine that give a number.
  *
  * @param in    the interpreter
@@ -517,6 +529,8 @@ static double number_function(interp_t *in, const ast_node_t *node) {
         return music_playing(in, node);
     case TOK_PLAYFILE:
         return music_play_file(in, node);
+    case TOK_MULTIKEY:
+        return multikey(in, node);
     case TOK_FILEEXISTS:
         return file_exists(in, node);
     case TOK_FILELEN:

@@ -81,6 +81,7 @@ enum kernal_call {
                            track KERNAL_TRACKS: files that play */
     KERNAL_SILENCE,     /* int64 silence(void): end all sound of this screen: 0 */
     KERNAL_PLAY_FILE,   /* int64 play_file(const char *path): play a .MID or .WAV: 0, or an error */
+    KERNAL_KEY_DOWN,    /* int key_down(uint32 scancode): 1 if the key is held down, else 0 */
     KERNAL_CALL_COUNT
 };
 

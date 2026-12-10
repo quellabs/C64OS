@@ -186,6 +186,17 @@ static inline int k_trykey(void) {
 }
 
 /**
+ * Whether a key is held down now, for games. No key is while another
+ * screen is on the monitor.
+ *
+ * @param scancode  the key, by its number in scancode set 1 (FreeBASIC's SC_ values)
+ * @return          1 if it is, else 0
+ */
+static inline int k_key_down(uint32_t scancode) {
+    return KERNAL_FUNCTION(int, KERNAL_KEY_DOWN, (uint32_t))(scancode);
+}
+
+/**
  * Lets the user type a line with the screen editor, from the cursor on (a
  * prompt printed before is not part of it), until RETURN.
  *

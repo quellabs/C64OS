@@ -133,7 +133,7 @@ Version 2 has:
 | time | `ticks` (60 a second), `delay_ms`, `add_tick_hook` (polling) |
 | requests | `begin_io`, `do_io`, `reply` (below) |
 | block | `drive_add`; `bounce_io`, which serves a read or write through the extension's bounce buffer, chunk by chunk |
-| input | `keyboard_add`, `keyboard_push` |
+| input | `keyboard_add`, `keyboard_push`; `keyboard_hold` (version 5): a key, by its number in scancode set 1, went down or up |
 | USB | `usb_add` (for host controller extensions); `usb_control`, `usb_request`, `usb_read_config` (control transfers, for class extensions) |
 | display (version 2) | `display_add`: the KERNAL shows its screen on the card from then on |
 | display (version 3) | `display_t` also has the card's `model`, its `depths` and the `sizes` it calls its modes, for `SHOW DISPLAY` and `SCREENLIST`; the KERNAL lists those that fit in its memory |
@@ -210,7 +210,7 @@ Every subsystem has its commands:
 | Subsystem | Commands to the extension | What the extension tells the subsystem |
 |---|---|---|
 | block (`drives.c`) | `CMD_READ`, `CMD_WRITE`, `CMD_FLUSH` | a drive was added, with its size and model |
-| input | none yet (later: keyboard lights) | a keyboard was found; key presses |
+| input | none yet (later: keyboard lights) | a keyboard was found; key presses; which keys are down |
 | USB, to a host controller | `CMD_USB_CONTROL`, `CMD_USB_BULK_OPEN`, `CMD_USB_BULK_IN`, `CMD_USB_BULK_OUT`, `CMD_USB_INTERRUPT_OPEN`, `CMD_USB_INTERRUPT_IN`; from a hub's extension `CMD_USB_SET_HUB`, `CMD_USB_ATTACH` (set up the device on a hub port) | a device was given an address |
 | display (docs/display.md) | `CMD_DISPLAY_SET_MODE`, `CMD_DISPLAY_PALETTE` | a card was found: where VRAM is, how large, the largest mode |
 

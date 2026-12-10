@@ -529,6 +529,8 @@ static uint64_t do_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, 
         return 0;
     case KERNAL_PLAY_FILE:
         return (uint64_t)play_file(a1);
+    case KERNAL_KEY_DOWN:
+        return a1 < KEYBOARD_CODES && keyboard_held((uint32_t)a1);
     case KERNAL_SOUND:
         return sound_tone((uint32_t)a1, (uint32_t)a2) ? 0 : (uint64_t)KERNAL_ERR_BAD_ARGUMENT;
     case KERNAL_CURSOR_SHOW:

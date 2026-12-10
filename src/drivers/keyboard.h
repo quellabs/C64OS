@@ -4,6 +4,8 @@
  * Drivers (currently PS/2, see ps2kbd.c) translate their scancodes and call
  * keyboard_push() from their interrupt handler; the rest of the system reads
  * ASCII for printable keys and KEY_* codes (shared/keys.h) for the others.
+ * Drivers also say which keys are down (keyboard_hold), by their number in
+ * scancode set 1, for games.
  * STOP (CTRL+ESC) is also noted apart, so the kernel can end a running
  * program that never reads the keyboard (programs.c).
  */
@@ -15,7 +17,8 @@
 #include <stdint.h>
 #include "shared/keys.h"
 
-#define KEYBOARD_BUFFER 64 /* keys; a power of two */
+#define KEYBOARD_BUFFER 64  /* keys; a power of two */
+#define KEYBOARD_CODES  128 /* scancodes */
 
 /* A task's key buffer. Producers (the keyboard drivers) and one consumer
  * (the task): each index is written by one side only. Producers take
@@ -33,6 +36,8 @@ typedef void (*keyboard_screen_handler_t)(int key);
 void   keyboard_use(keyboard_t *k);
 void   keyboard_show(keyboard_t *k);
 void   keyboard_push(int key);
+void   keyboard_hold(uint32_t scancode, bool down);
+bool   keyboard_held(uint32_t scancode);
 int    keyboard_trygetkey(void);
 void   keyboard_flush(void);
 bool   keyboard_stop_pending(void);

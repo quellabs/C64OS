@@ -7066,6 +7066,13 @@ static void test_pages(void) {
     CHECK(prints("SCREEN 13\nSCREENSYNC\nPRINT SCREENSYNC(); ERR",
                  "<GFX 320x200x8><MODE 1><00000F/000000><SYNC><SYNC> 0 0\n"));
 
+    /* MULTIKEY: -1 for a key held down; a statement lets it go. */
+    CHECK(prints("PRINT MULTIKEY(&h39); MULTIKEY(1); MULTIKEY(-1); MULTIKEY(1000)\nMULTIKEY(1)\n"
+                 "PRINT LEN(MULTIKEY(1))",
+                 "-1 0 0 0\n 4\n"));
+    CHECK(prints("TYPE T\nmultikey AS LONG = 4\nEND TYPE\nDIM v AS T\nPRINT v.multikey", " 4\n"));
+    CHECK(stops("PRINT MULTIKEY(\"A\")", BASIC_ERR_TYPE_MISMATCH, 1));
+
     /* BEEP is a tone; a run-time procedure, so its name is free for fields. */
     CHECK(prints("BEEP\nBEEP()\nPRINT 1", "<SOUND 1000 250><SOUND 1000 250> 1\n"));
     CHECK(prints("TYPE T\nbeep AS LONG\nEND TYPE\nDIM v AS T\nv.beep = 3\nPRINT v.beep", " 3\n"));

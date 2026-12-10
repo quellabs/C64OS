@@ -175,6 +175,7 @@
     X(MOD, "MOD")                   \
     X(MONTH, "MONTH")               \
     X(MONTHNAME, "MONTHNAME")       \
+    X(MULTIKEY, "MULTIKEY")         \
     X(NAME, "NAME")                 \
     X(NAMESPACE, "NAMESPACE")       \
     X(NEW, "NEW")                   \

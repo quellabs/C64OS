@@ -133,7 +133,7 @@ Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BEEP`, `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `DATE`, `EOF`, `FLIP`, `FRE`, `FREEFILE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`,
 `INP`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
-`MKDIR`, `OCT`, `OUT`, `PCOPY`, `PMAP`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
+`MKDIR`, `MULTIKEY`, `OCT`, `OUT`, `PCOPY`, `PMAP`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
 `SCREENCOPY`, `SCREENINFO`, `SCREENLIST`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`,
 `SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
@@ -2548,6 +2548,7 @@ area: it is shut off while the program runs.
 | `LINE INPUT "PROMPT"; s` | a whole line, commas included; the prompt may be any string (`LINE INPUT name + ": ", s`); `;` after it adds `? `, `,` adds nothing, and without a prompt nothing is printed |
 | `INPUT; ...`, `LINE INPUT; ...` | the same, but the cursor stays just after what was typed instead of going to the next line |
 | `INKEY` | the key pressed, or `""` if none; does not wait |
+| `MULTIKEY(scancode)` | whether a key is held down now: -1 if it is, else 0 (below) |
 | `BEEP` | a short tone (1000 Hz, a quarter of a second), and waits for its end |
 | `SLEEP` / `SLEEP ms` | waits for a key / for ms milliseconds or a key |
 
@@ -2567,6 +2568,26 @@ member procedure or property, `?EXPECTED IDENTIFIER ERROR` (`READ` of a
 string `CONST`: `?CANNOT MODIFY A CONSTANT ERROR`, where FreeBASIC's
 program crashes writing into the constant).
 `SLEEP` leaves the key that ends it for `INKEY`.
+
+`MULTIKEY` is for games: any number of keys can be held at once, and it
+does not wait for a key to repeat. It takes a key's scancode, which
+FreeBASIC's `fbgfx.bi` has names for:
+
+```basic
+#INCLUDE "fbgfx.bi"
+DIM x AS INTEGER = 160
+DO
+    IF MULTIKEY(FB.SC_LEFT) THEN x -= 1
+    IF MULTIKEY(FB.SC_RIGHT) THEN x += 1
+    LOCATE 1, 1: PRINT x;
+    SLEEP 10
+LOOP UNTIL MULTIKEY(FB.SC_ESCAPE)
+```
+
+Keys that mean the same share a scancode: left and right Ctrl, or the cursor
+keys and those on the keypad. Left and right Shift have one each. While
+another screen is shown no key is held. The keys pressed still reach `INKEY`
+as well: empty it at the end of a game (`WHILE INKEY <> "": WEND`).
 
 ## Drives and files
 

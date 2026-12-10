@@ -11,6 +11,7 @@
  * pressed. Keys go to the KERNAL's key buffer as the PS/2 extension puts
  * them there: a US layout with Shift and Caps Lock, ESC as KEY_CLEAR,
  * Ctrl with a letter as KEY_CTRL, Alt with a function key as KEY_SCREEN.
+ * Which keys are down is told to it as well, as scancodes (hold_changes).
  * USB keyboards do not repeat keys themselves, so a held key is repeated
  * here, on the timer tick: after half a second, 30 times a second.
  */
@@ -57,6 +58,31 @@ static const char keymap_normal[] =
 static const char keymap_shift[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "!@#$%^&*()"
     "\r\x1b\b\t " "_+{}||:\"~<>?";
+// clang-format on
+
+/* Usage IDs 0x04-0x65 as scancodes of set 1, as a PS/2 keyboard's: keys
+ * that mean the same share one. 0: none. */
+// clang-format off
+static const uint8_t scancodes[] = {
+    0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, /* A-M */
+    0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C, /* N-Z */
+    0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,                   /* 1-0 */
+    0x1C, 0x01, 0x0E, 0x0F, 0x39,                   /* Return, ESC, backspace, Tab, space */
+    0x0C, 0x0D, 0x1A, 0x1B, 0x2B, 0x2B, 0x27, 0x28, 0x29, 0x33, 0x34, 0x35, /* - to / */
+    0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, /* Caps Lock, F1-F10 */
+    0x57, 0x58, 0x00, 0x46, 0x00,       /* F11, F12, Print Screen, Scroll Lock, Pause */
+    0x52, 0x47, 0x49, 0x53, 0x4F, 0x51, /* Insert, Home, Page Up, Delete, End, Page Down */
+    0x4D, 0x4B, 0x50, 0x48,             /* right, left, down, up */
+    0x45, 0x35, 0x37, 0x0C, 0x4E, 0x1C, /* Num Lock; on the keypad: / * - + Enter */
+    0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49, 0x52, 0x53, /* its 1-9, 0 and . */
+    0x56, 0x5D,                         /* the extra key next to Shift, the menu key */
+};
+
+/* The modifiers' scancodes, by their bit in a report: Ctrl, Shift, Alt and
+ * Windows, left and then right. */
+static const uint8_t modifier_scancodes[] = {
+    0x1D, 0x2A, 0x38, 0x5B, 0x1D, 0x36, 0x38, 0x5C,
+};
 // clang-format on
 
 /* What one keyboard last reported, the key it is repeating, and the
@@ -181,6 +207,42 @@ static void press(keyboard_t *k, uint8_t usage) {
 }
 
 /**
+ * Tells the KERNAL that a key went down or up.
+ *
+ * @param usage  the key's usage ID; one without a scancode is ignored
+ * @param down   true if it went down
+ */
+static void hold(uint8_t usage, bool down) {
+    if (usage >= USAGE_FIRST && usage - USAGE_FIRST < (int)sizeof scancodes
+        && scancodes[usage - USAGE_FIRST]) {
+        api->keyboard_hold(scancodes[usage - USAGE_FIRST], down);
+    }
+}
+
+/**
+ * Tells the KERNAL which keys went down or up since the last report.
+ *
+ * @param k     the keyboard, with what it reported last
+ * @param data  the new report
+ */
+static void hold_changes(const keyboard_t *k, const uint8_t *data) {
+    for (int i = 0; i < 8; i++) {
+        if ((k->modifiers ^ data[0]) >> i & 1) {
+            api->keyboard_hold(modifier_scancodes[i], data[0] >> i & 1);
+        }
+    }
+
+    for (int i = 0; i < 6; i++) {
+        if (!holds(data + 2, k->held[i])) {
+            hold(k->held[i], false);
+        }
+        if (!holds(k->held, data[2 + i])) {
+            hold(data[2 + i], true);
+        }
+    }
+}
+
+/**
  * Takes in a boot report: byte 0 the modifiers, byte 1 reserved, bytes 2-7
  * the keys held. Keys that were not held before have just been pressed.
  *
@@ -193,6 +255,7 @@ static void keyboard_report(keyboard_t *k, const uint8_t *data, uint64_t length)
         return; /* too many keys at once: keep the last state */
     }
 
+    hold_changes(k, data);
     k->modifiers = data[0];
     for (int i = 2; i < 8; i++) {
         if (data[i] >= USAGE_FIRST && !holds(k->held, data[i])) {
@@ -210,13 +273,16 @@ static void keyboard_report(keyboard_t *k, const uint8_t *data, uint64_t length)
 /**
  * The reply to a keyboard's waiting request: a report came in. Takes it
  * in and sends the request again, to wait for the next. After a failure
- * the host controller has closed the endpoint, and the keyboard is quiet.
+ * the host controller has closed the endpoint, and the keyboard is quiet:
+ * its keys are let go.
  *
  * @param request  the request (its user is the keyboard)
  */
 static KXT_CALL void report_came(io_request_t *request) {
-    keyboard_t *k = request->user;
+    static const uint8_t nothing[8];
+    keyboard_t          *k = request->user;
     if (request->error != IO_OK) {
+        keyboard_report(k, nothing, sizeof nothing);
         return;
     }
     keyboard_report(k, k->report, request->actual);

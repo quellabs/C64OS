@@ -6,6 +6,10 @@ static keyboard_t               *typed;          /* the visible task's (keyboard
 static keyboard_stop_handler_t   stop_handler;   /* told when STOP is taken */
 static keyboard_screen_handler_t screen_handler; /* told of keys that choose a screen */
 
+/* How many keys of each scancode are down: left and right Ctrl have the
+ * same one, and so have the same keys of two keyboards. */
+static uint8_t held[KEYBOARD_CODES];
+
 static size_t keyboards_added; /* keyboards the drivers found (USB ones) */
 
 /**
@@ -50,8 +54,44 @@ void keyboard_push(int key) {
         typed->buffer[typed->head] = key;
         typed->head                = next;
         typed->stop_pending        = typed->stop_pending || key == KEY_STOP;
+    } else if (key == KEY_STOP) {
+        /* STOP is never dropped: it takes the place of the newest key. */
+        typed->buffer[(typed->head - 1) & (KEYBOARD_BUFFER - 1)] = key;
+        typed->stop_pending                                      = true;
     }
     cpu_irq_restore(flags);
+}
+
+/**
+ * Notes that a key went down or up. For keyboard drivers, which must call
+ * it once for each: not again as the key repeats.
+ *
+ * @param scancode  the key, in scancode set 1
+ * @param down      true if it went down
+ */
+void keyboard_hold(uint32_t scancode, bool down) {
+    if (scancode >= KEYBOARD_CODES) {
+        return;
+    }
+
+    uint64_t flags = cpu_irq_save();
+    if (down && held[scancode] < UINT8_MAX) {
+        held[scancode]++;
+    } else if (!down && held[scancode] > 0) {
+        held[scancode]--;
+    }
+    cpu_irq_restore(flags);
+}
+
+/**
+ * Whether a key is down, for the running task: to one that is not on the
+ * monitor none is.
+ *
+ * @param scancode  the key, in scancode set 1
+ * @return          true if it is
+ */
+bool keyboard_held(uint32_t scancode) {
+    return keys == typed && scancode < KEYBOARD_CODES && held[scancode] > 0;
 }
 
 /**

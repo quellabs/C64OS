@@ -127,6 +127,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 45 | `k_playing(track)` | how many messages are waiting on a track; 0 once its music has ended. Track `KERNAL_TRACKS`: how many files play |
 | 46 | `k_silence()` | end all sound, and make every channel a piano again |
 | 47 | `k_play_file(path)` | play a tune (`.MID`) or recorded sound (`.WAV`) in the background; another file is `KERNAL_ERR_NOT_SOUND` |
+| 48 | `k_key_down(scancode)` | 1 if a key is held down now, by its number in scancode set 1 (`0x39` is the space bar); 0 if not, or if another screen is shown |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,

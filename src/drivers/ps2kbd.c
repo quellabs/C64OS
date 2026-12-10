@@ -41,12 +41,18 @@ static const char keymap_shift[] =
 #define SC_F11      0x57
 #define SC_F12      0x58
 #define SC_RELEASE  0x80
+#define SC_PADMINUS 0x4A /* counts as the other minus (note_key) */
+#define SC_MINUS    0x0C
 
 static bool shift_left, shift_right, caps_lock;
 static bool ctrl_left, ctrl_right;
 static bool alt_left, alt_right;
 static bool extended;   /* previous byte was the 0xE0 prefix */
 static int  skip_bytes; /* remaining bytes of a Pause (0xE1) sequence */
+
+/* The keys that are down, without and with the 0xE0 prefix: the keyboard
+ * sends a held key's scancode again and again. */
+static bool down[2][SC_RELEASE];
 
 /**
  * Waits until the controller can accept a byte (its input buffer is empty).
@@ -196,6 +202,35 @@ static void handle_extended(uint8_t code, bool released) {
 }
 
 /**
+ * Whether an 0xE0 pair's second byte is one of the keys FreeBASIC's
+ * MULTIKEY knows (fbgfx.bi): the ones that share their scancode with a
+ * plain key that means the same, and the Windows keys. Not the fake Shifts
+ * around them, nor Print Screen.
+ *
+ * @param code  the scancode without its release bit
+ * @return      true if it is
+ */
+static bool extended_held(uint8_t code) {
+    return code == 0x1C || code == SC_CTRL || code == 0x35 || code == SC_ALT
+           || (code >= 0x47 && code <= 0x53) || (code >= 0x5B && code <= 0x5D);
+}
+
+/**
+ * Tells the KERNAL which keys are down (keyboard_hold).
+ *
+ * @param code      the scancode without its release bit
+ * @param prefixed  whether 0xE0 came before it
+ * @param released  whether the key was released
+ */
+static void note_key(uint8_t code, bool prefixed, bool released) {
+    if (down[prefixed][code] == !released || (prefixed && !extended_held(code))) {
+        return;
+    }
+    down[prefixed][code] = !released;
+    keyboard_hold(code == SC_PADMINUS ? SC_MINUS : code, !released);
+}
+
+/**
  * Keeps track of Shift, Ctrl, Alt and Caps Lock.
  *
  * @param code      the scancode without its release bit
@@ -276,6 +311,7 @@ static void handle_scancode(uint8_t sc) {
     }
     bool    released = sc & SC_RELEASE;
     uint8_t code     = sc & ~SC_RELEASE;
+    note_key(code, extended, released);
 
     if (extended) {
         extended = false;

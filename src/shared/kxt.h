@@ -22,8 +22,9 @@
 #include <stdint.h>
 
 #define KXT_MAGIC 0x58343653u /* "S64X", in the tag */
-/* 2: display_add; 3: display_t lists its modes; 4: sound_add */
-#define KXT_API_VERSION 4
+/* 2: display_add; 3: display_t lists its modes; 4: sound_add;
+ * 5: keyboard_hold */
+#define KXT_API_VERSION 5
 #define KXT_TICKS_HZ    60 /* timer ticks per second (api->ticks) */
 
 /* The calling convention of every function the KERNAL and an extension call
@@ -307,6 +308,10 @@ typedef struct {
     /* Sound (version 4): hardware that plays it. The KERNAL plays its sound
      * on it from then on (false: it has some already). */
     bool(KXT_CALL *sound_add)(device_t *device, sound_t *sound);
+
+    /* Input (version 5): a key, by its number in scancode set 1, went down
+     * or up; once for each, however long it is held. */
+    void(KXT_CALL *keyboard_hold)(uint32_t scancode, bool down);
 } kxt_api_t;
 
 /* ---- The tag ------------------------------------------------------------ */

@@ -163,6 +163,18 @@ static int io_get_key(basic_io_t *io) {
 }
 
 /**
+ * Whether a key is held down: the space bar always is.
+ *
+ * @param io        the machine
+ * @param scancode  the key, in scancode set 1
+ * @return          true if it is
+ */
+static bool io_key_down(basic_io_t *io, uint32_t scancode) {
+    (void)io;
+    return scancode == 0x39;
+}
+
+/**
  * Where the cursor is.
  *
  * @param io  the machine
@@ -680,6 +692,7 @@ basic_io_t machine_io = {
     .read_line   = io_read_line,
     .get_key     = io_get_key,
     .try_key     = io_try_key,
+    .key_down    = io_key_down,
     .cursor_get  = io_cursor_get,
     .cursor_set  = io_cursor_set,
     .cursor_show = io_cursor_show,

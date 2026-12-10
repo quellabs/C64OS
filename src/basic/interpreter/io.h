@@ -27,8 +27,10 @@ struct basic_io {
      * cursor goes to the next row, or with stay just after the text. */
     int (*read_line)(basic_io_t *io, char *buf, int size, bool stay);
     /* The next key: waiting for one, or KEY_NONE if none is pressed. */
-    int  (*get_key)(basic_io_t *io);
-    int  (*try_key)(basic_io_t *io);
+    int (*get_key)(basic_io_t *io);
+    int (*try_key)(basic_io_t *io);
+    /* Whether a key is held down, by its number in scancode set 1. */
+    bool (*key_down)(basic_io_t *io, uint32_t scancode);
     void (*cursor_get)(basic_io_t *io, int *col, int *row);
     /* Moves the cursor; returns -1 if the place is off the screen. */
     int (*cursor_set)(basic_io_t *io, int col, int row);

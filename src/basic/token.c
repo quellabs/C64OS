@@ -534,6 +534,7 @@ bool token_runtime(token_type_t type) {
     case TOK_FLIP:
     case TOK_PCOPY:
     case TOK_INP:
+    case TOK_MULTIKEY:
     case TOK_OUT:
     case TOK_WAIT:
     case TOK_ERFN:

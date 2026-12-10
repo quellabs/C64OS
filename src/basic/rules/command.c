@@ -139,8 +139,8 @@ void rule_command_values(parser_t *p, ast_node_t *node) {
 }
 
 /**
- * Whether a command is a function of the pages or the ports called as a
- * statement: SCREENSET, FLIP, OUT and the others give a LONG in fbc, which
+ * Whether a command is a function of the pages, the ports or the keyboard
+ * called as a statement: SCREENSET, FLIP, OUT, MULTIKEY and the others give a LONG in fbc, which
  * the statement lets go.
  *
  * @param type  the keyword
@@ -155,6 +155,7 @@ static bool called_function(token_type_t type) {
     case TOK_SCREENSYNC:
     case TOK_OUT:
     case TOK_WAIT:
+    case TOK_MULTIKEY:
         return true;
     default:
         return false;
