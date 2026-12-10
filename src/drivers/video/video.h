@@ -26,7 +26,8 @@
  * With a display extension (docs/display.md) the screen moves into the
  * graphics card's memory, and a bitmap the card can show as a mode of its
  * own (a native bitmap) is that memory: shown, the card switches to its
- * size and depth, without a border, and nothing is copied or scanned.
+ * size and depth, without a border, and nothing is copied or scanned. Only
+ * the visible task's is there: the others' wait in RAM (bitmap_to_front).
  *
  * Every task has screen memory of its own (video_screen_t in its task_t); the
  * functions work on the one video_use named last, the running task's. The
@@ -72,10 +73,12 @@ typedef struct {
 /* The memory behind one bitmap: its pixels, every page one after another,
  * a copy of what the screen shows of the visible page (only the refresh
  * uses it), and the characters drawn into each page. A native bitmap's
- * pixels are the graphics card's memory, shown as they are, with no copy.
+ * pixels are the graphics card's memory, shown as they are, with no copy,
+ * while its screen is on the monitor, and RAM while another is.
  * Sizes are in memory pages (PAGE_SIZE). */
 typedef struct {
-    uint8_t       *ram;
+    uint8_t       *ram;  /* where the pixels are now: home, or the card's memory */
+    uint8_t       *home; /* RAM for them */
     uint8_t       *shown;
     screen_cell_t *cells;
     uint64_t       ram_pages, shown_pages, cell_pages;
@@ -103,6 +106,7 @@ typedef struct {
     screen_regs_t *regs; /* one page */
     screen_cell_t *text;
     bitmap_t       bitmap;
+    uint64_t       space; /* the address space they are mapped in (paging_space) */
 } video_screen_t;
 
 void video_boot_screen(video_screen_t *s);

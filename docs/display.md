@@ -228,11 +228,14 @@ When a program ends, its caller's mode and bitmap come back the same way.
   program itself, the pages being its memory; `KERNAL_TEXT_COPY` copies
   the text printed on the page, which the KERNAL keeps.
 
-## Each program its own screen (milestone 5)
+## Each program its own screen
 
-Every program will have its own text memory and bitmap, at the same
-addresses. The visible program's native bitmap is VRAM and its mode is the
-card's mode; every other program's bitmap is RAM, offscreen. Switching
-programs copies the outgoing bitmap from VRAM into its RAM and the incoming
-one into VRAM, then sets the incoming one's mode: one copy each way per
-switch, as with the GOP driver above.
+Each of the twelve screens (Alt+F1 to F12) has its own text memory, bitmap
+and palette, at the same addresses. The visible screen's native bitmap is
+VRAM and its mode is the card's mode; every other screen's is RAM, where its
+program goes on drawing without noticing. Switching screens copies the
+outgoing bitmap from VRAM into its RAM and the incoming one into VRAM, maps
+`0xD0000000` of each to where its pixels are now, then sets the incoming
+one's mode: one copy each way per switch. A native bitmap's RAM is set aside
+when it is made, so a switch cannot run out of memory. It happens in the
+refresh, on the timer tick, with interrupts off.

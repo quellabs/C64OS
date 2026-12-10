@@ -35,6 +35,7 @@ static video_screen_t *on_monitor; /* the visible task's (video_show) */
 static screen_cell_t shown_text[MAX_CELLS];
 static uint32_t      shown_mode, shown_border, shown_cursor = NO_CELL;
 static bool          shown_valid; /* false: redraw everything next frame */
+static volatile bool held;        /* no refresh now (video_hold) */
 
 static video_info_t   info;
 static pixel_format_t format;
@@ -89,6 +90,7 @@ void video_show(video_screen_t *s) {
  * Puts the running task's screen on the monitor, for the panic screen.
  */
 void video_show_running(void) {
+    held = false;
     video_show(screen);
 }
 
@@ -317,7 +319,7 @@ static void refresh_screen(void) {
  */
 void video_refresh(void) {
     static bool busy;
-    if (busy || !fb) {
+    if (busy || held || !fb) {
         return; /* already running (an interrupt during a direct call), or no screen */
     }
     busy = true;
@@ -334,6 +336,7 @@ void video_refresh(void) {
     if (showing != drawn) {
         drawn       = showing;
         shown_valid = false;
+        bitmap_to_front(showing);
     }
     refresh_screen();
     video_use(running);
@@ -413,6 +416,7 @@ void video_map_framebuffer(void) {
  * height register reads 0).
  */
 void video_map(void) {
+    screen->space = paging_space();
     bitmap_init_palette();
     check_regs();
     video_map_public(SCREEN_REGS_BASE, screen->regs, PAGE_SIZE, 0);
@@ -497,6 +501,16 @@ video_rect_t video_text_area(void) {
  */
 void video_invalidate(void) {
     shown_valid = false;
+}
+
+/**
+ * Holds back the refresh, and with it a switch to another screen, while a
+ * bitmap and its mapping are changed.
+ *
+ * @param hold  true to hold it back, false to let it go on
+ */
+void video_hold(bool hold) {
+    held = hold;
 }
 
 /**

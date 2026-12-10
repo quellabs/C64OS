@@ -10,7 +10,8 @@
 _Static_assert((uint64_t)SCREEN_BITMAP_MAX * SCREEN_BITMAP_MAX * 4 <= SCREEN_BITMAP_ROOM,
                "bitmap too big");
 
-static bitmap_t *bm; /* the running task's (bitmap_use) */
+static bitmap_t       *bm;    /* the running task's (bitmap_use) */
+static video_screen_t *front; /* the one whose native bitmap is on the card (bitmap_to_front) */
 
 /* Where the bitmap shows on the framebuffer: the area, and for every bitmap
  * column and row the framebuffer offset it starts at (one more at the end). */
@@ -285,14 +286,13 @@ static void *alloc_zeroed(uint64_t pages) {
 }
 
 /**
- * Gives back the memory behind a bitmap, whatever part of it there is. The
- * graphics card's memory is not given back: it is not RAM.
+ * Gives back the RAM behind a bitmap, whatever part of it there is.
  *
  * @param m  the memory, emptied afterwards
  */
 static void free_mem(bitmap_mem_t *m) {
-    if (m->ram && !m->native) {
-        page_free(virt_to_phys(m->ram), m->ram_pages);
+    if (m->home) {
+        page_free(virt_to_phys(m->home), m->ram_pages);
     }
     if (m->shown) {
         page_free(virt_to_phys(m->shown), m->shown_pages);
@@ -304,15 +304,16 @@ static void free_mem(bitmap_mem_t *m) {
 }
 
 /**
- * Allocates the memory for a bitmap: room for its characters, and its
- * pixels: the start of the card's memory, cleared, for a native bitmap,
- * otherwise RAM with the refresh's copy of one page.
+ * Allocates the memory for a bitmap: room for its characters, and RAM for
+ * its pixels, which a native bitmap whose screen is on the monitor has at
+ * the start of the card's memory, cleared, instead. Any other bitmap also
+ * gets the refresh's copy of one page.
  *
  * @param m       receives the memory
  * @param size    bytes from one page to the next, whole memory pages
  * @param pages   how many pages
  * @param cells   character cells on a page
- * @param native  whether the pixels are the card's memory
+ * @param native  whether the card can show it as a mode of its own
  * @return        false, allocating nothing, if there is not enough memory
  */
 static bool alloc_mem(bitmap_mem_t *m, uint64_t size, uint32_t pages, uint64_t cells, bool native) {
@@ -321,21 +322,18 @@ static bool alloc_mem(bitmap_mem_t *m, uint64_t size, uint32_t pages, uint64_t c
     m->ram_pages   = m->shown_pages * pages;
     m->cell_pages  = (cells * pages * sizeof(screen_cell_t) + PAGE_SIZE - 1) / PAGE_SIZE;
     m->cells       = alloc_zeroed(m->cell_pages);
-    if (!m->cells) {
+    m->home        = alloc_zeroed(m->ram_pages);
+    m->shown       = native ? NULL : alloc_zeroed(m->shown_pages);
+    if (!m->cells || !m->home || (!native && !m->shown)) {
+        free_mem(m);
         return false;
     }
 
-    if (native) {
-        m->native = true;
-        m->ram    = display_vram();
+    m->native = native;
+    m->ram    = m->home;
+    if (native && front && bm == &front->bitmap) {
+        m->ram = display_vram();
         memset(m->ram, 0, m->ram_pages * PAGE_SIZE);
-        return true;
-    }
-    m->ram   = alloc_zeroed(m->ram_pages);
-    m->shown = m->ram ? alloc_zeroed(m->shown_pages) : NULL;
-    if (!m->shown) {
-        free_mem(m);
-        return false;
     }
     return true;
 }
@@ -350,6 +348,68 @@ static void unmap_public(uint64_t pages) {
         uint64_t phys;
         paging_unmap(SCREEN_BITMAP_BASE + i * PAGE_SIZE, &phys);
     }
+}
+
+/**
+ * Maps a bitmap's pixels at their public address, in the address space in
+ * use: the card's memory write-combining.
+ *
+ * @param m  the bitmap's memory
+ */
+static void map_public(const bitmap_mem_t *m) {
+    video_map_public(SCREEN_BITMAP_BASE, m->ram, m->ram_pages * PAGE_SIZE,
+                     m->ram == m->home ? 0 : PAGE_WC);
+}
+
+/**
+ * Moves a native bitmap's pixels, all its pages, between the card's memory
+ * and its RAM. Its program finds them at the same address as before. Call
+ * with interrupts off.
+ *
+ * @param s   the screen whose bitmap it is; one that is not native stays
+ * @param to  where they go: the card's memory, or mem.home
+ */
+static void move_pixels(video_screen_t *s, uint8_t *to) {
+    bitmap_mem_t *m = &s->bitmap.mem;
+    if (!m->native || m->ram == to) {
+        return;
+    }
+    memcpy(to, m->ram, m->ram_pages * PAGE_SIZE);
+    m->ram = to;
+
+    /* The same pages mapped elsewhere: no page table is missing. */
+    uint64_t space = paging_space();
+    paging_space_use(s->space);
+    unmap_public(m->ram_pages);
+    map_public(m);
+    paging_space_use(space);
+}
+
+/**
+ * Makes a screen the one whose native bitmap is in the graphics card's
+ * memory, as it comes on the monitor: the bitmap there goes to its RAM, and
+ * the screen's own, if it has one, takes its place.
+ *
+ * @param s  the screen, in use (bitmap_use)
+ */
+void bitmap_to_front(video_screen_t *s) {
+    uint64_t flags = cpu_irq_save();
+
+    /* The outgoing one without the cursor, which the refresh drew into it. */
+    if (front) {
+        bitmap_use(&front->bitmap);
+        bitmap_cursor_off();
+        bitmap_use(&s->bitmap);
+        move_pixels(front, front->bitmap.mem.home);
+    }
+
+    /* No picture of the one in the mode of the other meanwhile. */
+    if (s->bitmap.mem.native) {
+        display_show_text();
+    }
+    move_pixels(s, display_vram());
+    front = s;
+    cpu_irq_restore(flags);
 }
 
 /**
@@ -394,6 +454,7 @@ static void take_bitmap(const bitmap_mem_t *fresh, const video_bitmap_t *shape) 
     if (shape->depth == 8) {
         bitmap_init_palette();
     }
+    bitmap_put_regs(video_regs()); /* the refresh does so only for the visible task */
     video_invalidate();
     cpu_irq_restore(flags);
 }
@@ -415,9 +476,7 @@ static void blank_cells(screen_cell_t *cells, uint32_t first, uint32_t count, ui
 }
 
 /**
- * Makes a fresh, black bitmap of a new size, depth and number of pages, in
- * place of the old one, at the same public address. An 8-bit bitmap gets
- * the default palette. Check the request with video_bitmap_valid first.
+ * Makes a new bitmap, as video_set_bitmap, with the refresh held back.
  *
  * @param width   pixels across
  * @param height  pixels down
@@ -428,8 +487,8 @@ static void blank_cells(screen_cell_t *cells, uint32_t first, uint32_t count, ui
  *                drawn scaled
  * @return        false, keeping the old bitmap, if there is not enough memory
  */
-bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages,
-                      bool native) {
+static bool make_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages,
+                        bool native) {
     uint32_t pitch = width * (depth / 8);
     uint32_t size  = (uint32_t)page_bytes(width, height, depth);
     native =
@@ -458,9 +517,29 @@ bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t 
     /* Programs find the new pixels where the old ones were. */
     unmap_public(old.ram_pages);
     free_mem(&old);
-    video_map_public(SCREEN_BITMAP_BASE, bm->mem.ram, bm->mem.ram_pages * PAGE_SIZE,
-                     native ? PAGE_WC : 0);
+    map_public(&bm->mem);
     return true;
+}
+
+/**
+ * Makes a fresh, black bitmap of a new size, depth and number of pages, in
+ * place of the old one, at the same public address. An 8-bit bitmap gets
+ * the default palette. Check the request with video_bitmap_valid first.
+ *
+ * @param width   pixels across
+ * @param height  pixels down
+ * @param depth   bits per pixel: 8, 16 or 32
+ * @param pages   how many pages
+ * @param native  as a mode of the graphics card's own, if the card can show
+ *                it and all pages fit; otherwise drawn scaled
+ * @return        false, keeping the old bitmap, if there is not enough memory
+ */
+bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages,
+                      bool native) {
+    video_hold(true);
+    bool made = make_bitmap(width, height, depth, pages, native);
+    video_hold(false);
+    return made;
 }
 
 /**
@@ -482,8 +561,7 @@ bool bitmap_ready(void) {
 }
 
 /**
- * Whether the bitmap is native: the graphics card's memory, shown as a
- * mode of its own.
+ * Whether the bitmap is native: shown as a mode of the graphics card's own.
  *
  * @return  true for a native bitmap
  */

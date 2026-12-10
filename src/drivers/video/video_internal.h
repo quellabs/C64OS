@@ -23,10 +23,12 @@ video_rect_t   video_text_area(void);
 uint32_t       video_rgb_to_px(uint32_t rgb);
 void           video_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px);
 void           video_invalidate(void);
+void           video_hold(bool hold);
 void           video_map_public(uint64_t base, const void *virt, uint64_t size, uint64_t flags);
 bool           video_move_text(const display_t *card, display_mode_t *text);
 
 void         bitmap_use(bitmap_t *b);
+void         bitmap_to_front(video_screen_t *s);
 void         bitmap_init_palette(void);
 bool         bitmap_ready(void);
 video_rect_t bitmap_area(void);
