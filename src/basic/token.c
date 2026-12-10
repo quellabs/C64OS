@@ -351,8 +351,8 @@ bool token_macro(token_type_t type) {
  * namespace").
  *
  * @param type  the token type
- * @return      true for BORDER, CLR, HELP, INSTRUMENT, LOAD, PLAY, SHOW,
- *              SILENCE and SOUND
+ * @return      true for BORDER, CLR, HELP, INSTRUMENT, LOAD, PLAY,
+ *              PLAYFILE, SHOW, SILENCE and SOUND
  */
 bool token_command_only(token_type_t type) {
     switch (type) {
@@ -362,6 +362,7 @@ bool token_command_only(token_type_t type) {
     case TOK_INSTRUMENT:
     case TOK_LOAD:
     case TOK_PLAY:
+    case TOK_PLAYFILE:
     case TOK_SHOW:
     case TOK_SILENCE:
     case TOK_SOUND:

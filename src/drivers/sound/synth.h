@@ -84,6 +84,7 @@ typedef struct {
 } synth_t;
 
 void    synth_reset(synth_t *s);
+void    synth_let_go(synth_t *s);
 void    synth_message(synth_t *s, uint8_t status, uint8_t data1, uint8_t data2);
 void    synth_render(synth_t *s, int32_t *out);
 int32_t synth_sine(uint32_t phase);

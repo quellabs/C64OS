@@ -83,6 +83,7 @@ basic_error_code_t basic_kernal_error(int64_t code) {
         return BASIC_ERR_PATH_NOT_FOUND;
     case KERNAL_ERR_IS_DIRECTORY:
     case KERNAL_ERR_NOT_PROGRAM:
+    case KERNAL_ERR_NOT_SOUND:
         return BASIC_ERR_FILE_TYPE_MISMATCH;
     case KERNAL_ERR_DISK:
         return BASIC_ERR_DISK;

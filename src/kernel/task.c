@@ -1,5 +1,6 @@
 #include "kernel/task.h"
 #include "kernel/memmap.h"
+#include "kernel/music.h"
 #include "kernel/pages.h"
 #include "kernel/panic.h"
 #include "kernel/screens.h"
@@ -192,6 +193,7 @@ static task_t *next_ready(void) {
  */
 void tasks_wait(void) {
     screens_check();
+    music_collect();
     current->idle = wakes;
 
     task_t *t = next_ready();
@@ -218,6 +220,7 @@ void tasks_check(void) {
     last = now;
     wakes++;
     screens_check();
+    music_collect();
     if (current->next != current) {
         switch_to(current->next);
     }

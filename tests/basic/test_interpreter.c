@@ -7083,6 +7083,7 @@ static void test_pages(void) {
     CHECK(prints("SixtyFour.Sound 440, 500\nSixtyFour.Silence()\nPRINT SixtyFour.Playing(); "
                  "SixtyFour.Playing(2); SixtyFour.Playing(1)",
                  "<SOUND 440 500> 7 7 0\n"));
+    CHECK(prints("SixtyFour.PlayFile \"A/\" & \"B.MID\"", "<PLAYFILE A/B.MID>"));
     CHECK(prints("DIM play AS LONG = 3, sound AS LONG = 4\nPRINT play; sound", " 3 4\n"));
 
     /* A mistake in a string plays none of it. */

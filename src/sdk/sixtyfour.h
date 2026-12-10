@@ -504,10 +504,23 @@ static inline int64_t k_play(uint32_t track, const kernal_midi_t *events, uint64
 }
 
 /**
- * How much music is waiting on a track.
+ * Plays a file, a tune (.MID) or recorded sound (.WAV), in the background.
+ * A tune comes in place of the one that plays, if any; of recorded sounds
+ * eight can play at once.
  *
- * @param track  the track, 0 to KERNAL_TRACKS - 1
- * @return       how many MIDI messages, 0 once it has ended, or
+ * @param path  the file
+ * @return      0, or a KERNAL_ERR_* code: KERNAL_ERR_NOT_SOUND for another
+ *              kind of file
+ */
+static inline int64_t k_play_file(const char *path) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_PLAY_FILE, (const char *))(path);
+}
+
+/**
+ * How much music is waiting on a track, or how many files play.
+ *
+ * @param track  the track, 0 to KERNAL_TRACKS - 1; KERNAL_TRACKS: the files
+ * @return       how many MIDI messages or files, 0 once all has ended, or
  *               KERNAL_ERR_BAD_ARGUMENT
  */
 static inline int64_t k_playing(uint32_t track) {

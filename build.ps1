@@ -255,6 +255,11 @@ Write-Host 'Running lib tests...'
 & (Join-Path $root 'tools\test-lib.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'lib tests failed' }
 
+# The sound code, on the PC (tools/test-sound.ps1).
+Write-Host 'Running sound tests...'
+& (Join-Path $root 'tools\test-sound.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'sound tests failed' }
+
 # The FAT32 code, on disk images on the PC (tools/test-fs.ps1).
 Write-Host 'Running filesystem tests...'
 & (Join-Path $root 'tools\test-fs.ps1')

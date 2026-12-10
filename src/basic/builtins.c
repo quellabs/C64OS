@@ -152,6 +152,7 @@ static const builtin_t commands[] = {
     { TOK_DEVICE,       N, 0, 1, "D",       0            },
     { TOK_INSTRUMENT,   N, 2, 2, "DX",      0            },
     { TOK_PLAY,         N, 1, 2, "XS",      0            },
+    { TOK_PLAYFILE,     N, 1, 1, "S",       0            },
     { TOK_SILENCE,      N, 0, 0, "",        0            },
     { TOK_SOUND,        N, 2, 2, "DD",      0            },
     { TOK_FILECOPY,     N, 2, 2, "ZZ",      0            },

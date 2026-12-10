@@ -3269,10 +3269,11 @@ SixtyFour.Play 2, "T120 O2 C2 G2"
 | Statement | Does |
 |---|---|
 | `SixtyFour.Play [channel,] notes` | plays a string of notes on a channel, 1 to 16 (1 if none is given), and goes on at once: the music plays in the background. Notes for a channel that is still playing come after those; strings for several channels given one after the other start together. Channel 10 has the drums. A mistake in the string is `?ILLEGAL FUNCTION CALL ERROR`, and none of it plays |
+| `SixtyFour.PlayFile file` | plays a file in the background: a tune (`.MID`) or recorded sound (`.WAV`: 8, 16 or 24 bits, mono or stereo, at any rate). A tune comes in place of the one that plays, and makes every channel a piano first; up to eight sounds play at once, with music, and one more is not heard. The whole file is kept in memory while it plays. Any other file is `?FILE TYPE MISMATCH ERROR`. At READY. the name needs no quotes: `PLAYFILE TUNE.MID` |
 | `SixtyFour.Instrument channel, which` | what plays that channel's next notes: one of General MIDI's instruments by number (1 to 128) or name. Part of the name will do, the first that has it is taken: `"ORGAN"` is 17, `DRAWBAR ORGAN`. There is one sound for each family of eight, so some sound alike |
 | `SixtyFour.Sound hz, ms` | a plain tone, 20 to 20000 Hz, in place of the one that plays. Goes on at once; `SixtyFour.Sound 0, 0` ends it |
 | `SixtyFour.Silence` | ends all sound, and makes every channel a piano again |
-| `SixtyFour.Playing([channel])` | how much music is still to play, on one channel or all: not 0 until it has ended |
+| `SixtyFour.Playing([channel])` | how much music is still to play, on one channel, or on all and from files: not 0 until it has ended |
 
 The notes, as in QBasic's `PLAY`; capitals or not, blanks between them or
 not:
@@ -3354,8 +3355,8 @@ does (`?FILE NOT FOUND ERROR`): those are BASIC's, not the drive's.
 ### The SixtyFour namespace
 
 A program reads names as FreeBASIC does: SIXTYFOUR OS's own commands
-(`BORDER`, `CLR`, `HELP`, `INSTRUMENT`, `LOAD`, `PLAY`, `SHOW`,
-`SILENCE`, `SOUND`) are no keywords
+(`BORDER`, `CLR`, `HELP`, `INSTRUMENT`, `LOAD`, `PLAY`,
+`PLAYFILE`, `SHOW`, `SILENCE`, `SOUND`) are no keywords
 there, and may be variables or procedures
 (`DIM border AS INTEGER`). What a program can use of them is in the
 `SixtyFour` namespace, with the values the command takes at READY., also
@@ -3366,7 +3367,7 @@ in parentheses:
 | `SixtyFour.Dir ["*.BAS"]` | lists the directory, as `@$` at READY. |
 | `SixtyFour.Device [9]` / `SixtyFour.Device()` | selects a drive by its device number, or prints it / gives it; `DEVICE` is a name everywhere else, at READY. too |
 | `SixtyFour.Border colour` | the border's colour |
-| `SixtyFour.Play`, `SixtyFour.Instrument`, `SixtyFour.Sound`, `SixtyFour.Silence`, `SixtyFour.Playing()` | music and tones: see "Sound" |
+| `SixtyFour.Play`, `SixtyFour.PlayFile`, `SixtyFour.Instrument`, `SixtyFour.Sound`, `SixtyFour.Silence`, `SixtyFour.Playing()` | music and tones: see "Sound" |
 | `SixtyFour.Show "DRIVES"` | lists the hardware: `"DRIVES"`, `"PCI"`, `"USB"` or `"DISPLAYS"`, in either case, worked out as the program runs; any other is `?ILLEGAL FUNCTION CALL ERROR` |
 | `SixtyFour.Show "DISPLAY", "PCI 00:02.0"` | one display, as `SHOW DISPLAY` at READY.; an unknown ID, a missing one, or an ID after another word is `?ILLEGAL FUNCTION CALL ERROR` |
 
@@ -3856,4 +3857,4 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `OPEN` as a function, and `FILESETEOF` cutting a file short (it only
   writes out what is waiting).
 - An image given as a record whose `CAST` gives an `ANY PTR`.
-- Playing sound files.
+- Compressed sound files (`.MP3`).

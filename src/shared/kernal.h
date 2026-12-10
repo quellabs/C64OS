@@ -77,8 +77,10 @@ enum kernal_call {
     KERNAL_SOUND,       /* int64 sound(uint32 hz, uint32 ms): play a tone; 0 ms: silence */
     KERNAL_PLAY,        /* int64 play(uint32 track, const kernal_midi_t *events, uint64 count):
                            add music to a track: how many were taken, or an error */
-    KERNAL_PLAYING,     /* int64 playing(uint32 track): events still to play, or an error */
+    KERNAL_PLAYING,     /* int64 playing(uint32 track): events still to play, or an error;
+                           track KERNAL_TRACKS: files that play */
     KERNAL_SILENCE,     /* int64 silence(void): end all sound of this screen: 0 */
+    KERNAL_PLAY_FILE,   /* int64 play_file(const char *path): play a .MID or .WAV: 0, or an error */
     KERNAL_CALL_COUNT
 };
 
@@ -103,6 +105,7 @@ enum kernal_error {
     KERNAL_ERR_IN_USE         = -17, /* the file is open, or the directory is a current one */
     KERNAL_ERR_READ_ONLY      = -18, /* the file is read-only, or open for reading only */
     KERNAL_ERR_STOPPED        = -19, /* STOP (CTRL+ESC) was pressed while waiting for input */
+    KERNAL_ERR_NOT_SOUND      = -20, /* not a .MID or .WAV file the KERNAL can play */
 };
 
 #define KERNAL_FILES_MAX 16  /* handles open at once */

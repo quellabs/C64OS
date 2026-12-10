@@ -220,6 +220,18 @@ static void end_notes(synth_t *s, uint8_t channel, bool held, bool cut) {
 }
 
 /**
+ * Lets go of every key and pedal, on all channels.
+ *
+ * @param s  the synthesizer
+ */
+void synth_let_go(synth_t *s) {
+    for (uint8_t i = 0; i < SYNTH_CHANNELS; i++) {
+        s->channels[i].pedal = false;
+        end_notes(s, i, false, false);
+    }
+}
+
+/**
  * Sets one of a channel's controllers.
  *
  * @param s        the synthesizer

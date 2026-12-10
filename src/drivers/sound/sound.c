@@ -6,6 +6,10 @@
  * that long, when interrupts are off, without a gap. */
 #define AHEAD 3072
 
+/* Samples louder than this are brought down, the more the louder they are,
+ * so that many sounds together do not distort badly. */
+#define LOUD 20000
+
 #define VOLUME 8000 /* a tone's loudest sample, of 32767: room for a few at once */
 #define FADE   240  /* frames a tone takes to come up and go, so it does not click: 5 ms */
 
@@ -83,14 +87,117 @@ int64_t sound_play(uint32_t track, const kernal_midi_t *events, uint64_t count) 
 }
 
 /**
- * How much music is waiting on a track.
+ * How many files the running task plays.
  *
- * @param track  the track, from 0
- * @return       how many MIDI messages, 0 once it has ended; or
+ * @return  how many
+ */
+static int64_t files_playing(void) {
+    int64_t count = 0;
+    for (uint32_t i = 0; i < SOUND_FILES; i++) {
+        count += state->files[i].kind == SOUND_WAVE || state->files[i].kind == SOUND_MIDI;
+    }
+    return count;
+}
+
+/**
+ * How much music is waiting on a track, or how many files play.
+ *
+ * @param track  the track, from 0; KERNAL_TRACKS: the files
+ * @return       how many MIDI messages or files, 0 once all has ended; or
  *               KERNAL_ERR_BAD_ARGUMENT if there is no such track
  */
 int64_t sound_playing(uint32_t track) {
+    if (track == KERNAL_TRACKS) {
+        return files_playing();
+    }
     return track < KERNAL_TRACKS ? state->tracks.track[track].count : KERNAL_ERR_BAD_ARGUMENT;
+}
+
+/**
+ * Ends the files the running task plays. Call with interrupts off.
+ *
+ * @param midi_only  only a MIDI file
+ */
+static void end_files(bool midi_only) {
+    for (uint32_t i = 0; i < SOUND_FILES; i++) {
+        sound_file_t *f = &state->files[i];
+        if (f->kind == SOUND_MIDI || (f->kind == SOUND_WAVE && !midi_only)) {
+            f->kind = SOUND_ENDED;
+        }
+    }
+}
+
+/**
+ * Starts playing a file that is ready, in place of one that has ended. A
+ * tune comes in place of the one that plays, with all channels as they
+ * are at first.
+ *
+ * @param file  the file
+ * @return      SOUND_FILE_KEPT, or 0 if it is not played: there is no
+ *              sound hardware, or too many files play
+ */
+static int64_t start_file(const sound_file_t *file) {
+    uint64_t flags = cpu_irq_save();
+    int64_t  kept  = 0;
+    for (uint32_t i = 0; hardware && !kept && i < SOUND_FILES; i++) {
+        if (state->files[i].kind != SOUND_FREE) {
+            continue;
+        }
+
+        if (file->kind == SOUND_MIDI) {
+            end_files(true);
+            synth_reset(&state->synth);
+        }
+        state->files[i] = *file;
+        kept            = SOUND_FILE_KEPT;
+    }
+    cpu_irq_restore(flags);
+    return kept;
+}
+
+/**
+ * Plays a file, MIDI or WAV. Returns at once.
+ *
+ * @param data  its contents
+ * @param size  how many bytes
+ * @return      SOUND_FILE_KEPT: the contents must stay there until
+ *              sound_file_ended gives them back; 0: it is not played; or
+ *              KERNAL_ERR_NOT_SOUND if it is nothing we can play
+ */
+int64_t sound_file(const uint8_t *data, uint64_t size) {
+    static sound_file_t file; /* big, for a stack */
+    file.data = data;
+    file.size = size;
+    if (midifile_open(&file.midi, data, size)) {
+        file.kind = SOUND_MIDI;
+    } else if (wave_open(&file.wave, data, size)) {
+        file.kind = SOUND_WAVE;
+    } else {
+        return KERNAL_ERR_NOT_SOUND;
+    }
+    return start_file(&file);
+}
+
+/**
+ * Finds a file that has ended, of any task: its memory is no longer used.
+ *
+ * @param data  receives its contents
+ * @param size  receives how many bytes
+ * @return      false if there is none
+ */
+bool sound_file_ended(const uint8_t **data, uint64_t *size) {
+    for (sound_state_t *s = states; s; s = s->next) {
+        for (uint32_t i = 0; i < SOUND_FILES; i++) {
+            sound_file_t *f = &s->files[i];
+            if (f->kind == SOUND_ENDED) {
+                *data   = f->data;
+                *size   = f->size;
+                f->kind = SOUND_FREE;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 /**
@@ -101,6 +208,7 @@ void sound_silence(void) {
     uint64_t flags = cpu_irq_save();
     state->frames  = 0;
     tracks_clear(&state->tracks);
+    end_files(false);
     synth_reset(&state->synth);
     cpu_irq_restore(flags);
 }
@@ -155,6 +263,43 @@ static int32_t next_sample(sound_state_t *s) {
 }
 
 /**
+ * Plays the next block of a task's files.
+ *
+ * @param s    its state
+ * @param out  SYNTH_BLOCK frames, left and right, added to
+ */
+static void play_files(sound_state_t *s, int32_t *out) {
+    for (uint32_t i = 0; i < SOUND_FILES; i++) {
+        sound_file_t *f = &s->files[i];
+        if (f->kind == SOUND_WAVE && !wave_render(&f->wave, out)) {
+            f->kind = SOUND_ENDED;
+        }
+
+        /* A tune that ends lets all its keys go. */
+        if (f->kind == SOUND_MIDI && !midifile_run(&f->midi, &s->synth)) {
+            f->kind = SOUND_ENDED;
+            synth_let_go(&s->synth);
+        }
+    }
+}
+
+/**
+ * Brings a loud sample down to what the hardware can play.
+ *
+ * @param v  the sample
+ * @return   it, between -32767 and 32767
+ */
+static int16_t limit(int32_t v) {
+    int32_t size = v < 0 ? -v : v;
+    if (size > LOUD) {
+        int32_t room = 32767 - LOUD, over = size - LOUD;
+
+        size = LOUD + (int32_t)((int64_t)over * room / (over + room));
+    }
+    return (int16_t)(v < 0 ? -size : size);
+}
+
+/**
  * Writes one block of frames, of all tasks' sound together.
  *
  * @param frame  where it starts, in the hardware's buffer
@@ -164,6 +309,7 @@ static void mix_block(uint32_t frame) {
     memset(sum, 0, sizeof sum);
     for (sound_state_t *s = states; s; s = s->next) {
         tracks_run(&s->tracks, &s->synth);
+        play_files(s, sum);
         synth_render(&s->synth, sum);
         for (uint32_t i = 0; i < SYNTH_BLOCK; i++) {
             int32_t v = next_sample(s);
@@ -172,12 +318,10 @@ static void mix_block(uint32_t frame) {
         }
     }
 
-    /* Too loud together: as loud as there is. */
     for (uint32_t i = 0; i < SYNTH_BLOCK * 2; i++) {
-        int32_t  v  = sum[i] > 32767 ? 32767 : sum[i] < -32768 ? -32768 : sum[i];
         uint32_t at = (frame + i / 2) % hardware->frames;
 
-        hardware->buffer[at * 2 + i % 2] = (int16_t)v;
+        hardware->buffer[at * 2 + i % 2] = limit(sum[i]);
     }
 }
 

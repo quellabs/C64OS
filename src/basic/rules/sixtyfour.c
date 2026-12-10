@@ -8,6 +8,7 @@
  *   SixtyFour.Border colour        the border's colour
  *   SixtyFour.Show "DRIVES"        the drives, "PCI" or "USB" devices
  *   SixtyFour.Play [1,] "CDE"      plays notes on a channel
+ *   SixtyFour.PlayFile "X.MID"     plays a music or sound file
  *   SixtyFour.Instrument 1, "ORGAN"  a channel's instrument, or its number
  *   SixtyFour.Sound 440, 500       a plain tone
  *   SixtyFour.Silence              ends all sound
@@ -59,6 +60,7 @@ static token_t member(parser_t *p, bool value) {
     case TOK_BORDER:
     case TOK_SHOW:
     case TOK_PLAY:
+    case TOK_PLAYFILE:
     case TOK_SOUND:
     case TOK_INSTRUMENT:
     case TOK_SILENCE:

@@ -197,6 +197,7 @@
     X(PEEK, "PEEK")                 \
     X(PEEK32, "PEEK32")             \
     X(PLAY, "PLAY")                 \
+    X(PLAYFILE, "PLAYFILE")         \
     X(PLAYING, "PLAYING")           \
     X(PMAP, "PMAP")                 \
     X(POINT, "POINT")               \

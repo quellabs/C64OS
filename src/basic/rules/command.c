@@ -4,7 +4,7 @@
  * each takes and what it does is for the later passes; here they all read
  * alike. Statements with a shape of their own (PSET, LINE, INPUT, OPEN,
  * PRINT) have rules of their own. At READY., the commands that take paths
- * (CHDIR, KILL, MKDIR, RMDIR, NAME, FILECOPY) take them bare: KILL OLD.TXT
+ * (CHDIR, KILL, MKDIR, RMDIR, NAME, FILECOPY, PLAYFILE) take them bare: KILL OLD.TXT
  * is KILL "OLD.TXT", NAME A.TXT, B.TXT is NAME "A.TXT", "B.TXT". A program
  * reads them as FreeBASIC does, and DIR is FreeBASIC's function at READY.
  * too, called and its value let go (AST_DISCARD), as is file.bi's FILECOPY
@@ -51,6 +51,7 @@ static bool takes_paths(token_type_t type) {
     case TOK_RMDIR:
     case TOK_NAME:
     case TOK_FILECOPY:
+    case TOK_PLAYFILE:
         return true;
     default:
         return false;

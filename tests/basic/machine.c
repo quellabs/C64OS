@@ -544,6 +544,20 @@ static int64_t io_play(basic_io_t *io, uint32_t track, const kernal_midi_t *even
 }
 
 /**
+ * Plays a music or sound file: noted as <PLAYFILE path>.
+ *
+ * @param io    the machine
+ * @param path  the file
+ * @return      0
+ */
+static int64_t io_play_file(basic_io_t *io, const char *path) {
+    char text[KERNAL_NAME_MAX + 16];
+    snprintf(text, sizeof text, "<PLAYFILE %s>", path);
+    io_write(io, text, (uint32_t)strlen(text));
+    return 0;
+}
+
+/**
  * How much music is waiting on a track.
  *
  * @param io     the machine
@@ -703,6 +717,7 @@ basic_io_t machine_io = {
     .gfx_sync    = io_gfx_sync,
     .sound       = io_sound,
     .play        = io_play,
+    .play_file   = io_play_file,
     .playing     = io_playing,
     .silence     = io_silence,
     .gfx_surface = io_gfx_surface,

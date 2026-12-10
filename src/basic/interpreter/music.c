@@ -1,6 +1,6 @@
 /*
- * Music (docs/basic.md, "Sound"): PLAY, INSTRUMENT, SOUND and SILENCE, and
- * SixtyFour.Playing. SIXTYFOUR OS's own: FreeBASIC only has BEEP.
+ * Music (docs/basic.md, "Sound"): PLAY, PLAYFILE, INSTRUMENT, SOUND and
+ * SILENCE, and SixtyFour.Playing. SIXTYFOUR OS's own: FreeBASIC only has BEEP.
  *
  * PLAY's strings are QBasic's. They become MIDI messages, which the KERNAL
  * plays in the background (KERNAL_PLAY), each channel on the track of its
@@ -478,7 +478,23 @@ static void sound(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * Runs PLAY, INSTRUMENT, SOUND or SILENCE.
+ * PLAYFILE path: plays a tune (.MID) or recorded sound (.WAV).
+ *
+ * @param in    the interpreter
+ * @param node  the COMMAND
+ */
+static void play_file(interp_t *in, const ast_node_t *node) {
+    char path[KERNAL_NAME_MAX + 1];
+    eval_path(in, required(in, node, 0), path);
+
+    int64_t r = in->io->play_file(in->io, path);
+    if (r < 0) {
+        kernal_error(in, r, node->line);
+    }
+}
+
+/**
+ * Runs PLAY, PLAYFILE, INSTRUMENT, SOUND or SILENCE.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
@@ -491,6 +507,9 @@ void exec_music(interp_t *in, const ast_node_t *node) {
     case TOK_INSTRUMENT:
         instrument(in, node);
         break;
+    case TOK_PLAYFILE:
+        play_file(in, node);
+        break;
     case TOK_SOUND:
         sound(in, node);
         break;
@@ -502,16 +521,16 @@ void exec_music(interp_t *in, const ast_node_t *node) {
 
 /**
  * SixtyFour.Playing([channel]): how much music is still to play, on one
- * channel or all.
+ * channel, or on all and from files.
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
- * @return      how many MIDI messages; 0 once it has ended
+ * @return      how many MIDI messages and files; 0 once all has ended
  */
 double music_playing(interp_t *in, const ast_node_t *node) {
     const ast_node_t *which = argument(node, 0);
     uint32_t          first = which ? channel_number(in, which) : 0;
-    uint32_t          last  = which ? first : MUSIC_CHANNELS - 1;
+    uint32_t          last  = which ? first : KERNAL_TRACKS; /* the files */
 
     int64_t count = 0;
     for (uint32_t i = first; i <= last; i++) {

@@ -3,6 +3,7 @@
 #include "kernel/console.h"
 #include "kernel/files.h"
 #include "kernel/graphics.h"
+#include "kernel/music.h"
 #include "kernel/programs.h"
 #include "kernel/task.h"
 #include "arch/x86_64/paging.h"
@@ -384,6 +385,19 @@ static int64_t run_call(uint64_t path, uint64_t info) {
 }
 
 /**
+ * KERNAL_PLAY_FILE: plays a music or sound file.
+ *
+ * @param path  the path, in program memory
+ * @return      0, or a KERNAL_ERR_* code
+ */
+static int64_t play_file(uint64_t path) {
+    char path_buffer[PATH_SIZE];
+
+    int64_t error = copy_string(path, path_buffer, sizeof path_buffer);
+    return error ? error : music_play(path_buffer);
+}
+
+/**
  * The program calls: memory and running a program. Buffers the kernel
  * writes to are checked first.
  *
@@ -513,6 +527,8 @@ static uint64_t do_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, 
     case KERNAL_SILENCE:
         sound_silence();
         return 0;
+    case KERNAL_PLAY_FILE:
+        return (uint64_t)play_file(a1);
     case KERNAL_SOUND:
         return sound_tone((uint32_t)a1, (uint32_t)a2) ? 0 : (uint64_t)KERNAL_ERR_BAD_ARGUMENT;
     case KERNAL_CURSOR_SHOW:

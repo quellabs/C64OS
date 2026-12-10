@@ -11,7 +11,7 @@
  *   record.c       records: making them, their fields' places, WITH;
  *   pointer.c      pointers: addresses, what they point to, checked;
  *   allocate.c     memory the program takes: ALLOCATE, NEW, DELETE;
- *   music.c        PLAY, SOUND, INSTRUMENT and SILENCE;
+ *   music.c        PLAY, PLAYFILE, SOUND, INSTRUMENT and SILENCE;
  *   objects.c      destroying records: variables, parameters, temporaries;
  *   functions.c    the built-in functions;
  *   commands.c     the command statements (CLS, COLOR, LOCATE, ...);

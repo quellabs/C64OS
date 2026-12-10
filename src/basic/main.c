@@ -583,6 +583,18 @@ static int64_t io_play(basic_io_t *io, uint32_t track, const kernal_midi_t *even
 }
 
 /**
+ * Plays a music or sound file.
+ *
+ * @param io    the machine
+ * @param path  the file
+ * @return      0, or an error
+ */
+static int64_t io_play_file(basic_io_t *io, const char *path) {
+    (void)io;
+    return k_play_file(path);
+}
+
+/**
  * How much music is waiting on a track.
  *
  * @param io     the machine
@@ -709,6 +721,7 @@ static basic_io_t machine = {
     .gfx_sync    = io_gfx_sync,
     .sound       = io_sound,
     .play        = io_play,
+    .play_file   = io_play_file,
     .playing     = io_playing,
     .silence     = io_silence,
     .gfx_surface = io_gfx_surface,
