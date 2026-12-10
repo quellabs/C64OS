@@ -34,8 +34,10 @@
  * refresh draws the one video_show named last, the visible task's: the others
  * go on writing their own, unseen.
  *
+ * The mouse pointer (video_show_pointer, for mouse.c) is drawn over it all.
+ *
  * video.c holds the framebuffer, text memory and the refresh; bitmap.c the
- * bitmap; display.c the graphics card.
+ * bitmap; display.c the graphics card; pointer.c the pointer.
  */
 #ifndef SIXTYFOUR_VIDEO_H
 #define SIXTYFOUR_VIDEO_H
@@ -74,7 +76,9 @@ typedef struct {
  * a copy of what the screen shows of the visible page (only the refresh
  * uses it), and the characters drawn into each page. A native bitmap's
  * pixels are the graphics card's memory, shown as they are, with no copy,
- * while its screen is on the monitor, and RAM while another is.
+ * while its screen is on the monitor, and RAM while another is. With the
+ * mouse pointer on they stay in RAM, and have the copy too (bitmap_shadow):
+ * the pointer is drawn on the card, not into the program's pixels.
  * Sizes are in memory pages (PAGE_SIZE). */
 typedef struct {
     uint8_t       *ram;  /* where the pixels are now: home, or the card's memory */
@@ -90,6 +94,7 @@ typedef struct {
     bitmap_mem_t   mem;
     video_bitmap_t geometry; /* all zero until the first video_set_bitmap */
     uint32_t       cols, rows;
+    bool           pointer; /* its program shows the mouse pointer */
 
     /* The work and the visible page, as the registers last named them. */
     uint32_t work, visible;
@@ -101,12 +106,27 @@ typedef struct {
     uint32_t cursor_saved[64], cursor_drawn[64];
 } bitmap_t;
 
+/* A task's mouse pointer. */
+typedef struct {
+    bool     on;
+    uint32_t x, y; /* the pixel it points at (video_contents) */
+} video_pointer_t;
+
+/* What the monitor shows, as of the last refresh: how large it is and where
+ * on it the visible task's contents are. */
+typedef struct {
+    uint32_t screen_w, screen_h;             /* the monitor's pixels */
+    uint32_t area_x, area_y, area_w, area_h; /* the contents, in those */
+    uint32_t width, height;                  /* the contents, in their own (video_contents) */
+} video_view_t;
+
 /* A task's screen memory: the registers, text memory and the bitmap. */
 typedef struct {
-    screen_regs_t *regs; /* one page */
-    screen_cell_t *text;
-    bitmap_t       bitmap;
-    uint64_t       space; /* the address space they are mapped in (paging_space) */
+    screen_regs_t  *regs; /* one page */
+    screen_cell_t  *text;
+    bitmap_t        bitmap;
+    video_pointer_t pointer;
+    uint64_t        space; /* the address space they are mapped in (paging_space) */
 } video_screen_t;
 
 void video_boot_screen(video_screen_t *s);
@@ -122,6 +142,10 @@ void                video_refresh(void);
 const video_info_t *video_info(void);
 uint32_t            video_cols(void);
 uint32_t            video_rows(void);
+
+void                video_show_pointer(bool on);
+void                video_contents(uint32_t *width, uint32_t *height);
+const video_view_t *video_view(void);
 
 void     video_set_border(uint32_t rgb);
 bool     video_set_mode(uint32_t mode);

@@ -128,6 +128,7 @@
     X(FREEFILE, "FREEFILE")         \
     X(FUNCTION, "FUNCTION")         \
     X(GET, "GET")                   \
+    X(GETMOUSE, "GETMOUSE")         \
     X(GOSUB, "GOSUB")               \
     X(GOTO, "GOTO")                 \
     X(HELP, "HELP")                 \
@@ -249,6 +250,7 @@
     X(SECOND, "SECOND")             \
     X(SEEK, "SEEK")                 \
     X(SELECT, "SELECT")             \
+    X(SETMOUSE, "SETMOUSE")         \
     X(SGN, "SGN")                   \
     X(SHARED, "SHARED")             \
     X(SHL, "SHL")                   \

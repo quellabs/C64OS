@@ -29,6 +29,7 @@ static void use_task(task_t *t) {
     video_use(&t->screen);
     console_use(&t->console);
     keyboard_use(&t->keyboard);
+    mouse_use(&t->mouse, &t->screen.pointer);
     volumes_use(&t->places);
     files_use(&t->files);
     graphics_use(&t->graphics);
@@ -46,13 +47,15 @@ task_t *tasks_running(void) {
 }
 
 /**
- * Puts a task on the monitor: its screen is shown, and keys go to it.
+ * Puts a task on the monitor: its screen is shown, and keys and the mouse
+ * go to it.
  *
  * @param t  the task
  */
 void tasks_show(task_t *t) {
     video_show(&t->screen);
     keyboard_show(&t->keyboard);
+    mouse_show(&t->mouse, &t->screen.pointer);
 }
 
 /**

@@ -304,10 +304,21 @@ static void free_mem(bitmap_mem_t *m) {
 }
 
 /**
+ * Whether a native bitmap is drawn in RAM and copied to the card
+ * (bitmap_shadow).
+ *
+ * @param m  the bitmap's memory
+ * @return   true if it is
+ */
+static bool shadowed(const bitmap_mem_t *m) {
+    return m->native && m->shown;
+}
+
+/**
  * Allocates the memory for a bitmap: room for its characters, and RAM for
  * its pixels, which a native bitmap whose screen is on the monitor has at
- * the start of the card's memory, cleared, instead. Any other bitmap also
- * gets the refresh's copy of one page.
+ * the start of the card's memory, cleared, instead. Any other bitmap, and
+ * one with a mouse pointer over it, also gets the refresh's copy of one page.
  *
  * @param m       receives the memory
  * @param size    bytes from one page to the next, whole memory pages
@@ -317,21 +328,22 @@ static void free_mem(bitmap_mem_t *m) {
  * @return        false, allocating nothing, if there is not enough memory
  */
 static bool alloc_mem(bitmap_mem_t *m, uint64_t size, uint32_t pages, uint64_t cells, bool native) {
+    bool copied    = !native || bm->pointer;
     *m             = (bitmap_mem_t){ 0 };
     m->shown_pages = size / PAGE_SIZE;
     m->ram_pages   = m->shown_pages * pages;
     m->cell_pages  = (cells * pages * sizeof(screen_cell_t) + PAGE_SIZE - 1) / PAGE_SIZE;
     m->cells       = alloc_zeroed(m->cell_pages);
     m->home        = alloc_zeroed(m->ram_pages);
-    m->shown       = native ? NULL : alloc_zeroed(m->shown_pages);
-    if (!m->cells || !m->home || (!native && !m->shown)) {
+    m->shown       = copied ? alloc_zeroed(m->shown_pages) : NULL;
+    if (!m->cells || !m->home || (copied && !m->shown)) {
         free_mem(m);
         return false;
     }
 
     m->native = native;
     m->ram    = m->home;
-    if (native && front && bm == &front->bitmap) {
+    if (!copied && front && bm == &front->bitmap) {
         m->ram = display_vram();
         memset(m->ram, 0, m->ram_pages * PAGE_SIZE);
     }
@@ -366,12 +378,13 @@ static void map_public(const bitmap_mem_t *m) {
  * and its RAM. Its program finds them at the same address as before. Call
  * with interrupts off.
  *
- * @param s   the screen whose bitmap it is; one that is not native stays
+ * @param s   the screen whose bitmap it is; one that is not native, or is
+ *            drawn in RAM, stays
  * @param to  where they go: the card's memory, or mem.home
  */
 static void move_pixels(video_screen_t *s, uint8_t *to) {
     bitmap_mem_t *m = &s->bitmap.mem;
-    if (!m->native || m->ram == to) {
+    if (!m->native || shadowed(m) || m->ram == to) {
         return;
     }
     memcpy(to, m->ram, m->ram_pages * PAGE_SIZE);
@@ -410,6 +423,54 @@ void bitmap_to_front(video_screen_t *s) {
     move_pixels(s, display_vram());
     front = s;
     cpu_irq_restore(flags);
+}
+
+/**
+ * Has a native bitmap drawn in RAM, from where the refresh copies it to the
+ * card, or on the card itself. With a mouse pointer over it, it must be the
+ * first: a program would find the pointer in its pixels, and draw over it.
+ * Without memory for the copy it stays on the card, and has no pointer.
+ *
+ * @param s   the running task's screen
+ * @param on  true for in RAM
+ */
+void bitmap_shadow(video_screen_t *s, bool on) {
+    bitmap_mem_t *m = &bm->mem;
+    bm->pointer     = on;
+    if (!m->native || on == shadowed(m)) {
+        return;
+    }
+    uint8_t *copy = on ? alloc_zeroed(m->shown_pages) : m->shown;
+    if (!copy) {
+        return;
+    }
+
+    /* Its pixels move to where they are drawn from now on. */
+    uint64_t flags = cpu_irq_save();
+    bitmap_cursor_off();
+    if (on) {
+        move_pixels(s, m->home);
+        m->shown = copy;
+    } else {
+        m->shown = NULL;
+        if (front == s) {
+            move_pixels(s, display_vram());
+        }
+    }
+    video_invalidate();
+    cpu_irq_restore(flags);
+    if (!on) {
+        page_free(virt_to_phys(copy), m->shown_pages);
+    }
+}
+
+/**
+ * Whether the bitmap is a native one drawn in RAM (bitmap_shadow).
+ *
+ * @return  true if it is
+ */
+bool bitmap_shadowed(void) {
+    return shadowed(&bm->mem);
 }
 
 /**
@@ -600,10 +661,12 @@ void bitmap_put_regs(screen_regs_t *regs) {
 }
 
 /**
- * Has the card show a native bitmap's visible page.
+ * Has the card show a native bitmap's visible page: the first, if the
+ * refresh copies it there (bitmap_shadow).
  */
 void bitmap_show_native(void) {
-    display_show_bitmap(&bm->geometry, (uint64_t)bm->visible * bm->geometry.page_size);
+    uint32_t page = shadowed(&bm->mem) ? 0 : bm->visible;
+    display_show_bitmap(&bm->geometry, (uint64_t)page * bm->geometry.page_size);
 }
 
 /**
@@ -760,6 +823,25 @@ static void native_refresh(uint32_t cell) {
 }
 
 /**
+ * Copies the rows of a native bitmap's visible page that changed to the
+ * card (bitmap_shadow).
+ *
+ * @param full  copy every row
+ */
+static void copy_to_card(bool full) {
+    uint32_t pitch = bm->geometry.pitch;
+    for (uint32_t y = 0; y < bm->geometry.height; y++) {
+        const uint8_t *src  = page_pixels(bm->visible) + (size_t)y * pitch;
+        uint8_t       *seen = bm->mem.shown + (size_t)y * pitch;
+        if (full || memcmp(src, seen, pitch) != 0) {
+            pointer_touch(0, y, bm->geometry.width, 1);
+            memcpy(seen, src, pitch);
+            memcpy(display_vram() + (size_t)y * pitch, seen, pitch);
+        }
+    }
+}
+
+/**
  * Brings the screen up to date with the bitmap. A native bitmap is on the
  * card already. Otherwise this redraws the pixels that changed (all of
  * them after a palette change), then the cursor if it is on.
@@ -774,6 +856,9 @@ void bitmap_refresh(bool full, uint32_t cursor_col, uint32_t cursor_row, bool cu
     uint32_t cell = on ? cursor_row * bm->cols + cursor_col : VIDEO_NO_CELL;
     if (bm->mem.native) {
         native_refresh(cell);
+        if (shadowed(&bm->mem)) {
+            copy_to_card(full);
+        }
         return;
     }
 

@@ -7073,6 +7073,18 @@ static void test_pages(void) {
     CHECK(prints("TYPE T\nmultikey AS LONG = 4\nEND TYPE\nDIM v AS T\nPRINT v.multikey", " 4\n"));
     CHECK(stops("PRINT MULTIKEY(\"A\")", BASIC_ERR_TYPE_MISMATCH, 1));
 
+    /* GETMOUSE and SETMOUSE: as functions and as statements. */
+    CHECK(prints("DIM AS LONG x, y, w, b, c\nGETMOUSE x, y, w, b, c\nPRINT x; y; w; b; c",
+                 " 10 20-3 5 1\n"));
+    CHECK(prints("DIM AS INTEGER x, y, b\nPRINT GETMOUSE(x, y, , b); x; y; b", " 0 10 20 5\n"));
+    CHECK(prints("SCREEN 13\nSETMOUSE 5, 6, 0, 1\nPRINT SETMOUSE(, 7); ERR\nSETMOUSE(1, 2)",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><MOUSE 5 6 0 1><MOUSE 0 7 -1 -1> 0 0\n"
+                 "<MOUSE 1 2 -1 -1>"));
+    CHECK(prints("SCREEN 13\nSETMOUSE -1\nDIM AS LONG x, y, w, n, e\nn = GETMOUSE(x, y, w)\ne = ERR\nPRINT n; x; y; w; e",
+                 "<GFX 320x200x8><MODE 1><00000F/000000><MOUSE -1 0 -1 -1> 1-1-1-1 1\n"));
+    CHECK(prints("DIM n AS LONG = SETMOUSE(1, 1), e AS LONG = ERR\nPRINT n; e", " 1 1\n"));
+    CHECK(stops("DIM s AS STRING, y AS LONG\nGETMOUSE s, y", BASIC_ERR_TYPE_MISMATCH, 2));
+
     /* BEEP is a tone; a run-time procedure, so its name is free for fields. */
     CHECK(prints("BEEP\nBEEP()\nPRINT 1", "<SOUND 1000 250><SOUND 1000 250> 1\n"));
     CHECK(prints("TYPE T\nbeep AS LONG\nEND TYPE\nDIM v AS T\nv.beep = 3\nPRINT v.beep", " 3\n"));

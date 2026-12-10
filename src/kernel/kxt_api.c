@@ -10,6 +10,7 @@
 #include "arch/x86_64/paging.h"
 #include "drivers/drives.h"
 #include "drivers/keyboard.h"
+#include "drivers/mouse.h"
 #include "drivers/pci.h"
 #include "drivers/sound/sound.h"
 #include "drivers/timer.h"
@@ -258,6 +259,22 @@ static KXT_CALL void api_keyboard_hold(uint32_t scancode, bool down) {
 }
 
 /**
+ * Notes that a mouse was found (the API's mouse_add).
+ */
+static KXT_CALL void api_mouse_add(void) {
+    mouse_add();
+}
+
+/**
+ * Hands on what a mouse says (the API's mouse_event).
+ *
+ * @param event  what it says
+ */
+static KXT_CALL void api_mouse_event(const mouse_event_t *event) {
+    mouse_event(event);
+}
+
+/**
  * Hands a key press to the keyboard buffer (the API's keyboard_push).
  *
  * @param key  ASCII or KEY_*
@@ -370,4 +387,6 @@ const kxt_api_t kxt_api = {
     .display_add     = api_display_add,
     .sound_add       = api_sound_add,
     .keyboard_hold   = api_keyboard_hold,
+    .mouse_add       = api_mouse_add,
+    .mouse_event     = api_mouse_event,
 };

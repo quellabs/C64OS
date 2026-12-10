@@ -128,6 +128,9 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 46 | `k_silence()` | end all sound, and make every channel a piano again |
 | 47 | `k_play_file(path)` | play a tune (`.MID`) or recorded sound (`.WAV`) in the background; another file is `KERNAL_ERR_NOT_SOUND` |
 | 48 | `k_key_down(scancode)` | 1 if a key is held down now, by its number in scancode set 1 (`0x39` is the space bar); 0 if not, or if another screen is shown |
+| 49 | `k_mouse_get(&mouse)` | where the mouse is, in the bitmap's pixels or in text cells, its wheel and its buttons (`kernal_mouse_t`); `KERNAL_ERR_NO_MOUSE` without one, or if another screen is shown. From then on the pointer shows |
+| 50 | `k_mouse_set(x, y, visible, clip)` | move the mouse (`KERNAL_MOUSE_KEEP`: not), show or hide its pointer (-1: leave it) |
+| 51 | `k_mouse_end()` | take the pointer away, as the end of the program does |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,

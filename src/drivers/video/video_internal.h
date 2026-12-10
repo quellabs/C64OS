@@ -1,8 +1,9 @@
 /*
  * What the parts of the video chip share: video.c (the framebuffer, text
  * memory and the refresh), bitmap.c (the bitmap, its size, depth and
- * palette, and text drawn into it) and display.c (the graphics card). Not
- * for the rest of the kernel, which uses video.h.
+ * palette, and text drawn into it), display.c (the graphics card) and
+ * pointer.c (the mouse pointer). Not for the rest of the kernel, which uses
+ * video.h.
  */
 #ifndef SIXTYFOUR_VIDEO_INTERNAL_H
 #define SIXTYFOUR_VIDEO_INTERNAL_H
@@ -10,6 +11,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "drivers/video/video.h"
+#include "gfx/gfx.h"
 
 #define VIDEO_NO_CELL 0xFFFFFFFFu /* no cursor cell */
 
@@ -37,6 +39,8 @@ void         bitmap_refresh(bool full, uint32_t cursor_col, uint32_t cursor_row,
 bool         bitmap_native(void);
 void         bitmap_show_native(void);
 void         bitmap_cursor_off(void);
+void         bitmap_shadow(video_screen_t *s, bool on);
+bool         bitmap_shadowed(void);
 
 uint32_t      bitmap_cols(void);
 uint32_t      bitmap_rows(void);
@@ -45,6 +49,12 @@ screen_cell_t bitmap_get_char(uint32_t col, uint32_t row);
 void          bitmap_clear_text(uint32_t fg, uint32_t bg);
 void          bitmap_clear_rows(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg);
 void          bitmap_scroll_up(uint32_t top, uint32_t bottom, uint32_t fg, uint32_t bg);
+
+void pointer_forget(void);
+void pointer_lift(void);
+void pointer_touch(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+void pointer_draw(const gfx_surface_t *s, uint32_t x, uint32_t y, uint32_t scale, uint32_t dark,
+                  uint32_t light);
 
 bool     display_can_show(uint32_t width, uint32_t height, uint32_t depth);
 bool     display_fits_pages(uint32_t pitch, uint32_t pages, uint32_t page_size);

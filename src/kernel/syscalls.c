@@ -9,6 +9,7 @@
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
+#include "drivers/mouse.h"
 #include "drivers/timer.h"
 #include "drivers/sound/sound.h"
 #include "drivers/rtc.h"
@@ -398,6 +399,31 @@ static int64_t play_file(uint64_t path) {
 }
 
 /**
+ * The mouse calls.
+ *
+ * @param number  KERNAL_MOUSE_GET, KERNAL_MOUSE_SET or KERNAL_MOUSE_END
+ * @param a1      first argument
+ * @param a2      second argument
+ * @param a3      third argument
+ * @param a4      fourth argument
+ * @return        0, or a KERNAL_ERR_* code
+ */
+static int64_t mouse_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+    switch (number) {
+    case KERNAL_MOUSE_GET:
+        if (!user_memory(a1, sizeof(kernal_mouse_t), true)) {
+            return KERNAL_ERR_BAD_ARGUMENT;
+        }
+        return mouse_get((kernal_mouse_t *)(uintptr_t)a1);
+    case KERNAL_MOUSE_SET:
+        return mouse_set((int32_t)a1, (int32_t)a2, (int32_t)a3, (int32_t)a4);
+    default:
+        mouse_end();
+        return 0;
+    }
+}
+
+/**
  * The program calls: memory and running a program. Buffers the kernel
  * writes to are checked first.
  *
@@ -529,6 +555,10 @@ static uint64_t do_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, 
         return 0;
     case KERNAL_PLAY_FILE:
         return (uint64_t)play_file(a1);
+    case KERNAL_MOUSE_GET:
+    case KERNAL_MOUSE_SET:
+    case KERNAL_MOUSE_END:
+        return (uint64_t)mouse_call(number, a1, a2, a3, a4);
     case KERNAL_KEY_DOWN:
         return a1 < KEYBOARD_CODES && keyboard_held((uint32_t)a1);
     case KERNAL_SOUND:

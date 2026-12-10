@@ -260,6 +260,11 @@ Write-Host 'Running sound tests...'
 & (Join-Path $root 'tools\test-sound.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'sound tests failed' }
 
+# USB mice's report descriptors, on the PC (tools/test-usb.ps1).
+Write-Host 'Running USB tests...'
+& (Join-Path $root 'tools\test-usb.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'USB tests failed' }
+
 # The FAT32 code, on disk images on the PC (tools/test-fs.ps1).
 Write-Host 'Running filesystem tests...'
 & (Join-Path $root 'tools\test-fs.ps1')

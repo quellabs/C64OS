@@ -98,15 +98,15 @@ not.
 - `AHCI.KXT` (SATA): takes every AHCI controller over from the firmware and
   reads and writes the disks on its ports (48-bit addressing), polled. NVMe
   drives are found first, so a SATA disk does not move their device numbers
-- `XHCI.KXT`, `USBHUB.KXT`, `USBKBD.KXT`, `USBMSC.KXT` (USB): take every
+- `XHCI.KXT`, `USBHUB.KXT`, `USBKBD.KXT`, `USBMOUSE.KXT`, `USBMSC.KXT` (USB): take every
   xHCI controller over from the firmware and find the devices on its ports
   and behind hubs (hubs in hubs too), with
   their descriptors. Polled, 60 times a second. USB keyboards work (boot
   protocol, US layout, with key repeat), next to a PS/2 one. USB sticks,
   card readers and external disks (Bulk-Only Transport, SCSI) are drives
   like any other, read and written: their FAT32 partitions get device
-  numbers. Devices are found at start-up only; mice are listed but not used
-  yet
+  numbers. Mice move a pointer for the programs that ask for it
+  (`GETMOUSE`). Devices are found at start-up only
 - Drives and files, the Commodore way: every FAT32 partition (GPT, MBR, or a
   drive without a partition table) gets a device number, 8, 9, ... up to 30,
   as the C64's disk drives had. At READY. the wedge of JiffyDOS and CMD's

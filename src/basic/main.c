@@ -86,6 +86,43 @@ static bool io_key_down(basic_io_t *io, uint32_t scancode) {
 }
 
 /**
+ * Where the mouse is.
+ *
+ * @param io   the machine
+ * @param out  receives it
+ * @return     0, or an error
+ */
+static int64_t io_mouse_get(basic_io_t *io, kernal_mouse_t *out) {
+    (void)io;
+    return k_mouse_get(out);
+}
+
+/**
+ * Moves the mouse.
+ *
+ * @param io       the machine
+ * @param x        where to
+ * @param y        the same
+ * @param visible  whether its pointer shows
+ * @param clip     whether it is kept to the screen
+ * @return         0, or an error
+ */
+static int64_t io_mouse_set(basic_io_t *io, int32_t x, int32_t y, int32_t visible, int32_t clip) {
+    (void)io;
+    return k_mouse_set(x, y, visible, clip);
+}
+
+/**
+ * Takes the mouse pointer away.
+ *
+ * @param io  the machine
+ */
+static void io_mouse_end(basic_io_t *io) {
+    (void)io;
+    k_mouse_end();
+}
+
+/**
  * Where the cursor is.
  *
  * @param io   the machine
@@ -694,6 +731,9 @@ static basic_io_t machine = {
     .get_key     = io_get_key,
     .try_key     = io_try_key,
     .key_down    = io_key_down,
+    .mouse_get   = io_mouse_get,
+    .mouse_set   = io_mouse_set,
+    .mouse_end   = io_mouse_end,
     .cursor_get  = io_cursor_get,
     .cursor_set  = io_cursor_set,
     .cursor_show = io_cursor_show,

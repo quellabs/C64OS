@@ -63,6 +63,8 @@ uint32_t        graphics_dac(uint32_t bgr);
 cell_t          pages_set(interp_t *in, const ast_node_t *node);
 cell_t          pages_copy(interp_t *in, const ast_node_t *node);
 cell_t          pages_sync(interp_t *in);
+cell_t          mouse_get(interp_t *in, const ast_node_t *node);
+cell_t          mouse_set(interp_t *in, const ast_node_t *node);
 cell_t          ports_call(interp_t *in, const ast_node_t *node);
 bool            graphics_holds(const interp_t *in, uint64_t address, uint64_t size);
 cell_t call_procedure(interp_t *in, const symbol_t *proc, uint8_t *self, const ast_node_t *args,

@@ -36,6 +36,7 @@ static screen_cell_t shown_text[MAX_CELLS];
 static uint32_t      shown_mode, shown_border, shown_cursor = NO_CELL;
 static bool          shown_valid; /* false: redraw everything next frame */
 static volatile bool held;        /* no refresh now (video_hold) */
+static video_view_t  view;        /* what the monitor shows (video_view) */
 
 static video_info_t   info;
 static pixel_format_t format;
@@ -90,7 +91,8 @@ void video_show(video_screen_t *s) {
  * Puts the running task's screen on the monitor, for the panic screen.
  */
 void video_show_running(void) {
-    held = false;
+    held               = false;
+    screen->pointer.on = false;
     video_show(screen);
 }
 
@@ -144,6 +146,7 @@ uint32_t video_rgb_to_px(uint32_t rgb) {
  * @param px  the colour, in the framebuffer's pixel format
  */
 void video_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
+    pointer_touch(x, y, w, h);
     for (uint32_t j = 0; j < h; j++) {
         uint32_t *p = fb + (size_t)(y + j) * pitch + x;
         for (uint32_t i = 0; i < w; i++) {
@@ -166,6 +169,8 @@ static void draw_cell(uint32_t col, uint32_t row, screen_cell_t c, bool cursor) 
     const uint8_t *glyph = font8x8[c.ch < 128 ? c.ch : '?'];
     uint32_t       line[8 * MAX_SCALE];
     uint32_t      *dst = fb + (size_t)(origin_y + row * cell) * pitch + origin_x + col * cell;
+
+    pointer_touch(origin_x + col * cell, origin_y + row * cell, cell, cell);
 
     /* Each glyph row becomes one scaled pixel line, copied scale times;
      * bit 0 of a glyph byte is its leftmost pixel. */
@@ -279,6 +284,76 @@ static uint32_t check_regs(void) {
 }
 
 /**
+ * Notes what the monitor shows of the screen in use, for the mouse.
+ *
+ * @param native  whether it is a native bitmap
+ */
+static void note_view(bool native) {
+    uint32_t width, height;
+    video_contents(&width, &height);
+    if (native) {
+        view = (video_view_t){ width, height, 0, 0, width, height, width, height };
+        return;
+    }
+
+    bool         bitmap = video_mode() == SCREEN_MODE_BITMAP;
+    video_rect_t area   = bitmap ? bitmap_area() : video_text_area();
+    view = (video_view_t){ info.width, info.height, area.x, area.y, area.w, area.h, width, height };
+}
+
+/**
+ * Finds the darkest and the lightest colour of an 8-bit bitmap's palette.
+ *
+ * @param dark   receives the darkest one's index
+ * @param light  receives the lightest one's
+ */
+static void palette_ends(uint32_t *dark, uint32_t *light) {
+    uint32_t least = UINT32_MAX, most = 0;
+    *dark = *light = 0;
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t c   = screen->regs->palette[i];
+        uint32_t sum = (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF);
+        if (sum < least) {
+            least = sum;
+            *dark = i;
+        }
+        if (sum > most) {
+            most   = sum;
+            *light = i;
+        }
+    }
+}
+
+/**
+ * Draws the screen's mouse pointer over it, or takes it off.
+ *
+ * @param native  whether the screen is a native bitmap; without a copy in
+ *                RAM (bitmap_shadow) it has no pointer
+ */
+static void refresh_pointer(bool native) {
+    const video_pointer_t *p = &screen->pointer;
+    if (!p->on || !view.width || !view.height || (native && !bitmap_shadowed())) {
+        pointer_lift();
+        return;
+    }
+
+    const video_bitmap_t *b = video_bitmap();
+    gfx_surface_t s    = { (uint8_t *)fb, info.width, info.height, 32, pitch * sizeof(uint32_t) };
+    uint32_t      dark = 0, light = 0xFFFFFF;
+    if (native) {
+        s = (gfx_surface_t){ display_vram(), b->width, b->height, b->depth, b->pitch };
+        if (b->depth == 8) {
+            palette_ends(&dark, &light);
+        } else {
+            light = gfx_encode(b->depth, 0xFFFFFF);
+        }
+    }
+    pointer_draw(&s, view.area_x + (uint32_t)((uint64_t)p->x * view.area_w / view.width),
+                 view.area_y + (uint32_t)((uint64_t)p->y * view.area_h / view.height),
+                 view.screen_h / TARGET_LINES, dark, light);
+}
+
+/**
  * Brings the framebuffer up to date with the screen in use: redraws the
  * border if its colour changed, and whatever changed in the memory the mode
  * shows (all of it after a mode switch).
@@ -297,6 +372,9 @@ static void refresh_screen(void) {
 
     /* The border, where there is one. */
     bool full = !shown_valid || mode != shown_mode;
+    if (full) {
+        pointer_forget();
+    }
     if (!native && (full || screen->regs->border != shown_border)) {
         shown_border = screen->regs->border;
         draw_border(shown_border, mode == SCREEN_MODE_BITMAP ? bitmap_area() : video_text_area());
@@ -310,6 +388,8 @@ static void refresh_screen(void) {
     }
     shown_mode  = mode;
     shown_valid = true;
+    note_view(native);
+    refresh_pointer(native);
 }
 
 /**
@@ -501,6 +581,38 @@ video_rect_t video_text_area(void) {
  */
 void video_invalidate(void) {
     shown_valid = false;
+}
+
+/**
+ * Shows the running task's mouse pointer, or not.
+ *
+ * @param on  true to show it
+ */
+void video_show_pointer(bool on) {
+    screen->pointer.on = on;
+    bitmap_shadow(screen, on);
+}
+
+/**
+ * The size of what the running task's screen shows: the bitmap's pixels,
+ * or text memory's with 8 to a cell.
+ *
+ * @param width   receives the pixels across
+ * @param height  receives the pixels down
+ */
+void video_contents(uint32_t *width, uint32_t *height) {
+    bool bitmap = video_mode() == SCREEN_MODE_BITMAP;
+    *width      = bitmap ? video_bitmap()->width : info.cols * 8;
+    *height     = bitmap ? video_bitmap()->height : info.rows * 8;
+}
+
+/**
+ * What the monitor shows.
+ *
+ * @return  it, as of the last refresh
+ */
+const video_view_t *video_view(void) {
+    return &view;
 }
 
 /**

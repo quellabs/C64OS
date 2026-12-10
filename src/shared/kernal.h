@@ -82,6 +82,9 @@ enum kernal_call {
     KERNAL_SILENCE,     /* int64 silence(void): end all sound of this screen: 0 */
     KERNAL_PLAY_FILE,   /* int64 play_file(const char *path): play a .MID or .WAV: 0, or an error */
     KERNAL_KEY_DOWN,    /* int key_down(uint32 scancode): 1 if the key is held down, else 0 */
+    KERNAL_MOUSE_GET, /* int64 mouse_get(kernal_mouse_t *out): where the mouse is: 0, or an error */
+    KERNAL_MOUSE_SET, /* int64 mouse_set(int32 x, int32 y, int32 visible, int32 clip): move it */
+    KERNAL_MOUSE_END, /* void mouse_end(void): no pointer any more */
     KERNAL_CALL_COUNT
 };
 
@@ -107,6 +110,7 @@ enum kernal_error {
     KERNAL_ERR_READ_ONLY      = -18, /* the file is read-only, or open for reading only */
     KERNAL_ERR_STOPPED        = -19, /* STOP (CTRL+ESC) was pressed while waiting for input */
     KERNAL_ERR_NOT_SOUND      = -20, /* not a .MID or .WAV file the KERNAL can play */
+    KERNAL_ERR_NO_MOUSE       = -21, /* no mouse, or another screen has it */
 };
 
 #define KERNAL_FILES_MAX 16  /* handles open at once */
@@ -221,6 +225,17 @@ typedef struct {
     uint32_t depths;        /* KERNAL_DEPTH_* */
     uint32_t reserved;
 } kernal_display_mode_t;
+
+/* The mouse, as KERNAL_MOUSE_GET tells it. */
+typedef struct {
+    int32_t  x, y;    /* the bitmap's pixel it is on; in text mode the column and row */
+    int32_t  wheel;   /* how far the wheel was turned away from the user, in all */
+    uint32_t buttons; /* the ones down: bit 0 left, 1 right, 2 middle, 3 and 4 the side */
+    int32_t  clip;    /* what KERNAL_MOUSE_SET last said of it */
+    int32_t  reserved;
+} kernal_mouse_t;
+
+#define KERNAL_MOUSE_KEEP INT32_MIN /* KERNAL_MOUSE_SET: leave x, or y, as it is */
 
 #define KERNAL_TRACKS  16    /* tracks of music */
 #define KERNAL_MIDI_HZ 48000 /* its clock */

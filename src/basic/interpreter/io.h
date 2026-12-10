@@ -31,7 +31,11 @@ struct basic_io {
     int (*try_key)(basic_io_t *io);
     /* Whether a key is held down, by its number in scancode set 1. */
     bool (*key_down)(basic_io_t *io, uint32_t scancode);
-    void (*cursor_get)(basic_io_t *io, int *col, int *row);
+    /* The mouse, as k_mouse_get, k_mouse_set and k_mouse_end. */
+    int64_t (*mouse_get)(basic_io_t *io, kernal_mouse_t *out);
+    int64_t (*mouse_set)(basic_io_t *io, int32_t x, int32_t y, int32_t visible, int32_t clip);
+    void    (*mouse_end)(basic_io_t *io);
+    void    (*cursor_get)(basic_io_t *io, int *col, int *row);
     /* Moves the cursor; returns -1 if the place is off the screen. */
     int (*cursor_set)(basic_io_t *io, int col, int row);
     /* Shows (1) or hides (0) the cursor, -1 leaves it; whether it showed. */

@@ -23,8 +23,8 @@
 
 #define KXT_MAGIC 0x58343653u /* "S64X", in the tag */
 /* 2: display_add; 3: display_t lists its modes; 4: sound_add;
- * 5: keyboard_hold */
-#define KXT_API_VERSION 5
+ * 5: keyboard_hold; 6: mouse_add, mouse_event */
+#define KXT_API_VERSION 6
 #define KXT_TICKS_HZ    60 /* timer ticks per second (api->ticks) */
 
 /* The calling convention of every function the KERNAL and an extension call
@@ -230,6 +230,14 @@ typedef struct {
     const display_size_t *sizes;      /* smallest first */
 } display_t;
 
+/* What a mouse says (api->mouse_event). */
+typedef struct {
+    int32_t  x, y;     /* how far it moved, right and down; or where it is */
+    bool     absolute; /* where it is: 0 to 65535 across the monitor and down it */
+    int32_t  wheel;    /* how far the wheel turned, away from the user */
+    uint32_t buttons;  /* the ones down: bit 0 left, 1 right, 2 middle, 3 and 4 the side */
+} mouse_event_t;
+
 #define KXT_SOUND_HZ 48000 /* frames a second */
 
 /* Sound hardware, as its extension adds it (api->sound_add): a buffer it
@@ -312,6 +320,10 @@ typedef struct {
     /* Input (version 5): a key, by its number in scancode set 1, went down
      * or up; once for each, however long it is held. */
     void(KXT_CALL *keyboard_hold)(uint32_t scancode, bool down);
+
+    /* Input (version 6): a mouse was found; it moved, or a button changed. */
+    void(KXT_CALL *mouse_add)(void);
+    void(KXT_CALL *mouse_event)(const mouse_event_t *event);
 } kxt_api_t;
 
 /* ---- The tag ------------------------------------------------------------ */

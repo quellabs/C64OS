@@ -346,6 +346,8 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
     case TOK_SCREENSYNC:
     case TOK_INP:
     case TOK_MULTIKEY:
+    case TOK_GETMOUSE:
+    case TOK_SETMOUSE:
     case TOK_OUT:
     case TOK_WAIT:
         return TOK_LONG;

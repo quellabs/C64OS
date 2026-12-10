@@ -131,17 +131,17 @@ operators (`DECLARE FUNCTION get`, `SUB T.open`, then `v.get()`);
 
 Some built-ins are, as in FreeBASIC, procedures of its run-time library
 rather than keywords: `BEEP`, `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
-`DATE`, `EOF`, `FLIP`, `FRE`, `FREEFILE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`,
+`DATE`, `EOF`, `FLIP`, `FRE`, `FREEFILE`, `GETMOUSE`, `HEX`, `IMAGEDESTROY`, `IMAGEINFO`, `INKEY`,
 `INP`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
 `MKDIR`, `MULTIKEY`, `OCT`, `OUT`, `PCOPY`, `PMAP`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
 `SCREENCOPY`, `SCREENINFO`, `SCREENLIST`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`,
-`SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`,
+`SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`, `SETMOUSE`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
 `VALINT`, `VALLNG`, `VALUINT`, `VALULNG` and `WAIT`. Their
 names are free for fields, member procedures, `TYPE`s and labels; inside
 a `TYPE`'s member procedures such a member hides the built-in
 (`left` is the field). A variable, `CONST` or parameter of such a name
-is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `HEX`, `IMAGEINFO`, `LEFT`, `OCT`,
+is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `GETMOUSE`, `HEX`, `IMAGEINFO`, `LEFT`, `OCT`,
 `POS`, `RIGHT`, `SCREENINFO`, `SLEEP` and the `VAL` functions are
 overloaded: a `SUB` or
 `FUNCTION` of the program of that name is one more overload, which a call
@@ -2588,6 +2588,31 @@ Keys that mean the same share a scancode: left and right Ctrl, or the cursor
 keys and those on the keypad. Left and right Shift have one each. While
 another screen is shown no key is held. The keys pressed still reach `INKEY`
 as well: empty it at the end of a game (`WHILE INKEY <> "": WEND`).
+
+## The mouse
+
+```basic
+SCREENRES 640, 480, 32
+DIM AS LONG x, y, wheel, buttons
+DO
+    GETMOUSE x, y, wheel, buttons
+    IF buttons AND 1 THEN PSET (x, y), RGB(255, 255, 0)
+    SLEEP 10
+LOOP UNTIL LEN(INKEY)
+```
+
+| Statement or function | Does |
+|---|---|
+| `GETMOUSE x, y [, wheel [, buttons [, clip]]]` | where the mouse is, into the variables given: the pixel it points at, or in text mode the column and row, from 0; how far the wheel was turned, up being more; the buttons that are down (1 left, 2 right, 4 middle, 8 and 16 at the side, added up); and whether it is clipped. One may be left out (`GETMOUSE x, y, , buttons`) |
+| `SETMOUSE [x] [, y] [, visible] [, clip]` | moves the mouse; `visible` 0 hides its pointer, 1 shows it; `clip` is what `GETMOUSE` then tells. In text mode it fails, as in FreeBASIC |
+
+The pointer shows from a program's first `GETMOUSE` or `SETMOUSE` until the
+program ends. It is drawn over the screen: `POINT`, `GET` and `PAINT` do
+not see it. As in FreeBASIC these do not stop the program when they fail:
+as functions they give the error's number, 1, and they set `ERR`.
+`GETMOUSE` fails, with all its variables -1, without a mouse and while
+another screen is shown. The mouse stays on the screen's contents, off the
+border, clipped or not.
 
 ## Drives and files
 

@@ -306,8 +306,8 @@ void interp_enter_program(interp_t *in) {
 
 /**
  * Cleans up after a program: its variables, files and the keys it left
- * (the one that ended a SLEEP) go, the prompt's variables come back, and
- * the screen goes back to text.
+ * (the one that ended a SLEEP) go, the prompt's variables come back, the
+ * mouse pointer goes, and the screen goes back to text.
  *
  * @param in  the interpreter
  */
@@ -323,6 +323,7 @@ void interp_leave_program(interp_t *in) {
     view_print_reset(in);
     graphics_text(in);
     graphics_reset_palette(in);
+    in->io->mouse_end(in->io);
 
     /* The text of strings in what it took itself (ALLOCATE, NEW) is not
      * freed with it: it goes now. */

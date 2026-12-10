@@ -23,6 +23,7 @@
 
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
+#include "drivers/mouse.h"
 #include "drivers/sound/sound.h"
 #include "drivers/video/video.h"
 #include "fs/volumes.h"
@@ -40,6 +41,7 @@ typedef struct task {
     video_screen_t screen;
     console_t      console;
     keyboard_t     keyboard;
+    mouse_t        mouse;
     places_t       places; /* the selected device and current directories */
     files_t        files;
     graphics_t     graphics;

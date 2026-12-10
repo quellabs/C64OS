@@ -197,6 +197,39 @@ static inline int k_key_down(uint32_t scancode) {
 }
 
 /**
+ * Where the mouse is. From the first call on its pointer shows, until the
+ * program ends or calls k_mouse_end.
+ *
+ * @param out  receives it (shared/kernal.h)
+ * @return     0, or KERNAL_ERR_NO_MOUSE if there is none, or another
+ *             screen is on the monitor
+ */
+static inline int64_t k_mouse_get(kernal_mouse_t *out) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_MOUSE_GET, (kernal_mouse_t *))(out);
+}
+
+/**
+ * Moves the mouse, and shows or hides its pointer.
+ *
+ * @param x        where to, as k_mouse_get tells it, or KERNAL_MOUSE_KEEP
+ * @param y        the same
+ * @param visible  1 to show the pointer, 0 to hide it, -1 to leave it
+ * @param clip     1 or 0, which k_mouse_get then tells; -1 to leave it
+ * @return         0, or KERNAL_ERR_NO_MOUSE
+ */
+static inline int64_t k_mouse_set(int32_t x, int32_t y, int32_t visible, int32_t clip) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_MOUSE_SET,
+                           (int32_t, int32_t, int32_t, int32_t))(x, y, visible, clip);
+}
+
+/**
+ * Takes the mouse's pointer off the screen.
+ */
+static inline void k_mouse_end(void) {
+    KERNAL_FUNCTION(void, KERNAL_MOUSE_END, (void))();
+}
+
+/**
  * Lets the user type a line with the screen editor, from the cursor on (a
  * prompt printed before is not part of it), until RETURN.
  *

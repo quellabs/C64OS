@@ -11,6 +11,7 @@
 #include "arch/x86_64/paging.h"
 #include "arch/x86_64/usermode.h"
 #include "drivers/keyboard.h"
+#include "drivers/mouse.h"
 #include "fs/volumes.h"
 #include "drivers/sound/sound.h"
 #include "lib/lib.h"
@@ -409,6 +410,7 @@ static void end_program(void) {
     files_resume();
     graphics_resume();
     sound_silence();
+    mouse_end();
     console_show_cursor(state->program.cursor ? 1 : 0);
 
     free_layout(&state->program.layout, state->program.mapped_end);

@@ -534,6 +534,8 @@ bool token_runtime(token_type_t type) {
     case TOK_FLIP:
     case TOK_PCOPY:
     case TOK_INP:
+    case TOK_GETMOUSE:
+    case TOK_SETMOUSE:
     case TOK_MULTIKEY:
     case TOK_OUT:
     case TOK_WAIT:
@@ -588,13 +590,14 @@ bool token_runtime(token_type_t type) {
  * procedure's name is DUPLICATED DEFINITION.
  *
  * @param type  the token type
- * @return      true for BIN, DIR, HEX, IMAGEINFO, LEFT, OCT, POS, RIGHT,
+ * @return      true for BIN, DIR, GETMOUSE, HEX, IMAGEINFO, LEFT, OCT, POS, RIGHT,
  *              SCREENINFO, SLEEP and the VAL functions
  */
 bool token_overloaded(token_type_t type) {
     switch (type) {
     case TOK_BIN:
     case TOK_DIR:
+    case TOK_GETMOUSE:
     case TOK_HEX:
     case TOK_IMAGEINFO:
     case TOK_LEFT:
