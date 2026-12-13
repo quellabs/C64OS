@@ -91,6 +91,7 @@ void video_show(video_screen_t *s) {
  * Puts the running task's screen on the monitor, for the panic screen.
  */
 void video_show_running(void) {
+    bar_forget();
     held               = false;
     screen->pointer.on = false;
     video_show(screen);
@@ -146,6 +147,13 @@ uint32_t video_rgb_to_px(uint32_t rgb) {
  * @param px  the colour, in the framebuffer's pixel format
  */
 void video_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
+    /* Not on the screen bar's rows (bar.c). */
+    uint32_t limit = bar_fb_limit();
+    if (y >= limit) {
+        return;
+    }
+    h = h < limit - y ? h : limit - y;
+
     pointer_touch(x, y, w, h);
     for (uint32_t j = 0; j < h; j++) {
         uint32_t *p = fb + (size_t)(y + j) * pitch + x;
@@ -168,13 +176,17 @@ static void draw_cell(uint32_t col, uint32_t row, screen_cell_t c, bool cursor) 
     uint32_t       bg    = video_rgb_to_px(cursor ? c.fg : c.bg);
     const uint8_t *glyph = font8x8[c.ch < 128 ? c.ch : '?'];
     uint32_t       line[8 * MAX_SCALE];
-    uint32_t      *dst = fb + (size_t)(origin_y + row * cell) * pitch + origin_x + col * cell;
+    uint32_t       y   = origin_y + row * cell;
+    uint32_t      *dst = fb + (size_t)y * pitch + origin_x + col * cell;
 
-    pointer_touch(origin_x + col * cell, origin_y + row * cell, cell, cell);
+    /* None of it on the screen bar's rows (bar.c). */
+    uint32_t limit = bar_fb_limit();
+    uint32_t lines = limit <= y ? 0 : limit - y < cell ? limit - y : cell;
+    pointer_touch(origin_x + col * cell, y, cell, lines);
 
     /* Each glyph row becomes one scaled pixel line, copied scale times;
      * bit 0 of a glyph byte is its leftmost pixel. */
-    for (uint32_t gy = 0; gy < 8; gy++) {
+    for (uint32_t gy = 0; gy < 8 && gy * info.scale < lines; gy++) {
         uint8_t bits = glyph[gy];
         for (uint32_t gx = 0; gx < 8; gx++) {
             uint32_t px = (bits >> gx) & 1 ? fg : bg;
@@ -182,7 +194,7 @@ static void draw_cell(uint32_t col, uint32_t row, screen_cell_t c, bool cursor) 
                 line[gx * info.scale + s] = px;
             }
         }
-        for (uint32_t s = 0; s < info.scale; s++) {
+        for (uint32_t s = 0; s < info.scale && gy * info.scale + s < lines; s++) {
             memcpy(dst, line, cell * sizeof(uint32_t));
             dst += pitch;
         }
@@ -356,9 +368,12 @@ static void refresh_pointer(bool native) {
 /**
  * Brings the framebuffer up to date with the screen in use: redraws the
  * border if its colour changed, and whatever changed in the memory the mode
- * shows (all of it after a mode switch).
+ * shows (all of it after a mode switch). The pointer comes after.
+ *
+ * @param native_out  receives whether the screen shows a native bitmap
+ * @return            true if it drew everything afresh
  */
-static void refresh_screen(void) {
+static bool refresh_screen(bool *native_out) {
     /* A native bitmap is a mode of the card's own; anything else shows in
      * the text screen's mode. */
     uint32_t mode   = check_regs();
@@ -389,7 +404,8 @@ static void refresh_screen(void) {
     shown_mode  = mode;
     shown_valid = true;
     note_view(native);
-    refresh_pointer(native);
+    *native_out = native;
+    return full;
 }
 
 /**
@@ -409,6 +425,7 @@ void video_refresh(void) {
     video_screen_t *running = screen;
     video_screen_t *showing = on_monitor;
     video_use(showing);
+    bar_begin();
 
     /* Another screen than the last time: all of it is new. Looked at here,
      * as a key may choose it at any moment, also during a refresh. */
@@ -418,7 +435,14 @@ void video_refresh(void) {
         shown_valid = false;
         bitmap_to_front(showing);
     }
-    refresh_screen();
+
+    /* The screen, the bar over it, and the pointer over both. */
+    bool          native;
+    bool          full    = refresh_screen(&native);
+    gfx_surface_t monitor = { (uint8_t *)fb, info.width, info.height, 32,
+                              pitch * sizeof(uint32_t) };
+    bar_end(native, full, &monitor);
+    refresh_pointer(native);
     video_use(running);
     busy = false;
 }

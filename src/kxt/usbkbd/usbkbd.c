@@ -147,7 +147,7 @@ static int special_key(uint8_t usage) {
 static int translate(uint8_t usage, uint8_t modifiers) {
     if (usage < USAGE_FIRST || usage - USAGE_FIRST >= (int)sizeof keymap_normal - 1) {
         int key = special_key(usage);
-        return modifiers & MOD_ALT ? keys_alt(key) : key;
+        return (modifiers & MOD_ALT) && !(modifiers & MOD_CTRL) ? keys_alt(key) : key;
     }
 
     /* Ctrl with a letter is a KEY_CTRL code; Caps Lock turns Shift around,

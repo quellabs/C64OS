@@ -224,8 +224,9 @@ and `.\run.ps1` directly.)
 | Delete | Delete under the cursor |
 | Return | Enter the line under the cursor, all its rows if it runs over several |
 | Esc | Clear the screen |
-| Alt+F1 to F12 | puts that screen on the monitor, with a `READY.` of its own; Ctrl+Alt with the key does too |
+| Alt+F1 to F12 | puts that screen on the monitor, with a `READY.` of its own |
 | Alt+Left, Alt+Right | the screen before or after, of those in use |
+| Alt (held) | a grey bar at the bottom shows which screen is on the monitor; it also shows for a moment after each switch |
 | Ctrl+Esc | STOP (the C64's RUN/STOP): stops a BASIC program, a listing or a running .PRG |
 
 ## Source layout

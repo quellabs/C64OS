@@ -95,6 +95,16 @@ bool keyboard_held(uint32_t scancode) {
 }
 
 /**
+ * Whether a key is down, whichever task is on the monitor: for the KERNAL.
+ *
+ * @param scancode  the key, in scancode set 1
+ * @return          true if it is
+ */
+bool keyboard_down(uint32_t scancode) {
+    return scancode < KEYBOARD_CODES && held[scancode] > 0;
+}
+
+/**
  * Takes the oldest key from the buffer, without waiting.
  *
  * @return  an ASCII character or a KEY_* code, or KEY_NONE if the buffer is empty

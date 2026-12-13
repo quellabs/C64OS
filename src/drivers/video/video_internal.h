@@ -1,9 +1,9 @@
 /*
  * What the parts of the video chip share: video.c (the framebuffer, text
  * memory and the refresh), bitmap.c (the bitmap, its size, depth and
- * palette, and text drawn into it), display.c (the graphics card) and
- * pointer.c (the mouse pointer). Not for the rest of the kernel, which uses
- * video.h.
+ * palette, and text drawn into it), display.c (the graphics card),
+ * pointer.c (the mouse pointer) and bar.c (the screen bar). Not for the
+ * rest of the kernel, which uses video.h.
  */
 #ifndef SIXTYFOUR_VIDEO_INTERNAL_H
 #define SIXTYFOUR_VIDEO_INTERNAL_H
@@ -55,6 +55,12 @@ void pointer_lift(void);
 void pointer_touch(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 void pointer_draw(const gfx_surface_t *s, uint32_t x, uint32_t y, uint32_t scale, uint32_t dark,
                   uint32_t light);
+
+uint32_t bar_fb_limit(void);
+uint32_t bar_card_limit(void);
+void     bar_begin(void);
+void     bar_end(bool native, bool full, const gfx_surface_t *fb);
+void     bar_forget(void);
 
 bool     display_can_show(uint32_t width, uint32_t height, uint32_t depth);
 uint8_t *display_vram(void);

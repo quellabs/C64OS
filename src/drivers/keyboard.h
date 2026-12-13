@@ -38,6 +38,7 @@ void   keyboard_show(keyboard_t *k);
 void   keyboard_push(int key);
 void   keyboard_hold(uint32_t scancode, bool down);
 bool   keyboard_held(uint32_t scancode);
+bool   keyboard_down(uint32_t scancode);
 int    keyboard_trygetkey(void);
 void   keyboard_flush(void);
 bool   keyboard_stop_pending(void);

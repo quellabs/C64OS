@@ -34,10 +34,12 @@
  * refresh draws the one video_show named last, the visible task's: the others
  * go on writing their own, unseen.
  *
- * The mouse pointer (video_show_pointer, for mouse.c) is drawn over it all.
+ * The mouse pointer (video_show_pointer, for mouse.c) is drawn over it all,
+ * and under it the screen bar (video_set_bar, for screens.c), the KERNAL's
+ * own, which is in no screen's memory.
  *
  * video.c holds the framebuffer, text memory and the refresh; bitmap.c the
- * bitmap; display.c the graphics card; pointer.c the pointer.
+ * bitmap; display.c the graphics card; pointer.c the pointer; bar.c the bar.
  */
 #ifndef SIXTYFOUR_VIDEO_H
 #define SIXTYFOUR_VIDEO_H
@@ -171,6 +173,24 @@ bool video_bitmap_valid(uint32_t width, uint32_t height, uint32_t depth, uint32_
 bool video_set_bitmap(uint32_t width, uint32_t height, uint32_t depth, uint32_t pages, bool native);
 bool video_copy_text(uint32_t from, uint32_t to);
 const video_bitmap_t *video_bitmap(void);
+
+/* What the screen bar shows: a line of text, centred, each character in a
+ * style of its own. */
+#define VIDEO_BAR_MAX 96
+
+enum {
+    VIDEO_BAR_TEXT,
+    VIDEO_BAR_DIM,
+    VIDEO_BAR_MARK
+};
+
+typedef struct {
+    uint32_t length; /* characters; 0: no bar */
+    char     text[VIDEO_BAR_MAX];
+    uint8_t  style[VIDEO_BAR_MAX]; /* VIDEO_BAR_* */
+} video_bar_t;
+
+void video_set_bar(const video_bar_t *bar);
 
 bool    video_display_add(device_t *device, display_t *display);
 int64_t video_display_count(void);

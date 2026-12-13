@@ -831,8 +831,12 @@ static void native_refresh(uint32_t cell) {
  * @param full  copy every row
  */
 static void copy_to_card(bool full) {
+    /* Not the rows of the screen bar (bar.c). */
     uint32_t pitch = bm->geometry.pitch;
-    for (uint32_t y = 0; y < bm->geometry.height; y++) {
+    uint32_t limit = bar_card_limit();
+    limit          = limit < bm->geometry.height ? limit : bm->geometry.height;
+
+    for (uint32_t y = 0; y < limit; y++) {
         const uint8_t *src  = page_pixels(bm->visible) + (size_t)y * pitch;
         uint8_t       *seen = bm->mem.shown + (size_t)y * pitch;
         if (full || memcmp(src, seen, pitch) != 0) {

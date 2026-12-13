@@ -239,3 +239,21 @@ outgoing bitmap from VRAM into its RAM and the incoming one into VRAM, maps
 one's mode: one copy each way per switch. A native bitmap's RAM is set aside
 when it is made, so a switch cannot run out of memory. It happens in the
 refresh, on the timer tick, with interrupts off.
+
+## The screen bar
+
+When the screen on the monitor changes, a grey bar along the bottom of the
+monitor shows its number and those of all twelve screens: the visible one
+marked, those not started yet dimmed. It stays for one and a half seconds,
+and comes up as well while Alt is held on its own (for a fifth of a second
+or more). Without memory for a new screen it says so, and the screen stays
+as it was.
+
+The bar is the KERNAL's own (src/drivers/video/bar.c, put up by
+src/kernel/screens.c) and in no screen's memory: a program never reads it
+back. The refresh draws it last, under the mouse pointer. Where the refresh
+draws the picture itself (text, a scaled bitmap, a native bitmap it copies
+to the card) it leaves the bar's rows alone while the bar is up, and draws
+them all again when it goes. A native bitmap the program draws on the card
+itself gets the bar drawn into its pixels on every tick, and back what was
+under it where the program has not drawn since, as with the cursor.

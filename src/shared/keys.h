@@ -45,8 +45,8 @@ enum {
 #define KEY_IS_SCREEN(key) ((key) > KEY_SCREEN_BASE && (key) <= KEY_SCREEN_AFTER)
 
 /**
- * What a key gives with Alt held, with Ctrl or without: F1 to F12 and the
- * cursor keys left and right choose a screen, as on Linux.
+ * What a key gives with Alt held (and not Ctrl): F1 to F12 and the cursor
+ * keys left and right choose a screen, as on Linux.
  *
  * @param key  the key
  * @return     its KEY_SCREEN code; any other key as it is
