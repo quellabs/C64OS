@@ -153,8 +153,9 @@ static void drag_with_mouse(drag_t *d, tv_event_t *e) {
 }
 
 /**
- * Drags with the keys: the arrows move the view, SHIFT with them sizes it,
- * RETURN keeps where it is, ESC puts it back.
+ * Drags with the keys: the arrows move the view, SHIFT with them sizes it
+ * (each if the mode allows it), RETURN keeps where it is, ESC puts it
+ * back.
  *
  * @param d  the drag
  * @param e  receives the keys
@@ -176,9 +177,9 @@ static void drag_with_keys(drag_t *d, tv_event_t *e) {
             tv_locate(v, saved);
             return;
         }
-        if (grow) {
+        if (grow && (d->mode & TV_DM_DRAG_GROW)) {
             move_grow(d, v->origin, tv_point(v->size.x + d1.x, v->size.y + d1.y));
-        } else {
+        } else if (!grow && (d->mode & TV_DM_DRAG_MOVE)) {
             move_grow(d, tv_point(v->origin.x + d1.x, v->origin.y + d1.y), v->size);
         }
     }

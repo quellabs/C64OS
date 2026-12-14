@@ -55,6 +55,102 @@ void                     tv_program_redraw(void);
 void                     tv_program_get_event(tv_event_t *e);
 void                     tv_program_put_event(const tv_event_t *e);
 
+/* TWindow's flags (what the user can do with it), palettes and numbers. */
+#define TV_WF_MOVE        0x01
+#define TV_WF_GROW        0x02
+#define TV_WF_CLOSE       0x04
+#define TV_WF_ZOOM        0x08
+#define TV_WP_BLUE_WINDOW 0
+#define TV_WP_CYAN_WINDOW 1
+#define TV_WP_GRAY_WINDOW 2
+#define TV_WN_NO_NUMBER   0
+
+/* TWindow. */
+typedef struct {
+    tv_group_t group;
+    uint8_t    flags;
+    tv_rect_t  zoom_rect; /* where it was before it was zoomed */
+    int        number;
+    int        palette;
+    tv_view_t *frame;
+    char      *title;
+} tv_window_t;
+
+/* TDialog. */
+typedef struct {
+    tv_window_t window;
+} tv_dialog_t;
+
+/* TStaticText. */
+typedef struct {
+    tv_view_t view;
+    char     *text;
+} tv_static_text_t;
+
+/* TButton's flags. */
+#define TV_BF_NORMAL     0x00
+#define TV_BF_DEFAULT    0x01 /* RETURN presses it, unless another button is focused */
+#define TV_BF_LEFT_JUST  0x02
+#define TV_BF_BROADCAST  0x04 /* its command goes to its owner as a broadcast */
+#define TV_BF_GRAB_FOCUS 0x08 /* a click selects it */
+
+/* TButton. */
+typedef struct {
+    tv_view_t view;
+    char     *title;
+    uint16_t  command;
+    uint8_t   flags;
+    bool      am_default;
+    bool      down; /* shown pressed, while the mouse holds it */
+} tv_button_t;
+
+/* messageBox's options: the title, and the buttons. */
+#define TV_MF_WARNING       0x0000
+#define TV_MF_ERROR         0x0001
+#define TV_MF_INFORMATION   0x0002
+#define TV_MF_CONFIRMATION  0x0003
+#define TV_MF_YES_BUTTON    0x0100
+#define TV_MF_NO_BUTTON     0x0200
+#define TV_MF_OK_BUTTON     0x0400
+#define TV_MF_CANCEL_BUTTON 0x0800
+#define TV_MF_YES_NO_CANCEL (TV_MF_YES_BUTTON | TV_MF_NO_BUTTON | TV_MF_CANCEL_BUTTON)
+#define TV_MF_OK_CANCEL     (TV_MF_OK_BUTTON | TV_MF_CANCEL_BUTTON)
+
+/* frame.c */
+extern const tv_vtable_t tv_frame_vtable;
+tv_view_t               *tv_frame_new(const tv_rect_t *bounds);
+
+/* window.c */
+extern const tv_vtable_t tv_window_vtable;
+void         tv_window_init(tv_window_t *w, const tv_rect_t *bounds, const char *title, int number);
+tv_window_t *tv_window_new(const tv_rect_t *bounds, const char *title, int number);
+void         tv_window_close(tv_window_t *w);
+void         tv_window_zoom(tv_window_t *w);
+void         tv_window_set_title(tv_window_t *w, const char *title);
+tv_rect_t    tv_window_interior(const tv_window_t *w);
+void         tv_window_handle_event(tv_view_t *v, tv_event_t *e);
+void         tv_window_set_state(tv_view_t *v, uint16_t state, bool enable);
+void         tv_window_shutdown(tv_view_t *v);
+
+/* dialog.c */
+extern const tv_vtable_t tv_dialog_vtable;
+void                     tv_dialog_init(tv_dialog_t *d, const tv_rect_t *bounds, const char *title);
+tv_dialog_t             *tv_dialog_new(const tv_rect_t *bounds, const char *title);
+uint16_t                 tv_execute_dialog(tv_dialog_t *d, void *data);
+
+/* stattext.c */
+extern const tv_vtable_t tv_static_text_vtable;
+tv_view_t               *tv_static_text_new(const tv_rect_t *bounds, const char *text);
+
+/* button.c */
+extern const tv_vtable_t tv_button_vtable;
+tv_view_t               *tv_button_new(const tv_rect_t *bounds, const char *title, uint16_t command,
+                                       uint8_t flags);
+void                     tv_button_press(tv_button_t *b);
+
+/* msgbox.c */
+uint16_t tv_message_box(const char *text, uint16_t options);
+
 /* sixtyfour.c: the platform for SIXTYFOUR OS programs. */
 const tv_platform_t *tv_sixtyfour(void);
 

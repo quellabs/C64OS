@@ -1,37 +1,23 @@
 /*
- * The editor's views (Turbo Vision, src/tvision): the text on the desktop,
- * a bar at the top with the program's name, and the status line at the
- * bottom. The status line shows the file, a star if it has changed, the
- * cursor's line and column, INS or OVR for the typing mode and where help
- * is; or a message or question instead. F1 shows the keys in place of the
- * text.
- *
- * Keys and clicks come to the text view as events; a key goes to
- * editor_key (main.c), a click puts the cursor where it was.
+ * The text view (Turbo Vision, src/tvision): the text in the editor's
+ * window, from the window's first line and left column on. Keys and clicks
+ * come to it as events; a key goes to editor_key (main.c), a click puts
+ * the cursor where it was. F1 shows the keys in place of the text.
  */
 #include "edit.h"
 #include "lib/lib.h"
 #include "tvision/tvision.h"
 
-/* The text: its colours are the classic blue window's text (palette.c). */
+/* The text: its colours are its window's (TEditor's palette). */
 typedef struct {
     tv_view_t view;
     editor_t *ed;
     bool      help; /* the keys are shown instead of the text */
 } text_view_t;
 
-/* The status line, and the bar at the top: the status line's colours. */
-typedef struct {
-    tv_view_t   view;
-    editor_t   *ed;
-    const char *question; /* shown instead of the fields while asked */
-} bar_view_t;
-
-static const char text_palette[] = "\x0D\x0E";                 /* normal, selected */
-static const char bar_palette[]  = "\x02\x03\x04\x05\x06\x07"; /* as TStatusLine's */
+static const char text_palette[] = "\x06\x07"; /* the window's text: normal, selected */
 
 static text_view_t *text_view;
-static bar_view_t  *status_view;
 
 /* The help, one line per row; an empty string is an empty row. */
 static const char *const HELP_LINES[] = {
@@ -39,7 +25,8 @@ static const char *const HELP_LINES[] = {
     "  Arrows          move the cursor; it may go past a line's end",
     "  Home / End      start / end of the line",
     "  PgUp / PgDn     a screen up / down",
-    "  Mouse           click to put the cursor there",
+    "  Mouse           click to put the cursor there; drag the window's",
+    "                  top line to move it, its corner to size it",
     "",
     "Editing",
     "  Return          new line, indented like the one before",
@@ -233,12 +220,11 @@ static void text_handle_event(tv_view_t *v, tv_event_t *e) {
         return;
     }
     tv_clear_event(v, e);
-    tv_draw_view(v);
-    tv_draw_view(&status_view->view);
+    window_changed(ed);
 }
 
 /**
- * The text's palette: the blue window's text colours.
+ * The text's palette: its window's text colours.
  *
  * @param v  the text view
  * @return   its palette
@@ -257,173 +243,33 @@ static const tv_vtable_t text_vtable = {
 };
 
 /**
- * Appends a field of the status line: the text, then spaces up to a width.
+ * Makes the text view.
  *
- * @param bar    the line's text so far
- * @param size   size of bar in bytes
- * @param text   the field
- * @param width  the cells it takes at least, the spaces after it included
+ * @param ed      the editor
+ * @param bounds  its place in the window
+ * @return        the view, or NULL without memory
  */
-static void add_field(char *bar, size_t size, const char *text, size_t width) {
-    size_t end = strlen(bar) + width;
-    text_append(bar, size, text);
-    for (size_t len = strlen(bar); len < end && len + 1 < size; len++) {
-        bar[len]     = ' ';
-        bar[len + 1] = 0;
+tv_view_t *view_new(editor_t *ed, const tv_rect_t *bounds) {
+    text_view = tv_alloc_zero(sizeof *text_view);
+    if (!text_view) {
+        return NULL;
     }
-}
-
-/**
- * The status line's fields: the file's name and a star if it has changed,
- * the cursor's line (L:) and column (C:) and the typing mode.
- *
- * @param ed    the editor
- * @param bar   receives the fields
- * @param size  size of bar in bytes
- */
-static void status_fields(const editor_t *ed, char *bar, size_t size) {
-    char name[PATH_SIZE + 2] = " ";
-    text_append(name, sizeof name, document_name(ed));
-    text_append(name, sizeof name, ed->changed ? "*" : "");
-    bar[0] = 0;
-    add_field(bar, size, name, strlen(name) + 4 > 21 ? strlen(name) + 4 : 21);
-
-    /* L:n and C:n count from 1. */
-    char field[24] = "L:";
-    format_number(field + 2, text_line_number(&ed->text, ed->cursor));
-    add_field(bar, size, field, 10);
-    format_number(field + 2, view_cursor_column(ed) + 1);
-    field[0] = 'C';
-    add_field(bar, size, field, 8);
-
-    add_field(bar, size, ed->overwrite ? "OVR" : "INS", 8);
-}
-
-/**
- * Draws the status line: the question, else the message, else the fields
- * and the help key, F1 in the shortcut colour.
- *
- * @param v  the status line
- */
-static void status_draw(tv_view_t *v) {
-    const bar_view_t *s      = (const bar_view_t *)v;
-    tv_color_t        normal = tv_get_color(v, 1);
-    tv_draw_buffer_t  b;
-    tv_move_char(&b, 0, ' ', normal, v->size.x);
-
-    if (s->question || s->ed->message[0]) {
-        tv_move_str(&b, 1, s->question ? s->question : s->ed->message, normal);
-    } else {
-        char line[PATH_SIZE + 64];
-        status_fields(s->ed, line, sizeof line);
-        int n = tv_move_str(&b, 0, line, normal);
-        tv_move_cstr(&b, n, "~F1~ Help", normal, tv_get_color(v, 3));
-    }
-    tv_write_line(v, 0, 0, v->size.x, 1, &b);
-}
-
-/**
- * Draws the bar at the top: the program's name.
- *
- * @param v  the bar
- */
-static void title_draw(tv_view_t *v) {
-    tv_draw_buffer_t b;
-    tv_move_char(&b, 0, ' ', tv_get_color(v, 1), v->size.x);
-    tv_move_str(&b, 1, "SIXTYFOUR EDIT", tv_get_color(v, 1));
-    tv_write_line(v, 0, 0, v->size.x, 1, &b);
-}
-
-/**
- * The bars' palette: the status line's colours.
- *
- * @param v  the bar
- * @return   its palette
- */
-static tv_palette_t bar_get_palette(const tv_view_t *v) {
-    (void)v;
-    return tv_palette(bar_palette, sizeof bar_palette - 1);
-}
-
-static const tv_vtable_t status_vtable = {
-    .base        = &tv_view_vtable,
-    .name        = "EditStatus",
-    .draw        = status_draw,
-    .get_palette = bar_get_palette,
-};
-
-static const tv_vtable_t title_vtable = {
-    .base        = &tv_view_vtable,
-    .name        = "EditTitle",
-    .draw        = title_draw,
-    .get_palette = bar_get_palette,
-};
-
-/**
- * Makes a bar of the program's top or bottom row.
- *
- * @param vt   its type
- * @param ed   the editor
- * @param row  the row
- * @return     the bar, or NULL without memory
- */
-static bar_view_t *bar_new(const tv_vtable_t *vt, editor_t *ed, int row) {
-    tv_rect_t   r   = tv_rect(0, row, tv_screen.cols, row + 1);
-    bar_view_t *bar = tv_alloc_zero(sizeof *bar);
-    if (bar) {
-        tv_view_init(&bar->view, &r);
-        bar->view.vt = vt;
-        bar->ed      = ed;
-        tv_insert(&tv_application->group, &bar->view);
-    }
-    return bar;
-}
-
-/**
- * Makes the editor's views: the text on the desktop, with a margin where
- * the desktop shows and a shadow, and the bars at the top and bottom.
- *
- * @param ed  the editor
- * @return    false without memory for them
- */
-bool view_create(editor_t *ed) {
-    tv_rect_t r = tv_get_extent(&tv_desk_top->group.view);
-    r           = tv_rect(r.a.x + 1, r.a.y + 1, r.b.x - 2, r.b.y - 1);
-    text_view   = tv_alloc_zero(sizeof *text_view);
-    status_view = bar_new(&status_vtable, ed, tv_screen.rows - 1);
-    if (!text_view || !status_view || !bar_new(&title_vtable, ed, 0)) {
-        return false;
-    }
-
-    tv_view_init(&text_view->view, &r);
+    tv_view_init(&text_view->view, bounds);
     text_view->view.vt = &text_vtable;
     text_view->view.options |= TV_OF_SELECTABLE;
-    text_view->view.state |= TV_SF_SHADOW;
     text_view->view.grow_mode = TV_GF_GROW_HI_X | TV_GF_GROW_HI_Y;
     text_view->ed             = ed;
-    tv_insert(&tv_desk_top->group, &text_view->view);
     tv_show_cursor(&text_view->view);
-    return true;
+    return &text_view->view;
 }
 
 /**
- * Asks a question in the status line and waits for the answer.
+ * Whether the help is shown in place of the text.
  *
- * @param ed        the editor
- * @param question  the question, such as "Save changes? (Y/N)"
- * @return          the key pressed, letters in upper case
+ * @return  true if it is
  */
-int view_ask(editor_t *ed, const char *question) {
-    tv_event_t e;
-    ed->message[0]        = 0;
-    status_view->question = question;
-    tv_draw_view(&status_view->view);
-    tv_key_event(&status_view->view, &e);
-    status_view->question = NULL;
-    tv_draw_view(&status_view->view);
-
-    int key = e.key.key_code;
-    return key >= 'a' && key <= 'z' ? key - 'a' + 'A' : key;
+bool view_showing_help(void) {
+    return text_view && text_view->help;
 }
 
 /**
@@ -432,11 +278,9 @@ int view_ask(editor_t *ed, const char *question) {
  */
 void view_help(void) {
     tv_event_t e;
-    text_view->help       = true;
-    status_view->question = "Help: press any key to go back";
+    text_view->help = true;
     tv_hide_cursor(&text_view->view);
     tv_key_event(&text_view->view, &e);
-    text_view->help       = false;
-    status_view->question = NULL;
+    text_view->help = false;
     tv_show_cursor(&text_view->view);
 }

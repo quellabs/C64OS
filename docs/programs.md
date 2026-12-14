@@ -325,8 +325,10 @@ which `RUN` must refuse) and `GFX` (four graphics screens, drawn with
 
 `EDIT` is not an example but the system's text editor, for `.BAS` programs
 and other text files. It is a Turbo Vision program (`src/tvision`, see
-[tvision.md](tvision.md)): the text is a view on the classic desktop, keys
-and the mouse come to it as events, and a click puts the cursor. It keeps
+[tvision.md](tvision.md)): the text is in a window on the classic
+desktop, titled with the file's name, which the mouse moves, sizes, zooms
+and closes; keys and the mouse come to it as events, and a click puts the
+cursor. Questions (save changes, replace a file) are message boxes. It keeps
 the text in a gap buffer on its heap (`src/programs/edit/edit.h` lists its
 parts).
 It starts on an empty text; CTRL+O (open, with a file dialog), CTRL+S,

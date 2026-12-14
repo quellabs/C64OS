@@ -2,7 +2,8 @@
  * The tests' platform for Turbo Vision (fake.c): an 80 by 25 screen kept
  * in memory, keys and mouse events from a script, and ticks that move on
  * only when the program waits. When the script is used up and the program
- * waits, it gets TV_CM_QUIT, so a test can never hang.
+ * waits, a modal view gets TV_CM_CANCEL and the program TV_CM_QUIT, so a
+ * test can never hang.
  */
 #ifndef TVISION_TESTS_FAKE_H
 #define TVISION_TESTS_FAKE_H
@@ -33,5 +34,6 @@ bool fake_text(int x, int y, const char *s);
 
 void test_core(void);
 void test_program(void);
+void test_window(void);
 
 #endif

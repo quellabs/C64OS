@@ -98,6 +98,33 @@ always covers the ones behind; one with `TV_SF_SHADOW` darkens the cells two
 columns right of it and one row below. The cursor shows where the focused
 view puts it (`tv_set_cursor`, `tv_show_cursor`).
 
+## Windows and dialogs
+
+`tv_window_new(&bounds, "Title", 1)` makes a blue window with a frame
+(`TFrame`): a double line with the close box, the zoom box and the sizing
+corner while it is selected, a single line otherwise, the title centred and
+the number at the right. Views go inside `tv_window_interior(w)`. With the
+mouse the close box closes it, the zoom box (or a double click on the top
+line) zooms it to fill the desktop and back, dragging the top line moves it
+and dragging the corner sizes it; ALT and its number select it, TAB and
+SHIFT+TAB move between its views. While a window is selected the window
+commands (`TV_CM_CLOSE`, `_ZOOM`, `_RESIZE`, `_NEXT`, `_PREV`) are enabled.
+
+A dialog (`tv_dialog_new`) is a grey window that moves and closes but does
+not size. `tv_execute_dialog(d, data)` runs it modally on the desktop: ESC
+cancels it, RETURN presses the default button, and the buttons' commands
+`TV_CM_OK`, `_CANCEL`, `_YES` and `_NO` end it. `tv_static_text_new` shows
+a text, wrapped at spaces (`` at a line's start centres it);
+`tv_button_new(&bounds, "~O~K", TV_CM_OK, TV_BF_DEFAULT)` makes a green
+button with a shadow, pressed by a click, ALT and its shortcut (or the
+shortcut alone where the focused view does not take it), SPACE while it is
+focused, or RETURN while it is the default. A button whose command is
+disabled shows so and does nothing.
+
+`tv_message_box("Save changes?", TV_MF_CONFIRMATION | TV_MF_YES_NO_CANCEL)`
+shows a message box in the middle of the desktop and returns the command
+of the button pressed.
+
 ## Colours
 
 Colours are pairs of RGB colours. A view's colour number goes through its

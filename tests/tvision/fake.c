@@ -115,14 +115,14 @@ static void show(const tv_cell_t *cells, int w, int h, tv_point_t cursor, bool c
 }
 
 /**
- * Waits: time moves on; with the script used up, the program is told to
- * quit.
+ * Waits: time moves on; with the script used up, a modal view is
+ * cancelled and the program told to quit, so no test hangs.
  */
 static void wait_frame(void) {
     now += 1;
     if (script_at >= script_len) {
         tv_event_t e      = { .what = TV_EV_COMMAND };
-        e.message.command = TV_CM_QUIT;
+        e.message.command = tv_the_top_view ? TV_CM_CANCEL : TV_CM_QUIT;
         tv_program_put_event(&e);
     }
 }
@@ -251,6 +251,7 @@ int main(void) {
     arena = malloc(ARENA);
     test_core();
     test_program();
+    test_window();
     printf("tvision: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

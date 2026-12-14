@@ -4,7 +4,8 @@
  *   buffer.c   the text, in a gap buffer on the program's heap
  *   text.c     lines and columns in the text
  *   screen.c   the whole screen for the file dialog, and small helpers
- *   view.c     the views: the text, the bars, the help (Turbo Vision)
+ *   view.c     the text view, and the help (Turbo Vision)
+ *   window.c   the window, the bars and the questions (Turbo Vision)
  *   document.c the file being edited: new, load, save
  *   dialog.c   the file dialog for opening and saving
  *   commands.c the file commands (CTRL+O, CTRL+S, ...)
@@ -21,6 +22,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "sdk/sixtyfour.h"
+#include "tvision/tvision.h"
 
 #define TAB_WIDTH   4
 #define PATH_SIZE   (KERNAL_NAME_MAX + 1)
@@ -87,11 +89,17 @@ typedef struct {
 
 /* ---- view.c ---- */
 
-bool     view_create(editor_t *ed);
-uint32_t view_text_rows(void);
-size_t   view_cursor_column(const editor_t *ed);
-int      view_ask(editor_t *ed, const char *question);
-void     view_help(void);
+tv_view_t *view_new(editor_t *ed, const tv_rect_t *bounds);
+uint32_t   view_text_rows(void);
+size_t     view_cursor_column(const editor_t *ed);
+bool       view_showing_help(void);
+void       view_help(void);
+
+/* ---- window.c ---- */
+
+bool view_create(editor_t *ed);
+void window_changed(const editor_t *ed);
+int  view_ask(editor_t *ed, const char *question, bool cancel);
 
 /* ---- main.c ---- */
 
