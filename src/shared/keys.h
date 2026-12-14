@@ -51,16 +51,13 @@ enum {
 #define KEY_SHIFT(key)     ((key) | KEY_SHIFT_FLAG)
 #define KEY_UNSHIFTED(key) ((key) & ~KEY_SHIFT_FLAG)
 
-/* The keys that choose the screen on the monitor: KEY_SCREEN(1) to
- * KEY_SCREEN(12), and the screen before and after. Keyboard drivers push
- * them as other keys (keys_alt), but the KERNAL takes them: no program gets
- * them. */
+/* The keys that choose the screen on the monitor, ALT+F1 to ALT+F12:
+ * KEY_SCREEN(1) to KEY_SCREEN(12). Keyboard drivers push them as other keys
+ * (keys_alt), but the KERNAL takes them: no program gets them. */
 #define KEY_SCREEN_BASE    0x300
 #define KEY_SCREENS        12
 #define KEY_SCREEN(n)      (KEY_SCREEN_BASE + (n))
-#define KEY_SCREEN_BEFORE  (KEY_SCREEN_BASE + KEY_SCREENS + 1)
-#define KEY_SCREEN_AFTER   (KEY_SCREEN_BASE + KEY_SCREENS + 2)
-#define KEY_IS_SCREEN(key) ((key) > KEY_SCREEN_BASE && (key) <= KEY_SCREEN_AFTER)
+#define KEY_IS_SCREEN(key) ((key) > KEY_SCREEN_BASE && (key) <= KEY_SCREEN(KEY_SCREENS))
 
 /**
  * Whether a key is one of the cursor keys SHIFT selects with.
@@ -84,9 +81,9 @@ static inline int keys_without_shift(int key) {
 }
 
 /**
- * What a key gives with ALT held (and not CTRL): F1 to F12 and the cursor
- * keys left and right choose a screen, as on Linux; a letter or digit is
- * its KEY_ALT code.
+ * What a key gives with ALT held (and not CTRL): F1 to F12 choose a screen,
+ * as on Linux; a letter or digit is its KEY_ALT code; any other key is as
+ * without ALT.
  *
  * @param key  the key, as SHIFT and Caps Lock make it
  * @return     its KEY_SCREEN or KEY_ALT code; any other key as it is
@@ -94,9 +91,6 @@ static inline int keys_without_shift(int key) {
 static inline int keys_alt(int key) {
     if (key >= KEY_F1 && key <= KEY_F12) {
         return KEY_SCREEN(key - KEY_F1 + 1);
-    }
-    if (key == KEY_LEFT || key == KEY_RIGHT) {
-        return key == KEY_LEFT ? KEY_SCREEN_BEFORE : KEY_SCREEN_AFTER;
     }
     if (key >= 'a' && key <= 'z') {
         return KEY_ALT(key - 'a' + 'A');

@@ -35,24 +35,13 @@ static void show(size_t i) {
 }
 
 /**
- * The screen a key chooses. The one before or after is the next that has
- * been started, after the last the first again.
+ * The screen a key chooses: ALT+F1 the first.
  *
  * @param key  the key (KEY_IS_SCREEN)
  * @return     the screen's number, from 0
  */
 static size_t chosen(int key) {
-    if (key <= KEY_SCREEN(KEY_SCREENS)) {
-        return (size_t)(key - KEY_SCREEN(1));
-    }
-
-    /* Ends at the visible one at the latest. */
-    size_t step = key == KEY_SCREEN_AFTER ? 1 : KEY_SCREENS - 1;
-    size_t i    = visible;
-    do {
-        i = (i + step) % KEY_SCREENS;
-    } while (!screens[i]);
-    return i;
+    return (size_t)(key - KEY_SCREEN(1));
 }
 
 /**
