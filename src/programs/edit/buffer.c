@@ -3,22 +3,23 @@
  * place of the last change, so typing at one place moves no text. Moving to
  * another place moves the gap there.
  *
- * The block is the only thing on the program's heap, so it grows in place
- * with k_mem_grow and never has to be copied.
+ * The block comes from Turbo Vision's heap (tv_alloc), which the views
+ * share; when it is full, a bigger one takes the text over.
  */
 #include "edit.h"
 #include "lib/lib.h"
+#include "tvision/tvision.h"
 
 #define INITIAL_CAPACITY (64 * 1024)
 
 /**
- * Sets up an empty buffer at the start of the heap.
+ * Sets up an empty buffer.
  *
  * @param b  the buffer
  * @return   false if there is no memory for it
  */
 bool buffer_init(buffer_t *b) {
-    b->data = k_mem_grow(INITIAL_CAPACITY);
+    b->data = tv_alloc(INITIAL_CAPACITY);
     if (!b->data) {
         return false;
     }
@@ -64,7 +65,7 @@ char buffer_at(const buffer_t *b, size_t pos) {
  *
  * @param b           the buffer
  * @param free_bytes  how many bytes must fit
- * @return            false if the heap cannot grow that far
+ * @return            false if there is no memory for that
  */
 bool buffer_reserve(buffer_t *b, size_t free_bytes) {
     if (b->gap_end - b->gap_start >= free_bytes) {
@@ -73,13 +74,18 @@ bool buffer_reserve(buffer_t *b, size_t free_bytes) {
 
     /* Grow by at least half again, so typing does not grow it each time. */
     size_t extra = free_bytes + b->capacity / 2;
-    if (k_mem_grow((int64_t)extra) != b->data + b->capacity) {
+    char  *data  = tv_alloc(b->capacity + extra);
+    if (!data) {
         return false;
     }
 
-    /* The text after the gap moves to the new end; the gap widens. */
+    /* The text before the gap stays at the start, the text after it moves
+     * to the new end; the gap widens. */
     size_t tail = b->capacity - b->gap_end;
-    memmove(b->data + b->gap_end + extra, b->data + b->gap_end, tail);
+    memcpy(data, b->data, b->gap_start);
+    memcpy(data + b->gap_end + extra, b->data + b->gap_end, tail);
+    tv_free(b->data);
+    b->data = data;
     b->gap_end += extra;
     b->capacity += extra;
     return true;

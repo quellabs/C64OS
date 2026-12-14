@@ -540,7 +540,7 @@ bool dialog_choose(dialog_kind_t kind, int *drive, char *path) {
     /* Keys until a file is chosen or ESC; path stays as it was on ESC. */
     for (;;) {
         draw(&d);
-        int key    = keys_without_shift(k_getkey());
+        int key    = keys_without_shift(screen_getkey());
         d.error[0] = 0;
 
         int result = handle_key(&d, key, chosen);

@@ -11,18 +11,13 @@
  * 16- and 32-bit modes &HRRGGBB.
  */
 #include "basic/interpreter/runtime.h"
+#include "gfx/gfx.h"
 #include "lib/lib.h"
 
 #define WHITE_RGB   0xFFFFFF
 #define ALPHA       0xFF000000u /* FreeBASIC's alpha byte, which RGB sets */
 #define WHITE_INDEX 15          /* in the default palette */
 #define SCREEN_RATE 60          /* the screen's refresh, in Hz (SCREENINFO) */
-
-/* FreeBASIC's 16 text colours (the EGA's), for COLOR 0 to 15 in text mode. */
-static const uint32_t text_colors[16] = {
-    0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
-    0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
-};
 
 /* FreeBASIC's graphics modes: the size of SCREEN 1 to 21 (0: none) and
  * the pages it has when SCREEN names none (gfxlib2, gfx_screen.c). */
@@ -57,7 +52,7 @@ static const uint16_t mode_sizes[22][3] = {
  */
 uint32_t rgb_value(interp_t *in, const ast_node_t *node) {
     uint32_t n = (uint32_t)eval_integer(in, node);
-    return n < 16 ? text_colors[n] : n & 0xFFFFFF;
+    return n < GFX_EGA_COLORS ? gfx_ega_colors[n] : n & 0xFFFFFF;
 }
 
 /**

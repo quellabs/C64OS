@@ -1,8 +1,9 @@
 /*
  * EDIT.PRG: a full-screen text editor for BASIC programs and other text
- * files. Started from BASIC with LOAD "EDIT.PRG" and RUN, it starts with an
- * empty text; CTRL+O opens a file with the file dialog. When it quits, the
- * screen is put back as it was.
+ * files, a Turbo Vision program (src/tvision). Started from BASIC with
+ * LOAD "EDIT.PRG" and RUN, it starts with an empty text; CTRL+O opens a
+ * file with the file dialog. When it quits, the screen is put back as it
+ * was.
  *
  * Keys: the arrows, HOME and END (the line), PAGE UP and PAGE DOWN move;
  * the cursor can go past a line's end, and typing there fills the line with
@@ -14,6 +15,7 @@
  */
 #include "edit.h"
 #include "lib/lib.h"
+#include "tvision/tvision.h"
 
 /**
  * Inserts text at the cursor and moves the cursor past it.
@@ -265,7 +267,7 @@ static void edit_key(editor_t *ed, int key) {
  * @param key  the key
  * @return     false when the editor is to end
  */
-static bool handle_key(editor_t *ed, int key) {
+bool editor_key(editor_t *ed, int key) {
     switch (key) {
     case KEY_CTRL('O'):
         command_open(ed);
@@ -299,33 +301,31 @@ static bool handle_key(editor_t *ed, int key) {
 /**
  * Runs the editor until CTRL+Q.
  *
- * @return  0, or 1 if there was no memory for the text
+ * @return  0, or 1 if there was no memory for the text or the views
  */
 int main(void) {
-    static editor_t ed;
-    int64_t         start_drive = k_drive_get();
+    static editor_t     ed;
+    static tv_program_t app;
+    int64_t             start_drive = k_drive_get();
 
-    if (!buffer_init(&ed.text)) {
-        k_puts("?OUT OF MEMORY\n");
-        return 1;
+    /* An empty text on the classic desktop. */
+    bool ok = tv_program_init(&app, tv_sixtyfour()) && buffer_init(&ed.text);
+    if (ok) {
+        document_new(&ed);
+        ok = view_create(&ed);
     }
-
-    /* Start on an empty text, with the screen put aside for later. */
-    screen_init();
-    document_new(&ed);
-    do {
-        view_draw(&ed);
-        int key       = keys_without_shift(k_getkey()); /* no selection yet */
-        ed.message[0] = 0;
-        if (!handle_key(&ed, key)) {
-            break;
-        }
-    } while (true);
+    if (ok) {
+        tv_program_run(&app);
+    }
 
     /* BASIC gets its drive and its screen back as they were. */
     if (start_drive > 0) {
         k_drive_set((int)start_drive);
     }
-    screen_restore();
+    tv_program_done(&app);
+    if (!ok) {
+        k_puts("?OUT OF MEMORY\n");
+        return 1;
+    }
     return 0;
 }

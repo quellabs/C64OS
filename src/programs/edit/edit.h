@@ -3,12 +3,12 @@
  *
  *   buffer.c   the text, in a gap buffer on the program's heap
  *   text.c     lines and columns in the text
- *   screen.c   drawing into text memory
- *   view.c     the editing screen: text, status bar and help
+ *   screen.c   the whole screen for the file dialog, and small helpers
+ *   view.c     the views: the text, the bars, the help (Turbo Vision)
  *   document.c the file being edited: new, load, save
  *   dialog.c   the file dialog for opening and saving
  *   commands.c the file commands (CTRL+O, CTRL+S, ...)
- *   main.c     the editing keys and the main loop
+ *   main.c     the editing keys, and the program
  *
  * The text is kept with LF line ends; positions are byte offsets into it.
  * Columns are screen columns, with tabs shown up to the next multiple of
@@ -61,13 +61,12 @@ size_t text_indent(const buffer_t *b, size_t line);
 
 /* ---- screen.c ---- */
 
-void     screen_init(void);
 uint32_t screen_cols(void);
 uint32_t screen_rows(void);
 void     screen_put(uint32_t col, uint32_t row, char c, bool bar);
 void     screen_text(uint32_t col, uint32_t row, const char *s, uint32_t width, bool bar);
 void     screen_cursor(uint32_t col, uint32_t row);
-void     screen_restore(void);
+int      screen_getkey(void);
 size_t   format_number(char *out, uint64_t value);
 void     text_append(char *dst, size_t size, const char *src);
 
@@ -88,11 +87,15 @@ typedef struct {
 
 /* ---- view.c ---- */
 
+bool     view_create(editor_t *ed);
 uint32_t view_text_rows(void);
 size_t   view_cursor_column(const editor_t *ed);
-void     view_draw(editor_t *ed);
 int      view_ask(editor_t *ed, const char *question);
 void     view_help(void);
+
+/* ---- main.c ---- */
+
+bool editor_key(editor_t *ed, int key);
 
 /* ---- document.c ---- */
 

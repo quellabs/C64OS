@@ -298,7 +298,9 @@ memory-map.md) and starts programs this way.
 The SDK is `src/sdk/sixtyfour.h` (the `k_*` functions) and `src/sdk/start.c`
 (the entry point, which calls `main()` and passes its result to `k_exit`).
 There is no C library; `src/lib/lib.h` has `memset`, `memcpy`, `strlen` and
-the like.
+the like. For windows, dialogs and menus in text mode there is Turbo Vision
+(`src/tvision/tvision.h`, [tvision.md](tvision.md)), which every program can
+use; one that does not gets none of it linked in.
 
 ```c
 #include "sdk/sixtyfour.h"
@@ -322,8 +324,11 @@ which `RUN` must refuse) and `GFX` (four graphics screens, drawn with
 `src/gfx`).
 
 `EDIT` is not an example but the system's text editor, for `.BAS` programs
-and other text files. It draws straight into text memory and keeps the text
-in a gap buffer on its heap (`src/programs/edit/edit.h` lists its parts).
+and other text files. It is a Turbo Vision program (`src/tvision`, see
+[tvision.md](tvision.md)): the text is a view on the classic desktop, keys
+and the mouse come to it as events, and a click puts the cursor. It keeps
+the text in a gap buffer on its heap (`src/programs/edit/edit.h` lists its
+parts).
 It starts on an empty text; CTRL+O (open, with a file dialog), CTRL+S,
 CTRL+W (save as), CTRL+N and CTRL+Q are its commands. It puts the screen
 aside when it starts and back when it quits, so BASIC's screen is as it was. Files are loaded with CR LF turned into LF and
