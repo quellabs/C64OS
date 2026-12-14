@@ -162,6 +162,62 @@ static void test_static_text(void) {
 }
 
 /**
+ * The Workbench style: a plain blue desktop, and Turbo Vision's frames
+ * in white on blue with orange icons, without a shadow.
+ */
+static void test_workbench_frame(void) {
+    tv_program_t app;
+    tv_set_style(&tv_style_workbench);
+    fake_start(&app);
+    window_at(5, 2, 30, 10, "Doc", 1);
+    tv_program_redraw();
+    CHECK(fake_char(0, 1) == ' ' && fake_screen[1][0].bg == 0x0055AA);
+    CHECK((uint8_t)fake_char(5, 3) == 0xC9 && (uint8_t)fake_char(34, 12) == 0xD9);
+    CHECK(fake_screen[3][5].fg == 0xFFFFFF && fake_screen[3][5].bg == 0x0055AA);
+    CHECK(fake_text(17, 3, " Doc ") && fake_screen[3][18].fg == 0xFFFFFF);
+    CHECK(fake_char(7, 3) == '[' && (uint8_t)fake_char(8, 3) == 0xFE && fake_char(9, 3) == ']');
+    CHECK(fake_screen[3][8].fg == 0xFF8800 && fake_screen[3][8].bg == 0x0055AA);
+    CHECK(fake_screen[4][35].bg == 0x0055AA && fake_screen[13][6].bg == 0x0055AA);
+
+    /* A second window: the first one's frame turns single. */
+    window_at(40, 4, 20, 8, "Two", 2);
+    tv_program_redraw();
+    CHECK((uint8_t)fake_char(5, 3) == 0xDA && fake_char(7, 3) != '[');
+    tv_program_done(&app);
+    tv_set_style(&tv_style_classic);
+}
+
+/**
+ * A button in the Workbench style: white, half a cell in at either end,
+ * the focused one with triangles inside; pressed, it turns orange.
+ */
+static void test_workbench_button(void) {
+    tv_program_t app;
+    tv_set_style(&tv_style_workbench);
+    fake_start(&app);
+    tv_rect_t    r  = tv_rect(0, 0, 30, 8);
+    tv_dialog_t *d  = tv_dialog_new(&r, "Click");
+    tv_rect_t    b  = tv_rect(2, 2, 12, 4);
+    tv_view_t   *bt = tv_button_new(&b, "~G~o", TV_CM_OK, TV_BF_DEFAULT);
+    tv_insert(&d->window.group, bt);
+    tv_insert(&tv_desk_top->group, &d->window.group.view);
+    tv_program_redraw();
+    CHECK((uint8_t)fake_char(2, 3) == 0xDE && fake_screen[3][2].fg == 0xFFFFFF);
+    CHECK(fake_screen[3][2].bg == 0x0055AA && (uint8_t)fake_char(11, 3) == 0xDD);
+    CHECK(fake_text(6, 3, "Go") && fake_screen[3][7].fg == 0x0055AA);
+    CHECK(fake_screen[3][7].bg == 0xFFFFFF && fake_screen[3][6].fg == 0);
+    CHECK((uint8_t)fake_char(3, 3) == 0x10 && (uint8_t)fake_char(10, 3) == 0x11);
+    CHECK(fake_char(5, 4) == ' ' && fake_screen[4][5].bg == 0x0055AA); /* no shadow */
+
+    ((tv_button_t *)bt)->down = true;
+    tv_draw_view(bt);
+    tv_program_redraw();
+    CHECK(fake_screen[3][7].bg == 0xFF8800 && fake_screen[3][2].fg == 0xFF8800);
+    tv_program_done(&app);
+    tv_set_style(&tv_style_classic);
+}
+
+/**
  * Runs the tests of this file.
  */
 void test_window(void) {
@@ -171,4 +227,6 @@ void test_window(void) {
     test_message_box();
     test_button_click();
     test_static_text();
+    test_workbench_frame();
+    test_workbench_button();
 }

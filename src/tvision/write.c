@@ -6,9 +6,6 @@
  */
 #include "tvision/tvision.h"
 
-#define SHADOW_X 2 /* a shadow's width right of a view, and its offset below */
-#define SHADOW_Y 1
-
 /**
  * The part of the screen a view may write to: its own rectangle on the
  * screen, cut down to each owner's.
@@ -136,8 +133,9 @@ void tv_write_str(const tv_view_t *v, int x, int y, const char *s, tv_color_t co
 }
 
 /**
- * Darkens the cells of a view's drop shadow: two columns right of it and
- * one row below it, offset by two and one, within its owner.
+ * Darkens the cells of a view's drop shadow, within its owner: the
+ * style's columns right of it and rows below it (in the classic style
+ * two and one), offset by as many.
  *
  * @param v  the view
  */
@@ -145,10 +143,10 @@ static void paint_shadow(tv_view_t *v) {
     tv_rect_t  clip     = clip_of(&v->owner->view);
     tv_point_t g        = tv_make_global(v, tv_point(0, 0));
     tv_color_t shade    = tv_shadow_color();
+    tv_point_t s        = tv_style()->shadow;
     tv_rect_t  parts[2] = {
-        tv_rect(g.x + v->size.x, g.y + SHADOW_Y, g.x + v->size.x + SHADOW_X,
-                g.y + v->size.y + SHADOW_Y),
-        tv_rect(g.x + SHADOW_X, g.y + v->size.y, g.x + v->size.x, g.y + v->size.y + SHADOW_Y),
+        tv_rect(g.x + v->size.x, g.y + s.y, g.x + v->size.x + s.x, g.y + v->size.y + s.y),
+        tv_rect(g.x + s.x, g.y + v->size.y, g.x + v->size.x, g.y + v->size.y + s.y),
     };
 
     for (int i = 0; i < 2; i++) {

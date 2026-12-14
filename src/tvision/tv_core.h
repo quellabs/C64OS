@@ -21,7 +21,9 @@
  *
  * Colours are pairs of RGB colours. A view's palette maps its colour
  * numbers onto its owner's, as in Turbo Vision, up to the program's, which
- * is the theme: the classic Turbo Vision colours (tv_theme_classic).
+ * is the theme. The style (tv_set_style) picks the theme and the
+ * characters views are drawn with: Turbo Vision's classic look, or Amiga
+ * Workbench 1.3's.
  */
 #ifndef SIXTYFOUR_TV_CORE_H
 #define SIXTYFOUR_TV_CORE_H
@@ -168,6 +170,22 @@ typedef struct {
 typedef struct {
     uint32_t fg, bg;
 } tv_color_t;
+
+/* A look (tv_set_style): the theme's colours, and the characters and
+ * shapes the views are drawn with. Window frames are Turbo Vision's in
+ * every style. Scroll bars are 5 characters: arrow back, arrow forward,
+ * page area, indicator, the area when there is nothing to scroll. */
+typedef struct {
+    const char *name;
+    void        (*theme)(void);  /* fills the theme with its colours */
+    uint8_t     desktop;         /* the desktop's pattern */
+    const char *v_scroll;        /* a vertical scroll bar's characters */
+    const char *h_scroll;        /* a horizontal one's */
+    bool        box_frame_edge;  /* a menu box's frame on its edge, not a cell in */
+    bool        rounded_buttons; /* buttons with round ends and no shadow */
+    tv_point_t  shadow;          /* a shadow's width right of a view, height below */
+    uint8_t     shadow_attr;     /* its colours, as a VGA attribute */
+} tv_style_t;
 
 /* One cell of the screen, laid out as text memory's (shared/screen.h). */
 typedef struct {
@@ -322,7 +340,14 @@ tv_color_t   tv_get_color(const tv_view_t *v, int index);
 tv_palette_t tv_palette(const char *entries, size_t length);
 tv_color_t   tv_theme_color(int index);
 void         tv_theme_classic(void);
+void         tv_theme_workbench(void);
 tv_color_t   tv_shadow_color(void);
+
+/* style.c */
+extern const tv_style_t tv_style_classic;
+extern const tv_style_t tv_style_workbench;
+void                    tv_set_style(const tv_style_t *style);
+const tv_style_t       *tv_style(void);
 
 /* view.c */
 extern const tv_vtable_t tv_view_vtable;

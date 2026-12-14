@@ -5,7 +5,8 @@
  * application colours (the palette layout in Borland's guide: 1 the
  * desktop, 2-7 menus and the status line, 8-15 blue windows, 16-23 cyan
  * windows, 24-31 grey windows, 32-63 dialogs and their controls), as VGA
- * attributes turned into RGB.
+ * attributes turned into RGB. The Workbench theme gives the same entries
+ * in Amiga Workbench 1.3's blue, white, black and orange.
  */
 #include "tvision/tvision.h"
 #include "gfx/gfx.h"
@@ -21,8 +22,57 @@ static const uint8_t classic[] = {
     0x3E, 0x1F, 0x2F, 0x1A, 0x20, 0x72, 0x31, 0x31, 0x30, 0x2F, 0x3E, 0x31, 0x13, 0x38, 0x00,
 };
 
-#define ERROR_ATTR  0xCF /* bright white on red: a colour number out of range */
-#define SHADOW_ATTR 0x08 /* dark grey on black */
+#define ERROR_ATTR 0xCF /* bright white on red: a colour number out of range */
+
+/* The Workbench theme's colours: Workbench 1.3's four pens, and a
+ * ghosted blue for what is disabled. */
+#define B 0x0055AA /* blue: the screen */
+#define W 0xFFFFFF /* white */
+#define K 0x000000 /* black */
+#define O 0xFF8800 /* orange */
+#define G 0x8CA8D0 /* ghosted: disabled text */
+
+/* The Workbench colours, in the classic theme's groups of entries. The
+ * rows follow the groups, so the layout is by hand. What is chosen shows
+ * in the complement of its colours, as Intuition shows it: white on blue
+ * becomes black on orange. */
+/* clang-format off */
+static const tv_color_t workbench_menu[] = {
+    /* 1 the desktop; 2-7 menus: normal, disabled, shortcut, selected
+     * normal, disabled, shortcut. */
+    { W, B },
+    { B, W }, { G, W }, { K, W }, { O, K }, { G, K }, { W, K },
+};
+
+static const tv_color_t workbench_window[] = {
+    /* 8-15 (and 16-23, 24-31): passive frame, active frame, icons, scroll
+     * bar page, scroll bar arrows, text, selected text, reserved. */
+    { W, B }, { W, B }, { O, B }, { W, B }, { B, W }, { W, B }, { K, O }, { W, B },
+};
+
+static const tv_color_t workbench_dialog[] = {
+    /* 32-36 frames, icons and scroll bars; 37 static text; 38-40 labels:
+     * normal, selected, shortcut. */
+    { W, B }, { W, B }, { O, B }, { W, B }, { B, W },
+    { W, B },
+    { W, B }, { W, B }, { O, B },
+    /* 41-46 buttons: normal, default, selected, disabled, shortcut, and
+     * what is around them (its text colour is a pressed button's). */
+    { B, W }, { B, W }, { B, W }, { G, W }, { K, W }, { O, B },
+    /* 47-49 clusters: normal, selected, shortcut; 50-52 input lines:
+     * text, selected text, arrows; 53-56 history: arrow, sides, scroll
+     * bar page and arrows. */
+    { W, B }, { W, B }, { O, B },
+    { W, K }, { K, O }, { O, K },
+    { B, W }, { W, B }, { W, B }, { B, W },
+    /* 57-60 lists: normal, focused, selected, divider; 61 the info pane;
+     * 62 a disabled cluster; 63 reserved. */
+    { W, B }, { K, O }, { B, W }, { W, B },
+    { W, B },
+    { G, B },
+    { W, B },
+};
+/* clang-format on */
 
 static tv_color_t theme[THEME_SIZE];
 
@@ -47,6 +97,34 @@ void tv_theme_classic(void) {
 }
 
 /**
+ * Puts a group of colours into the theme.
+ *
+ * @param first   the entry the group starts at
+ * @param colors  the colours
+ * @param count   how many
+ */
+static void put_group(size_t first, const tv_color_t *colors, size_t count) {
+    for (size_t i = 0; i < count && first + i < THEME_SIZE; i++) {
+        theme[first + i] = colors[i];
+    }
+}
+
+/**
+ * Makes the theme the Workbench colours: white on blue. The three kinds
+ * of window look the same.
+ */
+void tv_theme_workbench(void) {
+    for (size_t i = 0; i < THEME_SIZE; i++) {
+        theme[i] = tv_color_from_attr(ERROR_ATTR);
+    }
+    put_group(1, workbench_menu, sizeof workbench_menu / sizeof workbench_menu[0]);
+    for (size_t w = 8; w <= 24; w += 8) {
+        put_group(w, workbench_window, sizeof workbench_window / sizeof workbench_window[0]);
+    }
+    put_group(32, workbench_dialog, sizeof workbench_dialog / sizeof workbench_dialog[0]);
+}
+
+/**
  * A theme entry.
  *
  * @param index  the entry, 1 to 255
@@ -60,12 +138,12 @@ tv_color_t tv_theme_color(int index) {
 }
 
 /**
- * The colours of a drop shadow.
+ * The colours of a drop shadow, the style's.
  *
- * @return  dark grey on black
+ * @return  dark grey on black in the classic style
  */
 tv_color_t tv_shadow_color(void) {
-    return tv_color_from_attr(SHADOW_ATTR);
+    return tv_color_from_attr(tv_style()->shadow_attr);
 }
 
 /**

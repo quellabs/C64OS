@@ -94,16 +94,17 @@ A view's `draw` fills draw buffers (`tv_move_char`, `tv_move_str`,
 its owners. `tv_draw_view` does not draw at once: it marks the screen, and
 before the program waits for the next event it draws all views from the
 back to the front into its screen buffer and shows that. A view in front
-always covers the ones behind; one with `TV_SF_SHADOW` darkens the cells two
-columns right of it and one row below. The cursor shows where the focused
+always covers the ones behind; one with `TV_SF_SHADOW` darkens the cells
+right of it and below it (in the classic style two columns and one row,
+see [Colours and styles](#colours-and-styles)). The cursor shows where the focused
 view puts it (`tv_set_cursor`, `tv_show_cursor`).
 
 ## Windows and dialogs
 
 `tv_window_new(&bounds, "Title", 1)` makes a blue window with a frame
-(`TFrame`): a double line with the close box, the zoom box and the sizing
-corner while it is selected, a single line otherwise, the title centred and
-the number at the right. Views go inside `tv_window_interior(w)`. With the
+(`TFrame`): with the close box, the zoom box and the sizing corner while
+it is selected (a double line), a single line otherwise, the title
+centred and the number at the right. Views go inside `tv_window_interior(w)`. With the
 mouse the close box closes it, the zoom box (or a double click on the top
 line) zooms it to fill the desktop and back, dragging the top line moves it
 and dragging the corner sizes it; ALT and its number select it, TAB and
@@ -236,15 +237,43 @@ help context (`help_ctx`) of the focused view; a key on it becomes its
 command before any view sees it, and a click sends it too. Its `hint`
 function gives the text after the items, as `TStatusLine::hint` does.
 
-## Colours
+## Colours and styles
 
 Colours are pairs of RGB colours. A view's colour number goes through its
 palette (`get_palette`) and its owners' up to the theme, as in Turbo
-Vision. The theme is the classic one: Turbo Vision's application palette
-(`cpAppColor`) with the EGA's 16 colours: a blue-on-grey shaded desktop,
-blue, cyan and grey windows, grey dialogs, green buttons, cyan check
-boxes, radio buttons and lists, a grey menu
-bar and status line with red shortcuts and a green selection.
+Vision.
+
+A style (`tv_style_t`) is a look: the theme it fills, and the characters
+and shapes the views are drawn with. Everything stays text in the 8x8
+font; a style only chooses other characters of code page 437. A program
+picks one with `tv_set_style` before `tv_program_init` (the desktop and
+the scroll bars take their characters when they are made); without one it
+gets the classic style.
+
+- `tv_style_classic` is Turbo Vision's look. Its theme is Turbo Vision's
+  application palette (`cpAppColor`) with the EGA's 16 colours: a
+  blue-on-grey shaded desktop, blue, cyan and grey windows, grey dialogs,
+  green buttons with a shadow, cyan check boxes, radio buttons and lists,
+  and a grey menu bar and status line with red shortcuts and a green
+  selection. The selected window has a double frame; shadows are dark,
+  two columns wide.
+- `tv_style_workbench` is a look in the manner of Amiga Workbench 1.3,
+  in its four colours: blue, white, black and orange. The desktop is
+  plain blue. Window frames are Turbo Vision's, white on blue, with
+  orange icons. Scroll
+  bars have a dotted track (`0xB0`) and a white knob. Buttons are white
+  with blue text, starting and ending half a cell in (`0xDE` and
+  `0xDD`), with no shadow: the focused one has a triangle inside each
+  end, and a pressed one turns orange. Menus are white with blue items
+  and black shortcut letters; dialogs have orange ones. Whatever is
+  chosen (a menu item, selected text, the focused list item) is in the
+  complement of its colours, black on orange or orange on black, as
+  Intuition shows it. Menu boxes have their frame on their edge, and
+  nothing casts a shadow.
+
+A program can make a style of its own: a `tv_style_t` with its own
+characters and a theme function that fills the theme with
+`tv_theme_classic` or entries of its own.
 
 ## Tests
 

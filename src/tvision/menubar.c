@@ -121,7 +121,8 @@ tv_menu_view_t *tv_menu_bar_new(const tv_rect_t *bounds, tv_menu_t *menu) {
 
 /**
  * Fills a buffer with one line of a box: its frame characters, with a
- * space outside them either side.
+ * space outside them either side, or on the box's edge in a style that
+ * puts them there (the space then inside them, in the fill colours).
  *
  * @param v      the box
  * @param b      the buffer
@@ -131,6 +132,12 @@ tv_menu_view_t *tv_menu_bar_new(const tv_rect_t *bounds, tv_menu_t *menu) {
  */
 static void box_line(const tv_view_t *v, tv_draw_buffer_t *b, const char *chars, tv_color_t frame,
                      tv_color_t fill) {
+    if (tv_style()->box_frame_edge) {
+        tv_move_char(b, 0, chars[0], frame, 1);
+        tv_move_char(b, 1, chars[1], fill, v->size.x - 2);
+        tv_move_char(b, v->size.x - 1, chars[2], frame, 1);
+        return;
+    }
     tv_move_char(b, 0, ' ', frame, v->size.x);
     tv_put_char(b, 1, chars[0]);
     tv_move_char(b, 2, chars[1], fill, v->size.x - 4);

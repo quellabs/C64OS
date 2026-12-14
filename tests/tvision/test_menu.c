@@ -199,6 +199,35 @@ static void test_context(void) {
 }
 
 /**
+ * The Workbench style: a white bar with blue items and black shortcut
+ * letters, the chosen item orange on black; a menu box's frame on its
+ * edge, with no shadow.
+ */
+static void test_workbench(void) {
+    tv_program_t app;
+    tv_set_style(&tv_style_workbench);
+    start(&app);
+    tv_program_redraw();
+    CHECK(fake_text(2, 0, "File") && fake_screen[0][2].fg == 0 && fake_screen[0][3].fg == 0x0055AA);
+    CHECK(fake_screen[0][0].bg == 0xFFFFFF && fake_text(1, 24, "F1 Help"));
+
+    tv_menu_item_t *file = ((tv_menu_view_t *)tv_menu_bar)->menu->items;
+    tv_rect_t       r    = tv_rect(0, 1, 80, 24);
+    tv_menu_view_t *box  = tv_menu_box_new(&r, file->sub_menu, (tv_menu_view_t *)tv_menu_bar);
+    box->current         = file->sub_menu->items;
+    tv_insert(&app.group, &box->view);
+    tv_program_redraw();
+    CHECK((uint8_t)fake_char(0, 1) == 0xDA && (uint8_t)fake_char(16, 1) == 0xBF);
+    CHECK((uint8_t)fake_char(0, 3) == 0xC3 && (uint8_t)fake_char(1, 3) == 0xC4);
+    CHECK(fake_text(3, 2, "Open") && fake_screen[2][4].fg == 0xFF8800 && fake_screen[2][4].bg == 0);
+    CHECK((uint8_t)fake_char(0, 5) == 0xC0);
+    CHECK(fake_screen[2][17].bg == 0x0055AA && fake_screen[6][1].bg == 0x0055AA);
+    tv_destroy(&box->view);
+    tv_program_done(&app);
+    tv_set_style(&tv_style_classic);
+}
+
+/**
  * Runs the tests of this file.
  */
 void test_menu(void) {
@@ -207,4 +236,5 @@ void test_menu(void) {
     test_keys();
     test_mouse();
     test_context();
+    test_workbench();
 }

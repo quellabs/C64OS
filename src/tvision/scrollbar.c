@@ -11,10 +11,6 @@
 /* cpScrollBar: the page area, the arrows, the indicator. */
 static const char scroll_bar_palette[] = "\x04\x05\x05";
 
-/* Arrow back, arrow forward, page area, indicator, page area when empty. */
-static const char vertical_chars[]   = "\x1E\x1F\xB1\xFE\xB2";
-static const char horizontal_chars[] = "\x11\x10\xB1\xFE\xB2";
-
 /* The parts of a bar a click can be on. */
 typedef enum {
     PART_ARROW_BACK,
@@ -298,8 +294,9 @@ const tv_vtable_t tv_scroll_bar_vtable = {
 };
 
 /**
- * Makes a scroll bar: vertical if it is one column wide. It keeps to its
- * owner's right or bottom edge as the owner grows.
+ * Makes a scroll bar: vertical if it is one column wide, drawn with the
+ * style's characters. It keeps to its owner's right or bottom edge as the
+ * owner grows.
  *
  * @param bounds  its place
  * @return        the bar, or NULL without memory
@@ -314,10 +311,10 @@ tv_scroll_bar_t *tv_scroll_bar_new(const tv_rect_t *bounds) {
     s->pg_step = 1;
     s->ar_step = 1;
     if (vertical(s)) {
-        s->chars          = vertical_chars;
+        s->chars          = tv_style()->v_scroll;
         s->view.grow_mode = TV_GF_GROW_LO_X | TV_GF_GROW_HI_X | TV_GF_GROW_HI_Y;
     } else {
-        s->chars          = horizontal_chars;
+        s->chars          = tv_style()->h_scroll;
         s->view.grow_mode = TV_GF_GROW_LO_Y | TV_GF_GROW_HI_X | TV_GF_GROW_HI_Y;
     }
     return s;
