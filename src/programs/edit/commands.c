@@ -16,17 +16,17 @@ bool command_save_as(editor_t *ed) {
     int  drive = ed->drive;
     char path[PATH_SIZE];
     memcpy(path, ed->path, strlen(ed->path) + 1);
-    if (!dialog_choose(DIALOG_SAVE, &drive, path)) {
+    if (!tv_file_dialog(tv_sixtyfour_files(), "Save File As", "~S~ave", &drive, path)) {
         return false;
     }
 
     /* Another file by that name: ask before overwriting it. */
     bool same = drive == ed->drive && strcmp(path, ed->path) == 0;
     if (!same && document_exists(drive, path)) {
-        char question[PATH_SIZE + 32] = "REPLACE ";
+        char question[PATH_SIZE + 32] = "Replace ";
         text_append(question, sizeof question, path);
-        text_append(question, sizeof question, "? (Y/N)");
-        if (view_ask(ed, question) != 'Y') {
+        text_append(question, sizeof question, "?");
+        if (view_ask(ed, question, false) != 'Y') {
             return false;
         }
     }
@@ -54,10 +54,13 @@ bool command_save(editor_t *ed) {
  * @return    true to go on (saved, or the changes may go), false to stay
  */
 static bool may_discard(editor_t *ed) {
-    if (!ed->changed) {
+    if (!ed->text->modified) {
         return true;
     }
-    int answer = view_ask(ed, "SAVE CHANGES? (Y/N, ESC TO GO BACK)");
+    char question[PATH_SIZE + 32] = "Save changes to ";
+    text_append(question, sizeof question, document_name(ed));
+    text_append(question, sizeof question, "?");
+    int answer = view_ask(ed, question, true);
     if (answer == 'Y') {
         return command_save(ed);
     }
@@ -76,7 +79,7 @@ void command_open(editor_t *ed) {
     int  drive = ed->drive;
     char path[PATH_SIZE];
     memcpy(path, ed->path, strlen(ed->path) + 1);
-    if (dialog_choose(DIALOG_OPEN, &drive, path)) {
+    if (tv_file_dialog(tv_sixtyfour_files(), "Open a File", "~O~pen", &drive, path)) {
         document_load(ed, drive, path);
     }
 }

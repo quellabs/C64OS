@@ -298,7 +298,9 @@ memory-map.md) and starts programs this way.
 The SDK is `src/sdk/sixtyfour.h` (the `k_*` functions) and `src/sdk/start.c`
 (the entry point, which calls `main()` and passes its result to `k_exit`).
 There is no C library; `src/lib/lib.h` has `memset`, `memcpy`, `strlen` and
-the like.
+the like. For windows, dialogs and menus in text mode there is Turbo Vision
+(`src/tvision/tvision.h`, [tvision.md](tvision.md)), which every program can
+use; one that does not gets none of it linked in.
 
 ```c
 #include "sdk/sixtyfour.h"
@@ -322,9 +324,24 @@ which `RUN` must refuse) and `GFX` (four graphics screens, drawn with
 `src/gfx`).
 
 `EDIT` is not an example but the system's text editor, for `.BAS` programs
-and other text files. It draws straight into text memory and keeps the text
-in a gap buffer on its heap (`src/programs/edit/edit.h` lists its parts).
-It starts on an empty text; CTRL+O (open, with a file dialog), CTRL+S,
-CTRL+W (save as), CTRL+N and CTRL+Q are its commands. It puts the screen
-aside when it starts and back when it quits, so BASIC's screen is as it was. Files are loaded with CR LF turned into LF and
-saved with LF, as BASIC writes them.
+and other text files. It is a Turbo Vision program (`src/tvision`, see
+[tvision.md](tvision.md)): the text is Turbo Vision's editor in a window
+on the classic desktop, titled with the file's name, which the mouse
+moves, sizes, zooms and closes. Questions (save changes, replace a file)
+are message boxes. It starts on an empty text. The window has scroll bars,
+which move the view without moving the cursor. The cursor keys move, and
+with SHIFT they select; the mouse puts the cursor, drags a selection and
+selects a word with a double click. CTRL+X, CTRL+C and CTRL+V cut, copy
+and paste, CTRL+Z undoes the last change, CTRL+A selects all, CTRL+F
+finds, CTRL+R replaces and CTRL+L searches again. The commands are in the
+menu bar (File, Edit, Search, Options, Window, Help; F10 or ALT and a
+menu's letter, or the mouse) and on the status line, which also shows the
+cursor's line and column, the typing mode and whether the text has
+changed: F3 or CTRL+O opens (with Turbo Vision's file dialog, which lists
+the drives too), F2 or CTRL+S saves, CTRL+W saves as, CTRL+N starts a new
+text, ALT+X or CTRL+Q quits, asking first about unsaved changes; CTRL+G
+goes to a line, Options, Editor sets auto indent, overwriting and the tab
+width (2, 4 or 8), and F1 shows the keys. It puts the screen aside when
+it starts and back when it quits, so BASIC's screen is as it was. Files
+are loaded with CR LF turned into LF and saved with LF, as BASIC writes
+them.

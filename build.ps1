@@ -219,15 +219,18 @@ foreach ($dir in Get-ChildItem (Join-Path $src 'kxt') -Directory) {
 
 # Programs: every folder in src/programs becomes build/programs/NAME.PRG,
 # linked at 4 GiB (MEMMAP_PROGRAM_BASE in src/kernel/memmap.h)
-# with the SDK's start-up code, lib.c and the drawing library (src/gfx).
+# with the SDK's start-up code, lib.c, the drawing library (src/gfx) and
+# Turbo Vision (src/tvision). Turbo Vision is linked as a library
+# (--start-lib): a program gets only the parts it uses, none if it uses none.
 # run.ps1 puts them on drive A.
 $programBase = '0x100000000'
 $programs    = Join-Path $root 'build\programs'
 $startup     = Build-Objects 'prg' @('sdk')
 $libUser     = @(Build-Objects 'prg' @('lib') | Where-Object { $_ -like '*\lib.c.o' }) + @(Build-Objects 'prg' @('gfx'))
+$libTvision  = @('--start-lib') + @(Build-Objects 'prg' @('tvision')) + @('--end-lib')
 foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
     $objects = Build-Objects 'prg' @("programs\$($dir.Name)")
-    Link-Elf (Join-Path $programs "$($dir.Name.ToUpper()).PRG") (@($startup) + @($objects) + @($libUser)) @(
+    Link-Elf (Join-Path $programs "$($dir.Name.ToUpper()).PRG") (@($startup) + @($objects) + @($libUser) + $libTvision) @(
         '-e', '_start', "--image-base=$programBase")
 }
 
@@ -246,6 +249,11 @@ if ($Quick) {
     return
 }
 
+# Turbo Vision on the PC, with a fake screen and scripted keys
+# (tools/test-tvision.ps1).
+Write-Host 'Running Turbo Vision tests...'
+& (Join-Path $root 'tools\test-tvision.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Turbo Vision tests failed' }
 Write-Host 'Running BASIC tests...'
 & (Join-Path $root 'tools\test-basic.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'BASIC tests failed' }

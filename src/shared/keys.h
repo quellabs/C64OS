@@ -29,6 +29,9 @@ enum {
     KEY_SHIFT_TAB, /* SHIFT+TAB: back through a dialog */
 };
 
+/* The function key Fn, 1 to 12: KEY_F(3) for F3. */
+#define KEY_F(n) (KEY_F1 + (n) - 1)
+
 /* CTRL with a letter: KEY_CTRL('S') for CTRL+S. These are codes of their own,
  * not ASCII 1-26, so CTRL+H, CTRL+I and CTRL+M are not BACKSPACE, TAB and
  * RETURN. KEY_CTRL(c) - KEY_CTRL_BASE is the letter's place, 1 to 26. */

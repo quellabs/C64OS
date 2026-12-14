@@ -10,36 +10,16 @@
 #include "lib/lib.h"
 
 /**
- * A KERNAL error code in words, for the status line.
- *
- * @param code  a KERNAL_ERR_* code
- * @return      the text
- */
-const char *error_text(int64_t code) {
-    static const char *const texts[] = {
-        "BAD ARGUMENT",  "FILE NOT FOUND",    "NOT A DIRECTORY", "IS A DIRECTORY",
-        "PATH TOO LONG", "DISK ERROR",        "TOO MANY FILES",  "NO SUCH DRIVE",
-        "BAD HANDLE",    "OUT OF MEMORY",     "NOT A PROGRAM",   "BUSY",
-        "FILE EXISTS",   "DISK FULL",         "BAD FILE NAME",   "DIRECTORY NOT EMPTY",
-        "FILE IN USE",   "FILE IS READ-ONLY",
-    };
-    if (code < 0 && -code <= (int64_t)(sizeof texts / sizeof texts[0])) {
-        return texts[-code - 1];
-    }
-    return "ERROR";
-}
-
-/**
  * Puts a message in the status line: a text, then an error's words.
  *
  * @param ed    the editor
- * @param what  the text, such as "CANNOT SAVE: "
+ * @param what  the text, such as "Cannot save: "
  * @param code  a KERNAL_ERR_* code
  */
 static void report(editor_t *ed, const char *what, int64_t code) {
     ed->message[0] = 0;
     text_append(ed->message, sizeof ed->message, what);
-    text_append(ed->message, sizeof ed->message, error_text(code));
+    text_append(ed->message, sizeof ed->message, tv_sixtyfour_error_text((int)code));
 }
 
 /**
@@ -48,12 +28,7 @@ static void report(editor_t *ed, const char *what, int64_t code) {
  * @param ed  the editor
  */
 void document_new(editor_t *ed) {
-    buffer_clear(&ed->text);
-    ed->cursor  = 0;
-    ed->top     = 0;
-    ed->left    = 0;
-    ed->col     = 0;
-    ed->changed = false;
+    tv_editor_clear(ed->text);
     ed->path[0] = 0;
 
     int64_t drive = k_drive_get();
@@ -86,7 +61,7 @@ static size_t strip_cr(char *data, size_t size) {
  * @return      0, or a KERNAL_ERR_* code (the text is then empty)
  */
 static int64_t read_file(editor_t *ed, const char *path, uint64_t size) {
-    char *data = buffer_fill_begin(&ed->text, size);
+    char *data = tv_buf_fill_begin(&ed->text->buf, size);
     if (!data) {
         return KERNAL_ERR_NO_MEMORY;
     }
@@ -106,7 +81,7 @@ static int64_t read_file(editor_t *ed, const char *path, uint64_t size) {
     if (n < 0) {
         return n;
     }
-    buffer_fill_end(&ed->text, strip_cr(data, got));
+    tv_buf_fill_end(&ed->text->buf, strip_cr(data, got));
     return 0;
 }
 
@@ -127,12 +102,12 @@ bool document_load(editor_t *ed, int drive, const char *path) {
     /* A new file, or an error that leaves the text as it was. */
     if (result == KERNAL_ERR_NOT_FOUND) {
         document_new(ed);
-        text_append(ed->message, sizeof ed->message, "NEW FILE");
+        text_append(ed->message, sizeof ed->message, "New file");
     } else if (result == 0 && (info.attributes & KERNAL_ATTR_DIRECTORY)) {
-        report(ed, "CANNOT OPEN: ", KERNAL_ERR_IS_DIRECTORY);
+        report(ed, "Cannot open: ", KERNAL_ERR_IS_DIRECTORY);
         return false;
     } else if (result < 0) {
-        report(ed, "CANNOT OPEN: ", result);
+        report(ed, "Cannot open: ", result);
         return false;
     } else {
         /* A file that cannot be read leaves an empty, nameless text: saving
@@ -141,7 +116,7 @@ bool document_load(editor_t *ed, int drive, const char *path) {
         result = read_file(ed, path, info.size);
         if (result < 0) {
             document_new(ed);
-            report(ed, "CANNOT OPEN: ", result);
+            report(ed, "Cannot open: ", result);
             return false;
         }
     }
@@ -163,28 +138,28 @@ bool document_save(editor_t *ed, int drive, const char *path) {
     int64_t handle = k_drive_set(drive);
     handle         = handle < 0 ? handle : k_open_mode(path, KERNAL_MODE_WRITE);
     if (handle < 0) {
-        report(ed, "CANNOT SAVE: ", handle);
+        report(ed, "Cannot save: ", handle);
         return false;
     }
 
     /* The text is in two runs, before and after the gap. */
     const char *first, *second;
     size_t      first_len, second_len;
-    buffer_halves(&ed->text, &first, &first_len, &second, &second_len);
+    tv_buf_halves(&ed->text->buf, &first, &first_len, &second, &second_len);
     int64_t written = k_write(handle, first, first_len);
     if (written == (int64_t)first_len) {
         written = k_write(handle, second, second_len) == (int64_t)second_len ? 0 : -1;
     }
     k_close(handle);
     if (written != 0) {
-        report(ed, "CANNOT SAVE: ", written < 0 ? written : KERNAL_ERR_DISK_FULL);
+        report(ed, "Cannot save: ", written < 0 ? written : KERNAL_ERR_DISK_FULL);
         return false;
     }
 
-    ed->drive   = drive;
-    ed->changed = false;
+    ed->drive          = drive;
+    ed->text->modified = false;
     memcpy(ed->path, path, strlen(path) + 1);
-    text_append(ed->message, sizeof ed->message, "SAVED");
+    text_append(ed->message, sizeof ed->message, "Saved");
     return true;
 }
 
@@ -213,7 +188,7 @@ void device_text(char *out, int device) {
 
 /**
  * The file's name for the status bar: device and path, as "#8 /GUESS.BAS",
- * or UNTITLED.
+ * or Untitled.
  *
  * @param ed  the editor
  * @return    the name (valid until the next call)
@@ -221,7 +196,7 @@ void device_text(char *out, int device) {
 const char *document_name(const editor_t *ed) {
     static char name[PATH_SIZE + 8];
     if (!ed->path[0]) {
-        return "UNTITLED";
+        return "Untitled";
     }
     device_text(name, ed->drive);
     text_append(name, sizeof name, " ");

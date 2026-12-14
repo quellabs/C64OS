@@ -25,6 +25,11 @@
 
 #define GFX_COORD_MAX 65535
 
+/* The EGA's 16 text colours, 0x00RRGGBB: black, blue, green, cyan, red,
+ * magenta, brown, light grey, then their bright versions (colors.c). */
+#define GFX_EGA_COLORS 16
+extern const uint32_t gfx_ega_colors[GFX_EGA_COLORS];
+
 typedef struct {
     uint8_t *pixels;        /* the top row's first byte; NULL: no bitmap */
     uint32_t width, height; /* in pixels */
