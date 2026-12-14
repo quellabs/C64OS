@@ -162,8 +162,8 @@ static void test_static_text(void) {
 }
 
 /**
- * The Workbench style: a plain blue desktop, a white title bar with the
- * close and depth gadgets on the selected window, half-block edges, the
+ * The Workbench style: a plain blue desktop, a white title bar with
+ * Turbo Vision's close and zoom boxes on the selected window, half-block edges, the
  * sizing gadget, no shadow; a passive window gets thick blue-and-white
  * edges.
  */
@@ -176,8 +176,9 @@ static void test_workbench_frame(void) {
     CHECK(fake_char(0, 1) == ' ' && fake_screen[1][0].bg == 0x0055AA);
     CHECK(fake_char(5, 3) == ' ' && fake_screen[3][5].bg == 0xFFFFFF);
     CHECK(fake_text(17, 3, " Doc ") && fake_screen[3][18].fg == 0x0055AA);
-    CHECK(fake_char(7, 3) == ' ' && fake_char(8, 3) == '\x08' && fake_screen[3][8].fg == 0);
-    CHECK((uint8_t)fake_char(30, 3) == 0xDF && (uint8_t)fake_char(31, 3) == 0xDC);
+    CHECK(fake_char(7, 3) == '[' && (uint8_t)fake_char(8, 3) == 0xFE && fake_char(9, 3) == ']');
+    CHECK(fake_screen[3][8].fg == 0 && fake_screen[3][8].bg == 0xFFFFFF);
+    CHECK(fake_char(30, 3) == '[' && (uint8_t)fake_char(31, 3) == 0x18);
     CHECK((uint8_t)fake_char(5, 4) == 0xDE && (uint8_t)fake_char(34, 4) == 0xDD);
     CHECK(fake_char(6, 4) == ' ' && fake_screen[4][6].bg == 0x0055AA);
     CHECK((uint8_t)fake_char(5, 12) == 0xDC && (uint8_t)fake_char(34, 12) == 0xFE);

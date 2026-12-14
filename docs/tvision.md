@@ -262,10 +262,8 @@ gets the classic style.
   in its four colours: blue, white, black and orange. The desktop is
   plain blue. Frames are half blocks (`0xDC`-`0xDF`), half a cell thick
   on the window's outer edge. The selected window has a white title bar
-  with the close gadget at the left (`0x08`, a square with a hole) and
-  the zoom box at the right drawn as Workbench's depth gadget (two offset
-  halves, `0xDF 0xDC`); other windows have a thick white edge, the title
-  in a gap. The sizing corner is a small square in a white cell. Scroll
+  with Turbo Vision's close and zoom boxes in black; other windows have
+  a thick white edge, the title in a gap. The sizing corner is a small square in a white cell. Scroll
   bars have a dotted track (`0xB0`) and a white knob. Buttons are white
   with blue text, starting and ending half a cell in (`0xDE` and
   `0xDD`), with no shadow: the focused one has a triangle inside each

@@ -174,8 +174,8 @@ typedef struct {
 /* A look (tv_set_style): the theme's colours, and the characters and
  * shapes the views are drawn with. Frames are 8 characters: top left,
  * top, top right, left side, right side, bottom left, bottom, bottom
- * right. Icons are 3 cells (the sizing corner 2), '~' switching between
- * the frame's and the icons' colours. Scroll bars are 5: arrow back,
+ * right. The sizing corner is 2 cells, '~' switching between the
+ * frame's and the icons' colours. Scroll bars are 5: arrow back,
  * arrow forward, page area, indicator, the area when there is nothing
  * to scroll. */
 typedef struct {
@@ -184,9 +184,6 @@ typedef struct {
     uint8_t     desktop;         /* the desktop's pattern */
     const char *active_frame;    /* a selected window's frame */
     const char *passive_frame;   /* any other window's */
-    const char *close_icon;      /* the close box */
-    const char *zoom_icon;       /* the zoom box */
-    const char *unzoom_icon;     /* the zoom box of a zoomed window */
     const char *size_icon;       /* the corner to size a window with */
     const char *v_scroll;        /* a vertical scroll bar's characters */
     const char *h_scroll;        /* a horizontal one's */

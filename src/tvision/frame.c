@@ -14,6 +14,9 @@
 #include "tvision/tvision.h"
 
 static const char frame_palette[] = "\x01\x01\x02\x02\x03";
+static const char close_icon[]    = "[~\xFE~]";
+static const char zoom_icon[]     = "[~\x18~]";
+static const char unzoom_icon[]   = "[~\x12~]";
 
 /**
  * The window a frame belongs to.
@@ -86,14 +89,12 @@ static void put_title(const tv_view_t *v, tv_draw_buffer_t *b, tv_color_t title)
  * @param icons  the icons' colours
  */
 static void put_icons(const tv_view_t *v, tv_draw_buffer_t *b, tv_color_t frame, tv_color_t icons) {
-    tv_window_t      *w     = window_of(v);
-    const tv_style_t *style = tv_style();
+    tv_window_t *w = window_of(v);
     if (w->flags & TV_WF_CLOSE) {
-        tv_move_cstr(b, 2, style->close_icon, frame, icons);
+        tv_move_cstr(b, 2, close_icon, frame, icons);
     }
     if (w->flags & TV_WF_ZOOM) {
-        const char *zoom = zoomed(w) ? style->unzoom_icon : style->zoom_icon;
-        tv_move_cstr(b, v->size.x - 5, zoom, frame, icons);
+        tv_move_cstr(b, v->size.x - 5, zoomed(w) ? unzoom_icon : zoom_icon, frame, icons);
     }
 }
 
