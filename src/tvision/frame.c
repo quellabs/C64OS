@@ -1,22 +1,18 @@
 /*
  * TFrame: a window's border, and the window's background inside it. A
- * selected window's frame is a double line with its icons (the close box,
- * the zoom box, the corner to size it with); any other is a single line,
- * and one being dragged is in the icon colour. The title is centred in the top line, the window's number near
- * its right end. With the mouse: the close box closes the window, the zoom
- * box or a double click on the top line zooms it, dragging the top line
- * moves it and dragging the corner sizes it.
+ * selected window's frame has its icons (the close box, the zoom box, the
+ * corner to size it with); the style gives the lines: in the classic
+ * style a double line for the selected window and a single one for any
+ * other, in GEOS's a striped title bar for the selected window and thin
+ * lines all round a dialog. One being dragged is a passive frame in the
+ * icon colour. The title is centred in the top line, the window's number
+ * near its right end. With the mouse: the close box closes the window,
+ * the zoom box or a double click on the top line zooms it, dragging the
+ * top line moves it and dragging the corner sizes it.
  */
 #include "tvision/tvision.h"
 
-/* Code page 437's box drawing: single and double lines. */
-#define SINGLE "\xDA\xC4\xBF\xB3\xC0\xD9" /* corners and lines: TL, H, TR, V, BL, BR */
-#define DOUBLE "\xC9\xCD\xBB\xBA\xC8\xBC"
-
 static const char frame_palette[] = "\x01\x01\x02\x02\x03";
-static const char close_icon[]    = "[~\xFE~]";
-static const char zoom_icon[]     = "[~\x18~]";
-static const char unzoom_icon[]   = "[~\x12~]";
 static const char drag_icon[]     = "~\xC4\xD9~";
 
 /**
@@ -90,13 +86,34 @@ static void put_title(const tv_view_t *v, tv_draw_buffer_t *b, tv_color_t title)
  * @param icons  the icons' colours
  */
 static void put_icons(const tv_view_t *v, tv_draw_buffer_t *b, tv_color_t frame, tv_color_t icons) {
-    tv_window_t *w = window_of(v);
+    tv_window_t      *w     = window_of(v);
+    const tv_style_t *style = tv_style();
     if (w->flags & TV_WF_CLOSE) {
-        tv_move_cstr(b, 2, close_icon, frame, icons);
+        tv_move_cstr(b, 2, style->close_icon, frame, icons);
     }
     if (w->flags & TV_WF_ZOOM) {
-        tv_move_cstr(b, v->size.x - 5, zoomed(w) ? unzoom_icon : zoom_icon, frame, icons);
+        const char *zoom = zoomed(w) ? style->unzoom_icon : style->zoom_icon;
+        tv_move_cstr(b, v->size.x - 5, zoom, frame, icons);
     }
+}
+
+/**
+ * The style's lines for a frame: a selected dialog's, a selected
+ * window's, or a passive one's.
+ *
+ * @param v       the frame
+ * @param active  whether its window is selected (and not being dragged)
+ * @return        the 7 characters
+ */
+static const char *frame_chars(const tv_view_t *v, bool active) {
+    const tv_style_t *style = tv_style();
+    if (!active) {
+        return style->passive_frame;
+    }
+    if (style->dialog_frame && tv_is_a(&window_of(v)->group.view, &tv_dialog_vtable)) {
+        return style->dialog_frame;
+    }
+    return style->active_frame;
 }
 
 /**
@@ -107,7 +124,7 @@ static void put_icons(const tv_view_t *v, tv_draw_buffer_t *b, tv_color_t frame,
  */
 static void frame_draw(tv_view_t *v) {
     bool             active = (v->state & TV_SF_ACTIVE) && !(v->state & TV_SF_DRAGGING);
-    const char      *chars  = active ? DOUBLE : SINGLE;
+    const char      *chars  = frame_chars(v, active);
     tv_color_t       icons  = tv_get_color(v, 5);
     tv_color_t       frame  = (v->state & TV_SF_DRAGGING) ? icons : tv_get_color(v, active ? 3 : 1);
     tv_color_t       title  = tv_get_color(v, active ? 4 : 2);
@@ -126,7 +143,7 @@ static void frame_draw(tv_view_t *v) {
     const char sides[3] = { chars[3], ' ', chars[3] };
     frame_line(&b, v->size.x, sides, frame);
     tv_write_line(v, 0, 1, v->size.x, v->size.y - 2, &b);
-    const char bottom[3] = { chars[4], chars[1], chars[5] };
+    const char bottom[3] = { chars[4], chars[5], chars[6] };
     frame_line(&b, v->size.x, bottom, frame);
     if (active && (window_of(v)->flags & TV_WF_GROW)) {
         tv_move_cstr(&b, v->size.x - 2, drag_icon, frame, icons);

@@ -4,8 +4,6 @@
  */
 #include "tvision/tvision.h"
 
-#define PATTERN 0xB0 /* code page 437's light shade */
-
 static const char background_palette[] = "\x01";
 
 /**
@@ -107,7 +105,7 @@ tv_desk_top_t *tv_desk_top_new(const tv_rect_t *bounds) {
     d->group.view.grow_mode = TV_GF_GROW_HI_X | TV_GF_GROW_HI_Y;
 
     tv_rect_t extent = tv_get_extent(&d->group.view);
-    d->background    = tv_background_new(&extent, PATTERN);
+    d->background    = tv_background_new(&extent, tv_style()->desktop);
     tv_insert(&d->group, d->background);
     return d;
 }

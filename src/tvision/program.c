@@ -58,7 +58,7 @@ const tv_vtable_t tv_program_vtable = {
 bool tv_program_init(tv_program_t *p, const tv_platform_t *platform) {
     tv_platform = platform;
     tv_memory_init(platform->grow);
-    tv_theme_classic();
+    tv_style()->theme();
     platform->begin(&tv_screen.cols, &tv_screen.rows);
     tv_screen.cells =
         tv_alloc_zero((size_t)tv_screen.cols * (size_t)tv_screen.rows * sizeof(tv_cell_t));

@@ -326,7 +326,8 @@ which `RUN` must refuse) and `GFX` (four graphics screens, drawn with
 `EDIT` is not an example but the system's text editor, for `.BAS` programs
 and other text files. It is a Turbo Vision program (`src/tvision`, see
 [tvision.md](tvision.md)): the text is Turbo Vision's editor in a window
-on the classic desktop, titled with the file's name, which the mouse
+on a desktop in Turbo Vision's GEOS style (black on white, with a grey
+desktop and a striped title bar), titled with the file's name, which the mouse
 moves, sizes, zooms and closes. Questions (save changes, replace a file)
 are message boxes. It starts on an empty text. The window has scroll bars,
 which move the view without moving the cursor. The cursor keys move, and

@@ -94,15 +94,17 @@ A view's `draw` fills draw buffers (`tv_move_char`, `tv_move_str`,
 its owners. `tv_draw_view` does not draw at once: it marks the screen, and
 before the program waits for the next event it draws all views from the
 back to the front into its screen buffer and shows that. A view in front
-always covers the ones behind; one with `TV_SF_SHADOW` darkens the cells two
-columns right of it and one row below. The cursor shows where the focused
+always covers the ones behind; one with `TV_SF_SHADOW` darkens the cells
+right of it and below it (in the classic style two columns and one row,
+see [Colours and styles](#colours-and-styles)). The cursor shows where the focused
 view puts it (`tv_set_cursor`, `tv_show_cursor`).
 
 ## Windows and dialogs
 
 `tv_window_new(&bounds, "Title", 1)` makes a blue window with a frame
-(`TFrame`): a double line with the close box, the zoom box and the sizing
-corner while it is selected, a single line otherwise, the title centred and
+(`TFrame`): with the close box, the zoom box and the sizing corner while
+it is selected (a double line in the classic style, a striped title bar
+in the GEOS style), a single line otherwise, the title centred and
 the number at the right. Views go inside `tv_window_interior(w)`. With the
 mouse the close box closes it, the zoom box (or a double click on the top
 line) zooms it to fill the desktop and back, dragging the top line moves it
@@ -236,15 +238,42 @@ help context (`help_ctx`) of the focused view; a key on it becomes its
 command before any view sees it, and a click sends it too. Its `hint`
 function gives the text after the items, as `TStatusLine::hint` does.
 
-## Colours
+## Colours and styles
 
 Colours are pairs of RGB colours. A view's colour number goes through its
 palette (`get_palette`) and its owners' up to the theme, as in Turbo
-Vision. The theme is the classic one: Turbo Vision's application palette
-(`cpAppColor`) with the EGA's 16 colours: a blue-on-grey shaded desktop,
-blue, cyan and grey windows, grey dialogs, green buttons, cyan check
-boxes, radio buttons and lists, a grey menu
-bar and status line with red shortcuts and a green selection.
+Vision.
+
+A style (`tv_style_t`) is a look: the theme it fills, and the characters
+and shapes the views are drawn with. Everything stays text in the 8x8
+font; a style only chooses other characters of code page 437. A program
+picks one with `tv_set_style` before `tv_program_init` (the desktop and
+the scroll bars take their characters when they are made); without one it
+gets the classic style.
+
+- `tv_style_classic` is Turbo Vision's look. Its theme is Turbo Vision's
+  application palette (`cpAppColor`) with the EGA's 16 colours: a
+  blue-on-grey shaded desktop, blue, cyan and grey windows, grey dialogs,
+  green buttons with a shadow, cyan check boxes, radio buttons and lists,
+  and a grey menu bar and status line with red shortcuts and a green
+  selection. The selected window has a double frame; shadows are dark,
+  two columns wide.
+- `tv_style_geos` is a look in the manner of GEOS: black on white. The
+  desktop is `0xB1`, a checkerboard of single pixels that reads as 50%
+  grey. The selected window's title bar is striped (`0xCD`, two lines a
+  pixel high across the cell, joined to thin sides by `0xD5` and `0xB8`),
+  with the close box as a small square in a gap; other windows and every
+  dialog have thin lines. Buttons are black, starting and ending half a
+  cell in (the half blocks `0xDE` and `0xDD`), with no shadow: the
+  focused one has a triangle inside each end, and a pressed one turns
+  dark grey. Menu boxes have their frame on their edge. A `│` separates
+  the items of the menu bar and the status line. Shadows are solid black,
+  a cell wide. The menus' selection is white on black. Shortcut letters
+  are blue, the one colour, and fields to type in are light grey.
+
+A program can make a style of its own: a `tv_style_t` with its own
+characters and a theme function that fills the theme with
+`tv_theme_classic` or entries of its own.
 
 ## Tests
 

@@ -24,7 +24,8 @@ int main(void) {
     static tv_program_t app;
     int64_t             start_drive = k_drive_get();
 
-    /* An empty text on the classic desktop. */
+    /* An empty text on a desktop in the GEOS style. */
+    tv_set_style(&tv_style_geos);
     bool ok = tv_program_init(&app, tv_sixtyfour()) && view_create(&app, &ed);
     if (ok) {
         document_new(&ed);

@@ -21,7 +21,8 @@
  *
  * Colours are pairs of RGB colours. A view's palette maps its colour
  * numbers onto its owner's, as in Turbo Vision, up to the program's, which
- * is the theme: the classic Turbo Vision colours (tv_theme_classic).
+ * is the theme. The style (tv_set_style) picks the theme and the
+ * characters views are drawn with: Turbo Vision's classic look, or GEOS's.
  */
 #ifndef SIXTYFOUR_TV_CORE_H
 #define SIXTYFOUR_TV_CORE_H
@@ -168,6 +169,31 @@ typedef struct {
 typedef struct {
     uint32_t fg, bg;
 } tv_color_t;
+
+/* A look (tv_set_style): the theme's colours, and the characters and
+ * shapes the views are drawn with. Frames are 7 characters: top left,
+ * top, top right, side, bottom left, bottom, bottom right. Icons are
+ * 3 cells, '~' switching between the frame's and the icons' colours.
+ * Scroll bars are 5: arrow back, arrow forward, page area, indicator,
+ * the area when there is nothing to scroll. */
+typedef struct {
+    const char *name;
+    void        (*theme)(void);  /* fills the theme with its colours */
+    uint8_t     desktop;         /* the desktop's pattern */
+    const char *active_frame;    /* a selected window's frame */
+    const char *passive_frame;   /* any other window's */
+    const char *dialog_frame;    /* a selected dialog's; NULL: as a window's */
+    const char *close_icon;      /* the close box */
+    const char *zoom_icon;       /* the zoom box */
+    const char *unzoom_icon;     /* the zoom box of a zoomed window */
+    const char *v_scroll;        /* a vertical scroll bar's characters */
+    const char *h_scroll;        /* a horizontal one's */
+    char        separator;       /* between the menu bar's and status line's items; 0: none */
+    bool        box_frame_edge;  /* a menu box's frame on its edge, not a cell in */
+    bool        rounded_buttons; /* buttons with round ends and no shadow */
+    tv_point_t  shadow;          /* a shadow's width right of a view, height below */
+    uint8_t     shadow_attr;     /* its colours, as a VGA attribute */
+} tv_style_t;
 
 /* One cell of the screen, laid out as text memory's (shared/screen.h). */
 typedef struct {
@@ -322,7 +348,14 @@ tv_color_t   tv_get_color(const tv_view_t *v, int index);
 tv_palette_t tv_palette(const char *entries, size_t length);
 tv_color_t   tv_theme_color(int index);
 void         tv_theme_classic(void);
+void         tv_theme_geos(void);
 tv_color_t   tv_shadow_color(void);
+
+/* style.c */
+extern const tv_style_t tv_style_classic;
+extern const tv_style_t tv_style_geos;
+void                    tv_set_style(const tv_style_t *style);
+const tv_style_t       *tv_style(void);
 
 /* view.c */
 extern const tv_vtable_t tv_view_vtable;

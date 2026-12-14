@@ -1,5 +1,6 @@
 /*
- * TButton: a green button with a shadow that sends a command when it is
+ * TButton: a button that sends a command when it is pressed; green with
+ * a shadow in the classic style, black and round in GEOS's. It is
  * pressed: clicked, its shortcut typed (ALT+letter, or the letter when
  * the focused view does not take it), SPACE while it is focused, or
  * RETURN in its dialog while it is the default one. A button whose
@@ -39,14 +40,81 @@ static tv_color_t button_colors(const tv_view_t *v, tv_color_t *shortcut) {
 }
 
 /**
+ * Puts a button's title into a row, centred or at the left.
+ *
+ * @param v      the button
+ * @param b      the row
+ * @param at     the column the title area starts at
+ * @param color  the text's colours
+ * @param key    the shortcut's colours
+ * @return       the column after the title
+ */
+static int put_title(const tv_view_t *v, tv_draw_buffer_t *b, int at, tv_color_t color,
+                     tv_color_t key) {
+    const tv_button_t *bt  = (const tv_button_t *)v;
+    int                s   = v->size.x - 1;
+    int                len = (int)tv_cstr_len(bt->title);
+    int                l   = (bt->flags & TV_BF_LEFT_JUST) ? 1 : (s - len - 1) / 2;
+    int                x   = at + (l < 1 ? 1 : l);
+    tv_move_cstr(b, x, bt->title, color, key);
+    return x + len;
+}
+
+/**
+ * Draws a button with round ends, in the GEOS style: half blocks at
+ * either end make it start and stop half a cell in. The focused button
+ * has a triangle inside either end; a pressed one is in the pressed
+ * colour (the text colour of colour 8, around the button). The last row
+ * is the dialog's background: there is no shadow.
+ *
+ * @param v     the button
+ * @param down  pressed
+ */
+static void draw_rounded(tv_view_t *v, bool down) {
+    const tv_button_t *bt = (const tv_button_t *)v;
+    tv_color_t         key, color = button_colors(v, &key);
+    tv_color_t         around = tv_get_color(v, 8);
+    int                s = v->size.x - 1, title_row = v->size.y / 2 - 1;
+    bool               focused = (v->state & TV_SF_ACTIVE) && (v->state & TV_SF_SELECTED);
+    tv_draw_buffer_t   b;
+
+    /* Pressed, the body takes the pressed colour; the ends follow it. */
+    if (down) {
+        color.bg = key.bg = around.fg;
+    }
+    tv_color_t ends = { color.bg, around.bg };
+
+    for (int y = 0; y <= v->size.y - 2; y++) {
+        tv_move_char(&b, 0, ' ', color, v->size.x);
+        tv_move_char(&b, 0, '\xDE', ends, 1); /* right half block */
+        tv_move_char(&b, s, '\xDD', ends, 1); /* left half block */
+        if (y == title_row && bt->title) {
+            int end = put_title(v, &b, 1, color, key);
+            if (focused && end < s - 1) {
+                tv_put_char(&b, 1, '\x10');
+                tv_put_char(&b, s - 1, '\x11');
+            }
+        }
+        tv_write_line(v, 0, y, v->size.x, 1, &b);
+    }
+    tv_move_char(&b, 0, ' ', around, v->size.x);
+    tv_write_line(v, 0, v->size.y - 1, v->size.x, 1, &b);
+}
+
+/**
  * Draws a button up or pressed down (TButton::drawState): the text
  * centred on the middle row, the shadow right of it and below it; a
- * pressed button moves a column right and loses its shadow.
+ * pressed button moves a column right and loses its shadow. A style with
+ * round buttons draws them so instead.
  *
  * @param v     the button
  * @param down  pressed
  */
 static void draw_state(tv_view_t *v, bool down) {
+    if (tv_style()->rounded_buttons) {
+        draw_rounded(v, down);
+        return;
+    }
     const tv_button_t *bt = (const tv_button_t *)v;
     tv_color_t         key, color = button_colors(v, &key);
     tv_color_t         shadow = tv_get_color(v, 8);
@@ -63,9 +131,7 @@ static void draw_state(tv_view_t *v, bool down) {
             tv_put_char(&b, s, y == 0 ? SHADOW_TOP : SHADOW_SIDE);
         }
         if (y == title_row && bt->title) {
-            int len = (int)tv_cstr_len(bt->title);
-            int l   = (bt->flags & TV_BF_LEFT_JUST) ? 1 : (s - len - 1) / 2;
-            tv_move_cstr(&b, (down ? 2 : 1) + (l < 1 ? 1 : l), bt->title, color, key);
+            put_title(v, &b, down ? 2 : 1, color, key);
         }
         tv_write_line(v, 0, y, v->size.x, 1, &b);
     }

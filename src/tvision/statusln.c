@@ -91,7 +91,8 @@ static void draw_select(tv_view_t *v, const tv_status_item_t *selected) {
     tv_draw_buffer_t  b;
     tv_move_char(&b, 0, ' ', normal, v->size.x);
 
-    int i = 0;
+    int  i   = 0;
+    char sep = tv_style()->separator;
     for (const tv_status_item_t *t = s->items; t; t = t->next) {
         if (!t->text) {
             continue;
@@ -103,11 +104,16 @@ static void draw_select(tv_view_t *v, const tv_status_item_t *selected) {
             tv_move_cstr(&b, i + 1, t->text, color, key);
         }
         i += len + 2;
+        if (sep && i < v->size.x) {
+            tv_move_char(&b, i++, sep, normal, 1);
+        }
     }
 
+    /* The hint, after a separator; the style's separators already end
+     * the items with one. */
     const char *hint = s->hint ? s->hint(s, s->help_ctx) : "";
     if (hint && hint[0] && i < v->size.x - 2) {
-        i += tv_move_str(&b, i, HINT_SEPARATOR, normal);
+        i += tv_move_str(&b, i, sep ? " " : HINT_SEPARATOR, normal);
         tv_move_str(&b, i, hint, normal);
     }
     tv_write_line(v, 0, 0, v->size.x, 1, &b);
@@ -133,14 +139,15 @@ static tv_status_item_t *item_at(const tv_status_line_t *s, tv_point_t mouse) {
     if (mouse.y != 0) {
         return NULL;
     }
-    int i = 0;
+    int i   = 0;
+    int sep = tv_style()->separator ? 1 : 0;
     for (tv_status_item_t *t = s->items; t; t = t->next) {
         if (t->text) {
             int k = i + (int)tv_cstr_len(t->text) + 2;
             if (mouse.x >= i && mouse.x < k) {
                 return t;
             }
-            i = k;
+            i = k + sep;
         }
     }
     return NULL;

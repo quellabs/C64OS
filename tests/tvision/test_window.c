@@ -162,6 +162,70 @@ static void test_static_text(void) {
 }
 
 /**
+ * The GEOS style: a dithered black-on-white desktop, a striped title bar
+ * on the selected window, thin lines on a dialog and on a passive window,
+ * and a solid shadow one cell wide.
+ */
+static void test_geos_frame(void) {
+    tv_program_t app;
+    tv_set_style(&tv_style_geos);
+    fake_start(&app);
+    window_at(5, 2, 30, 10, "Doc", 1);
+    tv_program_redraw();
+    CHECK((uint8_t)fake_char(0, 1) == 0xB1 && fake_screen[1][0].fg == 0x000000);
+    CHECK(fake_screen[1][0].bg == 0xFFFFFF);
+    CHECK((uint8_t)fake_char(5, 3) == 0xD5 && (uint8_t)fake_char(6, 3) == 0xCD);
+    CHECK((uint8_t)fake_char(34, 3) == 0xB8 && fake_text(17, 3, " Doc "));
+    CHECK(fake_char(7, 3) == ' ' && (uint8_t)fake_char(8, 3) == 0xFE && fake_char(9, 3) == ' ');
+    CHECK((uint8_t)fake_char(5, 12) == 0xC0 && (uint8_t)fake_char(6, 12) == 0xC4);
+
+    /* The shadow: one column right, one row below, black. */
+    CHECK(fake_screen[4][35].fg == 0 && fake_screen[4][35].bg == 0);
+    CHECK(fake_screen[4][36].bg == 0xFFFFFF && fake_screen[3][35].bg == 0xFFFFFF);
+    CHECK(fake_screen[13][6].bg == 0 && fake_screen[13][5].bg == 0xFFFFFF);
+
+    /* A dialog in front: thin lines for it, and for the window now. */
+    tv_rect_t    r = tv_rect(40, 2, 70, 10);
+    tv_dialog_t *d = tv_dialog_new(&r, "Ask");
+    tv_insert(&tv_desk_top->group, &d->window.group.view);
+    tv_program_redraw();
+    CHECK((uint8_t)fake_char(40, 3) == 0xDA && (uint8_t)fake_char(41, 3) == 0xC4);
+    CHECK((uint8_t)fake_char(43, 3) == 0xFE);
+    CHECK((uint8_t)fake_char(5, 3) == 0xDA && (uint8_t)fake_char(6, 3) == 0xC4);
+    tv_program_done(&app);
+    tv_set_style(&tv_style_classic);
+}
+
+/**
+ * A button in the GEOS style: black, half a cell in at either end, the
+ * focused one with triangles inside; pressed, it turns dark grey.
+ */
+static void test_geos_button(void) {
+    tv_program_t app;
+    tv_set_style(&tv_style_geos);
+    fake_start(&app);
+    tv_rect_t    r = tv_rect(0, 0, 30, 8);
+    tv_dialog_t *d = tv_dialog_new(&r, "Click");
+    tv_rect_t    b = tv_rect(2, 2, 12, 4);
+    tv_view_t   *bt = tv_button_new(&b, "~G~o", TV_CM_OK, TV_BF_DEFAULT);
+    tv_insert(&d->window.group, bt);
+    tv_insert(&tv_desk_top->group, &d->window.group.view);
+    tv_program_redraw();
+    CHECK((uint8_t)fake_char(2, 3) == 0xDE && fake_screen[3][2].fg == 0x000000);
+    CHECK(fake_screen[3][2].bg == 0xFFFFFF && (uint8_t)fake_char(11, 3) == 0xDD);
+    CHECK(fake_text(6, 3, "Go") && fake_screen[3][7].fg == 0xFFFFFF && fake_screen[3][7].bg == 0);
+    CHECK((uint8_t)fake_char(3, 3) == 0x10 && (uint8_t)fake_char(10, 3) == 0x11);
+    CHECK(fake_char(5, 4) == ' ' && fake_screen[4][5].bg == 0xFFFFFF); /* no shadow */
+
+    ((tv_button_t *)bt)->down = true;
+    tv_draw_view(bt);
+    tv_program_redraw();
+    CHECK(fake_screen[3][7].bg == 0x5A5A5A && fake_screen[3][2].fg == 0x5A5A5A);
+    tv_program_done(&app);
+    tv_set_style(&tv_style_classic);
+}
+
+/**
  * Runs the tests of this file.
  */
 void test_window(void) {
@@ -171,4 +235,6 @@ void test_window(void) {
     test_message_box();
     test_button_click();
     test_static_text();
+    test_geos_frame();
+    test_geos_button();
 }
