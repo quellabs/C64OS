@@ -930,7 +930,7 @@ void bitmap_put_char(uint32_t col, uint32_t row, screen_cell_t c) {
     page_cells(page)[row * bm->cols + col] = c;
 
     /* Bit 0 of a glyph byte is its leftmost pixel. */
-    const uint8_t *glyph = font8x8[c.ch < 128 ? c.ch : '?'];
+    const uint8_t *glyph = font8x8[c.ch < FONT8X8_CODES ? c.ch : '?'];
     uint32_t       fg = to_pixel(c.fg), bg = to_pixel(c.bg);
     for (uint32_t gy = 0; gy < 8; gy++) {
         uint8_t *line = page_pixels(page) + (size_t)(row * 8 + gy) * bm->geometry.pitch;

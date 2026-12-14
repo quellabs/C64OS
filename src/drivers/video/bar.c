@@ -146,7 +146,7 @@ static uint32_t pixel_at(uint32_t x, uint32_t y) {
         return bg;
     }
     uint8_t ch = (uint8_t)drawn_bar.text[index];
-    return font8x8[ch < 128 ? ch : '?'][gy] >> ((x - left) / scale % 8) & 1 ? fg : bg;
+    return font8x8[ch][gy] >> ((x - left) / scale % 8) & 1 ? fg : bg;
 }
 
 /**

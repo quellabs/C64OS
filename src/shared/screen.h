@@ -45,7 +45,7 @@
 
 /* One character cell of text memory: 16 bytes, so cell n starts at n * 16. */
 typedef struct {
-    uint32_t ch;       /* +0  character code; codes 0-127 have glyphs, others show '?' */
+    uint32_t ch;       /* +0  character code; codes 0-255 are code page 437, others show '?' */
     uint32_t fg;       /* +4  text colour, 0x00RRGGBB */
     uint32_t bg;       /* +8  background colour, 0x00RRGGBB */
     uint32_t reserved; /* +12 keep 0: room for attributes later */

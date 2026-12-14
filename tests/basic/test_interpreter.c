@@ -6568,7 +6568,7 @@ static void test_images(void) {
 
 /**
  * Tests DRAW STRING: the 8x8 font in a colour, its point the last point,
- * nothing in text mode; a font of the program's in its modes, with
+ * nothing in text mode; code page 437 above 127; a font of the program's in its modes, with
  * widths, a character it has not and the mask colour left out; the
  * errors of a font that does not fit, as fbc's.
  */
@@ -6585,6 +6585,14 @@ static void test_draw_string(void) {
                  "DRAW STRING (1, 1), \"A\"\n"
                  "PRINT n",
                  "<GFX 16x16x8><MODE 1><00000F/000000><MODE 0><FFFFFF/000000> 2809\n"));
+    /* Code page 437's box drawing, block and shade, as fbc draws them. */
+    CHECK(prints("SCREENRES 40, 8\n"
+                 "DIM AS INTEGER n, x, y\n"
+                 "DRAW STRING (0, 0), CHR(201, 205, 187, 219, 176), 4\n"
+                 "FOR y = 0 TO 7: FOR x = 0 TO 39: n -= POINT(x, y) = 4: NEXT: NEXT\n"
+                 "PRINT n; POINT(2, 2); POINT(3, 3); POINT(5, 2); POINT(10, 2); POINT(10, 3);"
+                 " POINT(32, 0); POINT(34, 0)",
+                 "<GFX 40x8x8><MODE 1><00000F/000000> 1484444004\n"));
     CHECK(prints("SCREENRES 16, 16, 32\n"
                  "DIM f AS ANY PTR = IMAGECREATE(4, 4, &HFF00FF)\n"
                  "DIM b AS UBYTE PTR = f + 32: b[0] = 0: b[1] = 65: b[2] = 66: b[3] = 1: b[4] = 2\n"

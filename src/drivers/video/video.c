@@ -174,7 +174,7 @@ void video_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px
 static void draw_cell(uint32_t col, uint32_t row, screen_cell_t c, bool cursor) {
     uint32_t       fg    = video_rgb_to_px(cursor ? c.bg : c.fg);
     uint32_t       bg    = video_rgb_to_px(cursor ? c.fg : c.bg);
-    const uint8_t *glyph = font8x8[c.ch < 128 ? c.ch : '?'];
+    const uint8_t *glyph = font8x8[c.ch < FONT8X8_CODES ? c.ch : '?'];
     uint32_t       line[8 * MAX_SCALE];
     uint32_t       y   = origin_y + row * cell;
     uint32_t      *dst = fb + (size_t)y * pitch + origin_x + col * cell;

@@ -15,9 +15,8 @@
 #include "basic/interpreter/runtime.h"
 #include "gfx/font.h"
 
-#define GLYPH_SIZE  8   /* the 8x8 font's characters, in pixels each way */
-#define FONT_CODES  128 /* the codes the 8x8 font has */
-#define HEADER_ROOM 3   /* the font's version, first and last code */
+#define GLYPH_SIZE  8 /* the 8x8 font's characters, in pixels each way */
+#define HEADER_ROOM 3 /* the font's version, first and last code */
 
 /* A program's font, read (font_read). */
 typedef struct {
@@ -29,8 +28,8 @@ typedef struct {
 
 /**
  * Draws text in the 8x8 font: each pixel set in a character's rows in the
- * colour, the rest left as it is. The codes the font has not, from 128
- * on, are drawn as '?', as the text screen shows them.
+ * colour, the rest left as it is. Codes 128 to 255 are code page 437's,
+ * as the text screen shows them.
  *
  * @param s       the surface drawn on
  * @param x       the first character's left edge
@@ -42,7 +41,7 @@ static void draw_8x8(const gfx_surface_t *s, int64_t x, int64_t y, const basic_s
                      uint32_t colour) {
     for (size_t i = 0; i < text->length && x < (int64_t)s->width; i++, x += GLYPH_SIZE) {
         uint8_t        code  = (uint8_t)text->text[i];
-        const uint8_t *glyph = font8x8[code < FONT_CODES ? code : '?'];
+        const uint8_t *glyph = font8x8[code];
 
         /* Bit 0 of a row is its leftmost pixel (font.h). */
         for (int row = 0; row < GLYPH_SIZE; row++) {

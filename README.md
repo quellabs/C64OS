@@ -350,3 +350,5 @@ python tools\qemu-test.py --keys "s h o w spc d r i v e s ret" --qemu-args "-dri
 
 The 8×8 font is [font8x8](https://github.com/dhepper/font8x8) by Daniel Hepper,
 based on Marcel Sondaar's font and the IBM public-domain VGA fonts (public domain).
+Its code page 437 box drawing and shades, and a few signs the set lacks, are
+SIXTYFOUR's own.

@@ -192,9 +192,9 @@ memory the current bitmap uses is mapped.
   bitmap; it starts as the VGA's (and FreeBASIC's) default, and writing an
   entry changes that colour on screen.
 - **Text memory** (`0x00010000`): one 16-byte cell per character, row by
-  row: `+0` character code, `+4` text colour, `+8` background colour, `+12`
-  reserved (0). Cell (column, row) is at `0x00010000 + (row * columns +
-  column) * 16`.
+  row: `+0` character code (0-255, code page 437; others show `?`), `+4`
+  text colour, `+8` background colour, `+12` reserved (0). Cell (column,
+  row) is at `0x00010000 + (row * columns + column) * 16`.
 - **Bitmap** (`0xD0000000`): `height` rows of `pitch` bytes, top row first;
   page `n` at `0xD0000000 + n * page size`.
   A program picks its size (8 to 4096 pixels each way) and depth with
