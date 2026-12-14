@@ -45,16 +45,15 @@ static const tv_color_t workbench_menu[] = {
 };
 
 static const tv_color_t workbench_window[] = {
-    /* 8-15 (and 16-23, 24-31): passive frame, active frame (the title
-     * bar), icons, scroll bar page, scroll bar arrows, text, selected
-     * text, reserved. */
-    { W, B }, { B, W }, { K, W }, { W, B }, { B, W }, { W, B }, { K, O }, { W, B },
+    /* 8-15 (and 16-23, 24-31): passive frame, active frame, icons, scroll
+     * bar page, scroll bar arrows, text, selected text, reserved. */
+    { W, B }, { W, B }, { O, B }, { W, B }, { B, W }, { W, B }, { K, O }, { W, B },
 };
 
 static const tv_color_t workbench_dialog[] = {
     /* 32-36 frames, icons and scroll bars; 37 static text; 38-40 labels:
      * normal, selected, shortcut. */
-    { W, B }, { B, W }, { K, W }, { W, B }, { B, W },
+    { W, B }, { W, B }, { O, B }, { W, B }, { B, W },
     { W, B },
     { W, B }, { W, B }, { O, B },
     /* 41-46 buttons: normal, default, selected, disabled, shortcut, and

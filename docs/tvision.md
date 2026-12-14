@@ -103,9 +103,8 @@ view puts it (`tv_set_cursor`, `tv_show_cursor`).
 
 `tv_window_new(&bounds, "Title", 1)` makes a blue window with a frame
 (`TFrame`): with the close box, the zoom box and the sizing corner while
-it is selected (a double line in the classic style, a white title bar
-in the Workbench style), a single line or thick edge otherwise, the title centred and
-the number at the right. Views go inside `tv_window_interior(w)`. With the
+it is selected (a double line), a single line otherwise, the title
+centred and the number at the right. Views go inside `tv_window_interior(w)`. With the
 mouse the close box closes it, the zoom box (or a double click on the top
 line) zooms it to fill the desktop and back, dragging the top line moves it
 and dragging the corner sizes it; ALT and its number select it, TAB and
@@ -260,10 +259,8 @@ gets the classic style.
   two columns wide.
 - `tv_style_workbench` is a look in the manner of Amiga Workbench 1.3,
   in its four colours: blue, white, black and orange. The desktop is
-  plain blue. Frames are half blocks (`0xDC`-`0xDF`), half a cell thick
-  on the window's outer edge. The selected window has a white title bar
-  with Turbo Vision's close and zoom boxes in black; other windows have
-  a thick white edge, the title in a gap. The sizing corner is a small square in a white cell. Scroll
+  plain blue. Window frames are Turbo Vision's, white on blue, with
+  orange icons. Scroll
   bars have a dotted track (`0xB0`) and a white knob. Buttons are white
   with blue text, starting and ending half a cell in (`0xDE` and
   `0xDD`), with no shadow: the focused one has a triangle inside each
