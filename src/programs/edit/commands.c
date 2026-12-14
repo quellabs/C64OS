@@ -54,7 +54,7 @@ bool command_save(editor_t *ed) {
  * @return    true to go on (saved, or the changes may go), false to stay
  */
 static bool may_discard(editor_t *ed) {
-    if (!ed->changed) {
+    if (!ed->text->modified) {
         return true;
     }
     char question[PATH_SIZE + 32] = "Save changes to ";

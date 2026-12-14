@@ -304,6 +304,94 @@ void           tv_list_viewer_set_range(tv_list_viewer_t *l, int range);
 tv_list_box_t *tv_list_box_new(const tv_rect_t *bounds, int num_cols, tv_scroll_bar_t *v_bar);
 void           tv_list_box_new_list(tv_list_box_t *lb, const char *const *items, int count);
 
+/* TEditor's text: a gap buffer, data[0 .. gap_start) then
+ * data[gap_end .. capacity). TV_NO_POS: no such position. */
+typedef struct {
+    char  *data;
+    size_t capacity, gap_start, gap_end;
+} tv_edit_buffer_t;
+
+#define TV_NO_POS ((size_t)-1)
+
+/* The editor's commands besides TV_CM_CUT, _COPY, _PASTE, _UNDO and
+ * _CLEAR (Turbo Vision's numbers; Select all is SIXTYFOUR's). */
+enum {
+    TV_CM_FIND         = 82,
+    TV_CM_REPLACE      = 83,
+    TV_CM_SEARCH_AGAIN = 84,
+    TV_CM_SELECT_ALL   = 85,
+};
+
+/* The last group of changes, to undo: at pos, ins bytes were inserted
+ * after the del_len bytes at del were deleted. */
+typedef struct {
+    bool   valid;
+    size_t pos, ins;
+    char  *del;
+    size_t del_len, del_room;
+} tv_undo_t;
+
+/* TEditor. top is the first line shown (its start), left the first
+ * column; col is the column the cursor keeps going up and down. */
+typedef struct {
+    tv_view_t        view;
+    tv_scroll_bar_t *h_bar, *v_bar;
+    tv_edit_buffer_t buf;
+    size_t           cur_ptr, sel_start, sel_end;
+    size_t           top, left, col;
+    size_t           tab_width;
+    bool             overwrite, auto_indent, modified;
+    tv_undo_t        undo;
+} tv_editor_t;
+
+/* edbuf.c */
+bool   tv_buf_init(tv_edit_buffer_t *b);
+void   tv_buf_clear(tv_edit_buffer_t *b);
+size_t tv_buf_length(const tv_edit_buffer_t *b);
+char   tv_buf_at(const tv_edit_buffer_t *b, size_t pos);
+bool   tv_buf_insert(tv_edit_buffer_t *b, size_t pos, const char *s, size_t n);
+void   tv_buf_delete(tv_edit_buffer_t *b, size_t pos, size_t n);
+void   tv_buf_copy(const tv_edit_buffer_t *b, size_t pos, size_t n, char *out);
+char  *tv_buf_fill_begin(tv_edit_buffer_t *b, size_t size);
+void   tv_buf_fill_end(tv_edit_buffer_t *b, size_t size);
+void   tv_buf_halves(const tv_edit_buffer_t *b, const char **first, size_t *first_len,
+                     const char **second, size_t *second_len);
+
+/* edline.c */
+size_t tv_line_start(const tv_edit_buffer_t *b, size_t pos);
+size_t tv_line_end(const tv_edit_buffer_t *b, size_t pos);
+size_t tv_next_line(const tv_edit_buffer_t *b, size_t pos);
+size_t tv_prev_line(const tv_edit_buffer_t *b, size_t pos);
+size_t tv_line_move(const tv_edit_buffer_t *b, size_t line, long count);
+size_t tv_next_column(size_t col, char c, size_t tab);
+size_t tv_column(const tv_edit_buffer_t *b, size_t pos, size_t tab);
+size_t tv_at_column(const tv_edit_buffer_t *b, size_t line, size_t col, size_t tab);
+size_t tv_lines_between(const tv_edit_buffer_t *b, size_t from, size_t to);
+size_t tv_line_indent(const tv_edit_buffer_t *b, size_t line);
+
+/* editor.c, edkeys.c, edclip.c, edfind.c */
+extern const tv_vtable_t tv_editor_vtable;
+tv_editor_t *tv_editor_new(const tv_rect_t *bounds, tv_scroll_bar_t *h_bar, tv_scroll_bar_t *v_bar);
+void         tv_editor_handle_event(tv_view_t *v, tv_event_t *e);
+void         tv_editor_update(tv_editor_t *e);
+void         tv_editor_bar_moved(tv_editor_t *e, const tv_scroll_bar_t *bar);
+void         tv_editor_set_select(tv_editor_t *e, size_t start, size_t end, bool cursor_start);
+bool         tv_editor_has_selection(const tv_editor_t *e);
+bool         tv_editor_active(const tv_view_t *v);
+size_t       tv_editor_line(const tv_editor_t *e);
+size_t       tv_editor_column(const tv_editor_t *e);
+bool         tv_editor_insert_at(tv_editor_t *e, size_t pos, const char *s, size_t n);
+void         tv_editor_delete(tv_editor_t *e, size_t pos, size_t n);
+void         tv_editor_delete_selection(tv_editor_t *e);
+bool         tv_editor_insert_text(tv_editor_t *e, const char *s, size_t n);
+void         tv_editor_undo(tv_editor_t *e);
+void         tv_editor_clear(tv_editor_t *e);
+void         tv_editor_set_overwrite(tv_editor_t *e, bool on);
+bool         tv_editor_command(tv_editor_t *e, uint16_t command);
+void         tv_editor_update_commands(const tv_editor_t *e, bool focused);
+bool         tv_editor_search_command(tv_editor_t *e, uint16_t command);
+bool         tv_is_word_char(char c);
+
 /* filedlg.c: the file dialog, and where it gets its files. Drives are
  * device numbers, paths go from the root ("/GAMES/BRICKS.BAS"), errors
  * are negative numbers whose words error_text gives. read_dir calls add

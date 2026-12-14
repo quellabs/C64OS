@@ -325,23 +325,23 @@ which `RUN` must refuse) and `GFX` (four graphics screens, drawn with
 
 `EDIT` is not an example but the system's text editor, for `.BAS` programs
 and other text files. It is a Turbo Vision program (`src/tvision`, see
-[tvision.md](tvision.md)): the text is in a window on the classic
-desktop, titled with the file's name, which the mouse moves, sizes, zooms
-and closes; keys and the mouse come to it as events, and a click puts the
-cursor. Questions (save changes, replace a file) are message boxes. It keeps
-the text in a gap buffer on its heap (`src/programs/edit/edit.h` lists its
-parts).
-It starts on an empty text. The window has scroll bars, which move the
-view without moving the cursor. Its commands are in the menu bar (File,
-Edit, Options, Window, Help; F10 or ALT and a menu's letter, or the mouse)
-and on the
-status line, which also shows the cursor's line and column, the typing
-mode and whether the text has changed: F3 or CTRL+O opens (with Turbo
-Vision's file dialog, which lists the drives too), F2 or CTRL+S saves, CTRL+W saves as, CTRL+N starts a new text,
-ALT+X or CTRL+Q quits, asking first about unsaved changes; CTRL+G goes
-to a line, and Options, Editor sets auto indent, overwriting and the tab
-width (2, 4 or 8). Undo and the
-clipboard are in the Edit menu but not there yet. It puts the screen
-aside when it starts and back when it quits, so BASIC's screen is as it
-was. Files are loaded with CR LF turned into LF and
-saved with LF, as BASIC writes them.
+[tvision.md](tvision.md)): the text is Turbo Vision's editor in a window
+on the classic desktop, titled with the file's name, which the mouse
+moves, sizes, zooms and closes. Questions (save changes, replace a file)
+are message boxes. It starts on an empty text. The window has scroll bars,
+which move the view without moving the cursor. The cursor keys move, and
+with SHIFT they select; the mouse puts the cursor, drags a selection and
+selects a word with a double click. CTRL+X, CTRL+C and CTRL+V cut, copy
+and paste, CTRL+Z undoes the last change, CTRL+A selects all, CTRL+F
+finds, CTRL+R replaces and CTRL+L searches again. The commands are in the
+menu bar (File, Edit, Search, Options, Window, Help; F10 or ALT and a
+menu's letter, or the mouse) and on the status line, which also shows the
+cursor's line and column, the typing mode and whether the text has
+changed: F3 or CTRL+O opens (with Turbo Vision's file dialog, which lists
+the drives too), F2 or CTRL+S saves, CTRL+W saves as, CTRL+N starts a new
+text, ALT+X or CTRL+Q quits, asking first about unsaved changes; CTRL+G
+goes to a line, Options, Editor sets auto indent, overwriting and the tab
+width (2, 4 or 8), and F1 shows the keys. It puts the screen aside when
+it starts and back when it quits, so BASIC's screen is as it was. Files
+are loaded with CR LF turned into LF and saved with LF, as BASIC writes
+them.

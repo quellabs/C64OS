@@ -28,12 +28,7 @@ static void report(editor_t *ed, const char *what, int64_t code) {
  * @param ed  the editor
  */
 void document_new(editor_t *ed) {
-    buffer_clear(&ed->text);
-    ed->cursor  = 0;
-    ed->top     = 0;
-    ed->left    = 0;
-    ed->col     = 0;
-    ed->changed = false;
+    tv_editor_clear(ed->text);
     ed->path[0] = 0;
 
     int64_t drive = k_drive_get();
@@ -66,7 +61,7 @@ static size_t strip_cr(char *data, size_t size) {
  * @return      0, or a KERNAL_ERR_* code (the text is then empty)
  */
 static int64_t read_file(editor_t *ed, const char *path, uint64_t size) {
-    char *data = buffer_fill_begin(&ed->text, size);
+    char *data = tv_buf_fill_begin(&ed->text->buf, size);
     if (!data) {
         return KERNAL_ERR_NO_MEMORY;
     }
@@ -86,7 +81,7 @@ static int64_t read_file(editor_t *ed, const char *path, uint64_t size) {
     if (n < 0) {
         return n;
     }
-    buffer_fill_end(&ed->text, strip_cr(data, got));
+    tv_buf_fill_end(&ed->text->buf, strip_cr(data, got));
     return 0;
 }
 
@@ -150,7 +145,7 @@ bool document_save(editor_t *ed, int drive, const char *path) {
     /* The text is in two runs, before and after the gap. */
     const char *first, *second;
     size_t      first_len, second_len;
-    buffer_halves(&ed->text, &first, &first_len, &second, &second_len);
+    tv_buf_halves(&ed->text->buf, &first, &first_len, &second, &second_len);
     int64_t written = k_write(handle, first, first_len);
     if (written == (int64_t)first_len) {
         written = k_write(handle, second, second_len) == (int64_t)second_len ? 0 : -1;
@@ -161,8 +156,8 @@ bool document_save(editor_t *ed, int drive, const char *path) {
         return false;
     }
 
-    ed->drive   = drive;
-    ed->changed = false;
+    ed->drive          = drive;
+    ed->text->modified = false;
     memcpy(ed->path, path, strlen(path) + 1);
     text_append(ed->message, sizeof ed->message, "Saved");
     return true;

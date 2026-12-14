@@ -255,6 +255,7 @@ int main(void) {
     test_menu();
     test_controls();
     test_filedlg();
+    test_editor();
     printf("tvision: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

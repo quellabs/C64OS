@@ -4,7 +4,7 @@ A library for text-mode programs with a desktop, windows, dialogs, menus
 and controls, in the design of Borland's Turbo Vision 2.0, written anew in
 C for SIXTYFOUR OS. It is not Borland's code; it follows the design and the
 names of Borland's guides, so that what those guides say of a class holds
-for its C version. `EDIT.PRG` is built on it.
+for its C version. `EDIT.PRG` is built on it: its text is the library's editor.
 
 Every program can use it: `build.ps1` links `src/tvision` into each `.PRG`
 as a library (ld.lld's `--start-lib`), so a program gets the parts it uses
@@ -174,6 +174,37 @@ drive's current one. It gets its files from a `tv_file_system_t`:
 `tv_sixtyfour_files()` is the KERNAL's drives (`sixtyfs.c`), and the
 tests have a fake one; `tv_sixtyfour_error_text` gives the KERNAL's error
 codes in words.
+
+## The editor
+
+```c
+tv_scroll_bar_t *h = tv_window_standard_scroll_bar(w, TV_SB_HORIZONTAL);
+tv_scroll_bar_t *v = tv_window_standard_scroll_bar(w, TV_SB_VERTICAL);
+tv_rect_t        r = tv_window_interior(w);
+tv_editor_t     *e = tv_editor_new(&r, h, v);
+tv_insert(&w->group, &e->view);
+```
+
+`TEditor` edits a text in a gap buffer (`e->buf`, `tv_buf_*`; `edbuf.c`),
+with the scroll bars following it. The arrows, HOME, END, PAGE UP and
+PAGE DOWN move, and with SHIFT they select; the mouse puts the cursor,
+drags a selection and selects a word with a double click. RETURN indents
+the new line like the one before (`auto_indent`), TAB inserts spaces to
+the next stop (`tab_width`), INSERT switches to overwriting (a block
+cursor). Typing replaces the selection. CTRL+Z undoes the last group of
+changes (what was typed together, or one deletion), CTRL+X, CTRL+C and
+CTRL+V cut, copy and paste with a clipboard all editors share, CTRL+A
+selects all. CTRL+F and CTRL+R open the Find and Replace dialogs
+(`TFindDialog`, `TReplaceDialog`: case sensitive, whole words, prompt on
+replace, replace all), and CTRL+L searches again; a search goes forward
+from the cursor. These are also commands (`TV_CM_UNDO`, `TV_CM_CUT`,
+`TV_CM_COPY`, `TV_CM_PASTE`, `TV_CM_CLEAR`, `TV_CM_SELECT_ALL`,
+`TV_CM_FIND`, `TV_CM_REPLACE`, `TV_CM_SEARCH_AGAIN`), which the editor
+enables while its window is active and they can be done, so a menu with
+them greys what cannot. `modified` tells whether the text changed;
+`tv_editor_clear` empties it, and a program loads a file straight into the
+buffer with `tv_buf_fill_begin`/`tv_buf_fill_end` and saves it from
+`tv_buf_halves`. Keys the editor does not use go on to its window.
 
 ## Menus and the status line
 
