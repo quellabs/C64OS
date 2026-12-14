@@ -2428,11 +2428,13 @@ Without `font` (or with one of 0) the text is drawn in the 8x8 font of
 the text screen, in `colour`, or the `COLOR` colour if it is left out;
 `mode` changes nothing. It is FreeBASIC's 8x8 font for letters, digits
 and most signs, but SIXTYFOUR OS's own: `!`, `"`, `E`, `F`, `L`, `T`
-and `Z` are drawn a little differently, and codes 1-31 and 127 are blank.
-Codes 128 to 255 are code page 437's, as in FreeBASIC and on the text
-screen: the accented letters, box drawing, shades, blocks, Greek and maths
-signs. The box drawing, shades and blocks and most letters are FreeBASIC's
-pixel for pixel; `ª`, `º`, `¼`, `±`, `≥`, `≤`, `÷`, `·`, `ⁿ`, `²`, `∞`,
+and `Z` are drawn a little differently. Codes 1 to 31 and 127 are code
+page 437's pictures, as in FreeBASIC and on the text screen (`☺`, `♥`,
+`♪`, the arrows, `▲`, `⌂` and the others), and so are codes 128 to 255:
+the accented letters, box drawing, shades, blocks, Greek and maths signs.
+The pictures, box drawing, shades and blocks and most letters are
+FreeBASIC's pixel for pixel; `☺`, `☻`, `♣`, `♠`, `♂`, `♪` and `♫` (codes
+1, 2, 5, 6, 11, 13 and 14), `ª`, `º`, `¼`, `±`, `≥`, `≤`, `÷`, `·`, `ⁿ`, `²`, `∞`,
 `∩` and the Greek letters `Γ`, `π`, `Σ`, `µ`, `τ`, `Φ`, `Ω`, `φ` and `ε`
 (codes 166, 167, 172, 226-228, 230-232, 234, 236-239, 241-243, 246, 250,
 252 and 253) are drawn a little differently.
