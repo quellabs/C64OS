@@ -30,7 +30,7 @@ size_t tab_width = 4;
  */
 static void insert(editor_t *ed, const char *s, size_t n) {
     if (!buffer_insert(&ed->text, ed->cursor, s, n)) {
-        text_append(ed->message, sizeof ed->message, error_text(KERNAL_ERR_NO_MEMORY));
+        text_append(ed->message, sizeof ed->message, tv_sixtyfour_error_text(KERNAL_ERR_NO_MEMORY));
         return;
     }
     ed->cursor += n;

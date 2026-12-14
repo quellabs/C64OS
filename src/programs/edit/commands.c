@@ -16,7 +16,7 @@ bool command_save_as(editor_t *ed) {
     int  drive = ed->drive;
     char path[PATH_SIZE];
     memcpy(path, ed->path, strlen(ed->path) + 1);
-    if (!dialog_choose(DIALOG_SAVE, &drive, path)) {
+    if (!tv_file_dialog(tv_sixtyfour_files(), "Save File As", "~S~ave", &drive, path)) {
         return false;
     }
 
@@ -79,7 +79,7 @@ void command_open(editor_t *ed) {
     int  drive = ed->drive;
     char path[PATH_SIZE];
     memcpy(path, ed->path, strlen(ed->path) + 1);
-    if (dialog_choose(DIALOG_OPEN, &drive, path)) {
+    if (tv_file_dialog(tv_sixtyfour_files(), "Open a File", "~O~pen", &drive, path)) {
         document_load(ed, drive, path);
     }
 }

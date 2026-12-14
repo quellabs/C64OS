@@ -17,10 +17,12 @@ $winlibs = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.*\
 $gcc = (Get-Command 'x86_64-w64-mingw32-gcc' -ErrorAction SilentlyContinue).Source
 if (-not $gcc) { $gcc = (Get-ChildItem "$winlibs\x86_64-w64-mingw32-gcc.exe" | Select-Object -First 1).FullName }
 
-# All of it but the SIXTYFOUR OS platform, with the colour table from
-# src/gfx; the C library stands in for lib.c.
+# All of it but the SIXTYFOUR OS platform and drives (sixtyfour.c,
+# sixtyfs.c), with the colour table from src/gfx; the C library stands in
+# for lib.c.
 $sources = @(Get-ChildItem (Join-Path $src 'tvision') -Filter *.c |
-    Where-Object { $_.Name -ne 'sixtyfour.c' } | ForEach-Object { $_.FullName }) +
+    Where-Object { $_.Name -notin @('sixtyfour.c', 'sixtyfs.c') } |
+    ForEach-Object { $_.FullName }) +
     @(Join-Path $src 'gfx' | Join-Path -ChildPath 'colors.c')
 $testSources = Get-ChildItem $tests -Filter *.c | ForEach-Object { $_.FullName }
 $exe = Join-Path $out 'tvision-tests.exe'

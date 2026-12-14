@@ -280,6 +280,7 @@ tv_scroll_bar_t *tv_window_standard_scroll_bar(tv_window_t *w, uint16_t options)
 extern const tv_vtable_t tv_input_line_vtable;
 tv_input_line_t         *tv_input_line_new(const tv_rect_t *bounds, int max_len);
 void                     tv_input_line_select_all(tv_input_line_t *in, bool enable);
+void                     tv_input_line_set_text(tv_input_line_t *in, const char *text);
 
 /* cluster.c */
 extern const tv_vtable_t tv_cluster_vtable;
@@ -302,6 +303,30 @@ void           tv_list_viewer_focus_item(tv_list_viewer_t *l, int item);
 void           tv_list_viewer_set_range(tv_list_viewer_t *l, int range);
 tv_list_box_t *tv_list_box_new(const tv_rect_t *bounds, int num_cols, tv_scroll_bar_t *v_bar);
 void           tv_list_box_new_list(tv_list_box_t *lb, const char *const *items, int count);
+
+/* filedlg.c: the file dialog, and where it gets its files. Drives are
+ * device numbers, paths go from the root ("/GAMES/BRICKS.BAS"), errors
+ * are negative numbers whose words error_text gives. read_dir calls add
+ * for each entry of a directory; kind is 1 for a directory, 0 for a
+ * file, negative if there is nothing. */
+#define TV_PATH_SIZE 256
+
+typedef void tv_dir_add_fn_t(void *ctx, const char *name, uint64_t size, bool directory);
+
+typedef struct {
+    int         (*drives)(int *devices, int max);
+    int         (*current_dir)(int drive, char *path, size_t size);
+    int         (*read_dir)(int drive, const char *dir, tv_dir_add_fn_t *add, void *ctx);
+    int         (*kind)(int drive, const char *path);
+    const char *(*error_text)(int code);
+} tv_file_system_t;
+
+bool tv_file_dialog(const tv_file_system_t *fs, const char *title, const char *button, int *drive,
+                    char *path);
+
+/* sixtyfs.c: SIXTYFOUR OS's drives. */
+const tv_file_system_t *tv_sixtyfour_files(void);
+const char             *tv_sixtyfour_error_text(int code);
 
 /* frame.c */
 extern const tv_vtable_t tv_frame_vtable;

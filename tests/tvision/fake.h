@@ -37,5 +37,6 @@ void test_program(void);
 void test_window(void);
 void test_menu(void);
 void test_controls(void);
+void test_filedlg(void);
 
 #endif

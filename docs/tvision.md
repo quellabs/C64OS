@@ -152,6 +152,29 @@ input line's text and its 0 (`max_len + 1` bytes), a cluster's value
 back unless the dialog was cancelled. A C struct matches it when its
 fields need no padding; order the views so they don't.
 
+## The file dialog
+
+```c
+int  drive = 8;
+char path[TV_PATH_SIZE] = "";   /* or the file to start from */
+if (tv_file_dialog(tv_sixtyfour_files(), "Open a File", "~O~pen", &drive, path)) {
+    /* path is the file chosen on that drive, from the root: "/GAMES/BRICKS.BAS" */
+}
+```
+
+`TFileDialog` has the name line, the files of a directory in two columns
+(`../` for the one above, directories with a `/` after them, files, then
+the drives as `#8`, `#9`), a pane with the drive and directory and the
+focused entry's size, and the Open and Cancel buttons. Moving in the list
+puts the focused entry in the name line; Open (RETURN, a double click or
+SPACE in the list) goes into a directory, `..` or a drive typed or
+chosen, and ends the dialog with any other name. Errors (no such drive)
+show in the pane. The dialog keeps its own directory and changes no
+drive's current one. It gets its files from a `tv_file_system_t`:
+`tv_sixtyfour_files()` is the KERNAL's drives (`sixtyfs.c`), and the
+tests have a fake one; `tv_sixtyfour_error_text` gives the KERNAL's error
+codes in words.
+
 ## Menus and the status line
 
 ```c

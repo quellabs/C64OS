@@ -336,8 +336,8 @@ view without moving the cursor. Its commands are in the menu bar (File,
 Edit, Options, Window, Help; F10 or ALT and a menu's letter, or the mouse)
 and on the
 status line, which also shows the cursor's line and column, the typing
-mode and whether the text has changed: F3 or CTRL+O opens (with a file
-dialog), F2 or CTRL+S saves, CTRL+W saves as, CTRL+N starts a new text,
+mode and whether the text has changed: F3 or CTRL+O opens (with Turbo
+Vision's file dialog, which lists the drives too), F2 or CTRL+S saves, CTRL+W saves as, CTRL+N starts a new text,
 ALT+X or CTRL+Q quits, asking first about unsaved changes; CTRL+G goes
 to a line, and Options, Editor sets auto indent, overwriting and the tab
 width (2, 4 or 8). Undo and the

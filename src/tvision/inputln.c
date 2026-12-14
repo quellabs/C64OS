@@ -95,6 +95,20 @@ void tv_input_line_select_all(tv_input_line_t *in, bool enable) {
 }
 
 /**
+ * Puts a text in the line, cut to its length, and selects all of it.
+ *
+ * @param in    the input line
+ * @param text  the text
+ */
+void tv_input_line_set_text(tv_input_line_t *in, const char *text) {
+    size_t n = strlen(text);
+    n        = n < (size_t)in->max_len ? n : (size_t)in->max_len;
+    memcpy(in->data, text, n);
+    in->data[n] = 0;
+    tv_input_line_select_all(in, true);
+}
+
+/**
  * Deletes the selected text, if any.
  *
  * @param in  the input line

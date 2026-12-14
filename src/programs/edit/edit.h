@@ -3,11 +3,10 @@
  *
  *   buffer.c   the text, in a gap buffer on the program's heap
  *   text.c     lines and columns in the text
- *   screen.c   the whole screen for the file dialog, and small helpers
+ *   strings.c  small text helpers
  *   view.c     the text view, and the help (Turbo Vision)
  *   window.c   the window, menus, status line and questions (Turbo Vision)
  *   document.c the file being edited: new, load, save
- *   dialog.c   the file dialog for opening and saving
  *   commands.c the file commands (CTRL+O, CTRL+S, ...)
  *   main.c     the editing keys, and the program
  *
@@ -60,16 +59,10 @@ size_t text_line_number(const buffer_t *b, size_t pos);
 size_t text_lines_between(const buffer_t *b, size_t from, size_t to);
 size_t text_indent(const buffer_t *b, size_t line);
 
-/* ---- screen.c ---- */
+/* ---- strings.c ---- */
 
-uint32_t screen_cols(void);
-uint32_t screen_rows(void);
-void     screen_put(uint32_t col, uint32_t row, char c, bool bar);
-void     screen_text(uint32_t col, uint32_t row, const char *s, uint32_t width, bool bar);
-void     screen_cursor(uint32_t col, uint32_t row);
-int      screen_getkey(void);
-size_t   format_number(char *out, uint64_t value);
-void     text_append(char *dst, size_t size, const char *src);
+size_t format_number(char *out, uint64_t value);
+void   text_append(char *dst, size_t size, const char *src);
 
 /* ---- the editor's state ---- */
 
@@ -129,16 +122,6 @@ bool        document_save(editor_t *ed, int drive, const char *path);
 bool        document_exists(int drive, const char *path);
 void        device_text(char *out, int device);
 const char *document_name(const editor_t *ed);
-const char *error_text(int64_t code);
-
-/* ---- dialog.c ---- */
-
-typedef enum {
-    DIALOG_OPEN,
-    DIALOG_SAVE
-} dialog_kind_t;
-
-bool dialog_choose(dialog_kind_t kind, int *drive, char *path);
 
 /* ---- commands.c ---- */
 
