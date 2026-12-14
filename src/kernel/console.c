@@ -621,6 +621,8 @@ static int next_end_key(bool stop) {
             return key;
         }
 
+        /* Nothing is selected here: SHIFT with a cursor key moves as without. */
+        key = keys_without_shift(key);
         if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN
             || key == KEY_HOME || key == KEY_END) {
             move_cursor(key);

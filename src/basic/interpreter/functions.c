@@ -351,6 +351,36 @@ static double peek(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * FreeBASIC's extended code for a key (fb_event.h; its Windows console
+ * input for ALT and SHIFT): the second character INKEY gives after
+ * CHR(255). SHIFT with a cursor key gives the cursor key's code.
+ *
+ * @param key  the key
+ * @return     the code; 0 if the key has none
+ */
+static uint8_t extended_code(int key) {
+    /* KEY_UP to KEY_F12; 0 for keys FreeBASIC has none for. */
+    static const uint8_t codes[] = { 72, 80, 75, 77, 71, 79, 83, 0,  0,  73, 81, 82,
+                                     59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70 };
+    /* The PC scancodes of A to Z, which ALT with a letter gives. */
+    static const uint8_t letters[] = { 30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50,
+                                       49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44 };
+
+    key = keys_without_shift(key);
+    if (key >= KEY_UP && key <= KEY_F12) {
+        return codes[key - KEY_UP];
+    }
+    if (key == KEY_SHIFT_TAB) {
+        return 15;
+    }
+    if (KEY_IS_ALT(key) && key >= KEY_ALT('A')) {
+        return letters[key - KEY_ALT('A')];
+    }
+    /* ALT+1 to ALT+9 are 120 to 128, ALT+0 129. */
+    return KEY_IS_ALT(key) ? (uint8_t)(key == KEY_ALT('0') ? 129 : 119 + key - KEY_ALT('0')) : 0;
+}
+
+/**
  * INKEY: the key pressed, without waiting, as in FreeBASIC: a character (ESC
  * is CHR(27), CTRL+A to CTRL+Z are CHR(1) to CHR(26)), or for the cursor keys
  * and others CHR(255) and the key's code.
@@ -360,15 +390,12 @@ static double peek(interp_t *in, const ast_node_t *node) {
  * @return      the key as a string; "" if none was pressed
  */
 static basic_string_t *inkey(interp_t *in, const ast_node_t *node) {
-    /* FreeBASIC's codes for KEY_UP to KEY_F12 (fb_event.h); 0 for keys it
-     * has none for. */
-    static const char codes[] = { 72, 80, 75, 77, 71, 79, 83, 0,  0,  73, 81, 82,
-                                  59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70 };
-    int               key     = interp_key(in, false, node->line);
+    int key = interp_key(in, false, node->line);
 
     /* Keys with a FreeBASIC extended code: CHR(255) and the code. */
-    if (key >= KEY_UP && key <= KEY_F12 && codes[key - KEY_UP]) {
-        const char text[2] = { (char)255, codes[key - KEY_UP] };
+    uint8_t code = extended_code(key);
+    if (code) {
+        const char text[2] = { (char)255, (char)code };
         return string_new(in->heap, text, 2, node->line);
     }
 

@@ -174,15 +174,16 @@ static bool handle_special_byte(uint8_t sc) {
 }
 
 /**
- * Puts a key in the key buffer, as Alt changes it if it is held without
- * Ctrl.
+ * Puts a key in the key buffer, as SHIFT, and ALT held without CTRL,
+ * change it (keys_modified).
  *
  * @param key  an ASCII character or KEY_* code; KEY_NONE is ignored
  */
 static void push(int key) {
-    bool alt = (alt_left || alt_right) && !ctrl_left && !ctrl_right;
+    bool shift = shift_left || shift_right;
+    bool alt   = (alt_left || alt_right) && !ctrl_left && !ctrl_right;
     if (key != KEY_NONE) {
-        keyboard_push(alt ? keys_alt(key) : key);
+        keyboard_push(keys_modified(key, shift, alt));
     }
 }
 

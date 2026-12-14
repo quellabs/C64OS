@@ -10,7 +10,9 @@
  * keys held down; a key that was not in the last report has just been
  * pressed. Keys go to the KERNAL's key buffer as the PS/2 extension puts
  * them there: a US layout with Shift and Caps Lock, ESC as KEY_CLEAR,
- * Ctrl with a letter as KEY_CTRL, Alt with a function key as KEY_SCREEN.
+ * Ctrl with a letter as KEY_CTRL, Alt with a function key as KEY_SCREEN
+ * and with a letter or digit as KEY_ALT, SHIFT with TAB and the cursor keys
+ * as KEY_SHIFT_TAB and KEY_SHIFT (shared/keys.h).
  * Which keys are down is told to it as well, as scancodes (hold_changes).
  * USB keyboards do not repeat keys themselves, so a held key is repeated
  * here, on the timer tick: after half a second, 30 times a second.
@@ -138,19 +140,20 @@ static int special_key(uint8_t usage) {
 }
 
 /**
- * The key a usage ID stands for, with the modifiers held.
+ * The character a usage ID of the character map gives, as SHIFT, Caps Lock
+ * and CTRL make it.
  *
  * @param usage      the usage ID
  * @param modifiers  byte 0 of the report
- * @return           an ASCII character or KEY_* code, or KEY_NONE
+ * @return           an ASCII character, KEY_CTRL code, KEY_CLEAR or KEY_STOP;
+ *                   KEY_NONE for a usage outside the map
  */
-static int translate(uint8_t usage, uint8_t modifiers) {
+static int character_key(uint8_t usage, uint8_t modifiers) {
     if (usage < USAGE_FIRST || usage - USAGE_FIRST >= (int)sizeof keymap_normal - 1) {
-        int key = special_key(usage);
-        return (modifiers & MOD_ALT) && !(modifiers & MOD_CTRL) ? keys_alt(key) : key;
+        return KEY_NONE;
     }
 
-    /* Ctrl with a letter is a KEY_CTRL code; Caps Lock turns Shift around,
+    /* CTRL with a letter is a KEY_CTRL code; Caps Lock turns SHIFT around,
      * for letters only. */
     uint8_t i      = (uint8_t)(usage - USAGE_FIRST);
     bool    shift  = (modifiers & MOD_SHIFT) != 0;
@@ -166,6 +169,23 @@ static int translate(uint8_t usage, uint8_t modifiers) {
         return modifiers & MOD_CTRL ? KEY_STOP : KEY_CLEAR;
     }
     return (unsigned char)c;
+}
+
+/**
+ * The key a usage ID stands for, with the modifiers held (keys_modified).
+ *
+ * @param usage      the usage ID
+ * @param modifiers  byte 0 of the report
+ * @return           an ASCII character or KEY_* code, or KEY_NONE
+ */
+static int translate(uint8_t usage, uint8_t modifiers) {
+    bool shift = (modifiers & MOD_SHIFT) != 0;
+    bool alt   = (modifiers & MOD_ALT) && !(modifiers & MOD_CTRL);
+    int  key   = character_key(usage, modifiers);
+    if (key == KEY_NONE) {
+        key = special_key(usage);
+    }
+    return key == KEY_NONE ? KEY_NONE : keys_modified(key, shift, alt);
 }
 
 /**

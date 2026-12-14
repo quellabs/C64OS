@@ -2580,6 +2580,20 @@ static void test_machine(void) {
             false);
     CHECK(strcmp(machine_output(), "A72271981|\n") == 0);
 
+    /* ALT+letter, ALT+digit, SHIFT+TAB and SHIFT with a cursor key, as
+     * FreeBASIC's INKEY gives them. */
+    reset();
+    machine_add_key(KEY_ALT('X'));
+    machine_add_key(KEY_ALT('1'));
+    machine_add_key(KEY_ALT('0'));
+    machine_add_key(KEY_SHIFT_TAB);
+    machine_add_key(KEY_SHIFT(KEY_LEFT));
+    machine_add_key(KEY_SHIFT(KEY_PAGE_UP));
+    execute("PRINT ASC(INKEY, 2); \",\"; ASC(INKEY, 2); \",\"; ASC(INKEY, 2); \",\";"
+            " ASC(INKEY, 2); \",\"; ASC(INKEY, 2); \",\"; ASC(INKEY, 2)",
+            false);
+    CHECK(strcmp(machine_output(), "45,120,129,15,75,73\n") == 0);
+
     CHECK(prints("COLOR 14, 1: COLOR , &H123456: SixtyFour.Border 2: CLS: LOCATE 3, 5\n"
                  "PRINT CSRLIN",
                  "<FFFF55/0000AA><FFFF55/123456><B00AA00><CLS> 3\n"));

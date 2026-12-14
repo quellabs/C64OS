@@ -315,7 +315,7 @@ int main(void) {
     document_new(&ed);
     do {
         view_draw(&ed);
-        int key       = k_getkey();
+        int key       = keys_without_shift(k_getkey()); /* no selection yet */
         ed.message[0] = 0;
         if (!handle_key(&ed, key)) {
             break;

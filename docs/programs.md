@@ -31,6 +31,15 @@ It just stops: BASIC prints no message, only `READY.`; `k_run` gives
 `stopped` = 1. The keys
 typed are dropped. Plain ESC is an ordinary key (`KEY_CLEAR`).
 
+`k_getkey` and `k_trykey` give a character for ordinary keys and the codes
+of `shared/keys.h` for the others: `KEY_UP` and the other cursor keys,
+`KEY_F1` to `KEY_F12`, `KEY_CTRL('S')` for CTRL+S, `KEY_ALT('X')` for ALT+X
+(letters upper case, and digits: `KEY_ALT('1')`), `KEY_SHIFT_TAB`, and
+`KEY_SHIFT(KEY_LEFT)` for SHIFT with an arrow, HOME, END, PAGE UP or PAGE
+DOWN. `keys_without_shift(key)` drops the SHIFT, for a program that selects
+nothing. ALT with F1 to F12, LEFT or RIGHT chooses a screen and never
+reaches a program.
+
 If the program crashes (a CPU exception), only the program ends. SIXTYFOUR OS
 prints a C64-style error with the address of the instruction, and returns to
 `READY.`:
