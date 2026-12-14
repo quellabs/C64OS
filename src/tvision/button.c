@@ -1,6 +1,7 @@
 /*
  * TButton: a button that sends a command when it is pressed; green with
- * a shadow in the classic style, black and round in GEOS's. It is
+ * a shadow in the classic style, white with round ends in the Workbench
+ * style. It is
  * pressed: clicked, its shortcut typed (ALT+letter, or the letter when
  * the focused view does not take it), SPACE while it is focused, or
  * RETURN in its dialog while it is the default one. A button whose
@@ -61,7 +62,7 @@ static int put_title(const tv_view_t *v, tv_draw_buffer_t *b, int at, tv_color_t
 }
 
 /**
- * Draws a button with round ends, in the GEOS style: half blocks at
+ * Draws a button with round ends, in the Workbench style: half blocks at
  * either end make it start and stop half a cell in. The focused button
  * has a triangle inside either end; a pressed one is in the pressed
  * colour (the text colour of colour 8, around the button). The last row

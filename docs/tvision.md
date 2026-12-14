@@ -103,8 +103,8 @@ view puts it (`tv_set_cursor`, `tv_show_cursor`).
 
 `tv_window_new(&bounds, "Title", 1)` makes a blue window with a frame
 (`TFrame`): with the close box, the zoom box and the sizing corner while
-it is selected (a double line in the classic style, a striped title bar
-in the GEOS style), a single line otherwise, the title centred and
+it is selected (a double line in the classic style, a white title bar
+in the Workbench style), a single line or thick edge otherwise, the title centred and
 the number at the right. Views go inside `tv_window_interior(w)`. With the
 mouse the close box closes it, the zoom box (or a double click on the top
 line) zooms it to fill the desktop and back, dragging the top line moves it
@@ -258,18 +258,23 @@ gets the classic style.
   and a grey menu bar and status line with red shortcuts and a green
   selection. The selected window has a double frame; shadows are dark,
   two columns wide.
-- `tv_style_geos` is a look in the manner of GEOS: black on white. The
-  desktop is `0xB1`, a checkerboard of single pixels that reads as 50%
-  grey. The selected window's title bar is striped (`0xCD`, two lines a
-  pixel high across the cell, joined to thin sides by `0xD5` and `0xB8`),
-  with the close box as a small square in a gap; other windows and every
-  dialog have thin lines. Buttons are black, starting and ending half a
-  cell in (the half blocks `0xDE` and `0xDD`), with no shadow: the
-  focused one has a triangle inside each end, and a pressed one turns
-  dark grey. Menu boxes have their frame on their edge. A `│` separates
-  the items of the menu bar and the status line. Shadows are solid black,
-  a cell wide. The menus' selection is white on black. Shortcut letters
-  are blue, the one colour, and fields to type in are light grey.
+- `tv_style_workbench` is a look in the manner of Amiga Workbench 1.3,
+  in its four colours: blue, white, black and orange. The desktop is
+  plain blue. Frames are half blocks (`0xDC`-`0xDF`), half a cell thick
+  on the window's outer edge. The selected window has a white title bar
+  with the close gadget at the left (`0x08`, a square with a hole) and
+  the zoom box at the right drawn as Workbench's depth gadget (two offset
+  halves, `0xDF 0xDC`); other windows have a thick white edge, the title
+  in a gap. The sizing corner is a small square in a white cell. Scroll
+  bars have a dotted track (`0xB0`) and a white knob. Buttons are white
+  with blue text, starting and ending half a cell in (`0xDE` and
+  `0xDD`), with no shadow: the focused one has a triangle inside each
+  end, and a pressed one turns orange. Menus are white with blue items
+  and black shortcut letters; dialogs have orange ones. Whatever is
+  chosen (a menu item, selected text, the focused list item) is in the
+  complement of its colours, black on orange or orange on black, as
+  Intuition shows it. Menu boxes have their frame on their edge, and
+  nothing casts a shadow.
 
 A program can make a style of its own: a `tv_style_t` with its own
 characters and a theme function that fills the theme with

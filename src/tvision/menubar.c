@@ -47,25 +47,19 @@ static tv_color_t item_colors(const tv_menu_view_t *m, const tv_menu_item_t *ite
 }
 
 /**
- * TMenuBar::draw: the items side by side, each with a space either side,
- * and the style's separator between them.
+ * TMenuBar::draw: the items side by side, each with a space either side.
  *
  * @param v  the menu bar
  */
 static void menu_bar_draw(tv_view_t *v) {
-    const tv_menu_view_t *m      = (const tv_menu_view_t *)v;
-    tv_color_t            normal = tv_get_color(v, 1);
-    char                  sep    = tv_style()->separator;
+    const tv_menu_view_t *m = (const tv_menu_view_t *)v;
     tv_draw_buffer_t      b;
-    tv_move_char(&b, 0, ' ', normal, v->size.x);
+    tv_move_char(&b, 0, ' ', tv_get_color(v, 1), v->size.x);
 
     int x = 1;
     for (const tv_menu_item_t *p = m->menu ? m->menu->items : NULL; p; p = p->next) {
         if (!p->name) {
             continue;
-        }
-        if (sep && x > 1 && x < v->size.x) {
-            tv_move_char(&b, x++, sep, normal, 1);
         }
         int len = (int)tv_cstr_len(p->name);
         if (x + len < v->size.x) {

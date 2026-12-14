@@ -49,18 +49,16 @@ static bool is_bar(const tv_menu_view_t *m) {
 
 /**
  * Where an item is in its menu (TMenuView::getItemRect): its cells in
- * the bar, after the style's separators, or its row inside the box's
- * frame.
+ * the bar, or its row inside the box's frame.
  *
  * @param m     the menu
  * @param item  the item
  * @return      its rectangle in the menu
  */
 tv_rect_t tv_menu_item_rect(const tv_menu_view_t *m, const tv_menu_item_t *item) {
-    int at  = 1;
-    int sep = tv_style()->separator ? 1 : 0;
+    int at = 1;
     for (const tv_menu_item_t *p = m->menu->items; p && p != item; p = p->next) {
-        at += is_bar(m) ? (p->name ? (int)tv_cstr_len(p->name) + 2 + sep : 0) : 1;
+        at += is_bar(m) ? (p->name ? (int)tv_cstr_len(p->name) + 2 : 0) : 1;
     }
     if (is_bar(m)) {
         return tv_rect(at, 0, at + (item->name ? (int)tv_cstr_len(item->name) + 2 : 0), 1);

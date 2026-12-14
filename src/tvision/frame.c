@@ -3,9 +3,10 @@
  * selected window's frame has its icons (the close box, the zoom box, the
  * corner to size it with); the style gives the lines: in the classic
  * style a double line for the selected window and a single one for any
- * other, in GEOS's a striped title bar for the selected window and thin
- * lines all round a dialog. One being dragged is a passive frame in the
- * icon colour. The title is centred in the top line, the window's number
+ * other, in the Workbench style a white title bar for the selected
+ * window and a thick edge for any other. One being dragged is a passive
+ * frame in the icon colour. The inside is in the passive frame's colours,
+ * which have the window's background in every style. The title is centred in the top line, the window's number
  * near its right end. With the mouse: the close box closes the window,
  * the zoom box or a double click on the top line zooms it, dragging the
  * top line moves it and dragging the corner sizes it.
@@ -13,7 +14,6 @@
 #include "tvision/tvision.h"
 
 static const char frame_palette[] = "\x01\x01\x02\x02\x03";
-static const char drag_icon[]     = "~\xC4\xD9~";
 
 /**
  * The window a frame belongs to.
@@ -98,25 +98,6 @@ static void put_icons(const tv_view_t *v, tv_draw_buffer_t *b, tv_color_t frame,
 }
 
 /**
- * The style's lines for a frame: a selected dialog's, a selected
- * window's, or a passive one's.
- *
- * @param v       the frame
- * @param active  whether its window is selected (and not being dragged)
- * @return        the 7 characters
- */
-static const char *frame_chars(const tv_view_t *v, bool active) {
-    const tv_style_t *style = tv_style();
-    if (!active) {
-        return style->passive_frame;
-    }
-    if (style->dialog_frame && tv_is_a(&window_of(v)->group.view, &tv_dialog_vtable)) {
-        return style->dialog_frame;
-    }
-    return style->active_frame;
-}
-
-/**
  * TFrame::draw: the border, the title and number, and for a selected
  * window its icons.
  *
@@ -124,7 +105,7 @@ static const char *frame_chars(const tv_view_t *v, bool active) {
  */
 static void frame_draw(tv_view_t *v) {
     bool             active = (v->state & TV_SF_ACTIVE) && !(v->state & TV_SF_DRAGGING);
-    const char      *chars  = frame_chars(v, active);
+    const char      *chars  = active ? tv_style()->active_frame : tv_style()->passive_frame;
     tv_color_t       icons  = tv_get_color(v, 5);
     tv_color_t       frame  = (v->state & TV_SF_DRAGGING) ? icons : tv_get_color(v, active ? 3 : 1);
     tv_color_t       title  = tv_get_color(v, active ? 4 : 2);
@@ -140,13 +121,14 @@ static void frame_draw(tv_view_t *v) {
 
     /* The sides with spaces between them, and the bottom line with the
      * sizing corner. */
-    const char sides[3] = { chars[3], ' ', chars[3] };
+    const char sides[3] = { chars[3], ' ', chars[4] };
     frame_line(&b, v->size.x, sides, frame);
+    tv_move_char(&b, 1, ' ', tv_get_color(v, 1), v->size.x - 2);
     tv_write_line(v, 0, 1, v->size.x, v->size.y - 2, &b);
-    const char bottom[3] = { chars[4], chars[5], chars[6] };
+    const char bottom[3] = { chars[5], chars[6], chars[7] };
     frame_line(&b, v->size.x, bottom, frame);
     if (active && (window_of(v)->flags & TV_WF_GROW)) {
-        tv_move_cstr(&b, v->size.x - 2, drag_icon, frame, icons);
+        tv_move_cstr(&b, v->size.x - 2, tv_style()->size_icon, frame, icons);
     }
     tv_write_line(v, 0, v->size.y - 1, v->size.x, 1, &b);
 }
