@@ -67,7 +67,7 @@ size_t text_prev_line(const buffer_t *b, size_t pos) {
  * @return     the column after it
  */
 static size_t advance(size_t col, char c) {
-    return c == '\t' ? (col / TAB_WIDTH + 1) * TAB_WIDTH : col + 1;
+    return c == '\t' ? (col / tab_width + 1) * tab_width : col + 1;
 }
 
 /**

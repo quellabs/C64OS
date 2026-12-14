@@ -104,6 +104,74 @@ typedef struct {
     bool      down; /* shown pressed, while the mouse holds it */
 } tv_button_t;
 
+/* TScrollBar. chars: arrow back, arrow forward, page area, indicator,
+ * page area of an empty range. */
+typedef struct tv_scroll_bar {
+    tv_view_t   view;
+    int         value, min, max;
+    int         pg_step, ar_step;
+    const char *chars;
+} tv_scroll_bar_t;
+
+/* Options of tv_window_standard_scroll_bar (sbVertical and the like). */
+#define TV_SB_HORIZONTAL      0x0000
+#define TV_SB_VERTICAL        0x0001
+#define TV_SB_HANDLE_KEYBOARD 0x0002
+
+/* TInputLine: positions are bytes in data; the selection is from
+ * sel_start up to sel_end; anchor is where SHIFT selecting began. */
+typedef struct {
+    tv_view_t view;
+    char     *data;
+    int       max_len;
+    int       cur_pos, first_pos;
+    int       sel_start, sel_end, anchor;
+} tv_input_line_t;
+
+/* TCluster: TCheckBoxes and TRadioButtons. */
+typedef struct {
+    tv_view_t    view;
+    const char **items;
+    int          count;
+    uint16_t     value; /* a bit per check box; the radio button on */
+    int          sel;   /* the item with the cursor */
+} tv_cluster_t;
+
+/* TLabel. */
+typedef struct {
+    tv_view_t  view;
+    char      *text;
+    tv_view_t *link;
+    bool       light;
+} tv_label_t;
+
+/* TListViewer. get_text gives an item's text (TListViewer::getText);
+ * is_selected, when set, marks items as selected besides the focus. */
+struct tv_list_viewer;
+typedef const char *tv_list_text_fn_t(struct tv_list_viewer *l, int item);
+typedef bool        tv_list_test_fn_t(struct tv_list_viewer *l, int item);
+
+typedef struct tv_list_viewer {
+    tv_view_t          view;
+    tv_scroll_bar_t   *h_bar, *v_bar;
+    int                num_cols;
+    int                top_item, focused, range;
+    tv_list_text_fn_t *get_text;
+    tv_list_test_fn_t *is_selected;
+} tv_list_viewer_t;
+
+/* TListBox and its data (TListBoxRec). */
+typedef struct {
+    tv_list_viewer_t   list;
+    const char *const *items;
+} tv_list_box_t;
+
+typedef struct {
+    const char *const *items;
+    int                count;
+    int                selection;
+} tv_list_box_rec_t;
+
 /* messageBox's options: the title, and the buttons. */
 #define TV_MF_WARNING       0x0000
 #define TV_MF_ERROR         0x0001
@@ -199,6 +267,41 @@ void                     tv_status_line_update(tv_status_line_t *s);
 /* program.c: the bars of a program. */
 bool tv_program_init_menu_bar(tv_program_t *p, tv_menu_t *menu);
 bool tv_program_init_status_line(tv_program_t *p, tv_status_def_t *defs);
+
+/* scrollbar.c */
+extern const tv_vtable_t tv_scroll_bar_vtable;
+tv_scroll_bar_t         *tv_scroll_bar_new(const tv_rect_t *bounds);
+void tv_scroll_bar_set_params(tv_scroll_bar_t *s, int value, int min, int max, int pg_step,
+                              int ar_step);
+void tv_scroll_bar_set_value(tv_scroll_bar_t *s, int value);
+tv_scroll_bar_t *tv_window_standard_scroll_bar(tv_window_t *w, uint16_t options);
+
+/* inputln.c */
+extern const tv_vtable_t tv_input_line_vtable;
+tv_input_line_t         *tv_input_line_new(const tv_rect_t *bounds, int max_len);
+void                     tv_input_line_select_all(tv_input_line_t *in, bool enable);
+
+/* cluster.c */
+extern const tv_vtable_t tv_cluster_vtable;
+extern const tv_vtable_t tv_check_boxes_vtable;
+extern const tv_vtable_t tv_radio_buttons_vtable;
+tv_view_t *tv_check_boxes_new(const tv_rect_t *bounds, const char *const *items, int count);
+tv_view_t *tv_radio_buttons_new(const tv_rect_t *bounds, const char *const *items, int count);
+
+/* label.c */
+extern const tv_vtable_t tv_label_vtable;
+tv_view_t               *tv_label_new(const tv_rect_t *bounds, const char *text, tv_view_t *link);
+
+/* listview.c */
+extern const tv_vtable_t tv_list_viewer_vtable;
+extern const tv_vtable_t tv_list_box_vtable;
+void           tv_list_viewer_init(tv_list_viewer_t *l, const tv_rect_t *bounds, int num_cols,
+                                   tv_scroll_bar_t *h_bar, tv_scroll_bar_t *v_bar);
+void           tv_list_viewer_handle_event(tv_view_t *v, tv_event_t *e);
+void           tv_list_viewer_focus_item(tv_list_viewer_t *l, int item);
+void           tv_list_viewer_set_range(tv_list_viewer_t *l, int range);
+tv_list_box_t *tv_list_box_new(const tv_rect_t *bounds, int num_cols, tv_scroll_bar_t *v_bar);
+void           tv_list_box_new_list(tv_list_box_t *lb, const char *const *items, int count);
 
 /* frame.c */
 extern const tv_vtable_t tv_frame_vtable;

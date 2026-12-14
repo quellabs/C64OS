@@ -125,6 +125,33 @@ disabled shows so and does nothing.
 shows a message box in the middle of the desktop and returns the command
 of the button pressed.
 
+## Controls
+
+`tv_input_line_new(&bounds, 31)` is a line to type in (`TInputLine`): the
+arrows, HOME and END move, with SHIFT they select, typing replaces the
+selection, INS switches to overwriting, and it scrolls sideways with
+arrows at its ends; all of it is selected when it gets the focus. A label
+(`tv_label_new(&bounds, "~N~ame", input)`) names a view: its letter or a
+click gives that view the focus. `tv_check_boxes_new` and
+`tv_radio_buttons_new` take an array of texts (`TCheckBoxes`,
+`TRadioButtons`): the arrows move, SPACE, a click or an item's letter
+presses it. `tv_list_box_new(&bounds, 1, scroll_bar)` lists strings
+(`TListBox`, on `TListViewer`, whose `get_text` gives any list's texts):
+the arrows, PGUP, PGDN, HOME and END move the focus, a double click or
+SPACE broadcasts `TV_CM_LIST_ITEM_SELECTED`. A scroll bar
+(`tv_scroll_bar_new`, or `tv_window_standard_scroll_bar(w, TV_SB_VERTICAL)`
+in a window's frame) steps by its arrows, pages by a click beside its
+indicator, which can be dragged, and broadcasts `TV_CM_SCROLL_BAR_CHANGED`
+to its owner.
+
+A dialog's data is the data of its views one after the other, in the
+order they were inserted, without gaps (as Turbo Vision's records): an
+input line's text and its 0 (`max_len + 1` bytes), a cluster's value
+(`uint16_t`: a bit per check box, the radio button's number), a list box's
+`tv_list_box_rec_t`. `tv_execute_dialog(d, &rec)` puts it in, and takes it
+back unless the dialog was cancelled. A C struct matches it when its
+fields need no padding; order the views so they don't.
+
 ## Menus and the status line
 
 ```c
@@ -161,7 +188,8 @@ Colours are pairs of RGB colours. A view's colour number goes through its
 palette (`get_palette`) and its owners' up to the theme, as in Turbo
 Vision. The theme is the classic one: Turbo Vision's application palette
 (`cpAppColor`) with the EGA's 16 colours: a blue-on-grey shaded desktop,
-blue, cyan and grey windows, grey dialogs, green buttons, a grey menu
+blue, cyan and grey windows, grey dialogs, green buttons, cyan check
+boxes, radio buttons and lists, a grey menu
 bar and status line with red shortcuts and a green selection.
 
 ## Tests

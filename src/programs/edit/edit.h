@@ -13,7 +13,7 @@
  *
  * The text is kept with LF line ends; positions are byte offsets into it.
  * Columns are screen columns, with tabs shown up to the next multiple of
- * TAB_WIDTH.
+ * tab_width.
  */
 #ifndef EDIT_H
 #define EDIT_H
@@ -24,7 +24,6 @@
 #include "sdk/sixtyfour.h"
 #include "tvision/tvision.h"
 
-#define TAB_WIDTH   4
 #define PATH_SIZE   (KERNAL_NAME_MAX + 1)
 #define NO_POSITION ((size_t)-1)
 
@@ -82,6 +81,7 @@ typedef struct {
     size_t   col;             /* the cursor's column; at a line's end it may be past it */
     bool     changed;         /* changed since loaded or saved */
     bool     overwrite;       /* typing replaces the character at the cursor */
+    bool     auto_indent;     /* RETURN indents the new line like the one before */
     int      drive;           /* the file's drive: its device number */
     char     path[PATH_SIZE]; /* the file's path from the drive's root; "" for a new text */
     char     message[128];    /* shown in the status line until the next key */
@@ -89,7 +89,9 @@ typedef struct {
 
 /* ---- view.c ---- */
 
-tv_view_t *view_new(editor_t *ed, const tv_rect_t *bounds);
+tv_view_t *view_new(editor_t *ed, const tv_rect_t *bounds, tv_scroll_bar_t *h_bar,
+                    tv_scroll_bar_t *v_bar);
+void       view_follow_cursor(editor_t *ed);
 uint32_t   view_text_rows(void);
 size_t     view_cursor_column(const editor_t *ed);
 bool       view_showing_help(void);
@@ -105,13 +107,17 @@ enum {
     CM_SAVE_AS,
     CM_OVERWRITE,
     CM_ABOUT,
+    CM_GO_TO_LINE,
+    CM_OPTIONS,
 };
 
 bool view_create(tv_program_t *app, editor_t *ed);
-void window_changed(const editor_t *ed);
+void window_changed(editor_t *ed);
 int  view_ask(editor_t *ed, const char *question, bool cancel);
 
 /* ---- main.c ---- */
+
+extern size_t tab_width;
 
 bool editor_key(editor_t *ed, int key);
 

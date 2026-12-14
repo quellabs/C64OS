@@ -1,8 +1,10 @@
 /*
  * The text view (Turbo Vision, src/tvision): the text in the editor's
- * window, from the window's first line and left column on. Keys and clicks
- * come to it as events; a key goes to editor_key (main.c), a click puts
- * the cursor where it was. F1 shows the keys in place of the text.
+ * window, from the window's first line and left column on, with the
+ * window's scroll bars. Keys and clicks come to it as events; a key goes
+ * to editor_key (main.c), a click puts the cursor where it was, and the
+ * view then follows the cursor. Moving a scroll bar moves the view and
+ * leaves the cursor. F1 shows the keys in place of the text.
  */
 #include "edit.h"
 #include "lib/lib.h"
@@ -10,9 +12,10 @@
 
 /* The text: its colours are its window's (TEditor's palette). */
 typedef struct {
-    tv_view_t view;
-    editor_t *ed;
-    bool      help; /* the keys are shown instead of the text */
+    tv_view_t        view;
+    editor_t        *ed;
+    tv_scroll_bar_t *h_bar, *v_bar;
+    bool             help; /* the keys are shown instead of the text */
 } text_view_t;
 
 static const char text_palette[] = "\x06\x07"; /* the window's text: normal, selected */
@@ -29,17 +32,20 @@ static const char *const HELP_LINES[] = {
     "                  top line to move it, its corner to size it",
     "",
     "Editing",
-    "  Return          new line, indented like the one before",
+    "  Return          new line, indented like the one before (auto indent)",
     "  Tab             spaces up to the next tab stop",
     "  Backspace / Del delete before / at the cursor",
     "  Insert          switch between insert (INS) and overwrite (OVR)",
     "",
-    "Files",
-    "  Ctrl+O          open",
-    "  Ctrl+S          save",
+    "  Ctrl+G          go to a line",
+    "",
+    "Files and the rest",
+    "  F3 / Ctrl+O     open",
+    "  F2 / Ctrl+S     save",
     "  Ctrl+W          save as",
     "  Ctrl+N          new",
-    "  Ctrl+Q          quit",
+    "  Alt+X / Ctrl+Q  quit",
+    "  F10, Alt+F ...  the menus; Options has the tab width and auto indent",
     "  F1              this help",
 };
 
@@ -128,7 +134,7 @@ static void draw_line(const tv_view_t *v, int row, size_t start) {
         if (c == '\n') {
             break;
         }
-        size_t next = c == '\t' ? (col / TAB_WIDTH + 1) * TAB_WIDTH : col + 1;
+        size_t next = c == '\t' ? (col / tab_width + 1) * tab_width : col + 1;
         for (; col < next && x < v->size.x; col++) {
             if (col >= ed->left) {
                 tv_put_char(&b, x++, c == '\t' ? ' ' : c);
@@ -165,16 +171,102 @@ static void text_draw(tv_view_t *v) {
         draw_help(v);
         return;
     }
-    editor_t *ed = t->ed;
-    scroll(ed);
-
-    size_t line = ed->top;
+    const editor_t *ed   = t->ed;
+    size_t          line = ed->top;
     for (int row = 0; row < v->size.y; row++) {
         draw_line(v, row, line);
         line = line == NO_POSITION ? line : text_next_line(&ed->text, line);
     }
-    size_t col = view_cursor_column(ed) - ed->left;
-    v->cursor  = tv_point((int)col, (int)text_lines_between(&ed->text, ed->top, ed->cursor));
+
+    /* A cursor above the first line or left of the view is not shown. */
+    int col   = (int)view_cursor_column(ed) - (int)ed->left;
+    int row   = ed->cursor < ed->top ? -1 : (int)text_lines_between(&ed->text, ed->top, ed->cursor);
+    v->cursor = tv_point(col, row);
+}
+
+/**
+ * How big the text is: its lines, and its widest line's columns (the
+ * cursor's column counted too).
+ *
+ * @param ed     the editor
+ * @param lines  receives the lines
+ * @param width  receives the columns
+ */
+static void text_size(const editor_t *ed, size_t *lines, size_t *width) {
+    size_t length = buffer_length(&ed->text), col = 0;
+    *lines = 1;
+    *width = view_cursor_column(ed) + 1;
+    for (size_t pos = 0; pos < length; pos++) {
+        char c = buffer_at(&ed->text, pos);
+        if (c == '\n') {
+            (*lines)++;
+            col = 0;
+        } else {
+            col    = c == '\t' ? (col / tab_width + 1) * tab_width : col + 1;
+            *width = col > *width ? col : *width;
+        }
+    }
+}
+
+/**
+ * Sets the scroll bars for the text's size and the view's place in it
+ * (TEditor's setLimit and scrollTo): the vertical bar counts lines from
+ * 0, the horizontal one columns.
+ *
+ * @param t  the text view
+ */
+static void update_bars(const text_view_t *t) {
+    const editor_t *ed = t->ed;
+    size_t          lines, width;
+    text_size(ed, &lines, &width);
+    int rows = t->view.size.y, cols = t->view.size.x;
+    if (t->v_bar) {
+        int top = (int)text_line_number(&ed->text, ed->top) - 1;
+        tv_scroll_bar_set_params(t->v_bar, top, 0, (int)lines - rows, rows - 1, 1);
+    }
+    if (t->h_bar) {
+        int left = (int)ed->left, max = (int)width - cols + 1;
+        tv_scroll_bar_set_params(t->h_bar, left, 0, max > left ? max : left, cols / 2, 1);
+    }
+}
+
+/**
+ * After a key, a click or a command: the view moves so that the cursor is
+ * in it, and the scroll bars follow.
+ *
+ * @param ed  the editor
+ */
+void view_follow_cursor(editor_t *ed) {
+    if (text_view) {
+        scroll(ed);
+        update_bars(text_view);
+        tv_draw_view(&text_view->view);
+    }
+}
+
+/**
+ * A scroll bar moved: the view shows the text from its line or column
+ * on; the cursor stays where it is.
+ *
+ * @param t    the text view
+ * @param bar  the scroll bar
+ */
+static void bar_moved(text_view_t *t, const tv_scroll_bar_t *bar) {
+    editor_t *ed = t->ed;
+    if (bar == t->v_bar) {
+        size_t line = 0;
+        for (int i = 0; i < bar->value; i++) {
+            size_t next = text_next_line(&ed->text, line);
+            if (next == NO_POSITION) {
+                break;
+            }
+            line = next;
+        }
+        ed->top = line;
+    } else if (bar == t->h_bar) {
+        ed->left = (size_t)bar->value;
+    }
+    tv_draw_view(&t->view);
 }
 
 /**
@@ -199,14 +291,19 @@ static void click(editor_t *ed, tv_point_t where) {
 
 /**
  * Keys go to the editor, clicks put the cursor; when the editor is to end
- * the program gets TV_CM_QUIT.
+ * the program gets TV_CM_QUIT. The scroll bars move the view.
  *
  * @param v  the text view
  * @param e  the event
  */
 static void text_handle_event(tv_view_t *v, tv_event_t *e) {
-    editor_t *ed = ((text_view_t *)v)->ed;
+    text_view_t *t  = (text_view_t *)v;
+    editor_t    *ed = t->ed;
     tv_view_handle_event(v, e);
+    if (e->what == TV_EV_BROADCAST && e->message.command == TV_CM_SCROLL_BAR_CHANGED) {
+        bar_moved(t, e->message.info);
+        return;
+    }
     if (e->what == TV_EV_MOUSE_DOWN) {
         click(ed, tv_make_local(v, e->mouse.where));
     } else if (e->what == TV_EV_KEYDOWN) {
@@ -234,12 +331,24 @@ static tv_palette_t text_get_palette(const tv_view_t *v) {
     return tv_palette(text_palette, sizeof text_palette - 1);
 }
 
+/**
+ * The view's size changed: the scroll bars' pages with it.
+ *
+ * @param v       the text view
+ * @param bounds  its new place
+ */
+static void text_change_bounds(tv_view_t *v, const tv_rect_t *bounds) {
+    tv_view_change_bounds(v, bounds);
+    update_bars((text_view_t *)v);
+}
+
 static const tv_vtable_t text_vtable = {
-    .base         = &tv_view_vtable,
-    .name         = "EditText",
-    .draw         = text_draw,
-    .handle_event = text_handle_event,
-    .get_palette  = text_get_palette,
+    .base          = &tv_view_vtable,
+    .name          = "EditText",
+    .draw          = text_draw,
+    .handle_event  = text_handle_event,
+    .get_palette   = text_get_palette,
+    .change_bounds = text_change_bounds,
 };
 
 /**
@@ -247,9 +356,12 @@ static const tv_vtable_t text_vtable = {
  *
  * @param ed      the editor
  * @param bounds  its place in the window
+ * @param h_bar   the window's horizontal scroll bar, or NULL
+ * @param v_bar   its vertical one, or NULL
  * @return        the view, or NULL without memory
  */
-tv_view_t *view_new(editor_t *ed, const tv_rect_t *bounds) {
+tv_view_t *view_new(editor_t *ed, const tv_rect_t *bounds, tv_scroll_bar_t *h_bar,
+                    tv_scroll_bar_t *v_bar) {
     text_view = tv_alloc_zero(sizeof *text_view);
     if (!text_view) {
         return NULL;
@@ -258,8 +370,12 @@ tv_view_t *view_new(editor_t *ed, const tv_rect_t *bounds) {
     text_view->view.vt = &text_vtable;
     text_view->view.options |= TV_OF_SELECTABLE;
     text_view->view.grow_mode = TV_GF_GROW_HI_X | TV_GF_GROW_HI_Y;
-    text_view->ed             = ed;
+    text_view->view.event_mask |= TV_EV_BROADCAST;
+    text_view->ed    = ed;
+    text_view->h_bar = h_bar;
+    text_view->v_bar = v_bar;
     tv_show_cursor(&text_view->view);
+    update_bars(text_view);
     return &text_view->view;
 }
 

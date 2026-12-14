@@ -18,6 +18,9 @@
 #include "lib/lib.h"
 #include "tvision/tvision.h"
 
+/* The distance between tab stops: 2, 4 or 8 (Options, Editor). */
+size_t tab_width = 4;
+
 /**
  * Inserts text at the cursor and moves the cursor past it.
  *
@@ -35,15 +38,15 @@ static void insert(editor_t *ed, const char *s, size_t n) {
 }
 
 /**
- * RETURN: ends the line at the cursor; the new line starts with the same
- * spaces and tabs as the one it was split from.
+ * RETURN: ends the line at the cursor; with auto indent on, the new line
+ * starts with the same spaces and tabs as the one it was split from.
  *
  * @param ed  the editor
  */
 static void new_line(editor_t *ed) {
     char   indent[256] = { 0 };
     size_t line        = text_line_start(&ed->text, ed->cursor);
-    size_t n           = text_indent(&ed->text, line);
+    size_t n           = ed->auto_indent ? text_indent(&ed->text, line) : 0;
 
     /* Only indentation left of the cursor is copied. */
     n = n < sizeof indent ? n : sizeof indent;
@@ -90,7 +93,7 @@ static void fill_to_cursor(editor_t *ed) {
 static void tab(editor_t *ed) {
     fill_to_cursor(ed);
     size_t col = text_column(&ed->text, ed->cursor);
-    insert(ed, "        ", TAB_WIDTH - col % TAB_WIDTH);
+    insert(ed, "        ", tab_width - col % tab_width);
 }
 
 /**
@@ -313,7 +316,8 @@ int main(void) {
     bool ok = tv_program_init(&app, tv_sixtyfour()) && buffer_init(&ed.text);
     if (ok) {
         document_new(&ed);
-        ok = view_create(&app, &ed);
+        ed.auto_indent = true;
+        ok             = view_create(&app, &ed);
     }
     if (ok) {
         tv_program_run(&app);

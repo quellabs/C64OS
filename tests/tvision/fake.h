@@ -36,5 +36,6 @@ void test_core(void);
 void test_program(void);
 void test_window(void);
 void test_menu(void);
+void test_controls(void);
 
 #endif

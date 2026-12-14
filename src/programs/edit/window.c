@@ -1,11 +1,12 @@
 /*
  * The editor's window, menus and status line (Turbo Vision, src/tvision):
  * a blue window filling the desktop with the text in it, titled with the
- * file's name; the menu bar (File, Edit, Window, Help); and the status
- * line with the keys and, as its hint, the cursor's line and column, the
- * typing mode and whether the text has changed, or a message instead.
- * The window carries out the menus' commands. Questions are message
- * boxes. Quitting (ALT+X, CTRL+Q, the close box) asks about unsaved
+ * file's name, with scroll bars; the menu bar (File, Edit, Options,
+ * Window, Help); and the status line with the keys and, as its hint, the
+ * cursor's line and column, the typing mode and whether the text has
+ * changed, or a message instead. The window carries out the menus'
+ * commands: Go to line and the editor's options are dialogs, questions
+ * are message boxes. Quitting (ALT+X, CTRL+Q, the close box) asks about unsaved
  * changes as the program ends.
  */
 #include "edit.h"
@@ -52,7 +53,9 @@ static tv_menu_item_t *edit_menu(tv_menu_item_t *next) {
     tv_menu_item_t *clipboard = tv_menu_item(
         "Cu~t~", TV_CM_CUT, 0, "Ctrl+X",
         tv_menu_item("~C~opy", TV_CM_COPY, 0, "Ctrl+C",
-                     tv_menu_item("~P~aste", TV_CM_PASTE, 0, "Ctrl+V", tv_menu_line(overwrite))));
+                     tv_menu_item("~P~aste", TV_CM_PASTE, 0, "Ctrl+V",
+                                  tv_menu_line(tv_menu_item("~G~o to line...", CM_GO_TO_LINE,
+                                                            KEY_CTRL('G'), "Ctrl+G", overwrite)))));
     return tv_sub_menu(
         "~E~dit", tv_menu_item("~U~ndo", TV_CM_UNDO, 0, "Ctrl+Z", tv_menu_line(clipboard)), next);
 }
@@ -74,7 +77,9 @@ static tv_menu_t *menus(void) {
                     tv_menu_item("~Z~oom", TV_CM_ZOOM, KEY_F(5), "F5",
                                  tv_menu_item("~S~ize/Move", TV_CM_RESIZE, 0, NULL, NULL)),
                     help);
-    return tv_menu_new(file_menu(edit_menu(windows)));
+    tv_menu_item_t *options =
+        tv_sub_menu("~O~ptions", tv_menu_item("~E~ditor...", CM_OPTIONS, 0, NULL, NULL), windows);
+    return tv_menu_new(file_menu(edit_menu(options)));
 }
 
 /**
@@ -125,6 +130,117 @@ static const char *hint(tv_status_line_t *s, uint16_t ctx) {
 }
 
 /**
+ * Adds a button to a dialog.
+ *
+ * @param d        the dialog
+ * @param x        its left column
+ * @param y        its row
+ * @param title    its title
+ * @param command  its command
+ */
+static void add_button(tv_dialog_t *d, int x, int y, const char *title, uint16_t command) {
+    tv_rect_t r = tv_rect(x, y, x + 10, y + 2);
+    tv_insert(&d->window.group,
+              tv_button_new(&r, title, command, command == TV_CM_OK ? TV_BF_DEFAULT : 0));
+}
+
+/**
+ * Makes a dialog in the middle of the desktop, with OK and Cancel at the
+ * bottom.
+ *
+ * @param width   its width
+ * @param height  its height
+ * @param title   its title
+ * @return        the dialog, or NULL without memory
+ */
+static tv_dialog_t *centred_dialog(int width, int height, const char *title) {
+    tv_rect_t    r = tv_rect(0, 0, width, height);
+    tv_dialog_t *d = tv_dialog_new(&r, title);
+    if (d) {
+        d->window.group.view.options |= TV_OF_CENTERED;
+        add_button(d, width / 2 - 11, height - 3, "O~K~", TV_CM_OK);
+        add_button(d, width / 2 + 1, height - 3, "Cancel", TV_CM_CANCEL);
+    }
+    return d;
+}
+
+/**
+ * Edit, Go to line: asks for a line's number in a dialog and puts the
+ * cursor at its start (the last line's for a number past the end).
+ *
+ * @param ed  the editor
+ */
+static void go_to_line(editor_t *ed) {
+    tv_dialog_t *d = centred_dialog(34, 8, "Go to Line");
+    if (!d) {
+        return;
+    }
+    tv_rect_t        r  = tv_rect(18, 2, 28, 3);
+    tv_input_line_t *in = tv_input_line_new(&r, 8);
+    tv_insert(&d->window.group, &in->view);
+    r = tv_rect(3, 2, 17, 3);
+    tv_insert(&d->window.group, tv_label_new(&r, "~L~ine number", &in->view));
+    tv_select(&in->view);
+
+    char number[9] = "";
+    if (tv_execute_dialog(d, number) != TV_CM_OK) {
+        return;
+    }
+    size_t wanted = 0, line = 0;
+    for (const char *p = number; *p >= '0' && *p <= '9'; p++) {
+        wanted = wanted * 10 + (size_t)(*p - '0');
+    }
+    for (size_t i = 1; i < wanted && text_next_line(&ed->text, line) != NO_POSITION; i++) {
+        line = text_next_line(&ed->text, line);
+    }
+    ed->cursor = line;
+    ed->col    = 0;
+}
+
+/* The options dialog's data: in the order its views were inserted. */
+typedef struct {
+    uint16_t checks; /* 1: auto indent, 2: overwrite */
+    uint16_t tab;    /* 0, 1, 2: tab width 2, 4, 8 */
+} options_t;
+
+/**
+ * Options, Editor: auto indent, overwrite and the tab width in a dialog
+ * with check boxes and radio buttons.
+ *
+ * @param ed  the editor
+ */
+static void editor_options(editor_t *ed) {
+    static const char *const checks[] = { "~A~uto indent", "~O~verwrite" };
+    static const char *const tabs[]   = { "~2~", "~4~", "~8~" };
+    tv_dialog_t             *d        = centred_dialog(42, 10, "Editor Options");
+    if (!d) {
+        return;
+    }
+    tv_group_t *g  = &d->window.group;
+    tv_rect_t   r  = tv_rect(3, 3, 22, 5);
+    tv_view_t  *cb = tv_check_boxes_new(&r, checks, 2);
+    tv_insert(g, cb);
+    r = tv_rect(2, 2, 12, 3);
+    tv_insert(g, tv_label_new(&r, "~E~diting", cb));
+    r             = tv_rect(25, 3, 37, 6);
+    tv_view_t *rb = tv_radio_buttons_new(&r, tabs, 3);
+    tv_insert(g, rb);
+    r = tv_rect(24, 2, 36, 3);
+    tv_insert(g, tv_label_new(&r, "~T~ab width", rb));
+    tv_select(cb);
+
+    options_t o = { (uint16_t)((ed->auto_indent ? 1 : 0) | (ed->overwrite ? 2 : 0)),
+                    (uint16_t)(tab_width == 2   ? 0
+                               : tab_width == 8 ? 2
+                                                : 1) };
+    if (tv_execute_dialog(d, &o) == TV_CM_OK) {
+        ed->auto_indent = (o.checks & 1) != 0;
+        ed->overwrite   = (o.checks & 2) != 0;
+        tab_width       = o.tab == 0 ? 2 : o.tab == 2 ? 8 : 4;
+    }
+}
+
+/**
  * Carries out one of the menus' commands.
  *
  * @param ed       the editor
@@ -155,6 +271,12 @@ static bool edit_command(editor_t *ed, uint16_t command) {
     case CM_ABOUT:
         tv_message_box("\x03SIXTYFOUR EDIT\n\n\x03The text editor of SIXTYFOUR OS",
                        TV_MF_INFORMATION | TV_MF_OK_BUTTON);
+        break;
+    case CM_GO_TO_LINE:
+        go_to_line(ed);
+        break;
+    case CM_OPTIONS:
+        editor_options(ed);
         break;
     default:
         return false;
@@ -233,8 +355,10 @@ bool view_create(tv_program_t *app, editor_t *ed) {
     window->window.group.view.vt = &window_vtable;
     window->ed                   = ed;
 
-    tv_rect_t  inside = tv_window_interior(&window->window);
-    tv_view_t *text   = view_new(ed, &inside);
+    tv_scroll_bar_t *h_bar  = tv_window_standard_scroll_bar(&window->window, TV_SB_HORIZONTAL);
+    tv_scroll_bar_t *v_bar  = tv_window_standard_scroll_bar(&window->window, TV_SB_VERTICAL);
+    tv_rect_t        inside = tv_window_interior(&window->window);
+    tv_view_t       *text   = view_new(ed, &inside, h_bar, v_bar);
     if (!text) {
         return false;
     }
@@ -245,15 +369,16 @@ bool view_create(tv_program_t *app, editor_t *ed) {
 
 /**
  * After a change: the window's title follows the file's name, and the
- * screen is drawn again.
+ * text view follows the cursor.
  *
  * @param ed  the editor
  */
-void window_changed(const editor_t *ed) {
+void window_changed(editor_t *ed) {
     const char *name = document_name(ed);
     if (window && (!window->window.title || strcmp(window->window.title, name) != 0)) {
         tv_window_set_title(&window->window, name);
     }
+    view_follow_cursor(ed);
     tv_draw_view(&window->window.group.view);
 }
 

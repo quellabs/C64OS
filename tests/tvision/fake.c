@@ -253,6 +253,7 @@ int main(void) {
     test_program();
     test_window();
     test_menu();
+    test_controls();
     printf("tvision: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
