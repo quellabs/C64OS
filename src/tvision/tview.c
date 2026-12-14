@@ -329,3 +329,21 @@ void tv_clear_event(tv_view_t *v, tv_event_t *e) {
     e->what         = TV_EV_NOTHING;
     e->message.info = v;
 }
+
+/**
+ * The help context of a view, or of the view focused in it
+ * (TView::getHelpCtx, TGroup::getHelpCtx): a dragged view's is
+ * TV_HC_DRAGGING.
+ *
+ * @param v  the view
+ * @return   the context
+ */
+uint16_t tv_get_help_ctx(const tv_view_t *v) {
+    if (tv_is_a(v, &tv_group_vtable) && ((const tv_group_t *)v)->current) {
+        uint16_t h = tv_get_help_ctx(((const tv_group_t *)v)->current);
+        if (h != TV_HC_NO_CONTEXT) {
+            return h;
+        }
+    }
+    return (v->state & TV_SF_DRAGGING) ? TV_HC_DRAGGING : v->help_ctx;
+}

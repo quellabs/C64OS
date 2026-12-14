@@ -331,7 +331,13 @@ and closes; keys and the mouse come to it as events, and a click puts the
 cursor. Questions (save changes, replace a file) are message boxes. It keeps
 the text in a gap buffer on its heap (`src/programs/edit/edit.h` lists its
 parts).
-It starts on an empty text; CTRL+O (open, with a file dialog), CTRL+S,
-CTRL+W (save as), CTRL+N and CTRL+Q are its commands. It puts the screen
-aside when it starts and back when it quits, so BASIC's screen is as it was. Files are loaded with CR LF turned into LF and
+It starts on an empty text. Its commands are in the menu bar (File, Edit,
+Window, Help; F10 or ALT and a menu's letter, or the mouse) and on the
+status line, which also shows the cursor's line and column, the typing
+mode and whether the text has changed: F3 or CTRL+O opens (with a file
+dialog), F2 or CTRL+S saves, CTRL+W saves as, CTRL+N starts a new text,
+ALT+X or CTRL+Q quits, asking first about unsaved changes. Undo and the
+clipboard are in the Edit menu but not there yet. It puts the screen
+aside when it starts and back when it quits, so BASIC's screen is as it
+was. Files are loaded with CR LF turned into LF and
 saved with LF, as BASIC writes them.

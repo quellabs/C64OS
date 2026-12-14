@@ -84,9 +84,13 @@ static void key_event(tv_event_t *e) {
 }
 
 /**
- * TProgram::idle: tells the views when the enabled commands changed.
+ * TProgram::idle: the status line follows the focused view, and the views
+ * are told when the enabled commands changed.
  */
 static void idle(void) {
+    if (tv_status_line) {
+        tv_status_line_update((tv_status_line_t *)tv_status_line);
+    }
     if (tv_commands_changed()) {
         tv_message(&tv_application->group.view, TV_EV_BROADCAST, TV_CM_COMMAND_SET_CHANGED, NULL);
     }

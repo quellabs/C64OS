@@ -1,11 +1,12 @@
 /*
- * The editor's window and bars (Turbo Vision, src/tvision): a blue window
- * filling the desktop with the text in it, titled with the file's name; a
- * bar at the top with the program's name; and the status line at the
- * bottom, with the file, a star if it has changed, the cursor's line and
- * column, INS or OVR for the typing mode and where help is, or a message
- * instead. Questions are message boxes. Closing the window quits, as
- * CTRL+Q does.
+ * The editor's window, menus and status line (Turbo Vision, src/tvision):
+ * a blue window filling the desktop with the text in it, titled with the
+ * file's name; the menu bar (File, Edit, Window, Help); and the status
+ * line with the keys and, as its hint, the cursor's line and column, the
+ * typing mode and whether the text has changed, or a message instead.
+ * The window carries out the menus' commands. Questions are message
+ * boxes. Quitting (ALT+X, CTRL+Q, the close box) asks about unsaved
+ * changes as the program ends.
  */
 #include "edit.h"
 #include "lib/lib.h"
@@ -17,144 +18,152 @@ typedef struct {
     editor_t   *ed;
 } edit_window_t;
 
-/* The status line, and the bar at the top: the status line's colours. */
-typedef struct {
-    tv_view_t view;
-    editor_t *ed;
-} bar_view_t;
-
-static const char bar_palette[] = "\x02\x03\x04\x05\x06\x07"; /* as TStatusLine's */
-
 static edit_window_t *window;
 
 /**
- * Appends a field of the status line: the text, then spaces up to a width.
+ * The File menu.
  *
- * @param bar    the line's text so far
- * @param size   size of bar in bytes
- * @param text   the field
- * @param width  the cells it takes at least, the spaces after it included
+ * @param next  the menus after it
+ * @return      its item in the bar
  */
-static void add_field(char *bar, size_t size, const char *text, size_t width) {
-    size_t end = strlen(bar) + width;
-    text_append(bar, size, text);
-    for (size_t len = strlen(bar); len < end && len + 1 < size; len++) {
-        bar[len]     = ' ';
-        bar[len + 1] = 0;
-    }
+static tv_menu_item_t *file_menu(tv_menu_item_t *next) {
+    return tv_sub_menu(
+        "~F~ile",
+        tv_menu_item("~N~ew", CM_NEW, KEY_CTRL('N'), "Ctrl+N",
+                     tv_menu_item("~O~pen...", CM_OPEN, KEY_F(3), "F3",
+                                  tv_menu_item("~S~ave", CM_SAVE, KEY_F(2), "F2",
+                                               tv_menu_item("Save ~a~s...", CM_SAVE_AS,
+                                                            KEY_CTRL('W'), "Ctrl+W",
+                                                            tv_menu_line(tv_menu_item(
+                                                                "E~x~it", TV_CM_QUIT, KEY_ALT('X'),
+                                                                "Alt+X", NULL)))))),
+        next);
 }
 
 /**
- * The status line's fields: the file's name and a star if it has changed,
- * the cursor's line (L:) and column (C:) and the typing mode.
+ * The Edit menu. Undo and the clipboard are not there yet: their commands
+ * are disabled.
  *
- * @param ed    the editor
- * @param bar   receives the fields
- * @param size  size of bar in bytes
+ * @param next  the menus after it
+ * @return      its item in the bar
  */
-static void status_fields(const editor_t *ed, char *bar, size_t size) {
-    char name[PATH_SIZE + 2] = " ";
-    text_append(name, sizeof name, document_name(ed));
-    text_append(name, sizeof name, ed->changed ? "*" : "");
-    bar[0] = 0;
-    add_field(bar, size, name, strlen(name) + 4 > 21 ? strlen(name) + 4 : 21);
-
-    /* L:n and C:n count from 1. */
-    char field[24] = "L:";
-    format_number(field + 2, text_line_number(&ed->text, ed->cursor));
-    add_field(bar, size, field, 10);
-    format_number(field + 2, view_cursor_column(ed) + 1);
-    field[0] = 'C';
-    add_field(bar, size, field, 8);
-
-    add_field(bar, size, ed->overwrite ? "OVR" : "INS", 8);
+static tv_menu_item_t *edit_menu(tv_menu_item_t *next) {
+    tv_menu_item_t *overwrite = tv_menu_item("~O~verwrite", CM_OVERWRITE, KEY_INSERT, "Ins", NULL);
+    tv_menu_item_t *clipboard = tv_menu_item(
+        "Cu~t~", TV_CM_CUT, 0, "Ctrl+X",
+        tv_menu_item("~C~opy", TV_CM_COPY, 0, "Ctrl+C",
+                     tv_menu_item("~P~aste", TV_CM_PASTE, 0, "Ctrl+V", tv_menu_line(overwrite))));
+    return tv_sub_menu(
+        "~E~dit", tv_menu_item("~U~ndo", TV_CM_UNDO, 0, "Ctrl+Z", tv_menu_line(clipboard)), next);
 }
 
 /**
- * Draws the status line: the help's hint while the help shows, else the
- * message, else the fields and the help key, F1 in the shortcut colour.
+ * The menu bar's menus. CTRL+O, CTRL+S and CTRL+Q work as well, in the
+ * text (main.c).
  *
- * @param v  the status line
+ * @return  the menu, or NULL without memory
  */
-static void status_draw(tv_view_t *v) {
-    const bar_view_t *s      = (const bar_view_t *)v;
-    tv_color_t        normal = tv_get_color(v, 1);
-    tv_draw_buffer_t  b;
-    tv_move_char(&b, 0, ' ', normal, v->size.x);
+static tv_menu_t *menus(void) {
+    tv_menu_item_t *help =
+        tv_sub_menu("~H~elp",
+                    tv_menu_item("~K~eys", TV_CM_HELP, KEY_F1, "F1",
+                                 tv_menu_item("~A~bout...", CM_ABOUT, 0, NULL, NULL)),
+                    NULL);
+    tv_menu_item_t *windows =
+        tv_sub_menu("~W~indow",
+                    tv_menu_item("~Z~oom", TV_CM_ZOOM, KEY_F(5), "F5",
+                                 tv_menu_item("~S~ize/Move", TV_CM_RESIZE, 0, NULL, NULL)),
+                    help);
+    return tv_menu_new(file_menu(edit_menu(windows)));
+}
 
+/**
+ * The status line's keys.
+ *
+ * @return  its definitions, or NULL without memory
+ */
+static tv_status_def_t *status_keys(void) {
+    tv_status_item_t *keys =
+        tv_status_item("~Alt+X~ Exit", KEY_ALT('X'), TV_CM_QUIT,
+                       tv_status_item("~F10~ Menu", KEY_F(10), TV_CM_MENU, NULL));
+    keys = tv_status_item("~F2~ Save", KEY_F(2), CM_SAVE,
+                          tv_status_item("~F3~ Open", KEY_F(3), CM_OPEN, keys));
+    return tv_status_def(0, 0xFFFF, tv_status_item("~F1~ Help", KEY_F1, TV_CM_HELP, keys), NULL);
+}
+
+/**
+ * The status line's hint: the help's, a message, or where the cursor is,
+ * the typing mode and whether the text has changed.
+ *
+ * @param s    the status line
+ * @param ctx  the help context
+ * @return     the hint
+ */
+static const char *hint(tv_status_line_t *s, uint16_t ctx) {
+    static char     text[160];
+    const editor_t *ed = window ? window->ed : NULL;
+    (void)s;
+    (void)ctx;
     if (view_showing_help()) {
-        tv_move_str(&b, 1, "Help: press any key to go back", normal);
-    } else if (s->ed->message[0]) {
-        tv_move_str(&b, 1, s->ed->message, normal);
-    } else {
-        char line[PATH_SIZE + 64];
-        status_fields(s->ed, line, sizeof line);
-        int n = tv_move_str(&b, 0, line, normal);
-        tv_move_cstr(&b, n, "~F1~ Help", normal, tv_get_color(v, 3));
+        return "Press any key to go back";
     }
-    tv_write_line(v, 0, 0, v->size.x, 1, &b);
-}
-
-/**
- * Draws the bar at the top: the program's name.
- *
- * @param v  the bar
- */
-static void title_draw(tv_view_t *v) {
-    tv_draw_buffer_t b;
-    tv_move_char(&b, 0, ' ', tv_get_color(v, 1), v->size.x);
-    tv_move_str(&b, 1, "SIXTYFOUR EDIT", tv_get_color(v, 1));
-    tv_write_line(v, 0, 0, v->size.x, 1, &b);
-}
-
-/**
- * The bars' palette: the status line's colours.
- *
- * @param v  the bar
- * @return   its palette
- */
-static tv_palette_t bar_get_palette(const tv_view_t *v) {
-    (void)v;
-    return tv_palette(bar_palette, sizeof bar_palette - 1);
-}
-
-static const tv_vtable_t status_vtable = {
-    .base        = &tv_view_vtable,
-    .name        = "EditStatus",
-    .draw        = status_draw,
-    .get_palette = bar_get_palette,
-};
-
-static const tv_vtable_t title_vtable = {
-    .base        = &tv_view_vtable,
-    .name        = "EditTitle",
-    .draw        = title_draw,
-    .get_palette = bar_get_palette,
-};
-
-/**
- * Makes a bar of the program's top or bottom row.
- *
- * @param vt   its type
- * @param ed   the editor
- * @param row  the row
- * @return     the bar, or NULL without memory
- */
-static bar_view_t *bar_new(const tv_vtable_t *vt, editor_t *ed, int row) {
-    tv_rect_t   r   = tv_rect(0, row, tv_screen.cols, row + 1);
-    bar_view_t *bar = tv_alloc_zero(sizeof *bar);
-    if (bar) {
-        tv_view_init(&bar->view, &r);
-        bar->view.vt = vt;
-        bar->ed      = ed;
-        tv_insert(&tv_application->group, &bar->view);
+    if (!ed || ed->message[0]) {
+        return ed ? ed->message : "";
     }
-    return bar;
+
+    char number[24];
+    text[0] = 0;
+    text_append(text, sizeof text, "Line ");
+    format_number(number, text_line_number(&ed->text, ed->cursor));
+    text_append(text, sizeof text, number);
+    text_append(text, sizeof text, " Col ");
+    format_number(number, view_cursor_column(ed) + 1);
+    text_append(text, sizeof text, number);
+    text_append(text, sizeof text, ed->overwrite ? " OVR" : " INS");
+    text_append(text, sizeof text, ed->changed ? " Modified" : "");
+    return text;
 }
 
 /**
- * Closing the window quits, after asking about unsaved changes; anything
- * else is a window's.
+ * Carries out one of the menus' commands.
+ *
+ * @param ed       the editor
+ * @param command  the command
+ * @return         false if it is not one of them
+ */
+static bool edit_command(editor_t *ed, uint16_t command) {
+    ed->message[0] = 0;
+    switch (command) {
+    case CM_NEW:
+        command_new(ed);
+        break;
+    case CM_OPEN:
+        command_open(ed);
+        break;
+    case CM_SAVE:
+        command_save(ed);
+        break;
+    case CM_SAVE_AS:
+        command_save_as(ed);
+        break;
+    case CM_OVERWRITE:
+        ed->overwrite = !ed->overwrite;
+        break;
+    case TV_CM_HELP:
+        view_help();
+        break;
+    case CM_ABOUT:
+        tv_message_box("\x03SIXTYFOUR EDIT\n\n\x03The text editor of SIXTYFOUR OS",
+                       TV_MF_INFORMATION | TV_MF_OK_BUTTON);
+        break;
+    default:
+        return false;
+    }
+    return true;
+}
+
+/**
+ * The menus' commands; closing the window quits.
  *
  * @param v  the window
  * @param e  the event
@@ -163,35 +172,61 @@ static void window_handle_event(tv_view_t *v, tv_event_t *e) {
     edit_window_t *w = (edit_window_t *)v;
     if (e->what == TV_EV_COMMAND && e->message.command == TV_CM_CLOSE
         && (e->message.info == NULL || e->message.info == v)) {
+        tv_event_t quit      = { .what = TV_EV_COMMAND };
+        quit.message.command = TV_CM_QUIT;
+        tv_put_event(v, &quit);
         tv_clear_event(v, e);
-        if (command_quit(w->ed)) {
-            tv_event_t quit      = { .what = TV_EV_COMMAND };
-            quit.message.command = TV_CM_QUIT;
-            tv_put_event(v, &quit);
-        }
+        return;
+    }
+    if (e->what == TV_EV_COMMAND && edit_command(w->ed, e->message.command)) {
+        tv_clear_event(v, e);
+        window_changed(w->ed);
         return;
     }
     tv_window_handle_event(v, e);
+}
+
+/**
+ * Before the program ends: asks about unsaved changes.
+ *
+ * @param v        the window
+ * @param command  the command
+ * @return         false to stay
+ */
+static bool window_valid(tv_view_t *v, uint16_t command) {
+    if (command == TV_CM_QUIT) {
+        return command_quit(((edit_window_t *)v)->ed);
+    }
+    return tv_group_valid(v, command);
 }
 
 static const tv_vtable_t window_vtable = {
     .base         = &tv_window_vtable,
     .name         = "EditWindow",
     .handle_event = window_handle_event,
+    .valid        = window_valid,
 };
 
 /**
- * Makes the editor's views: the window with the text, filling the desktop,
- * and the bars at the top and bottom.
+ * Makes the editor's views: the menu bar, the status line, and the window
+ * with the text, filling the desktop.
  *
- * @param ed  the editor
- * @return    false without memory for them
+ * @param app  the program
+ * @param ed   the editor
+ * @return     false without memory for them
  */
-bool view_create(editor_t *ed) {
+bool view_create(tv_program_t *app, editor_t *ed) {
+    static const uint16_t later[] = { TV_CM_UNDO, TV_CM_CUT, TV_CM_COPY, TV_CM_PASTE };
+    tv_disable_commands(later, sizeof later / sizeof later[0]);
+    if (!tv_program_init_status_line(app, status_keys())
+        || !tv_program_init_menu_bar(app, menus())) {
+        return false;
+    }
+    ((tv_status_line_t *)tv_status_line)->hint = hint;
+
     tv_rect_t r = tv_get_extent(&tv_desk_top->group.view);
     window      = tv_alloc_zero(sizeof *window);
-    if (!window || !bar_new(&status_vtable, ed, tv_screen.rows - 1)
-        || !bar_new(&title_vtable, ed, 0)) {
+    if (!window) {
         return false;
     }
     tv_window_init(&window->window, &r, document_name(ed), 1);

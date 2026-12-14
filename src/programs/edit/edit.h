@@ -5,7 +5,7 @@
  *   text.c     lines and columns in the text
  *   screen.c   the whole screen for the file dialog, and small helpers
  *   view.c     the text view, and the help (Turbo Vision)
- *   window.c   the window, the bars and the questions (Turbo Vision)
+ *   window.c   the window, menus, status line and questions (Turbo Vision)
  *   document.c the file being edited: new, load, save
  *   dialog.c   the file dialog for opening and saving
  *   commands.c the file commands (CTRL+O, CTRL+S, ...)
@@ -97,7 +97,17 @@ void       view_help(void);
 
 /* ---- window.c ---- */
 
-bool view_create(editor_t *ed);
+/* The menus' commands; Turbo Vision's own start below 100. */
+enum {
+    CM_NEW = 100,
+    CM_OPEN,
+    CM_SAVE,
+    CM_SAVE_AS,
+    CM_OVERWRITE,
+    CM_ABOUT,
+};
+
+bool view_create(tv_program_t *app, editor_t *ed);
 void window_changed(const editor_t *ed);
 int  view_ask(editor_t *ed, const char *question, bool cancel);
 

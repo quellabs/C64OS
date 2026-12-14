@@ -11,7 +11,8 @@
  * TAB inserts spaces to the next tab stop; BACKSPACE and DELETE delete;
  * INSERT switches between inserting and overwriting what is typed.
  * CTRL+O opens, CTRL+S saves, CTRL+W saves as, CTRL+N starts a new text,
- * CTRL+Q quits, F1 shows the keys.
+ * CTRL+Q quits, F1 shows the keys; the menus (F10, ALT+F and the like)
+ * and the status line have these commands too (window.c).
  */
 #include "edit.h"
 #include "lib/lib.h"
@@ -265,7 +266,7 @@ static void edit_key(editor_t *ed, int key) {
  *
  * @param ed   the editor
  * @param key  the key
- * @return     false when the editor is to end
+ * @return     false when the editor is to end: CTRL+Q
  */
 bool editor_key(editor_t *ed, int key) {
     switch (key) {
@@ -282,7 +283,7 @@ bool editor_key(editor_t *ed, int key) {
         command_new(ed);
         break;
     case KEY_CTRL('Q'):
-        return !command_quit(ed);
+        return false; /* the program asks about changes as it ends (window.c) */
     case KEY_INSERT:
         ed->overwrite = !ed->overwrite;
         break;
@@ -312,7 +313,7 @@ int main(void) {
     bool ok = tv_program_init(&app, tv_sixtyfour()) && buffer_init(&ed.text);
     if (ok) {
         document_new(&ed);
-        ok = view_create(&ed);
+        ok = view_create(&app, &ed);
     }
     if (ok) {
         tv_program_run(&app);

@@ -134,6 +134,10 @@ enum {
     TV_CM_UPDATE_TITLE        = 104,
 };
 
+/* Help contexts (TView::helpCtx) the library itself uses. */
+#define TV_HC_NO_CONTEXT 0
+#define TV_HC_DRAGGING   1
+
 /* Group phases (TGroup::phase) and selection modes. */
 typedef enum {
     TV_PH_FOCUSED,
@@ -340,6 +344,7 @@ void                     tv_draw_view(tv_view_t *v);
 void                     tv_show(tv_view_t *v);
 void                     tv_hide(tv_view_t *v);
 bool                     tv_get_state(const tv_view_t *v, uint16_t state);
+uint16_t                 tv_get_help_ctx(const tv_view_t *v);
 void                     tv_select(tv_view_t *v);
 bool                     tv_focus(tv_view_t *v);
 void                     tv_make_first(tv_view_t *v);

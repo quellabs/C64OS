@@ -35,5 +35,6 @@ bool fake_text(int x, int y, const char *s);
 void test_core(void);
 void test_program(void);
 void test_window(void);
+void test_menu(void);
 
 #endif

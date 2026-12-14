@@ -116,6 +116,90 @@ typedef struct {
 #define TV_MF_YES_NO_CANCEL (TV_MF_YES_BUTTON | TV_MF_NO_BUTTON | TV_MF_CANCEL_BUTTON)
 #define TV_MF_OK_CANCEL     (TV_MF_OK_BUTTON | TV_MF_CANCEL_BUTTON)
 
+/* TMenuItem: a command, a submenu, or (name NULL) a line. */
+typedef struct tv_menu_item {
+    struct tv_menu_item *next;
+    const char          *name; /* with ~ around the letter that chooses it */
+    uint16_t             command;
+    int                  key_code; /* a key that sends the command anywhere, or 0 */
+    const char          *param;    /* that key's name, shown at the right */
+    struct tv_menu      *sub_menu;
+    bool                 disabled;
+} tv_menu_item_t;
+
+/* TMenu. */
+typedef struct tv_menu {
+    tv_menu_item_t *items;
+    tv_menu_item_t *deflt; /* the item current when it opens */
+} tv_menu_t;
+
+/* TMenuView: TMenuBar and TMenuBox. */
+typedef struct tv_menu_view {
+    tv_view_t            view;
+    tv_menu_t           *menu;
+    struct tv_menu_view *parent_menu;
+    tv_menu_item_t      *current;
+} tv_menu_view_t;
+
+/* TStatusItem and TStatusDef. */
+typedef struct tv_status_item {
+    struct tv_status_item *next;
+    const char            *text; /* with ~ around the key's name; NULL: not shown */
+    int                    key_code;
+    uint16_t               command;
+} tv_status_item_t;
+
+typedef struct tv_status_def {
+    struct tv_status_def *next;
+    uint16_t              min, max; /* the help contexts it is for */
+    tv_status_item_t     *items;
+} tv_status_def_t;
+
+/* TStatusLine. hint is TStatusLine::hint: the text after the items for a
+ * help context; NULL for none. */
+typedef struct tv_status_line {
+    tv_view_t         view;
+    tv_status_def_t  *defs;
+    tv_status_item_t *items;   /* the definition's for the context now */
+    tv_status_item_t *pressed; /* shown pressed while the mouse holds it */
+    uint16_t          help_ctx;
+    const char       *(*hint)(struct tv_status_line *s, uint16_t help_ctx);
+} tv_status_line_t;
+
+/* menu.c */
+tv_menu_item_t *tv_menu_item(const char *name, uint16_t command, int key_code, const char *param,
+                             tv_menu_item_t *next);
+tv_menu_item_t *tv_menu_line(tv_menu_item_t *next);
+tv_menu_item_t *tv_sub_menu(const char *name, tv_menu_item_t *items, tv_menu_item_t *next);
+tv_menu_t      *tv_menu_new(tv_menu_item_t *items);
+void            tv_menu_free(tv_menu_t *menu);
+tv_menu_item_t *tv_menu_find_item(const tv_menu_t *menu, char ch);
+tv_menu_item_t *tv_menu_hot_key(const tv_menu_t *menu, int key_code);
+bool            tv_menu_update(tv_menu_t *menu);
+
+/* menuview.c and menubar.c */
+extern const tv_vtable_t tv_menu_view_vtable;
+extern const tv_vtable_t tv_menu_bar_vtable;
+extern const tv_vtable_t tv_menu_box_vtable;
+tv_rect_t                tv_menu_item_rect(const tv_menu_view_t *m, const tv_menu_item_t *item);
+uint16_t                 tv_menu_view_execute(tv_view_t *v);
+void                     tv_menu_view_handle_event(tv_view_t *v, tv_event_t *e);
+tv_menu_view_t          *tv_menu_bar_new(const tv_rect_t *bounds, tv_menu_t *menu);
+tv_menu_view_t *tv_menu_box_new(const tv_rect_t *bounds, tv_menu_t *menu, tv_menu_view_t *parent);
+
+/* statusln.c */
+extern const tv_vtable_t tv_status_line_vtable;
+tv_status_item_t        *tv_status_item(const char *text, int key_code, uint16_t command,
+                                        tv_status_item_t *next);
+tv_status_def_t         *tv_status_def(uint16_t min, uint16_t max, tv_status_item_t *items,
+                                       tv_status_def_t *next);
+tv_status_line_t        *tv_status_line_new(const tv_rect_t *bounds, tv_status_def_t *defs);
+void                     tv_status_line_update(tv_status_line_t *s);
+
+/* program.c: the bars of a program. */
+bool tv_program_init_menu_bar(tv_program_t *p, tv_menu_t *menu);
+bool tv_program_init_status_line(tv_program_t *p, tv_status_def_t *defs);
+
 /* frame.c */
 extern const tv_vtable_t tv_frame_vtable;
 tv_view_t               *tv_frame_new(const tv_rect_t *bounds);

@@ -130,3 +130,41 @@ void tv_program_redraw(void) {
     tv_platform->show(tv_screen.cells, tv_screen.cols, tv_screen.rows, tv_screen.cursor,
                       tv_screen.cursor_on);
 }
+
+/**
+ * Puts a menu bar with a menu on the program's top row
+ * (TProgram::initMenuBar).
+ *
+ * @param p     the program
+ * @param menu  the menu, which the bar frees
+ * @return      false without memory
+ */
+bool tv_program_init_menu_bar(tv_program_t *p, tv_menu_t *menu) {
+    tv_rect_t       r   = tv_rect(0, 0, tv_screen.cols, 1);
+    tv_menu_view_t *bar = menu ? tv_menu_bar_new(&r, menu) : NULL;
+    if (!bar) {
+        return false;
+    }
+    tv_menu_bar = &bar->view;
+    tv_insert(&p->group, tv_menu_bar);
+    return true;
+}
+
+/**
+ * Puts a status line on the program's bottom row
+ * (TProgram::initStatusLine).
+ *
+ * @param p     the program
+ * @param defs  its definitions, which it frees
+ * @return      false without memory
+ */
+bool tv_program_init_status_line(tv_program_t *p, tv_status_def_t *defs) {
+    tv_rect_t         r = tv_rect(0, tv_screen.rows - 1, tv_screen.cols, tv_screen.rows);
+    tv_status_line_t *s = defs ? tv_status_line_new(&r, defs) : NULL;
+    if (!s) {
+        return false;
+    }
+    tv_status_line = &s->view;
+    tv_insert(&p->group, tv_status_line);
+    return true;
+}

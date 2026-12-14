@@ -125,13 +125,44 @@ disabled shows so and does nothing.
 shows a message box in the middle of the desktop and returns the command
 of the button pressed.
 
+## Menus and the status line
+
+```c
+tv_program_init_menu_bar(&app, tv_menu_new(
+    tv_sub_menu("~F~ile",
+        tv_menu_item("~O~pen...", CM_OPEN, KEY_F(3), "F3",
+        tv_menu_line(
+        tv_menu_item("E~x~it", TV_CM_QUIT, KEY_ALT('X'), "Alt+X", NULL))),
+    NULL)));
+tv_program_init_status_line(&app, tv_status_def(0, 0xFFFF,
+    tv_status_item("~F1~ Help", KEY_F1, TV_CM_HELP,
+    tv_status_item("~F10~ Menu", KEY_F(10), TV_CM_MENU, NULL)), NULL));
+```
+
+The menu bar (`TMenuBar`) takes the top row and the status line
+(`TStatusLine`) the bottom one; each frees its items when the program
+ends. A menu opens with a click, with ALT and its letter, or with
+`TV_CM_MENU` (F10 on the status line above); in it the arrows move (LEFT
+and RIGHT go to the next menu), the letters and RETURN choose, ESC goes
+back, and a box (`TMenuBox`) opens below the bar with a frame and a
+shadow, each item's key at the right and a triangle for a submenu. An
+item's key sends its command from anywhere. Items whose command is
+disabled are greyed and cannot be chosen; they follow
+`tv_enable_command`/`tv_disable_command` as the program goes idle.
+
+The status line shows the items of the definition whose range holds the
+help context (`help_ctx`) of the focused view; a key on it becomes its
+command before any view sees it, and a click sends it too. Its `hint`
+function gives the text after the items, as `TStatusLine::hint` does.
+
 ## Colours
 
 Colours are pairs of RGB colours. A view's colour number goes through its
 palette (`get_palette`) and its owners' up to the theme, as in Turbo
 Vision. The theme is the classic one: Turbo Vision's application palette
 (`cpAppColor`) with the EGA's 16 colours: a blue-on-grey shaded desktop,
-blue, cyan and grey windows, grey dialogs, green buttons.
+blue, cyan and grey windows, grey dialogs, green buttons, a grey menu
+bar and status line with red shortcuts and a green selection.
 
 ## Tests
 
