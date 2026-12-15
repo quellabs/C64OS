@@ -174,11 +174,15 @@ static void start_screen(void) {
     console_clear();
 }
 
+/* Whether init_cpu found a PS/2 keyboard controller, for every screen's banner. */
+static bool have_ps2_keyboard;
+
 /**
- * What each screen but the first runs: BASIC.
+ * What each screen but the first runs: the banner, then BASIC, as on the first.
  */
 static void screen_main(void) {
     start_screen();
+    banner_print(have_ps2_keyboard);
     run_basic(boot_info);
 }
 
@@ -203,10 +207,10 @@ ASM_CALL void kernel_main(uint64_t boot_info_phys) {
     }
     timer_add_tick_hook(video_refresh); /* the screen follows screen memory from now on */
 
-    bool have_keyboard = init_cpu();
+    have_ps2_keyboard = init_cpu();
     start_screen();
     init_memory_and_drives(info);
-    banner_print(have_keyboard);
+    banner_print(have_ps2_keyboard);
     screens_init(screen_main);
     run_basic(info);
 }

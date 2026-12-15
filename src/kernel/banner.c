@@ -112,16 +112,23 @@ static void put_keyboards(bool have_ps2) {
 
 /**
  * Prints the start-up banner: version, RAM and BASIC bytes, processor, screen
- * and keyboard. BASIC prints the first READY.
+ * and keyboard. BASIC prints the first READY. Every screen starts with it.
  *
  * @param have_keyboard  whether a PS/2 keyboard controller was found
  */
 void banner_print(bool have_keyboard) {
-    char cpu[CPU_NAME_MAX + 1];
+    static uint64_t ram;
+    char            cpu[CPU_NAME_MAX + 1];
+
+    /* The RAM is measured at the first banner: the memory map it comes from
+     * is in memory the page allocator may hand out afterwards. */
+    if (!ram) {
+        ram = installed_ram();
+    }
 
     /* The C64's opening lines, with this machine's numbers. */
     console_puts("\n    **** SIXTYFOUR OS V" SIXTYFOUR_VERSION " ****\n\n ");
-    put_size(installed_ram());
+    put_size(ram);
     console_puts(" RAM SYSTEM  ");
     console_put_grouped(MEMMAP_BASIC_SIZE, 0);
     console_puts(" BASIC BYTES FREE\n");
