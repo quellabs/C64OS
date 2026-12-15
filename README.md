@@ -10,137 +10,145 @@ not.
 
 ## Status
 
-- Boots on UEFI PCs (x86-64). A small loader (`BOOTX64.EFI`) loads the kernel
-  (`\KERNAL`), BASIC (`\BASIC`) and the KERNAL extensions (`\EXTENSIONS\*.KXT`),
-  collects the framebuffer, memory map and ACPI RSDP, builds
-  page tables (all physical memory + kernel in the upper half), leaves the firmware
-  behind (`ExitBootServices`) and jumps to the kernel. The kernel file is named
-  after the C64's ROM operating system, famously spelled "KERNAL"
-- The kernel runs on its own: own GDT and IDT, 8259 PIC, 60 Hz PIT timer,
-  PS/2 keyboard driver
-- Memory management: a physical page allocator (bitmap over all usable RAM,
-  including what the firmware used during boot) and a kernel heap
-  (`kmalloc`/`kfree`). Both are checked by a self-test at every boot
-- A fixed public memory map, the same on every PC
-  ([docs/memory-map.md](docs/memory-map.md)): screen registers at `0x1000`,
-  text memory at `0x10000`, 16 MB BASIC area at `0x01000000`, bitmap at
-  `0xD0000000`, framebuffer at `0xE0000000`, nothing at address 0
-- Screen memory, like a video chip: text memory holds a character and its
-  own text and background colour (any RGB colour, no palette) per cell, and
-  the kernel scans it 60 times a second and redraws what changed, so a
-  write shows up on screen by itself. 8×8 font, scaled to the resolution
-  (about 45 rows), border, blinking cursor. One text mode, and graphics
-  modes of any size (8 to 4096 pixels each way) at 8 bits (with a
-  256-colour palette), 16 or 32 bits, scaled up to fill the screen. On
-  QEMU's standard VGA a bitmap set with `SCREEN` or `SCREENRES` becomes a
-  real video mode where the card can show it (`BOCHSVBE.KXT`,
-  docs/display.md): `SCREEN 13` is 320x200 at 8 bits on the card, drawn
-  straight into its memory. The bitmap shows instead of the text (the text
-  stays and comes back), is drawn on by the program itself, with the drawing
-  library `src/gfx` (plot, line, box, fill) or directly, and text printed
-  while it is shown is drawn into it
-- Screen editor: move the cursor anywhere and press RETURN to enter the line under it.
-  A line longer than the screen is wide runs on over the next rows and is entered
-  whole, from any of its rows (the C64's line link table); typing past the edge of
-  a row with another line below moves that line down
-- CPU exceptions in the kernel show a red panic screen with the register contents
-- BASIC ([docs/basic.md](docs/basic.md)) is the `READY.` prompt:
-  FreeBASIC (`-lang fb`), structured and without line numbers, with a few
-  additions of its own (`$` hex, the prompt's commands, `POKE32`/`PEEK32`).
-  FreeBASIC code runs unchanged; what is not there yet is listed under "Not
-  in the first version" in docs/basic.md. A line typed runs at
-  once; programs are `.BAS` text files, run with `LOAD "GUESS.BAS"` and
-  `RUN`, checked as a whole before they start. Records are declared with
-  `TYPE ... END TYPE`. Files (`OPEN`, `KILL`, `CHDIR`), graphics
-  (`SCREEN 13`, `PSET`, `LINE`), `PEEK`/`POKE` and `SHOW` are BASIC
-  statements; at READY. the disk is reached C64 style as well, with the
-  JiffyDOS-like wedge (`@$`, `@#9`, `@S:OLD.TXT`). Like the C64's BASIC ROM it comes with
-  the system: the loader reads `\BASIC` and the kernel runs it in
-  ring 3 at `0x02000000`, outside the program area. Where it differs from
-  FreeBASIC, and the bugs in FreeBASIC's compiler it does not copy, is
-  listed under "Known differences from FreeBASIC" in docs/basic.md
-- Programs ([docs/programs.md](docs/programs.md)): `LOAD "HELLO.PRG"` and
-  `RUN` load `HELLO.PRG` (an ELF file) at 4 GiB (`0x100000000`) and run
-  it in ring 3, one program at a time on each screen, then come back to BASIC; its heap
-  can grow as far as the RAM allows. Programs call the kernel through a
-  KERNAL jump table at `0x0000F000` (system calls behind it). A crashing
-  program ends with a C64-style error (`?ILLEGAL ADDRESS ERROR AT 00000001000012E6`)
-  and SIXTYFOUR OS carries on. Programs can read and write files, list,
-  make and remove directories, rename, delete, change directory and select
-  drives through handles (`k_open_mode`, `k_read`, `k_write`, `k_readdir`,
-  ...), and grow a heap (`k_mem_grow`). `k_run` runs a
-  program and returns, which is how BASIC runs them. A small SDK
-  (`src/sdk`) and six example programs come with it
-- Text editor: `LOAD "EDIT.PRG"` and `RUN` start a full-screen editor for
-  `.BAS` programs and other text files. It starts on an empty text;
-  Ctrl+O opens a file dialog (folders, files and drives; type a new name to
-  start a new file), Ctrl+S saves, Ctrl+W saves as, Ctrl+N starts a new
-  text, Ctrl+Q quits, INSERT switches between inserting and overwriting,
-  F1 shows the keys. A status bar shows the file, the line and column and
-  the typing mode. It asks before dropping unsaved changes, and puts the
-  screen back as it was when it quits
-- No prompt in the kernel: BASIC is the shell, and without
-  `\BASIC` the kernel says `?BASIC NOT FOUND ERROR` and stops.
-  What goes in the kernel and what stays out is set in
-  docs/kernel-boundary.md. `SHOW DRIVES`, `SHOW PCI` and `SHOW USB` are
-  BASIC's, from the kernel's device data (`k_device`); drawing is the
-  library `src/gfx`, linked into BASIC and programs
-- KERNAL extensions: files in `\EXTENSIONS\*.KXT` (docs/extensions.md),
-  ELF images the kernel relocates into its own half of the address space,
-  code read-only and data not executable. Each has a tag that names it and
-  lists the hardware it is for; the kernel walks PCI and USB and gives each
-  device to the best match. The kernel asks an extension for work with
-  request messages, as the Amiga did, and an extension reaches the kernel
-  only through a table of entry points. Without the folder the machine
-  still starts, on PS/2, and says so. The extensions so far:
-- `NVME.KXT` (M.2 SSDs): takes every NVMe controller and reads and writes
-  its drives, polled
-- `AHCI.KXT` (SATA): takes every AHCI controller over from the firmware and
-  reads and writes the disks on its ports (48-bit addressing), polled. NVMe
-  drives are found first, so a SATA disk does not move their device numbers
-- `XHCI.KXT`, `USBHUB.KXT`, `USBKBD.KXT`, `USBMOUSE.KXT`, `USBMSC.KXT` (USB): take every
-  xHCI controller over from the firmware and find the devices on its ports
-  and behind hubs (hubs in hubs too), with
-  their descriptors. Polled, 60 times a second. USB keyboards work (boot
-  protocol, US layout, with key repeat), next to a PS/2 one. USB sticks,
-  card readers and external disks (Bulk-Only Transport, SCSI) are drives
-  like any other, read and written: their FAT32 and FAT16 partitions get device
-  numbers. Mice move a pointer for the programs that ask for it
-  (`GETMOUSE`). Devices are found at start-up only
-- Drives and files, the Commodore way: every FAT32 or FAT16 partition (GPT, MBR, or a
-  drive without a partition table) gets a device number, 8, 9, ... up to 30,
-  as the C64's disk drives had. At READY. the wedge of JiffyDOS and CMD's
-  drives works on them: `@$` lists the directory (`@$:*.TXT` a selection,
-  `@$:GAMES/` another one), `@#9` selects device 9, `@CD:GAMES`, `@CD:..`
-  and `@CD//` change directory, `@S:`, `@R:NEW=OLD`, `@C:NEW=OLD`, `@MD:` and
-  `@RD:` scratch, rename, copy and make or remove directories, `@T:FILE`
-  shows a text file, `/NAME` loads and `^NAME` loads and runs; `@` alone
-  shows the drive status (`62, FILE NOT FOUND,00,00`). `LOAD "GUESS.BAS",9`
-  loads from another device. Each device has its own current directory;
-  paths use `/` and never carry a device. Text files are edited in the
-  editor (`EDIT.PRG`). STOP (CTRL+ESC) stops a long listing. Long file
-  names are supported.
-  Files and directories can be created, written, truncated, deleted, renamed
-  and moved (new names in 8.3 form), by programs through the KERNAL calls and
-  by BASIC (`OPEN ... FOR OUTPUT`/`APPEND`, `PRINT #`, `KILL`, `NAME`,
-  `MKDIR`, `RMDIR`, `FILECOPY`). Other existing filesystems may follow,
-  but SIXTYFOUR OS will not have a filesystem of its own
+**Boot and kernel**
 
-**Keyboard on real hardware:** PS/2 keyboards and USB keyboards work, also behind
-a hub, such as the one in a monitor. Plug the keyboard in before SIXTYFOUR OS starts:
+- UEFI PCs (x86-64). The loader (`BOOTX64.EFI`) loads the kernel (`\KERNAL`,
+  spelled like the C64's ROM operating system), BASIC (`\BASIC`) and the
+  KERNAL extensions (`\EXTENSIONS\*.KXT`); collects framebuffer, memory map
+  and ACPI RSDP; builds page tables (all physical memory + kernel in the
+  upper half); calls `ExitBootServices` and jumps to the kernel
+- Own GDT and IDT, 8259 PIC, 60 Hz PIT timer, PS/2 keyboard, CMOS clock
+- Physical page allocator (bitmap over all usable RAM, including what the
+  firmware used) and kernel heap (`kmalloc`/`kfree`), both self-tested at
+  every boot
+- Fixed public memory map, the same on every PC
+  ([docs/memory-map.md](docs/memory-map.md)): screen registers `0x1000`, text
+  memory `0x10000`, 16 MB BASIC area `0x01000000`, bitmap `0xD0000000`;
+  nothing at address 0
+- Kernel exceptions show a red panic screen with the registers
+- No prompt in the kernel: BASIC is the shell; without `\BASIC` it says
+  `?BASIC NOT FOUND ERROR` and stops. What belongs in the kernel:
+  docs/kernel-boundary.md. `SHOW DRIVES`/`PCI`/`USB` are BASIC's, from the
+  kernel's device data (`k_device`)
+
+**Screen**
+
+- Screen memory works like a video chip: each text cell holds a character
+  and its own RGB text and background colour (no palette); the kernel scans
+  it 60 times a second and redraws what changed, so a write shows by itself.
+  8×8 font with code page 437's characters, scaled to the resolution (about
+  45 rows), border, blinking cursor
+- One text mode, and graphics modes of any size (8 to 4096 pixels each way)
+  at 8 bits (256-colour palette), 16 or 32, scaled to fill the screen. The
+  bitmap replaces the text while shown (the text stays and comes back); the
+  program draws on it with `src/gfx` (plot, line, box, fill) or directly,
+  and text printed then is drawn into it
+- `BOCHSVBE.KXT` ([docs/display.md](docs/display.md)): on QEMU's standard VGA a
+  bitmap set with `SCREEN`/`SCREENRES` becomes a real video mode where the
+  card can show it (`SCREEN 13` is 320×200×8 drawn straight into its
+  memory). `SHOW DISPLAYS` and `SHOW DISPLAY "<id>"` list the cards and
+  modes; `SCREENLIST` as in FreeBASIC
+- Screen editor: move anywhere and press RETURN to enter the line under the
+  cursor. A line wider than the screen runs on over the next rows and is
+  entered whole from any of them (the C64's line link table); typing past a
+  row's edge moves the line below down
+- Twelve screens, Alt+F1 to F12, each with its own `READY.`, screen memory,
+  bitmap and display mode, at the same addresses: one shows, all keep
+  running. The timer switches between programs (never inside a kernel
+  call); each has its own address space. A grey bar shows which screen is
+  on the monitor while Alt is held and just after a switch
+
+**BASIC** ([docs/basic.md](docs/basic.md))
+
+- The `READY.` prompt is FreeBASIC (`-lang fb`): structured, no line numbers,
+  FreeBASIC code runs unchanged. Own additions: `$` hex, the prompt's
+  commands, `POKE32`/`PEEK32`, the `SixtyFour` namespace. Missing: "Not in
+  the first version"; differences, and fbc bugs not copied: "Known
+  differences from FreeBASIC"
+- A typed line runs at once; programs are `.BAS` text files, run with
+  `LOAD "GUESS.BAS"` and `RUN`, checked as a whole first. `TYPE` records,
+  files (`OPEN`, `KILL`, `CHDIR`), graphics (`SCREEN 13`, `PSET`, `LINE`),
+  `PEEK`/`POKE`, `SHOW`; FreeBASIC's `.bi` headers on drive A
+- Keyboard and mouse for games: `MULTIKEY` (keys held down), `GETMOUSE`/`SETMOUSE`
+- Sound: `BEEP`, and General MIDI with a built-in synthesizer: `PLAY` (note
+  strings), `SOUND`, instruments, and `PLAYFILE` for `.MID` and `.WAV` files,
+  in the background, also on hidden screens
+- Ships with the system like the C64's BASIC ROM: the loader reads
+  `\BASIC`, the kernel runs it in ring 3 at `0x02000000`, outside the
+  program area
+
+**Programs** ([docs/programs.md](docs/programs.md))
+
+- `LOAD "HELLO.PRG"` and `RUN` load an ELF file at 4 GiB (`0x100000000`) and
+  run it in ring 3, one at a time per screen, then return to BASIC; its heap
+  grows as far as RAM allows (`k_mem_grow`)
+- Kernel calls through a KERNAL jump table at `0x0000F000` (system calls
+  behind it): files and directories through handles (`k_open_mode`,
+  `k_read`, `k_write`, `k_readdir`, ...), rename, delete, change directory,
+  select drive; `k_run` runs a program and returns (how BASIC runs them)
+- A crash ends the program with a C64-style error (`?ILLEGAL ADDRESS ERROR AT
+  00000001000012E6`) and the system carries on
+- SDK (`src/sdk`) and seven example programs
+- Turbo Vision ([docs/tvision.md](docs/tvision.md)): a C library in the
+  design of Borland's Turbo Vision 2.0 (desktop, windows, dialogs, menus,
+  controls, editor), linked into every `.PRG`, with a Workbench 1.3 style
+- `EDIT.PRG`, built on it: full-screen editor for `.BAS` and other text
+  files. Ctrl+O file dialog (folders, files, drives; type a new name for a
+  new file), Ctrl+S save, Ctrl+W save as, Ctrl+N new, Ctrl+Q quit, INSERT
+  toggles overwrite, F1 keys. Status bar with file, line, column and mode;
+  asks before dropping changes; restores the screen on quit
+
+**Hardware: KERNAL extensions** ([docs/extensions.md](docs/extensions.md))
+
+- `\EXTENSIONS\*.KXT`: ELF images relocated into the kernel's half (code
+  read-only, data not executable). Each tag names the hardware it is for;
+  the kernel walks PCI and USB and gives each device to the best match. The
+  kernel sends request messages, as on the Amiga; extensions reach the
+  kernel only through a table of entry points. Without the folder the
+  machine still starts, on PS/2, and says so
+- `NVME.KXT` (M.2 SSDs) and `AHCI.KXT` (SATA, 48-bit): read and write every
+  drive, polled; NVMe drives are numbered first
+- `XHCI.KXT`, `USBHUB.KXT`, `USBKBD.KXT`, `USBMOUSE.KXT`, `USBMSC.KXT`: xHCI
+  controllers taken over from the firmware, polled 60 times a second;
+  devices on ports and behind hubs (nested too), found at start-up only.
+  Keyboards (boot protocol, US layout, key repeat) next to PS/2; sticks,
+  card readers and external disks (Bulk-Only, SCSI) read and written like
+  any drive; mice move a pointer for programs that ask (`GETMOUSE`)
+- `BOCHSVBE.KXT` (QEMU's standard VGA, see Screen) and `HDAUDIO.KXT` (Intel
+  HD Audio: 48 kHz stereo mixer; without a card, sound commands do nothing)
+
+**Drives and files, the Commodore way**
+
+- Every FAT32 or FAT16 partition (GPT, MBR, or none) gets a device number,
+  8, 9, ... up to 30. No filesystem of its own; others may follow
+- At READY., the JiffyDOS/CMD wedge: `@$` directory (`@$:*.TXT`,
+  `@$:GAMES/`), `@#9` select device, `@CD:GAMES`/`@CD:..`/`@CD//`, `@S:`
+  scratch, `@R:NEW=OLD`, `@C:NEW=OLD`, `@MD:`/`@RD:`, `@T:FILE` show text,
+  `/NAME` load, `^NAME` load and run, `@` alone drive status (`62, FILE NOT
+  FOUND,00,00`). `LOAD "GUESS.BAS",9` loads from another device
+- Each device has its own current directory; paths use `/` and never carry
+  a device. Long names are read; new names are 8.3. STOP (CTRL+ESC) stops a
+  long listing
+- Create, write, truncate, delete, rename and move files and directories,
+  from programs (KERNAL calls) and BASIC (`OPEN ... FOR OUTPUT`/`APPEND`,
+  `PRINT #`, `KILL`, `NAME`, `MKDIR`, `RMDIR`, `FILECOPY`)
+
+**Keyboard on real hardware:** PS/2 and USB keyboards work, also behind a
+hub such as a monitor's. Plug the keyboard in before SIXTYFOUR OS starts:
 devices plugged in later are not seen yet.
 
 ## Roadmap
 
 1. ~~Boot: separate UEFI loader and kernel, boot info, ExitBootServices~~
 2. ~~Minimal kernel: physical page allocator, heap, console, `READY.` prompt~~
-3. Interactive environment: BASIC at the `READY.` prompt (started: files, drives, graphics, programs)
-4. Privilege separation: TSS, ring 3, system calls, page permissions
-   (started: programs run in ring 3, with file, memory and run calls)
-5. Several programs at once, each with its own screen (started: twelve screens,
+3. Interactive environment: BASIC at the `READY.` prompt (started: files,
+   drives, graphics, sound, programs)
+4. ~~Privilege separation: TSS, ring 3, system calls, page permissions~~
+5. ~~Several programs at once, each with its own screen~~ (twelve screens,
    Alt+F1 to F12)
 6. Hardware abstraction: PCI, USB (xHCI) keyboard, virtual device registers
-7. Graphics and an optional desktop
+   (started: PCI, USB, KERNAL extensions)
+7. Graphics and an optional desktop (started: display driver, Turbo Vision)
 8. APIC instead of the legacy PIC
 
 ## Requirements (Windows)
@@ -192,8 +200,10 @@ and the compiler treats all warnings as errors. The analyser looks at one
 file at a time; where the code relies on something it cannot see from
 there, `ANALYZER_ASSUME` (`src/lib/analyzer.h`) tells it.
 
-After compiling, the build runs the host-side tests: BASIC's (`tests/basic`)
-and the FAT32 code's (`tests/fs`), which change a disk image made by
+After compiling, the build runs the host-side tests: BASIC's (`tests/basic`),
+Turbo Vision's (`tests/tvision`), `lib.c`'s (`tests/lib`), the sound code's
+(`tests/sound`), USB mouse reports (`tests/usb`), and the FAT32 code's
+(`tests/fs`), which change a disk image made by
 `make-disk.py` and then have `tools/check-fat.py` check it. `check-fat.py`
 works on any image (`python tools\check-fat.py build\disk.img --list`), and
 `.\tools\test-fs.ps1 -Large` also tests 4 KiB sectors.
@@ -251,6 +261,8 @@ src/
 │   ├── files.c/h           files and drives for programs: handles, paths, reading
 │   ├── files_write.c       opening for writing, writing, delete, rename, directories
 │   ├── devices.c/h         k_device: the hardware found, as data
+│   ├── graphics.c/h        the KERNAL_GFX_* calls: display mode, bitmap size, depth and pages
+│   ├── music.c/h           PLAYFILE: music and sound files read into memory for the sound driver
 │   ├── kxt_api.c           the extension API: the KERNAL's entry points for extensions
 │   ├── kxt_load.c          loading the KERNAL extensions (\EXTENSIONS\*.KXT) into the extension area
 │   ├── banner.c/h          start-up screen: RAM, processor, screen, keyboard
@@ -277,14 +289,19 @@ src/
 │   ├── timer.c/h           8254 PIT at 60 Hz
 │   ├── keyboard.c/h        key buffer shared by the PS/2 keyboard and USBKBD.KXT
 │   ├── ps2kbd.c/h          PS/2 keyboard (US layout)
+│   ├── mouse.c/h           the mouse, per task: where it is, its buttons
+│   ├── rtc.c/h             the CMOS real-time clock
 │   ├── pci.c/h             PCI bus: find devices, configuration space, BARs
 │   ├── kxt.c/h             devices and extensions: matching, requests (docs/extensions.md)
 │   ├── drives.c/h          list of drives (disks); reading and writing them by request
 │   ├── usb/usb.c/h         USB core: devices the host controller finds, offered to extensions
-│   └── video/              video "chip": screen RAM, colour RAM, palette, border, cursor
+│   ├── sound/              mixer, General MIDI synthesizer, MIDI and WAV files
+│   └── video/              video "chip": text memory, palette, border, cursor
 │       ├── video.c/h       text memory, the border and the refresh
 │       ├── bitmap.c        the bitmap: offscreen in RAM, or native in the card's memory
-│       └── display.c       the graphics card an extension added: its modes and palette
+│       ├── display.c       the graphics card an extension added: its modes and palette
+│       ├── bar.c           the screen bar: which screen is on the monitor
+│       └── pointer.c       the mouse pointer, drawn over the refresh
 ├── arch/x86_64/          CPU-specific code
 │   ├── entry.asm           kernel_entry: kernel stack, calls kernel_main
 │   ├── cpu.asm, cpu.h      GDT, interrupt entry stubs, ring 3 entry/exit, syscall entry
@@ -299,9 +316,10 @@ src/
 │   ├── nvme/               NVMe SSDs
 │   ├── ahci/               SATA disks (AHCI)
 │   ├── xhci/               USB host controllers (xHCI)
-│   ├── usbhub/, usbkbd/, usbmsc/   USB hubs, keyboards, mass storage
+│   ├── usbhub/, usbkbd/, usbmouse/, usbmsc/   USB hubs, keyboards, mice, mass storage
 │   ├── bochsvbe/           QEMU's standard VGA: real video modes
 │   └── hdaudio/            sound (Intel HD Audio)
+├── tvision/              Turbo Vision: text-mode windows, dialogs, menus, editor (docs/tvision.md)
 ├── sdk/                  for programs: sixtyfour.h (k_* functions), start.c (entry point), check.c (test helpers)
 └── programs/             one folder per program, built to build/programs/NAME.PRG
 docs/
@@ -310,10 +328,15 @@ docs/
 ├── extensions.md         KERNAL extensions (.KXT): tags, matching, requests, the extension API
 ├── kernel-boundary.md    what goes in the kernel and what stays out
 ├── memory-map.md         the address space: what lives where
-└── programs.md           .PRG files, the KERNAL jump table, writing a program
+├── programs.md           .PRG files, the KERNAL jump table, writing a program
+└── tvision.md            Turbo Vision: the library, its objects, styles
 tests/
 ├── basic/                BASIC's host-side tests (tools/test-basic.ps1)
-└── fs/                   the FAT32 code's host-side tests, on disk images (tools/test-fs.ps1)
+├── fs/                   the FAT32 code's host-side tests, on disk images (tools/test-fs.ps1)
+├── lib/                  memcpy and the other lib.c functions (tools/test-lib.ps1)
+├── sound/                MIDI and WAV files (tools/test-sound.ps1)
+├── tvision/              Turbo Vision, with scripted keys and mouse (tools/test-tvision.ps1)
+└── usb/                  USB mice's reports (tools/test-usb.ps1)
 tools/
 ├── check-style.py        code style check, run by build.ps1
 ├── check-fat.py          checks the FAT32 or FAT16 filesystem on a disk image, as a disk checker would
@@ -322,6 +345,9 @@ tools/
 ├── make-chime.py         write disk/CHIME.WAV, a synthesized bell chime for PLAYFILE
 ├── test-basic.ps1        build and run tests/basic, run by build.ps1
 ├── test-fs.ps1           build and run tests/fs and check the image, run by build.ps1
+├── test-lib.ps1, test-sound.ps1, test-tvision.ps1, test-usb.ps1   the other host-side tests, run by build.ps1
+├── analyze.py            clang's static analyser, run by build.ps1
+├── format.ps1            reformat src/ with clang-format
 └── qemu-test.py          boot headless, type keys, save screenshots to build/test/
 ```
 
