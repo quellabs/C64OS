@@ -831,18 +831,27 @@ static void native_refresh(uint32_t cell) {
  * @param full  copy every row
  */
 static void copy_to_card(bool full) {
-    /* Not the rows of the screen bar (bar.c). */
-    uint32_t pitch = bm->geometry.pitch;
-    uint32_t limit = bar_card_limit();
-    limit          = limit < bm->geometry.height ? limit : bm->geometry.height;
+    uint32_t     pitch = bm->geometry.pitch;
+    uint32_t     bytes = bm->geometry.depth / 8; /* per pixel: depth 8, 16 or 32 */
+    video_rect_t keep  = bar_card_rect();
 
-    for (uint32_t y = 0; y < limit; y++) {
+    for (uint32_t y = 0; y < bm->geometry.height; y++) {
         const uint8_t *src  = page_pixels(bm->visible) + (size_t)y * pitch;
         uint8_t       *seen = bm->mem.shown + (size_t)y * pitch;
-        if (full || memcmp(src, seen, pitch) != 0) {
-            pointer_touch(0, y, bm->geometry.width, 1);
-            memcpy(seen, src, pitch);
-            memcpy(display_vram() + (size_t)y * pitch, seen, pitch);
+        if (!full && memcmp(src, seen, pitch) == 0) {
+            continue;
+        }
+
+        /* The row, but not where the screen bar is (bar.c); the bar's going
+         * redraws everything. */
+        uint32_t spans[2][2];
+        int      n = bar_spans(keep, y, 0, bm->geometry.width, spans);
+        pointer_touch(0, y, bm->geometry.width, 1);
+        memcpy(seen, src, pitch);
+        for (int k = 0; k < n; k++) {
+            size_t from = (size_t)spans[k][0] * bytes;
+            size_t to   = spans[k][1] == bm->geometry.width ? pitch : (size_t)spans[k][1] * bytes;
+            memcpy(display_vram() + (size_t)y * pitch + from, seen + from, to - from);
         }
     }
 }

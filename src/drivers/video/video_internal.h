@@ -22,6 +22,7 @@ typedef struct {
 
 screen_regs_t *video_regs(void);
 video_rect_t   video_text_area(void);
+video_rect_t   video_grid(uint32_t width, uint32_t height, uint32_t *scale);
 uint32_t       video_rgb_to_px(uint32_t rgb);
 void           video_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px);
 void           video_invalidate(void);
@@ -56,11 +57,12 @@ void pointer_touch(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 void pointer_draw(const gfx_surface_t *s, uint32_t x, uint32_t y, uint32_t scale, uint32_t dark,
                   uint32_t light);
 
-uint32_t bar_fb_limit(void);
-uint32_t bar_card_limit(void);
-void     bar_begin(void);
-void     bar_end(bool native, bool full, const gfx_surface_t *fb);
-void     bar_forget(void);
+video_rect_t bar_fb_rect(void);
+video_rect_t bar_card_rect(void);
+int          bar_spans(video_rect_t keep, uint32_t y, uint32_t x, uint32_t w, uint32_t out[2][2]);
+void         bar_begin(void);
+void         bar_end(bool native, bool full, const gfx_surface_t *fb);
+void         bar_forget(void);
 
 bool     display_can_show(uint32_t width, uint32_t height, uint32_t depth);
 uint8_t *display_vram(void);

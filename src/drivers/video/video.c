@@ -147,18 +147,18 @@ uint32_t video_rgb_to_px(uint32_t rgb) {
  * @param px  the colour, in the framebuffer's pixel format
  */
 void video_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
-    /* Not on the screen bar's rows (bar.c). */
-    uint32_t limit = bar_fb_limit();
-    if (y >= limit) {
-        return;
-    }
-    h = h < limit - y ? h : limit - y;
-
+    video_rect_t keep = bar_fb_rect();
     pointer_touch(x, y, w, h);
+
+    /* Each line, but not where the screen bar is (bar.c). */
     for (uint32_t j = 0; j < h; j++) {
-        uint32_t *p = fb + (size_t)(y + j) * pitch + x;
-        for (uint32_t i = 0; i < w; i++) {
-            p[i] = px;
+        uint32_t  spans[2][2];
+        int       n   = bar_spans(keep, y + j, x, w, spans);
+        uint32_t *row = fb + (size_t)(y + j) * pitch;
+        for (int k = 0; k < n; k++) {
+            for (uint32_t i = spans[k][0]; i < spans[k][1]; i++) {
+                row[i] = px;
+            }
         }
     }
 }
@@ -176,17 +176,20 @@ static void draw_cell(uint32_t col, uint32_t row, screen_cell_t c, bool cursor) 
     uint32_t       bg    = video_rgb_to_px(cursor ? c.fg : c.bg);
     const uint8_t *glyph = font8x8[c.ch < FONT8X8_CODES ? c.ch : '?'];
     uint32_t       line[8 * MAX_SCALE];
+    uint32_t       x   = origin_x + col * cell;
     uint32_t       y   = origin_y + row * cell;
-    uint32_t      *dst = fb + (size_t)y * pitch + origin_x + col * cell;
+    uint32_t      *dst = fb + (size_t)y * pitch + x;
 
-    /* None of it on the screen bar's rows (bar.c). */
-    uint32_t limit = bar_fb_limit();
-    uint32_t lines = limit <= y ? 0 : limit - y < cell ? limit - y : cell;
-    pointer_touch(origin_x + col * cell, y, cell, lines);
+    /* Not where the screen bar is (bar.c): it covers whole cells. */
+    uint32_t spans[2][2];
+    if (bar_spans(bar_fb_rect(), y, x, cell, spans) != 1 || spans[0][1] - spans[0][0] != cell) {
+        return;
+    }
+    pointer_touch(x, y, cell, cell);
 
     /* Each glyph row becomes one scaled pixel line, copied scale times;
      * bit 0 of a glyph byte is its leftmost pixel. */
-    for (uint32_t gy = 0; gy < 8 && gy * info.scale < lines; gy++) {
+    for (uint32_t gy = 0; gy < 8; gy++) {
         uint8_t bits = glyph[gy];
         for (uint32_t gx = 0; gx < 8; gx++) {
             uint32_t px = (bits >> gx) & 1 ? fg : bg;
@@ -194,7 +197,7 @@ static void draw_cell(uint32_t col, uint32_t row, screen_cell_t c, bool cursor) 
                 line[gx * info.scale + s] = px;
             }
         }
-        for (uint32_t s = 0; s < info.scale && gy * info.scale + s < lines; s++) {
+        for (uint32_t s = 0; s < info.scale; s++) {
             memcpy(dst, line, cell * sizeof(uint32_t));
             dst += pitch;
         }
@@ -448,9 +451,37 @@ void video_refresh(void) {
 }
 
 /**
+ * Lays out a text grid on a screen of some size: the glyph scale for the
+ * height, and the text area, with at least one cell of border on each side.
+ * The text screen has this grid; the screen bar keeps to it on any screen.
+ *
+ * @param width   the screen's width in pixels
+ * @param height  its height in pixels
+ * @param scale   receives the glyph scale; a cell is 8 * scale pixels
+ * @return        the text area in pixels; all zero if not even a cell fits
+ */
+video_rect_t video_grid(uint32_t width, uint32_t height, uint32_t *scale) {
+    /* The glyph scale gives about TARGET_LINES pixel lines of text. */
+    uint32_t s = height / TARGET_LINES;
+    s          = s < 1 ? 1 : s > MAX_SCALE ? MAX_SCALE : s;
+    *scale     = s;
+    uint32_t c = 8 * s;
+    if (width < 3 * c || height < 3 * c) {
+        return (video_rect_t){ 0, 0, 0, 0 }; /* no room for a border plus one cell */
+    }
+
+    /* Leave at least one cell of border on every side; centre the text area. */
+    uint32_t cols = width / c - 2;
+    uint32_t rows = height / c - 2;
+    cols          = cols > MAX_COLS ? MAX_COLS : cols;
+    rows          = rows > MAX_ROWS ? MAX_ROWS : rows;
+    return (video_rect_t){ (width - cols * c) / 2, (height - rows * c) / 2, cols * c, rows * c };
+}
+
+/**
  * Sets up the display on a framebuffer: picks the glyph scale for the
- * resolution and sizes the text grid with at least one cell of border on
- * each side. Draws nothing yet; the bitmap comes with video_map.
+ * resolution and sizes the text grid (video_grid). Draws nothing yet; the
+ * bitmap comes with video_map.
  *
  * @param framebuffer  the framebuffer the loader found
  * @return             false if the screen is too small for a single cell
@@ -462,21 +493,16 @@ bool video_init(const framebuffer_t *framebuffer) {
     format      = framebuffer->format;
     pitch       = framebuffer->pitch;
 
-    /* The glyph scale gives about TARGET_LINES pixel lines of text. */
-    info.scale = info.height / TARGET_LINES;
-    info.scale = info.scale < 1 ? 1 : info.scale > MAX_SCALE ? MAX_SCALE : info.scale;
-    cell       = 8 * info.scale;
-    if (info.width < 3 * cell || info.height < 3 * cell) {
-        return false; /* no room for a border plus at least one cell */
+    /* The text grid, in cells. */
+    video_rect_t area = video_grid(info.width, info.height, &info.scale);
+    if (area.w == 0) {
+        return false;
     }
-
-    /* Leave at least one cell of border on every side; centre the text area. */
-    info.cols = info.width / cell - 2;
-    info.rows = info.height / cell - 2;
-    info.cols = info.cols > MAX_COLS ? MAX_COLS : info.cols;
-    info.rows = info.rows > MAX_ROWS ? MAX_ROWS : info.rows;
-    origin_x  = (info.width - info.cols * cell) / 2;
-    origin_y  = (info.height - info.rows * cell) / 2;
+    cell      = 8 * info.scale;
+    info.cols = area.w / cell;
+    info.rows = area.h / cell;
+    origin_x  = area.x;
+    origin_y  = area.y;
 
     /* Until memmap_init has mapped it write-combining, through the window. */
     fb_phys = framebuffer->base;
