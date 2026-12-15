@@ -2628,7 +2628,7 @@ border, clipped or not.
 
 ## Drives and files
 
-Each drive (a FAT32 partition) has a device number, 8, 9, ... up to 30, in
+Each drive (a FAT32 or FAT16 partition) has a device number, 8, 9, ... up to 30, in
 the order found, as the C64's disk drives had, and its own current
 directory. Paths use `/` and never carry a device: the statements work on
 the selected drive. At READY. the wedge reaches the disk the Commodore way
@@ -3309,7 +3309,7 @@ statements:
 | `SHOW DISPLAY "PCI 00:02.0"` | one display by its device ID or the ID's alias (`SHOW DISPLAY "RUHS"`), in any case: what `SHOW DISPLAYS` lists of it, the largest bitmap that is a real mode on it (for each depth, where they differ: `4096X4096 (8 16)  4096X3840 (32)`), its depths and its modes, with the depths a mode is real in after it where it is not all of them: `2560X1600 (8 16)` |
 
 `SHOW DRIVES` lists each disk with its number, controller, size and
-partition table, the device numbers of its FAT32 partitions, and its
+partition table, the device numbers of its FAT32 and FAT16 partitions, and its
 model.
 
 ### Sound

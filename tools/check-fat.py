@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Checks the FAT32 filesystem on a disk image, as a file system checker would,
-without changing it. Written apart from SIXTYFOUR OS's own FAT32 code, to
-check what that code writes.
+Checks the FAT32 or FAT16 filesystem on a disk image, as a file system
+checker would, without changing it. Written apart from SIXTYFOUR OS's own
+FAT code, to check what that code writes.
 
     python tools/check-fat.py IMAGE [--list] [--expect FILE]
 
@@ -15,7 +15,7 @@ checked) or none. Checked:
   - every chain: valid clusters, no loops, no cluster used twice, as many
     clusters as the size needs (files) or at least one (directories)
   - no lost clusters: in use in the FAT but in no chain
-  - the FSInfo sector's free count and next-free hint, if set
+  - the FSInfo sector's free count and next-free hint, if set (FAT32)
 
 --list prints every file as "PATH SIZE HASH" (HASH: FNV-1a, 32-bit, in hex),
 directories as "PATH/". --expect compares that list of files with FILE, a
@@ -40,15 +40,16 @@ def fnv1a(data):
     return h
 
 
-def is_fat32_boot(sector):
-    return len(sector) >= 512 and sector[510:512] == b'\x55\xAA' \
-        and struct.unpack_from('<H', sector, 22)[0] == 0 \
-        and struct.unpack_from('<I', sector, 36)[0] != 0
+def is_fat_boot(sector):
+    """A FAT boot sector: a jump first, and a FAT size (16-bit at 22 or 32-bit at 36)."""
+    return len(sector) >= 512 and sector[510:512] == b'\x55\xAA' and sector[0] in (0xEB, 0xE9) \
+        and (struct.unpack_from('<H', sector, 22)[0] != 0
+             or struct.unpack_from('<I', sector, 36)[0] != 0)
 
 
 def find_partition(img):
     """Byte offset of the filesystem: no table, MBR, or GPT."""
-    if is_fat32_boot(img[0:512]):
+    if is_fat_boot(img[0:512]):
         return 0
     if img[510:512] != b'\x55\xAA':
         sys.exit('no partition table and no boot sector')
@@ -62,27 +63,34 @@ def find_partition(img):
         sys.exit('protective MBR without a GPT')
     start = struct.unpack_from('<I', img, 446 + 8)[0]
     for ss in (512, 4096):
-        if is_fat32_boot(img[start * ss:start * ss + 512]):
+        if is_fat_boot(img[start * ss:start * ss + 512]):
             return start * ss
-    sys.exit('first partition holds no FAT32 filesystem')
+    sys.exit('first partition holds no FAT filesystem')
 
 
 class Checker:
     def __init__(self, img, base):
         self.img, self.base, self.problems = img, base, []
         b = img[base:base + 512]
-        self.ss = struct.unpack_from('<H', b, 11)[0]
-        self.spc = b[13]
-        self.reserved = struct.unpack_from('<H', b, 14)[0]
-        self.fats = b[16]
-        total = struct.unpack_from('<H', b, 19)[0] or struct.unpack_from('<I', b, 32)[0]
-        self.fat_size = struct.unpack_from('<I', b, 36)[0]
-        self.flags = struct.unpack_from('<H', b, 40)[0]
-        self.root = struct.unpack_from('<I', b, 44)[0]
-        self.fsinfo = struct.unpack_from('<H', b, 48)[0]
+        u16 = lambda at: struct.unpack_from('<H', b, at)[0]
+        u32 = lambda at: struct.unpack_from('<I', b, at)[0]
+        self.ss, self.spc, self.reserved, self.fats = u16(11), b[13], u16(14), b[16]
+        total = u16(19) or u32(32)
+        # FAT16 has a 16-bit FAT size and a fixed top directory area; FAT32
+        # has neither, and the top directory's cluster, flags and FSInfo.
+        self.fat16 = u16(22) != 0
+        self.fat_size = u16(22) if self.fat16 else u32(36)
+        root_sectors = (u16(17) * 32 + self.ss - 1) // self.ss
+        self.root_area = base + (self.reserved + self.fats * self.fat_size) * self.ss
+        self.root_bytes = u16(17) * 32
+        self.flags = 0 if self.fat16 else u16(40)
+        self.root = 0 if self.fat16 else u32(44)
+        self.fsinfo = 0 if self.fat16 else u16(48)
         self.cb = self.ss * self.spc
-        meta = self.reserved + self.fats * self.fat_size
+        meta = self.reserved + self.fats * self.fat_size + root_sectors
         self.count = (total - meta) // self.spc
+        if self.fat16 and not 4085 <= self.count < 65525:
+            self.problem('%d clusters is not FAT16' % self.count)
         self.data = base + meta * self.ss
         self.fat = self.read_fat(self.active_fat())
         self.owner = {}  # cluster -> path that uses it
@@ -96,7 +104,12 @@ class Checker:
         return self.flags & 0x0F if self.flags & 0x80 else 0
 
     def read_fat(self, n):
+        """FAT n's entries; FAT16's end markers read as FAT32's."""
         start = self.base + (self.reserved + n * self.fat_size) * self.ss
+        if self.fat16:
+            raw = self.img[start:start + (self.count + 2) * 2]
+            return [e | 0x0FFF0000 if e >= 0xFFF0 else e
+                    for e in struct.unpack_from('<%dH' % (self.count + 2), raw)]
         raw = self.img[start:start + (self.count + 2) * 4]
         return [e & 0x0FFFFFFF for e in struct.unpack_from('<%dI' % (self.count + 2), raw)]
 
@@ -136,9 +149,8 @@ class Checker:
     def file_data(self, clusters, size):
         return b''.join(self.cluster(c) for c in clusters)[:size]
 
-    def entries(self, clusters, path):
+    def entries(self, raw, path):
         """(name, short, attributes, first, size) of each entry; checks long names."""
-        raw = b''.join(self.cluster(c) for c in clusters)
         out, pieces = [], []
         for off in range(0, len(raw), 32):
             e = raw[off:off + 32]
@@ -155,7 +167,8 @@ class Checker:
             name = self.long_name(pieces, e, path) if pieces else None
             pieces = []
             short = e[0:11]
-            first = struct.unpack_from('<H', e, 20)[0] << 16 | struct.unpack_from('<H', e, 26)[0]
+            high = 0 if self.fat16 else struct.unpack_from('<H', e, 20)[0]
+            first = high << 16 | struct.unpack_from('<H', e, 26)[0]
             size = struct.unpack_from('<I', e, 28)[0]
             if name is None:
                 base, ext = short[0:8].rstrip(b' ').decode('latin-1'), short[8:11].rstrip(b' ').decode('latin-1')
@@ -182,8 +195,11 @@ class Checker:
         return text.split('\x00')[0]
 
     def walk(self, first, path, parent):
-        clusters = self.chain(first, path or '/')
-        entries = self.entries(clusters, path or '/')
+        if not path and self.fat16:     # the top directory's fixed area
+            raw = self.img[self.root_area:self.root_area + self.root_bytes]
+        else:
+            raw = b''.join(self.cluster(c) for c in self.chain(first, path or '/'))
+        entries = self.entries(raw, path or '/')
         seen_names, seen_shorts = set(), set()
         for i, (name, short, attrs, first_c, size) in enumerate(entries):
             if attrs & ATTR_VOLUME:
@@ -243,7 +259,7 @@ class Checker:
         return free
 
     def run(self):
-        if not self.valid(self.root):
+        if not self.fat16 and not self.valid(self.root):
             self.problem('root cluster %d is invalid' % self.root)
             return 0
         self.check_fat_copies()

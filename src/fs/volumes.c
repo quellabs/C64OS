@@ -62,8 +62,8 @@ char *volumes_path(const volume_t *volume) {
 }
 
 /**
- * Gives a partition the next device number if it holds FAT32 (partitions_scan
- * callback).
+ * Gives a partition the next device number if it holds FAT32 or FAT16
+ * (partitions_scan callback).
  *
  * @param start    the partition's first sector
  * @param sectors  its length
@@ -86,10 +86,9 @@ static void add_partition(uint64_t start, uint64_t sectors, void *context) {
 }
 
 /**
- * Finds the FAT32 filesystems on all drives and gives them device numbers.
- * The
- * running task starts at device 8, if there is one. Call after the disk
- * extensions have started.
+ * Finds the FAT32 and FAT16 filesystems on all drives and gives them device
+ * numbers, in drive order. The running task starts at device 8, if there is
+ * one. Call after the disk extensions have started.
  */
 void volumes_init(void) {
     for (size_t i = 0; i < drives_count(); i++) {

@@ -6,12 +6,13 @@
 # build.ps1 -Quick: compiling only, no checks and no tests.
 #
 # build/esp is exposed to the VM as a FAT drive to boot from, so no boot image
-# is needed. QEMU puts that drive on the SATA (AHCI) controller; SIXTYFOUR OS
-# sees it (SHOW DRIVES), but QEMU makes it FAT16, so it gets no drive letter.
+# is needed. QEMU puts that drive on the SATA (AHCI) controller and makes it
+# FAT16; SIXTYFOUR OS sees it as device 9. What is written there goes into
+# build/esp through QEMU's virtual FAT, which is not made for heavy use.
 #
 # For SIXTYFOUR OS there is a second drive: build/disk.img, a FAT32 disk on NVMe,
 # built by tools/make-disk.py from the disk/ folder and the programs that
-# build.ps1 made (build/programs/*.PRG). It shows up as drive A.
+# build.ps1 made (build/programs/*.PRG). It shows up as device 8.
 # It is built only if it doesn't exist (or with -NewDisk), so changes made to
 # it in the VM are kept.
 #
@@ -25,7 +26,8 @@
 # There is also a USB controller (xHCI) with a tablet on it, for SHOW USB.
 # To type on a USB keyboard instead of PS/2, add one:
 #   .\run.ps1 -device usb-kbd,bus=xhci.0
-# To add a SATA disk (ports ide.1 to ide.5 are free; it gets the next letter):
+# To add a SATA disk (ports ide.1 to ide.5 are free; its FAT partitions get
+# the next device numbers):
 #   .\run.ps1 -drive "file=build/sata.img,if=none,id=s0,format=raw" -device "ide-hd,drive=s0,bus=ide.2"
 param(
     [switch]$NoBuild,

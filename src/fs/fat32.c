@@ -5,6 +5,8 @@
 
 #define FAT32_MIN_CLUSTERS 65525 /* fewer clusters: FAT12 or FAT16 */
 #define FAT32_MAX_CLUSTERS 0x0FFFFFF5
+#define FAT16_MIN_CLUSTERS 4085 /* fewer clusters: FAT12 */
+#define BOOT_SIGNATURE     0x29 /* the extended boot record's fields follow */
 #define LONG_MAX_PIECES    20   /* 20 * 13 = 260 characters */
 #define MIRRORING_OFF      0x80 /* boot sector extended flags: only one FAT is used... */
 #define ACTIVE_FAT         0x0F /* ...this one */
@@ -29,10 +31,13 @@ typedef struct {
     uint32_t bytes_per_sector;
     uint32_t per_cluster; /* sectors per cluster */
     uint32_t reserved;    /* sectors before the first FAT */
-    uint64_t metadata;    /* sectors before cluster 2: reserved + FATs */
+    uint64_t root_area;   /* sectors before FAT16's top directory: reserved + FATs */
+    uint64_t metadata;    /* sectors before cluster 2: that, and the top directory's */
     uint64_t clusters;
-    uint32_t fats;     /* number of FATs */
-    uint32_t fat_size; /* sectors per FAT */
+    uint32_t fats;         /* number of FATs */
+    uint32_t fat_size;     /* sectors per FAT */
+    uint32_t fat_bits;     /* 32, or 16 for FAT16 */
+    uint32_t root_entries; /* FAT16: entries the top directory has room for */
 } layout_t;
 
 /* Collects a long name from its pieces, which come before the short entry,
@@ -71,6 +76,55 @@ bool fat_valid_cluster(const fat32_t *fs, uint32_t c) {
 }
 
 /**
+ * Whether a cluster number stands for FAT16's top directory area.
+ *
+ * @param fs  the filesystem
+ * @param c   the cluster number
+ * @return    true on FAT16 for FAT32_ROOT_AREA
+ */
+bool fat_is_root_area(const fat32_t *fs, uint32_t c) {
+    return fs->root_bytes != 0 && c == FAT32_ROOT_AREA;
+}
+
+/**
+ * Whether a cluster number may hold directory entries: a real cluster, or
+ * FAT16's top directory area.
+ *
+ * @param fs  the filesystem
+ * @param c   the cluster number
+ * @return    true if it exists
+ */
+bool fat_valid_directory(const fat32_t *fs, uint32_t c) {
+    return fat_valid_cluster(fs, c) || fat_is_root_area(fs, c);
+}
+
+/**
+ * The size of a cluster: the cluster size, or for FAT16's top directory
+ * area, the size of that area.
+ *
+ * @param fs  the filesystem
+ * @param c   a valid cluster number, or the top directory area
+ * @return    its size in bytes
+ */
+uint32_t fat_cluster_size(const fat32_t *fs, uint32_t c) {
+    return fat_is_root_area(fs, c) ? fs->root_bytes : fs->cluster_bytes;
+}
+
+/**
+ * The first cluster a directory entry names: split over two fields on
+ * FAT32 (high half at 20, low half at 26); FAT16 has only the low half,
+ * and other systems keep other things at 20.
+ *
+ * @param fs  the filesystem
+ * @param e   the 32-byte entry
+ * @return    the cluster number
+ */
+uint32_t fat_entry_cluster(const fat32_t *fs, const uint8_t *e) {
+    uint32_t high = fs->fat_bits == 32 ? (uint32_t)get16(e + 20) << 16 : 0;
+    return high | get16(e + 26);
+}
+
+/**
  * Brings the FAT sector that holds cluster c's entry into the FAT sector
  * buffer.
  *
@@ -79,7 +133,7 @@ bool fat_valid_cluster(const fat32_t *fs, uint32_t c) {
  * @return    the entry in the buffer, or NULL if the read failed
  */
 static uint8_t *load_fat_entry(const fat32_t *fs, uint32_t c) {
-    uint64_t offset = (uint64_t)c * 4;
+    uint64_t offset = (uint64_t)c * (fs->fat_bits / 8);
     uint64_t lba    = fs->fat_start + offset / fs->sector_size;
 
     /* Consecutive clusters mostly have their entries in the same sector. */
@@ -95,27 +149,41 @@ static uint8_t *load_fat_entry(const fat32_t *fs, uint32_t c) {
 }
 
 /**
- * Looks up the cluster after c in its chain.
+ * Looks up the cluster after c in its chain. A FAT16 entry reads as the
+ * FAT32 one that means the same: its markers from 0xFFF0 up (bad cluster,
+ * end of chain) as those from 0x0FFFFFF0 up. FAT16's top directory area
+ * is a chain of its own, which ends at once.
  *
  * @param fs    the filesystem
- * @param c     a valid cluster number
+ * @param c     a valid cluster number, or the top directory area
  * @param next  receives the FAT entry: the next cluster, or END_OF_CHAIN
  *              or above at the end of the chain
  * @return      false if the FAT could not be read
  */
 bool fat_get(const fat32_t *fs, uint32_t c, uint32_t *next) {
+    if (fat_is_root_area(fs, c)) {
+        *next = END_OF_CHAIN;
+        return true;
+    }
+
     const uint8_t *e = load_fat_entry(fs, c);
     if (!e) {
         return false;
     }
-    *next = get32(e) & ENTRY_MASK;
+    if (fs->fat_bits == 16) {
+        uint32_t v = get16(e);
+        *next      = v >= 0xFFF0 ? v | 0x0FFF0000 : v;
+    } else {
+        *next = get32(e) & ENTRY_MASK;
+    }
     return true;
 }
 
 /**
- * Changes cluster c's FAT entry, in every copy of the FAT. The top four
- * bits are reserved and kept as they are. If a write fails, the FAT sector
- * buffer is given up, as it no longer matches the disk.
+ * Changes cluster c's FAT entry, in every copy of the FAT. On FAT32 the top
+ * four bits are reserved and kept as they are; on FAT16 the value's low 16
+ * bits are the entry. If a write fails, the FAT sector buffer is given up,
+ * as it no longer matches the disk.
  *
  * @param fs     the filesystem
  * @param c      a valid cluster number
@@ -128,7 +196,11 @@ bool fat_set(const fat32_t *fs, uint32_t c, uint32_t value) {
     if (!e) {
         return false;
     }
-    put32(e, (get32(e) & ~(uint32_t)ENTRY_MASK) | (value & ENTRY_MASK));
+    if (fs->fat_bits == 16) {
+        put16(e, (uint16_t)value);
+    } else {
+        put32(e, (get32(e) & ~(uint32_t)ENTRY_MASK) | (value & ENTRY_MASK));
+    }
 
     /* The copies follow one another, fat_size sectors apart. */
     uint64_t sector = fat_lba - fs->fat_start;
@@ -146,19 +218,22 @@ bool fat_set(const fat32_t *fs, uint32_t c, uint32_t value) {
  * Where a cluster starts on the drive.
  *
  * @param fs  the filesystem
- * @param c   a valid cluster number
+ * @param c   a valid cluster number, or the top directory area
  * @return    its first sector
  */
 static uint64_t cluster_lba(const fat32_t *fs, uint32_t c) {
+    if (fat_is_root_area(fs, c)) {
+        return fs->root_start;
+    }
     return fs->data_start + (uint64_t)(c - 2) * fs->cluster_sectors;
 }
 
 /**
  * Reads one cluster into the shared cluster buffer, unless it is there
- * already.
+ * already. FAT16's top directory area is read whole, as one cluster.
  *
  * @param fs  the filesystem
- * @param c   a valid cluster number
+ * @param c   a valid cluster number, or the top directory area
  * @return    false if the read failed
  */
 bool fat_load_cluster(const fat32_t *fs, uint32_t c) {
@@ -166,8 +241,9 @@ bool fat_load_cluster(const fat32_t *fs, uint32_t c) {
         return true;
     }
 
-    cluster_owner = NULL;
-    if (!drive_read(fs->drive, cluster_lba(fs, c), fs->cluster_sectors, cluster)) {
+    uint32_t sectors = (fat_cluster_size(fs, c) + fs->sector_size - 1) / fs->sector_size;
+    cluster_owner    = NULL;
+    if (!drive_read(fs->drive, cluster_lba(fs, c), sectors, cluster)) {
         return false;
     }
     fat_claim_cluster(fs, c);
@@ -192,7 +268,7 @@ void fat_claim_cluster(const fat32_t *fs, uint32_t c) {
  * the buffer is given up, as it no longer matches the disk.
  *
  * @param fs      the filesystem
- * @param c       the cluster the buffer holds
+ * @param c       the cluster the buffer holds, or the top directory area
  * @param offset  first byte changed, in the cluster
  * @param length  number of bytes changed; at least 1
  * @return        false if the write failed
@@ -320,14 +396,15 @@ static void long_name_text(const long_name_t *ln, char *out) {
  * Works out what a 32-byte directory entry is, collecting long-name pieces
  * on the way.
  *
+ * @param fs           the filesystem
  * @param e            the raw entry
  * @param ln           the long name being collected
  * @param with_volume  deliver the volume label entry too (name = label)
  * @param entry        filled in for RAW_ENTRY
  * @return             RAW_END, RAW_SKIP or RAW_ENTRY
  */
-static raw_kind_t decode_entry(const uint8_t *e, long_name_t *ln, bool with_volume,
-                               fat32_entry_t *entry) {
+static raw_kind_t decode_entry(const fat32_t *fs, const uint8_t *e, long_name_t *ln,
+                               bool with_volume, fat32_entry_t *entry) {
     uint8_t attributes = e[11];
 
     /* Entries that are not files: the end, deleted ones, long-name pieces. */
@@ -363,7 +440,7 @@ static raw_kind_t decode_entry(const uint8_t *e, long_name_t *ln, bool with_volu
     }
 
     entry->attributes    = attributes;
-    entry->first_cluster = (uint32_t)get16(e + 20) << 16 | get16(e + 26);
+    entry->first_cluster = fat_entry_cluster(fs, e);
     entry->size          = attributes & FAT32_ATTR_DIRECTORY ? 0 : get32(e + 28);
     entry->write_time    = get16(e + 22);
     entry->write_date    = get16(e + 24);
@@ -414,14 +491,14 @@ static fat32_result_t scan_from(const fat32_t *fs, fat32_cursor_t *cursor, bool 
     uint32_t c      = cursor->cluster;
     uint32_t offset = cursor->offset;
     for (uint32_t steps = 0; steps < fs->cluster_count; steps++) {
-        if (!fat_valid_cluster(fs, c) || !fat_load_cluster(fs, c)) {
+        if (!fat_valid_directory(fs, c) || !fat_load_cluster(fs, c)) {
             return FAT32_ERROR;
         }
 
         /* The entries in this cluster. */
-        for (; offset < fs->cluster_bytes; offset += ENTRY_SIZE) {
+        for (; offset < fat_cluster_size(fs, c); offset += ENTRY_SIZE) {
             note_slot(cluster + offset, c, offset, &entry);
-            raw_kind_t kind = decode_entry(cluster + offset, &ln, with_volume, &entry);
+            raw_kind_t kind = decode_entry(fs, cluster + offset, &ln, with_volume, &entry);
             if (kind == RAW_END) {
                 cursor->done = true;
                 return FAT32_OK;
@@ -470,44 +547,63 @@ static fat32_result_t scan_directory(const fat32_t *fs, uint32_t directory, bool
 }
 
 /**
- * Reads the layout from a boot sector and checks that it is FAT32 and fits
- * the drive and the partition.
+ * Checks that the number of clusters is that of the FAT type the boot
+ * sector's fields made it out to be (the clusters decide, in the FAT
+ * specification), and that the FAT has an entry for each.
+ *
+ * @param l  the layout, clusters worked out
+ * @return   true if they agree
+ */
+static bool clusters_fit_type(const layout_t *l) {
+    uint64_t min         = l->fat_bits == 16 ? FAT16_MIN_CLUSTERS : FAT32_MIN_CLUSTERS;
+    uint64_t max         = l->fat_bits == 16 ? FAT32_MIN_CLUSTERS - 1 : FAT32_MAX_CLUSTERS;
+    uint64_t fat_entries = (uint64_t)l->fat_size * l->bytes_per_sector * 8 / l->fat_bits;
+    return l->clusters >= min && l->clusters <= max && fat_entries >= l->clusters + 2;
+}
+
+/**
+ * Reads the layout from a boot sector and checks that it is FAT32 or FAT16
+ * and fits the drive and the partition. FAT16 has top directory entries
+ * (offset 17) and a 16-bit FAT size (22); FAT32 has neither, and its FAT
+ * size at 36.
  *
  * @param b        the boot sector
  * @param drive    the drive
  * @param sectors  the partition's length
  * @param l        receives the layout
- * @return         false if it is not a usable FAT32 filesystem
+ * @return         false if it is not a usable FAT32 or FAT16 filesystem
  */
 static bool read_layout(const uint8_t *b, const drive_t *drive, uint64_t sectors, layout_t *l) {
-    uint32_t fats       = b[16];
     uint32_t total      = get16(b + 19) ? get16(b + 19) : get32(b + 32);
-    uint32_t fat_size   = get32(b + 36);
     l->bytes_per_sector = get16(b + 11);
     l->per_cluster      = b[13];
     l->reserved         = get16(b + 14);
-    l->fats             = fats;
-    l->fat_size         = fat_size;
-
-    /* FAT12 and FAT16 have root directory entries (offset 17) and a 16-bit
-     * FAT size (offset 22); FAT32 has neither. */
+    l->fats             = b[16];
+    l->root_entries     = get16(b + 17);
+    l->fat_bits         = get16(b + 22) ? 16 : 32;
+    l->fat_size         = get16(b + 22) ? get16(b + 22) : get32(b + 36);
     if (l->bytes_per_sector != drive->sector_size || l->per_cluster == 0
         || (l->per_cluster & (l->per_cluster - 1)) != 0
-        || l->bytes_per_sector * l->per_cluster > CLUSTER_MAX || l->reserved == 0 || fats == 0
-        || fats > 2 || get16(b + 17) != 0 || get16(b + 22) != 0 || fat_size == 0
-        || total > sectors) {
+        || l->bytes_per_sector * l->per_cluster > CLUSTER_MAX || l->reserved == 0 || l->fats == 0
+        || l->fats > 2 || l->fat_size == 0 || total > sectors) {
         return false;
     }
 
-    /* What is a FAT32 filesystem is decided by its number of clusters; the
-     * FAT must have an entry for each. */
-    l->metadata = l->reserved + (uint64_t)fats * fat_size;
+    /* FAT16's top directory, between the FATs and cluster 2, must fit the
+     * cluster buffer; FAT32 has none there. */
+    uint64_t root_sectors =
+        ((uint64_t)l->root_entries * ENTRY_SIZE + l->bytes_per_sector - 1) / l->bytes_per_sector;
+    if ((l->fat_bits == 16) != (l->root_entries != 0)
+        || root_sectors * l->bytes_per_sector > CLUSTER_MAX) {
+        return false;
+    }
+    l->root_area = l->reserved + (uint64_t)l->fats * l->fat_size;
+    l->metadata  = l->root_area + root_sectors;
     if (l->metadata >= total) {
         return false;
     }
     l->clusters = (total - l->metadata) / l->per_cluster;
-    return l->clusters >= FAT32_MIN_CLUSTERS && l->clusters <= FAT32_MAX_CLUSTERS
-           && (uint64_t)fat_size * l->bytes_per_sector / 4 >= l->clusters + 2;
+    return clusters_fit_type(l);
 }
 
 /**
@@ -581,14 +677,59 @@ static bool take_label(const fat32_entry_t *entry, void *context) {
 }
 
 /**
- * Checks a partition for a FAT32 filesystem and gets ready to read it.
+ * Fills in a filesystem from its boot sector's layout. The extended boot
+ * record is at offset 36 on FAT16 and at 64 on FAT32, which has its own
+ * fields before it: the extended flags (40), the top directory's cluster
+ * (44) and the FSInfo sector (48).
+ *
+ * @param fs     filled in, but for the label
+ * @param b      the boot sector
+ * @param start  the partition's first sector
+ * @param l      the layout
+ * @return       false if the top directory or the FAT in use does not exist
+ */
+static bool set_up(fat32_t *fs, const uint8_t *b, uint64_t start, const layout_t *l) {
+    bool fat16          = l->fat_bits == 16;
+    fs->sector_size     = l->bytes_per_sector;
+    fs->cluster_sectors = l->per_cluster;
+    fs->cluster_bytes   = l->bytes_per_sector * l->per_cluster;
+    fs->fat_size        = l->fat_size;
+    fs->fat_bits        = l->fat_bits;
+    fs->data_start      = start + l->metadata;
+    fs->cluster_count   = (uint32_t)l->clusters;
+    fs->root_cluster    = fat16 ? FAT32_ROOT_AREA : get32(b + 44);
+    fs->root_start      = start + l->root_area;
+    fs->root_bytes      = l->root_entries * ENTRY_SIZE;
+    fs->fsinfo_lba      = 0;
+    fs->free_clusters   = FREE_UNKNOWN;
+    fs->next_free       = 2;
+    if (!fat_valid_directory(fs, fs->root_cluster)
+        || !choose_fats(fs, start, l, fat16 ? 0 : get16(b + 40))) {
+        return false;
+    }
+
+    /* The label in the boot sector, if the extended boot record is there. */
+    const uint8_t *ebr = b + (fat16 ? 36 : 64);
+    fs->label[0]       = '\0';
+    if (ebr[2] == BOOT_SIGNATURE || !fat16) {
+        fs->label[copy_padded(fs->label, ebr + 7, FAT32_LABEL_MAX)] = '\0';
+    }
+    if (!fat16) {
+        read_free_hint(fs, start, get16(b + 48), l);
+    }
+    return true;
+}
+
+/**
+ * Checks a partition for a FAT32 or FAT16 filesystem and gets ready to read
+ * it.
  *
  * @param fs       filled in
  * @param drive    the drive
  * @param start    the partition's first sector
  * @param sectors  the partition's length
- * @return         false if the partition does not hold a usable FAT32
- *                 filesystem
+ * @return         false if the partition does not hold a usable FAT32 or
+ *                 FAT16 filesystem
  */
 bool fat32_mount(fat32_t *fs, const drive_t *drive, uint64_t start, uint64_t sectors) {
     uint8_t *b = fat_sector;
@@ -597,30 +738,14 @@ bool fat32_mount(fat32_t *fs, const drive_t *drive, uint64_t start, uint64_t sec
     /* fs may have held another filesystem: forget what the buffers hold. */
     fat_owner     = NULL;
     cluster_owner = NULL;
+    fs->drive     = drive;
     if (!drive_read(drive, start, 1, b) || b[510] != 0x55 || b[511] != 0xAA
-        || !read_layout(b, drive, sectors, &l)) {
-        return false;
-    }
-
-    fs->drive           = drive;
-    fs->sector_size     = l.bytes_per_sector;
-    fs->cluster_sectors = l.per_cluster;
-    fs->cluster_bytes   = l.bytes_per_sector * l.per_cluster;
-    fs->fat_size        = l.fat_size;
-    fs->data_start      = start + l.metadata;
-    fs->cluster_count   = (uint32_t)l.clusters;
-    fs->root_cluster    = get32(b + 44);
-    fs->fsinfo_lba      = 0;
-    fs->free_clusters   = FREE_UNKNOWN;
-    fs->next_free       = 2;
-    if (!fat_valid_cluster(fs, fs->root_cluster) || !choose_fats(fs, start, &l, get16(b + 40))) {
+        || !read_layout(b, drive, sectors, &l) || !set_up(fs, b, start, &l)) {
         return false;
     }
 
     /* The label: the boot sector's copy, unless the root directory has one
      * (that is the one that gets updated). "NO NAME" means none. */
-    fs->label[copy_padded(fs->label, b + 71, FAT32_LABEL_MAX)] = '\0';
-    read_free_hint(fs, start, get16(b + 48), &l);
     if (scan_directory(fs, fs->root_cluster, true, take_label, fs) != FAT32_OK) {
         return false;
     }
@@ -856,10 +981,11 @@ fat32_result_t fat32_read_at(const fat32_t *fs, fat32_file_t *file, uint64_t off
  * @return      false if the FAT could not be read
  */
 static bool count_free_clusters(const fat32_t *fs, uint64_t *free) {
+    uint32_t width      = fs->fat_bits / 8; /* bytes per entry */
     uint64_t entries    = (uint64_t)fs->cluster_count + 2;
-    uint64_t sectors    = (entries * 4 + fs->sector_size - 1) / fs->sector_size;
+    uint64_t sectors    = (entries * width + fs->sector_size - 1) / fs->sector_size;
     uint32_t per_read   = CLUSTER_MAX / fs->sector_size;
-    uint32_t per_sector = fs->sector_size / 4;
+    uint32_t per_sector = fs->sector_size / width;
 
     /* Read the FAT into the cluster buffer, a buffer-full at a time; the
      * first two entries are not clusters. */
@@ -872,7 +998,8 @@ static bool count_free_clusters(const fat32_t *fs, uint64_t *free) {
         }
         for (uint64_t i = 0; i < (uint64_t)n * per_sector; i++) {
             uint64_t index = s * per_sector + i;
-            if (index >= 2 && index < entries && (get32(cluster + 4 * i) & ENTRY_MASK) == 0) {
+            uint32_t value = width == 2 ? get16(cluster + 2 * i) : get32(cluster + 4 * i);
+            if (index >= 2 && index < entries && (value & ENTRY_MASK) == 0) {
                 (*free)++;
             }
         }

@@ -217,7 +217,8 @@ static fat32_result_t grow_directory(fat32_t *fs, uint32_t last, uint32_t *out) 
 }
 
 /**
- * Moves to the next slot of a directory, following its chain.
+ * Moves to the next slot of a directory, following its chain. FAT16's top
+ * directory area has a fixed size: at its end it is full.
  *
  * @param fs      the filesystem
  * @param slot    the slot; updated
@@ -227,8 +228,11 @@ static fat32_result_t grow_directory(fat32_t *fs, uint32_t last, uint32_t *out) 
  */
 static fat32_result_t next_slot(fat32_t *fs, slot_t *slot, bool extend) {
     slot->offset += ENTRY_SIZE;
-    if (slot->offset < fs->cluster_bytes) {
+    if (slot->offset < fat_cluster_size(fs, slot->cluster)) {
         return FAT32_OK;
+    }
+    if (fat_is_root_area(fs, slot->cluster)) {
+        return extend ? FAT32_FULL : FAT32_NOT_FOUND;
     }
 
     /* Past this cluster: on to the next one, if there is one or may be. */
@@ -262,7 +266,7 @@ static fat32_result_t next_slot(fat32_t *fs, slot_t *slot, bool extend) {
  * @return      the 32-byte entry, or NULL if the read failed
  */
 static uint8_t *load_slot(const fat32_t *fs, const slot_t *slot) {
-    if (!fat_valid_cluster(fs, slot->cluster) || !fat_load_cluster(fs, slot->cluster)) {
+    if (!fat_valid_directory(fs, slot->cluster) || !fat_load_cluster(fs, slot->cluster)) {
         return NULL;
     }
     return fat_buffer + slot->offset;
@@ -398,7 +402,7 @@ static fat32_result_t add_entry(fat32_t *fs, uint32_t directory, const uint8_t *
     /* The description fat32_find would give. */
     fat_short_name_text(raw, entry->name);
     entry->attributes    = raw[11];
-    entry->first_cluster = (uint32_t)get16(raw + 20) << 16 | get16(raw + 26);
+    entry->first_cluster = fat_entry_cluster(fs, raw);
     entry->size          = get32(raw + 28);
     entry->entry_cluster = entry->first_slot_cluster = slot.cluster;
     entry->entry_offset = entry->first_slot_offset = slot.offset;
@@ -741,7 +745,7 @@ static bool parent_of(const fat32_t *fs, uint32_t directory, uint32_t *parent) {
         return false;
     }
 
-    *parent = (uint32_t)get16(e + 20) << 16 | get16(e + 26);
+    *parent = fat_entry_cluster(fs, e);
     if (*parent == 0) {
         *parent = fs->root_cluster;
     }

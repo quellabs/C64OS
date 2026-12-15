@@ -1,7 +1,11 @@
-"""Builds a disk image with one FAT32 partition, filled from a folder.
+"""Builds a disk image with one FAT32 (or FAT16) partition, filled from a folder.
 
     python tools/make-disk.py OUT.img --from FOLDER [--from FOLDER ...] [--size 64M] [--label NAME]
-                              [--table gpt|mbr|none] [--sector 512|4096]
+                              [--table gpt|mbr|none] [--sector 512|4096] [--fat 32|16]
+
+--fat 16 makes FAT16: a 16-bit FAT and a top directory of 512 entries in a
+fixed area after the FATs. The size and cluster size must give 4085 to
+65524 clusters (by default the smallest cluster that does is taken).
 
 For testing SIXTYFOUR OS's drive support in QEMU, as an NVMe drive:
 
@@ -24,7 +28,8 @@ import zlib
 ATTR_HIDDEN, ATTR_SYSTEM, ATTR_VOLUME, ATTR_DIRECTORY, ATTR_ARCHIVE = 0x02, 0x04, 0x08, 0x10, 0x20
 ATTR_LONG_NAME = 0x0F
 END_OF_CHAIN = 0x0FFFFFFF
-RESERVED_SECTORS = 32
+RESERVED_SECTORS = 32       # FAT32; FAT16 has the boot sector alone
+ROOT_ENTRIES = 512          # FAT16's top directory
 GPT_ENTRIES, GPT_ENTRY_SIZE = 128, 128
 BASIC_DATA = uuid.UUID('EBD0A0A2-B9E5-4433-87C0-68B6B72699C7')
 DATE = ((2026 - 1980) << 9) | (12 << 5) | 4        # 4 December 2026
@@ -134,27 +139,38 @@ def short_entry(short, attributes, cluster, size):
     return bytes(e)
 
 
-class Fat32:
-    def __init__(self, sectors, sector_size, cluster_size):
-        self.ss = sector_size
+class Fat:
+    """The layout and FAT of a FAT32 or FAT16 filesystem (bits 32 or 16)."""
+
+    def __init__(self, sectors, sector_size, cluster_size, bits):
+        self.ss, self.bits = sector_size, bits
         self.spc = cluster_size // sector_size
+        self.reserved = RESERVED_SECTORS if bits == 32 else 1
+        self.root_entries = 0 if bits == 32 else ROOT_ENTRIES
+        self.root_sectors = self.root_entries * 32 // sector_size
         fat_size = 1
         while True:     # the FAT must cover the clusters that remain after it
-            clusters = (sectors - RESERVED_SECTORS - 2 * fat_size) // self.spc
-            needed = ((clusters + 2) * 4 + sector_size - 1) // sector_size
+            clusters = (sectors - self.reserved - 2 * fat_size - self.root_sectors) // self.spc
+            needed = ((clusters + 2) * bits // 8 + sector_size - 1) // sector_size
             if needed <= fat_size:
                 break
             fat_size = needed
-        if clusters < 65525:
-            sys.exit('too small for FAT32 with %d-byte clusters' % cluster_size)
+        low, high = (65525, 0x0FFFFFF4) if bits == 32 else (4085, 65524)
+        if not low <= clusters <= high:
+            sys.exit('%d clusters of %d bytes do not make FAT%d' % (clusters, cluster_size, bits))
         self.total, self.fat_size, self.clusters = sectors, fat_size, clusters
+        self.end = END_OF_CHAIN if bits == 32 else 0xFFFF
         self.fat = [0] * (clusters + 2)
-        self.fat[0], self.fat[1] = 0x0FFFFFF8, END_OF_CHAIN
+        self.fat[0], self.fat[1] = (0x0FFFFFF8 if bits == 32 else 0xFFF8), self.end
         self.next_free = 2
         self.data = {}
+        self.root_data = b''    # FAT16: the top directory's area
 
     def cluster_bytes(self):
         return self.ss * self.spc
+
+    def data_start(self):
+        return self.reserved + 2 * self.fat_size + self.root_sectors
 
     def take(self):
         if self.next_free >= self.clusters + 2:
@@ -167,7 +183,7 @@ class Fat32:
         for a, b in zip(clusters, clusters[1:]):
             self.fat[a] = b
         if clusters:
-            self.fat[clusters[-1]] = END_OF_CHAIN
+            self.fat[clusters[-1]] = self.end
 
 
 def plan_directory(fs, node, label, fragment):
@@ -180,7 +196,10 @@ def plan_directory(fs, node, label, fragment):
         names[child] = short
         count += 1 + (0 if is_short_name(child.name) else len(long_name_entries(child.name, short)))
     per_cluster = fs.cluster_bytes() // 32
-    if not node.clusters:
+    if node is root and fs.bits == 16:
+        if count > fs.root_entries:
+            sys.exit('more than %d entries in the top directory' % fs.root_entries)
+    elif not node.clusters:
         node.clusters = [fs.take() for _ in range(max(1, -(-count // per_cluster)))]
     node.short_names = names
 
@@ -214,7 +233,10 @@ def write_directory(fs, node, parent, label):
         first = child.clusters[0] if child.clusters else 0
         entries.append(short_entry(short, child.attributes, first, child.size))
     data = b''.join(entries)
-    put_data(fs, node.clusters, data)
+    if node is root and fs.bits == 16:
+        fs.root_data = data
+    else:
+        put_data(fs, node.clusters, data)
     for child in node.children:
         if child.is_dir:
             write_directory(fs, child, node, None)
@@ -232,15 +254,19 @@ def put_data(fs, clusters, data):
 
 def boot_sector(fs, hidden, label):
     b = bytearray(fs.ss)
-    b[0:3] = b'\xEB\x58\x90'
+    b[0:3] = b'\xEB\x58\x90' if fs.bits == 32 else b'\xEB\x3C\x90'
     b[3:11] = b'SIXTY64 '
-    struct.pack_into('<HBHBHHBHHHII', b, 11, fs.ss, fs.spc, RESERVED_SECTORS, 2, 0, 0,
-                     0xF8, 0, 32, 64, hidden, fs.total)
-    struct.pack_into('<IHHIHH', b, 36, fs.fat_size, 0, 0, 2, 1, 6)
-    b[64], b[66] = 0x80, 0x29
-    struct.pack_into('<I', b, 67, 0xC6405000)
-    b[71:82] = (label or 'NO NAME').upper().ljust(11)[:11].encode()
-    b[82:90] = b'FAT32   '
+    small = fs.total if fs.bits == 16 and fs.total < 0x10000 else 0
+    struct.pack_into('<HBHBHHBHHHII', b, 11, fs.ss, fs.spc, fs.reserved, 2, fs.root_entries,
+                     small, 0xF8, 0 if fs.bits == 32 else fs.fat_size, 32, 64, hidden,
+                     0 if small else fs.total)
+    if fs.bits == 32:
+        struct.pack_into('<IHHIHH', b, 36, fs.fat_size, 0, 0, 2, 1, 6)
+    ebr = 64 if fs.bits == 32 else 36      # the extended boot record
+    b[ebr], b[ebr + 2] = 0x80, 0x29
+    struct.pack_into('<I', b, ebr + 3, 0xC6405000)
+    b[ebr + 7:ebr + 18] = (label or 'NO NAME').upper().ljust(11)[:11].encode()
+    b[ebr + 18:ebr + 26] = b'FAT32   ' if fs.bits == 32 else b'FAT16   '
     b[510:512] = b'\x55\xAA'
     return bytes(b)
 
@@ -257,15 +283,22 @@ def fsinfo_sector(fs, free_hint):
 def write_filesystem(img, start, fs, label, free_hint):
     ss = fs.ss
     at = lambda sector: img.seek((start + sector) * ss)
-    boot, info = boot_sector(fs, start, label), fsinfo_sector(fs, free_hint)
-    for base in (0, 6):
-        at(base)
-        img.write(boot + info)
-    fat = b''.join(struct.pack('<I', v) for v in fs.fat)
+    boot = boot_sector(fs, start, label)
+    if fs.bits == 32:       # with the FSInfo sector, and a backup of both at 6
+        for base in (0, 6):
+            at(base)
+            img.write(boot + fsinfo_sector(fs, free_hint))
+    else:
+        at(0)
+        img.write(boot)
+    fat = b''.join(struct.pack('<I' if fs.bits == 32 else '<H', v) for v in fs.fat)
     for n in range(2):
-        at(RESERVED_SECTORS + n * fs.fat_size)
+        at(fs.reserved + n * fs.fat_size)
         img.write(fat)
-    data_start = RESERVED_SECTORS + 2 * fs.fat_size
+    if fs.bits == 16:
+        at(fs.reserved + 2 * fs.fat_size)
+        img.write(fs.root_data)
+    data_start = fs.data_start()
     for c, data in fs.data.items():
         at(data_start + (c - 2) * fs.spc)
         img.write(data)
@@ -300,15 +333,21 @@ def write_gpt(img, sectors, ss, first, last):
     img.write(entries + header(sectors - 1, 1, sectors - 1 - entry_sectors))
 
 
-def write_mbr(img, sectors, ss, first, count):
+def write_mbr(img, sectors, ss, first, count, bits):
     mbr = bytearray(ss)
-    struct.pack_into('<8BII', mbr, 446, 0, 0, 2, 0, 0x0C, 0xFF, 0xFF, 0xFF, first, count)
+    kind = 0x0C if bits == 32 else 0x0E     # FAT32 or FAT16, both LBA
+    struct.pack_into('<8BII', mbr, 446, 0, 0, 2, 0, kind, 0xFF, 0xFF, 0xFF, first, count)
     mbr[510:512] = b'\x55\xAA'
     img.seek(0)
     img.write(mbr)
 
 
-def default_cluster(size):
+def default_cluster(size, bits):
+    if bits == 16:          # the smallest that keeps below FAT32's cluster count
+        cluster = 512
+        while size // cluster > 65000 and cluster < 65536:
+            cluster *= 2
+        return cluster
     for limit, cluster in ((260 << 20, 512), (8 << 30, 4096), (16 << 30, 8192), (32 << 30, 16384)):
         if size <= limit:
             return cluster
@@ -326,6 +365,7 @@ def main():
     ap.add_argument('--table', choices=('gpt', 'mbr', 'none'), default='gpt')
     ap.add_argument('--sector', type=int, choices=(512, 4096), default=512)
     ap.add_argument('--cluster', type=int, help='cluster size in bytes')
+    ap.add_argument('--fat', type=int, choices=(32, 16), default=32)
     ap.add_argument('--fragment', action='store_true')
     ap.add_argument('--no-free-hint', action='store_true')
     args = ap.parse_args()
@@ -338,9 +378,9 @@ def main():
         first = (1 << 20) // ss                             # 1 MiB aligned
         end = sectors - 1 - GPT_ENTRIES * GPT_ENTRY_SIZE // ss if args.table == 'gpt' else sectors
         count = end - first
-    cluster = args.cluster or max(default_cluster(count * ss), ss)
+    cluster = args.cluster or max(default_cluster(count * ss, args.fat), ss)
 
-    fs = Fat32(count, ss, cluster)
+    fs = Fat(count, ss, cluster, args.fat)
     root = read_tree(args.sources[0])
     for extra in args.sources[1:]:
         if os.path.isdir(extra):
@@ -357,10 +397,10 @@ def main():
         if args.table == 'gpt':
             write_gpt(img, sectors, ss, first, first + count - 1)
         elif args.table == 'mbr':
-            write_mbr(img, sectors, ss, first, count)
+            write_mbr(img, sectors, ss, first, count, args.fat)
         write_filesystem(img, first, fs, args.label, not args.no_free_hint)
-    print('%s: %d MiB, %s, %d-byte sectors, %d-byte clusters, %d clusters'
-          % (args.out, size >> 20, args.table.upper(), ss, cluster, fs.clusters))
+    print('%s: %d MiB, %s, FAT%d, %d-byte sectors, %d-byte clusters, %d clusters'
+          % (args.out, size >> 20, args.table.upper(), args.fat, ss, cluster, fs.clusters))
 
 
 root = None

@@ -1,10 +1,11 @@
-# Tests the FAT32 code on the PC: builds a disk image with tools/make-disk.py,
-# changes it with tests/fs (compiled with src/fs and the drive layer, with
-# the same MinGW GCC), then checks the result with tools/check-fat.py, which
-# is written apart from the FAT32 code. build.ps1 runs this after building;
-# it can also run on its own:
+# Tests the FAT32 and FAT16 code on the PC: builds a disk image with
+# tools/make-disk.py, changes it with tests/fs (compiled with src/fs and the
+# drive layer, with the same MinGW GCC), then checks the result with
+# tools/check-fat.py, which is written apart from the FAT code. build.ps1
+# runs this after building; it can also run on its own:
 #
-#     .\tools\test-fs.ps1          512-byte sectors and clusters (40 MiB image)
+#     .\tools\test-fs.ps1          512-byte sectors and clusters: FAT32 (40 MiB
+#                                  image) and FAT16 (16 MiB)
 #     .\tools\test-fs.ps1 -Large   also 4 KiB sectors (a 300 MiB image, slower)
 #
 # Exits with 1 if a test or the check fails.
@@ -36,14 +37,15 @@ $exe = Join-Path $out 'fs-tests.exe'
 & $gcc -std=c11 -O2 -Wall -Wextra -Werror -I $src -I $tests -o $exe @sources
 if ($LASTEXITCODE -ne 0) { throw 'compiling the filesystem tests failed' }
 
-# Runs the tests on a new image: name, size, sector and cluster size. Small
-# clusters, so that files and directories span several.
-function Test-Image($name, $size, $sector, $cluster) {
+# Runs the tests on a new image: name, size, sector and cluster size, and
+# FAT type (32 or 16). Small clusters, so that files and directories span
+# several.
+function Test-Image($name, $size, $sector, $cluster, $fat) {
     $before   = Join-Path $out "$name-before.img"
     $after    = Join-Path $out "$name-after.img"
     $expected = Join-Path $out "$name-expected.txt"
     & python -I (Join-Path $root 'tools\make-disk.py') $before --from $files --size $size `
-        --sector $sector --cluster $cluster --table none --label FSTEST | Out-Null
+        --sector $sector --cluster $cluster --fat $fat --table none --label FSTEST | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'make-disk.py failed' }
 
     & $exe $before $after $expected $sector
@@ -52,5 +54,6 @@ function Test-Image($name, $size, $sector, $cluster) {
     if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 
-Test-Image 'small' '40M' 512 512
-if ($Large) { Test-Image 'large' '300M' 4096 4096 }
+Test-Image 'small' '40M' 512 512 32
+Test-Image 'fat16' '16M' 512 512 16
+if ($Large) { Test-Image 'large' '300M' 4096 4096 32 }

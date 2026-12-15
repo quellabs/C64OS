@@ -2,7 +2,8 @@
  * Partition tables: finds the partitions on a drive that may hold a FAT
  * filesystem. Understands GPT (current PCs), the old MBR table, and drives
  * without a table that hold one filesystem from sector 0 (some USB sticks).
- * Whether a partition really holds FAT32 is for fat32_mount to decide.
+ * Whether a partition really holds FAT32 or FAT16 is for fat32_mount to
+ * decide.
  */
 #ifndef SIXTYFOUR_FS_PARTITIONS_H
 #define SIXTYFOUR_FS_PARTITIONS_H

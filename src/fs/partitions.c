@@ -6,8 +6,11 @@
 #define MBR_TYPE_GPT    0xEE /* protective entry: the drive has a GPT */
 #define GPT_MAX_ENTRIES 256
 
-/* MBR partition types for FAT32 (plain and "hidden", CHS and LBA). */
-static const uint8_t mbr_fat32_types[] = { 0x0B, 0x0C, 0x1B, 0x1C };
+/* MBR partition types for FAT32 and FAT16 (plain and "hidden", CHS and
+ * LBA; 0x04 is FAT16 below 32 MiB). */
+static const uint8_t mbr_fat_types[] = {
+    0x0B, 0x0C, 0x1B, 0x1C, 0x04, 0x06, 0x0E, 0x14, 0x16, 0x1E
+};
 
 /* GPT partition types that hold FAT, as stored on disk (mixed-endian GUIDs). */
 static const uint8_t gpt_basic_data[16] = {
@@ -29,14 +32,19 @@ typedef struct {
 static uint8_t sector[DRIVE_SECTOR_MAX];
 
 /**
- * Whether a sector is the boot sector of a FAT32 filesystem rather than an
- * MBR: a jump instruction first, and the FAT32 type text.
+ * Whether a sector is the boot sector of a FAT filesystem rather than an
+ * MBR: a jump instruction first, and the type text of FAT32 (offset 82) or
+ * FAT16 (54; "FAT" alone is FAT12 or FAT16).
  *
  * @param s  the sector
- * @return   true for a FAT32 boot sector
+ * @return   true for a FAT32 or FAT16 boot sector
  */
-static bool is_fat32_boot_sector(const uint8_t *s) {
-    return (s[0] == 0xEB || s[0] == 0xE9) && memcmp(s + 82, "FAT32   ", 8) == 0;
+static bool is_fat_boot_sector(const uint8_t *s) {
+    if (s[0] != 0xEB && s[0] != 0xE9) {
+        return false;
+    }
+    return memcmp(s + 82, "FAT32   ", 8) == 0 || memcmp(s + 54, "FAT16   ", 8) == 0
+           || memcmp(s + 54, "FAT     ", 8) == 0;
 }
 
 /**
@@ -137,8 +145,9 @@ static bool has_protective_entry(void) {
 }
 
 /**
- * Reports the FAT32 partitions in the MBR in the sector buffer. An entry
- * has its type at offset 4, its first sector at 8 and its length at 12.
+ * Reports the FAT32 and FAT16 partitions in the MBR in the sector buffer.
+ * An entry has its type at offset 4, its first sector at 8 and its length
+ * at 12.
  *
  * @param drive    the drive
  * @param visit    the callback
@@ -147,8 +156,8 @@ static bool has_protective_entry(void) {
 static void scan_mbr(const drive_t *drive, partition_visit_t visit, void *context) {
     for (int i = 0; i < 4; i++) {
         const uint8_t *e = sector + MBR_ENTRIES + 16 * i;
-        for (size_t t = 0; t < sizeof mbr_fat32_types; t++) {
-            if (e[4] == mbr_fat32_types[t]) {
+        for (size_t t = 0; t < sizeof mbr_fat_types; t++) {
+            if (e[4] == mbr_fat_types[t]) {
                 report(drive, get32(e + 8), get32(e + 12), visit, context);
             }
         }
@@ -156,7 +165,8 @@ static void scan_mbr(const drive_t *drive, partition_visit_t visit, void *contex
 }
 
 /**
- * Finds the partitions on a drive that may hold FAT32 and reports each one.
+ * Finds the partitions on a drive that may hold FAT32 or FAT16 and reports
+ * each one.
  *
  * @param drive    the drive
  * @param visit    called for each candidate partition, or NULL to only find
@@ -173,7 +183,7 @@ partition_table_t partitions_scan(const drive_t *drive, partition_visit_t visit,
     }
 
     /* No table at all: a filesystem on the whole drive. */
-    if (is_fat32_boot_sector(sector)) {
+    if (is_fat_boot_sector(sector)) {
         if (visit) {
             visit(0, drive->sector_count, context);
         }

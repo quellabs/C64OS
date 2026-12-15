@@ -104,10 +104,10 @@ not.
   their descriptors. Polled, 60 times a second. USB keyboards work (boot
   protocol, US layout, with key repeat), next to a PS/2 one. USB sticks,
   card readers and external disks (Bulk-Only Transport, SCSI) are drives
-  like any other, read and written: their FAT32 partitions get device
+  like any other, read and written: their FAT32 and FAT16 partitions get device
   numbers. Mice move a pointer for the programs that ask for it
   (`GETMOUSE`). Devices are found at start-up only
-- Drives and files, the Commodore way: every FAT32 partition (GPT, MBR, or a
+- Drives and files, the Commodore way: every FAT32 or FAT16 partition (GPT, MBR, or a
   drive without a partition table) gets a device number, 8, 9, ... up to 30,
   as the C64's disk drives had. At READY. the wedge of JiffyDOS and CMD's
   drives works on them: `@$` lists the directory (`@$:*.TXT` a selection,
@@ -175,8 +175,9 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1 -NoBuild
 In QEMU, SIXTYFOUR OS gets an NVMe drive, `build\disk.img`, which shows up as device 8.
 It is a FAT32 disk built from the `disk\` folder the first time `run.ps1` runs;
 add files there and run `.\run.ps1 -NewDisk` to rebuild it. (The boot drive
-itself is on SATA; SIXTYFOUR OS sees it, but QEMU makes it FAT16, so it gets no
-device number.) QEMU's UEFI firmware
+itself is on SATA, made by QEMU from `build\esp` as FAT16: it is device 9.
+What is written there goes into `build\esp` through QEMU's virtual FAT, which
+is not made for heavy use.) QEMU's UEFI firmware
 stores its settings in a file `NVVARS` on that disk; that is normal.
 
 Every build runs static analysis before compiling, and any finding stops it:
@@ -315,7 +316,7 @@ tests/
 └── fs/                   the FAT32 code's host-side tests, on disk images (tools/test-fs.ps1)
 tools/
 ├── check-style.py        code style check, run by build.ps1
-├── check-fat.py          checks the FAT32 filesystem on a disk image, as a disk checker would
+├── check-fat.py          checks the FAT32 or FAT16 filesystem on a disk image, as a disk checker would
 ├── make-disk.py          build a FAT32 disk image from folders, for testing
 ├── test-basic.ps1        build and run tests/basic, run by build.ps1
 ├── test-fs.ps1           build and run tests/fs and check the image, run by build.ps1

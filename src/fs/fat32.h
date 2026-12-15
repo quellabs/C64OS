@@ -1,5 +1,11 @@
 /*
- * FAT32 filesystem.
+ * FAT32 and FAT16 filesystems. The names say FAT32, the code does both: they
+ * differ in the width of a FAT entry (32 bits, of which 28 are used, or 16)
+ * and in the top directory, which on FAT16 is a fixed area between the FATs
+ * and cluster 2 rather than a chain. That area goes by the cluster number
+ * FAT32_ROOT_AREA, which no real cluster has, so a directory is a cluster
+ * number on both; it cannot grow, and when it is full, new entries in it
+ * fail with FAT32_FULL. FAT12 is not supported.
  *
  * Long file names are supported for reading; characters outside ASCII read
  * as '?'. Files and directories are created and renamed with 8.3 short
@@ -28,6 +34,7 @@
 #define FAT32_NAME_MAX  255
 #define FAT32_LABEL_MAX 11
 #define FAT32_FILE_MAX  0xFFFFFFFFULL /* largest file size */
+#define FAT32_ROOT_AREA 1             /* FAT16's top directory, as a cluster number */
 
 #define FAT32_ATTR_READ_ONLY 0x01
 #define FAT32_ATTR_HIDDEN    0x02
@@ -56,10 +63,13 @@ typedef struct {
     uint32_t       fat_copies;    /* FATs that are written: 1 or 2, one after the other */
     uint64_t       data_start;    /* first sector of cluster 2, on the drive */
     uint32_t       cluster_count; /* clusters 2 .. cluster_count + 1 exist */
-    uint32_t       root_cluster;
-    uint64_t       fsinfo_lba;                 /* the FSInfo sector, or 0 if there is none */
-    uint64_t       free_clusters;              /* UINT64_MAX until known */
-    uint32_t       next_free;                  /* where to look for a free cluster first */
+    uint32_t       fat_bits;      /* the width of a FAT entry: 32, or 16 for FAT16 */
+    uint32_t       root_cluster;  /* FAT32_ROOT_AREA on FAT16 */
+    uint64_t       root_start;    /* FAT16: first sector of the top directory's area */
+    uint32_t       root_bytes;    /* FAT16: its size, 32 bytes per entry; 0 on FAT32 */
+    uint64_t       fsinfo_lba;    /* the FSInfo sector, or 0 if there is none */
+    uint64_t       free_clusters; /* UINT64_MAX until known */
+    uint32_t       next_free;     /* where to look for a free cluster first */
     char           label[FAT32_LABEL_MAX + 1]; /* volume name, trimmed; may be empty */
 } fat32_t;
 

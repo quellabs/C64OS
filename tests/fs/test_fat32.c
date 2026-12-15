@@ -1,5 +1,5 @@
 /*
- * Host-side tests of the FAT32 code: changes a disk image made by
+ * Host-side tests of the FAT32 (and FAT16) code: changes a disk image made by
  * tools/make-disk.py (see tools/test-fs.ps1 for its files) through the
  * fat32 functions, checking each step by reading back, then saves the image
  * and a list of the files it should hold, for tools/check-fat.py to check
@@ -532,6 +532,40 @@ static void test_full(void) {
 }
 
 /**
+ * FAT16's top directory has a fixed size: once its slots are taken, a new
+ * entry there fails with FAT32_FULL, and deleting one makes room again.
+ * FAT32's grows, so there is nothing to test there.
+ */
+static void test_root_full(void) {
+    fat32_entry_t  e;
+    fat32_result_t result;
+    char           name[16], path[32];
+    if (fs.root_bytes == 0) {
+        return;
+    }
+
+    /* Fill it, with no more entries than it has slots. */
+    int made = 0;
+    do {
+        snprintf(name, sizeof name, "R%03d.TXT", made);
+        result = fat32_create(&fs, fs.root_cluster, name, false, &e);
+    } while (result == FAT32_OK && ++made <= (int)(fs.root_bytes / 32));
+    CHECK(result == FAT32_FULL && made > 0 && made < (int)(fs.root_bytes / 32));
+
+    /* One slot freed is one slot to use. */
+    CHECK(lookup("/R000.TXT", &e) == FAT32_OK && fat32_delete(&fs, &e) == FAT32_OK);
+    CHECK(fat32_create(&fs, fs.root_cluster, "AGAIN.TXT", false, &e) == FAT32_OK);
+    CHECK(fat32_create(&fs, fs.root_cluster, "NOROOM.TXT", false, &e) == FAT32_FULL);
+
+    /* Then empty it again, for the tests after. */
+    CHECK(lookup("/AGAIN.TXT", &e) == FAT32_OK && fat32_delete(&fs, &e) == FAT32_OK);
+    for (int i = 1; i < made; i++) {
+        snprintf(path, sizeof path, "/R%03d.TXT", i);
+        CHECK(lookup(path, &e) == FAT32_OK && fat32_delete(&fs, &e) == FAT32_OK);
+    }
+}
+
+/**
  * When the drive fails, nothing seems to have happened that did not.
  */
 static void test_write_errors(void) {
@@ -575,7 +609,7 @@ int main(int argc, char **argv) {
     if (argc < 4 || argc > 5 || !memdisk_load(&drive, argv[1], sector_size)
         || !fat32_mount(&fs, &drive, 0, drive.sector_count)) {
         printf("usage: fs-tests IN.IMG OUT.IMG EXPECTED.TXT [SECTOR-SIZE]\n"
-               "(a FAT32 image without partitions)\n");
+               "(a FAT32 or FAT16 image without partitions)\n");
         return 1;
     }
 
@@ -590,6 +624,7 @@ int main(int argc, char **argv) {
     test_rename();
     test_move();
     test_full();
+    test_root_full();
     test_write_errors();
     test_remount();
     CHECK(fat32_sync(&fs) == FAT32_OK);

@@ -35,6 +35,14 @@ static inline char fat_to_upper(char c) {
 
 bool fat_valid_cluster(const fat32_t *fs, uint32_t c);
 
+bool fat_is_root_area(const fat32_t *fs, uint32_t c);
+
+bool fat_valid_directory(const fat32_t *fs, uint32_t c);
+
+uint32_t fat_cluster_size(const fat32_t *fs, uint32_t c);
+
+uint32_t fat_entry_cluster(const fat32_t *fs, const uint8_t *e);
+
 bool fat_get(const fat32_t *fs, uint32_t c, uint32_t *next);
 
 bool fat_set(const fat32_t *fs, uint32_t c, uint32_t value);
