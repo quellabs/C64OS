@@ -37,8 +37,8 @@ of `shared/keys.h` for the others: `KEY_UP` and the other cursor keys,
 (letters upper case, and digits: `KEY_ALT('1')`), `KEY_SHIFT_TAB`, and
 `KEY_SHIFT(KEY_LEFT)` for SHIFT with an arrow, HOME, END, PAGE UP or PAGE
 DOWN. `keys_without_shift(key)` drops the SHIFT, for a program that selects
-nothing. ALT with F1 to F12, LEFT or RIGHT chooses a screen and never
-reaches a program.
+nothing. ALT with F1 to F12 chooses a screen and never reaches a
+program; ALT with LEFT or RIGHT arrives as the plain arrow.
 
 If the program crashes (a CPU exception), only the program ends. SIXTYFOUR OS
 prints a C64-style error with the address of the instruction, and returns to

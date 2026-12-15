@@ -23,13 +23,12 @@ Code belongs in the KERNAL if at least one of these holds:
 
 Everything else stays out, in particular:
 
-- **Presentation**: formatting output for people, tables, sorting, columns,
-  the wording of messages. The KERNAL hands out data; BASIC or a program
-  lays it out.
-- **Parsing commands** people type. There is no command shell in the KERNAL.
-- **Computing over memory the program already has.** Drawing into the
-  bitmap, for one: the bitmap is mapped into the program, so drawing needs
-  no privilege and no ring switch.
+- **Presentation**: formatting, tables, sorting, columns, message wording.
+  The KERNAL hands out data; BASIC or a program lays it out.
+- **Parsing typed commands.** The KERNAL has no command shell.
+- **Computing over memory the program already has**, such as drawing into
+  the bitmap: it is mapped into the program, so drawing needs no privilege
+  and no ring switch.
 
 ## In practice
 
@@ -38,7 +37,8 @@ Everything else stays out, in particular:
 | `src/arch`, `src/drivers`, `src/fs`; the KERNAL extensions (`src/kxt`, loaded from `\EXTENSIONS`) run in ring 0 with it | BASIC (`src/basic`): the shell |
 | memory: pages, heap, the public map | drawing: `src/gfx`, a library linked into BASIC and programs |
 | files, drives, programs, the jump table | the tables `@$` and SHOW print, the wedge |
-| the screen: text output, cursor, colours, the line editor, the display mode and bitmap size | |
+| the screen: text output, cursor, colours, the line editor, the display mode and bitmap size; the twelve screens and switching between them | Turbo Vision (`src/tvision`): windows, dialogs, menus, a library linked into programs |
+| sound: the mixer, the General MIDI synthesizer, MIDI and WAV files (`src/drivers/sound`) | |
 | start-up banner, panic, self-test | |
 
 The text screen editor (printing, the cursor, READLINE) stays in the KERNAL:

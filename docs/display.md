@@ -1,13 +1,13 @@
 # The display
 
-*Partly built. The Bochs VBE extension (`src/kxt/bochsvbe`, `BOCHSVBE.KXT`)
-and native bitmaps work: a bitmap the card can show is a real video mode in
-its memory. `SHOW DISPLAYS`, `SHOW DISPLAY` and `SCREENLIST` list the
-modes, and pages (`SCREENSET`, `SCREENCOPY`, `FLIP`, `PCOPY`) and
-`SCREENSYNC` work. Still to come: tracking written pages for offscreen
-bitmaps (they are still compared row by row on every tick), `SCREENLOCK`,
-and the GOP driver's copy on a switch.
-With the GOP driver every bitmap is offscreen, as before.*
+*Status: built: the Bochs VBE extension (`src/kxt/bochsvbe`,
+`BOCHSVBE.KXT`); native bitmaps (a bitmap the card can show is a real
+video mode in its memory); `SHOW DISPLAYS`, `SHOW DISPLAY`, `SCREENLIST`;
+pages (`SCREENSET`, `SCREENCOPY`, `FLIP`, `PCOPY`); `SCREENSYNC`; a bitmap
+and mode per screen (Alt+F1 to F12); the screen bar. To come: tracking
+written pages for offscreen bitmaps (still compared row by row every
+tick), `SCREENLOCK` (accepted, does nothing), the GOP driver's copy on a
+switch. With the GOP driver every bitmap is offscreen.*
 
 Programs see the screen as memory (docs/memory-map.md): registers at
 `0x00001000`, text memory at `0x00010000` and the bitmap at `0xD0000000`.
@@ -28,8 +28,8 @@ large, the largest mode, the width step and how far into VRAM a mode may
 start), and is then sent two commands:
 
 - `CMD_DISPLAY_SET_MODE`: show a mode (`display_mode_t`: size, depth,
-  pitch, and where in VRAM the picture starts),
-- `CMD_DISPLAY_PALETTE`: set palette entries, for 8-bit modes.
+  pitch, where in VRAM the picture starts),
+- `CMD_DISPLAY_PALETTE`: set palette entries (8-bit modes).
 
 Since version 3 of the interface the `display_t` also names the card
 (`model`), the depths it shows and the sizes it calls its modes: for the
@@ -68,13 +68,13 @@ QEMU's standard VGA is PCI device `1234:1111`, class `0300`. Its registers
 are the Bochs "DISPI" interface, documented in Bochs' `vbe.h` and QEMU's
 `hw/display/vga.c`:
 
-- **BAR 0** is VRAM, 16 MiB by default (`vgamem_mb`). Once the extension
-  has added the card, the whole of it is the framebuffer at `0xFFFFC07FF0000000`,
-  mapped write-combining for the kernel.
-- **BAR 2** holds the registers: the DISPI registers at `0x500`, 16 bits
-  each at `0x500 + index * 2`, and the VGA ports `0x3C0`-`0x3DF` at `0x400`.
-  The same registers are also at I/O ports `0x1CE` (index) and `0x1CF`
-  (data); the extension uses the BAR.
+- **BAR 0** is VRAM, 16 MiB by default (`vgamem_mb`). Once the card is
+  added, all of it is the framebuffer at `0xFFFFC07FF0000000`, mapped
+  write-combining for the kernel.
+- **BAR 2** holds the registers: DISPI at `0x500` (16 bits each, at
+  `0x500 + index * 2`), the VGA ports `0x3C0`-`0x3DF` at `0x400`. They are
+  also at I/O ports `0x1CE` (index) and `0x1CF` (data); the extension uses
+  the BAR.
 
 | Index | Register | Use |
 |---|---|---|
@@ -165,28 +165,27 @@ The address `0xD0000000` is backed in one of two ways, and programs cannot
 tell which; they find the bitmap's size, depth and pitch in the registers.
 
 - **Native: VRAM.** A bitmap the card can show as a mode of its own is
-  mapped straight onto its part of VRAM, write-combining. A write lands on
-  the monitor; nothing is copied or scanned. Its pitch is the card's.
-  Text the KERNAL prints is drawn into it with the 8x8 font, as offscreen;
-  the cursor, shown while a line is typed, is drawn into the pixels (the
-  cell's colours swapped, other pixels inverted) and taken out when it
-  moves or goes off: each pixel it drew that nothing has drawn over since
-  gets its old value back. The KERNAL takes it out before it prints or
-  scrolls, with interrupts off, so a scroll never moves it.
+  mapped straight onto its part of VRAM, write-combining, with the card's
+  pitch: a write lands on the monitor, nothing is copied or scanned.
+  KERNAL text is drawn into it with the 8x8 font, as offscreen. The
+  cursor, shown while a line is typed, is drawn into the pixels (cell
+  colours swapped, other pixels inverted) and taken out when it moves or
+  goes off: each pixel it drew that nothing has drawn over since gets its
+  old value back. The KERNAL takes it out, interrupts off, before it prints
+  or scrolls, so a scroll never moves it.
 - **Offscreen: RAM.** A bitmap the card cannot show (a size it rounds, or
-  one too big for VRAM), the bitmap a program starts with, and every bitmap
-  with the GOP driver (later: except a 32-bit one exactly the screen's
-  size), is RAM. The tick draws it into the text screen's mode, scaled into
-  the text area, with the border around it. Today it compares every row
-  with what it drew; planned: it draws only the rows on pages written since
-  the last tick: the CPU sets
-  the *dirty* bit in a page's page-table entry when the page is written
-  (Intel SDM vol. 3, 4.8). The tick reads and clears these bits, about one
-  per 4 KiB of bitmap, and redraws the rows of the dirty pages, so a bitmap
-  nobody writes costs almost nothing. A bit is cleared, and its translation
-  flushed with `invlpg`, before the page is drawn, so a write made while it
-  is drawn marks it again for the next tick. A palette change or a moved
-  cursor redraws what it affects.
+  too big for VRAM), the bitmap a program starts with, and every bitmap
+  with the GOP driver (later: except a 32-bit one of exactly the screen's
+  size). The tick draws it in the text screen's mode, scaled into the text
+  area, inside the border. Today it compares every row with what it drew.
+  Planned: draw only the rows on pages written since the last tick. The
+  CPU sets a page-table entry's *dirty* bit when the page is written (Intel
+  SDM vol. 3, 4.8); the tick reads and clears these bits, about one per 4
+  KiB of bitmap, and redraws the dirty pages' rows, so an unwritten bitmap
+  costs almost nothing. A bit is cleared, and its translation flushed with
+  `invlpg`, before the page is drawn, so a write during drawing marks it
+  again for the next tick. A palette change or a moved cursor redraws what
+  it affects.
 
 With the GOP driver there is one mode, so a native bitmap and the text
 screen share the framebuffer. There the switch copies: shown, the bitmap's
@@ -202,31 +201,29 @@ When a program ends, its caller's mode and bitmap come back the same way.
 
 ## FreeBASIC's screen statements
 
-- `SCREEN` and `SCREENRES` set a real mode where the card can show it, and
-  fall back to an offscreen bitmap where it cannot, so every size from 8 to
-  4096 pixels each way keeps working.
-- `SCREENLIST` lists the real modes of the display in a depth, as fbc
-  does (`width SHL 16 OR height`, smallest first). With the GOP driver
-  there are none yet.
-- `SCREENLOCK` and `SCREENUNLOCK` hold back the drawing of an offscreen
-  bitmap: while the screen is locked the tick does not draw it, and
-  unlocking shows everything drawn meanwhile at once, so a frame shows
-  whole. A native bitmap has nothing to hold back.
-- `SCREENSYNC` (`KERNAL_GFX_SYNC`) waits for the next tick. QEMU's
+- `SCREEN` and `SCREENRES` set a real mode where the card can show it,
+  and an offscreen bitmap where it cannot, so every size from 8 to 4096
+  pixels each way works.
+- `SCREENLIST` lists the display's real modes in a depth, as fbc does
+  (`width SHL 16 OR height`, smallest first). The GOP driver has none.
+- `SCREENLOCK` and `SCREENUNLOCK` are accepted and do nothing yet: the
+  screen shows the bitmap as it is. Planned: while locked, the tick does
+  not draw an offscreen bitmap, and unlocking shows all drawn meanwhile at
+  once, so a frame shows whole. A native bitmap has nothing to hold back.
+- `SCREENSYNC` (`KERNAL_GFX_SYNC`) waits for the next tick: QEMU's
   standard VGA has no vertical blank interrupt, so the tick is the frame.
-- Pages: a bitmap has 1 to 256 pages of the same size, one after another
-  in the bitmap's memory, each starting on a 4 KiB page. The screen
-  registers name the work page (where the kernel's text goes) and the
-  visible page, which the tick takes at its start, so a page shows from
-  the next frame on, whole. The pages of a native bitmap of more than one
-  lie in RAM, and the tick copies the visible page's rows that changed to
-  VRAM. Moving the card's start from page to page would copy nothing, but
-  flickers: QEMU's window goes on reading the page it showed last, while
-  the program already draws the next picture on it, and QEMU's VGA has no
-  vertical blank to wait for.
-  `SCREENCOPY` copies the pixels of one page onto another in the
-  program itself, the pages being its memory; `KERNAL_TEXT_COPY` copies
-  the text printed on the page, which the KERNAL keeps.
+- Pages: a bitmap has 1 to 256 pages of one size, one after another in its
+  memory, each on a 4 KiB boundary. The screen registers name the work
+  page (where the kernel's text goes) and the visible page, which the tick
+  takes at its start, so a page shows whole from the next frame on. A
+  native bitmap with several pages keeps them in RAM, and the tick copies
+  the visible page's changed rows to VRAM. Moving the card's start from
+  page to page would copy nothing but flickers: QEMU's window keeps
+  reading the page it showed last while the program draws the next picture
+  on it, and there is no vertical blank to wait for.
+  `SCREENCOPY` copies one page's pixels onto another in the program
+  itself (the pages are its memory); `KERNAL_TEXT_COPY` copies the text
+  printed on the page, which the KERNAL keeps.
 
 ## Each program its own screen
 

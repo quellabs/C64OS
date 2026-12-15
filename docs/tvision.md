@@ -250,26 +250,22 @@ picks one with `tv_set_style` before `tv_program_init` (the desktop and
 the scroll bars take their characters when they are made); without one it
 gets the classic style.
 
-- `tv_style_classic` is Turbo Vision's look. Its theme is Turbo Vision's
-  application palette (`cpAppColor`) with the EGA's 16 colours: a
-  blue-on-grey shaded desktop, blue, cyan and grey windows, grey dialogs,
-  green buttons with a shadow, cyan check boxes, radio buttons and lists,
-  and a grey menu bar and status line with red shortcuts and a green
-  selection. The selected window has a double frame; shadows are dark,
-  two columns wide.
-- `tv_style_workbench` is a look in the manner of Amiga Workbench 1.3,
-  in its four colours: blue, white, black and orange. The desktop is
-  plain blue. Window frames are Turbo Vision's, white on blue, with
-  orange icons. Scroll
-  bars have a dotted track (`0xB0`) and a white knob. Buttons are white
-  with blue text, starting and ending half a cell in (`0xDE` and
-  `0xDD`), with no shadow: the focused one has a triangle inside each
-  end, and a pressed one turns orange. Menus are white with blue items
-  and black shortcut letters; dialogs have orange ones. Whatever is
-  chosen (a menu item, selected text, the focused list item) is in the
-  complement of its colours, black on orange or orange on black, as
-  Intuition shows it. Menu boxes have their frame on their edge, and
-  nothing casts a shadow.
+- `tv_style_classic`: Turbo Vision's look, its application palette
+  (`cpAppColor`) in the EGA's 16 colours. Blue-on-grey shaded desktop;
+  blue, cyan and grey windows; grey dialogs; green buttons with a shadow;
+  cyan check boxes, radio buttons and lists; grey menu bar and status line
+  with red shortcuts and a green selection. The selected window has a
+  double frame; shadows are dark, two columns wide.
+- `tv_style_workbench`: Amiga Workbench 1.3, in its four colours (blue,
+  white, black, orange). Plain blue desktop. Turbo Vision's window frames,
+  white on blue, with orange icons. Scroll bars: dotted track (`0xB0`),
+  white knob. Buttons: white with blue text, starting and ending half a
+  cell in (`0xDE`, `0xDD`), no shadow; the focused one has a triangle
+  inside each end, a pressed one turns orange. Menus: white, blue items,
+  black shortcut letters (orange in dialogs). Whatever is chosen (menu
+  item, selected text, focused list item) is in its colours' complement,
+  black on orange or orange on black, as in Intuition. Menu boxes have
+  their frame on their edge; nothing casts a shadow.
 
 A program can make a style of its own: a `tv_style_t` with its own
 characters and a theme function that fills the theme with

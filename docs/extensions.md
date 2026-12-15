@@ -124,7 +124,7 @@ it, its name and version.
 the kernel, like the Amiga's `SysBase`. It has a version (`api` in the
 tag): entries are only ever added at the end, like the KERNAL jump table,
 and the kernel refuses an extension built for a version it does not have.
-Version 2 has:
+Version 6 has:
 
 | Group | Entries |
 |---|---|
@@ -211,6 +211,7 @@ Every subsystem has its commands:
 |---|---|---|
 | block (`drives.c`) | `CMD_READ`, `CMD_WRITE`, `CMD_FLUSH` | a drive was added, with its size and model |
 | input | none yet (later: keyboard lights) | a keyboard was found; key presses; which keys are down; a mouse was found, how it moves and its buttons |
+| sound (`src/drivers/sound`) | none: the KERNAL writes into the extension's buffer | sound hardware was found: its buffer, and the frame it plays now |
 | USB, to a host controller | `CMD_USB_CONTROL`, `CMD_USB_BULK_OPEN`, `CMD_USB_BULK_IN`, `CMD_USB_BULK_OUT`, `CMD_USB_INTERRUPT_OPEN`, `CMD_USB_INTERRUPT_IN`; from a hub's extension `CMD_USB_SET_HUB`, `CMD_USB_ATTACH` (set up the device on a hub port) | a device was given an address |
 | display (docs/display.md) | `CMD_DISPLAY_SET_MODE`, `CMD_DISPLAY_PALETTE` | a card was found: where VRAM is, how large, the largest mode |
 
@@ -224,17 +225,17 @@ An extension in ring 0 can do anything; a bad one can crash the machine. The
 kernel limits the damage it can do by accident, not by design:
 
 - it loads extensions only from `\EXTENSIONS\` on the boot volume;
-- it refuses an extension built for a newer API version;
-- it maps an extension's code read-only and executable, its data writable and
-  not executable (read-only pages hold in ring 0 too, CR0.WP; not
-  executable needs a processor with NX, which all recent ones have);
-- a crash in an extension's code shows its name, version and the
-  offset in its image on the panic screen: `IN NVME 1.0 AT +00001234`.
+- it refuses one built for a newer API version;
+- it maps code read-only and executable, data writable and not executable
+  (read-only holds in ring 0 too, CR0.WP; not executable needs NX, which
+  all recent processors have);
+- a crash in an extension shows its name, version and offset in its image
+  on the panic screen: `IN NVME 1.0 AT +00001234`.
 
 Moving extensions to ring 3, as macOS did with DriverKit, needs what the
 openness design leaves for later: device registers mapped into programs,
-interrupts delivered to ring 3, an IOMMU to keep DMA in bounds, and
-multitasking. The requests are made for that day: a request can be copied
+interrupts delivered to ring 3, and an IOMMU to keep DMA in bounds
+(multitasking, also needed, is there since milestone 5). The requests are made for that day: a request can be copied
 into another address space and its reply copied back, so a ring-3 extension
 would get the same requests through the same `begin_io`.
 
@@ -249,13 +250,13 @@ one.
 
 ## Order of work
 
-1. **Requests**: done. The block and USB subsystems with their commands.
+1. **Requests**: done. Block and USB subsystems with their commands.
 2. **Tags and matching**: done. The kernel walks PCI and USB and binds by
-   matching instead of a fixed start-up order.
-3. **The extension API**: done. Extensions call the kernel only through the
-   table.
-4. **Extension files**: done for the six extensions, and the Bochs VBE
-   extension came as a seventh (docs/display.md).
-5. **Later:** `SHOW DEVICES`, devices plugged in while the machine runs,
-   loading an extension then, interrupts, the kernel log, ring-3 extensions,
-   and extensions that serve no hardware.
+   matching, not a fixed start-up order.
+3. **The extension API**: done. Extensions reach the kernel only through
+   the table.
+4. **Extension files**: done, nine so far: the first six, then
+   `BOCHSVBE.KXT` (docs/display.md), `HDAUDIO.KXT` and `USBMOUSE.KXT`.
+5. **Later:** `SHOW DEVICES`, devices plugged in while running (and loading
+   an extension then), interrupts, the kernel log, ring-3 extensions,
+   extensions that serve no hardware.

@@ -12,9 +12,9 @@ x86-64 splits the address space into a lower half (from `0`) and an upper half
 ## Lower half: the public map
 
 What programs see. These addresses are part of the OS's interface: once
-published, an address does not move. Each task (one program running on its
-own; only one so far) has a lower half of its own: the same addresses, with
-its own memory behind them.
+published, an address does not move. Each task (a screen's BASIC and the
+program it runs; see "More than one screen") has a lower half of its own:
+the same addresses, with its own memory behind them.
 
 | Address | Size | What | Status |
 |---|---|---|---|
@@ -28,7 +28,7 @@ its own memory behind them.
 | `0x04000000` | 192 MiB | Reserved (programs were here until December 2026) | |
 | `0xD0000000` | up to 256 MiB | Bitmap | done |
 | `0xE0000000` | 256 MiB | Reserved (the framebuffer was here until December 2026) | |
-| `0xF0000000` | 1 MiB | Device registers | later (milestone 3+) |
+| `0xF0000000` | 1 MiB | Device registers | later |
 | `0x100000000` | as much as RAM allows | The running `.PRG`: its code and data, then its heap, growing up | done |
 | `0x400000000000` | the file's size | A `.PRG` file while it is loaded (kernel only) | done |
 | up to `0x7FFFFFFFF000` | 1 MiB, or as the program asks | The `.PRG`'s stack, growing down | done |
@@ -74,8 +74,8 @@ meanwhile; when the program ends, the area is BASIC's again.
 
 ### Programs: from 4 GiB
 
-The one program (`.PRG`) that runs at a time, like CP/M's transient program
-area, but with no fixed size: a program can use as much memory as the PC
+The one program (`.PRG`) that runs at a time on a screen, like CP/M's
+transient program area, but with no fixed size: a program can use as much memory as the PC
 has. (Until December 2026 programs had 192 MiB at `0x04000000`, however
 much RAM there was.)
 
@@ -86,22 +86,20 @@ much RAM there was.)
                                      the file while it loads
 ```
 
-- **The public map stays as it is.** The screen registers, text memory,
-  the jump table, the BASIC area, BASIC's code and the bitmap keep their
-  fixed addresses below 4 GiB.
-- **A program's code and data start at 4 GiB** (`0x100000000`), as much
-  of them as the file holds: they may reach as far as 64 TiB.
-- **Its heap follows directly after them, and grows upwards** with
-  `k_mem_grow`, as far as the PC's RAM allows.
-- **Its stack ends at `0x7FFFFFFFF000`**, just under the top of the lower
-  half (128 TiB), and grows downwards, with an unmapped guard page below
-  it. It is 1 MiB unless the program asks for more (below).
-- Between heap and stack lies about 128 TiB of address space, so they can
-  never meet: the only limit is the RAM.
-- **While a program is loaded,** its file lies at `0x400000000000`
-  (64 TiB), in pages that only the KERNAL can reach and that are freed
-  before the program starts.
-- `0x04000000` to `0x10000000` is empty, and stays reserved.
+- **The public map stays below 4 GiB**, at its fixed addresses: screen
+  registers, text memory, jump table, BASIC area, BASIC's code, bitmap.
+- **Code and data start at 4 GiB** (`0x100000000`), as much as the file
+  holds, up to 64 TiB.
+- **The heap follows directly and grows up** with `k_mem_grow`, as far as
+  RAM allows.
+- **The stack ends at `0x7FFFFFFFF000`**, just under the top of the lower
+  half (128 TiB), and grows down, with an unmapped guard page below. It is
+  1 MiB unless the program asks for more (below).
+- About 128 TiB lies between heap and stack, so they never meet: the only
+  limit is the RAM.
+- **While a program loads,** its file lies at `0x400000000000` (64 TiB),
+  in pages only the KERNAL can reach, freed before the program starts.
+- `0x04000000` to `0x10000000` is empty and stays reserved.
 
 Programs are linked at `0x100000000`. Addresses that high do not fit in
 32 bits, so their code is compiled position-independent (`-fpie`, see
@@ -180,33 +178,31 @@ memory the current bitmap uses is mapped.
 
 - **Registers** (`0x00001000`, 32-bit each): `+0x00` mode (0 text, 1
   bitmap), `+0x04` border colour, `+0x08`/`+0x0C` cursor column and row,
-  `+0x10` cursor on, then read-only: `+0x14` columns, `+0x18` rows,
+  `+0x10` cursor on; read-only: `+0x14` columns, `+0x18` rows,
   `+0x1C`/`+0x20` bitmap width and height (height 0: no bitmap), `+0x24`
-  bitmap depth (8, 16 or 32 bits per pixel), `+0x28` bitmap pitch (bytes per
-  row), `+0x2C` pages, `+0x30` page size (bytes from one page to the
-  next), then writable again: `+0x34` the work page (where the kernel's
-  text goes), `+0x38` the visible page (shown from the next frame on). The
-  kernel puts the read-only ones back if they are written, and a page
-  number there is no page for. At
-  `+0x100`: the palette, 256 colours as `0x00RRGGBB`, used by an 8-bit
-  bitmap; it starts as the VGA's (and FreeBASIC's) default, and writing an
-  entry changes that colour on screen.
+  depth (8, 16 or 32 bits per pixel), `+0x28` pitch (bytes per row),
+  `+0x2C` pages, `+0x30` page size (bytes from page to page); writable
+  again: `+0x34` work page (where the kernel's text goes), `+0x38` visible
+  page (shown from the next frame on). The kernel restores read-only ones
+  that are written, and a page number with no page. `+0x100`: the palette,
+  256 colours as `0x00RRGGBB` for an 8-bit bitmap, starting as the VGA's
+  (and FreeBASIC's) default; writing an entry changes that colour on
+  screen.
 - **Text memory** (`0x00010000`): one 16-byte cell per character, row by
   row: `+0` character code (0-255, code page 437; others show `?`), `+4`
   text colour, `+8` background colour, `+12` reserved (0). Cell (column,
   row) is at `0x00010000 + (row * columns + column) * 16`.
-- **Bitmap** (`0xD0000000`): `height` rows of `pitch` bytes, top row first;
-  page `n` at `0xD0000000 + n * page size`.
-  A program picks its size (8 to 4096 pixels each way) and depth with
-  `k_gfx_set`, like FreeBASIC's `SCREENRES`; it starts at 8x8 pixels per
-  text cell, 32 bits. A pixel is, by depth: 32 bits `0x00RRGGBB`; 16 bits
-  RGB565; 8 bits an index into the palette. Today the kernel scales the
-  bitmap up to fill the text area, by a whole factor where it fits (320x200
-  shows 3 times as large on a 1280x800 screen), and shrinks one larger than
-  the screen; the border fills the rest. With a display extension (QEMU's
-  standard VGA), a bitmap set with `SCREEN` or `SCREENRES` that the card
-  can show is a real video mode of its own: it fills the whole screen, and
-  `0xD0000000` is the card's memory, write-combining (docs/display.md).
+- **Bitmap** (`0xD0000000`): `height` rows of `pitch` bytes, top row
+  first; page `n` at `0xD0000000 + n * page size`. A program sets size (8
+  to 4096 pixels each way) and depth with `k_gfx_set`, like FreeBASIC's
+  `SCREENRES`; it starts at 8x8 pixels per text cell, 32 bits. Pixels: 32
+  bits `0x00RRGGBB`, 16 bits RGB565, 8 bits a palette index. The kernel
+  scales the bitmap to fill the text area, by a whole factor where it fits
+  (320x200 shows 3 times as large on 1280x800), shrinks one larger than
+  the screen, and fills the rest with the border. With a display extension
+  (QEMU's standard VGA), a `SCREEN` or `SCREENRES` bitmap the card can
+  show is a real video mode: it fills the screen, and `0xD0000000` is the
+  card's memory, write-combining (docs/display.md).
 
 There is one text mode and any number of graphics modes. The mode register
 picks which of text memory and the bitmap is shown; the other keeps its

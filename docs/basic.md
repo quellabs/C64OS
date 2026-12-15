@@ -14,8 +14,8 @@ for later.
 
 There are two ways to use BASIC:
 
-- **At `READY.`**: one line runs at once. A line may hold several statements
-  separated by colons, including one-line loops and `IF`s:
+- **At `READY.`**: a line runs at once. It may hold several statements
+  separated by colons, one-line loops and `IF`s too:
 
   ```basic
   PRINT "HELLO"
@@ -24,16 +24,15 @@ There are two ways to use BASIC:
   ```
 
   Variables are declared as in a program (see "Declaring variables") and
-  keep their values between lines; `NEW` forgets them. A block that would continue on
-  the next line (a multi-line `IF`, `SUB`, `DO`, ...) is refused with
+  keep their values between lines; `NEW` forgets them. A block that goes
+  on to the next line (a multi-line `IF`, `SUB`, `DO`, ...) is
   `?BLOCK NOT ALLOWED AT READY ERROR`: programs live in files.
 
-- **In a file**: a program is a plain text file ending in `.BAS`, written in
-  an editor (an editor program comes later; until then, on the PC).
-  `LOAD "GUESS.BAS"` reads the file into memory, as it is; nothing is
-  checked yet. `RUN` runs the loaded program. It first checks and
-  translates the whole program, so a typing error anywhere in it is
-  reported before the first line runs, with the file and line:
+- **In a file**: a program is a plain text file ending in `.BAS`, written
+  in an editor (`EDIT.PRG`, or one on the PC). `LOAD "GUESS.BAS"` reads
+  the file into memory as it is, unchecked. `RUN` first checks and
+  translates the whole program, then runs it, so a typing error anywhere
+  is reported before the first line runs, with the file and line:
 
   ```text
   READY.
@@ -43,10 +42,10 @@ There are two ways to use BASIC:
   ?SYNTAX ERROR IN GUESS.BAS LINE 12
   ```
 
-  `RUN` starts from the beginning every time, as often as you like. When the
-  program ends, `READY.` comes back. The program's variables are gone; those
-  of the prompt are as they were. `LOAD` replaces the program in memory;
-  `NEW` removes it, and forgets the prompt's variables too.
+  `RUN` starts from the beginning every time. When the program ends,
+  `READY.` comes back: the program's variables are gone, the prompt's as
+  they were. `LOAD` replaces the program in memory; `NEW` removes it and
+  the prompt's variables.
 
 `LOAD` takes the whole file name, extension included: `LOAD "GUESS.BAS"`
 loads a BASIC program, `LOAD "HELLO.PRG"` a native program (see
@@ -107,16 +106,16 @@ END SUB
 ### Lines, case and comments
 
 - One statement per line, or several separated by `:`. A line ending in
-  ` _` continues on the next one. An error in an operation spread over
-  such lines is reported, as in FreeBASIC, on the line of what follows
-  its last operand (`x = 1 + _` then `"a"`: the second line).
-- **Case does not matter**: `PRINT`, `print` and `Print` are the same
-  keyword, and `Score` and `SCORE` the same variable.
-- Comments: `'` or `REM` to the end of the line; `/'` ... `'/` around a block
-  of lines.
+  ` _` continues on the next. An error in an operation spread over such
+  lines is reported, as in FreeBASIC, on the line of what follows its
+  last operand (`x = 1 + _` then `"a"`: the second line).
+- **Case does not matter**: `PRINT`, `print` and `Print` are one
+  keyword, `Score` and `SCORE` one variable.
+- Comments: `'` or `REM` to the end of the line; `/'` ... `'/` around a
+  block of lines.
 - `#INCLUDE "UTILS.BAS"` reads another file in at that point, so programs
   can share code (see [The preprocessor](#the-preprocessor)). An error in
-  an included file names that file: `?SYNTAX ERROR IN UTILS.BAS LINE 3`.
+  an included file names it: `?SYNTAX ERROR IN UTILS.BAS LINE 3`.
 
 ### Names
 
@@ -200,21 +199,20 @@ TYPEOF(x)`, `CAST(TYPEOF(x), 1)`, `SIZEOF(TYPEOF(x))`, a parameter's or
 result's type, a field's. As in FreeBASIC:
 
 - `x` may be a type (`TYPEOF(INTEGER)`, `TYPEOF(T)` of a `TYPE` or
-  `ENUM`); a variable, array (its elements), field or `CONST`, whose
-  type is the one declared (a `STRING * 4` stays one); or any other
-  expression, whose type is its value's: `TYPEOF(1.5)` is a `DOUBLE`,
-  `TYPEOF(b + b)` of a `BYTE` `b` an `INTEGER`, `TYPEOF("ab")` a
-  `ZSTRING * 3`.
+  `ENUM`); a variable, array (its elements), field or `CONST`, of its
+  declared type (a `STRING * 4` stays one); or any other expression, of
+  its value's type: `TYPEOF(1.5)` is a `DOUBLE`, `TYPEOF(b + b)` of a
+  `BYTE` `b` an `INTEGER`, `TYPEOF("ab")` a `ZSTRING * 3`.
 - Of a pointer (`TYPEOF(p)`, `TYPEOF(@n)`) it is a pointer to the same
-  type, `CONST` kept; `TYPEOF(x) PTR` points to `x`'s type, so with `p`
-  an `INTEGER PTR` it is an `INTEGER PTR PTR`.
+  type, `CONST` kept; `TYPEOF(x) PTR` points to `x`'s type: with `p` an
+  `INTEGER PTR`, an `INTEGER PTR PTR`.
 - `TYPEOF(s) * n` of a string type is that string with length n; of any
   other `?SYNTAX ERROR`. `CONST TYPEOF(...)` is `?EXPECTED IDENTIFIER
   ERROR`, `TYPEOF(CONST INTEGER)` a `CONST INTEGER`.
-- Names in `x` are looked up where `TYPEOF` is written, so they must be
-  declared above it (`DIM x AS TYPEOF(x)` is `?VARIABLE NOT DECLARED
-  ERROR`). `TYPEOF` alone, as a value, is `?EXPECTED END-OF-LINE ERROR`
-  (`PRINT TYPEOF(1)`), and `TYPEOF` is no name a program may declare.
+- Names in `x` are looked up where `TYPEOF` stands, so must be declared
+  above it (`DIM x AS TYPEOF(x)` is `?VARIABLE NOT DECLARED ERROR`).
+  `TYPEOF` as a value is `?EXPECTED END-OF-LINE ERROR` (`PRINT
+  TYPEOF(1)`); a program may not declare the name `TYPEOF`.
 
 In a procedure's parameters, `TYPEOF` is resolved where the procedure
 stands, as in FreeBASIC, outside it: a parameter's type sees no
@@ -229,57 +227,55 @@ that take it), and defines a `DECLARE` that says `INTEGER`.
 
 Numbers behave as in FreeBASIC:
 
-- A value put into a whole-number variable is rounded (halves to the even
-  one: 2.5 becomes 2) and keeps the bits the type holds, without an error:
-  `300` in a `BYTE` is `44`, `-1` in a `UBYTE` is `255`, and
+- A value put into a whole-number variable is rounded (halves to even:
+  2.5 becomes 2) and keeps the bits the type holds, without an error:
+  `300` in a `BYTE` is `44`, `-1` in a `UBYTE` `255`,
   `9223372036854775807 + 1` is `-9223372036854775808`. A floating-point
   number too big for the type becomes what the processor makes of it
   (`-9223372036854775808` for an `INTEGER`).
-- An operator works on `INTEGER` or `UINTEGER` at least (two `BYTE`s add up
-  to an `INTEGER`: `100 + 100` is `200`), on a `DOUBLE` or `SINGLE` when
-  either side is one, and on the unsigned type when either side is one
-  (`u > -1` is false for a `UINTEGER u`). `/` and `^` always work on
-  floating-point numbers, `\`, `MOD`, `AND` and the other bitwise
-  operators on whole numbers. Minus in front of an unsigned number gives a
-  signed one.
-- A floating-point calculation is never an error: `1 / 0` is an infinity,
-  printed `1.#INF` (`-1.#INF` below zero), and one with no value, such as
-  `0 / 0` or `SQR(-1)`, is printed `-1.#IND` or `1.#QNAN`, as FreeBASIC on
-  Windows prints them. `\` or `MOD` by 0 is `?DIVISION BY ZERO ERROR`, and
-  by a constant 0 found before the program runs.
-- `PRINT` puts a space in front of a number that is not negative, where its
-  sign would go; an unsigned number has none, so it gets no space.
+- An operator works on at least `INTEGER` or `UINTEGER` (two `BYTE`s add
+  to an `INTEGER`: `100 + 100` is `200`), on a `DOUBLE` or `SINGLE` or
+  an unsigned type when either side is one (`u > -1` is false for a
+  `UINTEGER u`). `/` and `^` always work on floating-point numbers; `\`,
+  `MOD`, `AND` and the other bitwise operators on whole numbers. Minus in
+  front of an unsigned number gives a signed one.
+- Floating-point maths is never an error: `1 / 0` is an infinity, printed
+  `1.#INF` (`-1.#INF` below zero); a result with no value, such as `0 / 0`
+  or `SQR(-1)`, prints `-1.#IND` or `1.#QNAN`, as FreeBASIC on Windows
+  does. `\` or `MOD` by 0 is `?DIVISION BY ZERO ERROR`, found before the
+  program runs for a constant 0.
+- `PRINT` puts a space before a number that is not negative, where its
+  sign would go; an unsigned number has no sign, so no space.
 
 A `BOOLEAN` is FreeBASIC's:
 
-- `TRUE` and `FALSE` are its constants; they are names, not keywords, and
-  a program may declare its own with `CONST` (`CONST TRUE = -1`), but not
-  use them for anything else.
-- `PRINT`, `STR`, `&` and `WRITE` show it as `true` or `false` (with no
-  space in front). As a number it is -1 or 0: a number put into it is
-  `true` unless it is 0, and it put into a number is -1 or 0.
+- `TRUE` and `FALSE` are its constants: names, not keywords. A program
+  may declare its own with `CONST` (`CONST TRUE = -1`), but not use them
+  otherwise.
+- `PRINT`, `STR`, `&` and `WRITE` show it as `true` or `false` (no space
+  in front). As a number it is -1 or 0: a number put into it is `true`
+  unless 0, and it put into a number is -1 or 0.
 - `NOT`, `AND`, `OR`, `XOR`, `EQV`, `IMP`, `ANDALSO`, `ORELSE`, `=` and
   `<>` of two `BOOLEAN`s give a `BOOLEAN`; with a number on one side they
-  work on the numbers (`TRUE AND 1` is 1). Any other operator, a `FOR`
-  loop's variable, and the functions on numbers (`ABS`, `SQR`, ...) take
+  work on the numbers (`TRUE AND 1` is 1). Other operators, a `FOR`
+  loop's variable and the functions on numbers (`ABS`, `SQR`, ...) take
   no `BOOLEAN`: `?TYPE MISMATCH ERROR` or `?INVALID DATA TYPES ERROR`, as
   in fbc. A comparison is still an `INTEGER`, -1 or 0 (`(1 = 1) = TRUE`
   is `true`).
-- `CBOOL(x)` converts to it; a string is `true` when it is `"true"` (in
-  any case), or a number other than 0 (`CBOOL("2")`), as `READ`, `INPUT`
-  and `INPUT #` read one.
+- `CBOOL(x)` converts to it; a string is `true` when it is `"true"` (any
+  case) or a number other than 0 (`CBOOL("2")`), as `READ`, `INPUT` and
+  `INPUT #` read one.
 
 Fixed-length strings are FreeBASIC's:
 
 - `DIM s AS STRING * 5` holds 5 characters: a longer string put into it
   keeps its first 5, a shorter one is padded with 0 characters
-  (`CHR(0)`). `ZSTRING * 5` holds 4 and the 0 character that ends them; a
-  string put into it keeps only what comes before its first 0 character.
-  The length is a constant expression, 1 or more, rounded to a whole
-  number (`STRING * 2.7` holds 3); one that is not constant is
-  `?EXPECTED CONSTANT ERROR`, 0 or less `?SYNTAX ERROR`. In `DIM s AS
-  STRING * 5 = "hello"` the `=` gives the starting value; a comparison
-  in the length goes in parentheses.
+  (`CHR(0)`). `ZSTRING * 5` holds 4 and the ending 0 character; a string
+  put into it keeps only what precedes its first 0 character. The length
+  is a constant expression, 1 or more, rounded (`STRING * 2.7` holds 3);
+  one not constant is `?EXPECTED CONSTANT ERROR`, 0 or less `?SYNTAX
+  ERROR`. In `DIM s AS STRING * 5 = "hello"` the `=` gives the starting
+  value; a comparison in the length goes in parentheses.
 - Read, a `STRING * n` stops at its first 0 character, as `&`, `+`,
   comparisons, `SELECT CASE`, `PRINT USING` and putting it into another
   string read it: after `s = "ab"`, `s = "ab"` is true and `s & "!"` is
@@ -287,29 +283,29 @@ Fixed-length strings are FreeBASIC's:
   `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `ASC`, `STR`, `VAL` and the like),
   `PRINT` and `WRITE` take all n characters, as fbc hands them to its
   run-time functions: `LEN(s)` is n, `MID(s, 2)` has the 0 characters
-  too, and `PRINT s` prints them. `RTRIM` and `TRIM` drop 0 characters at
-  the end along with spaces, of any string, as in fbc. A `ZSTRING * n`
-  always stops at its 0 character: `LEN(z)` is the length of its text.
-- They may be variables, arrays, a `TYPE`'s fields and its `STATIC`
-  fields; `TYPE Name AS STRING * 8` names one. A `TYPE` with them still
-  takes `(...)` starting values, as their text is held in its records. A
-  `REDIM` of an array of them keeps its length, whatever it says, but not
-  another kind of string (`?DUPLICATED DEFINITION ERROR`). `CONST` cannot
-  have one (`?INVALID DATA TYPES ERROR`), nor `CAST` (`CAST(STRING * 3,
-  x)`); `CAST(ZSTRING * n, x)` takes a string in quotes, a string `CONST`
+  too, `PRINT s` prints them. `RTRIM` and `TRIM` drop trailing 0
+  characters with the spaces, of any string, as in fbc. A `ZSTRING * n`
+  always stops at its 0 character: `LEN(z)` is its text's length.
+- They may be variables, arrays, a `TYPE`'s fields and `STATIC` fields;
+  `TYPE Name AS STRING * 8` names one. A `TYPE` with them still takes
+  `(...)` starting values, as its records hold their text. A `REDIM` of
+  an array of them keeps its length, whatever it says, but not another
+  kind of string (`?DUPLICATED DEFINITION ERROR`). Neither `CONST`
+  (`?INVALID DATA TYPES ERROR`) nor `CAST` (`CAST(STRING * 3, x)`) takes
+  one; `CAST(ZSTRING * n, x)` takes a string in quotes, a string `CONST`
   or a `ZSTRING * n` as it is, anything else is `?TYPE MISMATCH ERROR`.
 - A `STRING * n` passed to a `BYREF STRING` parameter is copied into a
-  `STRING` of the procedure's, and what the procedure leaves there is put
-  back into it when the call ends; a `ZSTRING * n`'s is lost, as in fbc.
-  `SWAP` with one fits each value to where it goes. A parameter cannot be
-  one (`?FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED) ERROR`,
-  or `?ILLEGAL SPECIFICATION ERROR` for `BYVAL` or through a `TYPE`
-  alias), but an array parameter may be of `ZSTRING * n`, given an array
-  of `ZSTRING * n` of the same n (`?TYPE MISMATCH ERROR` else); a
-  `FUNCTION` cannot give one (`?FIXED-LEN STRINGS CANNOT BE RETURNED FROM
-  FUNCTIONS ERROR`). `ZSTRING` without a length is only what a pointer
-  points to (`ZSTRING PTR`, see Pointers); anything else of it is
-  `?EXPECTED POINTER ERROR`. `*` after any other type is `?SYNTAX ERROR`.
+  `STRING` of the procedure's, and what is left there is put back when
+  the call ends; a `ZSTRING * n`'s is lost, as in fbc. `SWAP` with one
+  fits each value to where it goes. A parameter cannot be one
+  (`?FIXED-LENGTH STRING COMBINED WITH BYREF (NOT SUPPORTED) ERROR`, or
+  `?ILLEGAL SPECIFICATION ERROR` for `BYVAL` or through a `TYPE` alias),
+  but an array parameter may be of `ZSTRING * n`, given such an array of
+  the same n (else `?TYPE MISMATCH ERROR`); a `FUNCTION` cannot return
+  one (`?FIXED-LEN STRINGS CANNOT BE RETURNED FROM FUNCTIONS ERROR`).
+  `ZSTRING` without a length is only what a pointer points to (`ZSTRING
+  PTR`, see Pointers); any other use is `?EXPECTED POINTER ERROR`. `*`
+  after any other type is `?SYNTAX ERROR`.
 
 Records of your own, made of these, are declared with `TYPE` (see
 "Records" below).
@@ -602,109 +598,107 @@ map(1) = here                     ' copies the whole record
 map(1).spot.x += 1
 ```
 
-- `TYPE name ... END TYPE` lists the fields, as `DIM` does: `name AS type`,
-  `name(bounds) AS type` for an array field, several to a line
+- `TYPE name ... END TYPE` lists the fields as `DIM` does: `name AS
+  type`, `name(bounds) AS type` for an array field, several to a line
   (`x AS DOUBLE, y AS DOUBLE` or `AS DOUBLE x, y`), maybe after `DIM`. A
   field may be named as a keyword (`print AS INTEGER`, then `r.print`;
-  `end` only before `AS`, `(` or `:`), but not as an operator (`AND`,
-  `MOD`, `NEW`, `NOT`, `OR`, `XOR`). A field's type is any of
-  the types above, or another `TYPE`. A `TYPE` may be used above where
-  it is written, like a `SUB`, but not typed at `READY.`.
-- A field of a whole-number type or `BOOLEAN` may be a bit field, as in
-  FreeBASIC: `name : bits AS type` (or `AS type name : bits`) takes only
-  so many bits (see [Bit fields](#bit-fields)).
-- `TYPE name FIELD = n` (after `EXTENDS base`, if there is one) says how
-  tightly FreeBASIC packs the fields in memory. It changes nothing here,
-  but `n` must be a number known before the program runs (`?EXPECTED
-  CONSTANT ERROR`), as in fbc.
-- A `TYPE` may stand in a block (`SCOPE`, `IF`, a loop) or in a `SUB` or
-  `FUNCTION`, as in FreeBASIC: only that block sees it, and a `TYPE` of a
+  `end` only before `AS`, `(` or `:`), not as an operator (`AND`, `MOD`,
+  `NEW`, `NOT`, `OR`, `XOR`). Its type is any type above or another
+  `TYPE`. Like a `SUB`, a `TYPE` may be used above where it is written;
+  it cannot be typed at `READY.`.
+- A whole-number or `BOOLEAN` field may be a bit field, as in FreeBASIC:
+  `name : bits AS type` (or `AS type name : bits`) takes only so many
+  bits (see [Bit fields](#bit-fields)).
+- `TYPE name FIELD = n` (after `EXTENDS base`, if any) says how tightly
+  FreeBASIC packs the fields. It changes nothing here, but `n` must be
+  known before the program runs (`?EXPECTED CONSTANT ERROR`), as in fbc.
+- A `TYPE` may stand in a block (`SCOPE`, `IF`, a loop) or a `SUB` or
+  `FUNCTION`, as in FreeBASIC: only there is it seen, and a `TYPE` of a
   name already seen there is `?DUPLICATED DEFINITION ERROR`. Such a `TYPE`
-  cannot have member procedures, nor anything that needs a constructor or
-  destructor: a `STRING` field, a field with a starting value, an array
-  field sized later, a field of such a `TYPE`, or `EXTENDS OBJECT`
-  (`?OBJECTS WITH DEFAULT [CON|DE]STRUCTORS OR METHODS ARE ONLY ALLOWED IN
-  THE MODULE LEVEL ERROR` at its `END TYPE`), nor `STATIC` fields.
+  has no member procedures, no `STATIC` fields and nothing that needs a
+  constructor or destructor: a `STRING` field, a field with a starting
+  value, an array field sized later, a field of such a `TYPE`, or
+  `EXTENDS OBJECT` (`?OBJECTS WITH DEFAULT [CON|DE]STRUCTORS OR METHODS
+  ARE ONLY ALLOWED IN THE MODULE LEVEL ERROR` at its `END TYPE`).
 - A `TYPE`'s name is apart from other names, as in FreeBASIC: `DIM r AS
-  R` is allowed, and so is a `CONST`, `SUB`, `FUNCTION` or label of a
+  R` is allowed, as is a `CONST`, `SUB`, `FUNCTION` or label of a
   `TYPE`'s name, or a `TYPE` named `true`. A `TYPE` with member
   procedures, constructors, operators, `STATIC` fields, `CONST`s or a
-  base (`EXTENDS`) keeps its name to itself below where it is written:
-  a variable, `CONST`, parameter or label of that name there is
-  `?DUPLICATED DEFINITION ERROR`, a `SUB` or `FUNCTION` `?EXPECTED PERIOD
-  ('.') ERROR` (FreeBASIC reads the name as the start of `Type.name`), and
-  so is a `DIM` where the `TYPE` has `STATIC` fields.
-- A field may have a starting value: `hp AS INTEGER = 10`. A record is made
-  with every field at its starting value, else `0`, `""` or a new record;
-  `DIM` makes it afresh, and every element of an array of records is made
-  so too. A starting value may use `CONST`s, `DIM SHARED` variables and
+  base (`EXTENDS`) keeps its name to itself below it: a variable,
+  `CONST`, parameter or label of that name there is `?DUPLICATED
+  DEFINITION ERROR`; a `SUB` or `FUNCTION`, or a `DIM` where the `TYPE`
+  has `STATIC` fields, `?EXPECTED PERIOD ('.') ERROR` (FreeBASIC reads
+  the name as the start of `Type.name`).
+- A field may have a starting value: `hp AS INTEGER = 10`. A record is
+  made with every field at its starting value, else `0`, `""` or a new
+  record; `DIM` makes it afresh, as it does each element of an array of
+  records. A starting value may use `CONST`s, `DIM SHARED` variables and
   `FUNCTION`s.
 - `record.field` reads or changes a field wherever a variable can stand:
-  in expressions, assignments (`+=` too), `INPUT`, `READ`, and as a `BYREF`
-  argument (a bit field not in `INPUT`, `READ` or as a `BYREF` argument:
-  see [Bit fields](#bit-fields)). Fields of fields and of array elements work alike:
-  `map(i).spot.x`. A field of a `FUNCTION`'s result can be read
+  expressions, assignments (`+=` too), `INPUT`, `READ`, a `BYREF`
+  argument (a bit field none of the last three: see [Bit
+  fields](#bit-fields)). Fields of fields and of array elements work
+  alike: `map(i).spot.x`. A field of a `FUNCTION`'s result can be read
   (`origin().x`), not changed.
 - `TYPE<Spot>(1, 2)` makes a record on the spot: the values go to the
-  fields in order, and fields left out are `0`. `TYPE<Spot>(here.spot)` is
-  a copy, `TYPE<Spot>()` an empty record. Where the `TYPE` is clear from
-  where the record goes (`DIM`, `=` and `+=`, an argument, `RETURN`, also
-  inside operators and `IIF` there) it can be left out:
-  `here.spot = TYPE(1, 2)`. Where a number or string goes, `TYPE(x)` is
-  just `x` (`n = TYPE(5)`; a string for a number is `?INVALID DATA TYPES
-  ERROR`, more values `?EXPECTED ')' ERROR`). Anywhere else (`PRINT`, `IF`,
-  `WITH`, `SWAP`, a `CONST`, an index, `TYPE(1, 2).x`) it is `?INCOMPLETE
-  TYPE ERROR`, as in fbc. `TYPE<Spot>()` or `TYPE()` with no values is
-  `?EXPECTED EXPRESSION ERROR`, unless the `TYPE` has a constructor, its
-  own or the one FreeBASIC makes for it (a `STRING` field, a field with a
-  starting value).
+  fields in order, fields left out are `0`. `TYPE<Spot>(here.spot)` is a
+  copy, `TYPE<Spot>()` an empty record. Where the destination makes the
+  `TYPE` clear (`DIM`, `=` and `+=`, an argument, `RETURN`, also inside
+  operators and `IIF` there) it can be left out: `here.spot = TYPE(1,
+  2)`. Where a number or string goes, `TYPE(x)` is just `x` (`n =
+  TYPE(5)`; a string for a number is `?INVALID DATA TYPES ERROR`, more
+  values `?EXPECTED ')' ERROR`). Anywhere else (`PRINT`, `IF`, `WITH`,
+  `SWAP`, a `CONST`, an index, `TYPE(1, 2).x`) it is `?INCOMPLETE TYPE
+  ERROR`, as in fbc. `TYPE<Spot>()` or `TYPE()` is `?EXPECTED EXPRESSION
+  ERROR` unless the `TYPE` has a constructor, its own or the one
+  FreeBASIC makes for it (a `STRING` field, a field with a starting
+  value).
 - `TYPE<type> value` for a type that is no `TYPE` (`INTEGER`, `STRING`,
   an alias of one, an `ENUM`) is the value as it would start a variable
   of that type: `TYPE<BYTE>(300)` is `44`, `TYPE<BOOLEAN>(1)` true. As in
   FreeBASIC the value is a whole expression, its parentheses its own:
   `TYPE<UBYTE>(255) + 1` is `0`, `TYPE<LONG> 5` is `5`. A string for a
-  number or the other way round is `?INVALID DATA TYPES ERROR`, as is
-  `TYPE<ANY>`; a `STRING * n` or `ZSTRING * n` is `?TYPE MISMATCH
-  ERROR`. It is no constant (in a `CONST`: `?EXPECTED CONSTANT ERROR`)
-  and no variable (`TYPE<INTEGER>(n) = 3` and `SWAP` of it are `?INVALID
-  DATA TYPES ERROR`).
-- As in FreeBASIC, a `TYPE` may be named as a keyword that is not reserved:
-  the name of a built-in statement or function (`TYPE print`, then
-  `DIM x AS print`). Other keywords (`TYPE TO`, `TYPE INTEGER`), a number
-  or nothing are `?EXPECTED IDENTIFIER ERROR`.
+  number or the reverse is `?INVALID DATA TYPES ERROR`, as is
+  `TYPE<ANY>`; a `STRING * n` or `ZSTRING * n` `?TYPE MISMATCH ERROR`. It
+  is no constant (in a `CONST`: `?EXPECTED CONSTANT ERROR`) and no
+  variable (`TYPE<INTEGER>(n) = 3` and `SWAP` of it are `?INVALID DATA
+  TYPES ERROR`).
+- As in FreeBASIC, a `TYPE` may be named as an unreserved keyword, the
+  name of a built-in statement or function (`TYPE print`, then `DIM x AS
+  print`). Other keywords (`TYPE TO`, `TYPE INTEGER`), a number or
+  nothing are `?EXPECTED IDENTIFIER ERROR`.
 - As a starting value, a record's fields can be written in parentheses,
   `DIM s AS Spot = (1, 2)`, `(1)` for the first field alone, and an array
   field's values in braces: with `TYPE Track`, `laps AS INTEGER`,
-  `times(1 TO 3) AS DOUBLE`, `DIM t AS Track = (3, {61.5, 60.2})`. These nest:
-  `DIM path(1) AS Spot = {(0, 0), (3, 4)}`. Elsewhere `(1, 2)` is a
+  `times(1 TO 3) AS DOUBLE`, `DIM t AS Track = (3, {61.5, 60.2})`. These
+  nest: `DIM path(1) AS Spot = {(0, 0), (3, 4)}`. Elsewhere `(1, 2)` is
   `?SYNTAX ERROR`.
 - A `TYPE` with a `STRING` field, a field with a starting value, an array
-  field sized later, or a field of such a `TYPE` has a constructor (made by
-  BASIC, as in FreeBASIC): its records made on the spot can only be empty
-  or copies, and `Room(...)` calls it as `TYPE<Room>(...)` does. A
+  field sized later, or a field of such a `TYPE` has a constructor (made
+  by BASIC, as in FreeBASIC): its records made on the spot can only be
+  empty or copies, and `Room(...)` calls it as `TYPE<Room>(...)` does. A
   destructor alone gives no constructor. A field with a starting value
-  alone gives a default constructor only, so `TYPE<T>(1)` is
-  `?EXPECTED ')' ERROR`. Any of the others also gives a copy constructor,
-  so `TYPE<Room>("HALL")` is `?NO MATCHING OVERLOADED FUNCTION ERROR` and
-  three values or more are `?ARGUMENT COUNT MISMATCH ERROR`. A `TYPE` with
-  one constructor of its own gets the copy constructor beside it, so that
+  alone gives only a default constructor, so `TYPE<T>(1)` is `?EXPECTED
+  ')' ERROR`. Any of the others also gives a copy constructor, so
+  `TYPE<Room>("HALL")` is `?NO MATCHING OVERLOADED FUNCTION ERROR` and
+  three values or more `?ARGUMENT COUNT MISMATCH ERROR`. A `TYPE` with
+  one constructor of its own also gets the copy constructor, so its
   constructor is overloaded. As a starting value, `(value)` is `?INVALID
-  DATA TYPES ERROR` and `(values)` is `?EXPECTED ')' ERROR`. Set the fields
+  DATA TYPES ERROR` and `(values)` `?EXPECTED ')' ERROR`: set the fields
   one by one instead.
 - A whole record can be put into another of the same `TYPE` (`a = b`
-  copies it), passed to a `SUB` or `FUNCTION`, given back by a `FUNCTION`
-  (`FUNCTION origin () AS Spot`), or give a `VAR` its value. It cannot be
-  printed, compared or used with operators: `?TYPE MISMATCH ERROR`.
+  copies it), passed to a `SUB` or `FUNCTION`, returned by a `FUNCTION`
+  (`FUNCTION origin () AS Spot`), or give a `VAR` its value. Printing,
+  comparing or operators on it are `?TYPE MISMATCH ERROR`.
 - Records are passed by reference, as strings are: `SUB move (r AS Room,
-  x AS DOUBLE)` changes the caller's record. `BYVAL r AS Room` gives the
-  `SUB` a copy of its own. An array of records is passed by reference, like
-  any array: `SUB draw_map (rooms() AS Room)`.
-- `WITH record ... END WITH` shortens a block that uses one record: in it,
-  `.field` is that record's field, as values and as targets alike.
-  A `WITH` inside another uses its own record (`WITH .spot`). When the
-  record is a variable, an element or a field, the block changes it;
-  `WITH origin()` works on a copy. A variable declared inside the block
-  is the block's own, as in a loop.
+  x AS DOUBLE)` changes the caller's record; `BYVAL r AS Room` gives the
+  `SUB` its own copy. An array of records is passed by reference, like any
+  array: `SUB draw_map (rooms() AS Room)`.
+- `WITH record ... END WITH` shortens a block that uses one record: in
+  it, `.field` is that record's field, read or set. A nested `WITH` uses
+  its own record (`WITH .spot`). On a variable, element or field the
+  block changes the record; `WITH origin()` works on a copy. A variable
+  declared inside the block is the block's own, as in a loop.
 
   ```basic
   WITH map(1)
@@ -716,33 +710,32 @@ map(1).spot.x += 1
   END WITH
   ```
 
-- The bounds of an array field are numbers or `CONST`s written above the
-  `TYPE`: `cells(1 TO SIZE) AS STRING`. An array field sized later is
-  written with `ANY` for each dimension, `items(ANY) AS STRING`, and sized
-  with `REDIM bag.items(1 TO n)` (`PRESERVE` too). A copy of the record
-  copies the array.
+- An array field's bounds are numbers or `CONST`s written above the
+  `TYPE`: `cells(1 TO SIZE) AS STRING`. One sized later has `ANY` for
+  each dimension, `items(ANY) AS STRING`, and is sized with `REDIM
+  bag.items(1 TO n)` (`PRESERVE` too). Copying the record copies the
+  array.
 - An array field goes wherever a whole array does: `UBOUND(bag.items)`,
-  and as an argument, `list_all bag.items()`.
+  or as an argument, `list_all bag.items()`.
 - A `TYPE` cannot hold itself, not even through another `TYPE`.
 - `TYPE Score AS INTEGER` gives a type another name, usable wherever a
-  type is written (`DIM best AS Score`). An alias of a `TYPE` is the same
+  type is written (`DIM best AS Score`). An alias of a `TYPE` is that
   `TYPE`: `TYPE Place AS Room`. `TYPE AS INTEGER Score, Points` names
   several at once.
-- An alias of a name that nothing defines, `TYPE FILE AS _iobuf`, is an
-  **incomplete type**, as in FreeBASIC, which declares such opaque types
-  in its headers: it may be named, and a pointer to it (`DIM f AS FILE
-  PTR`) may be had, passed, compared and given another pointer's value,
-  but nothing of it. A variable, array, parameter, field or `FUNCTION`
-  result of it, `SIZEOF` of it, `NEW` of it, and `*f`, `f->x`, `f[i]`,
-  `WITH *f` or `DELETE f` are `?INCOMPLETE TYPE ERROR`; `f + 1`, `f -
-  g` and `f += 1` `?TYPE MISMATCH ERROR`. Aliases of the same name in a
-  scope stand for the same type; the name itself is none (`DIM p AS
-  _iobuf PTR` is `?EXPECTED IDENTIFIER ERROR`). A `TYPE` of the name
-  defined anywhere in the program makes it complete: `TYPE NodeF AS
-  Node` before `TYPE Node`.
-- A `TYPE` can have **member procedures**: declared in it with `DECLARE
-  SUB name(parameters)` or `DECLARE FUNCTION name(parameters) AS type`,
-  and written anywhere in the program as `SUB Type.name ... END SUB`, with
+- An alias of a name nothing defines, `TYPE FILE AS _iobuf`, is an
+  **incomplete type**, as in FreeBASIC, whose headers declare such opaque
+  types: it may be named, and a pointer to it (`DIM f AS FILE PTR`) may
+  be had, passed, compared and given another pointer's value, but no
+  more. A variable, array, parameter, field or `FUNCTION` result of it,
+  `SIZEOF` or `NEW` of it, and `*f`, `f->x`, `f[i]`, `WITH *f` or `DELETE
+  f` are `?INCOMPLETE TYPE ERROR`; `f + 1`, `f - g` and `f += 1` `?TYPE
+  MISMATCH ERROR`. Aliases of the same name in a scope are one type; the
+  name itself is none (`DIM p AS _iobuf PTR` is `?EXPECTED IDENTIFIER
+  ERROR`). A `TYPE` of the name defined anywhere in the program completes
+  it: `TYPE NodeF AS Node` before `TYPE Node`.
+- A `TYPE` can have **member procedures**, declared in it with `DECLARE
+  SUB name(parameters)` or `DECLARE FUNCTION name(parameters) AS type`
+  and written anywhere in the program as `SUB Type.name ... END SUB` with
   the same parameters. They are called for a record:
 
   ```basic
@@ -768,29 +761,29 @@ map(1).spot.x += 1
   ```
 
   Any record will do: an array element, a field, a `FUNCTION`'s result,
-  `TYPE<Spot>(1, 2).far()`. Inside, `THIS` is the record the procedure was
-  called for; its fields and member procedures can also be named without
-  `THIS.`, unless a variable or parameter of the procedure has the same
-  name. A member `FUNCTION` called without arguments needs no parentheses
-  (`here.far`); a member `SUB` gives no value.
+  `TYPE<Spot>(1, 2).far()`. Inside, `THIS` is the record called for; its
+  fields and member procedures may be named without `THIS.`, unless a
+  variable or parameter of the procedure has the name. A member
+  `FUNCTION` called without arguments needs no parentheses (`here.far`);
+  a member `SUB` gives no value.
 - Member procedures may share a name if each takes other arguments
-  (overloading), however they are passed. The one called is the one the arguments fit best, as
-  FreeBASIC chooses: the same type best, then a number of the same kind
+  (overloading), however passed. The call goes to the best fit, as
+  FreeBASIC chooses: the same type first, then a number of the same kind
   (a whole number for `INTEGER`, `LONG` and the others; `1.5`, a `DOUBLE`
-  or a division for `DOUBLE`), and of those the larger type.
-- A member procedure that is declared but never written may not be
-  called (`?UNDEFINED REFERENCE ERROR`).
+  or a division for `DOUBLE`), of those the larger type.
+- A member procedure declared but never written cannot be called
+  (`?UNDEFINED REFERENCE ERROR`).
 - In a `TYPE` with member procedures, no field may be named as one of
-  FreeBASIC's keywords proper (`END`, `DIM`, `INTEGER`, `IF` and the like);
-  a field named as another word (`PRINT`, `LEN`) means the field inside the
-  member procedures, as in FreeBASIC, so `PRINT` cannot be used there.
+  FreeBASIC's keywords proper (`END`, `DIM`, `INTEGER`, `IF` and the
+  like); a field named as another word (`PRINT`, `LEN`) means the field
+  inside the member procedures, as in FreeBASIC, so `PRINT` is lost there.
 - A `TYPE` can have **constructors**, which make its records, and a
   **destructor**, which runs when a record is done with. They are declared
-  in it with `DECLARE CONSTRUCTOR (parameters)` and `DECLARE DESTRUCTOR ()`
-  and written as `CONSTRUCTOR Type (parameters) ... END CONSTRUCTOR` and
-  `DESTRUCTOR Type ... END DESTRUCTOR`; inside, as in a member procedure,
-  `THIS` is the record. `EXIT CONSTRUCTOR` and `EXIT DESTRUCTOR` leave
-  them early.
+  in it with `DECLARE CONSTRUCTOR (parameters)` and `DECLARE DESTRUCTOR
+  ()` and written as `CONSTRUCTOR Type (parameters) ... END CONSTRUCTOR`
+  and `DESTRUCTOR Type ... END DESTRUCTOR`; inside, `THIS` is the record,
+  as in a member procedure. `EXIT CONSTRUCTOR` and `EXIT DESTRUCTOR`
+  leave early.
 
   ```basic
   TYPE Account
@@ -819,35 +812,34 @@ map(1).spot.x += 1
   PRINT Account("BOB", 5).money         ' a record made on the spot
   ```
 
-  The constructor that runs is the one the arguments fit, as for
-  overloaded member procedures. `DIM r AS Type` uses the one without
-  arguments, and so do arrays, `REDIM` and fields of the `TYPE`; a `TYPE`
-  with constructors but none without arguments cannot be made that way
-  (`?TYPE OR CLASS HAS NO DEFAULT CONSTRUCTOR ERROR`). `DIM r AS Type =
-  value` runs the constructor that takes the value. A record copied to
-  start a new one (`DIM b AS Account = ann`, a `BYVAL` argument, `RETURN
-  r`, or a `FUNCTION`'s result used to start one) goes through a
-  constructor that takes a record of the `TYPE`, a copy constructor, if
-  there is one; otherwise it is copied field by field. Fields get their
+  The constructor the arguments fit runs, as for overloaded member
+  procedures. `DIM r AS Type`, arrays, `REDIM` and fields of the `TYPE`
+  use the one without arguments; a `TYPE` with constructors but none
+  without arguments cannot be made so (`?TYPE OR CLASS HAS NO DEFAULT
+  CONSTRUCTOR ERROR`). `DIM r AS Type = value` runs the constructor that
+  takes the value. A record copied to start a new one (`DIM b AS Account
+  = ann`, a `BYVAL` argument, `RETURN r`, or a `FUNCTION`'s result used to
+  start one) goes through a copy constructor, one that takes a record of
+  the `TYPE`, if any; else it is copied field by field. Fields get their
   starting values, and records of their own, before the constructor runs.
-- A record is destroyed when the block it was made in ends, however it
-  ends: a `SUB` or `FUNCTION`, a loop's round (`EXIT` included), `END
-  SCOPE`, or the program itself, the last made first; `STATIC` records go
-  when the program ends. A `BYVAL` parameter goes when its procedure
-  returns. A record that is no variable's (`Account("BOB", 5)`, a
-  `FUNCTION`'s result) goes when its statement ends, or for `PRINT` once
-  its item is shown. Destroying a record runs the destructor, then
-  destroys its fields, the last first; an array's records go the last
-  first. `END` and errors destroy nothing, as in FreeBASIC.
+- A record is destroyed when the block it was made in ends, however: a
+  `SUB` or `FUNCTION`, a loop's round (`EXIT` included), `END SCOPE`, or
+  the program itself, the last made first; `STATIC` records go when the
+  program ends. A `BYVAL` parameter goes when its procedure returns. A
+  record that is no variable's (`Account("BOB", 5)`, a `FUNCTION`'s
+  result) goes when its statement ends, or for `PRINT` once its item is
+  shown. Destroying a record runs the destructor, then destroys its
+  fields, the last first; an array's records go the last first. `END` and
+  errors destroy nothing, as in FreeBASIC.
 - `a = b` copies a record field by field, without constructors or the
   destructor; a record that is no variable's on the right is destroyed
   afterwards. `r = 5` is `?INVALID ASSIGNMENT/CONVERSION ERROR`. A field
   of a record that is no variable's can be set (`f().x = 1`): the record
-  is changed and then thrown away, as in FreeBASIC.
+  is changed, then thrown away, as in FreeBASIC.
 - A `TYPE` can have **properties**: names used like fields that run code
-  when read or set. A property's **getter** has a result type and gives
-  its value; its **setter** has none and takes the value set. Either may
-  take an index first, which is written in parentheses after the name.
+  when read or set. A **getter** has a result type and gives the value; a
+  **setter** has none and takes the value set. Either may take an index
+  first, written in parentheses after the name.
 
   ```basic
   TYPE Meter
@@ -875,25 +867,24 @@ map(1).spot.x += 1
   PRINT m.reading; m.digit(2)            ' runs the getters: 1234  2
   ```
 
-  `PROPERTY = value`, `RETURN value` or the property's own name, `reading
-  = value`, sets a getter's result (the name only in a getter without an
+  `PROPERTY = value`, `RETURN value` or the property's name, `reading =
+  value`, sets a getter's result (the name only in a getter without an
   index); a setter leaves with `RETURN` or `EXIT PROPERTY`. Inside member
-  procedures a property can be named without `THIS.`, like a field.
-  Several setters (or getters) of one name may take other types, and are
-  chosen like overloaded member procedures. Only `=` sets a property:
-  `m.reading += 1` is `?EXPECTED EXPRESSION ERROR`, as in FreeBASIC; write
-  `m.reading = m.reading + 1`. A property cannot be filled by `INPUT` or
-  `READ` (`?EXPECTED IDENTIFIER ERROR`). When a property is set the value
-  is worked out before the index.
-- A getter may give a record: `m.spot.x` reads a field of it, and `m.spot.x
-  = 1` sets a field of that record, which is then thrown away; but if the
-  property also has a setter, fbc reads that as the setter's and finds no
-  field (`?UNDEFINED SYMBOL ERROR`).
-- Operators can be **overloaded** for records: an `OPERATOR` says what
-  an operator does when a record is among its operands. Most stand on
-  their own and take the operands as parameters, at least one of them a
-  record; those that change their record (`LET` and the compound
-  assignments) are members of its `TYPE`, declared in it.
+  procedures a property needs no `THIS.`, like a field. Several setters
+  (or getters) of one name may take other types, chosen like overloaded
+  member procedures. Only `=` sets a property: `m.reading += 1` is
+  `?EXPECTED EXPRESSION ERROR`, as in FreeBASIC; write `m.reading =
+  m.reading + 1`. `INPUT` and `READ` cannot fill one (`?EXPECTED
+  IDENTIFIER ERROR`). Setting one works out the value before the index.
+- A getter may give a record: `m.spot.x` reads a field of it, and
+  `m.spot.x = 1` sets a field of that record, then thrown away; but if
+  the property also has a setter, fbc reads that as the setter's and
+  finds no field (`?UNDEFINED SYMBOL ERROR`).
+- Operators can be **overloaded** for records: an `OPERATOR` says what an
+  operator does when a record is among its operands. Most stand alone and
+  take the operands as parameters, at least one a record; those that
+  change their record (`LET` and the compound assignments) are members of
+  its `TYPE`, declared in it.
 
   ```basic
   TYPE Vec
@@ -939,53 +930,53 @@ map(1).spot.x += 1
   PRINT ABS(a); a = b                    ' 5  0
   ```
 
-  The operators that can be overloaded on their own are `+ - * / \ ^ &
-  MOD SHL SHR AND OR XOR EQV IMP`, the comparisons, the signs `-` and `+`
-  (with one parameter), `NOT`, and the functions `ABS SGN FIX FRAC INT
-  EXP LOG SIN ASIN COS ACOS TAN ATN SQR LEN`. `OPERATOR = value`,
-  `RETURN value` or `EXIT OPERATOR` end one, as in a `FUNCTION`; it must
-  say its result type, which for a comparison may be any. Several of one
-  operator may take other types, and the one that fits the operands is
-  called, as for overloaded procedures; one written with the same
-  parameters twice is `?DUPLICATED DEFINITION ERROR`, whatever its
-  result. `ANDALSO` and `ORELSE` cannot be overloaded, and `<>` is not
-  made of `=`. An operator no `OPERATOR` fits converts its record by a
-  `CAST` (below), else is `?TYPE MISMATCH ERROR` as before. As for any procedure, a record is passed `BYREF` unless
-  `BYVAL` is written, and the operands are worked out the last first.
-  `DECLARE OPERATOR` may come first, as for a `SUB`. A record an
+  The operators overloaded alone are `+ - * / \ ^ & MOD SHL SHR AND OR
+  XOR EQV IMP`, the comparisons, the signs `-` and `+` (one parameter),
+  `NOT`, and the functions `ABS SGN FIX FRAC INT EXP LOG SIN ASIN COS
+  ACOS TAN ATN SQR LEN`. `OPERATOR = value`, `RETURN value` or `EXIT
+  OPERATOR` end one, as in a `FUNCTION`; it must give its result type,
+  any type for a comparison. Several of one operator may take other
+  types; the one fitting the operands is called, as for overloaded
+  procedures; the same parameters twice is `?DUPLICATED DEFINITION
+  ERROR`, whatever the result. `ANDALSO` and `ORELSE` cannot be
+  overloaded, and `<>` is not made of `=`. An operator no `OPERATOR`
+  fits converts its record by a `CAST` (below), else is `?TYPE MISMATCH
+  ERROR` as before. As for any procedure, a record is passed `BYREF`
+  unless `BYVAL` is written, and the operands are worked out the last
+  first. `DECLARE OPERATOR` may come first, as for a `SUB`. A record an
   operator makes takes fields and member procedures, `(a + b).x`,
   `(-a).x`, `ABS(a).x`, and `WITH a + b`; after an operation on numbers a
   field is `?EXPECTED END-OF-LINE ERROR`.
 - The member operators are the compound assignments (`OPERATOR Vec.+=`,
   `OPERATOR Vec.MOD=`, one parameter each) and `LET`, which `a = value`
-  calls when it fits the value. A record put into a record of its `TYPE`
-  that no `LET` takes is copied as before; any other value is `?INVALID
+  calls when it fits the value. A record of its `TYPE` that no `LET`
+  takes is copied as before; any other value is `?INVALID
   ASSIGNMENT/CONVERSION ERROR`. `LET` does not start a record: `DIM r AS
   Vec = 5` needs a constructor. Without its own compound assignment, `a
-  += b` is `a = a + b`. They have no result type, and leave with
-  `RETURN` or `EXIT OPERATOR`. `LET` cannot take a record of its own
-  `TYPE` `BYVAL`.
-- `CAST` is a member operator without parameters that converts a record
-  to a number, a string or another record: `OPERATOR Vec.CAST () AS
-  STRING` makes `PRINT a` print what it gives. A `TYPE` may have one
-  `CAST` per result type. Where a record stands for a number or string,
-  as FreeBASIC does, its `CAST` to the type wanted is called: to the
-  variable's type for `n = a` or `DIM n AS LONG = a`, the parameter's for
-  an argument, the `FUNCTION`'s for `RETURN a`, a `STRING` for `PRINT`
-  and `WRITE`. Without one of that exact type, a `CAST` to another
-  number does for a number, the type closest to the one wanted (FreeBASIC's
-  ranking: a whole number for a whole number, at least as large, the
-  same sign); a `STRING` and a number never stand for each other. An
-  operator no `OPERATOR` takes converts the record to the other
-  operand's type (`a + 1` to an `INTEGER`, `"x" + a` to a `STRING`), or
-  else, as do a sign, `ABS` and the others and a condition (`IF a THEN`),
-  to its most precise number (`DOUBLE` before `ULONGINT`, ..., before
-  `BYTE`). Overloads are chosen through a `CAST` with FreeBASIC's scores,
-  oddities included: a `CAST` to exactly a numeric parameter's type does
-  not count as fitting it there. The error where no `CAST` does is
-  FreeBASIC's for the place (see Errors).
-- A `FOR` loop whose variable is a record runs by the member operators
-  `FOR`, `STEP` and `NEXT` of its `TYPE`, as in FreeBASIC:
+  += b` is `a = a + b`. They have no result type and leave with `RETURN`
+  or `EXIT OPERATOR`. `LET` cannot take a record of its own `TYPE`
+  `BYVAL`.
+- `CAST` is a member operator without parameters converting a record to
+  a number, a string or another record: `OPERATOR Vec.CAST () AS STRING`
+  makes `PRINT a` print what it gives. A `TYPE` may have one `CAST` per
+  result type. Where a record stands for a number or string, as in
+  FreeBASIC, its `CAST` to the wanted type is called: the variable's
+  type for `n = a` or `DIM n AS LONG = a`, the parameter's for an
+  argument, the `FUNCTION`'s for `RETURN a`, a `STRING` for `PRINT` and
+  `WRITE`. Without that exact type, a `CAST` to another number does for
+  a number, the one closest to the type wanted (FreeBASIC's ranking: a
+  whole number for a whole number, at least as large, the same sign); a
+  `STRING` and a number never stand for each other. An operator no
+  `OPERATOR` takes converts the record to the other operand's type (`a +
+  1` to an `INTEGER`, `"x" + a` to a `STRING`), else, as do a sign, `ABS`
+  and the others and a condition (`IF a THEN`), to its most precise
+  number (`DOUBLE` before `ULONGINT`, ..., before `BYTE`). Overloads are
+  chosen through a `CAST` with FreeBASIC's scores, oddities included: a
+  `CAST` to exactly a numeric parameter's type does not count as fitting
+  it there. Where no `CAST` does, the error is FreeBASIC's for the place
+  (see Errors).
+- A `FOR` loop whose variable is a record runs by its `TYPE`'s member
+  operators `FOR`, `STEP` and `NEXT`, as in FreeBASIC:
 
   ```basic
   TYPE Day
@@ -1016,22 +1007,21 @@ map(1).spot.x += 1
   NEXT
   ```
 
-  The variable, the end and the step are records of the `TYPE`: one the
+  The variable, end and step are records of the `TYPE`: a variable the
   loop declares, and the end and step it keeps, are made by a constructor
-  that takes the value written (`1`, `30`); otherwise the value is put in
-  by a `LET` or copied. Without constructors the step is `1` even when
-  not written, so the `TYPE` needs a `LET` that takes it. Then `FOR` is
-  called once, and while `NEXT` gives anything but 0 the body runs and
-  `STEP` is called. With `STEP` written, `FOR` and `STEP` take the step
-  and `NEXT` takes it after the end; without, none of them does. A
-  missing one is `?MISSING OVERLOADED OPERATOR: FOR ERROR` (`STEP`,
-  `NEXT`), or `... FOR (WITH STEP)` when only the other version exists.
-  `EXIT FOR` and `CONTINUE FOR` work as usual (`CONTINUE` calls `STEP`);
-  the end and step are destroyed when the loop ends, then a variable it
-  declares.
+  taking the value written (`1`, `30`); else the value is put in by a
+  `LET` or copied. Without constructors the step is `1` even unwritten,
+  so the `TYPE` needs a `LET` taking it. `FOR` is called once; then while
+  `NEXT` gives anything but 0, the body runs and `STEP` is called. With
+  `STEP` written, `FOR` and `STEP` take the step and `NEXT` takes it
+  after the end; without, none does. A missing one is `?MISSING
+  OVERLOADED OPERATOR: FOR ERROR` (`STEP`, `NEXT`), or `... FOR (WITH
+  STEP)` when only the other version exists. `EXIT FOR` and `CONTINUE
+  FOR` work as usual (`CONTINUE` calls `STEP`); when the loop ends the end
+  and step are destroyed, then a variable it declares.
 - `PRIVATE:`, `PUBLIC:` and `PROTECTED:` in a `TYPE` say who may use the
   fields and member procedures below them, up to the next one; at first
-  everything is `PUBLIC`:
+  all is `PUBLIC`:
 
   ```basic
   TYPE Account
@@ -1064,22 +1054,22 @@ map(1).spot.x += 1
   procedures, constructors, properties and operators (on any record of
   the `TYPE`, not only `this`); anywhere else, a global `OPERATOR`
   included, it is `?ILLEGAL MEMBER ACCESS ERROR`: `a.total = 1000` above.
-  The overload that fits is chosen first, then checked, as in FreeBASIC:
-  a call that fits a `PRIVATE` one best is an error even when a `PUBLIC`
-  one also fits. The same holds for a `PRIVATE` `LET`, `CAST`, compound
-  assignment, `FOR`, `STEP` or `NEXT` where it is called, and for a
-  `PRIVATE` field given a value in `(...)` or `TYPE(...)`. A record made
-  by a `PRIVATE` constructor is `?CONSTRUCTOR HAS NO PUBLIC ACCESS
-  ERROR` (`?THE DEFAULT CONSTRUCTOR HAS NO PUBLIC ACCESS ERROR` for the
-  one without arguments, as `DIM r AS T` calls it), and one declared
-  where a `PRIVATE` destructor would destroy it `?DESTRUCTOR HAS NO
-  PUBLIC ACCESS ERROR`, at the `DIM` or the field; a `BYVAL` parameter
-  is not checked, as in FreeBASIC. Records are copied whatever their
-  fields. `PROTECTED` is like `PRIVATE`, but the member procedures of a
-  `TYPE` that extends it may use it too (see inheritance below). The `:`
-  must follow (`?EXPECTED ':' ERROR`).
+  As in FreeBASIC the best overload is chosen first, then checked: a call
+  that fits a `PRIVATE` one best is an error even when a `PUBLIC` one
+  also fits. So too a `PRIVATE` `LET`, `CAST`, compound assignment,
+  `FOR`, `STEP` or `NEXT` where called, and a `PRIVATE` field given a
+  value in `(...)` or `TYPE(...)`. A record made by a `PRIVATE`
+  constructor is `?CONSTRUCTOR HAS NO PUBLIC ACCESS ERROR` (`?THE DEFAULT
+  CONSTRUCTOR HAS NO PUBLIC ACCESS ERROR` for the one without arguments,
+  as `DIM r AS T` calls it), and one declared where a `PRIVATE`
+  destructor would destroy it `?DESTRUCTOR HAS NO PUBLIC ACCESS ERROR`,
+  at the `DIM` or the field; a `BYVAL` parameter is not checked, as in
+  FreeBASIC. Records are copied whatever their fields. `PROTECTED` is
+  like `PRIVATE`, but member procedures of a `TYPE` extending it may use
+  it too (see inheritance below). The `:` must follow (`?EXPECTED ':'
+  ERROR`).
 - `STATIC`, `CONST` and `REDIM` in a `TYPE` declare members of the `TYPE`
-  itself rather than of each record:
+  itself, not of each record:
 
   ```basic
   TYPE Counter
@@ -1106,35 +1096,35 @@ map(1).spot.x += 1
   ```
 
   A `STATIC` field is only declared in the `TYPE`; `DIM Type.name AS
-  type` at the top of the program, outside any block, defines it, once,
-  with the same type and dimensions (`DIM SHARED` also works). Its
-  starting value must be known before the program runs
-  (`?EXPECTED CONSTANT ERROR`; a `STRING` takes none:
-  `?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`), as it is given before
-  the first line runs; a record is constructed then and destroyed at the
-  end. One used but never defined is `?UNDEFINED REFERENCE ERROR`, as
-  fbc's linker reports it. A value in the `TYPE` is `?EXTERN OR COMMON
-  VARIABLES CANNOT BE INITIALIZED ERROR`; a second definition `?DECLARATION
-  OUTSIDE THE ORIGINAL NAMESPACE OR CLASS ERROR`, one of another type or
-  inside a member procedure `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE
-  ERROR`, other bounds `?ARRAY BOUNDARIES DO NOT MATCH THE ORIGINAL EXTERN
-  DECLARATION ERROR`.
+  type` at the top of the program, outside any block, defines it once,
+  with the same type and dimensions (`DIM SHARED` too). It gets its
+  starting value before the first line runs, so that value must be known
+  before the program runs (`?EXPECTED CONSTANT ERROR`; a `STRING` takes
+  none: `?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`); a record is
+  constructed then and destroyed at the end. One used but never defined
+  is `?UNDEFINED REFERENCE ERROR`, as fbc's linker reports it. A value in
+  the `TYPE` is `?EXTERN OR COMMON VARIABLES CANNOT BE INITIALIZED
+  ERROR`; a second definition `?DECLARATION OUTSIDE THE ORIGINAL
+  NAMESPACE OR CLASS ERROR`, one of another type or inside a member
+  procedure `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE ERROR`, other
+  bounds `?ARRAY BOUNDARIES DO NOT MATCH THE ORIGINAL EXTERN DECLARATION
+  ERROR`.
 
   `STATIC` fields, `CONST`s and `STATIC` member procedures are used as
-  `Type.name`, on any record (`b.made`, which is not worked out: `f().made`
-  does not call `f`), by their name alone inside the `TYPE`'s member
-  procedures and the `TYPE`'s own field values, and as `.name` in `WITH`.
-  They are visible in every `SUB` without `SHARED`, and records are copied
-  without them. A `STATIC` member procedure (`DECLARE STATIC SUB` or
-  `FUNCTION`; its definition may repeat `STATIC`) has no `this`: a field
-  there is `?ONLY STATIC MEMBERS CAN BE ACCESSED FROM STATIC FUNCTIONS AND
-  PARAMETER INITIALIZERS ERROR`, and a member procedure that is not
-  `STATIC`, called there or as `Type.name`, `?MEMBER ISN'T STATIC ERROR`.
-  Constructors, destructors and properties cannot be `STATIC`
-  (`?MEMBER CANNOT BE STATIC ERROR`), nor `CAST` and the other operators
-  (`?THIS OPERATOR CANNOT BE STATIC ERROR`). A `CONST` cannot be changed
-  (`?CANNOT MODIFY A CONSTANT ERROR`) and may size a field array or an
-  array outside (`DIM a(Counter.limit)`).
+  `Type.name`; on any record (`b.made`, not worked out: `f().made` does
+  not call `f`); by name alone inside the `TYPE`'s member procedures and
+  its own field values; and as `.name` in `WITH`. Every `SUB` sees them
+  without `SHARED`; records are copied without them. A `STATIC` member
+  procedure (`DECLARE STATIC SUB` or `FUNCTION`; its definition may
+  repeat `STATIC`) has no `this`: a field there is `?ONLY STATIC MEMBERS
+  CAN BE ACCESSED FROM STATIC FUNCTIONS AND PARAMETER INITIALIZERS
+  ERROR`, and a member procedure not `STATIC`, called there or as
+  `Type.name`, `?MEMBER ISN'T STATIC ERROR`. Constructors, destructors
+  and properties cannot be `STATIC` (`?MEMBER CANNOT BE STATIC ERROR`),
+  nor `CAST` and the other operators (`?THIS OPERATOR CANNOT BE STATIC
+  ERROR`). A `CONST` cannot be changed (`?CANNOT MODIFY A CONSTANT
+  ERROR`) and may size a field array or an array outside (`DIM
+  a(Counter.limit)`).
 
   A member procedure declared `CONST` (`DECLARE CONST SUB show ()`, also
   `CONST FUNCTION`, `PROPERTY` and `OPERATOR`) does not change its
@@ -1143,25 +1133,25 @@ map(1).spot.x += 1
   `BYREF p AS CONST Point` parameter, `THIS` in a `CONST` member
   procedure) may only call `CONST` ones, getters and `CAST`s included
   (`?CONST UDT CANNOT INVOKE NON-CONST METHOD ERROR`). The definition may
-  repeat `CONST` (`CONST SUB Point.show ()`), but not say it where the
-  `DECLARE` does not (`?CONST USED HERE, BUT NOT THE IN THE DECLARE
+  repeat `CONST` (`CONST SUB Point.show ()`), but not add it where the
+  `DECLARE` lacks it (`?CONST USED HERE, BUT NOT THE IN THE DECLARE
   STATEMENT ERROR`). `CONST` comes before `VIRTUAL` or `ABSTRACT` and
   never with `STATIC` (`?SYNTAX ERROR`); it is not for constructors,
   destructors (`?CONST USED ON CONSTRUCTOR (NOT NEEDED) ERROR` and so on)
   or procedures outside a `TYPE` (`?CONST USED ON NON-MEMBER PROCEDURE
-  ERROR`). An override is `CONST` where the procedure it overrides is
+  ERROR`). An override is `CONST` exactly where what it overrides is
   (`?OVERRIDE IS NOT A CONST MEMBER LIKE THE OVERRIDDEN METHOD ERROR`,
   `?OVERRIDE IS A CONST MEMBER, BUT THE OVERRIDDEN METHOD IS NOT
-  ERROR`). Two member procedures that differ only in `CONST` are
+  ERROR`). Two member procedures differing only in `CONST` are
   `?DUPLICATED DEFINITION ERROR`.
 
-  `REDIM a(1 TO 3) AS INTEGER` declares a field that is a dynamic array,
-  sized so at first; `REDIM r.a(5)` resizes it later. The access rules hold
-  for all of these.
+  `REDIM a(1 TO 3) AS INTEGER` declares a dynamic array field, sized so
+  at first; `REDIM r.a(5)` resizes it later. The access rules hold for
+  all of these.
 - A `TYPE` may extend another, its base: its records have the base's
   fields first, then its own, and its member procedures, constructors
-  and destructor work on both. `BASE` is `this` seen as of the base's
-  `TYPE` (`BASE.x`, `BASE.show()`, `BASE.BASE.x` for the base's base):
+  and destructor work on both. `BASE` is `this` seen as the base's `TYPE`
+  (`BASE.x`, `BASE.show()`, `BASE.BASE.x` for the base's base):
 
   ```basic
   TYPE Shape EXTENDS OBJECT
@@ -1213,53 +1203,49 @@ map(1).spot.x += 1
   constructor does, after labels and `DIM`s that make nothing:
   `?BASE() INITIALIZER NOT AT TOP OF CONSTRUCTOR ERROR`; for a base
   without constructors the arguments are its fields' values), then the
-  `TYPE`'s own fields, then the constructor's body. It is destroyed the
-  other way round: the destructor, the own fields, then the base's part.
-  A record of a `TYPE` that extends another goes wherever one of the base
-  goes (a parameter, an assignment), and only the base's fields are
-  copied; one of the base cannot go where the derived `TYPE` is wanted.
-  Among overloads, the one for the nearest base fits best. `(...)` and
-  `TYPE<name>(...)` take the base's part first: `TYPE<Derived>((1, 2), 3)`,
-  or flattened, `TYPE<Derived>(1, 2, 3)`; a record field without its own
-  parentheses takes the values that follow too.
+  `TYPE`'s own fields, then the constructor's body. It is destroyed in
+  reverse: the destructor, the own fields, then the base's part. A
+  record of a derived `TYPE` goes wherever one of the base goes (a
+  parameter, an assignment), copying only the base's fields; one of the
+  base cannot go where the derived `TYPE` is wanted. Among overloads, the
+  nearest base fits best. `(...)` and `TYPE<name>(...)` take the base's
+  part first: `TYPE<Derived>((1, 2), 3)`, or flattened,
+  `TYPE<Derived>(1, 2, 3)`; a record field without its own parentheses
+  takes the values that follow too.
 
   A constructor may start with `CONSTRUCTOR(arguments)` instead of
-  `BASE(arguments)`: another constructor of its `TYPE`, the one the
-  arguments fit, then makes the whole record, base's part and fields
-  included, before the rest of the body runs. It too must come first
-  (`?CONSTRUCTOR() CHAIN CALL NOT AT TOP OF CONSTRUCTOR ERROR`), and
-  outside a constructor it is `?ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK
-  ERROR`.
+  `BASE(arguments)`: the constructor of its `TYPE` the arguments fit
+  then makes the whole record, base's part and fields included, before
+  the rest of the body runs. It too must come first (`?CONSTRUCTOR()
+  CHAIN CALL NOT AT TOP OF CONSTRUCTOR ERROR`); outside a constructor it
+  is `?ILLEGAL OUTSIDE A CONSTRUCTOR BLOCK ERROR`.
 
-  As in FreeBASIC, a record's constructor and destructor can also be
-  called by name. `v.Constructor(arguments)` makes the record again
-  where it is, starting from zeros, by the constructor the arguments fit
-  (or FreeBASIC's own); `v.Destructor()` destroys it, leaving zeros. The
-  record is still destroyed when its block ends, so a `Destructor()` is
-  usually followed by a `Constructor()`. Through a pointer,
-  `p->Constructor()` makes a record in memory the program has taken, and
-  `p->Destructor()` runs the destructor of the record's own `TYPE` if it
-  is `VIRTUAL`. Neither gives a value (`?SYNTAX ERROR` in an expression),
-  and a `TYPE` without one, its own or FreeBASIC's, has no such member
-  (`?ELEMENT NOT DEFINED ERROR`).
+  As in FreeBASIC, a record's constructor and destructor can be called
+  by name. `v.Constructor(arguments)` remakes the record in place from
+  zeros, by the constructor the arguments fit (or FreeBASIC's own);
+  `v.Destructor()` destroys it, leaving zeros. The record is still
+  destroyed when its block ends, so a `Destructor()` is usually followed
+  by a `Constructor()`. Through a pointer, `p->Constructor()` makes a
+  record in memory the program has taken, and `p->Destructor()` runs the
+  destructor of the record's own `TYPE` if it is `VIRTUAL`. Neither gives
+  a value (`?SYNTAX ERROR` in an expression); a `TYPE` without one, its
+  own or FreeBASIC's, has no such member (`?ELEMENT NOT DEFINED ERROR`).
 
   A name in the `TYPE` hides the same name in its base, overloads
   included. `TYPE name EXTENDS OBJECT` gives records that know their
-  `TYPE` at run time; only those (and the `TYPE`s extending them) may
-  have `VIRTUAL` and `ABSTRACT` member procedures (`?METHOD DECLARED
-  VIRTUAL, BUT UDT DOES NOT EXTEND OBJECT ERROR`) and be tested with
-  `record IS Type` (-1 if the record is of that `TYPE` or one extending
-  it; it binds tighter than `=`). A call of a `VIRTUAL` procedure runs the
-  one that overrides it in the record's `TYPE`, except on `BASE`, while a
-  constructor or destructor of a base runs (the base's own then), and an
-  override that is not `VIRTUAL` itself is not overridden further.
-  An `ABSTRACT` one has no body, and no record of a `TYPE` that does not
-  override all of them can be made (`?UDT HAS UNIMPLEMENTED ABSTRACT
-  METHODS ERROR`). `OVERRIDE` after a `DECLARE` checks that it overrides
-  one (`?NOT OVERRIDING ANY VIRTUAL METHOD ERROR`); an override has the
-  same parameters and result type.
-- Not yet: `IMPLEMENTS` (interfaces, which FreeBASIC does not have yet
-  either).
+  `TYPE` at run time; only those (and `TYPE`s extending them) may have
+  `VIRTUAL` and `ABSTRACT` member procedures (`?METHOD DECLARED VIRTUAL,
+  BUT UDT DOES NOT EXTEND OBJECT ERROR`) and be tested with `record IS
+  Type` (-1 if the record is of that `TYPE` or one extending it; it binds
+  tighter than `=`). A call of a `VIRTUAL` procedure runs its override in
+  the record's `TYPE`, except on `BASE` and while a base's constructor or
+  destructor runs (the base's own then); an override not itself
+  `VIRTUAL` is not overridden further. An `ABSTRACT` one has no body, and
+  a `TYPE` that does not override all of them makes no records (`?UDT HAS
+  UNIMPLEMENTED ABSTRACT METHODS ERROR`). `OVERRIDE` after a `DECLARE`
+  checks that it overrides one (`?NOT OVERRIDING ANY VIRTUAL METHOD
+  ERROR`); an override has the same parameters and result type.
+- Not yet: `IMPLEMENTS` (interfaces, which FreeBASIC lacks too).
 
 ### Unions
 
@@ -1283,19 +1269,18 @@ PRINT HEX(w.lo); " "; HEX(w.hi)      ' 5678 1234
 - `UNION name [FIELD = n] ... END UNION` stands where a `TYPE` may, with
   fields, `STATIC` fields, `CONST`s, `ENUM`s and member procedures. A
   `TYPE` may extend a `UNION`; a `UNION` extends nothing.
-- In a `TYPE`, `UNION ... END UNION` without a name puts a group of
-  fields on top of each other, where the group stands among the
-  `TYPE`'s fields; in a `UNION`, `TYPE ... END TYPE` without a name puts
-  its fields one after another. Their fields are the record's own: `r.n`.
-  Groups may nest.
+- In a `TYPE`, a nameless `UNION ... END UNION` overlays a group of
+  fields where it stands among the `TYPE`'s fields; in a `UNION`, a
+  nameless `TYPE ... END TYPE` lays its fields one after another. Their
+  fields are the record's own: `r.n`. Groups may nest.
 - The members share memory, so none may need making or destroying: a
   `STRING` is `?VAR-LEN STRINGS CANNOT BE PART OF UNION'S OR NESTED
   TYPE'S ERROR`, an array sized later `?DYNAMIC ARRAYS CANNOT BE PART
   ...`, and a starting value, a field of a `TYPE` with a constructor
-  (one of its own or one FreeBASIC makes) and `EXTENDS` `?FIELDS WITH
-  CONSTRUCTORS CANNOT BE PART ...`. `STRING * n` and `ZSTRING * n` may.
-- A record's values, `(5)` or `TYPE<u>(5)`, go to the first member of
-  each `UNION` only; more is `?TOO MANY EXPRESSIONS ERROR`.
+  (its own or FreeBASIC's) and `EXTENDS` `?FIELDS WITH CONSTRUCTORS
+  CANNOT BE PART ...`. `STRING * n` and `ZSTRING * n` may.
+- A record's values, `(5)` or `TYPE<u>(5)`, go only to the first member
+  of each `UNION`; more is `?TOO MANY EXPRESSIONS ERROR`.
 
 ### Bit fields
 
@@ -1317,32 +1302,30 @@ f.layer = 5: f.speed = 20
 PRINT SIZEOF(f); " "; f.layer; " "; f.speed     ' 1 5 4
 ```
 
-- The size is a number literal, at least 1 and at most as many bits as
-  the type has: `x : 9 AS BYTE`, a bit field of a `SINGLE`, a `STRING`, a
-  pointer or an `ENUM` is `?INVALID BITFIELD ERROR`; `x : 0 AS BYTE` and
-  an array field with a size `?SYNTAX ERROR`. Of `3.6`, as of any
-  number, fbc takes the whole part. `STATIC` fields have no size (fbc
-  reads `STATIC x : 3 AS LONG` as `STATIC x` without a type: `?DEFAULT
-  TYPES OR SUFFIXES ... ERROR`).
+- The size is a number literal, from 1 to the type's bits: `x : 9 AS
+  BYTE`, or a bit field of a `SINGLE`, `STRING`, pointer or `ENUM`, is
+  `?INVALID BITFIELD ERROR`; `x : 0 AS BYTE` and an array field with a
+  size `?SYNTAX ERROR`. Of `3.6`, as of any number, fbc takes the whole
+  part. `STATIC` fields have no size (fbc reads `STATIC x : 3 AS LONG` as
+  `STATIC x` without a type: `?DEFAULT TYPES OR SUFFIXES ... ERROR`).
 - A bit field starts at the first free bit of the bytes the bit fields
-  before it took, if it fits there; else it starts bytes of its own,
-  those of its type, or the padding before them if its bits fit in it.
-  Any other field ends the run. In a `UNION`, every bit field starts at
-  the first bit.
-- Read, a bit field gives its bits as a `UINTEGER`, as fbc does: printed
+  before it took, if it fits there; else it starts bytes of its own, its
+  type's, or the padding before them if its bits fit there. Any other
+  field ends the run. In a `UNION`, every bit field starts at the first
+  bit.
+- Read, a bit field gives its bits as a `UINTEGER`, as in fbc: printed
   without a leading space, `x - 5` below 0 a large number. A `BOOLEAN`
-  one gives an `INTEGER`, its bits negated: true is -1 (and a 2-bit one
+  one gives an `INTEGER`, its bits negated: true is -1 (a 2-bit one
   holding 3 is -3, as in fbc).
-- Written, a value is converted to the field's type (rounded, a `BOOLEAN`'s
-  true all ones), then cut to its bits; the other bits stay. `SWAP`
-  swaps two bit fields' values.
-- `SIZEOF` and `LEN` of a bit field are of the bytes it shares (`2` for a
-  `LONG` bit field in the bytes of a `SHORT` one), as in fbc.
-- A bit field has no address of its own: `@r.bits`, `VARPTR(r.bits)`,
-  `OFFSETOF` of one and a reference to one are `?INVALID DATA TYPES
-  ERROR`; as a `BYREF` argument, in `INPUT` or `READ` `?TYPE MISMATCH
-  ERROR`; as a `FOR` counter `?EXPECTED SCALAR COUNTER ERROR`, as with
-  fbc.
+- Written, a value is converted to the field's type (rounded; a
+  `BOOLEAN`'s true all ones), then cut to its bits; the other bits stay.
+  `SWAP` swaps two bit fields' values.
+- `SIZEOF` and `LEN` of a bit field give the bytes it shares (`2` for a
+  `LONG` bit field in a `SHORT` one's bytes), as in fbc.
+- A bit field has no address: `@r.bits`, `VARPTR(r.bits)`, `OFFSETOF` of
+  one and a reference to one are `?INVALID DATA TYPES ERROR`; a `BYREF`
+  argument, `INPUT` or `READ` `?TYPE MISMATCH ERROR`; a `FOR` counter
+  `?EXPECTED SCALAR COUNTER ERROR`, as with fbc.
 
 ### Enumerations
 
@@ -1359,56 +1342,55 @@ DIM c AS Colour = blue
 PRINT c; Colour.green; red              '  6  5  0
 ```
 
-- Each element is a `CONST` of the `ENUM`, an `INTEGER`: one written
-  without a value is one more than the element above it, the first 0.
-  Several may share a line, separated by commas (`a, b = 10, c`). A value
-  must be a number known before the program runs (`?EXPECTED CONSTANT
-  ERROR`, a string too); a number with a fraction is rounded to even
-  (`2.5` is 2), and the count goes on from there.
+- Each element is a `CONST` of the `ENUM`, an `INTEGER`: one without a
+  value is one more than the element above, the first 0. Several may
+  share a line, separated by commas (`a, b = 10, c`). A value must be a
+  number known before the program runs (`?EXPECTED CONSTANT ERROR`, a
+  string too); a fraction is rounded to even (`2.5` is 2), and the count
+  goes on from there.
 - An element is named `Enum.name`, or `name` alone where nothing else has
   the name: any variable, `CONST`, procedure or `TYPE` of the name hides
   it, wherever declared. Two `ENUM`s with an element of the name leave it
   to `Enum.name` (`?AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION
-  REQUIRED ERROR`, where it is used). `ENUM name EXPLICIT` lends no names:
-  its elements are only `Enum.name`. Inside the `ENUM`, the elements
-  above a value are named alone, `EXPLICIT` or not.
+  REQUIRED ERROR` where used). `ENUM name EXPLICIT` lends no names: its
+  elements are only `Enum.name`. Inside the `ENUM`, the elements above a
+  value are named alone, `EXPLICIT` or not.
 - An `ENUM` is a type: `DIM c AS Colour`, parameters, `FUNCTION` results,
   fields, arrays, `CAST(Colour, 2)` and `TYPE Shade AS Colour` take it.
-  Its values are `INTEGER`s; anything that a number goes into goes into
-  one (`c = 7`, `c = 2.7` is 3), and arithmetic on one gives an
-  `INTEGER`. `VAR v = red` is of the `ENUM`. A `BYREF` parameter of an
-  `ENUM` takes an `INTEGER` variable, or one of another `ENUM`, as one of
-  `INTEGER` takes it.
-- Among overloads, an `ENUM` parameter takes only a value of its `ENUM`
+  Its values are `INTEGER`s; whatever a number goes into, it goes into
+  (`c = 7`; `c = 2.7` is 3), and arithmetic on one gives an `INTEGER`.
+  `VAR v = red` is of the `ENUM`. A `BYREF` `ENUM` parameter takes an
+  `INTEGER` variable, or one of another `ENUM`, as an `INTEGER` one does.
+- Among overloads, an `ENUM` parameter takes only its `ENUM`'s values
   (not even an `INTEGER`), and another number parameter takes the `ENUM`
   as an `INTEGER`, less well than an `INTEGER` itself; `SUB p (x AS
-  Colour)` and `SUB p (x AS INTEGER)` are two overloads. An `OPERATOR`
-  that is no member may take an `ENUM` instead of a record; it is called
-  when it fits, else the operator works on the numbers.
+  Colour)` and `SUB p (x AS INTEGER)` are two overloads. A non-member
+  `OPERATOR` may take an `ENUM` instead of a record; it is called when it
+  fits, else the operator works on the numbers.
 - The `ENUM`'s name is its own below it, as a `TYPE`'s with `STATIC`
-  members is: `DIM`, `CONST`, `VAR`, a `SUB`, a `FUNCTION` or a `FOR`
+  members is: a `DIM`, `CONST`, `VAR`, `SUB`, `FUNCTION` or `FOR`
   counter of the name is `?EXPECTED PERIOD ('.') ERROR`; a parameter or
-  label may have it. An `ENUM` without a name only lends its elements'
-  names. `ALIAS "name"` after the name changes nothing here.
-- An `ENUM` may stand in a block or a procedure, seen only there, as a
-  `TYPE` may, but not between `SELECT CASE` and its first `CASE`, and not
-  at READY. Its elements are seen from where it stands on; the `ENUM` as
-  a type, as a `TYPE`, also above it. An element may be named as a
-  keyword FreeBASIC does not reserve (`print`), but not in a block or a
-  procedure (`?DUPLICATED DEFINITION ERROR`); only `Enum.name` names it.
+  label may have it. A nameless `ENUM` only lends its elements' names.
+  `ALIAS "name"` after the name changes nothing here.
+- Like a `TYPE`, an `ENUM` may stand in a block or procedure, seen only
+  there, but not between `SELECT CASE` and its first `CASE`, nor at
+  READY. Its elements are seen from where it stands on; the `ENUM` as a
+  type, like a `TYPE`, also above. An element may be named as a keyword
+  FreeBASIC does not reserve (`print`), but not in a block or procedure
+  (`?DUPLICATED DEFINITION ERROR`); only `Enum.name` names it.
 - An `ENUM` without elements is `?AN ENUM, TYPE OR UNION CANNOT BE EMPTY
   ERROR`; one not ended `?EXPECTED 'END ENUM' ERROR`; `END ENUM` outside
   one `?ILLEGAL 'END' ERROR`.
-- An `ENUM` may stand inside a `TYPE`, among its fields; it is the
-  `TYPE`'s, and so are its elements: `Type.Enum` is the type (`DIM s AS
+- An `ENUM` may stand inside a `TYPE`, among its fields; it and its
+  elements are the `TYPE`'s: `Type.Enum` is the type (`DIM s AS
   Shape.Kind`), `Type.Enum.name` and, unless the `ENUM` is `EXPLICIT`,
   `Type.name` and `record.name` an element (`?UNDEFINED SYMBOL ERROR` for
-  a name the `TYPE` does not have). Inside the `TYPE` and its member
-  procedures, and those of a `TYPE` extending it, the `ENUM` and its
-  elements are named alone, after the `TYPE`'s own members; outside, not.
-  A field may share an element's name, but not the `ENUM`'s (`?DUPLICATED
-  DEFINITION ERROR`), and an `ENUM` alone is no field: a `TYPE` with
-  nothing else is empty.
+  a name the `TYPE` lacks). Inside the `TYPE` and its member procedures,
+  and those of a `TYPE` extending it, the `ENUM` and its elements are
+  named alone, after the `TYPE`'s own members; outside, not. A field may
+  share an element's name, not the `ENUM`'s (`?DUPLICATED DEFINITION
+  ERROR`), and an `ENUM` is no field: a `TYPE` with nothing else is
+  empty.
 
 ### Operators
 
@@ -1770,54 +1752,53 @@ WHILE INKEY = ""
 WEND
 ```
 
-- `EXIT FOR`, `EXIT DO`, `EXIT WHILE`, `EXIT SUB`, `EXIT FUNCTION` leave the
-  innermost block of that kind.
+- `EXIT FOR`, `EXIT DO`, `EXIT WHILE`, `EXIT SUB`, `EXIT FUNCTION` leave
+  the innermost block of that kind.
 - `CONTINUE FOR`, `CONTINUE DO`, `CONTINUE WHILE` go on with the next
   round.
-- A name and `:` at the start of a line is a label, but where a `SUB` or
-  `FUNCTION` of that name is declared above it, it calls that, as in
-  FreeBASIC (`p: PRINT 1` calls `p`, then prints).
+- A name and `:` at the start of a line is a label, but calls a `SUB` or
+  `FUNCTION` of that name declared above it, as in FreeBASIC (`p: PRINT
+  1` calls `p`, then prints).
 - `GOTO label` jumps to `label:` on a line of its own, in the same `SUB`,
   `FUNCTION` or main program. As in FreeBASIC it may leave blocks and
-  also jump into one (`IF`, `ELSEIF`, `ELSE`, `CASE`, `FOR`, `DO`, `WHILE`,
-  `WITH`, `SCOPE`), which then runs from the label as if it had got there
-  itself: what starts the block is skipped (a `FOR` keeps its variable as
-  it is and works out only its end and step, a loop does its first round
-  without the test, an `IF` or `SELECT` its part with the label), and
-  then the block goes on as usual (the next round, or past `END IF`).
-  A `GOTO` may not skip the declaration of a local `STRING`, array or
-  record with a constructor whose scope the label is in (a `DIM` before the
-  label in a block it jumps into, or between the `GOTO` and a label after
-  it): `?BRANCH CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION
-  ERROR` on the `GOTO`'s line, reported, as fbc does, when the check reaches
-  the procedure's `END SUB` or `END FUNCTION`, or for the main program
-  after everything else. There is no `GOSUB` (`?ONLY VALID IN -LANG
-  FBLITE OR QB ERROR`, as in fbc): what it did is a `SUB`. As in fbc, a
-  label a procedure does not have is `?UNDEFINED LABEL ERROR` (without a
-  line) when the check reaches its `END SUB` or
-  `END FUNCTION`, or `?BRANCHING TO OTHER FUNCTIONS OR TO MODULE-LEVEL
-  ERROR` on the `GOTO`'s line for one of the main program's above it; in
-  the main program a `GOTO` to a label it does not have (a variable's or
-  procedure's name is none, nor is `left:`, which calls `LEFT`) is that
-  error after everything else. `RESTORE` to a missing label is `?UNDEFINED
-  LABEL ERROR`, last of all.
-- `ON n GOTO first, second, third` jumps to the `n`th label (`n` rounded
-  to a whole number, half to even), or for an `n` below 1 or past the
-  last label goes on with the next statement. Its labels may be in blocks,
-  as a `GOTO`'s may, but are not checked for skipped declarations, as in
-  fbc; a missing one is `?UNDEFINED LABEL ERROR`, without a line.
-- A `FOR` loop's variable must be declared, like any other, before the
-  loop or in it: `FOR i AS INTEGER = 1 TO 10`. `NEXT` may name it, and
-  `NEXT j, i` ends the loop around too (`?FOR/NEXT VARIABLE NAME
-  MISMATCH ERROR` for another name). A record as the variable runs the
-  loop by its `TYPE`'s operators (see Objects).
+  jump into one (`IF`, `ELSEIF`, `ELSE`, `CASE`, `FOR`, `DO`, `WHILE`,
+  `WITH`, `SCOPE`), which runs from the label as if it got there itself:
+  what starts the block is skipped (a `FOR` keeps its variable and works
+  out only its end and step, a loop does its first round untested, an
+  `IF` or `SELECT` its part with the label), then the block goes on as
+  usual (the next round, or past `END IF`). A `GOTO` may not skip the
+  declaration of a local `STRING`, array or record with a constructor
+  whose scope holds the label (a `DIM` before the label in a block it
+  jumps into, or between the `GOTO` and a label after it): `?BRANCH
+  CROSSING LOCAL ARRAY, VAR-LEN STRING OR OBJECT DEFINITION ERROR` on the
+  `GOTO`'s line, reported, as by fbc, when the check reaches the
+  procedure's `END SUB` or `END FUNCTION`, or for the main program after
+  everything else. There is no `GOSUB` (`?ONLY VALID IN -LANG FBLITE OR
+  QB ERROR`, as in fbc): use a `SUB`. As in fbc, a label a procedure
+  lacks is `?UNDEFINED LABEL ERROR` (without a line) when the check
+  reaches its `END SUB` or `END FUNCTION`, or `?BRANCHING TO OTHER
+  FUNCTIONS OR TO MODULE-LEVEL ERROR` on the `GOTO`'s line for one of the
+  main program's above it; in the main program a `GOTO` to a label it
+  lacks (a variable's or procedure's name is none, nor is `left:`, which
+  calls `LEFT`) is that error after everything else. `RESTORE` to a
+  missing label is `?UNDEFINED LABEL ERROR`, last of all.
+- `ON n GOTO first, second, third` jumps to the `n`th label (`n` rounded,
+  half to even); for `n` below 1 or past the last label it goes on with
+  the next statement. Its labels may be in blocks, as a `GOTO`'s may, but
+  are not checked for skipped declarations, as in fbc; a missing one is
+  `?UNDEFINED LABEL ERROR`, without a line.
+- A `FOR` loop's variable must be declared, like any other, before or in
+  the loop: `FOR i AS INTEGER = 1 TO 10`. `NEXT` may name it; `NEXT j, i`
+  also ends the loop around (`?FOR/NEXT VARIABLE NAME MISMATCH ERROR` for
+  another name). A record variable runs the loop by its `TYPE`'s
+  operators (see Objects).
 - `END` ends the program. `END code` gives FreeBASIC's exit code, a
   number: it is worked out (`END f()` calls `f`), but SIXTYFOUR OS has no
   use for it. `STOP` and `SYSTEM` do the same, with or without a code
   (`STOP 1`, `SYSTEM(1)`), as in FreeBASIC, where they are run-time
   procedures: their names cannot be variables (`DIM stop` is
-  `?DUPLICATED DEFINITION ERROR`), a string as the code is `?TYPE
-  MISMATCH ERROR` and two codes `?ARGUMENT COUNT MISMATCH ERROR`.
+  `?DUPLICATED DEFINITION ERROR`), a string code is `?TYPE MISMATCH
+  ERROR` and two codes `?ARGUMENT COUNT MISMATCH ERROR`.
 
 ## SUBs and FUNCTIONs
 
@@ -1835,39 +1816,38 @@ box 10, 10, 100, 50
 PRINT max(3, 7)
 ```
 
-- Parameters and results have types. A `SUB` is called by its name followed
-  by its arguments, with or without parentheses; a `FUNCTION` is used in an
-  expression. The arguments are worked out the last first, as FreeBASIC
-  does: `box f(1), f(2)` calls `f(2)` before `f(1)`.
-- They can be written anywhere in the file, before or after their use.
+- Parameters and results have types. A `SUB` is called by its name and
+  arguments, with or without parentheses; a `FUNCTION` is used in an
+  expression. Arguments are worked out the last first, as in FreeBASIC:
+  `box f(1), f(2)` calls `f(2)` before `f(1)`.
+- They may be written anywhere in the file, before or after their use.
   A `DECLARE SUB name(parameters)` or `DECLARE FUNCTION name(parameters)
   AS type` in the program itself (outside every block) may announce one;
-  its definition must then match it, as in FreeBASIC. A `DECLARE`'s
-  parameters may leave out their names (`DECLARE SUB f(BYVAL AS LONG, ()
-  AS INTEGER)`); the definition's may not (`?ILLEGAL SPECIFICATION
-  ERROR`). One declared but never written cannot be called
-  (`?UNDEFINED REFERENCE ERROR`). A `TYPE`'s member procedures are
-  declared in it (see "Records").
+  the definition must then match, as in FreeBASIC. A `DECLARE`'s
+  parameters may omit their names (`DECLARE SUB f(BYVAL AS LONG, () AS
+  INTEGER)`); the definition's may not (`?ILLEGAL SPECIFICATION ERROR`).
+  One declared but never written cannot be called (`?UNDEFINED REFERENCE
+  ERROR`). A `TYPE`'s member procedures are declared in it (see
+  "Records").
 - A `FUNCTION` gives its result with `RETURN value`, which also leaves it.
-  `FUNCTION = value`, or its name, `max = value`, sets the result without
-  leaving.
+  `FUNCTION = value`, or its name, `max = value`, sets the result and
+  stays.
 - **Numbers are passed by value**: a `SUB` cannot change the caller's
-  variable, unless the parameter is marked `BYREF`:
-  `SUB trade (BYREF a AS DOUBLE, BYREF b AS DOUBLE)`. A variable given to
-  a `BYREF` number parameter is of its type, or a whole number or
-  `BOOLEAN` of its size (a `LONGINT` or `UINTEGER` for an `INTEGER`, a
-  `BYTE` for a `BOOLEAN`); any other is `?TYPE MISMATCH ERROR`, as in
-  fbc, even in parentheses. **Strings and records
-  are passed by reference**, unless the parameter is marked `BYVAL`. Arrays
-  are always passed by reference, and take neither word:
-  `SUB total (list() AS DOUBLE)`.
-- **Variables declared inside a `SUB` or `FUNCTION` are its own**, new on
-  every call. It sees the main program's variables only if they were
-  declared `DIM SHARED`. `STATIC count AS DOUBLE` keeps a variable's value
-  between calls. In one written `STATIC` after its parameters (and
-  result type), `SUB tally () STATIC`, every variable does: its `DIM`s,
-  `VAR`s and the arrays its `REDIM`s declare start the first time only, as
-  in FreeBASIC. A `STATIC` variable starts before the program runs, so its
+  variable unless the parameter is `BYREF`: `SUB trade (BYREF a AS
+  DOUBLE, BYREF b AS DOUBLE)`. A variable given to a `BYREF` number
+  parameter is of its type, or a whole number or `BOOLEAN` of its size (a
+  `LONGINT` or `UINTEGER` for an `INTEGER`, a `BYTE` for a `BOOLEAN`);
+  any other is `?TYPE MISMATCH ERROR`, as in fbc, even in parentheses.
+  **Strings and records are passed by reference** unless the parameter
+  is `BYVAL`. Arrays are always passed by reference and take neither
+  word: `SUB total (list() AS DOUBLE)`.
+- **Variables declared inside a `SUB` or `FUNCTION` are its own**, new
+  each call. It sees the main program's variables only if declared `DIM
+  SHARED`. `STATIC count AS DOUBLE` keeps a variable's value between
+  calls. In a procedure written `STATIC` after its parameters (and result
+  type), `SUB tally () STATIC`, every variable does: its `DIM`s, `VAR`s
+  and the arrays its `REDIM`s declare start the first time only, as in
+  FreeBASIC. A `STATIC` variable starts before the program runs, so its
   starting value must be a constant (`?EXPECTED CONSTANT ERROR`), and a
   `STRING` has none (`?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`; a
   `STRING * n` may).
@@ -1876,12 +1856,12 @@ PRINT max(3, 7)
   `DECLARE` `LIB "name"` (the library to link with: a program links with
   nothing; an empty name is `?LIB NAME STRING IS EMPTY ERROR`, anything
   but a string literal `?SYNTAX ERROR`), and `ALIAS "name"`; after them,
-  `EXPORT`. They change nothing here, but are
-  checked as fbc checks them: a definition's `ALIAS` and convention, when
-  it gives them, must be its `DECLARE`'s (`?ALIAS NAME HERE DOES NOT MATCH
-  ALIAS GIVEN IN DECLARE PROTOTYPE ERROR`, `?CALLING CONVENTION DOES NOT
-  MATCH DECLARE PROTOTYPE ERROR`; a `DECLARE` without one is `STDCALL`, as
-  fbc's 64-bit Windows default).
+  `EXPORT`. They change nothing here, but are checked as fbc does: a
+  definition's `ALIAS` and convention, if given, must be its
+  `DECLARE`'s (`?ALIAS NAME HERE DOES NOT MATCH ALIAS GIVEN IN DECLARE
+  PROTOTYPE ERROR`, `?CALLING CONVENTION DOES NOT MATCH DECLARE PROTOTYPE
+  ERROR`; a `DECLARE` without one is `STDCALL`, fbc's 64-bit Windows
+  default).
 - `SUB`s and `FUNCTION`s can call themselves (recursion).
 - **A `SUB` written `CONSTRUCTOR` after its parameters runs before the
   program, one written `DESTRUCTOR` after it**, as in FreeBASIC:
@@ -1899,20 +1879,19 @@ PRINT max(3, 7)
 
   The constructors run once the `SHARED` and namespace variables are
   made. A priority after the word, a whole number from 101 to 65535,
-  orders them: the lowest first, then those without one; among those with
-  the same priority, or without one, the last written runs first. The
-  destructors run in the other order (those without a priority as
-  written, then from the highest priority down), once the program ends:
-  after its last statement, at `END`, or at an error, before the error is
-  shown; `STOP` (`CTRL+ESC`) stops it without them. A constructor that
-  stops the program, by `END` or an error, stops the rest, and no
-  destructor runs; a destructor that does stops those after it. Such a
-  `SUB` may also be called as any other. It takes no parameters
-  (`?ARGUMENT COUNT MISMATCH ERROR`); a `FUNCTION` cannot be one, nor a
-  member procedure that is not `STATIC` (`?SYNTAX ERROR`); a priority
-  that is no such number is `?INVALID PRIORITY ATTRIBUTE ERROR`, and
-  `EXPORT` after it `?SYNTAX ERROR`; `STATIC` may follow it.
-- **A parameter may have a value** that a call passes when it leaves the
+  orders them: the lowest first, then those without; within one priority,
+  or none, the last written runs first. The destructors run in reverse
+  (those without a priority as written, then from the highest priority
+  down) once the program ends: after its last statement, at `END`, or at
+  an error, before it is shown; `STOP` (`CTRL+ESC`) skips them. A
+  constructor that stops the program, by `END` or an error, stops the
+  rest, and no destructor runs; a destructor that does stops those after
+  it. Such a `SUB` may also be called as any other. It takes no
+  parameters (`?ARGUMENT COUNT MISMATCH ERROR`); a `FUNCTION` or a
+  non-`STATIC` member procedure cannot be one (`?SYNTAX ERROR`); a
+  priority that is no such number is `?INVALID PRIORITY ATTRIBUTE
+  ERROR`, `EXPORT` after it `?SYNTAX ERROR`; `STATIC` may follow it.
+- **A parameter may have a value**, passed when a call leaves the
   argument out, as in FreeBASIC:
 
   ```basic
@@ -1924,36 +1903,36 @@ PRINT max(3, 7)
   greet: greet "YOU": greet , 3: greet "YOU",
   ```
 
-  Any argument may be left out by its comma, or at the end; one with no
+  Any argument may be left out by its comma, or at the end; one without a
   value must be given (`?ARGUMENT COUNT MISMATCH ERROR`), even after one
-  that has a value. The value is worked out at every call, as a starting
+  with a value. The value is worked out at every call, as a starting
   value of the parameter's type (`2.7` for an `INTEGER` passes 3, `"x"` is
   `?INVALID DATA TYPES ERROR`; a record's may be `(1, 2)`). It sees what
-  the procedure's own line sees: `CONST`s, `DIM SHARED` variables declared
-  before it, `SUB`s and `FUNCTION`s, and for a member procedure its
-  `TYPE`'s `STATIC` fields and `CONST`s. Not the other parameters (`?VARIABLE
-  NOT DECLARED ERROR`), not the main program's own variables (`?LOCAL
-  SYMBOLS CAN'T BE REFERENCED ERROR`), and not a `TYPE`'s fields (`?ONLY
-  STATIC MEMBERS CAN BE ACCESSED FROM STATIC FUNCTIONS AND PARAMETER
-  INITIALIZERS ERROR`). A `BYREF` parameter whose value is a variable
-  passes that variable. When a `DECLARE` announces the procedure, its
-  values count, whatever the definition says. An array parameter takes
-  none: `= ANY` says nothing, anything else is `?ILLEGAL SPECIFICATION
-  ERROR`. Neither do a `PROPERTY`'s parameters nor an `OPERATOR`'s
-  operands (`?PARAMETER CANNOT BE OPTIONAL ERROR`; `LET`'s may have one, as
-  in fbc). A constructor whose parameters all have values makes the
-  records nothing else makes (`DIM r AS T`). Among overloads, an argument
-  left out fits a parameter with a value as well as an argument of its own
-  type, and the parameters past the last argument count for nothing: with
-  `p (a AS INTEGER)` and `p (a AS INTEGER, b AS INTEGER = 1)`, `p 1` is
-  `?AMBIGUOUS CALL TO OVERLOADED FUNCTION ERROR`. Only a call leaves
+  the procedure's own line sees: `CONST`s, `DIM SHARED` variables
+  declared before it, `SUB`s and `FUNCTION`s, and for a member procedure
+  its `TYPE`'s `STATIC` fields and `CONST`s. Not the other parameters
+  (`?VARIABLE NOT DECLARED ERROR`), the main program's own variables
+  (`?LOCAL SYMBOLS CAN'T BE REFERENCED ERROR`) or a `TYPE`'s fields
+  (`?ONLY STATIC MEMBERS CAN BE ACCESSED FROM STATIC FUNCTIONS AND
+  PARAMETER INITIALIZERS ERROR`). A `BYREF` parameter whose value is a
+  variable passes that variable. When a `DECLARE` announces the
+  procedure, its values count, whatever the definition says. An array
+  parameter takes none: `= ANY` says nothing, anything else is `?ILLEGAL
+  SPECIFICATION ERROR`. Nor do a `PROPERTY`'s parameters or an
+  `OPERATOR`'s operands (`?PARAMETER CANNOT BE OPTIONAL ERROR`; `LET`'s
+  may, as in fbc). A constructor whose parameters all have values makes
+  the records nothing else makes (`DIM r AS T`). Among overloads, an
+  argument left out fits a parameter with a value as well as an argument
+  of its type, and parameters past the last argument count for nothing:
+  with `p (a AS INTEGER)` and `p (a AS INTEGER, b AS INTEGER = 1)`, `p 1`
+  is `?AMBIGUOUS CALL TO OVERLOADED FUNCTION ERROR`. Only a call leaves
   arguments out: `a(, 1)` of an array is `?EXPECTED EXPRESSION ERROR`, as
   are most built-in functions' (`MID(, 1)`); FreeBASIC's run-time
   procedures say `?ARGUMENT COUNT MISMATCH ERROR` (`SPACE(, 1)`), or `?NO
   MATCHING OVERLOADED FUNCTION ERROR` for overloaded ones (`LEFT(, 2)`).
-- **Several `SUB`s and `FUNCTION`s may share a name** if the first of them
-  is written `OVERLOAD` after its name, as in FreeBASIC; the others need
-  not say it again, and `SUB`s and `FUNCTION`s mix:
+- **Several `SUB`s and `FUNCTION`s may share a name** if the first is
+  written `OVERLOAD` after its name, as in FreeBASIC; the others need not
+  repeat it, and `SUB`s and `FUNCTION`s mix:
 
   ```basic
   SUB show OVERLOAD (n AS INTEGER)
@@ -1965,36 +1944,35 @@ PRINT max(3, 7)
   show 5: show "five"
   ```
 
-  Each must take other parameters: another count, or another type for one
-  of them (an array for one that is not); how they are passed and what they
-  give do not count. Without `OVERLOAD` on the first, or with the same
-  parameters, a second one is `?DUPLICATED DEFINITION ERROR`. A call runs
-  the one its arguments fit best, chosen as among a `TYPE`'s member
-  procedures (see "Records"): `?NO MATCHING OVERLOADED FUNCTION ERROR` if
-  none fits, `?AMBIGUOUS CALL TO OVERLOADED FUNCTION ERROR` if two fit as
-  well; two or more arguments beyond the most any of them takes are
-  `?ARGUMENT COUNT MISMATCH ERROR`, as fbc stops reading there. A record
-  parameter also takes a value one of its `TYPE`'s constructors takes
-  alone (made into a record by it), or a record whose
-  `TYPE` has a `CAST` to the parameter's (converted by it), though less well
-  than a value of its own type, as fbc ranks them; this holds for a
-  procedure without overloads too. The value is not converted by a second
-  constructor to fit the first's parameter (`?TYPE MISMATCH ERROR`). A
-  pointer parameter takes a pointer to the same type best; one to a `TYPE`
-  extending its own, or to a whole number of the same size (`LONGINT PTR`
-  for `INTEGER PTR`), less well; an `ANY PTR` on either side half; and a
-  constant 0 least of all. It takes no other number, and no other number
-  parameter takes a pointer, as fbc ranks them. A
-  `SUB` where a value is wanted is `?SYNTAX ERROR`, as in fbc.
-  `DECLARE SUB name OVERLOAD (...)` may announce the first, and
-  `OVERLOAD` may also be written on member procedures, constructors and
-  operators, which are overloaded without it.
+  Each must take other parameters: another count, or another type for
+  one of them (an array for one that is not); how they are passed and
+  what they give do not count. Without `OVERLOAD` on the first, or with
+  the same parameters, a second one is `?DUPLICATED DEFINITION ERROR`. A
+  call runs the best fit, chosen as among a `TYPE`'s member procedures
+  (see "Records"): `?NO MATCHING OVERLOADED FUNCTION ERROR` if none fits,
+  `?AMBIGUOUS CALL TO OVERLOADED FUNCTION ERROR` if two fit equally; two
+  or more arguments beyond the most any takes are `?ARGUMENT COUNT
+  MISMATCH ERROR`, as fbc stops reading there. A record parameter also
+  takes a value one of its `TYPE`'s constructors takes alone (made into a
+  record by it), or a record whose `TYPE` has a `CAST` to the parameter's
+  (converted by it), less well than a value of its own type, as fbc ranks
+  them; this holds without overloads too. The value is not converted by
+  a second constructor to fit the first's parameter (`?TYPE MISMATCH
+  ERROR`). A pointer parameter takes a pointer to the same type best; one
+  to a `TYPE` extending its own, or to a whole number of the same size
+  (`LONGINT PTR` for `INTEGER PTR`), less well; an `ANY PTR` on either
+  side half; a constant 0 least. It takes no other number, and no other
+  number parameter takes a pointer, as fbc ranks them. A `SUB` where a
+  value is wanted is `?SYNTAX ERROR`, as in fbc. `DECLARE SUB name
+  OVERLOAD (...)` may announce the first; `OVERLOAD` may also be written
+  on member procedures, constructors and operators, which are overloaded
+  without it.
 - `PRIVATE` or `PUBLIC` may come before a `SUB`, `FUNCTION` or other
   procedure, and before `TYPE`, `DIM`, `REDIM`, `STATIC`, `VAR` and
   `CONST` in the program itself: in FreeBASIC it says whether other
   modules see the name, which a single program never shows. Inside a
-  procedure or a block it is `?ILLEGAL INSIDE FUNCTIONS ERROR` or
-  `?ILLEGAL INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`.
+  procedure or block it is `?ILLEGAL INSIDE FUNCTIONS ERROR` or `?ILLEGAL
+  INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`.
 
 ## Namespaces
 
@@ -2022,63 +2000,62 @@ PRINT Shapes.count; Shapes.sides       '  1  4
   `TYPE` (`DIM b AS Space.Box`, `Space.Box(1)` for its constructor),
   `ENUM` (`Space.Enum.name`, and `Space.name` for an element of one not
   `EXPLICIT`), `SUB` or `FUNCTION` (`Space.add b`, `Space.f(2)`). Inside
-  it, and in its procedures, members are named alone; one hides anything
-  of the name outside. A name the namespace does not have is `?UNDEFINED
-  SYMBOL ERROR`; a namespace's name alone, without a `.` after it,
-  `?EXPECTED PERIOD ('.') ERROR`.
+  it and its procedures members are named alone, hiding anything of the
+  name outside. A name the namespace lacks is `?UNDEFINED SYMBOL ERROR`;
+  a namespace's name without a `.` after it `?EXPECTED PERIOD ('.')
+  ERROR`.
 - A namespace holds only declarations: `DIM`, `STATIC`, `VAR`, `CONST`,
   `TYPE`, `ENUM`, procedures, `DECLARE`, `USING` and other namespaces.
   Anything that runs, a label or `DATA` is `?ILLEGAL INSIDE A NAMESPACE
-  BLOCK ERROR`. Its variables are made before the program starts, as
-  `STATIC` ones are, and seen in every procedure, as `SHARED` ones are: a
+  BLOCK ERROR`. Its variables are made before the program starts, like
+  `STATIC` ones, and seen in every procedure, like `SHARED` ones: a
   starting value must be known by then (`?EXPECTED CONSTANT ERROR`; a
   `STRING` may have none, `?VAR-LEN STRINGS CANNOT BE INITIALIZED
-  ERROR`), and an array sized as the program runs is `?ILLEGAL INSIDE A
+  ERROR`), and an array sized at run time is `?ILLEGAL INSIDE A
   NAMESPACE BLOCK ERROR`. `REDIM Space.list(n)` sizes a namespace's
   dynamic array from outside.
 - A namespace stands in the program itself or in another namespace, not
   in a procedure (`?ILLEGAL INSIDE FUNCTIONS ERROR`), a block (`?ILLEGAL
   INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`) or at READY. A
   second `NAMESPACE` of the same name adds to the first. `NAMESPACE A.B`
-  is a namespace `B` inside `A`, named `A.B.name`. One without a name
-  keeps its members to itself. `ALIAS "name"` after the name changes
-  nothing here. Not ended, it is `?EXPECTED 'END NAMESPACE' ERROR`, where
-  it starts; `END NAMESPACE` alone `?END NAMESPACE WITHOUT NAMESPACE
-  ERROR`.
-- A namespace's name is its own: anything named so above it is
-  `?DUPLICATED DEFINITION ERROR` at the `NAMESPACE`, and a `DIM`, `CONST`,
-  `TYPE` or procedure below it `?EXPECTED PERIOD ('.') ERROR`, as is a
-  member named as its own namespace. A parameter of the name is
-  `?DUPLICATED DEFINITION ERROR`, but not in the namespace's own
-  procedures. The name may be a keyword FreeBASIC does not reserve
-  (`print`) only inside another namespace.
+  is a namespace `B` inside `A`, named `A.B.name`. A nameless one keeps
+  its members to itself. `ALIAS "name"` after the name changes nothing
+  here. One not ended is `?EXPECTED 'END NAMESPACE' ERROR` where it
+  starts; `END NAMESPACE` alone `?END NAMESPACE WITHOUT NAMESPACE ERROR`.
+- A namespace's name is its own: anything so named above it is
+  `?DUPLICATED DEFINITION ERROR` at the `NAMESPACE`, and a `DIM`,
+  `CONST`, `TYPE` or procedure below it `?EXPECTED PERIOD ('.') ERROR`,
+  as is a member named as its own namespace. A parameter of the name is
+  `?DUPLICATED DEFINITION ERROR`, except in the namespace's own
+  procedures. Only inside another namespace may the name be a keyword
+  FreeBASIC does not reserve (`print`).
 - A procedure the namespace declares (`DECLARE SUB p`) may be written
-  outside it, `SUB Space.p`, and sees the namespace's members; one it does
-  not declare is `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR CLASS
-  ERROR`. A `TYPE`'s member procedures, constructors and `STATIC` fields
-  may be written outside the namespace too: `SUB Space.Box.show`,
-  `CONSTRUCTOR Space.Box`, `DIM Space.Box.total AS INTEGER`. An `OPERATOR`
-  of a namespace's is found from anywhere, by its operands.
+  outside it, `SUB Space.p`, and sees the namespace's members; one it
+  does not declare is `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE OR
+  CLASS ERROR`. A `TYPE`'s member procedures, constructors and `STATIC`
+  fields may be written outside the namespace too: `SUB Space.Box.show`,
+  `CONSTRUCTOR Space.Box`, `DIM Space.Box.total AS INTEGER`. A
+  namespace's `OPERATOR` is found from anywhere, by its operands.
 - `USING Space [, Other]` lets the namespaces' members be named alone
-  where it stands and in what is inside that: in the program itself from
+  where it stands and in what that holds: in the program itself from
   there on, in a `SUB` or block only there, in a namespace only in it. A
-  name declared in the scope or around it comes first, a local variable
-  too; two namespaces `USING` names with a member of the name leave it to
+  name declared in the scope or around it, a local variable too, comes
+  first; a member name two `USING`ed namespaces share is left to
   `Space.name` (`?AMBIGUOUS SYMBOL ACCESS, EXPLICIT SCOPE RESOLUTION
-  REQUIRED ERROR`, where it is used). The members are its `TYPE`s and
-  their aliases too, wherever a type is written (`USING FB` then `DIM p
-  AS PUT_HEADER PTR`), and the elements of its `ENUM`s not written
-  `EXPLICIT` (`SC_ESCAPE`). A name that is no namespace, or one opened
-  only below, is `?UNDEFINED SYMBOL ERROR`; one opened in an
-  `#include`d file is opened where the file is included.
+  REQUIRED ERROR` where used). The members include its `TYPE`s and their
+  aliases, wherever a type is written (`USING FB` then `DIM p AS
+  PUT_HEADER PTR`), and the elements of its `ENUM`s not `EXPLICIT`
+  (`SC_ESCAPE`). A name that is no namespace, or one opened only below,
+  is `?UNDEFINED SYMBOL ERROR`; one opened in an `#include`d file is
+  opened where the file is included.
 - `..name` is the program's own `name`, past a namespace's member or a
   `WITH` field of the name; so is `.name` outside a `WITH`. It reaches
-  `CONST`s, procedures, `TYPE`s and `SHARED` variables: a variable of the
-  program's that is not `SHARED` is `?UNDEFINED SYMBOL ERROR`, as in
-  FreeBASIC, which keeps those in the program's own code.
-- A program's own `NAMESPACE SixtyFour` takes that name from the system's
-  (see "The SixtyFour namespace"): from there on `SixtyFour.name` is the
-  program's.
+  `CONST`s, procedures, `TYPE`s and `SHARED` variables: a program
+  variable not `SHARED` is `?UNDEFINED SYMBOL ERROR`, as in FreeBASIC,
+  which keeps those in the program's own code.
+- A program's own `NAMESPACE SixtyFour` takes the name over from the
+  system's (see "The SixtyFour namespace"): from there on
+  `SixtyFour.name` is the program's.
 
 ### EXTERN variables
 
@@ -2141,12 +2118,12 @@ to write it, and `PEEK` and `POKE` reach the same memory directly.
 There is **one text mode** and **any number of graphics modes**, as in
 FreeBASIC:
 
-- **Text mode** (`SCREEN 0`) is what `READY.` shows: about 45 rows, the
-  number depending on the screen, and every character has its own colours.
+- **Text mode** (`SCREEN 0`) is what `READY.` shows: about 45 rows,
+  depending on the screen, each character with its own colours.
 - **A graphics mode** has the size and depth the program asks for: up to
-  4096 by 4096 pixels, at 8 bits (256 colours from a palette), 16 or
-  32 bits. The kernel scales it up to fill the screen, by a whole factor
-  where it fits (`SCREEN 13`, 320×200, shows three times as large on a
+  4096 by 4096 pixels, at 8 bits (256 colours from a palette), 16 or 32
+  bits. The kernel scales it to fill the screen, by a whole factor where
+  it fits (`SCREEN 13`, 320×200, shows three times as large on a
   1280×800 screen), with the border around it.
 
 `PRINT`, `INPUT`, `LOCATE`, `COLOR` and `CLS` work in graphics modes too:
@@ -2473,18 +2450,17 @@ When a program ends, `READY.` comes back in text mode.
 
 Between `PRINT`'s values, as in FreeBASIC:
 
-- `SPC(n)` moves the cursor `n` columns on, onto the next rows where it
-  runs past the end of one; it prints nothing, so what is on the screen
-  there stays. `SPC(0)` does nothing, and a negative `n` moves back.
+- `SPC(n)` moves the cursor `n` columns on, wrapping onto the next rows;
+  it prints nothing, so what is on the screen there stays. `SPC(0)` does
+  nothing; a negative `n` moves back.
 - `TAB(n)` moves the cursor to column `n` (from 1) of its row, or of the
-  next row when it is past that column already. A column past the end of
-  the row counts round (`TAB(85)` on 80 columns is column 5); 0 or less
-  stays put.
+  next row when already past it. A column past the row's end counts
+  round (`TAB(85)` on 80 columns is column 5); 0 or less stays put.
 - `,` moves to the next 14-column zone; after column 71 of 80 it starts a
-  new row, as there is no zone left.
-- Only `;` may follow `SPC(n)` and `TAB(n)`, also at the end
-  (`PRINT "A"; TAB(9)` is `?EXPECTED ';' ERROR`). They are not functions:
-  `n = TAB(5)` is `?EXPECTED EXPRESSION ERROR`.
+  new row, as no zone is left.
+- Only `;` may follow `SPC(n)` and `TAB(n)`, also at the end (`PRINT
+  "A"; TAB(9)` is `?EXPECTED ';' ERROR`). They are not functions: `n =
+  TAB(5)` is `?EXPECTED EXPRESSION ERROR`.
 
 `PRINT USING format; values` formats each value by the next field of the
 format string, printing the text between the fields as it is, and starts
@@ -2661,9 +2637,9 @@ program takes paths as FreeBASIC does: strings (`KILL "OLD.TXT"`).
 used either way, as in FreeBASIC:
 
 - as a **statement**, a failure stops the program with its error
-  (`?FILE NOT FOUND ERROR IN CLEAN.BAS LINE 4`), as FreeBASIC does when
-  error checking is on;
-- as a **function**, it never stops the program: it returns 0, or the
+  (`?FILE NOT FOUND ERROR IN CLEAN.BAS LINE 4`), as FreeBASIC does with
+  error checking on;
+- as a **function**, it never stops the program: it returns 0 or the
   error's number (see "Errors"), which `ERR` then gives too.
 
 ```basic
@@ -2976,22 +2952,23 @@ As in FreeBASIC:
 
 - A `DATA` value is a constant: a number, a string, a `CONST`, or
   operators and the functions FreeBASIC works out before the program runs
-  of them (`2 + 3`, `k * 2`, `CHR(65) + "b"`, `LEN("abc")`). The functions
-  are those on numbers, `ASC`, `CHR`, `LEN` and `STR`, and `RGB` and `RGBA`; anything
-  else, such as a variable or `UCASE("a")`, is `?EXPECTED CONSTANT ERROR`
-  before the program runs. The same holds for a `CONST`'s value.
-- `DATA` stands in the main program itself, not inside a `SUB` or
+  on them (`2 + 3`, `k * 2`, `CHR(65) + "b"`, `LEN("abc")`). The
+  functions are those on numbers, `ASC`, `CHR`, `LEN`, `STR`, `RGB` and
+  `RGBA`; anything else, such as a variable or `UCASE("a")`, is
+  `?EXPECTED CONSTANT ERROR` before the program runs. So too for a
+  `CONST`'s value.
+- `DATA` stands in the main program itself, not in a `SUB` or
   `FUNCTION` (`?ILLEGAL INSIDE FUNCTIONS ERROR`) or a block (`?ILLEGAL
   INSIDE A COMPOUND STATEMENT OR SCOPED BLOCK ERROR`).
 - Every value is kept as text: a string as it is, a number as `STR`
   writes it (`1e3` is `"1000"`, `&HFF` is `"255"`, `2.5!` is `"2.5"`).
-  `READ` gives a string variable that text, and reads it into a number as
+  `READ` gives a string variable that text and reads it into a number as
   FreeBASIC's run-time library does: into a `BYTE`, `SHORT` or `LONG` as
-  `VALINT`, into their unsigned types as `VALUINT`, into the 64-bit ones
-  as `VALLNG` and `VALULNG`, into `SINGLE` and `DOUBLE` as `VAL`. So `1.7`
-  read into an `INTEGER` is `1`, `"12abc"` is `12` and `"abc"` is `0`.
-- `READ` past the last value gives a number `0` and a string `""`; it is
-  no error.
+  `VALINT`, their unsigned types as `VALUINT`, the 64-bit ones as
+  `VALLNG` and `VALULNG`, `SINGLE` and `DOUBLE` as `VAL`. So `1.7` read
+  into an `INTEGER` is `1`, `"12abc"` is `12` and `"abc"` is `0`.
+- `READ` past the last value gives a number `0` and a string `""`, not
+  an error.
 - `RESTORE label` goes to the first `DATA` after the label.
 
 ## The preprocessor
@@ -3043,21 +3020,21 @@ other text, or naming one after a keyword, `?DUPLICATED DEFINITION ERROR`.
 
 As in FreeBASIC:
 
-- A macro's arguments get their macros replaced first and are split at
-  the commas only then: after `#define ARGS 1, 2`, `F(ARGS)` gives `F`
-  two arguments. `#` and `##` take them so too: after `#define A 5`,
-  `#a` of `A` is `"5"`.
-- The `(` of a macro's arguments comes after its name on the same line,
-  not after a `_` line continuation. A macro with parameters written
-  without it stays as it is, and its name is taken: declaring it (`DIM
-  f`, `SUB f`, `CONST f`, a parameter, a label, `FOR f AS INTEGER`) is
+- A macro's arguments have their macros replaced first, and only then
+  are split at the commas: after `#define ARGS 1, 2`, `F(ARGS)` gives `F`
+  two arguments. `#` and `##` take them so too: after `#define A 5`, `#a`
+  of `A` is `"5"`.
+- The `(` of a macro's arguments follows its name on the same line, not
+  after a `_` line continuation. A macro with parameters written without
+  it stays as it is, and its name is taken: declaring it (`DIM f`, `SUB
+  f`, `CONST f`, a parameter, a label, `FOR f AS INTEGER`) is
   `?DUPLICATED DEFINITION ERROR`, naming it after `GOTO` or `DECLARE`
-  `?EXPECTED IDENTIFIER ERROR`; as a field or an `ENUM`'s member it is
-  free. After `#undef` it is an ordinary name again.
+  `?EXPECTED IDENTIFIER ERROR`; a field or an `ENUM`'s member may have
+  it. After `#undef` it is an ordinary name again.
 - A macro whose text ends in the name of a macro with parameters calls it
   with the `(` that follows: after `#define X F`, `X(3)` is `F(3)`.
-- A call a macro's text leaves open, its `(` not closed there, takes its
-  other arguments from what follows the macro, on its line: after
+- A call a macro's text leaves open (its `(` not closed there) takes its
+  other arguments from what follows the macro on its line: after
   `#define X F(`, `X 3)` is `F(3)`, and `W(X 4))` gives `W` `F(4)`. A
   `#macro` may end in one too. Without its `)` it is `?EXPECTED ')'
   ERROR`.
@@ -3210,13 +3187,13 @@ expects:
   byte fbc keeps after it; a `ZSTRING * n` n, a `ZSTRING` alone 1; `ANY`
   0;
 - a record its fields, each at the next place its alignment allows (its
-  size for a number, 8 for a `STRING`, 1 for a `STRING * n`, the largest
-  of its fields' for a record; `FIELD = n` makes it at most n), the
-  whole padded to the largest alignment: `TYPE T` with `a AS BYTE` and
-  `b AS DOUBLE` is 16, with `FIELD = 1` 9. Bit fields share their bytes
-  (see [Bit fields](#bit-fields)). A base comes first, `OBJECT`
-  takes 8 bytes, an array field its elements, and one a `REDIM` sizes 48
-  bytes and 24 for each dimension (fbc's descriptor);
+  size for a number, 8 for a `STRING`, 1 for a `STRING * n`, its
+  fields' largest for a record; `FIELD = n` caps it at n), the whole
+  padded to the largest alignment: `TYPE T` with `a AS BYTE` and `b AS
+  DOUBLE` is 16, with `FIELD = 1` 9. Bit fields share their bytes (see
+  [Bit fields](#bit-fields)). A base comes first, `OBJECT` takes 8
+  bytes, an array field its elements, one a `REDIM` sizes 48 bytes plus
+  24 per dimension (fbc's descriptor);
 - of a value, its type's size, worked out as fbc does: `SIZEOF(n + 1)`
   for a `BYTE` `n` is 8 (an `INTEGER`), `SIZEOF(a)` of a whole array one
   element's. A string known before the program runs counts its
@@ -3468,38 +3445,38 @@ DIM e AS INTEGER = ERR
 PRINT "ERROR"; e; "IN LINE"; ERL
 ```
 
-- `ON ERROR GOTO label` makes `label` the handler: an error while the
-  program runs then jumps there, from wherever it happens, also from deep
-  inside `SUB`s and `FUNCTION`s, which are given up on the way (their
-  variables freed, no destructor run, as FreeBASIC's jump does). Every
-  error the program can cause goes to the handler but STOP, as with
-  FreeBASIC's error checking on (`-e`, `-exx`), which this interpreter
-  always has. `ON ERROR GOTO 0` takes the handler away; without one an
-  error ends the program.
-- The handler stays the handler while it runs: an error in it jumps to it
-  again. There is no `RESUME` (as in FreeBASIC's own dialect: `?ONLY VALID
-  IN -LANG DEPRECATED OR FBLITE OR QB ERROR`); a handler ends the program,
-  or goes on with a `GOTO`.
-- Inside a `SUB` or `FUNCTION`, `ON LOCAL ERROR GOTO label` sets a handler
-  that lasts until it returns; the one before comes back then. `ON ERROR
+- `ON ERROR GOTO label` makes `label` the handler: an error at run time
+  then jumps there from wherever it happens, also from deep inside
+  `SUB`s and `FUNCTION`s, which are abandoned on the way (variables
+  freed, no destructor run, as FreeBASIC's jump does). Every error the
+  program can cause but STOP goes to the handler, as with FreeBASIC's
+  error checking on (`-e`, `-exx`), which this interpreter always has.
+  `ON ERROR GOTO 0` removes the handler; without one an error ends the
+  program.
+- The handler stays the handler while it runs: an error in it jumps to
+  it again. There is no `RESUME` (as in FreeBASIC's own dialect: `?ONLY
+  VALID IN -LANG DEPRECATED OR FBLITE OR QB ERROR`); a handler ends the
+  program or goes on with a `GOTO`.
+- Inside a `SUB` or `FUNCTION`, `ON LOCAL ERROR GOTO label` sets a
+  handler until it returns, then the one before comes back. `ON ERROR
   GOTO` there sets the program's handler, with a label in the procedure:
-  once it returns the program has no handler (FreeBASIC's would jump into
-  the procedure that has ended). `ON LOCAL ERROR` in the main program is
-  `?SYNTAX ERROR`.
-- `ERR` is the error's number and `ERL` its line. As in FreeBASIC, the
+  once it returns the program has none (FreeBASIC's would jump into the
+  ended procedure). `ON LOCAL ERROR` in the main program is `?SYNTAX
+  ERROR`.
+- `ERR` is the error's number, `ERL` its line. As in FreeBASIC, the
   statements that write or read (`PRINT`, `WRITE`, `INPUT`, `LINE INPUT`,
   `OPEN`, `CLOSE`, `LOCATE`, `REDIM`) set `ERR` to 0 when they work, so
   `PRINT "ERROR"; ERR` shows 0: keep `ERR` in a variable first, as above.
   `ERR = n` sets it.
-- `ERFN` and `ERMN` are `ZSTRING PTR`s to the name of the procedure
-  running, in capitals (`*ERFN` is `"SHOW"`; `""` in the main program),
-  and of the file it is in (`"GAME.BAS"`, or the file `#INCLUDE`d), as a
-  FreeBASIC program compiled with `-exx` gives them; both `""` at READY.
-  In a handler they name the handler's procedure, also when the error
-  came from a procedure it called (where FreeBASIC's program crashes).
-- `ERROR n` raises error `n` (rounded to a whole number): `ERROR 2` is
-  `?FILE NOT FOUND ERROR`, and a number no error has `?ERROR n`. It goes
-  to the handler like any other.
+- `ERFN` and `ERMN` are `ZSTRING PTR`s to the names of the running
+  procedure, in capitals (`*ERFN` is `"SHOW"`; `""` in the main program),
+  and of its file (`"GAME.BAS"`, or the `#INCLUDE`d file), as a FreeBASIC
+  program compiled with `-exx` gives them; both `""` at READY. In a
+  handler they name the handler's procedure, also when the error came
+  from a procedure it called (where FreeBASIC's program crashes).
+- `ERROR n` raises error `n` (rounded): `ERROR 2` is `?FILE NOT FOUND
+  ERROR`, a number no error has `?ERROR n`. It goes to the handler like
+  any other.
 
 FreeBASIC reads a program once, from the top, and reports the first error
 it meets; so does `RUN`. A line that cannot be read is checked up to where
@@ -3686,45 +3663,45 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 ## How it works
 
 - **BASIC is a "ROM"**: a program loaded with the KERNAL at start-up
-  (`\BASIC` on the boot volume), at its own address, `0x02000000`
-  (see [memory-map.md](memory-map.md)), using only the KERNAL jump table,
-  like any `.PRG`. The kernel knows nothing of the language. Because BASIC
-  is outside the program area, `RUN` can start a `.PRG` there and come back.
+  (`\BASIC` on the boot volume) at its own address, `0x02000000` (see
+  [memory-map.md](memory-map.md)), using only the KERNAL jump table, like
+  any `.PRG`. The kernel knows nothing of the language. As BASIC is
+  outside the program area, `RUN` can start a `.PRG` there and come back.
   An empty line at `READY.` does nothing.
 - **Checked before it runs**: `RUN` (or a prompt line) reads the whole
   program once into a syntax tree and checks it: declarations, types,
-  arguments, labels and blocks. That is why typing errors show up before
-  the program starts. The interpreter then runs the checked tree directly,
-  with every name already bound to its variable, instead of reading the
-  text line by line as the C64 did.
+  arguments, labels and blocks; hence typing errors show before the
+  program starts. The interpreter then runs the checked tree directly,
+  every name already bound to its variable, instead of reading the text
+  line by line as the C64 did.
 - **The BASIC area** (`0x01000000`, 16 MiB) holds the loaded text, the
   translated program, variables, arrays and strings, managed by BASIC
-  itself (see memory-map.md for how it is divided).
+  itself (see memory-map.md for its layout).
 - **Drives, files, graphics and native programs** go through the KERNAL's
   calls (programs.md); `SHOW` asks the kernel to describe the hardware
   (`k_device`) and lays out the table itself.
-- **Each screen** (Alt+F1 to F12) runs a BASIC of its own, with its own
+- **Each screen** (Alt+F1 to F12) runs its own BASIC, with its own
   variables, program and files.
 
 ## Design rules
 
-- SIXTYFOUR OS BASIC is FreeBASIC's own dialect (`-lang fb`), so FreeBASIC
-  code loads and runs unchanged; what is not there yet is listed under "Not
-  in the first version". Where both
-  FreeBASIC and QuickBASIC have a form, FreeBASIC's wins. From
-  FreeBASIC come: declared, typed variables without type marks (`DIM ... AS`,
-  `VAR`), string functions without `$`, `RETURN value`, no `GOSUB`, passing
-  by value with `BYREF`, `DIM SHARED` instead of `SHARED` inside procedures,
-  compound assignments, `CONTINUE`, block comments, `#INCLUDE`, `SLEEP` in
+- SIXTYFOUR OS BASIC is FreeBASIC's own dialect (`-lang fb`), so
+  FreeBASIC code loads and runs unchanged; what is missing is listed
+  under "Not in the first version". Where FreeBASIC and QuickBASIC both
+  have a form, FreeBASIC's wins. From FreeBASIC come: declared, typed
+  variables without type marks (`DIM ... AS`, `VAR`), string functions
+  without `$`, `RETURN value`, no `GOSUB`, passing by value with `BYREF`,
+  `DIM SHARED` instead of `SHARED` inside procedures, compound
+  assignments, `CONTINUE`, block comments, `#INCLUDE`, `SLEEP` in
   milliseconds, and `CHR(255)` before special keys in `INKEY`.
-- Where FreeBASIC keeps a QuickBASIC leftover only in its QuickBASIC mode
-  (`-lang qb`), it is left out: no `LET`, no `CALL`, no `GOSUB`, no assigning
-  a `FUNCTION`'s result to its name.
-- SIXTYFOUR OS's own additions are kept few, and never take away a FreeBASIC form:
-  `$` and `0x` hex next to `&H`, `POKE32` and `PEEK32`, the prompt's
-  commands (`BORDER`, `SHOW`, `HELP`, `CLR`, `LOAD`, `RUN`, `NEW`) and the
-  wedge (`@`, `/`, `^` lines), which a program does not see, and the
-  `SixtyFour` namespace, which is what a program uses of them.
+- QuickBASIC leftovers FreeBASIC keeps only in its QuickBASIC mode
+  (`-lang qb`) are left out: no `LET`, no `CALL`, no `GOSUB`, no
+  assigning a `FUNCTION`'s result to its name.
+- SIXTYFOUR OS's own additions are few and never take away a FreeBASIC
+  form: `$` and `0x` hex next to `&H`, `POKE32` and `PEEK32`, the
+  prompt's commands (`BORDER`, `SHOW`, `HELP`, `CLR`, `LOAD`, `RUN`,
+  `NEW`) and the wedge (`@`, `/`, `^` lines), which a program does not
+  see, and the `SixtyFour` namespace, through which a program uses them.
 - `TIMER` counts from start-up, not from midnight.
 
 ## Known differences from FreeBASIC
@@ -3734,35 +3711,35 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - `\` or `MOD` by 0, and `-9223372036854775808 \ -1`, stop the program
   with `?DIVISION BY ZERO ERROR` and `?OVERFLOW ERROR`, where FreeBASIC's
   program crashes.
-- Graphics modes are scaled into the screen rather than switching the
-  monitor's resolution, and are never full screen without a border.
+- Graphics modes are scaled into the screen instead of switching the
+  monitor's resolution, and always have a border.
 - The old 2-, 4- and 16-colour modes (`SCREEN 1` to `12`) have the full
   256-colour palette; its first 16 colours are the EGA's, so 16-colour
   programs look right, but `SCREEN 1`'s four CGA colours are not set up.
-- A new visible page (`SCREENSET`) shows from the next frame on, where
+- A new visible page (`SCREENSET`) shows from the next frame, where
   FreeBASIC shows it at once: a page never shows half drawn.
 - `SCREENINFO` in text mode gives 0 for the size, where FreeBASIC gives
   the desktop's.
-- In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's text
-  mode only has 16 colours).
+- In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's
+  text mode has only 16 colours).
 - `LSET` of a record into one of another `TYPE` copies the text of a
-  `STRING` that lands on a `STRING`, where FreeBASIC's copy shares it
-  with the record it came from, so that changing one changes or breaks
-  the other.
-- `v.Constructor()` gives back the strings and arrays the record held
-  before it starts from zeros. FreeBASIC's leaves them taken.
+  `STRING` landing on a `STRING`, where FreeBASIC's copy shares it with
+  the source record, so changing one changes or breaks the other.
+- `v.Constructor()` frees the strings and arrays the record held before
+  starting from zeros; FreeBASIC's leaves them taken.
 - `GET #` into a record with `STRING` fields reads the descriptors, as
-  FreeBASIC does, but then copies the text they point to if it is the
-  program's, and takes them as `""` if it is not. FreeBASIC's record
-  shares the text, or points at memory that is gone, so a file written by
-  an earlier run crashes it.
+  FreeBASIC does, then copies the text they point to if it is the
+  program's, else takes them as `""`. FreeBASIC's record shares the
+  text, or points at memory that is gone, so a file written by an
+  earlier run crashes it.
 - Text written through the address of a string in quotes (`DIM z AS
-  ZSTRING PTR = @"hi": *z = "yo"`) changes a copy of it, which the next
-  `@"hi"` there puts back. FreeBASIC's program crashes, as the text is in
-  memory that cannot be written.
-- STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in FreeBASIC.
+  ZSTRING PTR = @"hi": *z = "yo"`) changes a copy, which the next
+  `@"hi"` there restores. FreeBASIC's program crashes, as the text is in
+  read-only memory.
+- STOP is CTRL+ESC; plain ESC is an ordinary key (`CHR(27)`), as in
+  FreeBASIC.
 - What FreeBASIC has that is not built yet is listed under "Not in the
-  first version"; a program that uses it stops with an error at `RUN`.
+  first version"; a program using it stops with an error at `RUN`.
 
 ### Where fbc has a bug
 
@@ -3771,22 +3748,21 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 (<https://github.com/freebasic/fbc/issues>):
 
 - `PROCPTR(name, type)` gives only the procedure whose parameters are
-  passed as the type's, and whose result is the type's: a `SUB` is not
-  found for a `FUNCTION` type, nor a `BYVAL` parameter for a `BYREF`
-  one (`?NO MATCHING OVERLOADED FUNCTION ERROR`), as the FreeBASIC
-  manual says. fbc compares only the parameters' types, gives the
-  address of a procedure of another type, and only warns where it is
-  assigned.
+  passed as the type's and whose result is the type's: no `SUB` for a
+  `FUNCTION` type, no `BYVAL` parameter for a `BYREF` one (`?NO MATCHING
+  OVERLOADED FUNCTION ERROR`), as the FreeBASIC manual says. fbc
+  compares only the parameters' types, gives the address of a procedure
+  of another type, and only warns where it is assigned.
 - `PRINT USING` with a value the format has no field for (`PRINT USING
   "#"; 5; "x"`) prints nothing for it, then the line end. fbc prints
   bytes from freed memory after the line end.
 - `PRINT USING` prints any length of text before the first field; fbc's
-  output goes wrong past 2048 characters of it.
+  output goes wrong past 2048 characters.
 - Text put into a `ZSTRING` reference is cut to the `ZSTRING * n` or
   `STRING * n` it refers to, and `LEN` of a reference is its variable's.
   fbc writes past the variable's end, and gives -1 for `LEN` of a `VAR
   BYREF` to a `STRING * n`.
-- `GET` into an array checks that the image fits from the element given
+- `GET` into an array checks that the image fits from the given element
   on. fbc counts from element 0, so it refuses images that fit, or
   writes past the array's end.
 - `DRAW STRING` checks a font's widths by the font's own bytes per
@@ -3802,9 +3778,8 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   for a constant.
 - `CSIGN` of a string in quotes leaves the string as it is; fbc reads it
   into a `BYTE`.
-- Port `&H3DA`'s bit 3 is set and clear in turn, as on a VGA, so QB's
-  `WAIT &H3DA, 8, 8` ends; fbc's is always set, and that `WAIT` never
-  ends.
+- Port `&H3DA`'s bit 3 alternates, as on a VGA, so QB's `WAIT &H3DA, 8,
+  8` ends; fbc's is always set, and that `WAIT` never ends.
 - A record's starting value with a string for a numeric field, such as
   `DIM v AS Vec = ("A", 2)` or `= ("A")`, is `?INVALID DATA TYPES
   ERROR`. fbc gives other errors, or drops the string.
@@ -3820,8 +3795,8 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   and TYPE MISMATCH.
 - `DIM i AS INTEGER = i` is `?VARIABLE NOT DECLARED ERROR`, as `VAR i =
   i` is in fbc; fbc's `DIM` starts `i` from whatever its memory held.
-- `PAINT` with a pattern paints every run; fbc leaves out a run that
-  starts on a multiple of 8 and ends before the next one.
+- `PAINT` with a pattern paints every run; fbc skips a run that starts
+  on a multiple of 8 and ends before the next.
 - `DRAW`'s `P` in a 16-bit mode takes its colours whole; fbc loses their
   red part.
 - `DRAW STRING` without a font draws in its colour whatever the method;
@@ -3829,17 +3804,17 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
   bits.
 - `DRAW STRING` with a font blends by the `ALPHA` or `ADD` value as
   `PUT` does; fbc ignores the value when the colour is left out.
-- `CIRCLE STEP`'s pie-slice lines start at the centre the arc is drawn
-  around; fbc's start at the point before `STEP` is added.
-- `DRAW`'s `M` rounds the pen's place, as the other moves do; fbc's cuts
-  it, so its line does not join the next one.
+- `CIRCLE STEP`'s pie-slice lines start at the arc's centre; fbc's start
+  at the point before `STEP` is added.
+- `DRAW`'s `M` rounds the pen's place, as the other moves do; fbc's
+  truncates it, so its line does not join the next.
 - `PUT`'s `ADD` in a 16-bit mode adds green at its 6 bits; fbc drops its
   lowest bit.
-- A `LINE` whose start is off the screen has the same pixels as on a
-  larger screen; fbc's can leave out one where the line passes halfway
-  between two pixels.
+- A `LINE` starting off the screen has the same pixels as on a larger
+  screen; fbc's can drop one where the line passes halfway between two
+  pixels.
 - `DRAW STRING` moves on by the font's whole height for a character the
-  font has not, also when the text is cut off at the top or bottom; fbc
+  font lacks, also when the text is cut off at the top or bottom; fbc
   moves on by the part on the screen.
 - An operation on a `CONST` value is not `CONST`: `VAR b = a + n` makes
   an ordinary variable. fbc's result keeps the left operand's `CONST`.
@@ -3858,57 +3833,57 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - A string in quotes fits no numeric parameter among overloads: `?NO
   MATCHING OVERLOADED FUNCTION ERROR`. fbc chooses a `SINGLE` or
   `DOUBLE` one and then reports TYPE MISMATCH.
-- A field as a `FOR` loop's counter, `.x` in a `WITH` block or a
-  `TYPE`'s own field in a member procedure too, is `?EXPECTED SCALAR
-  COUNTER ERROR`; fbc reports UNDEFINED SYMBOL or VARIABLE NOT DECLARED
-  for those two.
+- A field as a `FOR` loop's counter, also `.x` in a `WITH` block or a
+  `TYPE`'s own field in a member procedure, is `?EXPECTED SCALAR COUNTER
+  ERROR`; fbc reports UNDEFINED SYMBOL or VARIABLE NOT DECLARED for
+  those two.
 - `#define`, `#ifdef` or `#ifndef` without a name is `?EXPECTED
   IDENTIFIER ERROR` on its own line; fbc reports it on the next line.
 - `REDIM` alone is `?EXPECTED IDENTIFIER ERROR` on its own line; fbc
-  reports EXPECTED VAR-LEN ARRAY in the next line.
+  reports EXPECTED VAR-LEN ARRAY on the next line.
 - `WINDOW` without `SCREEN` counts y up, also after a `WINDOW SCREEN`;
-  fbc's keeps counting it down until `WINDOW` alone. Not reported yet.
+  fbc's counts it down until `WINDOW` alone. Not reported yet.
 - `CLS`, and `VIEW` with a fill, put the last point on the view's middle
   pixel; fbc's counts the middle from the screen's corner, and in pixels
-  under a window, which puts it elsewhere after `VIEW` or `WINDOW`. Not
+  under a window, which misplaces it after `VIEW` or `WINDOW`. Not
   reported yet.
 - `DRAW`'s `P` paints at the pen's pixel under a window too; fbc's maps
-  the pen through the window, which `DRAW`'s lines do not take. Not
-  reported yet.
+  the pen through the window, which `DRAW`'s lines do not. Not reported
+  yet.
 - `VIEW (-32768, 0)-(0, 0)` sets a view, as any corners do; fbc's takes
-  corners whose bits together make -32768 as none given, and sets the
-  view back. Not reported yet.
+  corners whose bits together make -32768 as none given and resets the
+  view. Not reported yet.
 - `DATEVALUE("Dec 31, 99")` is 31 December 1999, as `"12/31/99"` and
   `"31 Dec 99"` are; fbc counts the space after the comma as a digit of
-  the year, and reads the year 99.
-- `TYPEOF` of a bit field is the type it is declared with: of `b : 3 AS
-  LONG` after `a : 3 AS UBYTE`, a `LONG`. fbc's is the type of the bytes
-  it shares with the fields before it, a `UBYTE`, so `DIM y AS
-  TYPEOF(t.b) = 100000` gives 160; of one placed in padding, a type of
-  the padding's size (a `SHORT` for 2 bytes).
+  the year and reads the year 99.
+- `TYPEOF` of a bit field is its declared type: of `b : 3 AS LONG` after
+  `a : 3 AS UBYTE`, a `LONG`. fbc's is the type of the bytes it shares
+  with the fields before it, a `UBYTE`, so `DIM y AS TYPEOF(t.b) =
+  100000` gives 160; of one placed in padding, a type of the padding's
+  size (a `SHORT` for 2 bytes).
 - `FORMAT` rounds a number just below a mask's last place:
   `FORMAT(0.009, "0.00")` is `0.01`. fbc drops any number below
-  10^-places to 0, and gives `0.00`.
+  10^-places to 0 and gives `0.00`.
 - `FORMAT` of 0 is as of a number between 0 and 1: `FORMAT(0, "#")` is
   `""`, `FORMAT(0, "#.##")` is `"."`, `FORMAT(0, "+0")` is `+0`. fbc's
   are `0`, `0.` and a NUL followed by `0`.
-- `FORMAT` with commas writes thousands right with more digits than the
-  mask has places, and after zeros in front: `FORMAT(1234567, "0,000")`
+- `FORMAT` with commas places thousands right with more digits than the
+  mask has places, and after leading zeros: `FORMAT(1234567, "0,000")`
   is `1,234,567`, `FORMAT(1, "0,000")` is `0,001`. fbc's are
   `1,2340,567` and `0001`.
-- A `,` that ends a `FORMAT` mask without a point divides by 1000, as
-  FreeBASIC's manual says: `FORMAT(1234567, "#,##0,")` is `1,235`. fbc's
+- A `,` ending a `FORMAT` mask without a point divides by 1000, as
+  FreeBASIC's manual says: `FORMAT(1234567, "#,##0,")` is `1,235`. fbc
   takes it for a thousands comma, `1,234,567`.
 - `FORMAT` without a mask writes every number: `FORMAT(1e20)` is
   `100000000000000000000`, `FORMAT(2.9999999999999)` is `3`,
   `FORMAT(1e-12)` is `0`. fbc's are `""`, `2` and `""`.
-- `FORMAT` of a number of 1e19 or more with a mask writes its 16
+- `FORMAT` with a mask of a number of 1e19 or more writes its 16
   significant digits, then zeros: `FORMAT(7e300, "0")` is a 7 and 300
   zeros. fbc scales the number down and writes wrong digits
-  (`70000000000002109440` and zeros). `FORMAT` of an infinite number, or
-  one that is not a number, is as `STR`; fbc's never returns with a mask
-  with `E` or a date's, and writes `9223372036854775808.#IND` for one
-  that is not a number without a mask.
+  (`70000000000002109440` and zeros). `FORMAT` of an infinite number or
+  a non-number is as `STR`; fbc's never returns with a mask with `E` or
+  a date's, and writes `9223372036854775808.#IND` for a non-number
+  without a mask.
 
 ## Not in the first version
 
