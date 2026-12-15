@@ -317,7 +317,9 @@ tests/
 tools/
 ├── check-style.py        code style check, run by build.ps1
 ├── check-fat.py          checks the FAT32 or FAT16 filesystem on a disk image, as a disk checker would
-├── make-disk.py          build a FAT32 disk image from folders, for testing
+├── make-disk.py          build a FAT32 (or FAT16) disk image from folders, for testing
+├── make-tune.py          write disk/TUNE.MID, a short original tune for PLAYFILE
+├── make-chime.py         write disk/CHIME.WAV, a synthesized bell chime for PLAYFILE
 ├── test-basic.ps1        build and run tests/basic, run by build.ps1
 ├── test-fs.ps1           build and run tests/fs and check the image, run by build.ps1
 └── qemu-test.py          boot headless, type keys, save screenshots to build/test/
