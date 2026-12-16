@@ -13050,6 +13050,40 @@ static void test_drives(void) {
                  "    f = DIR()\nLOOP",
                  "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS LEAK.BAS NAMES.BAS NAMESUB.BAS OPENS.BAS WAIT.BAS FILEBI.BAS "));
     CHECK(prints("PRINT DIR(\"NOWHERE/*\") = \"\"; DIR() = \"\"", "-1-1\n"));
+
+    /* An attribute mask, and the attributes found: fbDirectory alone
+     * finds directories (every file has the archive bit), fbHidden adds
+     * hidden files; DIR(a) goes on, a variable or through a pointer. */
+    CHECK(prints("DIM a AS INTEGER\n"
+                 "DIM f AS STRING = DIR(\"*\", &h10, a)\n"
+                 "DO WHILE f <> \"\"\n    PRINT f; a; \" \";\n    f = DIR(a)\nLOOP\n"
+                 "PRINT a",
+                 "GAMES 16 BASIC 16  0\n"));
+    CHECK(prints("DIM a AS LONG\n"
+                 "PRINT DIR(\"*.TXT\", &h21, a); a; \" \"; DIR(a); a; \" [\"; DIR(a); a; \"]\"",
+                 "README.TXT 32 SCORES.TXT 32 [ 0]\n"));
+    CHECK(prints("DIM a AS INTEGER, p AS INTEGER PTR = @a\n"
+                 "PRINT DIR(\".*\", &h23, p); a; \" \"; DIR(\".*\", , p); a",
+                 ".HIDDEN 34  0\n"));
+    CHECK(prints("PRINT DIR(\"GAMES\", &h10); DIR(\"GAMES/*.BAS\", &h31)", "GAMESMAZE.BAS\n"));
+
+    /* Below the top, a directory starts with "." and "..", as on FAT;
+     * DIR("") goes on with the search. */
+    CHECK(prints("PRINT DIR(\"GAMES/*\", &h10); \" \"; DIR(\"\"); \" [\"; DIR(); \"]\"",
+                 ". .. []\n"));
+    CHECK(prints("PRINT DIR(\"GAMES/*\", &h31); \" \"; DIR(); \" \"; DIR()", ". .. MAZE.BAS\n"));
+    CHECK(prints("PRINT DIR(\"/*\", &h10); \" \"; DIR(\"/GAMES/.*\", &h10); DIR()",
+                 "GAMES ...\n"));
+    CHECK(prints("CHDIR \"GAMES\"\nPRINT DIR(\"*.*\", &h10); DIR(\"..\", &h10); \"|\"; DIR(\"*\")",
+                 "...|MAZE.BAS\n"));
+    CHECK(prints("DIM a AS LONG = 7, p AS LONG PTR = @a\n"
+                 "PRINT DIR(\"GAMES\", &h10, p); a; DIR(\"*.TXT\", , 0); DIR(p); a",
+                 "GAMES 16README.TXTSCORES.TXT 32\n"));
+    CHECK(stops("DIM s AS STRING\nPRINT DIR(\"*\", 0, s)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM d AS DOUBLE\nPRINT DIR(\"*\", 0, d)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM b AS SHORT\nPRINT DIR(b)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM p AS ANY PTR\nPRINT DIR(p)", BASIC_ERR_AMBIGUOUS_OVERLOAD, 2));
+    CHECK(stops("DIM p AS SINGLE PTR\nPRINT DIR(\"*\", 0, p)", BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
     CHECK(prints("#include \"file.bi\"\n"
                  "PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
                  "-1 0 0\n"));

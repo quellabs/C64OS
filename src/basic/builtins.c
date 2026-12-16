@@ -97,7 +97,7 @@ static const builtin_t builtins[] = {
     { TOK_DEVICE,       D, 0, 0,  "",                                 0                      },
     { TOK_PLAYING,      D, 0, 1,  "D",                                0                      },
     { TOK_PLAYFILE,     D, 1, 1,  "S",                                0                      },
-    { TOK_DIR,          S, 0, 1,  "S",                                0                      },
+    { TOK_DIR,          S, 0, 3,  "SdO",                              BUILTIN_OMIT           },
     { TOK_EOF,          D, 1, 1,  "D",                                0                      },
     { TOK_FILEEXISTS,   D, 1, 1,  "Z",                                0                      },
     { TOK_FILEATTR,     D, 1, 2,  "DD",                               BUILTIN_OMIT           },

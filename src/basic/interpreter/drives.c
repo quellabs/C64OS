@@ -558,17 +558,86 @@ static void end_search(interp_t *in) {
     in->dir_handle = 0;
 }
 
+/* The archive bit, which DIR gives every file that is no directory, as
+ * fbc does on Linux (FAT's own bit is not kept up), and fbNormal: what
+ * DIR finds without a mask, read-only files and archives. */
+#define DIR_ARCHIVE 0x20
+#define DIR_NORMAL  (KERNAL_ATTR_READ_ONLY | DIR_ARCHIVE)
+
+/**
+ * An entry's attributes as DIR gives them: FAT's, and the archive bit on
+ * every file.
+ *
+ * @param info  the entry
+ * @return      the attributes
+ */
+static uint32_t dir_attributes(const kernal_file_info_t *info) {
+    uint32_t attributes = info->attributes;
+    return (attributes & KERNAL_ATTR_DIRECTORY) ? attributes : attributes | DIR_ARCHIVE;
+}
+
+/**
+ * Whether a directory, as DIR's argument names it, is below the top: it
+ * then holds "." and "..", as every FAT directory but the top does.
+ * Worked out by names from the current directory, as the KERNAL walks
+ * them ("GAMES/.." is the top again).
+ *
+ * @param in         the interpreter
+ * @param directory  the directory ("" for the current one)
+ * @return           true if it is below the top
+ */
+static bool below_top(interp_t *in, const char *directory) {
+    char    path[2 * KERNAL_NAME_MAX + 2];
+    int64_t length = 0;
+    if (directory[0] != '/') {
+        length = in->io->getcwd(in->io, path, KERNAL_NAME_MAX + 1);
+        length = length < 0 ? 0 : length;
+    }
+    path[length] = '/';
+    uint32_t i   = (uint32_t)length + 1;
+    for (uint32_t j = 0; directory[j]; j++) {
+        path[i++] = directory[j];
+    }
+    path[i] = '\0';
+
+    /* Count the names down from the top, ".." going one up. */
+    int32_t depth = 0;
+    for (const char *p = path; *p;) {
+        while (*p == '/') {
+            p++;
+        }
+        const char *name = p;
+        while (*p && *p != '/') {
+            p++;
+        }
+        uint64_t n = (uint64_t)(p - name);
+        if (n == 2 && name[0] == '.' && name[1] == '.') {
+            depth -= depth > 0;
+        } else if (n > 0 && !(n == 1 && name[0] == '.')) {
+            depth++;
+        }
+    }
+    return depth > 0;
+}
+
 /**
  * Starts DIR()'s search: DIR("*.BAS") or DIR("GAMES/S*.BAS"). A directory
- * that does not exist finds nothing, as in FreeBASIC.
+ * that does not exist finds nothing, as in FreeBASIC. An entry is found
+ * if it has no attribute outside the mask, as fbc decides; without
+ * fbDirectory in it the archive bit may be there. DIR("") starts none:
+ * it goes on with the one there is, as fbc's run-time library does.
  *
  * @param in    the interpreter
  * @param node  the pattern's expression
+ * @param mask  the attributes the entries may have (fbNormal and the like)
  */
-static void start_search(interp_t *in, const ast_node_t *node) {
+static void start_search(interp_t *in, const ast_node_t *node, uint32_t mask) {
     char given[KERNAL_NAME_MAX + 1];
-    end_search(in);
     eval_path(in, node, given);
+    if (!given[0]) {
+        return;
+    }
+    end_search(in);
     const char *pattern;
     const char *directory = split_pattern(given, &pattern);
 
@@ -580,6 +649,8 @@ static void start_search(interp_t *in, const ast_node_t *node) {
         kernal_error(in, handle, node->line);
     }
     in->dir_handle = handle;
+    in->dir_mask   = (mask & KERNAL_ATTR_DIRECTORY) ? mask : mask | DIR_ARCHIVE;
+    in->dir_dots   = (mask & KERNAL_ATTR_DIRECTORY) && below_top(in, directory) ? 2 : 0;
     uint32_t i     = 0;
     for (; pattern[i]; i++) {
         in->dir_pattern[i] = pattern[i];
@@ -588,36 +659,114 @@ static void start_search(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * DIR(pattern) and DIR(): the next file of the search that matches, not
- * a directory, hidden or system file; "" at the end.
+ * The next entry of DIR()'s search whose name matches and whose
+ * attributes the mask allows.
  *
- * @param in    the interpreter
- * @param node  the BUILTIN
- * @return      the file's name
+ * @param in          the interpreter
+ * @param line        the program line, for a drive's error
+ * @param attributes  receives the entry's attributes; 0 at the end
+ * @return            its name, or NULL at the end
  */
-static basic_string_t *next_match(interp_t *in, const ast_node_t *node) {
+static basic_string_t *find_next(interp_t *in, uint32_t line, uint32_t *attributes) {
     kernal_file_info_t info;
-    if (node->a) {
-        start_search(in, node->a);
+    *attributes = 0;
+
+    /* A directory below the top starts with "." and "..", which the
+     * KERNAL leaves out of its listing. */
+    while (in->dir_handle > 0 && in->dir_dots > 0) {
+        const char *dots = in->dir_dots-- == 2 ? "." : "..";
+        if (wildcard_match(in->dir_pattern, dots)) {
+            *attributes = KERNAL_ATTR_DIRECTORY;
+            return string_new(in->heap, dots, in->dir_dots == 1 ? 1 : 2, line);
+        }
     }
+
     while (in->dir_handle > 0) {
         int64_t r = in->io->readdir(in->io, in->dir_handle, &info);
         if (r <= 0) {
             end_search(in);
             if (r < 0) {
-                kernal_error(in, r, node->line);
+                kernal_error(in, r, line);
             }
             break;
         }
-        if (!(info.attributes & KERNAL_ATTR_DIRECTORY) && listed(&info, in->dir_pattern)) {
+        uint32_t found = dir_attributes(&info);
+        if (!(found & ~in->dir_mask) && wildcard_match(in->dir_pattern, info.name)) {
             uint64_t length = 0;
             while (info.name[length]) {
                 length++;
             }
-            return string_new(in->heap, info.name, length, node->line);
+            *attributes = found;
+            return string_new(in->heap, info.name, length, line);
         }
     }
     return NULL;
+}
+
+/**
+ * Gives DIR's out_attrib its value: a numeric variable, or the INTEGER a
+ * pointer points to.
+ *
+ * @param in          the interpreter
+ * @param out         the argument
+ * @param attributes  the value
+ */
+static void fill_attributes(interp_t *in, const ast_node_t *out, uint32_t attributes) {
+    if (out->flags & AST_OUT) {
+        assign(in, out, cell_whole(TOK_INTEGER, attributes));
+        return;
+    }
+    /* Through a LONG or LONGINT pointer, or an address for a LONG; none
+     * for 0, as fbc's run-time library skips NULL. */
+    cell_t   pointer = eval(in, out);
+    uint64_t address = (uint64_t)numeric_value(pointer, TOK_UINTEGER).whole;
+    uint64_t size    = out->target ? out->target->size : sizeof(int32_t);
+    if (address == 0) {
+        return;
+    }
+    pointer_check(in, address, size, out->line);
+    if (size == sizeof(int64_t)) {
+        *(int64_t *)(uintptr_t)address = attributes;
+    } else {
+        *(int32_t *)(uintptr_t)address = (int32_t)attributes;
+    }
+}
+
+/**
+ * DIR(pattern [, mask [, out_attrib]]), DIR(out_attrib) and DIR(): the
+ * next entry of the search that matches, "" at the end; out_attrib gets
+ * its attributes (0 at the end). The mask is fbNormal if left out: files,
+ * not directories, hidden or system ones.
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      the entry's name
+ */
+static basic_string_t *next_match(interp_t *in, const ast_node_t *node) {
+    const ast_node_t *pattern = node->a;
+    const ast_node_t *out     = NULL;
+    if (pattern && pattern->type != TYPE_STRING) {
+        out     = pattern; /* DIR(out_attrib) */
+        pattern = NULL;
+    }
+    if (pattern) {
+        uint32_t mask = DIR_NORMAL;
+        if (pattern->next) {
+            const ast_node_t *given = pattern->next;
+            if (given->kind != AST_OMITTED) {
+                mask = (uint32_t)numeric_value(eval(in, given), TOK_LONG).whole;
+            }
+            out = given->next;
+        }
+        start_search(in, pattern, mask);
+    }
+
+    uint32_t        attributes;
+    basic_string_t *name = find_next(in, node->line, &attributes);
+    if (out) {
+        fill_attributes(in, out, attributes);
+    }
+    return name;
 }
 
 /**

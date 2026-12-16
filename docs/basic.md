@@ -2666,6 +2666,7 @@ renamed and deleted.
 | Function | Gives |
 |---|---|
 | `DIR("*.BAS")` then `DIR()` | in programs only (`?SYNTAX ERROR` at READY.): the first matching file, then the next ones, in the order on the disk; `""` at the end. Directories, hidden and system files are left out |
+| `DIR("*", fbDirectory, a)` then `DIR(a)` | with an attribute mask (`fbDirectory` and the others of `dir.bi`; left out it is `fbNormal`, `&h21`): an entry is found if it has no attribute outside it, as in FreeBASIC. Every file has the archive bit (`&h20`), as fbc gives it on Linux, so `fbDirectory` alone finds directories only; one below the top starts with `.` and `..`, as on FAT. `a`, a `LONG` or `LONGINT` variable or a pointer to one, gets the entry's attributes (0 at the end). `DIR("")` goes on with the search, as `DIR()` |
 | `CURDIR` | the current directory, such as `/GAMES` |
 | `SixtyFour.Device()` | the selected drive's device number, such as 8 |
 | `FILEEXISTS("NAME.TXT")` | true if the file exists (in a program after `#include "file.bi"`, as in FreeBASIC) |
