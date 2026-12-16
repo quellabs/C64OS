@@ -1,6 +1,6 @@
 ' TVDEMO.BAS: Turbo Vision in BASIC. A desktop with windows to move,
-' size, zoom and close, a menu bar and a status line; with the mouse or
-' the keys:
+' size, zoom and close, a menu bar, a status line, an About dialog and a
+' message box (File, Close all); with the mouse or the keys:
 '
 '   F10            the menu; ALT and a menu's letter opens that menu
 '   F6, F7         the next window, the one before
@@ -21,6 +21,8 @@ CONST cmNewWindow      = 1000
 CONST cmToggleStyle    = 1001
 CONST cmStyleWorkbench = 1002
 CONST cmStyleClassic   = 1003
+CONST cmAbout          = 1004
+CONST cmCloseAll       = 1005
 
 ' A window that shows some lines of text.
 TYPE TTextWindow EXTENDS TWindow
@@ -41,6 +43,8 @@ TYPE TDemoApp EXTENDS TApplication
     DECLARE SUB InitStatusLine () OVERRIDE
     DECLARE SUB NewWindow ()
     DECLARE SUB ChangeStyle (style AS LONG)
+    DECLARE SUB About ()
+    DECLARE SUB CloseAll ()
 END TYPE
 
 ' The text view fills its window and grows with it.
@@ -80,8 +84,10 @@ SUB TDemoApp.InitMenuBar ()
     menuBar = NEW TMenuBar(r, NewMenu( _
         NewSubMenu("~F~ile", hcNoContext, NewMenu( _
             NewItem("~N~ew window", "F4", kbF4, cmNewWindow, hcNoContext, _
+            NewItem("~A~bout...", "", 0, cmAbout, hcNoContext, _
+            NewItem("~C~lose all...", "", 0, cmCloseAll, hcNoContext, _
             NewLine( _
-            NewItem("E~x~it", "Alt+X", kbAltX, cmQuit, hcNoContext, 0)))), _
+            NewItem("E~x~it", "Alt+X", kbAltX, cmQuit, hcNoContext, 0)))))), _
         NewSubMenu("~W~indow", hcNoContext, NewMenu( _
             NewItem("~S~ize/Move", "F8", kbF8, cmResize, hcNoContext, _
             NewItem("~Z~oom", "F5", kbF5, cmZoom, hcNoContext, _
@@ -129,6 +135,10 @@ SUB TDemoApp.HandleEvent (BYREF event AS TEvent)
         ChangeStyle(stWorkbench)
     CASE cmStyleClassic
         ChangeStyle(stClassic)
+    CASE cmAbout
+        About()
+    CASE cmCloseAll
+        CloseAll()
     CASE ELSE
         EXIT SUB
     END SELECT
@@ -140,6 +150,29 @@ SUB TDemoApp.ChangeStyle (style AS LONG)
     SetStyle(style)
     CAST(TBackground PTR, deskTop->background)->pattern = tvStyle.desktop
     DrawView()
+END SUB
+
+' A dialog about the demo, with an OK button.
+SUB TDemoApp.About ()
+    DIM d AS TDialog PTR = NEW TDialog(TRect(0, 0, 40, 11), "About")
+    d->options OR= ofCentered
+    d->Insert(NEW TStaticText(TRect(2, 2, 38, 6), _
+        CHR(3) & "Turbo Vision in BASIC" & CHR(10) & CHR(10) & _
+        CHR(3) & "A desktop, windows, menus" & CHR(10) & _
+        CHR(3) & "and dialogs, in BASIC."))
+    d->Insert(NEW TButton(TRect(15, 7, 25, 9), "O~K~", cmOK, bfDefault))
+    d->SelectNext(FALSE)
+    ExecuteDialog(d, 0)
+END SUB
+
+' Asks, and closes all windows.
+SUB TDemoApp.CloseAll ()
+    IF MessageBox("Close all windows?", mfConfirmation OR mfYesButton OR mfNoButton) <> cmYes THEN
+        EXIT SUB
+    END IF
+    WHILE deskTop->current <> 0
+        Message(deskTop->current, evCommand, cmClose, 0)
+    WEND
 END SUB
 
 DIM app AS TDemoApp

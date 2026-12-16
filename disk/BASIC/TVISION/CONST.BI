@@ -100,6 +100,9 @@ CONST cmScrollBarChanged  = 53
 CONST cmScrollBarClicked  = 54
 CONST cmSelectWindowNum   = 55
 CONST cmListItemSelected  = 56
+CONST cmRecordHistory     = 60
+CONST cmGrabDefault       = 61
+CONST cmReleaseDefault    = 62
 
 ' Help contexts the library itself uses.
 CONST hcNoContext = 0
@@ -126,6 +129,27 @@ CONST wpCyanWindow = 1
 CONST wpGrayWindow = 2
 
 CONST wnNoNumber = 0
+
+' Buttons (TButton.flags): the default one, its title at the left, its
+' command broadcast to its dialog instead of sent, the focus taken when
+' clicked.
+CONST bfNormal    = &H00
+CONST bfDefault   = &H01
+CONST bfLeftJust  = &H02
+CONST bfBroadcast = &H04
+CONST bfGrabFocus = &H08
+
+' Message boxes (MessageBox): the title, and the buttons.
+CONST mfWarning      = &H0000
+CONST mfError        = &H0001
+CONST mfInformation  = &H0002
+CONST mfConfirmation = &H0003
+CONST mfYesButton    = &H0100
+CONST mfNoButton     = &H0200
+CONST mfOKButton     = &H0400
+CONST mfCancelButton = &H0800
+CONST mfYesNoCancel  = mfYesButton OR mfNoButton OR mfCancelButton
+CONST mfOKCancel     = mfOKButton OR mfCancelButton
 
 ' The widest view a draw buffer holds.
 CONST maxViewWidth = 512

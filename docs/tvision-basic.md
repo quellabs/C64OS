@@ -17,11 +17,11 @@ window of 80 by 50 cells of the 8x8 font and draws into it
 
 ## What there is
 
-Built so far (steps 1 and 2 of 6): views and groups, events from the keys
+Built so far (steps 1 to 3 of 6): views and groups, events from the keys
 and the mouse, drawing, the desktop, windows that are moved, sized, zoomed
 and closed with the mouse or the keys, the menu bar with its menu boxes
-and submenus, and the status line. Then come dialogs and buttons,
-controls, the file dialog and the editor.
+and submenus, the status line, dialogs with static texts and buttons, and
+message boxes. Then come controls, the file dialog and the editor.
 
 ## Names
 
@@ -44,6 +44,7 @@ Where BASIC needs another name:
 | `TRect::union`      | not there (`UNION` is a keyword)             |
 | a palette           | a string of colour numbers: `CHR(8, 9, 10)`  |
 | `event.message.infoInt` | `event.message.infoPtr`, a number as `CAST(ANY PTR, CINT(n))` |
+| `messageBox(r, ...)` | `MessageBoxRect(r, ...)` (and no format arguments) |
 
 Names the library keeps for itself start with `tv`.
 
@@ -192,6 +193,46 @@ between its views. `palette` picks `wpBlueWindow`, `wpCyanWindow` or
 `wpGrayWindow`; `flags` what the user may do (`wfMove`, `wfGrow`,
 `wfClose`, `wfZoom`).
 
+## Dialogs
+
+A dialog (`TDialog`) is a grey window without a number that moves and
+closes but does not size. It runs modally: `ExecuteDialog(d, rec)` of the
+program sets its controls from a record, runs it on the desktop until a
+command ends it, copies the controls back unless it was cancelled, and
+destroys it; it gives the command. ESC cancels, RETURN presses the default
+button, and `cmOK`, `cmCancel`, `cmYes` and `cmNo` end it.
+
+```
+DIM d AS TDialog PTR = NEW TDialog(TRect(0, 0, 40, 11), "About")
+d->options OR= ofCentered
+d->Insert(NEW TStaticText(TRect(2, 2, 38, 6), CHR(3) & "My program"))
+d->Insert(NEW TButton(TRect(15, 7, 25, 9), "O~K~", cmOK, bfDefault))
+d->SelectNext(FALSE)
+application->ExecuteDialog(d, 0)
+```
+
+`TStaticText` wraps its text at spaces; `CHR(10)` starts a new line, and
+a line starting with `CHR(3)` is centred. `TButton(bounds, title,
+command, flags)` sends its command when it is clicked, its letter is typed
+(with ALT, or alone where the focused view does not take it), SPACE is
+pressed while it is focused, or RETURN while it is the default one (a
+focused button is the default while it has the focus). `bfDefault`,
+`bfLeftJust`, `bfBroadcast` (the command goes to the dialog as a
+broadcast) and `bfGrabFocus` change it. A button whose command is
+disabled is greyed out. In the classic style buttons are green with a
+shadow, in the Workbench one white with round ends.
+
+A view's data is what `DataSize`, `GetData` and `SetData` copy; a group's
+is its views' one after the other, in the order they were put in. The
+controls of step 4 have data; buttons and static texts have none.
+
+`MessageBox(text, options)` shows a box of 40 by 9 in the middle of the
+desktop and gives the command of the button pressed; `MessageBoxRect`
+puts it at a place. The options give the title (`mfWarning`, `mfError`,
+`mfInformation`, `mfConfirmation`) and the buttons (`mfYesButton`,
+`mfNoButton`, `mfOKButton`, `mfCancelButton`, `mfYesNoCancel`,
+`mfOKCancel`); the first is the default.
+
 ## Colours and styles
 
 Colours are pairs of RGB colours, as in the C library: a view's colour
@@ -204,7 +245,8 @@ is a look, chosen with `SetStyle` before `Init`:
 - `stClassic`: Turbo Vision's own colours (its application palette in the
   EGA's 16 colours), with the shaded desktop and drop shadows.
 
-`TVDEMO.BAS` switches between them with ALT+S, or its Options menu. A
+`TVDEMO.BAS` switches between them with ALT+S, or its Options menu; its
+File menu has an About dialog and a message box (Close all). A
 menu box's frame is a cell in from its edge in the classic style, on its
 edge in the Workbench one.
 

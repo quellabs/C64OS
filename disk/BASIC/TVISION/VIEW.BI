@@ -94,6 +94,20 @@ FUNCTION TView.GetHelpCtx () AS USHORT
     RETURN helpCtx
 END FUNCTION
 
+' The size of the view's data, which GetData and SetData copy: a plain
+' view has none. A control's is its value, as a record of a dialog's.
+FUNCTION TView.DataSize () AS LONG
+    RETURN 0
+END FUNCTION
+
+' Copies the view's data out to a record.
+SUB TView.GetData (rec AS ANY PTR)
+END SUB
+
+' Sets the view's data from a record.
+SUB TView.SetData (rec AS ANY PTR)
+END SUB
+
 ' Takes a view out of its owner, lets it give back what it holds, and
 ' deletes it (TObject::destroy).
 SUB Destroy (p AS TView PTR)

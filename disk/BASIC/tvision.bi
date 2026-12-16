@@ -35,6 +35,7 @@
 #include "TVISION/DESKTOP.BI"
 #include "TVISION/FRAME.BI"
 #include "TVISION/WINDOW.BI"
+#include "TVISION/DIALOG.BI"
 #include "TVISION/MENU.BI"
 #include "TVISION/MENUBAR.BI"
 #include "TVISION/STATUS.BI"

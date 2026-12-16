@@ -305,6 +305,34 @@ static void test_menu_mouse(const char *folder) {
     CHECK(next.ch == 'N' && next.fg == WB_GHOST && next.bg == WB_WHITE);
 }
 
+/**
+ * Dialogs: File, About opens a grey dialog in the middle with its text
+ * centred and an OK button that RETURN presses; File, Close all asks in a
+ * message box, where N answers No and RETURN the default, Yes. A click on
+ * a button presses it, ESC cancels.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_dialogs(const char *folder) {
+    static const int keys[] = { KEY_ALT('F'), 'a',  SNAP,         KEY_RETURN, SNAP,
+                                KEY_ALT('F'), 'c',  'n',          SNAP,       KEY_ALT('F'),
+                                'a',          CLICK(38, 14),      KEY_ALT('F'), 'c',
+                                KEY_CLEAR,    SNAP, KEY_ALT('F'), 'c',        KEY_RETURN,
+                                SNAP,         END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 20, 7, "##[#]########### About #################"));
+    CHECK(snap_at(0, 20, 9, "#        Turbo Vision in BASIC         #"));
+    CHECK(snap_at(0, 20, 14, "#              ##  OK  ##              #"));
+    CHECK(!snap_shows(1, "About"));
+
+    /* No, and cancelled after a click on OK: the windows stay. */
+    CHECK(snap_shows(2, "Window 3") && !snap_shows(2, "Confirm"));
+    CHECK(snap_shows(3, "Window 3") && !snap_shows(3, "About") && !snap_shows(3, "Confirm"));
+
+    /* Yes: all closed. */
+    CHECK(!snap_shows(4, "Window 1") && !snap_shows(4, "Window 3"));
+}
+
 /* The library's parts, called by a program: rectangles, texts with
  * shortcuts, the commands enabled, colours through palettes, a group's
  * order and the selection. */
@@ -377,5 +405,6 @@ void test_tvision(const char *folder) {
     test_styles(folder);
     test_menus(folder);
     test_menu_mouse(folder);
+    test_dialogs(folder);
     test_parts();
 }

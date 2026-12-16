@@ -172,6 +172,18 @@ END SUB
 
 ' The status line follows the focused view, and the views are told when
 ' the enabled commands changed.
+' Runs a dialog modally on the desktop: sets its data from a record (if
+' not 0) first, copies it back unless cancelled, and destroys the dialog.
+' Gives the command that ended it.
+FUNCTION TProgram.ExecuteDialog (d AS TDialog PTR, rec AS ANY PTR) AS USHORT
+    IF d = 0 THEN RETURN cmCancel
+    IF rec <> 0 THEN d->SetData(rec)
+    DIM result AS USHORT = deskTop->ExecView(d)
+    IF result <> cmCancel ANDALSO rec <> 0 THEN d->GetData(rec)
+    Destroy(d)
+    RETURN result
+END FUNCTION
+
 SUB TProgram.Idle ()
     IF statusLine THEN statusLine->Update()
     IF tvCommandsChanged THEN

@@ -126,6 +126,9 @@ TYPE TView EXTENDS OBJECT
     DECLARE VIRTUAL FUNCTION Execute () AS USHORT
     DECLARE VIRTUAL SUB ShutDown ()
     DECLARE VIRTUAL FUNCTION GetHelpCtx () AS USHORT
+    DECLARE VIRTUAL FUNCTION DataSize () AS LONG
+    DECLARE VIRTUAL SUB GetData (rec AS ANY PTR)
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR)
 
     DECLARE FUNCTION GetBounds () AS TRect
     DECLARE FUNCTION GetExtent () AS TRect
@@ -201,6 +204,9 @@ TYPE TGroup EXTENDS TView
     DECLARE VIRTUAL FUNCTION Execute () AS USHORT OVERRIDE
     DECLARE VIRTUAL SUB ShutDown () OVERRIDE
     DECLARE VIRTUAL FUNCTION GetHelpCtx () AS USHORT OVERRIDE
+    DECLARE VIRTUAL FUNCTION DataSize () AS LONG OVERRIDE
+    DECLARE VIRTUAL SUB GetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR) OVERRIDE
 
     DECLARE FUNCTION First () AS TView PTR
     DECLARE SUB Insert (p AS TView PTR)
@@ -276,6 +282,59 @@ TYPE TWindow EXTENDS TGroup
     DECLARE FUNCTION Interior () AS TRect
     DECLARE FUNCTION IsZoomed () AS BOOLEAN
     DECLARE SUB WindowCommand (BYREF event AS TEvent)
+END TYPE
+
+' TDialog: a grey window that runs modally (ExecView, or the program's
+' ExecuteDialog); ESC cancels it, RETURN presses its default button, and
+' cmOK, cmCancel, cmYes and cmNo end it.
+TYPE TDialog EXTENDS TWindow
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, BYREF aTitle AS STRING)
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL FUNCTION Valid (command AS USHORT) AS BOOLEAN OVERRIDE
+END TYPE
+
+' TStaticText: a text in a view, wrapped at spaces to its width. CHR(10)
+' starts a new line; a line starting with CHR(3) is centred.
+TYPE TStaticText EXTENDS TView
+    text AS STRING
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, BYREF aText AS STRING)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB GetText (BYREF s AS STRING)
+END TYPE
+
+' TButton: sends its command when pressed: clicked, its shortcut typed
+' (ALT and the letter, or the letter where the focused view does not take
+' it), SPACE while it is focused, or RETURN in its dialog while it is the
+' default one. A button whose command is disabled does nothing.
+TYPE TButton EXTENDS TView
+    title     AS STRING
+    command   AS USHORT
+    flags     AS UBYTE
+    amDefault AS BOOLEAN
+    down      AS BOOLEAN ' shown pressed, while the mouse holds it
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, BYREF aTitle AS STRING, aCommand AS USHORT, _
+                         aFlags AS UBYTE)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB SetState (aState AS USHORT, enable AS BOOLEAN) OVERRIDE
+    DECLARE VIRTUAL SUB Press ()
+
+    DECLARE SUB DrawState (isDown AS BOOLEAN)
+    DECLARE SUB DrawRounded (isDown AS BOOLEAN)
+    DECLARE SUB MakeDefault (enable AS BOOLEAN)
+    DECLARE SUB ButtonColors (BYREF text AS TColorAttr, BYREF shortcut AS TColorAttr)
+    DECLARE FUNCTION PutTitle (BYREF b AS TDrawBuffer, at AS LONG, BYREF text AS TColorAttr, _
+                               BYREF shortcut AS TColorAttr) AS LONG
+    DECLARE SUB TrackMouse (BYREF event AS TEvent)
+    DECLARE FUNCTION Presses (BYREF event AS TEvent) AS BOOLEAN
+    DECLARE SUB Broadcast (BYREF event AS TEvent)
 END TYPE
 
 ' A menu's item (TMenuItem): a command, a submenu, or (name "") a line
@@ -423,6 +482,7 @@ TYPE TProgram EXTENDS TGroup
     DECLARE VIRTUAL SUB InitDeskTop ()
     DECLARE VIRTUAL SUB InitMenuBar ()
     DECLARE VIRTUAL SUB InitStatusLine ()
+    DECLARE VIRTUAL FUNCTION ExecuteDialog (d AS TDialog PTR, rec AS ANY PTR) AS USHORT
 
     DECLARE SUB Init ()
     DECLARE SUB Run ()
@@ -472,6 +532,10 @@ DECLARE FUNCTION CStrLen (BYREF s AS STRING) AS LONG
 DECLARE FUNCTION HotKey (BYREF s AS STRING) AS STRING
 DECLARE FUNCTION GetAltChar (keyCode AS USHORT) AS STRING
 DECLARE FUNCTION GetAltCode (c AS STRING) AS USHORT
+
+DECLARE FUNCTION MessageBox (BYREF msg AS STRING, aOptions AS USHORT) AS USHORT
+DECLARE FUNCTION MessageBoxRect (BYREF r AS TRect, BYREF msg AS STRING, aOptions AS USHORT) _
+                                 AS USHORT
 
 DECLARE FUNCTION NewMenu (items AS TMenuItem PTR) AS TMenu PTR
 DECLARE FUNCTION NewItem (BYREF aName AS STRING, BYREF aParam AS STRING, aKeyCode AS USHORT, _

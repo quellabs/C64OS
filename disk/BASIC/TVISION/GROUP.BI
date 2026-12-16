@@ -218,6 +218,40 @@ SUB TGroup.ShutDown ()
 END SUB
 
 ' The help context of the focused view, or the group's own.
+' A group's data is its views' data, one after the other, in the order
+' they were put in.
+FUNCTION TGroup.DataSize () AS LONG
+    DIM total AS LONG = 0
+    DIM p AS TView PTR = last
+    WHILE p <> 0
+        total += p->DataSize()
+        p = IIF(p = First(), 0, p->Prev())
+    WEND
+    RETURN total
+END FUNCTION
+
+' Copies the views' data out, in the order they were put in.
+SUB TGroup.GetData (rec AS ANY PTR)
+    DIM at AS UBYTE PTR = rec
+    DIM p AS TView PTR = last
+    WHILE p <> 0
+        p->GetData(at)
+        at += p->DataSize()
+        p = IIF(p = First(), 0, p->Prev())
+    WEND
+END SUB
+
+' Sets the views' data, in the order they were put in.
+SUB TGroup.SetData (rec AS ANY PTR)
+    DIM at AS UBYTE PTR = rec
+    DIM p AS TView PTR = last
+    WHILE p <> 0
+        p->SetData(at)
+        at += p->DataSize()
+        p = IIF(p = First(), 0, p->Prev())
+    WEND
+END SUB
+
 FUNCTION TGroup.GetHelpCtx () AS USHORT
     IF current THEN
         DIM h AS USHORT = current->GetHelpCtx()
