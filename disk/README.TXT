@@ -20,6 +20,8 @@ Sample BASIC programs: LOAD "NAME.BAS", then RUN (or ^NAME.BAS).
   PRIMES.BAS   the prime numbers up to 1000
   COLORS.BAS   the 256 colours of the palette, in SCREEN 13
   LINES.BAS    fans of lines on a 640x480, 32-bit screen
+  TVHELLO.BAS  a small Turbo Vision program: a clock, a hello dialog
+  TVDEMO.BAS   Turbo Vision in BASIC: windows, menus, dialogs, an editor
 
 FreeBASIC's headers, which a program reads with #include "file.bi", are
 in the BASIC directory (see BASIC/README.TXT there).

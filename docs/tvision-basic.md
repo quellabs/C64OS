@@ -11,7 +11,9 @@ It lives on the disk: `BASIC/tvision.bi` and the files it includes,
 `BASIC/TVISION/*.BI`. `#include "tvision.bi"` finds it there from any
 folder, as it finds FreeBASIC's headers, and includes two of those,
 `dir.bi` and `file.bi`, for the file dialog. `TVDEMO.BAS` shows what it
-does.
+does; `TVHELLO.BAS` is a small program to start from: a window with a
+clock that ticks (a view drawn again from the application's `Idle`), and
+a dialog that asks a name.
 
 The same program runs under FreeBASIC on a PC: there the library opens a
 window of 80 by 50 cells of the 8x8 font and draws into it

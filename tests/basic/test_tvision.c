@@ -1,8 +1,8 @@
 /*
- * Tests of Turbo Vision in BASIC (disk/BASIC/tvision.bi): TVDEMO.BAS run
- * with keys and the mouse, its screen checked in snapshots of text memory
- * (machine.h's pseudo-keys), and the library's parts called by a program
- * of their own.
+ * Tests of Turbo Vision in BASIC (disk/BASIC/tvision.bi): TVDEMO.BAS and
+ * the small TVHELLO.BAS run with keys and the mouse, their screens checked
+ * in snapshots of text memory (machine.h's pseudo-keys), and the library's
+ * parts called by a program of their own.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,14 +59,15 @@ static char *read_disk_file(const char *folder, const char *name) {
 }
 
 /**
- * Runs TVDEMO.BAS with keys typed, ending with ALT+X.
+ * Runs a program of the disk with keys typed, ending with ALT+X.
  *
- * @param folder  the disk's folder
- * @param keys    the keys and pseudo-keys, ending with END
- * @return        true if it ran without an error
+ * @param folder   the disk's folder
+ * @param program  the program's file
+ * @param keys     the keys and pseudo-keys, ending with END
+ * @return         true if it ran without an error
  */
-static bool run_demo(const char *folder, const int *keys) {
-    char *text = read_disk_file(folder, "TVDEMO.BAS");
+static bool run_program(const char *folder, const char *program, const int *keys) {
+    char *text = read_disk_file(folder, program);
     if (!text) {
         return false;
     }
@@ -76,9 +77,20 @@ static bool run_demo(const char *folder, const int *keys) {
         machine_add_key(*k);
     }
     machine_add_key(KEY_ALT('X'));
-    bool ok = interpreter_runs("TVDEMO.BAS", text);
+    bool ok = interpreter_runs(program, text);
     free(text);
     return ok;
+}
+
+/**
+ * Runs TVDEMO.BAS with keys typed, ending with ALT+X.
+ *
+ * @param folder  the disk's folder
+ * @param keys    the keys and pseudo-keys, ending with END
+ * @return        true if it ran without an error
+ */
+static bool run_demo(const char *folder, const int *keys) {
+    return run_program(folder, "TVDEMO.BAS", keys);
 }
 
 /**
@@ -658,6 +670,25 @@ static void test_parts(void) {
 }
 
 /**
+ * TVHELLO.BAS shows its clock; F2 asks a name, and OK says hello to it.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_hello(const char *folder) {
+    static const int keys[] = { SNAP, KEY_F(2), 'A', 'd', 'a', SNAP, KEY_RETURN, SNAP,
+                                KEY_RETURN, SNAP, END };
+    CHECK(run_program(folder, "TVHELLO.BAS", keys));
+    CHECK(snap_at(0, 20, 7, "##[#]#### Clock ###1#[#]##"));
+    CHECK(snap_at(0, 29, 10, "00:00:"));
+    CHECK(snap_at(0, 1, 24, "Alt+X Exit  F2 Hello  F10 Menu"));
+    CHECK(snap_at(1, 25, 10, "Your name"));
+    CHECK(snap_at(1, 26, 11, "Ada"));
+    CHECK(snap_shows(2, "Hello, Ada!"));
+    CHECK(!snap_shows(3, "Hello, Ada!"));
+    CHECK(snap_at(3, 29, 10, "00:00:"));
+}
+
+/**
  * Runs the tests of Turbo Vision in BASIC.
  *
  * @param folder  the folder the disk is made from
@@ -678,4 +709,5 @@ void test_tvision(const char *folder) {
     test_parts();
     test_file_parts();
     test_editor_parts();
+    test_hello(folder);
 }
