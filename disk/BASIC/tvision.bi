@@ -21,6 +21,9 @@
 #ifndef __TVISION_BI__
 #define __TVISION_BI__
 
+#include once "dir.bi"
+#include once "file.bi"
+
 #include "TVISION/CONST.BI"
 #include "TVISION/TYPES.BI"
 #include "TVISION/GEOM.BI"
@@ -40,6 +43,7 @@
 #include "TVISION/CLUSTER.BI"
 #include "TVISION/INPUTLN.BI"
 #include "TVISION/LISTVIEW.BI"
+#include "TVISION/FILEDLG.BI"
 #include "TVISION/MENU.BI"
 #include "TVISION/MENUBAR.BI"
 #include "TVISION/STATUS.BI"

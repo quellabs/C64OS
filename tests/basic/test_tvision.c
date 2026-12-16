@@ -382,6 +382,83 @@ static void test_list_scroll(const char *folder) {
     CHECK(snap_at(1, 52, 15, "Orange"));
 }
 
+/**
+ * File, Open: the file dialog lists the directory's directories, the
+ * files the wildcard matches and the drives. Moving in the list puts the
+ * entry in the name line and the pane; a directory typed is gone to, a
+ * wildcard lists its files, "#9" goes to that drive; a name without an
+ * extension takes the wildcard's, and the demo shows the file chosen.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_file_dialog(const char *folder) {
+    static const int keys[] = { KEY_ALT('F'), 'o', KEY_TAB, KEY_DOWN, SNAP, KEY_RETURN, SNAP,
+                                KEY_ALT('N'), '*', '.', 'T', 'X', 'T', KEY_RETURN, SNAP,
+                                KEY_ALT('N'), '#', '9', KEY_RETURN, SNAP, KEY_ALT('N'), 'N',
+                                'E', 'W', KEY_RETURN, SNAP, KEY_RETURN, END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 15, 3, "##[#]############# Open a File ##################"));
+    CHECK(snap_at(0, 15, 6, "#   GAMES/                         #  Open   #  #"));
+    CHECK(snap_at(0, 15, 9, "#   BASIC/        # LOOP.BAS       # Cancel  #  #"));
+    CHECK(snap_at(0, 15, 15, "#   GUESS.BAS     # #8 "));
+    CHECK(snap_at(0, 15, 19, "# #8 /*.BAS "));
+    CHECK(snap_at(0, 15, 20, "# GAMES/  Directory "));
+
+    /* GAMES: up and its program. */
+    CHECK(snap_at(1, 15, 9, "#   ../           #"));
+    CHECK(snap_at(1, 15, 10, "#   MAZE.BAS      #"));
+    CHECK(snap_at(1, 15, 19, "# #8 /GAMES/*.BAS "));
+    CHECK(snap_at(2, 15, 10, "#   #8            #"));
+    CHECK(snap_at(2, 15, 19, "# #8 /GAMES/*.TXT "));
+
+    /* Drive 9, in its current directory; then a file there. */
+    CHECK(snap_at(3, 15, 19, "# #9 /*.TXT "));
+    CHECK(snap_at(3, 15, 10, "#   GAMES/        #"));
+    CHECK(snap_shows(4, "You chose") && snap_shows(4, "/NEW.TXT"));
+}
+
+/* A file dialog's own work, called by a program: its paths, a name's
+ * extension, and the drive put back when it is cancelled. */
+static const char file_program[] =
+    "#include \"tvision.bi\"\n"
+    "DIM app AS TApplication\n"
+    "app.Init()\n"
+    "DIM fd AS TFileDialog PTR = NEW TFileDialog(\"*.TXT\", \"T\", \"X\", fdOpenButton, 0)\n"
+    "PRINT fd->directory & \"|\" & fd->FExpand(\"GAMES/../A/./B\") & \"|\" "
+    "& fd->FExpand(\"/X/..\") & \"|\" & fd->FExpand(\"..\") & \"|\" & fd->FExpand(\"A/\")\n"
+    "PRINT fd->WithExtension(\"/N\") & \"|\" & fd->WithExtension(\"/N.B\") & \"|\" "
+    "& fd->fileName->data\n"
+    "FOR i AS LONG = 0 TO fd->fileList->count - 1\n"
+    "    PRINT fd->fileList->GetText(i, 99); \" \";\n"
+    "NEXT\n"
+    "PRINT\n"
+    "PRINT fd->OpenName(\"games/../games\"); \" \" & fd->directory\n"
+    "PRINT fd->OpenName(\"#9\"); fd->drive; SixtyFour.Device()\n"
+    "PRINT fd->OpenName(\"NOPE/\"); \" \" & fd->infoPane->errorText\n"
+    "Destroy(fd)\n"
+    "PRINT SixtyFour.Device()\n"
+    "app.Done()\n";
+
+/**
+ * A file dialog's own work, called by a program of its own: its paths
+ * from its directory, ".." at the top staying there, and a directory
+ * as the disk spells it; the wildcard's
+ * extension for a name without one; the entries; a drive gone to, and
+ * the program's put back once it is done without a file chosen.
+ */
+static void test_file_parts(void) {
+    interpreter_reset();
+    CHECK(interpreter_runs("files", file_program));
+    const char *out    = machine_output();
+    const char *wanted = "/|/A/B|/|/|/A/\n/N.TXT|/N.B|X\n"
+                         "BASIC/ GAMES/ README.TXT SCORES.TXT #8 #9 \n"
+                         "false /GAMES/\nfalse 9 9\nfalse No such directory\n 8\n";
+    if (!strstr(out, wanted)) {
+        printf("  files: wanted [%s] in [%s]\n", wanted, out);
+        CHECK(false);
+    }
+}
+
 /* The library's parts, called by a program: rectangles, texts with
  * shortcuts, the commands enabled, colours through palettes, a group's
  * order and the selection. */
@@ -469,5 +546,7 @@ void test_tvision(const char *folder) {
     test_dialogs(folder);
     test_controls(folder);
     test_list_scroll(folder);
+    test_file_dialog(folder);
     test_parts();
+    test_file_parts();
 }

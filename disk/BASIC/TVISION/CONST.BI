@@ -157,6 +157,23 @@ CONST mfCancelButton = &H0800
 CONST mfYesNoCancel  = mfYesButton OR mfNoButton OR mfCancelButton
 CONST mfOKCancel     = mfOKButton OR mfCancelButton
 
+' A file dialog's buttons (TFileDialog's options), and its commands: the
+' button chosen ends the dialog with its command; cmFileFocused and
+' cmFileDoubleClicked are its file list's broadcasts.
+CONST fdOKButton      = &H0001
+CONST fdOpenButton    = &H0002
+CONST fdReplaceButton = &H0004
+CONST fdClearButton   = &H0008
+CONST fdHelpButton    = &H0010
+CONST fdNoLoadDir     = &H0100
+
+CONST cmFileOpen          = 1001
+CONST cmFileReplace       = 1002
+CONST cmFileClear         = 1003
+CONST cmFileInit          = 1004
+CONST cmFileFocused       = 102
+CONST cmFileDoubleClicked = 103
+
 ' The widest view a draw buffer holds.
 CONST maxViewWidth = 512
 

@@ -1,7 +1,7 @@
 ' TVDEMO.BAS: Turbo Vision in BASIC. A desktop with windows to move,
 ' size, zoom and close, a menu bar, a status line, an About dialog, a
-' message box (File, Close all) and a dialog of controls (Options,
-' Controls); with the mouse or the keys:
+' message box (File, Close all), a file dialog (File, Open) and a dialog
+' of controls (Options, Controls); with the mouse or the keys:
 '
 '   F10            the menu; ALT and a menu's letter opens that menu
 '   F6, F7         the next window, the one before
@@ -18,13 +18,14 @@
 
 #include "tvision.bi"
 
-CONST cmNewWindow      = 1000
-CONST cmToggleStyle    = 1001
-CONST cmStyleWorkbench = 1002
-CONST cmStyleClassic   = 1003
-CONST cmAbout          = 1004
-CONST cmCloseAll       = 1005
-CONST cmControls       = 1006
+CONST cmNewWindow      = 2000
+CONST cmToggleStyle    = 2001
+CONST cmStyleWorkbench = 2002
+CONST cmStyleClassic   = 2003
+CONST cmAbout          = 2004
+CONST cmCloseAll       = 2005
+CONST cmControls       = 2006
+CONST cmOpen           = 2007
 
 ' The data of the Controls dialog, in the order of its controls: the input
 ' line's text, the check boxes, the radio buttons and the list box.
@@ -57,6 +58,7 @@ TYPE TDemoApp EXTENDS TApplication
     DECLARE SUB ChangeStyle (style AS LONG)
     DECLARE SUB About ()
     DECLARE SUB CloseAll ()
+    DECLARE SUB OpenFile ()
     DECLARE SUB RunControls ()
     DECLARE FUNCTION ControlsDialog () AS TDialog PTR
 END TYPE
@@ -98,10 +100,11 @@ SUB TDemoApp.InitMenuBar ()
     menuBar = NEW TMenuBar(r, NewMenu( _
         NewSubMenu("~F~ile", hcNoContext, NewMenu( _
             NewItem("~N~ew window", "F4", kbF4, cmNewWindow, hcNoContext, _
+            NewItem("~O~pen...", "", 0, cmOpen, hcNoContext, _
             NewItem("~A~bout...", "", 0, cmAbout, hcNoContext, _
             NewItem("~C~lose all...", "", 0, cmCloseAll, hcNoContext, _
             NewLine( _
-            NewItem("E~x~it", "Alt+X", kbAltX, cmQuit, hcNoContext, 0)))))), _
+            NewItem("E~x~it", "Alt+X", kbAltX, cmQuit, hcNoContext, 0))))))), _
         NewSubMenu("~W~indow", hcNoContext, NewMenu( _
             NewItem("~S~ize/Move", "F8", kbF8, cmResize, hcNoContext, _
             NewItem("~Z~oom", "F5", kbF5, cmZoom, hcNoContext, _
@@ -155,6 +158,8 @@ SUB TDemoApp.HandleEvent (BYREF event AS TEvent)
         About()
     CASE cmCloseAll
         CloseAll()
+    CASE cmOpen
+        OpenFile()
     CASE cmControls
         RunControls()
     CASE ELSE
@@ -191,6 +196,14 @@ SUB TDemoApp.CloseAll ()
     WHILE deskTop->current <> 0
         Message(deskTop->current, evCommand, cmClose, 0)
     WEND
+END SUB
+
+' Lets the user choose a program, and says which.
+SUB TDemoApp.OpenFile ()
+    DIM d AS TFileDialog PTR = NEW TFileDialog("*.BAS", "Open a File", "", fdOpenButton, 1)
+    DIM chosen AS ZSTRING * 80
+    IF ExecuteDialog(d, @chosen) = cmCancel THEN EXIT SUB
+    MessageBox(CHR(3) & "You chose" & CHR(10) & CHR(3) & chosen, mfInformation OR mfOKButton)
 END SUB
 
 ' The Controls dialog: an input line, check boxes, radio buttons and a

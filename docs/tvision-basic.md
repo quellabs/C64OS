@@ -9,7 +9,9 @@ version.
 
 It lives on the disk: `BASIC/tvision.bi` and the files it includes,
 `BASIC/TVISION/*.BI`. `#include "tvision.bi"` finds it there from any
-folder, as it finds FreeBASIC's headers. `TVDEMO.BAS` shows what it does.
+folder, as it finds FreeBASIC's headers, and includes two of those,
+`dir.bi` and `file.bi`, for the file dialog. `TVDEMO.BAS` shows what it
+does.
 
 The same program runs under FreeBASIC on a PC: there the library opens a
 window of 80 by 50 cells of the 8x8 font and draws into it
@@ -17,12 +19,12 @@ window of 80 by 50 cells of the 8x8 font and draws into it
 
 ## What there is
 
-Built so far (steps 1 to 4 of 6): views and groups, events from the keys
+Built so far (steps 1 to 5 of 6): views and groups, events from the keys
 and the mouse, drawing, the desktop, windows that are moved, sized, zoomed
 and closed with the mouse or the keys, the menu bar with its menu boxes
 and submenus, the status line, dialogs with static texts and buttons,
-message boxes, and the controls: scroll bars, input lines, labels, check
-boxes, radio buttons and list boxes. Then come the file dialog and the
+message boxes, the controls (scroll bars, input lines, labels, check
+boxes, radio buttons and list boxes) and the file dialog. Then comes the
 editor.
 
 ## Names
@@ -287,6 +289,48 @@ puts it at a place. The options give the title (`mfWarning`, `mfError`,
 `mfNoButton`, `mfOKButton`, `mfCancelButton`, `mfYesNoCancel`,
 `mfOKCancel`); the first is the default.
 
+## The file dialog
+
+```
+DIM d AS TFileDialog PTR = NEW TFileDialog("*.BAS", "Open a File", "", fdOpenButton, 1)
+DIM file AS ZSTRING * 80
+IF application->ExecuteDialog(d, @file) <> cmCancel THEN
+    OPEN file FOR INPUT AS #1
+    ...
+```
+
+`TFileDialog(wildCard, title, inputName, options, histId)` lets the user
+choose a file: a name line, the entries of a directory in two columns,
+the buttons the options ask for (`fdOpenButton`, `fdOKButton`,
+`fdReplaceButton`, `fdClearButton`, `fdHelpButton`; the first one the
+default, Cancel after them) and a pane. It ends with the button's command
+(`cmFileOpen`, `cmFileReplace`, `cmFileClear`) or `cmCancel`; its data,
+and `GetFileName(s)`, is the file's whole path. `histId` is for the name
+line's history list, which is not there yet.
+
+- The list (`TFileList`) has `..` first (but at the top), the
+  directories with `/` after them, the files the wildcard matches, and
+  on SIXTYFOUR OS the drives, `#8`, `#9` .... Each entry is a
+  `TSearchRec` (`attr`, `size`, `name`); a drive's has the volume bit,
+  `&H08`.
+- Moving in the list shows the entry in the name line (`TFileInputLine`,
+  unless the user is typing in it) and in the pane (`TFileInfoPane`):
+  its size, or what it is. The pane's first line is the directory with
+  the wildcard, and the drive on SIXTYFOUR OS.
+- Open, ENTER, a double click or SPACE takes the name typed, or the
+  entry focused if none is: a directory (`GAMES`, `GAMES/`, `..`,
+  `/`) is gone to, a wildcard (`*.TXT`, `GAMES/*.TXT`) lists those files,
+  a drive (`#9`) is gone to, in its current directory; anything else is
+  the file chosen. A name without an extension gets the wildcard's
+  (`NOTES` with `*.TXT` is `NOTES.TXT`).
+- The dialog keeps its own directory (`directory`, ending in `/`) and
+  reads it with FreeBASIC's `DIR` and its attributes; it changes no
+  directory. Paths carry no drive on SIXTYFOUR OS, so going to a drive
+  selects it (`SixtyFour.Device`); cancelled, the dialog puts back the
+  drive the program had, but after a file is chosen its drive stays
+  selected, where the path leads. Under FreeBASIC the paths are the PC's,
+  with `/` (`C:/WORK/`), and there are no drive entries.
+
 ## Colours and styles
 
 Colours are pairs of RGB colours, as in the C library: a view's colour
@@ -300,8 +344,8 @@ is a look, chosen with `SetStyle` before `Init`:
   EGA's 16 colours), with the shaded desktop and drop shadows.
 
 `TVDEMO.BAS` switches between them with ALT+S, or its Options menu; its
-File menu has an About dialog and a message box (Close all), its Options
-menu a dialog of controls. A
+File menu has the file dialog (Open), an About dialog and a message box
+(Close all), its Options menu a dialog of controls. A
 menu box's frame is a cell in from its edge in the classic style, on its
 edge in the Workbench one.
 

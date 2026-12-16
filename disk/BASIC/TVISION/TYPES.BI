@@ -557,6 +557,96 @@ TYPE TListBox EXTENDS TListViewer
     DECLARE VIRTUAL SUB NewList (aList AS TStringCollection PTR)
 END TYPE
 
+' An entry of a directory, as a file dialog lists it (TSearchRec): its
+' attributes (fbDirectory and the others of dir.bi; a drive, "#8", has
+' the volume bit &H08), its size and its name.
+TYPE TSearchRec
+    attr AS LONG
+    size AS LONGINT
+    name AS STRING
+END TYPE
+
+' TFileList: a file dialog's list of the entries of a directory, in two
+' columns: ".." first, then the directories, the files the wildcard
+' matches, and the drives. Focusing one tells the dialog (cmFileFocused),
+' choosing one (a double click, SPACE) opens it (cmFileDoubleClicked).
+TYPE TFileList EXTENDS TListBox
+    entries(ANY) AS TSearchRec
+    count        AS LONG
+    drives(ANY)  AS LONG ' the drives' device numbers, listed after the files
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aScrollBar AS TScrollBar PTR)
+    DECLARE VIRTUAL FUNCTION GetText (item AS LONG, maxLen AS LONG) AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB FocusItem (item AS LONG) OVERRIDE
+    DECLARE VIRTUAL SUB SelectItem (item AS LONG) OVERRIDE
+    DECLARE VIRTUAL FUNCTION DataSize () AS LONG OVERRIDE
+    DECLARE VIRTUAL SUB GetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR) OVERRIDE
+
+    DECLARE SUB ReadDirectory (BYREF aDirectory AS STRING, BYREF aWildCard AS STRING)
+    DECLARE SUB AddEntry (BYREF aName AS STRING, aAttr AS LONG, aSize AS LONGINT)
+    DECLARE SUB SortEntries ()
+    DECLARE FUNCTION ComesBefore (BYREF a AS TSearchRec, BYREF b AS TSearchRec) AS BOOLEAN
+END TYPE
+
+' TFileInputLine: a file dialog's name line, which shows the entry the
+' list focuses while the user is not typing in it.
+TYPE TFileInputLine EXTENDS TInputLine
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aMaxLen AS LONG)
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+END TYPE
+
+' TFileInfoPane: a file dialog's pane, with the directory and wildcard,
+' then the entry the list focuses (or what went wrong).
+TYPE TFileInfoPane EXTENDS TView
+    fileBlock AS TSearchRec
+    errorText AS STRING ' shown instead of the entry until the focus moves
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+END TYPE
+
+' TFileDialog: choosing a file to open or to save as. It keeps its own
+' directory, with "/" at its end; on SIXTYFOUR OS, opening a drive ("#9")
+' selects it, and the drive the program had is selected again unless a
+' file is chosen. Its data is the file's whole path, as a ZSTRING.
+TYPE TFileDialog EXTENDS TDialog
+    fileName   AS TFileInputLine PTR
+    fileList   AS TFileList PTR
+    infoPane   AS TFileInfoPane PTR
+    wildCard   AS STRING
+    directory  AS STRING
+    drive      AS LONG   ' the drive shown (SIXTYFOUR OS), 0 under FreeBASIC
+    startDrive AS LONG   ' the one the program had
+    chosen     AS STRING ' the file chosen, once Valid has taken it
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF aWildCard AS STRING, BYREF aTitle AS STRING, _
+                         BYREF inputName AS STRING, aOptions AS USHORT, histId AS UBYTE)
+    DECLARE VIRTUAL SUB ShutDown () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION Valid (command AS USHORT) AS BOOLEAN OVERRIDE
+    DECLARE VIRTUAL FUNCTION DataSize () AS LONG OVERRIDE
+    DECLARE VIRTUAL SUB GetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR) OVERRIDE
+
+    DECLARE SUB GetFileName (BYREF s AS STRING)
+    DECLARE SUB AddButtons (BYREF title AS STRING, aOptions AS USHORT)
+    DECLARE SUB FindDrives ()
+    DECLARE SUB ReadDirectory ()
+    DECLARE FUNCTION ChangeDir (BYREF aDirectory AS STRING) AS BOOLEAN
+    DECLARE SUB GoDrive (device AS LONG)
+    DECLARE SUB ShowError (BYREF text AS STRING)
+    DECLARE FUNCTION OpenName (BYREF typed AS STRING) AS BOOLEAN
+    DECLARE FUNCTION FExpand (BYREF path AS STRING) AS STRING
+    DECLARE FUNCTION WithExtension (BYREF path AS STRING) AS STRING
+END TYPE
+
 ' A menu's item (TMenuItem): a command, a submenu, or (name "") a line
 ' between items. NewItem, NewSubMenu and NewLine make them.
 TYPE TMenuItem
