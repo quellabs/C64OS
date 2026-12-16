@@ -15,8 +15,8 @@
 #include "shared/keys.h"
 
 /* What a program runs with. */
-static uint8_t       tree_memory[512 * 1024]; /* KEEPER.BAS takes 257 KiB */
-static uint8_t       symbol_memory[128 * 1024];
+static uint8_t       tree_memory[24 * 1024 * 1024]; /* as main.c gives a program */
+static uint8_t       symbol_memory[4 * 1024 * 1024]; /* as main.c gives them */
 static uint8_t       heap_memory[1024 * 1024] __attribute__((aligned(16)));
 static basic_error_t errors;
 static heap_t        heap;
@@ -36,6 +36,9 @@ static void reset(void) {
     symbols_init(&symbols, &symbol_arena);
 }
 
+/* The files the programs #INCLUDE, by their place (the program is 0). */
+static char include_names[PP_FILES_MAX][KERNAL_NAME_MAX + 1];
+
 /**
  * Finds a file an #INCLUDE names on the pretend drive, as program.c does
  * on a real one: where the name says, else in the BASIC folder, where
@@ -49,8 +52,7 @@ static void reset(void) {
  */
 static void include_file(preprocessor_t *pp, const char *name, uint32_t length, uint32_t line,
                          pp_source_t *source) {
-    static char names[PP_FILES_MAX][KERNAL_NAME_MAX + 1];
-    char        path[KERNAL_NAME_MAX + 1];
+    char path[KERNAL_NAME_MAX + 1];
     snprintf(path, sizeof path, "%.*s", (int)length, name);
     const char *text = drive_file(path);
     if (!text) {
@@ -63,12 +65,13 @@ static void include_file(preprocessor_t *pp, const char *name, uint32_t length, 
 
     /* The same file has the same place each time (the program is 0). */
     uint32_t index = 1;
-    while (index < PP_FILES_MAX - 1 && names[index][0] && strcasecmp(names[index], path) != 0) {
+    while (index < PP_FILES_MAX - 1 && include_names[index][0]
+           && strcasecmp(include_names[index], path) != 0) {
         index++;
     }
-    snprintf(names[index], sizeof names[index], "%s", path);
+    snprintf(include_names[index], sizeof include_names[index], "%s", path);
     bool file_bi = strcasecmp(path, "BASIC/file.bi") == 0 || strcasecmp(path, "file.bi") == 0;
-    *source = (pp_source_t){ text, (uint32_t)strlen(text), index, names[index], file_bi };
+    *source = (pp_source_t){ text, (uint32_t)strlen(text), index, include_names[index], file_bi };
 }
 
 /**
@@ -87,7 +90,7 @@ static void include_file(preprocessor_t *pp, const char *name, uint32_t length, 
 static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parser_t *p,
                          semantic_t *s) {
     static preprocessor_t pp;
-    static char           text[64 * 1024];
+    static char           text[8 * 1024 * 1024]; /* as main.c gives the text */
     uint32_t              length = (uint32_t)strlen(src);
     errors.position              = NULL;
     if (!prompt) {
@@ -252,8 +255,11 @@ bool interpreter_runs(const char *name, const char *src) {
     interp_clear(&interp);
     bool ok = ran && heap_empty();
     if (!ok) {
-        printf("  %s: error %d line %u, heap %s\n  output: [%s]\n", name,
-               ran ? 0 : (int)errors.code, errors.line, heap_empty() ? "empty" : "NOT EMPTY",
+        uint32_t file = BASIC_LINE_FILE(errors.line);
+        printf("  %s: error %d (%s) in %s line %u, heap %s\n  output: [%s]\n", name,
+               ran ? 0 : (int)errors.code, ran ? "" : basic_error_message(errors.code),
+               file == 0 ? name : include_names[file % PP_FILES_MAX],
+               BASIC_LINE_NUMBER(errors.line), heap_empty() ? "empty" : "NOT EMPTY",
                machine_output());
     }
     return ok;
@@ -2604,7 +2610,9 @@ static void test_machine(void) {
                  "<B00AAAA>9\n") == 0);
     CHECK(prints("SLEEP 100: PRINT TIMER > 0", "-1\n"));
     CHECK(stops("POKE 0, 1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
-    CHECK(stops("POKE &H1000, 256", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("POKE &H1000, 300: PRINT PEEK(&H1000); : POKE &H1000, -1: PRINT PEEK(&H1000)",
+                 "44255\n"));
+    CHECK(stops("POKE32 &H1000, &H100000000", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(prints("LOCATE 100, 1: PRINT ERR", " 0\n"));
 
     /* STOP stops a program, even a loop that runs no statements. */
@@ -2743,8 +2751,8 @@ static void test_writing(void) {
     CHECK(stops("OPEN \"GAMES\" FOR OUTPUT AS #1", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
     CHECK(stops("OPEN \"LONG NAME.TXT\" FOR OUTPUT AS #1", BASIC_ERR_BAD_FILE_NAME, 1));
     CHECK(stops("OPEN \"NOPE/X.TXT\" FOR OUTPUT AS #1", BASIC_ERR_FILE_NOT_FOUND, 1));
-    CHECK(stops("OPEN \"BIG.TXT\" FOR OUTPUT AS #1\nFOR i AS INTEGER = 1 TO 2000\n"
-                "PRINT #1, \"0123456789\"\nNEXT",
+    CHECK(stops("OPEN \"BIG.TXT\" FOR OUTPUT AS #1\nFOR i AS INTEGER = 1 TO 20000\n"
+                "PRINT #1, \"0123456789\"\nNEXT", /* past the drive's 64 KiB */
                 BASIC_ERR_DISK_FULL, 3));
     CHECK(stops_read_only("OPEN \"README.TXT\" FOR OUTPUT AS #1", BASIC_ERR_FILE_IS_READ_ONLY));
 }
@@ -6343,6 +6351,144 @@ static void test_lset_other_types(void) {
 }
 
 /**
+ * Tests PEEK and POKE with a type, as fbc has them: *CAST(type PTR,
+ * address), of any type, records too, in a variable or in screen memory.
+ */
+static void test_typed_peek_poke(void) {
+    CHECK(prints("DIM x AS ULONG\n"
+                 "POKE ULONG, @x, &H12345678\n"
+                 "PRINT HEX(x); \" \"; HEX(PEEK(@x)); \" \"; HEX(PEEK(USHORT, @x))\n"
+                 "POKE SINGLE, @x, 1.5\n"
+                 "PRINT PEEK(SINGLE, @x)\n"
+                 "POKE UBYTE, @x, 300\n"
+                 "PRINT PEEK(UBYTE, @x)",
+                 "12345678 78 5678\n"
+                 " 1.5\n"
+                 "44\n"));
+    CHECK(prints("TYPE P2\n"
+                 "  a AS SHORT\n"
+                 "  b AS SHORT\n"
+                 "END TYPE\n"
+                 "DIM x AS ULONG = &H12345678\n"
+                 "DIM r AS P2 = PEEK(P2, @x)\n"
+                 "PRINT HEX(r.a); \" \"; HEX(PEEK(P2, @x).b)\n"
+                 "r.a = 1\n"
+                 "POKE P2, @x, r\n"
+                 "PRINT HEX(x)\n"
+                 "DIM pp AS LONG PTR = @x\n"
+                 "POKE LONG PTR, @pp, 0\n"
+                 "PRINT pp = 0",
+                 "5678 1234\n"
+                 "12340001\n"
+                 "-1\n"));
+    CHECK(prints("POKE ULONG, &H10000, &H41\n"
+                 "PRINT PEEK(&H10000); PEEK(ULONG, &H10000) = &H41",
+                 "65-1\n"));
+    CHECK(stops("POKE ULONG, 0, 1", BASIC_ERR_NULL_POINTER_ACCESS, 1));
+    CHECK(stops("PRINT PEEK(LONG, 8)", BASIC_ERR_ILLEGAL_ADDRESS, 1));
+}
+
+/**
+ * Tests COMMAND, fbc's run-time function for the program's arguments: a
+ * program run here has none, and a program not run from a file no name
+ * (NAMES.BAS in test_session has one). Its name is no variable's or
+ * parameter's, as for the other run-time functions.
+ */
+static void test_command(void) {
+    CHECK(prints("PRINT \"[\"; COMMAND; \"][\"; COMMAND(0); \"][\"; COMMAND(1); \"][\";"
+                 " COMMAND(-1); \"]\"",
+                 "[][][][]\n"));
+    CHECK(stops("DIM command AS LONG", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("SUB f (command AS LONG)\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
+ * Tests the names of a member procedure's parameters and variables: fbc
+ * looks them up in the TYPE first, so they may be a run-time procedure's
+ * (left, command, timer), which they hide there; elsewhere that name is
+ * still the procedure's.
+ */
+static void test_member_names(void) {
+    CHECK(prints("TYPE A\n"
+                 "  x AS LONG\n"
+                 "  DECLARE SUB G (left AS LONG, command AS STRING)\n"
+                 "  DECLARE FUNCTION H () AS LONG\n"
+                 "END TYPE\n"
+                 "SUB A.G (left AS LONG, command AS STRING)\n"
+                 "  PRINT left; \" \"; command\n"
+                 "END SUB\n"
+                 "FUNCTION A.H () AS LONG\n"
+                 "  DIM right AS LONG = 7\n"
+                 "  DIM timer AS LONG = 2\n"
+                 "  RETURN right * timer\n"
+                 "END FUNCTION\n"
+                 "DIM q AS A\n"
+                 "q.G(1, \"c\")\n"
+                 "PRINT q.H(); \" \"; LEFT(\"abc\", 2)",
+                 " 1 c\n"
+                 " 14 ab\n"));
+    CHECK(stops("SUB f ()\n  DIM left AS LONG\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 2));
+}
+
+/**
+ * Tests that a parse error stands before UNDEFINED REFERENCE, the
+ * linker's, which the definitions after the parse error would settle.
+ */
+static void test_parse_error_before_link(void) {
+    CHECK(stops("DECLARE SUB f ()\nf()\nPRINT 1 +\nSUB f ()\nEND SUB",
+                BASIC_ERR_EXPECTED_EXPRESSION, 3));
+}
+
+/**
+ * Tests REDIM of an array field through a pointer, p->list(5), and after
+ * fields and pointers, r.q->list(5).
+ */
+static void test_redim_pointer_field(void) {
+    CHECK(prints("TYPE T\n    list(ANY) AS LONG\n    q AS T PTR\nEND TYPE\n"
+                 "DIM p AS T PTR = NEW T\n"
+                 "REDIM p->list(0 TO 2)\np->list(2) = 7\nREDIM PRESERVE p->list(0 TO 3)\n"
+                 "PRINT UBOUND(p->list); p->list(2)\n"
+                 "p->q = p\nREDIM PRESERVE p->q->list(0 TO 4)\n"
+                 "DIM r AS T\nr.q = p\nREDIM PRESERVE r.q->list(0 TO 5)\n"
+                 "PRINT UBOUND(p->list); p->list(2)\nDELETE p",
+                 " 3 7\n 5 7\n"));
+}
+
+/**
+ * Tests REDIM of an array field by its name alone in a member procedure,
+ * as fbc takes it: THIS's field, unless a local name hides it.
+ */
+static void test_redim_own_field(void) {
+    CHECK(prints("TYPE Bag\n"
+                 "  items(ANY) AS STRING\n"
+                 "  count AS LONG\n"
+                 "  DECLARE SUB Add (BYREF s AS STRING)\n"
+                 "END TYPE\n"
+                 "SUB Bag.Add (BYREF s AS STRING)\n"
+                 "  REDIM PRESERVE items(0 TO count)\n"
+                 "  items(count) = s\n"
+                 "  count += 1\n"
+                 "END SUB\n"
+                 "DIM b AS Bag\n"
+                 "b.Add(\"x\")\n"
+                 "b.Add(\"y\")\n"
+                 "PRINT b.count; b.items(0); b.items(1); UBOUND(b.items)",
+                 " 2xy 1\n"));
+    CHECK(prints("TYPE Bag\n"
+                 "  items(ANY) AS LONG\n"
+                 "  DECLARE SUB F ()\n"
+                 "END TYPE\n"
+                 "SUB Bag.F ()\n"
+                 "  DIM items() AS LONG\n"
+                 "  REDIM items(3)\n"
+                 "  PRINT UBOUND(items); UBOUND(THIS.items)\n"
+                 "END SUB\n"
+                 "DIM b AS Bag\n"
+                 "b.F()",
+                 " 3-1\n"));
+}
+
+/**
  * Tests ERFN and ERMN: ZSTRING PTRs to the name of the procedure running
  * and of its file ("" outside a program run from a file).
  */
@@ -7054,6 +7200,43 @@ static void test_view_window(void) {
                 BASIC_ERR_ILLEGAL_FUNCTION_CALL, 3));
     CHECK(stops("SCREENRES 32, 32\nDIM p AS ANY PTR\nPSET p + 1, (1, 1)",
                 BASIC_ERR_ILLEGAL_ADDRESS, 3));
+}
+
+/**
+ * Tests SCREEN as a function: SCREEN(row, column) the character there,
+ * with a flag its colours as fbc gives them (text mode's numbers, 8-bit
+ * palette numbers, 16-bit colours widened, 32-bit ones as given), 0 off
+ * the screen; SCREEN alone the pages, as SCREENSET(); fbc's parse errors.
+ */
+static void test_screen_cells(void) {
+    /* Text mode: the colours' numbers, or of an RGB colour itself. */
+    CHECK(prints("COLOR 14, 1\nLOCATE 3, 5: PRINT \"Hi\";\nCOLOR &H123456, 7\n"
+                 "LOCATE 4, 1: PRINT \"z\";\nCOLOR 7, 0\nLOCATE 6, 1\n"
+                 "PRINT SCREEN(3, 5); SCREEN(3, 5, 1); SCREEN(3, 6, 2); SCREEN(4, 1, 1); "
+                 "SCREEN(4, 1, 2); SCREEN(99, 1); SCREEN(0, 1); SCREEN()",
+                 "<FFFF55/0000AA>Hi<123456/AAAAAA>z<AAAAAA/000000>"
+                 "72303011930461118481000-1\n"));
+
+    /* Graphics modes, as fbc gives them (checked with fbc's GFX_NULL). */
+    CHECK(prints("DIM AS LONG a, b, c, d, e, f, g, h\n"
+                 "SCREENRES 320, 200, 32\nCOLOR RGB(1, 2, 3), &H00405060\n"
+                 "LOCATE 1, 1: PRINT \"Q\";\n"
+                 "a = SCREEN(1, 1): b = SCREEN(1, 1, 1): c = SCREEN(1, 1, 2)\n"
+                 "SCREENRES 320, 200, 16\nCOLOR RGB(255, 128, 7), 0\n"
+                 "LOCATE 1, 1: PRINT \"Q\";\nd = SCREEN(1, 1, 1): e = SCREEN(1, 1, 2)\n"
+                 "SCREENRES 320, 200, 8, 2\nCOLOR 14, 3\nLOCATE 2, 3: PRINT \"R\";\n"
+                 "f = SCREEN(2, 3, 1): g = SCREEN(2, 3): h = SCREEN\nSCREEN 0\n"
+                 "PRINT a; HEX(b); \" \"; HEX(c); \" \"; HEX(d); \" \"; HEX(e); f; g; h",
+                 "<GFX 320x200x32><MODE 1><FFFFFFFF/FF000000><FF010203/405060>Q"
+                 "<GFX 320x200x16><MODE 1><FFFFFF/000000><FFFF8007/000000>Q"
+                 "<GFX 320x200x8><PAGES 2><MODE 1><00000F/000000><00000E/000003>R"
+                 "<MODE 0><FFFFFF/000000> 81FF010203 405060 FFFF8200 FF000000 782 82 0\n"));
+
+    /* fbc's errors: a row alone, a value left out, no value after "(". */
+    CHECK(stops("PRINT SCREEN(1)", BASIC_ERR_EXPECTED_COMMA, 1));
+    CHECK(stops("PRINT SCREEN(1, )", BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT SCREEN(, 1)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("PRINT SCREEN(1, 2, 3, 4)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
 }
 
 /**
@@ -12928,6 +13111,55 @@ static void test_drives(void) {
                  "    f = DIR()\nLOOP",
                  "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS LEAK.BAS NAMES.BAS NAMESUB.BAS OPENS.BAS WAIT.BAS FILEBI.BAS "));
     CHECK(prints("PRINT DIR(\"NOWHERE/*\") = \"\"; DIR() = \"\"", "-1-1\n"));
+
+    /* INSTR with ANY, and INSTRREV: fbc's results (its run-time library:
+     * a start past the end, or 0, finds nothing). */
+    CHECK(prints("DIM s AS STRING = \"a*b/c/d\"\n"
+                 "PRINT INSTR(s, ANY \"/*\"); INSTR(3, s, ANY \"/*\"); INSTR(s, ANY \"\");"
+                 " INSTR(9, s, ANY \"d\")\n"
+                 "PRINT INSTRREV(s, \"/\"); INSTRREV(s, \"/\", 5); INSTRREV(s, \"/\", 4);"
+                 " INSTRREV(s, \"/\", 99); INSTRREV(s, \"/\", 0); INSTRREV(s, \"c/d\", -1);"
+                 " INSTRREV(\"\", \"a\")\n"
+                 "PRINT INSTRREV(s, ANY \"*/\"); INSTRREV(s, ANY \"*/\", 3); INSTRREV(s, ANY \"x\");"
+                 " INSTRREV(s, ANY \"a\", 1)",
+                 " 2 4 0 0\n 6 4 4 0 0 5 0\n 6 2 0 1\n"));
+    CHECK(stops("DIM s AS STRING\nPRINT INSTR(ANY \"a\", s)", BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(stops("DIM s AS STRING\nPRINT INSTRREV(s, \"a\", ANY 3)", BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(stops("DIM s AS STRING\nPRINT INSTR(1, ANY s, \"a\")", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
+
+    /* An attribute mask, and the attributes found: fbDirectory alone
+     * finds directories (every file has the archive bit), fbHidden adds
+     * hidden files; DIR(a) goes on, a variable or through a pointer. */
+    CHECK(prints("DIM a AS INTEGER\n"
+                 "DIM f AS STRING = DIR(\"*\", &h10, a)\n"
+                 "DO WHILE f <> \"\"\n    PRINT f; a; \" \";\n    f = DIR(a)\nLOOP\n"
+                 "PRINT a",
+                 "GAMES 16 BASIC 16  0\n"));
+    CHECK(prints("DIM a AS LONG\n"
+                 "PRINT DIR(\"*.TXT\", &h21, a); a; \" \"; DIR(a); a; \" [\"; DIR(a); a; \"]\"",
+                 "README.TXT 32 SCORES.TXT 32 [ 0]\n"));
+    CHECK(prints("DIM a AS INTEGER, p AS INTEGER PTR = @a\n"
+                 "PRINT DIR(\".*\", &h23, p); a; \" \"; DIR(\".*\", , p); a",
+                 ".HIDDEN 34  0\n"));
+    CHECK(prints("PRINT DIR(\"GAMES\", &h10); DIR(\"GAMES/*.BAS\", &h31)", "GAMESMAZE.BAS\n"));
+
+    /* Below the top, a directory starts with "." and "..", as on FAT;
+     * DIR("") goes on with the search. */
+    CHECK(prints("PRINT DIR(\"GAMES/*\", &h10); \" \"; DIR(\"\"); \" [\"; DIR(); \"]\"",
+                 ". .. []\n"));
+    CHECK(prints("PRINT DIR(\"GAMES/*\", &h31); \" \"; DIR(); \" \"; DIR()", ". .. MAZE.BAS\n"));
+    CHECK(prints("PRINT DIR(\"/*\", &h10); \" \"; DIR(\"/GAMES/.*\", &h10); DIR()",
+                 "GAMES ...\n"));
+    CHECK(prints("CHDIR \"GAMES\"\nPRINT DIR(\"*.*\", &h10); DIR(\"..\", &h10); \"|\"; DIR(\"*\")",
+                 "...|MAZE.BAS\n"));
+    CHECK(prints("DIM a AS LONG = 7, p AS LONG PTR = @a\n"
+                 "PRINT DIR(\"GAMES\", &h10, p); a; DIR(\"*.TXT\", , 0); DIR(p); a",
+                 "GAMES 16README.TXTSCORES.TXT 32\n"));
+    CHECK(stops("DIM s AS STRING\nPRINT DIR(\"*\", 0, s)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM d AS DOUBLE\nPRINT DIR(\"*\", 0, d)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM b AS SHORT\nPRINT DIR(b)", BASIC_ERR_TYPE_MISMATCH, 2));
+    CHECK(stops("DIM p AS ANY PTR\nPRINT DIR(p)", BASIC_ERR_AMBIGUOUS_OVERLOAD, 2));
+    CHECK(stops("DIM p AS SINGLE PTR\nPRINT DIR(\"*\", 0, p)", BASIC_ERR_NO_MATCHING_OVERLOAD, 2));
     CHECK(prints("#include \"file.bi\"\n"
                  "PRINT FILEEXISTS(\"README.TXT\"); FILEEXISTS(\"GAMES\"); FILEEXISTS(\"X\")",
                  "-1 0 0\n"));
@@ -14820,6 +15052,39 @@ static void test_access(void) {
  * STATIC fields, STATIC member procedures, CONSTs and REDIM fields in a TYPE; outputs from fbc.
  */
 static void test_statics(void) {
+    /* Pointer fields, a procedure's too, called on the TYPE or a record;
+     * addresses known before the program runs as start values. */
+    CHECK(prints("FUNCTION F (a AS LONG) AS LONG\n"
+                 "  RETURN a * 2\n"
+                 "END FUNCTION\n"
+                 "TYPE TF AS FUNCTION (a AS LONG) AS LONG\n"
+                 "TYPE T\n"
+                 "  STATIC g AS TF\n"
+                 "  STATIC p AS LONG PTR\n"
+                 "  x AS LONG\n"
+                 "END TYPE\n"
+                 "DIM SHARED n(3) AS LONG = {1, 2, 3, 4}\n"
+                 "DIM T.g AS TF = @F\n"
+                 "DIM T.p AS LONG PTR = @n(0) + 2\n"
+                 "DIM v AS T\n"
+                 "PRINT T.g(4); v.g(5); *T.p\n"
+                 "T.g = PROCPTR(F)\n"
+                 "PRINT T.g(6)",
+                 " 8 10 3\n 12\n"));
+    CHECK(prints("FUNCTION F (a AS LONG) AS LONG\n"
+                 "  RETURN a * 2\n"
+                 "END FUNCTION\n"
+                 "DIM SHARED x AS LONG = 5\n"
+                 "DIM SHARED p AS LONG PTR = @x\n"
+                 "DIM SHARED q AS ANY PTR = CAST(ANY PTR, VARPTR(x))\n"
+                 "DIM SHARED g AS FUNCTION (a AS LONG) AS LONG = @F\n"
+                 "SUB s ()\n"
+                 "  STATIC h AS FUNCTION (a AS LONG) AS LONG = PROCPTR(F)\n"
+                 "  PRINT h(2)\n"
+                 "END SUB\n"
+                 "PRINT *p; q = p; g(3)\n"
+                 "s()",
+                 " 5-1 6\n 4\n"));
     CHECK(prints("TYPE T\n"
                  "  x AS INTEGER\n"
                  "  STATIC count AS INTEGER\n"
@@ -31091,10 +31356,17 @@ void test_interpreter(void) {
     test_union_errors();
     test_lset_other_types();
     test_error_names();
+    test_typed_peek_poke();
+    test_command();
+    test_member_names();
+    test_redim_own_field();
+    test_redim_pointer_field();
+    test_parse_error_before_link();
     test_fb_argv();
     test_screen_pointer();
     test_screen_arguments();
     test_pages();
+    test_screen_cells();
     test_view_window();
     test_view_print();
     test_ports();

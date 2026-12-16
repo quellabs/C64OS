@@ -85,6 +85,8 @@ enum kernal_call {
     KERNAL_MOUSE_GET, /* int64 mouse_get(kernal_mouse_t *out): where the mouse is: 0, or an error */
     KERNAL_MOUSE_SET, /* int64 mouse_set(int32 x, int32 y, int32 visible, int32 clip): move it */
     KERNAL_MOUSE_END, /* void mouse_end(void): no pointer any more */
+    KERNAL_TEXT_GET,  /* int64 text_get(uint32 col, uint32 row, screen_cell_t *out): a cell of
+                         the text the program prints to: 0, or an error */
     KERNAL_CALL_COUNT
 };
 

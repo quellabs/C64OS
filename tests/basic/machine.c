@@ -7,11 +7,13 @@
 #include <stdio.h>
 #include <string.h>
 #include "shared/keys.h"
+#include "shared/screen.h"
 
 #define SCREEN_COLS 80
 #define SCREEN_ROWS 25
 #define LINES       64
-#define KEYS        8
+#define KEYS        64
+#define SNAPSHOTS   16 /* the snapshots of text memory kept (MACHINE_KEY_SNAPSHOT) */
 #define PIXELS      (1024 * 1024)
 
 static char        output[65536];
@@ -25,13 +27,24 @@ static uint32_t    line_count, line_next;
 static int         keys[KEYS];
 static uint32_t    key_count, key_next;
 static uint64_t    tick;
+static uint32_t    waits; /* how often the program waited since a key was taken */
+static bool        shifted; /* the last key taken was typed with SHIFT */
+static bool        waited;  /* the program has waited (SLEEP, SCREENSYNC) */
 static bool        hidden; /* the cursor is turned off (io_cursor_show) */
 static uint8_t     memory[256];
+static screen_cell_t text_memory[SCREEN_ROWS * SCREEN_COLS]; /* at SCREEN_TEXT_BASE */
+static char          text_rows[SCREEN_ROWS * (SCREEN_COLS + 1) + 1];
+static kernal_mouse_t mouse; /* where machine_set_mouse put the mouse */
+static screen_cell_t  snapshot[SCREEN_ROWS * SCREEN_COLS]; /* text memory at the last snapshot */
+static char           snapshots[SNAPSHOTS * (SCREEN_ROWS * (SCREEN_COLS + 1) + 1) + 1];
+static uint32_t       snapshot_count;
 static uint8_t     pixels[PIXELS * 4];
 static gfx_surface_t bitmap; /* page 0, over pixels, once a size is set */
 static uint32_t      pages, work_page, visible_page;
 static bool          shown;  /* the bitmap is shown, not text */
 static uint32_t      back;   /* the background colour, which CLS fills with */
+static uint32_t      fore;   /* the text colour */
+static screen_cell_t tint[SCREEN_ROWS][SCREEN_COLS]; /* the colours of grid's characters */
 static uint32_t    palette[256];
 
 /**
@@ -49,10 +62,25 @@ static gfx_surface_t page_surface(uint32_t page) {
 }
 
 /**
+ * Blanks rows of the pretend screen, in the text colours.
+ *
+ * @param top    the first row
+ * @param count  how many
+ */
+static void blank_rows(int top, int count) {
+    memset(grid[top], ' ', (size_t)count * sizeof grid[0]);
+    for (int r = top; r < top + count; r++) {
+        for (int c = 0; c < SCREEN_COLS; c++) {
+            tint[r][c] = (screen_cell_t){ .ch = ' ', .fg = fore, .bg = back };
+        }
+    }
+}
+
+/**
  * Empties the pretend screen's characters.
  */
 static void clear_grid(void) {
-    memset(grid, ' ', sizeof grid);
+    blank_rows(0, SCREEN_ROWS);
 }
 
 /**
@@ -68,7 +96,9 @@ static void next_row(void) {
     }
     memmove(grid[view_top], grid[view_top + 1],
             (size_t)(view_bottom - view_top) * sizeof grid[0]);
-    memset(grid[view_bottom], ' ', SCREEN_COLS);
+    memmove(tint[view_top], tint[view_top + 1],
+            (size_t)(view_bottom - view_top) * sizeof tint[0]);
+    blank_rows(view_bottom, 1);
 }
 
 /**
@@ -88,6 +118,7 @@ static void io_write(basic_io_t *io, const char *text, uint32_t length) {
             continue;
         }
         grid[row][col] = text[i];
+        tint[row][col] = (screen_cell_t){ .ch = (unsigned char)text[i], .fg = fore, .bg = back };
         if (++col == SCREEN_COLS) {
             next_row();
         }
@@ -140,14 +171,65 @@ static int io_read_line(basic_io_t *io, char *buf, int size, bool stay) {
 }
 
 /**
- * The next key the test gave, without waiting.
+ * Takes a snapshot of text memory: its cells, and its text after those of
+ * the snapshots before.
+ */
+static void take_snapshot(void) {
+    memcpy(snapshot, text_memory, sizeof snapshot);
+    if (snapshot_count < SNAPSHOTS) {
+        snapshot_count++;
+        strcat(snapshots, machine_text());
+        strcat(snapshots, "\n");
+    }
+}
+
+/**
+ * Whether a key is a pseudo-key (machine.h).
+ *
+ * @param key  the key
+ * @return     true if it is
+ */
+static bool is_pseudo_key(int key) {
+    return key == MACHINE_KEY_SNAPSHOT || key <= MACHINE_KEY_MOUSE(0, 0, 0);
+}
+
+/**
+ * The next key the test gave, without waiting. A pseudo-key is done
+ * instead of typed (machine.h): a snapshot is taken, or the mouse moved.
+ * It waits until the program has waited twice (SLEEP, SCREENSYNC) since
+ * the key before was taken: BASIC reads keys ahead as it looks for STOP,
+ * so the key may still wait in its queue at the first; a program that
+ * reads keys until there are none before it waits has dealt with it by
+ * the second.
  *
  * @param io  the machine
  * @return    the key, or KEY_NONE
  */
 static int io_try_key(basic_io_t *io) {
     (void)io;
-    return key_next < key_count ? keys[key_next++] : KEY_NONE;
+    /* In a program that waits for its events, a key typed with SHIFT, or
+     * the first without it after one, waits too: SHIFT is held for it
+     * alone (io_key_down), not for keys before it that BASIC read ahead. */
+    bool shift_changes = waited && key_next < key_count && !is_pseudo_key(keys[key_next])
+                         && ((keys[key_next] & KEY_SHIFT_FLAG) != 0) != shifted;
+    if (key_next < key_count && (is_pseudo_key(keys[key_next]) || shift_changes) && waits < 2) {
+        return KEY_NONE;
+    }
+    int key = key_next < key_count ? keys[key_next++] : KEY_NONE;
+    if (key != KEY_NONE) {
+        waits   = 0;
+        shifted = (key & KEY_SHIFT_FLAG) != 0;
+    }
+    if (key == MACHINE_KEY_SNAPSHOT) {
+        take_snapshot();
+        return KEY_NONE;
+    }
+    if (key <= MACHINE_KEY_MOUSE(0, 0, 0)) {
+        int m = MACHINE_KEY_MOUSE(0, 0, 0) - key;
+        machine_set_mouse(m & 0xFF, (m >> 8) & 0xFF, (m >> 16) & 0xFF);
+        return KEY_NONE;
+    }
+    return key;
 }
 
 /**
@@ -163,7 +245,8 @@ static int io_get_key(basic_io_t *io) {
 }
 
 /**
- * Whether a key is held down: the space bar always is.
+ * Whether a key is held down: the space bar always is, and the left SHIFT
+ * (scancode 0x2A) while the last key taken was typed with SHIFT.
  *
  * @param io        the machine
  * @param scancode  the key, in scancode set 1
@@ -171,13 +254,14 @@ static int io_get_key(basic_io_t *io) {
  */
 static bool io_key_down(basic_io_t *io, uint32_t scancode) {
     (void)io;
-    return scancode == 0x39;
+    return scancode == 0x39 || (scancode == 0x2A && shifted);
 }
 
 static bool mouse_gone; /* another screen has the mouse */
 
 /**
- * Where the mouse is: at 10, 20.
+ * Where the mouse is: at 10, 20 with two buttons down, unless the test put
+ * it elsewhere (machine_set_mouse).
  *
  * @param io   the machine
  * @param out  receives it
@@ -185,7 +269,7 @@ static bool mouse_gone; /* another screen has the mouse */
  */
 static int64_t io_mouse_get(basic_io_t *io, kernal_mouse_t *out) {
     (void)io;
-    *out = (kernal_mouse_t){ .x = 10, .y = 20, .wheel = -3, .buttons = 5, .clip = 1 };
+    *out = mouse;
     return mouse_gone ? KERNAL_ERR_NO_MOUSE : 0;
 }
 
@@ -302,7 +386,7 @@ static int64_t io_text_clear(basic_io_t *io, uint32_t top, uint32_t bottom) {
     col = 0;
     row = (int)top;
     note("<CLS %u-%u>", top, bottom, 0);
-    memset(grid[top], ' ', (size_t)(bottom - top + 1) * sizeof grid[0]);
+    blank_rows((int)top, (int)(bottom - top + 1));
     col = 0;
     row = (int)top;
     return 0;
@@ -319,6 +403,26 @@ static void io_screen_size(basic_io_t *io, int *c, int *r) {
     (void)io;
     *c = SCREEN_COLS;
     *r = SCREEN_ROWS;
+}
+
+/**
+ * A cell of the pretend screen: a character printed there, in the colours
+ * it was printed in.
+ *
+ * @param io    the machine
+ * @param c     the column, from 0
+ * @param r     the row, from 0
+ * @param cell  receives the cell
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT off the screen
+ */
+static int64_t io_text_get(basic_io_t *io, uint32_t c, uint32_t r, screen_cell_t *cell) {
+    (void)io;
+    if (c >= SCREEN_COLS || r >= SCREEN_ROWS) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    *cell    = tint[r][c];
+    cell->ch = (unsigned char)grid[r][c];
+    return 0;
 }
 
 /**
@@ -346,6 +450,7 @@ static void io_clear(basic_io_t *io) {
  */
 static void io_colors(basic_io_t *io, uint32_t fg, uint32_t bg) {
     (void)io;
+    fore = fg;
     back = bg;
     note("<%06X/%06X>", fg, bg, 0);
 }
@@ -373,6 +478,18 @@ static uint64_t io_ticks(basic_io_t *io) {
 }
 
 /**
+ * The program starts to wait a while (SLEEP): counted for the pseudo-keys
+ * (io_try_key).
+ *
+ * @param io  the machine
+ */
+static void io_waiting(basic_io_t *io) {
+    (void)io;
+    waits++;
+    waited = true;
+}
+
+/**
  * The machine's clock: 5 December 2026, its time of day the ticks so far
  * (so a program's TIME starts at 00:00:00, as before there was a clock).
  *
@@ -391,7 +508,8 @@ static void io_clock(basic_io_t *io, kernal_clock_t *now) {
 }
 
 /**
- * The memory PEEK and POKE may reach: 256 bytes at MACHINE_MEMORY.
+ * The memory PEEK and POKE may reach: 256 bytes at MACHINE_MEMORY, and
+ * text memory at SCREEN_TEXT_BASE, as the KERNAL lays it out.
  *
  * @param io       the machine
  * @param address  the address
@@ -400,6 +518,9 @@ static void io_clock(basic_io_t *io, kernal_clock_t *now) {
  */
 static uint8_t *io_memory(basic_io_t *io, uint64_t address, uint64_t size) {
     (void)io;
+    if (address >= SCREEN_TEXT_BASE && address + size <= SCREEN_TEXT_BASE + sizeof text_memory) {
+        return (uint8_t *)text_memory + (address - SCREEN_TEXT_BASE);
+    }
     if (address < MACHINE_MEMORY || address + size > MACHINE_MEMORY + sizeof memory) {
         return NULL;
     }
@@ -662,6 +783,8 @@ static int64_t io_gfx_sync(basic_io_t *io) {
     (void)io;
     note("<SYNC>", 0, 0, 0);
     tick++;
+    waits++;
+    waited = true;
     return 0;
 }
 
@@ -749,8 +872,10 @@ basic_io_t machine_io = {
     .text_view   = io_text_view,
     .text_clear  = io_text_clear,
     .colors      = io_colors,
+    .text_get    = io_text_get,
     .border      = io_border,
     .ticks       = io_ticks,
+    .waiting     = io_waiting,
     .clock       = io_clock,
     .memory      = io_memory,
     .open        = drive_open,
@@ -797,6 +922,8 @@ basic_io_t machine_io = {
  */
 void machine_reset(void) {
     machine_clear_output();
+    fore = 0xFFFFFF;
+    back = 0;
     clear_grid();
     col = row  = 0;
     view_top    = 0;
@@ -811,6 +938,16 @@ void machine_reset(void) {
     for (uint32_t i = 0; i < 256; i++) {
         palette[i] = i * 0x010101;
     }
+    for (uint32_t i = 0; i < SCREEN_ROWS * SCREEN_COLS; i++) {
+        text_memory[i] = (screen_cell_t){ .ch = ' ', .fg = 0xFFFFFF, .bg = 0 };
+    }
+    mouse = (kernal_mouse_t){ .x = 10, .y = 20, .wheel = -3, .buttons = 5, .clip = 1 };
+    waits          = 0;
+    shifted        = false;
+    waited         = false;
+    snapshot_count = 0;
+    snapshots[0]   = 0;
+    memset(snapshot, 0, sizeof snapshot);
 }
 
 /**
@@ -842,6 +979,68 @@ const char *machine_screen(void) {
     }
     screen[last] = 0;
     return screen;
+}
+
+/**
+ * What text memory holds, written to through pointers (SCREEN_TEXT_BASE):
+ * each row's characters, with a line end after each.
+ *
+ * @return  the text
+ */
+const char *machine_text(void) {
+    uint32_t length = 0;
+    for (int r = 0; r < SCREEN_ROWS; r++) {
+        for (int c = 0; c < SCREEN_COLS; c++) {
+            uint32_t ch         = text_memory[r * SCREEN_COLS + c].ch;
+            text_rows[length++] = ch >= 0x20 && ch < 0x7F ? (char)ch : '#';
+        }
+        text_rows[length++] = '\n';
+    }
+    text_rows[length] = 0;
+    return text_rows;
+}
+
+/**
+ * A cell of text memory.
+ *
+ * @param c  its column
+ * @param r  its row
+ * @return   the cell
+ */
+screen_cell_t machine_text_cell(int c, int r) {
+    return text_memory[r * SCREEN_COLS + c];
+}
+
+/**
+ * The snapshots of text memory taken so far (MACHINE_KEY_SNAPSHOT): each
+ * one's rows, and an empty line after it.
+ *
+ * @return  the text
+ */
+const char *machine_snapshots(void) {
+    return snapshots;
+}
+
+/**
+ * A cell of text memory at the last snapshot.
+ *
+ * @param c  its column
+ * @param r  its row
+ * @return   the cell
+ */
+screen_cell_t machine_snapshot_cell(int c, int r) {
+    return snapshot[r * SCREEN_COLS + c];
+}
+
+/**
+ * Puts the mouse somewhere, for the programs that read it.
+ *
+ * @param x        its column
+ * @param y        its row
+ * @param buttons  the buttons down
+ */
+void machine_set_mouse(int x, int y, int buttons) {
+    mouse = (kernal_mouse_t){ .x = x, .y = y, .buttons = (uint32_t)buttons };
 }
 
 /**

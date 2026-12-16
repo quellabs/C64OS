@@ -6,6 +6,8 @@
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
 #include "basic/numeric.h"
+#include "basic/program.h"
+#include "lib/lib.h"
 #include "shared/keys.h"
 
 /**
@@ -165,27 +167,85 @@ static basic_string_t *transform(interp_t *in, const ast_node_t *node) {
 }
 
 /**
- * INSTR([start,] s, find): where find first appears in s, from start on.
+ * Whether what INSTR or INSTRREV looks for is at a place in a string:
+ * the whole text, or with ANY one of its characters.
+ *
+ * @param s     the string
+ * @param at    the place, from 0
+ * @param find  the text
+ * @param any   true for ANY
+ * @return      true if it is there
+ */
+static bool found_at(const basic_string_t *s, int64_t at, const basic_string_t *find, bool any) {
+    int64_t lf = string_length(find);
+    if (any) {
+        for (int64_t j = 0; j < lf; j++) {
+            if (s->text[at] == find->text[j]) {
+                return true;
+            }
+        }
+        return false;
+    }
+    int64_t j = 0;
+    while (j < lf && s->text[at + j] == find->text[j]) {
+        j++;
+    }
+    return j == lf;
+}
+
+/**
+ * Where INSTR or INSTRREV finds what it looks for (found_at): the first
+ * place from start on, or in reverse the last at start or before. In
+ * reverse, a start of -1 is the end, and as fbc's run-time library has
+ * it, a start past the end, or 0, finds nothing.
+ *
+ * @param s        the string
+ * @param find     the text
+ * @param start    where to start, from 1
+ * @param any      true for ANY
+ * @param reverse  true for INSTRREV
+ * @return         the place, from 1; 0 if not found, or find is ""
+ */
+static int64_t search(const basic_string_t *s, const basic_string_t *find, int64_t start, bool any,
+                      bool reverse) {
+    int64_t ls = string_length(s), lf = string_length(find);
+
+    /* The last place the text fits (with ANY, the string's last), and the
+     * first to look at, from 0. */
+    int64_t last = any ? ls - 1 : ls - lf;
+    int64_t from = start >= 1 ? start - 1 : last + 1;
+    if (reverse) {
+        from = start < 0 ? last : start > ls ? -1 : start - 1;
+        from = from > last ? last : from;
+    }
+    for (int64_t i = from; lf > 0 && i >= 0 && i <= last; i += reverse ? -1 : 1) {
+        if (found_at(s, i, find, any)) {
+            return i + 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * INSTR([start,] s, [ANY] find) and INSTRREV(s, [ANY] find [, start]):
+ * where find, or ANY of its characters, first appears in s from start on,
+ * or last appears at start or before (search).
  *
  * @param in    the interpreter
  * @param node  the BUILTIN
  * @return      its position, from 1; 0 if not found, or find is ""
  */
 static double instr(interp_t *in, const ast_node_t *node) {
-    bool            three = argument(node, 2) != NULL;
-    int64_t         start = three ? eval_integer(in, node->a) : 1;
-    basic_string_t *s     = eval_string(in, required(in, node, three ? 1 : 0));
-    basic_string_t *find  = eval_string(in, required(in, node, three ? 2 : 1));
-    int64_t         ls = string_length(s), lf = string_length(find);
-    int64_t         found = 0;
-
-    for (int64_t i = start - 1; start >= 1 && lf > 0 && i + lf <= ls && !found; i++) {
-        int64_t j = 0;
-        while (j < lf && s->text[i + j] == find->text[j]) {
-            j++;
-        }
-        found = j == lf ? i + 1 : 0;
+    bool            reverse = node->op == TOK_INSTRREV;
+    bool            leading = !reverse && argument(node, 2) != NULL; /* INSTR(start, s, find) */
+    int64_t         start   = leading ? eval_integer(in, node->a) : reverse ? -1 : 1;
+    basic_string_t *s       = eval_string(in, required(in, node, leading ? 1 : 0));
+    basic_string_t *find    = eval_string(in, required(in, node, leading ? 2 : 1));
+    if (reverse && argument(node, 2)) {
+        start = eval_integer(in, argument(node, 2));
     }
+
+    int64_t found = search(s, find, start, node->flags & AST_ANY_OF, reverse);
     string_release(in->heap, s);
     string_release(in->heap, find);
     return (double)found;
@@ -339,7 +399,7 @@ static double bound(interp_t *in, const ast_node_t *node) {
 static double peek(interp_t *in, const ast_node_t *node) {
     int64_t        address = eval_integer(in, node->a);
     uint32_t       size    = node->op == TOK_PEEK ? 1 : 4;
-    const uint8_t *p       = address < 0 ? NULL : in->io->memory(in->io, (uint64_t)address, size);
+    const uint8_t *p       = address < 0 ? NULL : pointer_peeked(in, (uint64_t)address, size);
     if (!p) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
@@ -427,6 +487,24 @@ static void put_digits(char *out, uint32_t value, uint32_t digits) {
 }
 
 /**
+ * COMMAND([n]), as fbc has it: n 0 is the program's own name, the file it
+ * was loaded from (as __FB_ARGV__ has it); any other n, or none, gives its
+ * arguments, of which a program run here has none.
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      the text, a new string
+ */
+static basic_string_t *command_text(interp_t *in, const ast_node_t *node) {
+    int64_t     index = node->a ? eval_integer(in, node->a) : -1;
+    const char *text  = "";
+    if (index == 0 && in->in_program && in->program) {
+        text = program_file_name(in->program, BASIC_LINE(0, 1));
+    }
+    return string_new(in->heap, text, strlen(text), node->line);
+}
+
+/**
  * TIME and DATE: the real-time clock's time as "hh:mm:ss", and its date
  * as "mm-dd-yyyy", as FreeBASIC gives them (rtlib time_time.c,
  * time_date.c).
@@ -493,6 +571,8 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
     case TOK_CURDIR:
     case TOK_DIR:
         return drive_function(in, node);
+    case TOK_COMMAND:
+        return command_text(in, node);
     default: /* UCASE, LCASE and the TRIMs */
         return transform(in, node);
     }
@@ -523,6 +603,7 @@ static double number_function(interp_t *in, const ast_node_t *node) {
     case TOK_RND:
         return rnd(in, node);
     case TOK_INSTR:
+    case TOK_INSTRREV:
         return instr(in, node);
     case TOK_ASC:
         return asc(in, node);
@@ -710,6 +791,9 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node) {
     }
     if (node->op == TOK_SCREENSET) {
         return pages_set(in, node);
+    }
+    if (node->op == TOK_SCREEN) {
+        return node->a ? graphics_read_cell(in, node) : pages_set(in, node);
     }
     if (node->op == TOK_SCREENCOPY || node->op == TOK_FLIP || node->op == TOK_PCOPY) {
         return pages_copy(in, node);

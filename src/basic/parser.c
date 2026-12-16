@@ -35,6 +35,8 @@ void parser_init(parser_t *p, const char *source, uint32_t length, bool prompt, 
     p->all_static    = false;
     p->types         = NULL;
     p->owner         = NULL;
+    p->member        = false;
+    p->hidden        = NULL;
     p->next          = NULL;
     p->no_equal      = false;
     p->reference     = false;
@@ -156,15 +158,36 @@ void parser_expect_unmarked(parser_t *p, basic_error_code_t code) {
 }
 
 /**
+ * Notes a parameter's or variable's name in a member procedure that is a
+ * run-time procedure's, which fbc allows there: it hides the procedure
+ * in the rest of the member procedure (parser_own_field).
+ *
+ * @param p  the parser
+ * @param t  the name
+ */
+static void hide(parser_t *p, token_t t) {
+    ast_node_t *name = parser_node(p, AST_NAME, t.line);
+    name->text       = p->lx.source + t.offset;
+    name->length     = t.length;
+    name->next       = p->hidden;
+    p->hidden        = name;
+}
+
+/**
  * Raises DUPLICATED DEFINITION, as fbc does, if the name a variable, CONST
  * or parameter is about to be given is a run-time procedure's or one a
  * header has declared (MONTH after #include "datetime.bi"), or any
- * keyword with "$" (left$, mid$).
+ * keyword with "$" (left$, mid$). In a member procedure, fbc looks names
+ * up in its TYPE first and lets one be a run-time procedure's (hide).
  *
  * @param p  the parser, before the name
  */
 void parser_expect_free_name(parser_t *p) {
     token_t t = lexer_peek(&p->lx);
+    if (p->member && token_runtime(t.type) && !t.suffixed && !token_declared(t.type)) {
+        hide(p, t);
+        return;
+    }
     if ((token_runtime(t.type) && !t.suffixed) || (t.type >= TOK_KEYWORD_FIRST && t.suffixed)
         || token_declared(t.type)) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
@@ -246,6 +269,11 @@ const ast_node_t *parser_find_type(const parser_t *p, const ast_node_t *name) {
 bool parser_own_field(const parser_t *p, token_t t) {
     if (t.type < TOK_KEYWORD_FIRST || t.suffixed) {
         return false;
+    }
+    for (const ast_node_t *name = p->hidden; name; name = name->next) {
+        if (parser_same_name(name, p->lx.source + t.offset, t.length)) {
+            return true; /* a parameter or variable named as a run-time procedure */
+        }
     }
     for (const ast_node_t *type = p->owner; type;
          type                   = type->d ? parser_find_type(p, type->d) : NULL) {
@@ -774,6 +802,10 @@ ast_node_t *parser_statement(parser_t *p) {
     }
     if (rule_at_sixtyfour(p)) {
         return rule_sixtyfour_statement(p);
+    }
+    ast_node_t *poke = t.type == TOK_POKE ? rule_poke(p) : NULL;
+    if (poke) {
+        return poke; /* POKE type, address, value */
     }
     switch (t.type) {
     case TOK_IDENTIFIER:

@@ -28,7 +28,8 @@
  * where fbc works it out beforehand, the constant's it makes: ASC of a
  * string known then is an INTEGER, as is SGN of a whole number known then
  * (of its own type, promoted); SGN of any other whole number is a LONG,
- * as fbc's run-time function gives it.
+ * as fbc's run-time function gives it. SCREEN without a cell gives the
+ * pages, a LONG, as SCREENSET does.
  *
  * @param node  the BUILTIN, checked
  * @return      its type
@@ -41,6 +42,9 @@ static token_type_t builtin_keyword(const ast_node_t *node) {
     }
     if (node->op == TOK_SGN && numeric_whole(arg) && !semantic_constant(node->a)) {
         return TOK_LONG;
+    }
+    if (node->op == TOK_SCREEN && !node->a) {
+        return TOK_LONG; /* the pages, as SCREENSET gives them */
     }
     return numeric_builtin(node->op, arg);
 }

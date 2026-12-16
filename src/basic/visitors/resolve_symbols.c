@@ -485,11 +485,43 @@ static symbol_t *dim_symbol(resolver_t *r, ast_node_t *node, ast_node_t *decl, u
 }
 
 /**
+ * The basic type a type as written ends in, behind its pointers: a TYPE
+ * and a procedure count as one kind each, as fbc's data types do.
+ *
+ * @param typed  the DECL or POINTEE
+ * @param depth  receives how many pointers lead to it
+ * @return       the type's keyword, TOK_IDENTIFIER for a TYPE, TOK_FUNCTION
+ *               for a procedure
+ */
+static token_type_t data_type(const ast_node_t *typed, int *depth) {
+    *depth = 0;
+    while (typed->op == TOK_PTR && typed->c) {
+        (*depth)++;
+        typed = typed->c;
+    }
+    return typed->op == TOK_SUB ? TOK_FUNCTION : typed->op;
+}
+
+/**
+ * Whether two types as written have the same data type as fbc sees it:
+ * the same basic type behind as many pointers.
+ *
+ * @param a  the one DECL
+ * @param b  the other
+ * @return   true if they have
+ */
+static bool same_data_type(const ast_node_t *a, const ast_node_t *b) {
+    int depth_a, depth_b;
+    return data_type(a, &depth_a) == data_type(b, &depth_b) && depth_a == depth_b;
+}
+
+/**
  * Resolves DIM Type.name, which defines a TYPE's STATIC field: only in the
  * main program outside any block (DECLARATION OUTSIDE THE ORIGINAL
  * NAMESPACE in a member procedure, else DUPLICATED DEFINITION, as fbc
- * says), once (... NAMESPACE OR CLASS), with its type (... NAMESPACE) and
- * dimensions. Anything but a STATIC field is DEFAULT TYPES ..., as fbc
+ * says), once (... NAMESPACE OR CLASS), with its type (... NAMESPACE for
+ * another basic type or pointer depth, TYPE MISMATCH for another TYPE or
+ * procedure behind them) and dimensions. Anything but a STATIC field is DEFAULT TYPES ..., as fbc
  * reads the "." then.
  *
  * @param r     the pass
@@ -510,8 +542,13 @@ static void define_static(resolver_t *r, ast_node_t *decl) {
     if (sym->flags & SYM_DEFINED) {
         semantic_raise(r->s, BASIC_ERR_DECLARATION_OUTSIDE_CLASS, decl->line);
     }
-    if (decl->op != sym->declared || semantic_record(r->s, decl) != sym->record) {
+    /* fbc looks the field up by its basic type and pointer depth, then
+     * wants the same TYPE or procedure behind them (hCheckExternVar). */
+    if (!same_data_type(decl, sym->node)) {
         semantic_raise(r->s, BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, decl->line);
+    }
+    if (semantic_record(r->s, decl) != sym->record || !pointer_same(r->s, decl, sym->node)) {
+        semantic_raise(r->s, BASIC_ERR_TYPE_MISMATCH, decl->line);
     }
     expect_same_dimensions(r->s, decl, sym);
     sym->flags |= SYM_DEFINED;
@@ -1968,6 +2005,20 @@ static void expect_no_character_field(resolver_t *r, const ast_node_t *node) {
 }
 
 /**
+ * Makes a MEMBER that names a STATIC field or CONST a name: it is the
+ * TYPE's own, whatever record it was written on (which is not worked out,
+ * as in FreeBASIC).
+ *
+ * @param node  the MEMBER, its field found
+ */
+static void static_as_name(ast_node_t *node) {
+    if (node->symbol->flags & SYM_STATIC_MEMBER) {
+        node->kind = AST_NAME;
+        node->b    = NULL;
+    }
+}
+
+/**
  * Resolves a record's field: to the field of the TYPE of what comes
  * before the ".": a variable, an array element, a field, a FUNCTION's
  * result or TYPE<name>(...), holding a record; or the TYPE's own STATIC
@@ -2022,6 +2073,7 @@ static void resolve_member(resolver_t *r, ast_node_t *node, bool qualifier) {
     if ((node->flags & AST_PARENS) && calls_through(field)) {
         node->symbol = field;
         make_indirect(r, node);
+        static_as_name(node->b);
         return;
     }
     if ((field->kind == SYM_VARIABLE || field->kind == SYM_CONST) && (node->flags & AST_PARENS)) {
@@ -2037,12 +2089,8 @@ static void resolve_member(resolver_t *r, ast_node_t *node, bool qualifier) {
         semantic_raise(r->s, BASIC_ERR_WRONG_NUMBER_OF_DIMENSIONS, node->line);
     }
     node->symbol = field;
-
-    /* A STATIC field or CONST is the TYPE's own: a name, whatever record
-     * it was written on (which is not worked out, as in FreeBASIC). */
-    if (!method && (field->flags & SYM_STATIC_MEMBER)) {
-        node->kind = AST_NAME;
-        node->b    = NULL;
+    if (!method) {
+        static_as_name(node);
     }
 }
 
@@ -2247,6 +2295,29 @@ static bool own_name(resolver_t *r, ast_node_t *node) {
     }
     node->kind = AST_MEMBER; /* @name of a member procedure: Type.name, as fbc takes it */
     node->b = method && node == r->addressed ? type_node(r, node->line) : owner_node(r, node->line);
+    return true;
+}
+
+/**
+ * Makes a REDIM's name in a member procedure, or a TYPE's body, the field
+ * of its TYPE it stands for when no local name hides it, as fbc takes it:
+ * "REDIM items(n)" for "REDIM THIS.items(n)".
+ *
+ * @param r     the pass
+ * @param decl  the DECL, without a record in d
+ * @return      true if it names such a field, now a MEMBER in d
+ */
+static bool own_array_field(resolver_t *r, ast_node_t *decl) {
+    const symbol_t *field = own_member(r, decl);
+    if (!field || symbols_is_method(field) || symbols_lookup(r->scope, decl->text, decl->length)) {
+        return false;
+    }
+
+    ast_node_t *member = ast_new(r->s->arena, AST_MEMBER, decl->line);
+    member->text       = decl->text;
+    member->length     = decl->length;
+    member->b          = owner_node(r, decl->line);
+    decl->d            = member;
     return true;
 }
 
@@ -3273,7 +3344,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         for (ast_node_t *decl = node->a; decl; decl = decl->next) {
             ast_walk(v, decl->a);
             resolve_length(r, decl);
-            if (decl->d) {
+            if (decl->d || own_array_field(r, decl)) {
                 redim_field(r, decl);
             } else {
                 redim_name(r, decl, node->flags);

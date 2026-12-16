@@ -46,9 +46,11 @@ int main(int argc, char **argv) {
     test_session();
     test_complete();
 
-    /* The samples are only run when the runner says where they are. */
+    /* The samples, and Turbo Vision's demo, are only run when the runner
+     * says where they are. */
     if (argc > 1) {
         test_samples(argv[1]);
+        test_tvision(argv[1]);
     }
 
     printf("%d checks, %d failed\n", checks, failures);

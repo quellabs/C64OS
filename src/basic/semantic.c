@@ -51,7 +51,10 @@ __attribute__((noreturn)) void semantic_raise_early(semantic_t *s, basic_error_c
  * Raises an error found by the analysis; or the deferred one instead, if
  * fbc would report that first, at a line before this one. On a source
  * stopped at a parse error, the parse error is reported instead of one on
- * its line: fbc stops at it before it checks the statement it is in.
+ * its line: fbc stops at it before it checks the statement it is in. It
+ * is reported instead of UNDEFINED REFERENCE on any line too: that is the
+ * linker's, which fbc never gets to, and the definitions after the parse
+ * error are not in the source checked.
  *
  * @param s     the analysis
  * @param code  what went wrong
@@ -59,8 +62,9 @@ __attribute__((noreturn)) void semantic_raise_early(semantic_t *s, basic_error_c
  */
 __attribute__((noreturn)) void semantic_raise(semantic_t *s, basic_error_code_t code,
                                               uint32_t line) {
-    const basic_error_t *e = s->errors;
-    if (e->halt && line >= e->halt_line && !(s->deferred && line >= s->deferred_at)) {
+    const basic_error_t *e      = s->errors;
+    bool                 linker = code == BASIC_ERR_UNDEFINED_REFERENCE;
+    if (e->halt && (line >= e->halt_line || linker) && !(s->deferred && line >= s->deferred_at)) {
         basic_raise(s->errors, e->halt_code, e->halt_line);
     }
     semantic_raise_early(s, code, line);

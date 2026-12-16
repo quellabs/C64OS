@@ -134,13 +134,16 @@ rather than keywords: `BEEP`, `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `INP`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
 `MKDIR`, `MULTIKEY`, `OCT`, `OUT`, `PCOPY`, `PMAP`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
 `SCREENCOPY`, `SCREENINFO`, `SCREENLIST`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`,
-`SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`, `SETMOUSE`,
+`SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`, `SETMOUSE`, `COMMAND`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
 `VALINT`, `VALLNG`, `VALUINT`, `VALULNG` and `WAIT`. Their
 names are free for fields, member procedures, `TYPE`s and labels; inside
 a `TYPE`'s member procedures such a member hides the built-in
 (`left` is the field). A variable, `CONST` or parameter of such a name
-is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `GETMOUSE`, `HEX`, `IMAGEINFO`, `LEFT`, `OCT`,
+is `?DUPLICATED DEFINITION ERROR`, except in a `TYPE`'s member procedure,
+where FreeBASIC looks names up in the `TYPE` first: there a parameter
+or variable may be named `left` or `command`, and hides the built-in in
+that procedure. `BIN`, `DIR`, `GETMOUSE`, `HEX`, `IMAGEINFO`, `LEFT`, `OCT`,
 `POS`, `RIGHT`, `SCREENINFO`, `SLEEP` and the `VAL` functions are
 overloaded: a `SUB` or
 `FUNCTION` of the program of that name is one more overload, which a call
@@ -452,8 +455,13 @@ does). As in FreeBASIC, a `SHARED`
 variable is made before the program runs, with its starting value: that
 value must be known by then (`?EXPECTED CONSTANT ERROR`; a `STRING` has
 none, `?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`, a `STRING * n` or
-a record may), and its `DIM` does not make it again when the program
-passes it (a `GOTO` back over it keeps its value). An array whose bounds
+a record may). Known then are constants, and addresses as fbc knows them:
+of a `SUB` or `FUNCTION` (`@f`, `PROCPTR(f)`), of a `SHARED` or `STATIC`
+variable or of such an array's element at constant indexes (`@a(2)`,
+`VARPTR(x)`), cast or moved by a constant (`@a(0) + 1`); not a field's
+(`@r.x`) or a main program variable's that is not `SHARED`. Its `DIM`
+does not make it again when the program passes it (a `GOTO` back over
+it keeps its value). An array whose bounds
 are known only as the program runs is made where its `DIM` stands. A
 `SHARED` record is destroyed when the program ends, after the
 destructors below (see "SUBs and FUNCTIONs"). As in FreeBASIC, a variable
@@ -713,8 +721,9 @@ map(1).spot.x += 1
 - An array field's bounds are numbers or `CONST`s written above the
   `TYPE`: `cells(1 TO SIZE) AS STRING`. One sized later has `ANY` for
   each dimension, `items(ANY) AS STRING`, and is sized with `REDIM
-  bag.items(1 TO n)` (`PRESERVE` too). Copying the record copies the
-  array.
+  bag.items(1 TO n)` (`PRESERVE` too); in a member procedure `REDIM
+  items(1 TO n)` sizes THIS's, unless a local array hides the field.
+  Copying the record copies the array.
 - An array field goes wherever a whole array does: `UBOUND(bag.items)`,
   or as an argument, `list_all bag.items()`.
 - A `TYPE` cannot hold itself, not even through another `TYPE`.
@@ -1105,8 +1114,11 @@ map(1).spot.x += 1
   is `?UNDEFINED REFERENCE ERROR`, as fbc's linker reports it. A value in
   the `TYPE` is `?EXTERN OR COMMON VARIABLES CANNOT BE INITIALIZED
   ERROR`; a second definition `?DECLARATION OUTSIDE THE ORIGINAL
-  NAMESPACE OR CLASS ERROR`, one of another type or inside a member
-  procedure `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE ERROR`, other
+  NAMESPACE OR CLASS ERROR`, one of another type (another keyword type,
+  or as many pointers to one) or inside a member procedure
+  `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE ERROR`, one of another
+  `TYPE`, or a pointer to another `TYPE` or procedure, `?TYPE MISMATCH
+  ERROR`, other
   bounds `?ARRAY BOUNDARIES DO NOT MATCH THE ORIGINAL EXTERN DECLARATION
   ERROR`.
 
@@ -1146,7 +1158,8 @@ map(1).spot.x += 1
   `?DUPLICATED DEFINITION ERROR`.
 
   `REDIM a(1 TO 3) AS INTEGER` declares a dynamic array field, sized so
-  at first; `REDIM r.a(5)` resizes it later. The access rules hold for
+  at first; `REDIM r.a(5)` resizes it later, through a pointer too
+  (`REDIM p->a(5)`, `REDIM r.next->a(5)`). The access rules hold for
   all of these.
 - A `TYPE` may extend another, its base: its records have the base's
   fields first, then its own, and its member procedures, constructors
@@ -2184,6 +2197,8 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `IMAGEINFO(image, width, height, bpp, pitch, pixels, size)` | an image's facts: see "Images" below |
 | `SCREENLIST(depth)`, `SCREENLIST()` | the real modes of the display (`SHOW DISPLAYS`) in a depth, one a call, as `width SHL 16 OR height`, smallest first: `SCREENLIST(32)` gives the first, `SCREENLIST()` the next, 0 after the last. A `SCREENRES` of another size works too: its bitmap is drawn scaled into the screen |
 | `SCREENPTR` | an `ANY PTR` to the bitmap shown, its top row's first byte: a pixel is at `y * pitch + x * bpp` (`SCREENINFO`). A pointer may reach the bitmap's bytes, no further (`?ILLEGAL ADDRESS ERROR`); 0 in text mode |
+| `SCREEN(row, column [, flag])` | the character at a place of the text printed (of the work page in a graphics mode), from 1; with a `flag` not 0, its colours, as fbc gives them: in text mode the text colour's number plus 16 times the background's; at 8 bits the text colour plus 256 times the background; at 16 and 32 bits the text colour, or with `flag` 2 the background, a 16-bit one widened to 32 bits with alpha `&HFF`, a 32-bit one as `COLOR` gave it. A `ULONG`; 0 off the screen. `SCREEN(1)` is `?EXPECTED ',' ERROR` |
+| `SCREEN`, `SCREEN()` | the pages, as `SCREENSET()` gives them |
 | `CSRLIN`, `POS` | the cursor's row and column |
 | `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255, alpha `&HFF` |
 | `RGBA(r, g, b, a)` | the same with its alpha part |
@@ -2515,11 +2530,14 @@ instead.
 
 | Statement / function | Does |
 |---|---|
-| `POKE addr, byte` / `PEEK(addr)` | writes / reads a byte |
+| `POKE addr, byte` / `PEEK(addr)` | writes / reads a byte (the value becomes a `UBYTE`, as in FreeBASIC: 300 is 44) |
+| `POKE type, addr, value` / `PEEK(type, addr)` | writes / reads a value of any type, a record's too: `*CAST(type PTR, addr)`, as in FreeBASIC (`POKE ULONG, &H10000, &H41`) |
 | `POKE32 addr, value` / `PEEK32(addr)` | writes / reads 32 bits |
 
 Only the BASIC area and screen memory can be reached (as at today's
-`READY.`); anything else is `?ILLEGAL FUNCTION CALL ERROR`. BASIC keeps its
+`READY.`); anything else is `?ILLEGAL FUNCTION CALL ERROR`, and with a
+type, as for any pointer, `?ILLEGAL ADDRESS ERROR` (`?NULL POINTER
+ACCESS ERROR` at 0). BASIC keeps its
 own variables in memory it manages itself; `PEEK` and `POKE` are mainly
 for the screen. A native program started with `RUN` cannot reach the BASIC
 area: it is shut off while the program runs.
@@ -2535,6 +2553,7 @@ area: it is shut off while the program runs.
 | `MULTIKEY(scancode)` | whether a key is held down now: -1 if it is, else 0 (below) |
 | `BEEP` | a short tone (1000 Hz, a quarter of a second), and waits for its end |
 | `SLEEP` / `SLEEP ms` | waits for a key / for ms milliseconds or a key |
+| `SLEEP ms, 1` | waits ms milliseconds, whatever keys are pressed (they stay for `INKEY`) |
 
 `INKEY` gives a character for ordinary keys, `CHR(13)` for RETURN, and for
 the others two characters: `CHR(255)` followed by the key's code: 72 up,
@@ -2658,6 +2677,7 @@ renamed and deleted.
 | Function | Gives |
 |---|---|
 | `DIR("*.BAS")` then `DIR()` | in programs only (`?SYNTAX ERROR` at READY.): the first matching file, then the next ones, in the order on the disk; `""` at the end. Directories, hidden and system files are left out |
+| `DIR("*", fbDirectory, a)` then `DIR(a)` | with an attribute mask (`fbDirectory` and the others of `dir.bi`; left out it is `fbNormal`, `&h21`): an entry is found if it has no attribute outside it, as in FreeBASIC. Every file has the archive bit (`&h20`), as fbc gives it on Linux, so `fbDirectory` alone finds directories only; one below the top starts with `.` and `..`, as on FAT. `a`, a `LONG` or `LONGINT` variable or a pointer to one, gets the entry's attributes (0 at the end). `DIR("")` goes on with the search, as `DIR()` |
 | `CURDIR` | the current directory, such as `/GAMES` |
 | `SixtyFour.Device()` | the selected drive's device number, such as 8 |
 | `FILEEXISTS("NAME.TXT")` | true if the file exists (in a program after `#include "file.bi"`, as in FreeBASIC) |
@@ -3079,7 +3099,10 @@ DECLARED ERROR`), and cannot be declared again or `#define`d
 (`?DUPLICATED DEFINITION ERROR`); `#ifdef __FB_ARGC__` holds.
 `__FB_ARGV__`, a `ZSTRING PTR PTR` alike, points to the arguments, here
 only the program's name, `*__FB_ARGV__[0]` (its file's, `"GAME.BAS"`),
-and a 0 after it, in memory the program took. `defined` is a
+and a 0 after it, in memory the program took. `COMMAND(n)` gives the
+same as text, as FreeBASIC's does: `COMMAND(0)` the program's name,
+`COMMAND(1)` and up an argument, `COMMAND` or `COMMAND(-1)` all of them,
+all `""` here. `defined` is a
 keyword in a program too, as in FreeBASIC: `DIM defined` is
 `?DUPLICATED DEFINITION ERROR`, `PRINT defined(a)` `?EXPECTED
 END-OF-LINE ERROR`.
@@ -3099,7 +3122,9 @@ macros are not defined), `dir.bi`
 (`fbDirectory` and the other attributes) and `fblimits.bi`
 (`FB.MAX_VALUE_INTEGER` and the other limits) and `fbgfx.bi` (the
 graphics constants, the `EVENT` and `IMAGE` records, the key scan codes,
-in the namespace `FB`).
+in the namespace `FB`). SIXTYFOUR OS's own `tvision.bi` is there too: Turbo
+Vision's windows for BASIC programs, with the files of its `TVISION`
+folder (see [Turbo Vision in BASIC](tvision-basic.md)).
 
 FreeBASIC's own macros are defined, with fbc 1.10.1's values:
 
@@ -3168,7 +3193,7 @@ types, is not defined, as the preprocessor does not know them.
 | Kind | Functions |
 |---|---|
 | Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1, see below) |
-| Strings | `LEN` (of a number, its size in bytes, as fbc's `SIZEOF`: `LEN(TRUE)` is 1, `LEN(5)` 8), `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
+| Strings | `LEN` (of a number, its size in bytes, as fbc's `SIZEOF`: `LEN(TRUE)` is 1, `LEN(5)` 8), `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, [ANY] find)` (with `ANY`, any of find's characters), `INSTRREV(s, [ANY] find [, start])` (the last one at start or before; -1, as left out, is the end), `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `VALINT(s)`, `VALLNG(s)`, `VALUINT(s)`, `VALULNG(s)` (see below), `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)`; to a type: `CBYTE`, `CUBYTE`, `CSHORT`, `CUSHORT`, `CINT`, `CUINT`, `CLNG`, `CULNG`, `CLNGINT`, `CULNGINT`, `CSNG`, `CDBL`, `CSIGN`, `CUNSG`, `CAST(type, x)` (see below) |
 | Choosing | `IIF(condition, yes, no)` (see below) |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (the clock's time, `"hh:mm:ss"`), `DATE` (its date, `"mm-dd-yyyy"`, as in FreeBASIC) |
@@ -3688,7 +3713,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 ## How it works
 
 - **BASIC is a "ROM"**: a program loaded with the KERNAL at start-up
-  (`\BASIC` on the boot volume) at its own address, `0x02000000` (see
+  (`\BASIC` on the boot volume) at its own address, `0x08000000` (see
   [memory-map.md](memory-map.md)), using only the KERNAL jump table, like
   any `.PRG`. The kernel knows nothing of the language. As BASIC is
   outside the program area, `RUN` can start a `.PRG` there and come back.
@@ -3699,7 +3724,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   program starts. The interpreter then runs the checked tree directly,
   every name already bound to its variable, instead of reading the text
   line by line as the C64 did.
-- **The BASIC area** (`0x01000000`, 16 MiB) holds the loaded text, the
+- **The BASIC area** (`0x01000000`, 64 MiB) holds the loaded text, the
   translated program, variables, arrays and strings, managed by BASIC
   itself (see memory-map.md for its layout).
 - **Drives, files, graphics and native programs** go through the KERNAL's
@@ -3746,7 +3771,8 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - `SCREENINFO` in text mode gives 0 for the size, where FreeBASIC gives
   the desktop's.
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's
-  text mode has only 16 colours).
+  text mode has only 16 colours). `SCREEN(row, column, 1)` gives such a
+  colour itself, or with flag 2 the background, as at 32 bits.
 - `LSET` of a record into one of another `TYPE` copies the text of a
   `STRING` landing on a `STRING`, where FreeBASIC's copy shares it with
   the source record, so changing one changes or breaks the other.
@@ -3867,17 +3893,19 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `REDIM` alone is `?EXPECTED IDENTIFIER ERROR` on its own line; fbc
   reports EXPECTED VAR-LEN ARRAY on the next line.
 - `WINDOW` without `SCREEN` counts y up, also after a `WINDOW SCREEN`;
-  fbc's counts it down until `WINDOW` alone. Not reported yet.
+  fbc's counts it down until `WINDOW` alone.
 - `CLS`, and `VIEW` with a fill, put the last point on the view's middle
   pixel; fbc's counts the middle from the screen's corner, and in pixels
-  under a window, which misplaces it after `VIEW` or `WINDOW`. Not
-  reported yet.
+  under a window, which misplaces it after `VIEW` or `WINDOW`.
 - `DRAW`'s `P` paints at the pen's pixel under a window too; fbc's maps
-  the pen through the window, which `DRAW`'s lines do not. Not reported
-  yet.
+  the pen through the window, which its direction commands' lines do
+  not.
+- `DRAW`'s `M` draws in pixels under a window too, as the other commands
+  do; fbc's maps its line through the window, but not the pen, so the
+  line does not join the next.
 - `VIEW (-32768, 0)-(0, 0)` sets a view, as any corners do; fbc's takes
   corners whose bits together make -32768 as none given and resets the
-  view. Not reported yet.
+  view.
 - `DATEVALUE("Dec 31, 99")` is 31 December 1999, as `"12/31/99"` and
   `"31 Dec 99"` are; fbc counts the space after the comma as a digit of
   the year and reads the year 99.

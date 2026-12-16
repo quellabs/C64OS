@@ -16,6 +16,8 @@
  *      passed, or a number that is the address (CLEAR)
  *   I  an image, as graphics statements take one: a pointer, or an array
  *      (POINT(x, y, image))
+ *   O  a LONG or LONGINT variable the function fills, or a pointer to one
+ *      or an address: fbc's BYREF and pointer overloads (DIR's out_attrib)
  * A letter in small letters is one that may be left out anywhere, its
  * value then the parameter's default: CLEAR x, , 4.
  */

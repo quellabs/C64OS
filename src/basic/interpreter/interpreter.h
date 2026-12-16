@@ -238,6 +238,8 @@ typedef struct {
     device_width_t     devices[DEVICES_MAX]; /* the widths WIDTH gave devices */
     uint32_t           device_count;
     int64_t            dir_handle;  /* DIR()'s search; 0: none */
+    uint32_t           dir_mask;    /* the attributes its entries may have */
+    uint32_t           dir_dots;    /* "." and ".." still to give first: 2, 1 or 0 */
     int64_t            work_handle; /* the file or directory DIR reads; 0: none */
     bool               in_program;  /* a program runs, not a line at READY. */
     uint32_t           line;        /* the line of the statement running, for errors */

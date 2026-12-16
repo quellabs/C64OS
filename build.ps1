@@ -238,7 +238,7 @@ foreach ($dir in Get-ChildItem (Join-Path $src 'programs') -Directory) {
 # linked like a program but at MEMMAP_ROM_BASE (src/kernel/memmap.h); the
 # loader reads it and the kernel runs it. Its host-side tests (tests/basic)
 # run after it is built.
-$romBase      = '0x02000000'
+$romBase      = '0x08000000'
 $basicObjects = Build-Objects 'user' @('basic')
 Link-Elf (Join-Path $esp 'BASIC') (@($startup) + @($basicObjects) + @($libUser)) @(
     '-e', '_start', "--image-base=$romBase")

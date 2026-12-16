@@ -416,6 +416,10 @@ enum {
                                   values end with a comma: no line end */
     AST_FILLED      = 1 << 14,
     AST_UNMADE      = 1 << 14, /* a NEW written type[n] {ANY}: nothing made in the memory */
+    AST_OUT         = 1 << 14, /* an argument a built-in fills as a variable, not through
+                                  a pointer (DIR's out_attrib) */
+    AST_ANY_OF      = 1 << 14, /* an INSTR or INSTRREV whose search is written ANY "abc":
+                                  any of its characters */
     AST_VIRTUAL     = 1 << 12, /* a SUB, FUNCTION or DECLARE written VIRTUAL (or ABSTRACT);
                                   a PROCPTR written PROCPTR(f, VIRTUAL ...): its slot */
     AST_CPTR        = 1 << 12, /* a CONVERT written CPTR: as CAST, but what does not convert
@@ -440,6 +444,8 @@ enum {
                                   UBYTE, where it meets a number (pointer_byte) */
     AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value; a CONVERT
                                   written TYPE<type> value, which converts as a starting value */
+    AST_PEEKED      = 1 << 18, /* a DEREF that PEEK(type, a) or POKE type, a, v stands for:
+                                  it may reach screen memory too (pointer_place) */
     AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */
     AST_CONSTRUCTOR = 1 << 20, /* a SUB or DECLARE that is a CONSTRUCTOR */
     AST_DESTRUCTOR  = 1 << 21, /* a SUB or DECLARE that is a DESTRUCTOR */

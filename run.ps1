@@ -57,7 +57,7 @@ $esp      = (Join-Path $root 'build\esp') -replace '\\', '/'
 $diskPath = $disk -replace '\\', '/'
 
 & (Join-Path $qemuDir 'qemu-system-x86_64.exe') `
-    -machine q35 -m 256M `
+    -machine q35 -m 1G `
     -vga none -device "VGA,vgamem_mb=64" -display "gtk,zoom-to-fit=on" `
     -drive "if=pflash,format=raw,readonly=on,file=$firmware" `
     -drive "format=raw,file=fat:rw:$esp" `

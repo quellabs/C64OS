@@ -12,16 +12,16 @@
 #define LINE_MAX 1024 /* as KERNAL_READLINE's limit: a line may run over several screen rows */
 
 #define BASIC_AREA 0x01000000ULL
-#define BASIC_SIZE 0x01000000ULL /* 16 MiB */
+#define BASIC_SIZE 0x04000000ULL /* 64 MiB */
 
 static session_t session;
 
-/* The BASIC area's parts; the heap gets the rest, about 9 MiB. */
+/* The BASIC area's parts; the heap gets the rest, about 24 MiB. */
 static const session_sizes_t sizes = {
-    .symbols = 0x00080000, /* 512 KiB */
-    .line    = 0x00100000, /* 1 MiB */
-    .text    = 0x00200000, /* 2 MiB */
-    .program = 0x00400000, /* 4 MiB */
+    .symbols = 0x00400000, /* 4 MiB */
+    .line    = 0x00400000, /* 4 MiB */
+    .text    = 0x00800000, /* 8 MiB */
+    .program = 0x01800000, /* 24 MiB */
 };
 
 /**
@@ -223,6 +223,20 @@ static void io_clear(basic_io_t *io) {
 static void io_colors(basic_io_t *io, uint32_t fg, uint32_t bg) {
     (void)io;
     k_color(fg, bg);
+}
+
+/**
+ * Reads a cell of the text printed.
+ *
+ * @param io    the machine
+ * @param col   the column, from 0
+ * @param row   the row, from 0
+ * @param cell  receives the cell
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT off the grid
+ */
+static int64_t io_text_get(basic_io_t *io, uint32_t col, uint32_t row, screen_cell_t *cell) {
+    (void)io;
+    return k_text_get(col, row, cell);
 }
 
 /**
@@ -743,6 +757,7 @@ static basic_io_t machine = {
     .text_view   = io_text_view,
     .text_clear  = io_text_clear,
     .colors      = io_colors,
+    .text_get    = io_text_get,
     .border      = io_border,
     .ticks       = io_ticks,
     .clock       = io_clock,
@@ -784,15 +799,17 @@ static basic_io_t machine = {
 };
 
 /**
- * Takes the colours BASIC starts with from the cell under the cursor: the
- * KERNAL has no call to read them.
+ * Takes the colours BASIC starts with from the cell under the cursor.
  */
 static void take_colours(void) {
     int col, row;
     k_cursor_get(&col, &row);
-    const volatile screen_cell_t *cell = &K_SCREEN_TEXT[row * K_SCREEN_REGS->cols + col];
-    machine.fg                         = cell->fg;
-    machine.bg                         = cell->bg;
+
+    screen_cell_t cell;
+    if (k_text_get((uint32_t)col, (uint32_t)row, &cell) == 0) {
+        machine.fg = cell.fg;
+        machine.bg = cell.bg;
+    }
 }
 
 /**

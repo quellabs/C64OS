@@ -23,9 +23,10 @@ the same addresses, with its own memory behind them.
 | `0x00002000` | 52 KiB | Nothing mapped | |
 | `0x0000F000` | 4 KiB | KERNAL jump table (read-only) | done |
 | `0x00010000` | up to 960 KiB | Text memory | done |
-| `0x01000000` | 16 MiB | BASIC area | done (mapped, zeroed RAM) |
-| `0x02000000` | 32 MiB | BASIC's "ROM": its code, then its stack at the top | done |
-| `0x04000000` | 192 MiB | Reserved (programs were here until December 2026) | |
+| `0x01000000` | 64 MiB | BASIC area | done (mapped, zeroed RAM) |
+| `0x05000000` | 48 MiB | Reserved (room for the BASIC area to grow) | |
+| `0x08000000` | 32 MiB | BASIC's "ROM": its code, then its stack at the top | done |
+| `0x0A000000` | 96 MiB | Reserved (programs were here until December 2026) | |
 | `0xD0000000` | up to 256 MiB | Bitmap | done |
 | `0xE0000000` | 256 MiB | Reserved (the framebuffer was here until December 2026) | |
 | `0xF0000000` | 1 MiB | Device registers | later |
@@ -38,25 +39,27 @@ the same addresses, with its own memory behind them.
 The entry points of the kernel's functions for programs, 16 bytes apart,
 like the C64's KERNAL jump table at `$FF81`. See [programs.md](programs.md).
 
-### BASIC area: `0x01000000`, 16 MiB
+### BASIC area: `0x01000000`, 64 MiB
 
 RAM for BASIC. BASIC divides it up itself, the way C64 BASIC divided its
 memory (`src/basic/main.c`):
 
 | Offset | Size | What |
 |---|---|---|
-| `0x000000` | 512 KiB | the prompt's variable names and types |
-| `0x080000` | 1 MiB | the syntax tree of the line being run |
-| `0x180000` | 4 MiB | the running program's syntax tree, names and types |
-| `0x580000` | 2 MiB | the loaded program's text and the files it includes |
-| `0x780000` | 8.5 MiB | the heap: variables, arrays, strings, calls |
+| `0x0000000` | 4 MiB | the prompt's variable names and types |
+| `0x0400000` | 4 MiB | the syntax tree of the line being run |
+| `0x0800000` | 24 MiB | the running program's syntax tree, names and types |
+| `0x2000000` | 8 MiB | the loaded program's text and the files it includes |
+| `0x2800000` | 24 MiB | the heap: variables, arrays, strings, calls |
 
 BASIC programs use it with `PEEK`/`POKE`; nothing in it is allocated by
 the kernel. While BASIC runs a native program (`k_run`), the kernel shuts
-this area off from ring 3, as it does BASIC's "ROM" below. 16 MiB is enough for
-most BASIC programs; a BASIC-style way to get more memory may come later.
+this area off from ring 3, as it does BASIC's "ROM" below. It was 16 MiB
+until December 2026, which left a program's syntax tree 4 MiB: too little
+for a program that includes a library as large as `tvision.bi`. A
+BASIC-style way to get more memory may come later.
 
-### BASIC's "ROM": `0x02000000`, 32 MiB
+### BASIC's "ROM": `0x08000000`, 32 MiB
 
 BASIC itself, the `READY.` prompt. Like the C64's BASIC ROM it comes with
 the system: the loader reads `\BASIC` from the boot volume next to
@@ -152,7 +155,7 @@ different RAM. The KERNAL and the jump table are shared; BASIC, the BASIC
 area and screen memory are each screen's own.
 
 A screen takes no RAM until it is first chosen. Then it gets all that its
-BASIC needs at once, about 20 MiB (16 MiB of it the BASIC area), so that
+BASIC needs at once, about 68 MiB (64 MiB of it the BASIC area), so that
 a program elsewhere that takes the rest of the RAM cannot leave BASIC
 without. A screen there is not enough RAM for does not start: nothing
 happens.
@@ -263,7 +266,7 @@ user-accessible. This half is the same in every task's address space.
    as a new top page table with the kernel's upper half in it and nothing
    in its lower half (`paging_space_new`).
 3. A self-test at every boot checks the result: nothing at address 0, no
-   identity map left, the BASIC area exactly 16 MiB of working RAM, the
+   identity map left, the BASIC area exactly 64 MiB of working RAM, the
    framebuffer in place, nothing at the device registers, and that the same
    address in two address spaces leads to different memory.
 

@@ -1098,14 +1098,60 @@ static void expect_memory(semantic_t *s, ast_node_t *arg) {
 static void expect_image(semantic_t *s, ast_node_t *image);
 
 /**
+ * Whether a type is one of DIR's out_attrib: a whole number of 4 or 8
+ * bytes, as fbc's overloads take LONG and LONGINT, signed or not.
+ *
+ * @param type  the type's keyword
+ * @return      true if it is
+ */
+static bool attribute_type(token_type_t type) {
+    uint32_t bytes = numeric_bytes(type);
+    return numeric_whole(type) && (bytes == 4 || bytes == 8);
+}
+
+/**
+ * Checks an argument a function fills (O), DIR's out_attrib: a variable,
+ * as fbc's BYREF overloads take it, or a pointer, or a number that is
+ * the address (0: none), as its pointer overloads take one.
+ *
+ * @param s    the analysis
+ * @param arg  the argument
+ */
+static void expect_filled(semantic_t *s, ast_node_t *arg) {
+    if (check_expression(s, arg) != TYPE_DOUBLE) {
+        semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+    }
+    if (arg->target) {
+        token_type_t to = arg->target->declared;
+        if (to == TOK_ANY) {
+            semantic_raise(s, BASIC_ERR_AMBIGUOUS_OVERLOAD, arg->line);
+        }
+        if (!attribute_type(to)) {
+            semantic_raise(s, BASIC_ERR_NO_MATCHING_OVERLOAD, arg->line);
+        }
+        return;
+    }
+    if (symbols_is_place(arg)) {
+        if (!attribute_type(numeric_keyword(arg))) {
+            semantic_raise(s, BASIC_ERR_TYPE_MISMATCH, arg->line);
+        }
+        check_target(s, arg);
+        arg->flags |= AST_OUT;
+    }
+}
+
+/**
  * Checks one argument of a built-in against its letter in the signature.
  *
  * @param s       the analysis
  * @param arg     the argument
- * @param letter  D, S, X, A, V, T, Z, R or I (builtins.h)
+ * @param letter  D, S, X, A, V, T, Z, R, I or O (builtins.h)
  */
 static void check_letter(semantic_t *s, ast_node_t *arg, char letter) {
     switch (letter) {
+    case 'O':
+        expect_filled(s, arg);
+        break;
     case 'D':
         expect(s, arg, TYPE_DOUBLE);
         break;
@@ -1218,6 +1264,14 @@ static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args,
         semantic_raise(s, count_error(sig, count), line);
     }
 
+    /* DIR(out_attrib): the next entry, its attributes in a variable or
+     * through a pointer, as fbc's overloads without a pattern take it. */
+    if (sig->keyword == TOK_DIR && count == 1 && args && args->kind != AST_OMITTED
+        && check_expression(s, args) != TYPE_STRING) {
+        expect_filled(s, args);
+        return;
+    }
+
     /* INSTR(s, find) leaves out its first argument, INSTR(start, s, find). */
     uint32_t skip = (sig->flags & BUILTIN_OPTIONAL_FIRST) && count < sig->max ? 1 : 0;
     uint32_t i    = 0;
@@ -1232,7 +1286,7 @@ static void check_builtin(semantic_t *s, const builtin_t *sig, ast_node_t *args,
         if (letter >= 'a' && letter <= 'z') {
             letter = (char)(letter - 'a' + 'A'); /* one that may be left out */
         }
-        if (letter != 'A' && letter != 'V' && letter != 'T' && letter != 'R'
+        if (letter != 'A' && letter != 'V' && letter != 'T' && letter != 'R' && letter != 'O'
             && check_expression(s, arg) == TYPE_RECORD) {
             record_argument(s, sig->keyword, i + skip, arg, letter);
         }
@@ -3646,11 +3700,69 @@ static void check_remake(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Whether an ADDRESS is of a place fbc knows before the program runs: a
+ * SUB or FUNCTION, a SHARED or STATIC variable, or an element of such an
+ * array (not one sized as it runs) at constant indexes. Not a field's, and
+ * not a string's text.
+ *
+ * @param address  the ADDRESS
+ * @return         true if it is
+ */
+static bool fixed_address(const ast_node_t *address) {
+    const ast_node_t *target = address->a;
+    if (address->op == TOK_STRPTR || target->kind != AST_NAME || !target->symbol) {
+        return false;
+    }
+    const symbol_t *sym = target->symbol;
+    if (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION) {
+        return true;
+    }
+
+    double index;
+    if (!(sym->flags & (SYM_SHARED | SYM_STATIC | SYM_MAIN_STATIC))
+        || (sym->flags & (SYM_DYNAMIC | SYM_VAR_LENGTH))) {
+        return false;
+    }
+    for (const ast_node_t *n = target->a; n; n = n->next) {
+        if (!semantic_fold(n, &index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Whether a starting value is an address known before the program runs
+ * (fbc's OFFSET, hExprIsConst): a fixed one (fixed_address), cast to
+ * another pointer, or moved by a constant.
+ *
+ * @param value  the value, checked
+ * @return       true if it is
+ */
+static bool static_address(const ast_node_t *value) {
+    double number;
+    switch (value->kind) {
+    case AST_ADDRESS:
+        return fixed_address(value);
+    case AST_CONVERT:
+        return value->a && static_address(value->a);
+    case AST_BINARY:
+        if (value->op == TOK_PLUS && semantic_fold(value->a, &number)) {
+            return static_address(value->b);
+        }
+        return (value->op == TOK_PLUS || value->op == TOK_MINUS) && static_address(value->a)
+               && semantic_fold(value->b, &number);
+    default:
+        return false;
+    }
+}
+
+/**
  * Checks the starting value of DIM Type.name, a TYPE's STATIC field, of a
  * SHARED variable, or of a STATIC variable (STATIC, or DIM and VAR in a
  * procedure written ... STATIC), which it has before the program runs
  * (fbc's are static, made before the constructors run): known by then
- * (EXPECTED CONSTANT); a STRING has none (VAR-LEN STRINGS CANNOT BE
+ * (EXPECTED CONSTANT), a constant or a static_address; a STRING has none (VAR-LEN STRINGS CANNOT BE
  * INITIALIZED), but a STRING * n has.
  *
  * @param s      the analysis
@@ -3667,7 +3779,7 @@ static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast
             expect_static_start(s, decl, item);
         }
     } else if (decl->symbol->type == TYPE_DOUBLE && !semantic_fold(value, &number)
-               && !semantic_constant(value)) {
+               && !semantic_constant(value) && !static_address(value)) {
         semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, decl->line);
     }
 }

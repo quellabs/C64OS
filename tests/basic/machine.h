@@ -1,7 +1,8 @@
 /*
  * The pretend machine BASIC's tests run on: a screen that records what is
  * printed (and notes colours, CLS and the like as <...>), a keyboard that
- * types what the test says, 256 bytes of memory for PEEK and POKE, a drive
+ * types what the test says (and does the pseudo-keys below), 256 bytes of memory for PEEK and POKE, text
+ * memory at SCREEN_TEXT_BASE (80 by 25 cells), a mouse the test puts, a drive
  * whose files are strings (drive.h; machine_reset puts its files back),
  * and a small bitmap.
  *
@@ -27,8 +28,15 @@
 
 #include <stdint.h>
 #include "basic/interpreter/io.h"
+#include "shared/screen.h"
 
 #define MACHINE_MEMORY 0x1000 /* where PEEK and POKE may reach, 256 bytes */
+
+/* Pseudo-keys, done when the program reads them as a key, which then reads
+ * none: a snapshot of text memory (machine_snapshots), and the mouse put at
+ * a cell with some buttons down. */
+#define MACHINE_KEY_SNAPSHOT (-0x0FFFFFFF)
+#define MACHINE_KEY_MOUSE(x, y, buttons) (-0x10000000 - ((buttons) << 16 | (y) << 8 | (x)))
 
 extern basic_io_t machine_io;
 
@@ -40,5 +48,11 @@ void        machine_add_line(const char *line);
 void        machine_add_key(int key);
 uint32_t    machine_open_handles(void);
 int64_t     machine_pixel(int x, int y);
+
+const char   *machine_text(void);
+screen_cell_t machine_text_cell(int c, int r);
+void          machine_set_mouse(int x, int y, int buttons);
+const char   *machine_snapshots(void);
+screen_cell_t machine_snapshot_cell(int c, int r);
 
 #endif

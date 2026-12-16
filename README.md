@@ -23,7 +23,7 @@ not.
   every boot
 - Fixed public memory map, the same on every PC
   ([docs/memory-map.md](docs/memory-map.md)): screen registers `0x1000`, text
-  memory `0x10000`, 16 MB BASIC area `0x01000000`, bitmap `0xD0000000`;
+  memory `0x10000`, 64 MB BASIC area `0x01000000`, bitmap `0xD0000000`;
   nothing at address 0
 - Kernel exceptions show a red panic screen with the registers
 - No prompt in the kernel: BASIC is the shell; without `\BASIC` it says
@@ -74,7 +74,7 @@ not.
   strings), `SOUND`, instruments, and `PLAYFILE` for `.MID` and `.WAV` files,
   in the background, also on hidden screens
 - Ships with the system like the C64's BASIC ROM: the loader reads
-  `\BASIC`, the kernel runs it in ring 3 at `0x02000000`, outside the
+  `\BASIC`, the kernel runs it in ring 3 at `0x08000000`, outside the
   program area
 
 **Programs** ([docs/programs.md](docs/programs.md))
@@ -272,7 +272,7 @@ src/
 │   ├── memmap.c/h          public memory map (BASIC area, framebuffer)
 │   ├── selftest.c/h        boot-time checks of memory management
 │   └── panic.c/h           panic screen
-├── basic/                BASIC, the READY. prompt (\BASIC, at 0x02000000)
+├── basic/                BASIC, the READY. prompt (\BASIC, at 0x08000000)
 │   ├── lexer, parser, rules/, ast/   reading a program into a syntax tree
 │   ├── semantic, visitors/, symbols  checking it before it runs
 │   ├── interpreter/        running the tree: values, heap, statements, files, graphics

@@ -72,6 +72,69 @@ ast_node_t *rule_arguments(parser_t *p, uint32_t *flags) {
 }
 
 /**
+ * Reads the arguments of INSTR and INSTRREV, whose search may be written
+ * ANY "abc", as in fbc: INSTR's second or third argument, which is then
+ * its last, or INSTRREV's second.
+ *
+ * @param p     the parser
+ * @param node  the BUILTIN: gets AST_PARENS, and AST_ANY_OF for ANY
+ * @return      the arguments, as a list
+ */
+static ast_node_t *instr_arguments(parser_t *p, ast_node_t *node) {
+    ast_list_t list;
+    ast_list_init(&list);
+    lexer_match(&p->lx, TOK_PAREN_OPEN);
+    node->flags |= AST_PARENS;
+
+    /* Before INSTR's last, or INSTRREV's second; anywhere else fbc
+     * expects an expression. */
+    uint32_t i = 0;
+    do {
+        bool search = node->op == TOK_INSTRREV ? i == 1 : i == 1 || i == 2;
+        if (search && lexer_optional_match(&p->lx, TOK_ANY, NULL)) {
+            node->flags |= AST_ANY_OF;
+        }
+        ast_list_add(&list, argument(p));
+        i++;
+    } while (!((node->flags & AST_ANY_OF) && node->op == TOK_INSTR)
+             && lexer_optional_match(&p->lx, TOK_COMMA, NULL));
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+    return list.first;
+}
+
+/**
+ * Reads the arguments of SCREEN as a function, as fbc's cScreenFunct
+ * does: none, "()", or "(row, column)" with a colour flag after them if
+ * wanted. One alone is EXPECTED ','; where no value starts after the "("
+ * there are none, and ")" must follow.
+ *
+ * @param p     the parser
+ * @param node  the BUILTIN: gets AST_PARENS if there are parentheses
+ * @return      the arguments, as a list; NULL for none
+ */
+static ast_node_t *screen_arguments(parser_t *p, ast_node_t *node) {
+    if (!lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
+        return NULL;
+    }
+    node->flags |= AST_PARENS;
+    if (!rule_starts_operand(p)) {
+        lexer_match(&p->lx, TOK_PAREN_CLOSE);
+        return NULL;
+    }
+
+    ast_list_t list;
+    ast_list_init(&list);
+    ast_list_add(&list, rule_expression(p));
+    lexer_match(&p->lx, TOK_COMMA);
+    ast_list_add(&list, rule_expression(p));
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        ast_list_add(&list, rule_expression(p));
+    }
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+    return list.first;
+}
+
+/**
  * Reads the fields that follow a record: ".name" for each, with indexes
  * for an array field, as in rooms(i).spot.x or room.exits(2); "->name"
  * for a field of the record a pointer points to, p->x.
@@ -866,7 +929,11 @@ ast_node_t *rule_primary(parser_t *p) {
         return rule_named(p);
     }
 
-    /* A built-in function. */
+    /* PEEK(type, address); then a built-in function. */
+    ast_node_t *peek = t.type == TOK_PEEK ? rule_peek(p) : NULL;
+    if (peek) {
+        return peek;
+    }
     const builtin_t *sig = builtin_function(t.type);
     if (!sig) {
         missing_operand(p);
@@ -880,7 +947,13 @@ ast_node_t *rule_primary(parser_t *p) {
     }
     ast_node_t *node = parser_node(p, AST_BUILTIN, t.line);
     node->op         = t.type;
-    node->a          = rule_arguments(p, &node->flags);
+    if (t.type == TOK_INSTR || t.type == TOK_INSTRREV) {
+        node->a = lexer_peek(&p->lx).type == TOK_PAREN_OPEN ? instr_arguments(p, node) : NULL;
+    } else if (t.type == TOK_SCREEN) {
+        node->a = screen_arguments(p, node);
+    } else {
+        node->a = rule_arguments(p, &node->flags);
+    }
 
     /* After one an OPERATOR may stand for, ABS(r).x, a field of the
      * record it makes (resolve_symbols); after any other fbc stops at the

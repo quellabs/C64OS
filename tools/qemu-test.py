@@ -84,7 +84,7 @@ def main():
     ap.add_argument('--shots', type=int, default=1, help='number of screenshots')
     ap.add_argument('--gap', type=float, default=0.5, help='seconds between screenshots')
     ap.add_argument('--out', default=os.path.join(ROOT, 'build', 'test'))
-    ap.add_argument('--memory', default='256M', help='guest RAM, e.g. 256M or 8G')
+    ap.add_argument('--memory', default='1G', help='guest RAM, e.g. 256M or 8G')
     ap.add_argument('--qemu-args', default='',
                     help='extra QEMU arguments, e.g. "-device qemu-xhci"')
     args = ap.parse_args()

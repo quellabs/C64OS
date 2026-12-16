@@ -21,7 +21,7 @@ a **fixed address**; unlike it, the program can use all the RAM there is:
 The program runs in **ring 3**. It can reach its own image, its stack, the
 jump table and screen memory (registers, text memory, bitmap); kernel
 memory, the framebuffer and BASIC (the BASIC area at `0x01000000` and its
-"ROM" at `0x02000000`, both shut off while a program runs) are out of reach. Privileged instructions
+"ROM" at `0x08000000`, both shut off while a program runs) are out of reach. Privileged instructions
 (`hlt`, `cli`, `in`/`out`, ...) end the program with `?PROTECTION ERROR`.
 When the program ends, its memory is freed.
 
@@ -140,6 +140,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 49 | `k_mouse_get(&mouse)` | where the mouse is, in the bitmap's pixels or in text cells, its wheel and its buttons (`kernal_mouse_t`); `KERNAL_ERR_NO_MOUSE` without one, or if another screen is shown. From then on the pointer shows |
 | 50 | `k_mouse_set(x, y, visible, clip)` | move the mouse (`KERNAL_MOUSE_KEEP`: not), show or hide its pointer (-1: leave it) |
 | 51 | `k_mouse_end()` | take the pointer away, as the end of the program does |
+| 52 | `k_text_get(col, row, &cell)` | a cell of the text the program prints to, its character and colours (`screen_cell_t`): text memory, or in a bitmap mode the work page's text (BASIC's `SCREEN(row, col)`). A cell off the grid is `KERNAL_ERR_BAD_ARGUMENT` |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,
@@ -278,7 +279,7 @@ if (!buffer) {
 k_mem_grow(-64 * 1024);                /* give it back */
 ```
 
-The BASIC area (`0x01000000`, 16 MiB) is not part of this: it belongs to
+The BASIC area (`0x01000000`, 64 MiB) is not part of this: it belongs to
 BASIC, which divides it up itself, and programs cannot reach it.
 
 ## Running a program from a program
@@ -291,7 +292,7 @@ program gets its own file handles; the caller's stay open meanwhile.
 
 There is only one program at a time on a screen, so a `.PRG` cannot start another: it gets
 `KERNAL_ERR_BUSY`. `k_run` is there for BASIC, which runs from its own
-memory outside the program area (its "ROM" at `0x02000000`, see
+memory outside the program area (its "ROM" at `0x08000000`, see
 memory-map.md) and starts programs this way.
 
 ## Writing a program

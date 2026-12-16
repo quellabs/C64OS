@@ -50,6 +50,11 @@ typedef struct {
     bool               all_static; /* reading those of one written ... STATIC: its variables are */
     parser_type_t     *types;      /* the TYPEs read so far */
     const ast_node_t  *owner;      /* the TYPE of the member procedure being read, or NULL */
+    bool               member;     /* reading a member procedure, or a TYPE's DECLARE: its
+                                      parameters and variables may be named as run-time
+                                      procedures, as fbc allows there */
+    ast_node_t        *hidden;     /* those so named so far, which hide the procedures in
+                                      the member procedure (parser_own_field); by next */
     ast_node_t        *next;       /* NEXT a, b, c: the names left for the loops around */
     bool               no_equal;   /* "=" compares only in parentheses: STRING * n = "x" */
     bool               reference;  /* reading a reference's type: a ZSTRING needs no length */

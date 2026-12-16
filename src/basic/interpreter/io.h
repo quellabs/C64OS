@@ -50,10 +50,16 @@ struct basic_io {
     int64_t (*text_clear)(basic_io_t *io, uint32_t top, uint32_t bottom);
     /* Text colours: 0x00RRGGBB, or palette indexes in an 8-bit bitmap. */
     void (*colors)(basic_io_t *io, uint32_t fg, uint32_t bg);
-    void (*border)(basic_io_t *io, uint32_t colour);
+    /* As k_text_get, a cell of the text printed: its character and the
+     * colours as given; 0, or KERNAL_ERR_BAD_ARGUMENT off the grid. */
+    int64_t (*text_get)(basic_io_t *io, uint32_t col, uint32_t row, screen_cell_t *cell);
+    void    (*border)(basic_io_t *io, uint32_t colour);
     /* The 60 Hz tick counter, and the real-time clock's date and time. */
     uint64_t (*ticks)(basic_io_t *io);
     void     (*clock)(basic_io_t *io, kernal_clock_t *now);
+    /* Told when the program starts to wait a while (SLEEP, BEEP, PLAY);
+     * may be NULL. */
+    void (*waiting)(basic_io_t *io);
     /* Memory PEEK and POKE may reach: a pointer to size bytes at the
      * address, or NULL if they are outside what BASIC may reach. */
     uint8_t *(*memory)(basic_io_t *io, uint64_t address, uint64_t size);

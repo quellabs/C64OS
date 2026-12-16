@@ -59,6 +59,7 @@
     X(CLR, "CLR")                   \
     X(CLS, "CLS")                   \
     X(COLOR, "COLOR")               \
+    X(COMMAND, "COMMAND")           \
     X(CONST, "CONST")               \
     X(CONSTRUCTOR, "CONSTRUCTOR")   \
     X(CONTINUE, "CONTINUE")         \
@@ -145,6 +146,7 @@
     X(INP, "INP")                   \
     X(INPUT, "INPUT")               \
     X(INSTR, "INSTR")               \
+    X(INSTRREV, "INSTRREV")         \
     X(INSTRUMENT, "INSTRUMENT")     \
     X(INT, "INT")                   \
     X(INTEGER, "INTEGER")           \
