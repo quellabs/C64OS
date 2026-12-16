@@ -39,9 +39,36 @@ SUB TProgram.InitDeskTop ()
     Insert(deskTop)
 END SUB
 
+' The menu bar: the top row, with no menu here; a program's own
+' InitMenuBar gives it one.
+SUB TProgram.InitMenuBar ()
+    DIM r AS TRect = GetExtent()
+    r.b.y   = r.a.y + 1
+    menuBar = NEW TMenuBar(r, 0)
+END SUB
+
+' The status line: the bottom row, with Turbo Vision's keys: ALT+X quits,
+' F10 opens the menu, ALT+F3 closes a window, F5 zooms it, CTRL+F5 moves
+' it, F6 and SHIFT+F6 go to the next window and the one before. A
+' program's own InitStatusLine gives its own keys.
+SUB TProgram.InitStatusLine ()
+    DIM r AS TRect = GetExtent()
+    r.a.y      = r.b.y - 1
+    statusLine = NEW TStatusLine(r, _
+        NewStatusDef(0, &HFFFF, _
+            NewStatusKey("~Alt+X~ Exit", kbAltX, cmQuit, _
+            NewStatusKey("", kbF10, cmMenu, _
+            NewStatusKey("", kbAltF3, cmClose, _
+            NewStatusKey("", kbF5, cmZoom, _
+            NewStatusKey("", kbCtrlF5, cmResize, _
+            NewStatusKey("", kbF6, cmNext, _
+            NewStatusKey("", kbShiftF6, cmPrev, 0))))))), 0))
+END SUB
+
 ' Takes the screen and sets the program up: the style (Workbench unless
 ' SetStyle picked one), the commands (all but the window ones, which a
-' selected window enables), the root view and the desktop.
+' selected window enables), the root view, the desktop, the status line
+' and the menu bar.
 SUB TProgram.Init ()
     IF started THEN EXIT SUB
     started = TRUE
@@ -62,11 +89,17 @@ SUB TProgram.Init ()
     options     = 0
     application = @THIS
     InitDeskTop()
+    InitStatusLine()
+    InitMenuBar()
+    IF statusLine THEN Insert(statusLine)
+    IF menuBar THEN Insert(menuBar)
 END SUB
 
-' Runs the program until cmQuit.
+' Runs the program until cmQuit. It idles first, so that the menu and the
+' status line follow the commands the views set up enabled.
 SUB TProgram.Run ()
     Init()
+    Idle()
     Execute()
 END SUB
 
@@ -78,6 +111,8 @@ SUB TProgram.Done ()
     tvScreenEnd()
     application = 0
     deskTop     = 0
+    menuBar     = 0
+    statusLine  = 0
     tvTopView   = 0
 END SUB
 
@@ -135,8 +170,10 @@ SUB tvMouseEvent (BYREF event AS TEvent)
     tvMouseButtons      = buttons
 END SUB
 
-' Tells the views when the enabled commands changed.
+' The status line follows the focused view, and the views are told when
+' the enabled commands changed.
 SUB TProgram.Idle ()
+    IF statusLine THEN statusLine->Update()
     IF tvCommandsChanged THEN
         tvCommandsChanged = FALSE
         Message(@THIS, evBroadcast, cmCommandSetChanged, 0)
@@ -145,7 +182,8 @@ END SUB
 
 ' The next event: one put back, else the mouse's, else a key; with none,
 ' the program idles and waits for the next frame (evNothing). The screen
-' is drawn first if a view asked for it.
+' is drawn first if a view asked for it. The status line sees keys and
+' its clicks first, so its keys work wherever the focus is.
 SUB TProgram.GetEvent (BYREF event AS TEvent)
     IF pending.what <> evNothing THEN
         event        = pending
@@ -160,6 +198,12 @@ SUB TProgram.GetEvent (BYREF event AS TEvent)
         Idle()
         Redraw()
         tvWait()
+    END IF
+
+    IF statusLine = 0 THEN EXIT SUB
+    IF event.what = evKeyDown ORELSE _
+       (event.what = evMouseDown ANDALSO statusLine->ContainsMouse(event)) THEN
+        statusLine->HandleEvent(event)
     END IF
 END SUB
 

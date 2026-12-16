@@ -19,6 +19,7 @@
 #define WB_BLUE      0x0055AA
 #define WB_WHITE     0xFFFFFF
 #define WB_ORANGE    0xFF8800
+#define WB_GHOST     0x8CA8D0
 #define VGA_BLUE     0x0000AA
 #define VGA_GREY     0xAAAAAA
 #define VGA_DARKGREY 0x555555
@@ -247,6 +248,63 @@ static void test_styles(const char *folder) {
     CHECK(machine_snapshot_cell(20, 17).bg == 0);
 }
 
+/**
+ * The menu bar and the status line: ALT with a menu's letter opens it, ESC
+ * closes it; F10 runs the bar, whose arrows move and open a menu, RETURN
+ * chooses, a submenu opens beside its item; an item whose command is
+ * disabled is ghosted.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_menus(const char *folder) {
+    static const int keys[] = { SNAP,       KEY_ALT('W'), SNAP,       KEY_CLEAR,    SNAP,
+                                KEY_F(10),  KEY_LEFT,     KEY_DOWN,   KEY_RETURN,
+                                SNAP,       KEY_F(10),    KEY_RIGHT,  KEY_RIGHT,    KEY_DOWN,
+                                KEY_RETURN, SNAP,         KEY_DOWN,   KEY_RETURN,   SNAP,
+                                END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 0, 0, "  File  Window  Options   "));
+    CHECK(snap_at(0, 0, 24, " Alt+X Exit  F4 New  F5 Zoom  F6 Next  F10 Menu   "));
+
+    /* The Window menu, below its name; gone again after ESC. */
+    CHECK(snap_at(1, 6, 1, "###################"));
+    CHECK(snap_at(1, 6, 2, "#  Size/Move  F8  #"));
+    CHECK(snap_at(1, 6, 6, "#  Close      F3  #"));
+    CHECK(!snap_shows(2, "Size/Move"));
+
+    /* F10, LEFT from Window to File, DOWN opens it: New window. */
+    CHECK(snap_shows(3, "Window 4"));
+
+    /* Options, Style beside it, and Turbo Vision's look chosen. */
+    CHECK(snap_at(4, 16, 4, "#  Workbench 1.3  #"));
+    CHECK(snap_at(4, 16, 5, "#  Turbo Vision   #"));
+    CHECK(machine_snapshot_cell(0, 1).ch == 0xB0);
+}
+
+/**
+ * The mouse on the menu bar and the status line: a click on a menu's name
+ * opens it and one on an item chooses it; a click on a key of the status
+ * line sends its command. With no window, the window commands' items are
+ * ghosted.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_menu_mouse(const char *folder) {
+    static const int keys[] = { CLICK(9, 0), SNAP,       CLICK(9, 3), SNAP,      CLICK(14, 24),
+                                SNAP,        KEY_F(3),   KEY_F(3),    KEY_F(3),  KEY_F(3),
+                                KEY_ALT('W'), SNAP,      KEY_CLEAR,   END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 6, 3, "#  Zoom       F5  #"));
+    CHECK(snap_at(1, 0, 1, "##[#]####"));
+    CHECK(snap_shows(2, "Window 4"));
+
+    /* All four closed: Next is ghosted, in the menu's colours (Zoom, the
+     * item chosen last, is current, in the selection's). */
+    CHECK(!snap_shows(3, "Window 1") && !snap_shows(3, "Window 4"));
+    screen_cell_t next = machine_snapshot_cell(9, 4);
+    CHECK(next.ch == 'N' && next.fg == WB_GHOST && next.bg == WB_WHITE);
+}
+
 /* The library's parts, called by a program: rectangles, texts with
  * shortcuts, the commands enabled, colours through palettes, a group's
  * order and the selection. */
@@ -263,6 +321,8 @@ static const char parts_program[] =
     "r.Intersect(TRect(0, 0, 4, 4))\n"
     "PRINT r.a.x & \",\" & r.a.y & \",\" & r.b.x & \",\" & r.b.y\n"
     "PRINT CStrLen(\"~F~ile\") & HotKey(\"~f~ile\") & \"|\" & HotKey(\"none\") & \"|\"\n"
+    "PRINT GetAltChar(kbAltX) & GetAltChar(kbAltQ) & GetAltChar(kbF1) & \"|\" & "
+    "HEX(GetAltCode(\"f\")) & \"|\" & GetAltCode(\"1\")\n"
     "DIM b AS TDrawBuffer\n"
     "DIM n AS TColorAttr\n"
     "DIM h AS TColorAttr\n"
@@ -297,7 +357,7 @@ static void test_parts(void) {
     CHECK(interpreter_runs("parts", parts_program));
     const char *out = machine_output();
     const char *wanted =
-        "3,3,11,8TF\n3,3,4,4\n4F||\n3b70\nFTT\nTTT\nTTFFFFFFF\nTF\nT\nTT\ndone\n";
+        "3,3,11,8TF\n3,3,4,4\n4F||\nXQ|2100|0\n3b70\nFTT\nTTT\nTTFFFFFFF\nTF\nT\nTT\ndone\n";
     if (!strstr(out, wanted)) {
         printf("  parts: wanted [%s] in [%s]\n", wanted, out);
         CHECK(false);
@@ -315,5 +375,7 @@ void test_tvision(const char *folder) {
     test_key_move(folder);
     test_mouse(folder);
     test_styles(folder);
+    test_menus(folder);
+    test_menu_mouse(folder);
     test_parts();
 }

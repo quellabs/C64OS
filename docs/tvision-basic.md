@@ -17,10 +17,11 @@ window of 80 by 50 cells of the 8x8 font and draws into it
 
 ## What there is
 
-Built so far (step 1 of 6): views and groups, events from the keys and the
-mouse, drawing, the desktop, and windows that are moved, sized, zoomed and
-closed with the mouse or the keys. Then come the menu bar and the status
-line, dialogs and buttons, controls, the file dialog and the editor.
+Built so far (steps 1 and 2 of 6): views and groups, events from the keys
+and the mouse, drawing, the desktop, windows that are moved, sized, zoomed
+and closed with the mouse or the keys, the menu bar with its menu boxes
+and submenus, and the status line. Then come dialogs and buttons,
+controls, the file dialog and the editor.
 
 ## Names
 
@@ -28,7 +29,10 @@ The names are Borland's, with no prefix: `TView`, `TGroup`, `TWindow`,
 `TDeskTop`, `TApplication`, `TRect`, `TPoint`, `TEvent`, `TDrawBuffer`;
 `evKeyDown`, `cmQuit`, `sfVisible`, `ofSelectable`, `kbAltX`. Flags,
 events, commands and keys have Turbo Vision's numbers. The globals are
-`application` and `deskTop`.
+`application`, `deskTop`, `menuBar` and `statusLine`. Menus and status
+lines are built with the functions of Turbo Vision's Pascal version
+(`NewMenu`, `NewItem`, `NewStatusDef` ...), as BASIC has no `operator+`
+chains of the C++ one's kind.
 
 Where BASIC needs another name:
 
@@ -65,10 +69,60 @@ app.Done()  ' the screen as it was
 ```
 
 `Init` takes the screen in text mode, puts its text and cursor aside, and
-makes the desktop (the virtual `InitDeskTop`) between the top row and the
-bottom row, where the menu bar and the status line go. `Run` calls `Init`
-if the program did not. `Done` destroys the views and puts the screen
-back, so BASIC goes on where it left off.
+makes the desktop between the top row and the bottom row, the status line
+and the menu bar, with the virtual `InitDeskTop`, `InitStatusLine` and
+`InitMenuBar` a program may override. `Run` calls `Init` if the program
+did not. `Done` destroys the views and puts the screen back, so BASIC goes
+on where it left off.
+
+## Menus and the status line
+
+A program gives its menu in its own `InitMenuBar`, as data:
+
+```
+SUB TMyApp.InitMenuBar ()
+    DIM r AS TRect = GetExtent()
+    r.b.y   = r.a.y + 1
+    menuBar = NEW TMenuBar(r, NewMenu( _
+        NewSubMenu("~F~ile", hcNoContext, NewMenu( _
+            NewItem("~N~ew", "F4", kbF4, cmNew, hcNoContext, _
+            NewLine( _
+            NewItem("E~x~it", "Alt+X", kbAltX, cmQuit, hcNoContext, 0)))), _
+        NewSubMenu("~W~indow", hcNoContext, NewMenu( _
+            NewItem("~Z~oom", "F5", kbF5, cmZoom, hcNoContext, 0)), 0))))
+END SUB
+```
+
+`NewItem(name, keyName, key, command, helpCtx, next)` sends a command;
+the key sends it from anywhere, and its name shows at the right of the
+item. `NewSubMenu(name, helpCtx, menu, next)` opens a menu box beside it;
+`NewLine(next)` is a line between items. The letter between the tildes
+chooses an item; ALT with a menu's letter opens it from anywhere, F10
+(`cmMenu`) opens the bar. In a menu the arrows move, RETURN chooses, ESC
+goes back, and the mouse chooses by clicking or dragging. An item whose
+command is disabled is greyed out and cannot be chosen. The menu bar frees
+its menu.
+
+The status line shows the keys that work now. Its definitions each cover a
+range of help contexts; the one for the focused view's context shows:
+
+```
+SUB TMyApp.InitStatusLine ()
+    DIM r AS TRect = GetExtent()
+    r.a.y      = r.b.y - 1
+    statusLine = NEW TStatusLine(r, _
+        NewStatusDef(0, &HFFFF, _
+            NewStatusKey("~Alt+X~ Exit", kbAltX, cmQuit, _
+            NewStatusKey("~F10~ Menu", kbF10, cmMenu, _
+            NewStatusKey("", kbF5, cmZoom, 0))), 0))
+END SUB
+```
+
+A key with no text works but does not show. The status line sees every
+key before the views do, so its keys work wherever the focus is; a click
+on a key sends its command too. A program's status line may override
+`Hint(helpCtx)` for a text after the keys. Without its own the program
+has Turbo Vision's: ALT+X, F10, ALT+F3, F5, CTRL+F5, F6 and SHIFT+F6.
 
 ## Objects
 
@@ -103,9 +157,13 @@ Vision does with those. A key's `shiftState` comes from `MULTIKEY` when
 the key is handled, as INKEY does not give it: SHIFT must still be held
 then.
 
-When nothing happens the program is idle: it broadcasts
-`cmCommandSetChanged` if the enabled commands changed (`EnableCommand`,
-`DisableCommand`), and waits for the next frame.
+When nothing happens the program is idle: the status line follows the
+focused view's help context, `cmCommandSetChanged` is broadcast if the
+enabled commands changed (`EnableCommand`, `DisableCommand`), so menus
+grey out their items, and the program waits for the next frame.
+
+`GetAltChar(keyCode)` gives the letter of an ALT key (`"X"` for `kbAltX`),
+`GetAltCode("x")` the key.
 
 ## Drawing
 
@@ -146,7 +204,9 @@ is a look, chosen with `SetStyle` before `Init`:
 - `stClassic`: Turbo Vision's own colours (its application palette in the
   EGA's 16 colours), with the shaded desktop and drop shadows.
 
-`TVDEMO.BAS` switches between them with ALT+S.
+`TVDEMO.BAS` switches between them with ALT+S, or its Options menu. A
+menu box's frame is a cell in from its edge in the classic style, on its
+edge in the Workbench one.
 
 ## Tests
 

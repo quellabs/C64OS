@@ -3,6 +3,7 @@
 
 TYPE TGroupF AS TGroup
 TYPE TProgramF AS TProgram
+TYPE TMenuF AS TMenu
 
 ' A point, or a size: columns across, rows down.
 TYPE TPoint
@@ -277,10 +278,137 @@ TYPE TWindow EXTENDS TGroup
     DECLARE SUB WindowCommand (BYREF event AS TEvent)
 END TYPE
 
-' TProgram: the root of the views. It takes the screen, holds the desktop
-' (and later the menu bar and the status line), makes events of the keys
-' and the mouse, and draws the screen when a view asked for it, before it
-' waits for the next event. TApplication is the one a program extends.
+' A menu's item (TMenuItem): a command, a submenu, or (name "") a line
+' between items. NewItem, NewSubMenu and NewLine make them.
+TYPE TMenuItem
+    next     AS TMenuItem PTR
+    name     AS STRING      ' with ~ around the letter that chooses it
+    command  AS USHORT
+    disabled AS BOOLEAN     ' its command is disabled
+    keyCode  AS USHORT      ' a key that sends the command from anywhere, or 0
+    helpCtx  AS USHORT
+    param    AS STRING      ' that key's name, shown at the right
+    subMenu  AS TMenuF PTR  ' a submenu's items
+END TYPE
+
+' A menu (TMenu): its items, and the one current when it opens.
+TYPE TMenu
+    items   AS TMenuItem PTR
+    default AS TMenuItem PTR
+END TYPE
+
+' A menu running (TMenuView.Execute): the event it handles, what it is to
+' do next, and the command chosen.
+TYPE TMenuRun
+    event       AS TEvent
+    action      AS LONG    ' doNothing, doSelect or doReturn
+    autoSelect  AS BOOLEAN ' open the current item's submenu at once
+    mouseActive AS BOOLEAN ' the mouse has been on an item
+    result      AS USHORT
+END TYPE
+
+' TMenuView: what the menu bar and the menu boxes share. While a menu is
+' open it runs modally (Execute).
+TYPE TMenuView EXTENDS TView
+    parentMenu AS TMenuView PTR
+    menu       AS TMenu PTR
+    current    AS TMenuItem PTR
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect)
+
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL FUNCTION Execute () AS USHORT OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetHelpCtx () AS USHORT OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetItemRect (item AS TMenuItem PTR) AS TRect
+    DECLARE VIRTUAL FUNCTION NewSubView (BYREF bounds AS TRect, aMenu AS TMenu PTR, _
+                                         aParentMenu AS TMenuView PTR) AS TMenuView PTR
+
+    DECLARE FUNCTION FindItem (ch AS STRING) AS TMenuItem PTR
+    DECLARE FUNCTION HotKey (keyCode AS USHORT) AS TMenuItem PTR
+    DECLARE FUNCTION FindHotKey (p AS TMenuItem PTR, keyCode AS USHORT) AS TMenuItem PTR
+    DECLARE FUNCTION UpdateMenu (aMenu AS TMenu PTR) AS BOOLEAN
+    DECLARE FUNCTION TopMenu () AS TMenuView PTR
+    DECLARE FUNCTION IsBar () AS BOOLEAN
+    DECLARE SUB TrackMouse (BYREF r AS TMenuRun)
+    DECLARE SUB TrackKey (forwards AS BOOLEAN)
+    DECLARE FUNCTION MouseInOwner (BYREF event AS TEvent) AS BOOLEAN
+    DECLARE FUNCTION MouseInMenus (BYREF event AS TEvent) AS BOOLEAN
+    DECLARE SUB RunMouse (BYREF r AS TMenuRun)
+    DECLARE SUB RunLetter (BYREF r AS TMenuRun)
+    DECLARE SUB RunKey (BYREF r AS TMenuRun)
+    DECLARE SUB RunEvent (BYREF r AS TMenuRun)
+    DECLARE SUB OpenSubMenu (BYREF r AS TMenuRun)
+    DECLARE SUB SelectFrom (BYREF event AS TEvent)
+    DECLARE SUB ItemColors (item AS TMenuItem PTR, BYREF text AS TColorAttr, _
+                            BYREF shortcut AS TColorAttr)
+END TYPE
+
+' TMenuBar: the menu across the top row.
+TYPE TMenuBar EXTENDS TMenuView
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aMenu AS TMenu PTR)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB ShutDown () OVERRIDE
+END TYPE
+
+' TMenuBox: a menu in a framed box with a shadow, below the bar or beside
+' another box.
+TYPE TMenuBox EXTENDS TMenuView
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aMenu AS TMenu PTR, aParentMenu AS TMenuView PTR)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE SUB FrameLine (BYREF b AS TDrawBuffer, BYREF chars AS STRING, _
+                           BYREF frame AS TColorAttr, BYREF fill AS TColorAttr)
+    DECLARE SUB DrawItem (BYREF b AS TDrawBuffer, item AS TMenuItem PTR)
+END TYPE
+
+' A key on the status line (TStatusItem); text "" for a key that works but
+' does not show. NewStatusKey makes them.
+TYPE TStatusItem
+    next    AS TStatusItem PTR
+    text    AS STRING ' with ~ around the key's name
+    keyCode AS USHORT
+    command AS USHORT
+END TYPE
+
+' The keys shown while the focused view's help context is from min to max
+' (TStatusDef). NewStatusDef makes them.
+TYPE TStatusDef
+    next  AS TStatusDef PTR
+    min   AS USHORT
+    max   AS USHORT
+    items AS TStatusItem PTR
+END TYPE
+
+' TStatusLine: the bottom row, with the keys that work now and a hint
+' (Hint, which a program's own status line may give).
+TYPE TStatusLine EXTENDS TView
+    defs    AS TStatusDef PTR
+    items   AS TStatusItem PTR ' the definition's for the help context now
+    pressed AS TStatusItem PTR ' shown pressed while the mouse holds it
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aDefs AS TStatusDef PTR)
+
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB ShutDown () OVERRIDE
+    DECLARE VIRTUAL FUNCTION Hint (aHelpCtx AS USHORT) AS STRING
+
+    DECLARE SUB Update ()
+    DECLARE SUB DrawSelect (selected AS TStatusItem PTR)
+    DECLARE FUNCTION ItemMouseIsIn (BYREF mouse AS TPoint) AS TStatusItem PTR
+    DECLARE SUB TrackItem (BYREF event AS TEvent)
+END TYPE
+
+' TProgram: the root of the views. It takes the screen, holds the desktop,
+' the status line and the menu bar, makes events of the keys and the
+' mouse, and draws the screen when a view asked for it, before it waits
+' for the next event. TApplication is the one a program extends; its
+' InitMenuBar and InitStatusLine give its own menu and keys.
 TYPE TProgram EXTENDS TGroup
     started AS BOOLEAN
     pending AS TEvent
@@ -293,6 +421,8 @@ TYPE TProgram EXTENDS TGroup
     DECLARE VIRTUAL SUB PutEvent (BYREF event AS TEvent)
     DECLARE VIRTUAL SUB Idle ()
     DECLARE VIRTUAL SUB InitDeskTop ()
+    DECLARE VIRTUAL SUB InitMenuBar ()
+    DECLARE VIRTUAL SUB InitStatusLine ()
 
     DECLARE SUB Init ()
     DECLARE SUB Run ()
@@ -304,9 +434,12 @@ TYPE TApplication EXTENDS TProgram
     DECLARE CONSTRUCTOR ()
 END TYPE
 
-' The program, its desktop, and the modal view events go to.
+' The program, its desktop, menu bar and status line, and the modal view
+' events go to.
 DIM SHARED application AS TProgram PTR
 DIM SHARED deskTop     AS TDeskTop PTR
+DIM SHARED menuBar     AS TMenuView PTR
+DIM SHARED statusLine  AS TStatusLine PTR
 DIM SHARED tvTopView   AS TView PTR
 
 ' The screen the views are drawn into: a cell's character and colours,
@@ -337,6 +470,21 @@ DECLARE SUB Destroy (p AS TView PTR)
 DECLARE SUB SetStyle (style AS LONG)
 DECLARE FUNCTION CStrLen (BYREF s AS STRING) AS LONG
 DECLARE FUNCTION HotKey (BYREF s AS STRING) AS STRING
+DECLARE FUNCTION GetAltChar (keyCode AS USHORT) AS STRING
+DECLARE FUNCTION GetAltCode (c AS STRING) AS USHORT
+
+DECLARE FUNCTION NewMenu (items AS TMenuItem PTR) AS TMenu PTR
+DECLARE FUNCTION NewItem (BYREF aName AS STRING, BYREF aParam AS STRING, aKeyCode AS USHORT, _
+                          aCommand AS USHORT, aHelpCtx AS USHORT, aNext AS TMenuItem PTR) _
+                          AS TMenuItem PTR
+DECLARE FUNCTION NewSubMenu (BYREF aName AS STRING, aHelpCtx AS USHORT, aSubMenu AS TMenu PTR, _
+                             aNext AS TMenuItem PTR) AS TMenuItem PTR
+DECLARE FUNCTION NewLine (aNext AS TMenuItem PTR) AS TMenuItem PTR
+DECLARE SUB DisposeMenu (aMenu AS TMenu PTR)
+DECLARE FUNCTION NewStatusDef (aMin AS USHORT, aMax AS USHORT, aItems AS TStatusItem PTR, _
+                               aNext AS TStatusDef PTR) AS TStatusDef PTR
+DECLARE FUNCTION NewStatusKey (BYREF aText AS STRING, aKeyCode AS USHORT, aCommand AS USHORT, _
+                               aNext AS TStatusItem PTR) AS TStatusItem PTR
 
 DECLARE FUNCTION tvPoint (x AS LONG, y AS LONG) AS TPoint
 DECLARE FUNCTION tvColorFromAttr (attr AS LONG) AS TColorAttr

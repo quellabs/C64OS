@@ -1,6 +1,8 @@
-' TVDEMO.BAS: Turbo Vision in BASIC. A desktop with three windows to move,
-' size, zoom and close, with the mouse or the keys:
+' TVDEMO.BAS: Turbo Vision in BASIC. A desktop with windows to move,
+' size, zoom and close, a menu bar and a status line; with the mouse or
+' the keys:
 '
+'   F10            the menu; ALT and a menu's letter opens that menu
 '   F6, F7         the next window, the one before
 '   F8             move the window with the arrows, size it with SHIFT
 '                  and the arrows; ENTER keeps it, ESC puts it back
@@ -15,8 +17,10 @@
 
 #include "tvision.bi"
 
-CONST cmNewWindow = 1000
-CONST cmToggleStyle = 1001
+CONST cmNewWindow      = 1000
+CONST cmToggleStyle    = 1001
+CONST cmStyleWorkbench = 1002
+CONST cmStyleClassic   = 1003
 
 ' A window that shows some lines of text.
 TYPE TTextWindow EXTENDS TWindow
@@ -29,12 +33,14 @@ TYPE TTextView EXTENDS TView
     DECLARE SUB Draw () OVERRIDE
 END TYPE
 
-' The demo: its keys, as the status line will give them.
+' The demo: its menu, its status line and its commands.
 TYPE TDemoApp EXTENDS TApplication
     windows AS LONG
     DECLARE SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE SUB InitMenuBar () OVERRIDE
+    DECLARE SUB InitStatusLine () OVERRIDE
     DECLARE SUB NewWindow ()
-    DECLARE SUB ToggleStyle ()
+    DECLARE SUB ChangeStyle (style AS LONG)
 END TYPE
 
 ' The text view fills its window and grows with it.
@@ -50,7 +56,7 @@ SUB TTextView.Draw ()
         "", _
         "Drag the top line to move me,", _
         "the corner to size me.", _
-        "F6 goes to the next window.", _
+        "F10 opens the menu.", _
         "ALT+X quits." }
     DIM b AS TDrawBuffer
     DIM colour AS TColorAttr = GetColor(6)
@@ -67,6 +73,41 @@ CONSTRUCTOR TTextWindow (BYREF bounds AS TRect, BYREF aTitle AS STRING, aNumber 
     Insert(NEW TTextView(Interior()))
 END CONSTRUCTOR
 
+' The menu: File, Window and Options, which has a submenu.
+SUB TDemoApp.InitMenuBar ()
+    DIM r AS TRect = GetExtent()
+    r.b.y   = r.a.y + 1
+    menuBar = NEW TMenuBar(r, NewMenu( _
+        NewSubMenu("~F~ile", hcNoContext, NewMenu( _
+            NewItem("~N~ew window", "F4", kbF4, cmNewWindow, hcNoContext, _
+            NewLine( _
+            NewItem("E~x~it", "Alt+X", kbAltX, cmQuit, hcNoContext, 0)))), _
+        NewSubMenu("~W~indow", hcNoContext, NewMenu( _
+            NewItem("~S~ize/Move", "F8", kbF8, cmResize, hcNoContext, _
+            NewItem("~Z~oom", "F5", kbF5, cmZoom, hcNoContext, _
+            NewItem("~N~ext", "F6", kbF6, cmNext, hcNoContext, _
+            NewItem("~P~revious", "F7", kbF7, cmPrev, hcNoContext, _
+            NewItem("~C~lose", "F3", kbF3, cmClose, hcNoContext, 0)))))), _
+        NewSubMenu("~O~ptions", hcNoContext, NewMenu( _
+            NewSubMenu("~S~tyle", hcNoContext, NewMenu( _
+                NewItem("~W~orkbench 1.3", "", 0, cmStyleWorkbench, hcNoContext, _
+                NewItem("~T~urbo Vision", "", 0, cmStyleClassic, hcNoContext, 0))), _
+            NewItem("~T~oggle style", "Alt+S", kbAltS, cmToggleStyle, hcNoContext, 0))), 0)))))
+END SUB
+
+' The status line: the keys most used.
+SUB TDemoApp.InitStatusLine ()
+    DIM r AS TRect = GetExtent()
+    r.a.y      = r.b.y - 1
+    statusLine = NEW TStatusLine(r, _
+        NewStatusDef(0, &HFFFF, _
+            NewStatusKey("~Alt+X~ Exit", kbAltX, cmQuit, _
+            NewStatusKey("~F4~ New", kbF4, cmNewWindow, _
+            NewStatusKey("~F5~ Zoom", kbF5, cmZoom, _
+            NewStatusKey("~F6~ Next", kbF6, cmNext, _
+            NewStatusKey("~F10~ Menu", kbF10, cmMenu, 0))))), 0))
+END SUB
+
 ' Opens one more window, a little lower and right of the one before.
 SUB TDemoApp.NewWindow ()
     windows += 1
@@ -75,40 +116,28 @@ SUB TDemoApp.NewWindow ()
     deskTop->Insert(NEW TTextWindow(r, "Window " & windows, IIF(windows < 10, windows, 0)))
 END SUB
 
-' The demo's keys become commands.
+' The demo's own commands.
 SUB TDemoApp.HandleEvent (BYREF event AS TEvent)
-    IF event.what = evKeyDown THEN
-        DIM command AS LONG = 0
-        SELECT CASE event.keyDown.keyCode
-        CASE kbAltX : command = cmQuit
-        CASE kbF3 : command = cmClose
-        CASE kbF4 : command = cmNewWindow
-        CASE kbF5 : command = cmZoom
-        CASE kbF6 : command = cmNext
-        CASE kbF7 : command = cmPrev
-        CASE kbF8 : command = cmResize
-        CASE kbAltS : command = cmToggleStyle
-        END SELECT
-        IF command <> 0 ANDALSO CommandEnabled(command) THEN
-            event.what            = evCommand
-            event.message.command = command
-            event.message.infoPtr = 0
-        END IF
-    END IF
-
     BASE.HandleEvent(event)
-    IF event.what = evCommand ANDALSO event.message.command = cmNewWindow THEN
+    IF event.what <> evCommand THEN EXIT SUB
+    SELECT CASE event.message.command
+    CASE cmNewWindow
         NewWindow()
-        ClearEvent(event)
-    ELSEIF event.what = evCommand ANDALSO event.message.command = cmToggleStyle THEN
-        ToggleStyle()
-        ClearEvent(event)
-    END IF
+    CASE cmToggleStyle
+        ChangeStyle(IIF(tvStyle.name = "classic", stWorkbench, stClassic))
+    CASE cmStyleWorkbench
+        ChangeStyle(stWorkbench)
+    CASE cmStyleClassic
+        ChangeStyle(stClassic)
+    CASE ELSE
+        EXIT SUB
+    END SELECT
+    ClearEvent(event)
 END SUB
 
-' Switches to the other style; the desktop takes its pattern.
-SUB TDemoApp.ToggleStyle ()
-    SetStyle(IIF(tvStyle.name = "classic", stWorkbench, stClassic))
+' Switches to a style; the desktop takes its pattern.
+SUB TDemoApp.ChangeStyle (style AS LONG)
+    SetStyle(style)
     CAST(TBackground PTR, deskTop->background)->pattern = tvStyle.desktop
     DrawView()
 END SUB
