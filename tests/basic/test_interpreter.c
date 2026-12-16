@@ -15015,6 +15015,39 @@ static void test_access(void) {
  * STATIC fields, STATIC member procedures, CONSTs and REDIM fields in a TYPE; outputs from fbc.
  */
 static void test_statics(void) {
+    /* Pointer fields, a procedure's too, called on the TYPE or a record;
+     * addresses known before the program runs as start values. */
+    CHECK(prints("FUNCTION F (a AS LONG) AS LONG\n"
+                 "  RETURN a * 2\n"
+                 "END FUNCTION\n"
+                 "TYPE TF AS FUNCTION (a AS LONG) AS LONG\n"
+                 "TYPE T\n"
+                 "  STATIC g AS TF\n"
+                 "  STATIC p AS LONG PTR\n"
+                 "  x AS LONG\n"
+                 "END TYPE\n"
+                 "DIM SHARED n(3) AS LONG = {1, 2, 3, 4}\n"
+                 "DIM T.g AS TF = @F\n"
+                 "DIM T.p AS LONG PTR = @n(0) + 2\n"
+                 "DIM v AS T\n"
+                 "PRINT T.g(4); v.g(5); *T.p\n"
+                 "T.g = PROCPTR(F)\n"
+                 "PRINT T.g(6)",
+                 " 8 10 3\n 12\n"));
+    CHECK(prints("FUNCTION F (a AS LONG) AS LONG\n"
+                 "  RETURN a * 2\n"
+                 "END FUNCTION\n"
+                 "DIM SHARED x AS LONG = 5\n"
+                 "DIM SHARED p AS LONG PTR = @x\n"
+                 "DIM SHARED q AS ANY PTR = CAST(ANY PTR, VARPTR(x))\n"
+                 "DIM SHARED g AS FUNCTION (a AS LONG) AS LONG = @F\n"
+                 "SUB s ()\n"
+                 "  STATIC h AS FUNCTION (a AS LONG) AS LONG = PROCPTR(F)\n"
+                 "  PRINT h(2)\n"
+                 "END SUB\n"
+                 "PRINT *p; q = p; g(3)\n"
+                 "s()",
+                 " 5-1 6\n 4\n"));
     CHECK(prints("TYPE T\n"
                  "  x AS INTEGER\n"
                  "  STATIC count AS INTEGER\n"

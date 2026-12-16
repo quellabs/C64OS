@@ -3700,11 +3700,69 @@ static void check_remake(semantic_t *s, ast_node_t *node) {
 }
 
 /**
+ * Whether an ADDRESS is of a place fbc knows before the program runs: a
+ * SUB or FUNCTION, a SHARED or STATIC variable, or an element of such an
+ * array (not one sized as it runs) at constant indexes. Not a field's, and
+ * not a string's text.
+ *
+ * @param address  the ADDRESS
+ * @return         true if it is
+ */
+static bool fixed_address(const ast_node_t *address) {
+    const ast_node_t *target = address->a;
+    if (address->op == TOK_STRPTR || target->kind != AST_NAME || !target->symbol) {
+        return false;
+    }
+    const symbol_t *sym = target->symbol;
+    if (sym->kind == SYM_SUB || sym->kind == SYM_FUNCTION) {
+        return true;
+    }
+
+    double index;
+    if (!(sym->flags & (SYM_SHARED | SYM_STATIC | SYM_MAIN_STATIC))
+        || (sym->flags & (SYM_DYNAMIC | SYM_VAR_LENGTH))) {
+        return false;
+    }
+    for (const ast_node_t *n = target->a; n; n = n->next) {
+        if (!semantic_fold(n, &index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Whether a starting value is an address known before the program runs
+ * (fbc's OFFSET, hExprIsConst): a fixed one (fixed_address), cast to
+ * another pointer, or moved by a constant.
+ *
+ * @param value  the value, checked
+ * @return       true if it is
+ */
+static bool static_address(const ast_node_t *value) {
+    double number;
+    switch (value->kind) {
+    case AST_ADDRESS:
+        return fixed_address(value);
+    case AST_CONVERT:
+        return value->a && static_address(value->a);
+    case AST_BINARY:
+        if (value->op == TOK_PLUS && semantic_fold(value->a, &number)) {
+            return static_address(value->b);
+        }
+        return (value->op == TOK_PLUS || value->op == TOK_MINUS) && static_address(value->a)
+               && semantic_fold(value->b, &number);
+    default:
+        return false;
+    }
+}
+
+/**
  * Checks the starting value of DIM Type.name, a TYPE's STATIC field, of a
  * SHARED variable, or of a STATIC variable (STATIC, or DIM and VAR in a
  * procedure written ... STATIC), which it has before the program runs
  * (fbc's are static, made before the constructors run): known by then
- * (EXPECTED CONSTANT); a STRING has none (VAR-LEN STRINGS CANNOT BE
+ * (EXPECTED CONSTANT), a constant or a static_address; a STRING has none (VAR-LEN STRINGS CANNOT BE
  * INITIALIZED), but a STRING * n has.
  *
  * @param s      the analysis
@@ -3721,7 +3779,7 @@ static void expect_static_start(semantic_t *s, const ast_node_t *decl, const ast
             expect_static_start(s, decl, item);
         }
     } else if (decl->symbol->type == TYPE_DOUBLE && !semantic_fold(value, &number)
-               && !semantic_constant(value)) {
+               && !semantic_constant(value) && !static_address(value)) {
         semantic_raise(s, BASIC_ERR_EXPECTED_CONSTANT, decl->line);
     }
 }

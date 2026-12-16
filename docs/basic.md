@@ -455,8 +455,13 @@ does). As in FreeBASIC, a `SHARED`
 variable is made before the program runs, with its starting value: that
 value must be known by then (`?EXPECTED CONSTANT ERROR`; a `STRING` has
 none, `?VAR-LEN STRINGS CANNOT BE INITIALIZED ERROR`, a `STRING * n` or
-a record may), and its `DIM` does not make it again when the program
-passes it (a `GOTO` back over it keeps its value). An array whose bounds
+a record may). Known then are constants, and addresses as fbc knows them:
+of a `SUB` or `FUNCTION` (`@f`, `PROCPTR(f)`), of a `SHARED` or `STATIC`
+variable or of such an array's element at constant indexes (`@a(2)`,
+`VARPTR(x)`), cast or moved by a constant (`@a(0) + 1`); not a field's
+(`@r.x`) or a main program variable's that is not `SHARED`. Its `DIM`
+does not make it again when the program passes it (a `GOTO` back over
+it keeps its value). An array whose bounds
 are known only as the program runs is made where its `DIM` stands. A
 `SHARED` record is destroyed when the program ends, after the
 destructors below (see "SUBs and FUNCTIONs"). As in FreeBASIC, a variable
@@ -1109,8 +1114,11 @@ map(1).spot.x += 1
   is `?UNDEFINED REFERENCE ERROR`, as fbc's linker reports it. A value in
   the `TYPE` is `?EXTERN OR COMMON VARIABLES CANNOT BE INITIALIZED
   ERROR`; a second definition `?DECLARATION OUTSIDE THE ORIGINAL
-  NAMESPACE OR CLASS ERROR`, one of another type or inside a member
-  procedure `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE ERROR`, other
+  NAMESPACE OR CLASS ERROR`, one of another type (another keyword type,
+  or as many pointers to one) or inside a member procedure
+  `?DECLARATION OUTSIDE THE ORIGINAL NAMESPACE ERROR`, one of another
+  `TYPE`, or a pointer to another `TYPE` or procedure, `?TYPE MISMATCH
+  ERROR`, other
   bounds `?ARRAY BOUNDARIES DO NOT MATCH THE ORIGINAL EXTERN DECLARATION
   ERROR`.
 

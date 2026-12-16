@@ -3002,6 +3002,46 @@ static void test_access(void) {
  * STATIC fields, STATIC member procedures, CONSTs and REDIM fields in a TYPE, as fbc checks them.
  */
 static void test_statics(void) {
+    /* fbc finds the field by its basic type and pointer depth, then
+     * wants the same TYPE or procedure behind them. */
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC p AS LONG PTR\n"
+                "END TYPE\n"
+                "DIM T.p AS LONG PTR PTR\n",
+                BASIC_ERR_DECLARATION_OUTSIDE_NAMESPACE, 5));
+    CHECK(fails("TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC g AS FUNCTION (a AS LONG) AS LONG\n"
+                "END TYPE\n"
+                "DIM T.g AS FUNCTION (a AS SHORT) AS LONG\n",
+                BASIC_ERR_TYPE_MISMATCH, 5));
+    CHECK(fails("TYPE A\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE B\n"
+                "  x AS INTEGER\n"
+                "END TYPE\n"
+                "TYPE T\n"
+                "  x AS INTEGER\n"
+                "  STATIC r AS A\n"
+                "END TYPE\n"
+                "DIM T.r AS B\n",
+                BASIC_ERR_TYPE_MISMATCH, 11));
+
+    /* A start value known before the program runs: a field's address or
+     * a variable of the main program's is none, as in fbc. */
+    CHECK(fails("TYPE T\n"
+                "  a AS LONG\n"
+                "  b AS LONG\n"
+                "END TYPE\n"
+                "DIM SHARED t1 AS T\n"
+                "DIM SHARED p AS LONG PTR = @t1.b\n",
+                BASIC_ERR_EXPECTED_CONSTANT, 6));
+    CHECK(fails("DIM x AS LONG\nDIM SHARED p AS LONG PTR = @x\n",
+                BASIC_ERR_EXPECTED_CONSTANT, 2));
+    CHECK(fails("SUB s ()\n  DIM x AS LONG\n  STATIC p AS LONG PTR = @x\nEND SUB\n",
+                BASIC_ERR_EXPECTED_CONSTANT, 3));
     CHECK(fails("TYPE T\n"
                 "  x AS INTEGER\n"
                 "  STATIC count AS INTEGER\n"
