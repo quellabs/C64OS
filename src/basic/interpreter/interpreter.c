@@ -758,6 +758,9 @@ int interp_key(interp_t *in, bool wait, uint32_t line) {
  * @param line  the program line, for BREAK
  */
 void interp_sleep(interp_t *in, int64_t ms, uint32_t line) {
+    if (in->io->waiting) {
+        in->io->waiting(in->io);
+    }
     uint64_t start = in->io->ticks(in->io);
     uint64_t wait  = (uint64_t)(ms < 0 ? 0 : ms) * 60 / 1000;
     while (in->key_count == 0) {
@@ -776,6 +779,9 @@ void interp_sleep(interp_t *in, int64_t ms, uint32_t line) {
  * @param line   the program line, for BREAK
  */
 void interp_wait(interp_t *in, uint64_t ticks, uint32_t line) {
+    if (in->io->waiting) {
+        in->io->waiting(in->io);
+    }
     uint64_t start = in->io->ticks(in->io);
     while (in->io->ticks(in->io) - start < ticks) {
         take_key(in, in->io->try_key(in->io), line);

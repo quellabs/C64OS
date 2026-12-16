@@ -6,6 +6,9 @@ C for SIXTYFOUR OS. It is not Borland's code; it follows the design and the
 names of Borland's guides, so that what those guides say of a class holds
 for its C version. `EDIT.PRG` is built on it: its text is the library's editor.
 
+BASIC programs have the same library in BASIC: see
+[Turbo Vision in BASIC](tvision-basic.md).
+
 Every program can use it: `build.ps1` links `src/tvision` into each `.PRG`
 as a library (ld.lld's `--start-lib`), so a program gets the parts it uses
 and nothing if it uses none.

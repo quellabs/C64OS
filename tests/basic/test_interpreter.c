@@ -15,8 +15,8 @@
 #include "shared/keys.h"
 
 /* What a program runs with. */
-static uint8_t       tree_memory[512 * 1024]; /* KEEPER.BAS takes 257 KiB */
-static uint8_t       symbol_memory[128 * 1024];
+static uint8_t       tree_memory[4 * 1024 * 1024]; /* as main.c gives a program */
+static uint8_t       symbol_memory[512 * 1024];
 static uint8_t       heap_memory[1024 * 1024] __attribute__((aligned(16)));
 static basic_error_t errors;
 static heap_t        heap;
@@ -36,6 +36,9 @@ static void reset(void) {
     symbols_init(&symbols, &symbol_arena);
 }
 
+/* The files the programs #INCLUDE, by their place (the program is 0). */
+static char include_names[PP_FILES_MAX][KERNAL_NAME_MAX + 1];
+
 /**
  * Finds a file an #INCLUDE names on the pretend drive, as program.c does
  * on a real one: where the name says, else in the BASIC folder, where
@@ -49,8 +52,7 @@ static void reset(void) {
  */
 static void include_file(preprocessor_t *pp, const char *name, uint32_t length, uint32_t line,
                          pp_source_t *source) {
-    static char names[PP_FILES_MAX][KERNAL_NAME_MAX + 1];
-    char        path[KERNAL_NAME_MAX + 1];
+    char path[KERNAL_NAME_MAX + 1];
     snprintf(path, sizeof path, "%.*s", (int)length, name);
     const char *text = drive_file(path);
     if (!text) {
@@ -63,12 +65,13 @@ static void include_file(preprocessor_t *pp, const char *name, uint32_t length, 
 
     /* The same file has the same place each time (the program is 0). */
     uint32_t index = 1;
-    while (index < PP_FILES_MAX - 1 && names[index][0] && strcasecmp(names[index], path) != 0) {
+    while (index < PP_FILES_MAX - 1 && include_names[index][0]
+           && strcasecmp(include_names[index], path) != 0) {
         index++;
     }
-    snprintf(names[index], sizeof names[index], "%s", path);
+    snprintf(include_names[index], sizeof include_names[index], "%s", path);
     bool file_bi = strcasecmp(path, "BASIC/file.bi") == 0 || strcasecmp(path, "file.bi") == 0;
-    *source = (pp_source_t){ text, (uint32_t)strlen(text), index, names[index], file_bi };
+    *source = (pp_source_t){ text, (uint32_t)strlen(text), index, include_names[index], file_bi };
 }
 
 /**
@@ -87,7 +90,7 @@ static void include_file(preprocessor_t *pp, const char *name, uint32_t length, 
 static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parser_t *p,
                          semantic_t *s) {
     static preprocessor_t pp;
-    static char           text[64 * 1024];
+    static char           text[512 * 1024];
     uint32_t              length = (uint32_t)strlen(src);
     errors.position              = NULL;
     if (!prompt) {
@@ -252,8 +255,11 @@ bool interpreter_runs(const char *name, const char *src) {
     interp_clear(&interp);
     bool ok = ran && heap_empty();
     if (!ok) {
-        printf("  %s: error %d line %u, heap %s\n  output: [%s]\n", name,
-               ran ? 0 : (int)errors.code, errors.line, heap_empty() ? "empty" : "NOT EMPTY",
+        uint32_t file = BASIC_LINE_FILE(errors.line);
+        printf("  %s: error %d (%s) in %s line %u, heap %s\n  output: [%s]\n", name,
+               ran ? 0 : (int)errors.code, ran ? "" : basic_error_message(errors.code),
+               file == 0 ? name : include_names[file % PP_FILES_MAX],
+               BASIC_LINE_NUMBER(errors.line), heap_empty() ? "empty" : "NOT EMPTY",
                machine_output());
     }
     return ok;
@@ -2743,8 +2749,8 @@ static void test_writing(void) {
     CHECK(stops("OPEN \"GAMES\" FOR OUTPUT AS #1", BASIC_ERR_FILE_TYPE_MISMATCH, 1));
     CHECK(stops("OPEN \"LONG NAME.TXT\" FOR OUTPUT AS #1", BASIC_ERR_BAD_FILE_NAME, 1));
     CHECK(stops("OPEN \"NOPE/X.TXT\" FOR OUTPUT AS #1", BASIC_ERR_FILE_NOT_FOUND, 1));
-    CHECK(stops("OPEN \"BIG.TXT\" FOR OUTPUT AS #1\nFOR i AS INTEGER = 1 TO 2000\n"
-                "PRINT #1, \"0123456789\"\nNEXT",
+    CHECK(stops("OPEN \"BIG.TXT\" FOR OUTPUT AS #1\nFOR i AS INTEGER = 1 TO 20000\n"
+                "PRINT #1, \"0123456789\"\nNEXT", /* past the drive's 64 KiB */
                 BASIC_ERR_DISK_FULL, 3));
     CHECK(stops_read_only("OPEN \"README.TXT\" FOR OUTPUT AS #1", BASIC_ERR_FILE_IS_READ_ONLY));
 }

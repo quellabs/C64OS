@@ -183,6 +183,24 @@ static void randomize(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * Runs SLEEP [ms] [, flag], as FreeBASIC does: until a key is pressed, or
+ * for ms milliseconds or until a key; with flag 1, for all of ms whatever
+ * keys are pressed (they stay for INKEY).
+ *
+ * @param in    the interpreter
+ * @param node  the COMMAND
+ */
+static void sleep_command(interp_t *in, const ast_node_t *node) {
+    int64_t ms   = argument(node, 0) ? eval_integer(in, argument(node, 0)) : -1;
+    int64_t flag = argument(node, 1) ? eval_integer(in, argument(node, 1)) : 0;
+    if (flag == 1 && ms >= 0) {
+        interp_wait(in, (uint64_t)ms * 60 / 1000, node->line);
+        return;
+    }
+    interp_sleep(in, ms, node->line);
+}
+
+/**
  * Runs STOP or SYSTEM, which end the program as END does (fbc calls
  * fb_End for all three): the exit code is worked out, of no use here.
  *
@@ -306,7 +324,7 @@ void exec_command(interp_t *in, const ast_node_t *node) {
         randomize(in, node);
         break;
     case TOK_SLEEP:
-        interp_sleep(in, argument(node, 0) ? eval_integer(in, argument(node, 0)) : -1, node->line);
+        sleep_command(in, node);
         break;
     case TOK_POKE:
     case TOK_POKE32:

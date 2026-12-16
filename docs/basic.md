@@ -2535,6 +2535,7 @@ area: it is shut off while the program runs.
 | `MULTIKEY(scancode)` | whether a key is held down now: -1 if it is, else 0 (below) |
 | `BEEP` | a short tone (1000 Hz, a quarter of a second), and waits for its end |
 | `SLEEP` / `SLEEP ms` | waits for a key / for ms milliseconds or a key |
+| `SLEEP ms, 1` | waits ms milliseconds, whatever keys are pressed (they stay for `INKEY`) |
 
 `INKEY` gives a character for ordinary keys, `CHR(13)` for RETURN, and for
 the others two characters: `CHR(255)` followed by the key's code: 72 up,
@@ -3099,7 +3100,9 @@ macros are not defined), `dir.bi`
 (`fbDirectory` and the other attributes) and `fblimits.bi`
 (`FB.MAX_VALUE_INTEGER` and the other limits) and `fbgfx.bi` (the
 graphics constants, the `EVENT` and `IMAGE` records, the key scan codes,
-in the namespace `FB`).
+in the namespace `FB`). SIXTYFOUR OS's own `tvision.bi` is there too: Turbo
+Vision's windows for BASIC programs, with the files of its `TVISION`
+folder (see [Turbo Vision in BASIC](tvision-basic.md)).
 
 FreeBASIC's own macros are defined, with fbc 1.10.1's values:
 

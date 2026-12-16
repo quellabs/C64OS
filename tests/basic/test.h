@@ -19,6 +19,7 @@ void test_interpreter(void);
 void test_session(void);
 void test_complete(void);
 void test_samples(const char *folder);
+void test_tvision(const char *folder);
 
 /* test_interpreter.c's runner, for test_samples.c. */
 void interpreter_reset(void);

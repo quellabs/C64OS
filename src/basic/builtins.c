@@ -214,7 +214,7 @@ static const builtin_t commands[] = {
     { TOK_SCREENSET,    N, 0, 2, "dd",      BUILTIN_OMIT },
     { TOK_SCREENSYNC,   N, 0, 0, "",        0            },
     { TOK_SCREENUNLOCK, N, 0, 0, "",        0            },
-    { TOK_SLEEP,        N, 0, 1, "D",       0            },
+    { TOK_SLEEP,        N, 0, 2, "DD",      0            },
     { TOK_STOP,         N, 0, 1, "D",       0            },
     { TOK_SYSTEM,       N, 0, 1, "D",       0            },
     { TOK_WAIT,         N, 2, 3, "DDd",     BUILTIN_OMIT },

@@ -6,11 +6,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
-#define ENTRIES  48    /* files and directories the drive can hold */
-#define TEXT_MAX 16384 /* the largest file; writing past it is a full disk */
+#define ENTRIES  96    /* files and directories the drive can hold */
+#define TEXT_MAX 65536 /* the largest file; writing past it is a full disk */
 #define HANDLES  8
-#define HEADERS  16 /* FreeBASIC headers taken from the disk's BASIC folder */
+#define HEADERS  48 /* FreeBASIC headers taken from the disk's BASIC folder */
 
 /* What the drive holds after drive_reset (see machine.h). */
 typedef struct {
@@ -102,36 +103,51 @@ static char *read_host_file(const char *path) {
 }
 
 /**
- * Puts the FreeBASIC headers of the disk's BASIC folder (its .bi files)
- * on the drive, in a BASIC directory, as they are on drive A; drive_reset
- * puts them back each time. Without it the drive has no BASIC folder.
+ * Puts the .bi files of a host folder on the drive, in a directory of the
+ * same name, and its folders with them, one level down (BASIC/TVISION);
+ * a file that is not a folder does not open as one and is passed over.
+ *
+ * @param host   the host folder
+ * @param name   the directory on the drive
+ * @param depth  how many levels of folders below to take as well
+ */
+static void add_folder(const char *host, const char *name, int depth) {
+    DIR *d = opendir(host);
+    if (!d) {
+        return;
+    }
+
+    /* The directory itself, then each .bi file and folder in it. */
+    headers[header_count++] = (initial_t){ strdup(name), NULL, KERNAL_ATTR_DIRECTORY };
+    for (struct dirent *e = readdir(d); e && header_count < HEADERS; e = readdir(d)) {
+        char   path[600], file[KERNAL_NAME_MAX + 1];
+        size_t length = strlen(e->d_name);
+        snprintf(path, sizeof path, "%s/%s", host, e->d_name);
+        snprintf(file, sizeof file, "%s/%s", name, e->d_name);
+        if (length >= 4 && strcasecmp(e->d_name + length - 3, ".bi") == 0) {
+            char *text = read_host_file(path);
+            if (text) {
+                headers[header_count++] = (initial_t){ strdup(file), text, 0 };
+            }
+        } else if (depth > 0 && e->d_name[0] != '.') {
+            add_folder(path, file, depth - 1);
+        }
+    }
+    closedir(d);
+}
+
+/**
+ * Puts the FreeBASIC headers of the disk's BASIC folder (its .bi files,
+ * and those of its folders, such as TVISION) on the drive, in a BASIC
+ * directory, as they are on drive A; drive_reset puts them back each time.
+ * Without it the drive has no BASIC folder.
  *
  * @param disk  the host folder the disk is made from
  */
 void drive_add_headers(const char *disk) {
     char folder[512];
     snprintf(folder, sizeof folder, "%s/BASIC", disk);
-    DIR *d = opendir(folder);
-    if (!d) {
-        return;
-    }
-
-    /* The folder itself, then each .bi file in it. */
-    headers[header_count++] = (initial_t){ "BASIC", NULL, KERNAL_ATTR_DIRECTORY };
-    for (struct dirent *e = readdir(d); e && header_count < HEADERS; e = readdir(d)) {
-        size_t length = strlen(e->d_name);
-        if (length < 4 || strcmp(e->d_name + length - 3, ".bi") != 0) {
-            continue;
-        }
-        char path[600], name[KERNAL_NAME_MAX + 1];
-        snprintf(path, sizeof path, "%s/%s", folder, e->d_name);
-        snprintf(name, sizeof name, "BASIC/%s", e->d_name);
-        char *text = read_host_file(path);
-        if (text) {
-            headers[header_count++] = (initial_t){ strdup(name), text, 0 };
-        }
-    }
-    closedir(d);
+    add_folder(folder, "BASIC", 1);
 }
 
 /**

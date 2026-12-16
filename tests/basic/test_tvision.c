@@ -1,0 +1,319 @@
+/*
+ * Tests of Turbo Vision in BASIC (disk/BASIC/tvision.bi): TVDEMO.BAS run
+ * with keys and the mouse, its screen checked in snapshots of text memory
+ * (machine.h's pseudo-keys), and the library's parts called by a program
+ * of their own.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "test.h"
+#include "machine.h"
+#include "shared/keys.h"
+
+#define COLS     80
+#define ROWS     25
+#define SNAPSHOT (ROWS * (COLS + 1) + 1) /* one snapshot's text, its empty line included */
+
+/* The Workbench theme's colours, and the classic theme's (VGA). */
+#define WB_BLUE      0x0055AA
+#define WB_WHITE     0xFFFFFF
+#define WB_ORANGE    0xFF8800
+#define VGA_BLUE     0x0000AA
+#define VGA_GREY     0xAAAAAA
+#define VGA_DARKGREY 0x555555
+
+/* A key list's end, and a mouse event's pseudo-keys: the mouse put at a
+ * cell with the button up, pressed there, moved, let go. */
+#define END            0
+#define PRESS(x, y)    MACHINE_KEY_MOUSE(x, y, 0), MACHINE_KEY_MOUSE(x, y, 1)
+#define RELEASE(x, y)  MACHINE_KEY_MOUSE(x, y, 1), MACHINE_KEY_MOUSE(x, y, 0)
+#define CLICK(x, y)    PRESS(x, y), MACHINE_KEY_MOUSE(x, y, 0)
+#define SNAP           MACHINE_KEY_SNAPSHOT
+
+/**
+ * Reads a file of the disk.
+ *
+ * @param folder  the host folder the disk is made from
+ * @param name    the file
+ * @return        its text, to free; NULL if it cannot be read
+ */
+static char *read_disk_file(const char *folder, const char *name) {
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        printf("  cannot open %s\n", path);
+        return NULL;
+    }
+
+    fseek(f, 0, SEEK_END);
+    long  size = ftell(f);
+    char *text = malloc((size_t)size + 1);
+    fseek(f, 0, SEEK_SET);
+    size_t got = fread(text, 1, (size_t)size, f);
+    text[got]  = 0;
+    fclose(f);
+    return text;
+}
+
+/**
+ * Runs TVDEMO.BAS with keys typed, ending with ALT+X.
+ *
+ * @param folder  the disk's folder
+ * @param keys    the keys and pseudo-keys, ending with END
+ * @return        true if it ran without an error
+ */
+static bool run_demo(const char *folder, const int *keys) {
+    char *text = read_disk_file(folder, "TVDEMO.BAS");
+    if (!text) {
+        return false;
+    }
+
+    interpreter_reset();
+    for (const int *k = keys; *k != END; k++) {
+        machine_add_key(*k);
+    }
+    machine_add_key(KEY_ALT('X'));
+    bool ok = interpreter_runs("TVDEMO.BAS", text);
+    free(text);
+    return ok;
+}
+
+/**
+ * A row of a snapshot of text memory, as text (other characters as #).
+ *
+ * @param n    which snapshot, from 0
+ * @param row  the row
+ * @return     the row's 80 characters, in a buffer of its own
+ */
+static const char *snap_row(int n, int row) {
+    static char line[COLS + 1];
+    const char *all = machine_snapshots();
+    if (strlen(all) < (size_t)(n + 1) * SNAPSHOT - 1) {
+        return "";
+    }
+    memcpy(line, all + n * SNAPSHOT + row * (COLS + 1), COLS);
+    line[COLS] = 0;
+    return line;
+}
+
+/**
+ * Whether a snapshot shows a text anywhere.
+ *
+ * @param n     which snapshot, from 0
+ * @param text  the text
+ * @return      true if it does
+ */
+static bool snap_shows(int n, const char *text) {
+    for (int row = 0; row < ROWS; row++) {
+        if (strstr(snap_row(n, row), text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a row of a snapshot has a text at a column.
+ *
+ * @param n     which snapshot, from 0
+ * @param col   the column
+ * @param row   the row
+ * @param text  the text
+ * @return      true if it has
+ */
+static bool snap_at(int n, int col, int row, const char *text) {
+    const char *line = snap_row(n, row);
+    bool        ok   = strlen(line) == COLS && strncmp(line + col, text, strlen(text)) == 0;
+    if (!ok) {
+        printf("  snapshot %d row %d: wanted [%s] at %d in [%s]\n", n, row, text, col, line);
+    }
+    return ok;
+}
+
+/**
+ * The demo starts with three windows, the third selected with its icons,
+ * and puts the screen back when ALT+X ends it.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_start(const char *folder) {
+    static const int keys[] = { SNAP, END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 2, 2, "############## Window 1 #######1######"));
+    CHECK(snap_at(0, 6, 4, "############## Window 2 #######2######"));
+    CHECK(snap_at(0, 10, 6, "##[#]######### Window 3 #######3#[#]##"));
+    CHECK(snap_at(0, 10, 7, "# Turbo Vision in BASIC.             #"));
+    CHECK(snap_at(0, 10, 16, "######################################"));
+
+    /* The text memory the program found is back: all spaces. */
+    const char *text = machine_text();
+    CHECK(strspn(text, " \n") == strlen(text));
+}
+
+/**
+ * The window keys: F6 the next window, F7 the one before, F3 closes, F5
+ * zooms, F4 opens one more, ALT with a number selects that window.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_window_keys(const char *folder) {
+    static const int keys[] = { KEY_F(6),      SNAP,    KEY_F(7), SNAP,     KEY_F(3),
+                                SNAP,          KEY_F(5), SNAP,    KEY_F(5), KEY_F(4),
+                                SNAP,          KEY_ALT('1'), SNAP, END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 2, 2, "##[#]######### Window 1 #######1#[#]##"));
+    CHECK(snap_at(1, 10, 6, "##[#]######### Window 3 #######3#[#]##"));
+
+    /* Closed, zoomed to the desktop's size, and back with one more. */
+    CHECK(!snap_shows(2, "Window 3"));
+    CHECK(snap_at(2, 6, 4, "##[#]######### Window 2 #######2#[#]##"));
+    CHECK(snap_at(3, 0, 1, "##[#]####"));
+    CHECK(snap_at(3, 74, 1, "#[#]##"));
+    CHECK(snap_at(3, 0, 23, "################################################################"));
+    CHECK(snap_shows(4, "##[#]######### Window 4 #######4#[#]##"));
+    CHECK(snap_at(5, 2, 2, "##[#]######### Window 1 #######1#[#]##"));
+}
+
+/**
+ * F8 moves the window with the arrows: ENTER keeps the place, ESC puts it
+ * back.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_key_move(const char *folder) {
+    static const int keys[] = { KEY_F(8), KEY_RIGHT, KEY_RIGHT, KEY_DOWN, KEY_RETURN, SNAP,
+                                KEY_F(8), KEY_LEFT,  KEY_UP,    KEY_CLEAR, SNAP,      END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 12, 7, "##[#]######### Window 3 #######3#[#]##"));
+    CHECK(snap_at(1, 12, 7, "##[#]######### Window 3 #######3#[#]##"));
+}
+
+/**
+ * The mouse: a click selects a window, the top line drags it, the corner
+ * sizes it, the zoom box zooms and the close box closes it.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_mouse(const char *folder) {
+    static const int keys[] = { PRESS(30, 6),     RELEASE(40, 10), SNAP,          PRESS(57, 20),
+                                RELEASE(65, 22),  SNAP,            CLICK(62, 10), SNAP,
+                                CLICK(77, 1),     CLICK(23, 10),   SNAP,          CLICK(5, 3),
+                                SNAP,             END };
+    CHECK(run_demo(folder, keys));
+
+    /* Window 3 10 right and 4 down; then larger. */
+    CHECK(snap_at(0, 20, 10, "##[#]######### Window 3 #######3#[#]##"));
+    CHECK(snap_at(1, 20, 10, "##[#]############# Window 3 ###########3#[#]##"));
+    CHECK(snap_at(1, 20, 22, "##############################################"));
+
+    /* Zoomed with its box, back, and closed with its box; a click on a
+     * window behind selects it. */
+    CHECK(snap_at(2, 0, 1, "##[#]####"));
+    CHECK(!snap_shows(3, "Window 3"));
+    CHECK(snap_at(3, 6, 4, "##[#]######### Window 2 #######2#[#]##"));
+    CHECK(snap_at(4, 2, 2, "##[#]######### Window 1 #######1#[#]##"));
+}
+
+/**
+ * The colours: the Workbench theme by default, the classic one after
+ * ALT+S, with the classic look's desktop pattern and drop shadows.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_styles(const char *folder) {
+    static const int keys[] = { SNAP, END };
+    CHECK(run_demo(folder, keys));
+    screen_cell_t desk = machine_snapshot_cell(0, 1);
+    CHECK(desk.ch == ' ' && desk.fg == WB_WHITE && desk.bg == WB_BLUE);
+    screen_cell_t close = machine_snapshot_cell(13, 6);
+    CHECK(close.ch == 0xFE && close.fg == WB_ORANGE && close.bg == WB_BLUE);
+    screen_cell_t frame = machine_snapshot_cell(10, 6);
+    CHECK(frame.ch == 0xC9 && frame.fg == WB_WHITE && frame.bg == WB_BLUE);
+    CHECK(machine_snapshot_cell(2, 2).ch == 0xDA); /* a window not selected: single lines */
+
+    static const int classic[] = { KEY_ALT('S'), SNAP, END };
+    CHECK(run_demo(folder, classic));
+    desk = machine_snapshot_cell(0, 1);
+    CHECK(desk.ch == 0xB0 && desk.fg == VGA_BLUE && desk.bg == VGA_GREY);
+    frame = machine_snapshot_cell(10, 6);
+    CHECK(frame.ch == 0xC9 && frame.fg == WB_WHITE && frame.bg == VGA_BLUE);
+
+    /* Window 3's shadow: two columns right of it, a row below. */
+    screen_cell_t shade = machine_snapshot_cell(48, 7);
+    CHECK(shade.ch == 0xB0 && shade.fg == VGA_DARKGREY && shade.bg == 0);
+    CHECK(machine_snapshot_cell(48, 6).bg == VGA_GREY);
+    CHECK(machine_snapshot_cell(20, 17).bg == 0);
+}
+
+/* The library's parts, called by a program: rectangles, texts with
+ * shortcuts, the commands enabled, colours through palettes, a group's
+ * order and the selection. */
+static const char parts_program[] =
+    "#include \"tvision.bi\"\n"
+    "FUNCTION TF (x AS BOOLEAN) AS STRING\n"
+    "    RETURN IIF(x, \"T\", \"F\")\n"
+    "END FUNCTION\n"
+    "DIM r AS TRect = TRect(1, 2, 11, 7)\n"
+    "r.Move(1, 1)\n"
+    "r.Grow(-1, 0)\n"
+    "PRINT r.a.x & \",\" & r.a.y & \",\" & r.b.x & \",\" & r.b.y & TF(r.Contains(tvPoint(3, 3))) "
+    "& TF(r.IsEmpty())\n"
+    "r.Intersect(TRect(0, 0, 4, 4))\n"
+    "PRINT r.a.x & \",\" & r.a.y & \",\" & r.b.x & \",\" & r.b.y\n"
+    "PRINT CStrLen(\"~F~ile\") & HotKey(\"~f~ile\") & \"|\" & HotKey(\"none\") & \"|\"\n"
+    "DIM b AS TDrawBuffer\n"
+    "DIM n AS TColorAttr\n"
+    "DIM h AS TColorAttr\n"
+    "h.fg = 7\n"
+    "PRINT b.MoveCStr(2, \"a~b~c\", n, h) & CHR(b.ch(3)) & b.fg(3) & b.fg(4)\n"
+    "DIM app AS TApplication\n"
+    "app.Init()\n"
+    "PRINT TF(TView.CommandEnabled(cmClose)) & TF(TView.CommandEnabled(cmQuit)) "
+    "& TF(TView.CommandEnabled(300))\n"
+    "DIM w AS TWindow PTR = NEW TWindow(TRect(0, 0, 20, 8), \"W\", 1)\n"
+    "deskTop->Insert(w)\n"
+    "PRINT TF(TView.CommandEnabled(cmClose)) & TF(deskTop->current = w) & TF(w->GetState(sfActive))\n"
+    "DIM v AS TWindow PTR = NEW TWindow(TRect(5, 5, 30, 12), \"V\", 2)\n"
+    "v->palette = wpCyanWindow\n"
+    "deskTop->Insert(v)\n"
+    "PRINT TF(deskTop->First() = v) & TF(v->NextView() = w) & TF(w->GetState(sfActive)) "
+    "& HEX(v->GetColor(6).fg, 6)\n"
+    "w->SelectView()\n"
+    "PRINT TF(deskTop->First() = w) & TF(v->GetState(sfSelected))\n"
+    "PRINT TF(Message(deskTop, evBroadcast, cmSelectWindowNum, CAST(ANY PTR, CINT(2))) = v)\n"
+    "w->Close()\n"
+    "PRINT TF(deskTop->First() = v) & TF(v->GetState(sfSelected))\n"
+    "app.Done()\n"
+    "PRINT \"done\"\n";
+
+/**
+ * The library's parts, called by a program of their own. In the Workbench
+ * theme a cyan window's text (its colour 6, entry 21) is white.
+ */
+static void test_parts(void) {
+    interpreter_reset();
+    CHECK(interpreter_runs("parts", parts_program));
+    const char *out = machine_output();
+    const char *wanted =
+        "3,3,11,8TF\n3,3,4,4\n4F||\n3b70\nFTT\nTTT\nTTFFFFFFF\nTF\nT\nTT\ndone\n";
+    if (!strstr(out, wanted)) {
+        printf("  parts: wanted [%s] in [%s]\n", wanted, out);
+        CHECK(false);
+    }
+}
+
+/**
+ * Runs the tests of Turbo Vision in BASIC.
+ *
+ * @param folder  the folder the disk is made from
+ */
+void test_tvision(const char *folder) {
+    test_start(folder);
+    test_window_keys(folder);
+    test_key_move(folder);
+    test_mouse(folder);
+    test_styles(folder);
+    test_parts();
+}

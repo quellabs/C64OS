@@ -54,6 +54,9 @@ struct basic_io {
     /* The 60 Hz tick counter, and the real-time clock's date and time. */
     uint64_t (*ticks)(basic_io_t *io);
     void     (*clock)(basic_io_t *io, kernal_clock_t *now);
+    /* Told when the program starts to wait a while (SLEEP, BEEP, PLAY);
+     * may be NULL. */
+    void (*waiting)(basic_io_t *io);
     /* Memory PEEK and POKE may reach: a pointer to size bytes at the
      * address, or NULL if they are outside what BASIC may reach. */
     uint8_t *(*memory)(basic_io_t *io, uint64_t address, uint64_t size);
