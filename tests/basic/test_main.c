@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
     test_semantic();
     test_interpreter();
     test_session();
+    test_complete();
 
     /* The samples are only run when the runner says where they are. */
     if (argc > 1) {

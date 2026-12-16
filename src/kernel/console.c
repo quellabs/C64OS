@@ -6,6 +6,7 @@
 #include "drivers/video/video.h"
 #include "lib/grouped.h"
 #include "lib/lib.h"
+#include "shared/kernal.h"
 
 #define BLINK_TICKS 20 /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
 #define NO_ROW      (-1)
@@ -605,19 +606,73 @@ static void edit_key(int key) {
 }
 
 /**
+ * Whether only spaces follow the cursor on its logical line: on the rest
+ * of its row and on every row joined after it.
+ *
+ * @return  true if nothing follows the cursor
+ */
+static bool nothing_after_cursor(void) {
+    uint32_t cols = video_cols(), c = con->col;
+    for (uint32_t r = con->row;; r++, c = 0) {
+        for (; c < cols; c++) {
+            if (video_get(c, r).ch != ' ') {
+                return false;
+            }
+        }
+        if (!row_joined(r + 1)) {
+            return true;
+        }
+    }
+}
+
+/**
+ * Copies the text of the cursor's logical line up to the cursor, for TAB:
+ * from the line's first row, or from after the prompt on the row editing
+ * began on. The cursor stays where it is.
+ *
+ * @param buf   receives the text, NUL-terminated
+ * @param size  size of buf in bytes
+ * @return      length of the text in buf
+ */
+static size_t take_before(char *buf, size_t size) {
+    uint32_t cols = video_cols(), start = con->row;
+    while (row_joined(start)) {
+        start--;
+    }
+
+    /* Whole rows down to the cursor's, then that row up to the cursor. */
+    size_t   len   = 0;
+    uint32_t first = con->prompt_row == (int32_t)start ? con->prompt_col : 0;
+    for (uint32_t r = start; r <= con->row; r++, first = 0) {
+        uint32_t stop = r == con->row ? con->col : cols;
+        for (uint32_t c = first; c < stop && len + 1 < size; c++) {
+            buf[len++] = (char)video_get(c, r).ch;
+        }
+    }
+    buf[len] = '\0';
+    return len;
+}
+
+/**
  * Handles keys in the screen editor, moving the cursor and editing the
  * screen, until one that ends the editing is pressed.
  *
- * @param stop  whether STOP (CTRL+ESC) ends the editing too
- * @return      the key that ended it: KEY_RETURN or KEY_STOP
+ * @param flags  KERNAL_READLINE_STOP lets STOP (CTRL+ESC) end the editing;
+ *               KERNAL_READLINE_TAB lets TAB end it at the end of a line
+ * @return       the key that ended it: KEY_RETURN, KEY_STOP or KEY_TAB
  */
-static int next_end_key(bool stop) {
+static int next_end_key(uint32_t flags) {
     for (;;) {
         int key = console_getkey();
         if (key == KEY_STOP) {
             sound_silence(); /* music may be playing while a line is typed */
         }
-        if (key == KEY_RETURN || (key == KEY_STOP && stop)) {
+        if (key == KEY_RETURN || (key == KEY_STOP && (flags & KERNAL_READLINE_STOP))) {
+            return key;
+        }
+
+        /* TAB hands the line back to be completed, but only from its end. */
+        if (key == KEY_TAB && (flags & KERNAL_READLINE_TAB) && nothing_after_cursor()) {
             return key;
         }
 
@@ -634,44 +689,65 @@ static int next_end_key(bool stop) {
 }
 
 /**
+ * Starts the editing: a new line starts at the cursor, so whatever is left
+ * of it is a prompt; a line TAB ended goes on, with its prompt, and the
+ * text given is typed in first, as if from the keyboard.
+ *
+ * @param text   what to type, for KERNAL_READLINE_MORE
+ * @param flags  KERNAL_READLINE_* (shared/kernal.h)
+ */
+static void begin_editing(const char *text, uint32_t flags) {
+    sync_surface();
+    con->editing = true;
+    if (flags & KERNAL_READLINE_MORE) {
+        for (; *text; text++) {
+            if (*text >= 0x20 && *text < 0x7F) {
+                put_raw(*text);
+            }
+        }
+    } else {
+        con->prompt_row = (int32_t)con->row;
+        con->prompt_col = con->col;
+    }
+    update_cursor();
+}
+
+/**
  * Runs the screen editor until RETURN: the cursor can move anywhere, and the
  * line returned is whatever logical line the cursor is on (one row, or
  * several joined where text ran past the right edge), as on the C64. The
  * cursor blinks while waiting for keys.
  *
  * @param buf         receives the line's text, trailing spaces stripped,
- *                    NUL-terminated
+ *                    NUL-terminated; for TAB the text up to the cursor. With
+ *                    KERNAL_READLINE_MORE it holds the text to type first
  * @param size        size of buf in bytes
  * @param from_start  leave out what was left of the cursor when editing
  *                    began (a prompt), if RETURN is pressed on that line
- * @param stopped     if not NULL, STOP (CTRL+ESC) ends the editing too: buf
- *                    is then empty and this is set; NULL ignores STOP
- * @param stay        leave the cursor just after the text, not on the next row
- * @return            length of the text in buf
+ * @param flags       KERNAL_READLINE_* (shared/kernal.h): STOP and TAB end
+ *                    the editing too, STAY leaves the cursor just after the
+ *                    text, MORE goes on with the line TAB ended
+ * @param length      receives the length of the text in buf
+ * @return            the key that ended it: KEY_RETURN, KEY_STOP or KEY_TAB
  */
-static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped, bool stay) {
-    sync_surface();
-    con->prompt_row = (int32_t)con->row;
-    con->prompt_col = con->col;
-    con->editing    = true;
-    update_cursor();
+static int edit_line(char *buf, size_t size, bool from_start, uint32_t flags, size_t *length) {
+    begin_editing(buf, flags);
+    int key      = next_end_key(flags);
+    con->editing = false;
 
-    if (stopped) {
-        *stopped = false;
+    /* TAB leaves the cursor where it is: the line is not done. */
+    if (key == KEY_TAB) {
+        *length = take_before(buf, size);
+        return key;
     }
-
-    /* Edit until RETURN, or STOP when it is wanted. */
-    int key       = next_end_key(stopped != NULL);
-    con->editing  = false;
-    size_t length = take_line(buf, size, from_start, stay);
 
     /* STOP leaves the line as RETURN would, but hands back nothing. */
-    if (key == KEY_STOP && stopped) {
-        buf[0]   = '\0';
-        *stopped = true;
-        return 0;
+    *length = take_line(buf, size, from_start, (flags & KERNAL_READLINE_STAY) != 0);
+    if (key == KEY_STOP) {
+        buf[0]  = '\0';
+        *length = 0;
     }
-    return length;
+    return key;
 }
 
 /**
@@ -683,22 +759,24 @@ static size_t edit_line(char *buf, size_t size, bool from_start, bool *stopped, 
  * @return      length of the text in buf
  */
 size_t console_read_line(char *buf, size_t size) {
-    return edit_line(buf, size, false, NULL, false);
+    size_t length;
+    edit_line(buf, size, false, 0, &length);
+    return length;
 }
 
 /**
  * Like console_read_line, but without the text left of the cursor (such as
  * a prompt printed just before), as the C64's INPUT does.
  *
- * @param buf      receives the text, trailing spaces stripped, NUL-terminated
- * @param size     size of buf in bytes
- * @param stopped  if not NULL, STOP (CTRL+ESC) ends the editing too and sets
- *                 this (buf is then empty); NULL ignores STOP
- * @param stay     leave the cursor just after the text, not on the next row
- * @return         length of the text in buf
+ * @param buf     receives the text, trailing spaces stripped, NUL-terminated;
+ *                with KERNAL_READLINE_MORE it holds the text to type first
+ * @param size    size of buf in bytes
+ * @param flags   KERNAL_READLINE_* (see edit_line)
+ * @param length  receives the length of the text in buf
+ * @return        the key that ended the editing: KEY_RETURN, KEY_STOP or KEY_TAB
  */
-size_t console_read_input(char *buf, size_t size, bool *stopped, bool stay) {
-    return edit_line(buf, size, true, stopped, stay);
+int console_read_input(char *buf, size_t size, uint32_t flags, size_t *length) {
+    return edit_line(buf, size, true, flags, length);
 }
 
 /**

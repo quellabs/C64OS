@@ -111,6 +111,7 @@ enum kernal_error {
     KERNAL_ERR_STOPPED        = -19, /* STOP (CTRL+ESC) was pressed while waiting for input */
     KERNAL_ERR_NOT_SOUND      = -20, /* not a .MID or .WAV file the KERNAL can play */
     KERNAL_ERR_NO_MOUSE       = -21, /* no mouse, or another screen has it */
+    KERNAL_ERR_TAB            = -22, /* TAB was pressed: the line so far, to complete */
 };
 
 #define KERNAL_FILES_MAX 16  /* handles open at once */
@@ -120,6 +121,8 @@ enum kernal_error {
 /* KERNAL_READLINE's flags. */
 #define KERNAL_READLINE_STOP 1 /* STOP (CTRL+ESC) ends the typing: KERNAL_ERR_STOPPED */
 #define KERNAL_READLINE_STAY 2 /* the cursor stays just after the text, not on the next row */
+#define KERNAL_READLINE_TAB  4 /* TAB at the end of the line ends the typing: KERNAL_ERR_TAB */
+#define KERNAL_READLINE_MORE 8 /* go on with the line TAB ended, typing buf's text in first */
 
 /* The kinds of hardware KERNAL_DEVICE describes. */
 #define KERNAL_DEVICE_DISK     0 /* a drive (disk), as SHOW DRIVES lists them */

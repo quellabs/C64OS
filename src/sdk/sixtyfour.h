@@ -237,9 +237,14 @@ static inline void k_mouse_end(void) {
  * @param size   size of buf
  * @param flags  0, or KERNAL_READLINE_STOP to let STOP (CTRL+ESC) end the
  *               typing (for BASIC's INPUT: STOP ends a .PRG anyway); with
- *               KERNAL_READLINE_STAY the cursor stays just after the text
- * @return       the line's length, -1 if buf is not writable, or
- *               KERNAL_ERR_STOPPED if STOP ended the typing
+ *               KERNAL_READLINE_STAY the cursor stays just after the text;
+ *               with KERNAL_READLINE_TAB, TAB at the end of the line ends
+ *               the typing too, leaving the cursor and the text up to it in
+ *               buf; KERNAL_READLINE_MORE goes on with that line, typing
+ *               buf's text in first
+ * @return       the line's length, -1 if buf is not writable,
+ *               KERNAL_ERR_STOPPED if STOP ended the typing, or
+ *               KERNAL_ERR_TAB if TAB did
  */
 static inline int k_readline(char *buf, int size, int flags) {
     return KERNAL_FUNCTION(int, KERNAL_READLINE, (char *, int, int))(buf, size, flags);

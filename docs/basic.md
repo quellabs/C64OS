@@ -3387,6 +3387,31 @@ Commodore's drives:
 STOP during `@$` or `@T` prints `?BREAK`, and `/` and `^` report as `LOAD`
 does (`?FILE NOT FOUND ERROR`): those are BASIC's, not the drive's.
 
+### Completing names
+
+TAB at the end of a line typed at READY. completes the name of a file or
+directory being typed in it:
+
+- after a wedge command that takes names: `@CD:`, `@MD:` and `@RD:` take
+  directories only; `@$:`, `@S:`, `@T:`, `@R:` and `@C:` take both, also
+  after the `,` of `@S` and the `=` of `@R` and `@C`;
+- after `/` and `^`;
+- in a string left open, whatever the statement: `LOAD "GU`, `OPEN "RE`,
+  `CHDIR "GA`.
+
+TAB types in what all the names that fit go on with, and a `/` after a
+directory when it is the only one that fits, so that the next TAB goes on
+inside it. A name may start with a directory (`@CD:GAMES/SA`, `LOAD
+"/GAMES/BR`). When several names fit and none would add a letter, TAB
+lists them under the line, in columns, and types the line again after
+them. Nothing fits: nothing happens.
+
+Names fit whether typed in capitals or not; the letters TAB adds are in
+the case of the last letter typed (`@cd:ga` becomes `@cd:games/`), in
+capitals when none was. Hidden and system files are left out, as `@$`
+leaves them out. TAB anywhere but at the end of the line does nothing,
+and `INPUT` in a program does not complete.
+
 ### The SixtyFour namespace
 
 A program reads names as FreeBASIC does: SIXTYFOUR OS's own commands

@@ -97,7 +97,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 6 | `k_color(fg, bg)` | text colours, `0x00RRGGBB` |
 | 7 | `k_getkey()` | wait for a key |
 | 8 | `k_trykey()` | a key if one was pressed, else `KEY_NONE` |
-| 9 | `k_readline(buf, size, flags)` | type a line with the screen editor; its length. `flags` is 0, or `KERNAL_READLINE_STOP` to let STOP end the typing with `KERNAL_ERR_STOPPED` (BASIC's `INPUT` uses this; a `.PRG` is ended by STOP anyway), with `KERNAL_READLINE_STAY` to leave the cursor just after the text instead of on the next row (`INPUT;`) |
+| 9 | `k_readline(buf, size, flags)` | type a line with the screen editor; its length. `flags` is 0, or `KERNAL_READLINE_STOP` to let STOP end the typing with `KERNAL_ERR_STOPPED` (BASIC's `INPUT` uses this; a `.PRG` is ended by STOP anyway), with `KERNAL_READLINE_STAY` to leave the cursor just after the text instead of on the next row (`INPUT;`). `KERNAL_READLINE_TAB` lets TAB end the typing when nothing follows the cursor on its line: `KERNAL_ERR_TAB`, with the text up to the cursor in `buf` and the cursor left where it is; `KERNAL_READLINE_MORE` then goes on with that line, typing `buf`'s text in first (BASIC completes names at READY. so) |
 | 10 | `k_ticks()` | 60 Hz ticks since boot |
 | 11 | `k_open(path)` | open a file for reading: a handle |
 | 12 | `k_read(handle, buf, size)` | read from a file: bytes read, 0 at the end |
@@ -230,6 +230,7 @@ A call that fails returns a negative error code (`shared/kernal.h`):
 | -17 | `KERNAL_ERR_IN_USE` | the file is open, or the directory is a current one or open |
 | -18 | `KERNAL_ERR_READ_ONLY` | the file is read-only, or the handle is open for reading only |
 | -19 | `KERNAL_ERR_STOPPED` | STOP (CTRL+ESC) was pressed while `k_readline` waited, with `KERNAL_READLINE_STOP` |
+| -22 | `KERNAL_ERR_TAB` | TAB was pressed at the end of the line while `k_readline` waited, with `KERNAL_READLINE_TAB` |
 
 ```c
 kernal_file_info_t info;

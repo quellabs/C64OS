@@ -6,6 +6,7 @@
  * program area, so it can run programs (docs/memory-map.md).
  */
 #include "sdk/sixtyfour.h"
+#include "basic/complete.h"
 #include "basic/session.h"
 
 #define LINE_MAX 1024 /* as KERNAL_READLINE's limit: a line may run over several screen rows */
@@ -795,6 +796,52 @@ static void take_colours(void) {
 }
 
 /**
+ * Takes TAB's completion of a line (complete.h): the text to type in after
+ * the cursor, or, where several names fit and none adds a letter, those
+ * names listed below the line and the line typed again after them.
+ *
+ * @param line  the line up to the cursor; receives the text to type in
+ */
+static void complete(char *line) {
+    completion_t c;
+    if (!complete_line(&machine, line, &c) || c.matches == 0) {
+        line[0] = '\0';
+        return;
+    }
+    if (c.add[0] != '\0' || c.matches == 1) {
+        uint32_t n = 0;
+        for (; c.add[n] && n + 1 < LINE_MAX; n++) {
+            line[n] = c.add[n];
+        }
+        line[n] = '\0';
+        return;
+    }
+
+    /* The line itself stays in the buffer, to be typed in again. */
+    k_putchar('\n');
+    complete_list(&machine, line);
+}
+
+/**
+ * Lets the user type a line at READY.; TAB at its end completes the name
+ * being typed (complete) and the typing goes on.
+ *
+ * @param line  receives the line
+ * @return      its length
+ */
+static int read_ready_line(char *line) {
+    int flags = KERNAL_READLINE_TAB;
+    for (;;) {
+        int length = k_readline(line, LINE_MAX, flags);
+        if (length != KERNAL_ERR_TAB) {
+            return length;
+        }
+        complete(line);
+        flags = KERNAL_READLINE_TAB | KERNAL_READLINE_MORE;
+    }
+}
+
+/**
  * Runs the lines typed, for ever; an empty line does nothing.
  *
  * @return  never
@@ -808,7 +855,7 @@ int main(void) {
 
     for (;;) {
         /* STOP does nothing at READY.: the line being typed stays. */
-        int length = k_readline(line, LINE_MAX, 0);
+        int length = read_ready_line(line);
         if (length <= 0) {
             continue;
         }

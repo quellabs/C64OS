@@ -112,13 +112,18 @@ static int64_t copy_string(uint64_t address, char *out, size_t size) {
  * KERNAL_READLINE: lets the user edit a line and copies it to the program,
  * without the prompt left of the cursor (see console_read_input).
  *
- * @param address  the program's buffer
+ * @param address  the program's buffer; with KERNAL_READLINE_MORE it holds
+ *                 the text to type in first, NUL-terminated
  * @param size     its size in bytes, including room for the NUL
  * @param flags    KERNAL_READLINE_STOP to let STOP (CTRL+ESC) end the
  *                 editing (without it STOP is ignored, as at READY.);
- *                 KERNAL_READLINE_STAY to leave the cursor after the text
- * @return         the line's length, FAILED for a bad buffer, or
- *                 KERNAL_ERR_STOPPED if STOP ended the editing
+ *                 KERNAL_READLINE_STAY to leave the cursor after the text;
+ *                 KERNAL_READLINE_TAB to let TAB end it at the end of the
+ *                 line; KERNAL_READLINE_MORE to go on with that line
+ * @return         the line's length, FAILED for a bad buffer,
+ *                 KERNAL_ERR_STOPPED if STOP ended the editing, or
+ *                 KERNAL_ERR_TAB if TAB did (the buffer then holds the
+ *                 text up to the cursor)
  */
 static uint64_t read_line(uint64_t address, uint64_t size, uint64_t flags) {
     char line[READLINE_MAX + 1]; /* not static: every task may be typing one */
@@ -127,20 +132,27 @@ static uint64_t read_line(uint64_t address, uint64_t size, uint64_t flags) {
         return FAILED;
     }
 
+    /* The text to type in first comes from the program's buffer. */
+    size_t limit = size < sizeof line ? (size_t)size : sizeof line;
+    line[0]      = '\0';
+    if ((flags & KERNAL_READLINE_MORE) && copy_string(address, line, limit) != 0) {
+        return FAILED;
+    }
+
     /* Edit in a kernel buffer, then copy the line and its NUL out. */
-    size_t limit   = size < sizeof line ? (size_t)size : sizeof line;
-    bool   stopped = false;
-    bool   stay    = (flags & KERNAL_READLINE_STAY) != 0;
-    size_t len =
-        console_read_input(line, limit, flags & KERNAL_READLINE_STOP ? &stopped : NULL, stay);
-    char *out = (char *)(uintptr_t)address;
+    size_t len;
+    int    key = console_read_input(line, limit, (uint32_t)flags, &len);
+    char  *out = (char *)(uintptr_t)address;
     for (size_t i = 0; i <= len; i++) {
         out[i] = line[i];
     }
 
     /* A running .PRG never gets here on STOP (the stop handler ends it);
      * BASIC does, and stops its own program. */
-    return stopped ? (uint64_t)(int64_t)KERNAL_ERR_STOPPED : len;
+    if (key == KEY_STOP) {
+        return (uint64_t)(int64_t)KERNAL_ERR_STOPPED;
+    }
+    return key == KEY_TAB ? (uint64_t)(int64_t)KERNAL_ERR_TAB : len;
 }
 
 /**
