@@ -67,15 +67,15 @@ DIM SHARED AS DOUBLE here, turns, done
 DIM SHARED AS DOUBLE lantern_lit, door_open, rug_moved
 DIM SHARED AS DOUBLE hatch_open, lamp_full, lamp_lit, wound
 
-DIM command AS STRING
+DIM typed AS STRING
 
 setup
 intro
 describe
 DO UNTIL done
     PRINT
-    LINE INPUT "> "; command
-    obey UCASE(command)
+    LINE INPUT "> "; typed
+    obey UCASE(typed)
 LOOP
 END
 

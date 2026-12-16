@@ -488,7 +488,10 @@ static ast_node_t *declared_name(parser_t *p) {
     parser_expect_unmarked(p, BASIC_ERR_DUPLICATED_DEFINITION);
     token_t t        = lexer_peek(&p->lx);
     bool    suffixed = token_runtime(t.type) && t.suffixed && lexer_lookahead(&p->lx) == TOK_EQUAL;
-    if (t.type >= TOK_KEYWORD_FIRST && !suffixed) {
+    if (p->member && !suffixed && !parser_own_field(p, t)) {
+        parser_expect_free_name(p); /* a member procedure's may hide a run-time one */
+    }
+    if (t.type >= TOK_KEYWORD_FIRST && !suffixed && !parser_own_field(p, t)) {
         parser_raise(p, BASIC_ERR_DUPLICATED_DEFINITION, t.line);
     }
     return parser_name(p, AST_DECL);

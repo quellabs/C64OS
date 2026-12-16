@@ -6,6 +6,8 @@
 #include "basic/interpreter/number.h"
 #include "basic/interpreter/runtime.h"
 #include "basic/numeric.h"
+#include "basic/program.h"
+#include "lib/lib.h"
 #include "shared/keys.h"
 
 /**
@@ -339,7 +341,7 @@ static double bound(interp_t *in, const ast_node_t *node) {
 static double peek(interp_t *in, const ast_node_t *node) {
     int64_t        address = eval_integer(in, node->a);
     uint32_t       size    = node->op == TOK_PEEK ? 1 : 4;
-    const uint8_t *p       = address < 0 ? NULL : in->io->memory(in->io, (uint64_t)address, size);
+    const uint8_t *p       = address < 0 ? NULL : pointer_peeked(in, (uint64_t)address, size);
     if (!p) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }
@@ -427,6 +429,24 @@ static void put_digits(char *out, uint32_t value, uint32_t digits) {
 }
 
 /**
+ * COMMAND([n]), as fbc has it: n 0 is the program's own name, the file it
+ * was loaded from (as __FB_ARGV__ has it); any other n, or none, gives its
+ * arguments, of which a program run here has none.
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN
+ * @return      the text, a new string
+ */
+static basic_string_t *command_text(interp_t *in, const ast_node_t *node) {
+    int64_t     index = node->a ? eval_integer(in, node->a) : -1;
+    const char *text  = "";
+    if (index == 0 && in->in_program && in->program) {
+        text = program_file_name(in->program, BASIC_LINE(0, 1));
+    }
+    return string_new(in->heap, text, strlen(text), node->line);
+}
+
+/**
  * TIME and DATE: the real-time clock's time as "hh:mm:ss", and its date
  * as "mm-dd-yyyy", as FreeBASIC gives them (rtlib time_time.c,
  * time_date.c).
@@ -493,6 +513,8 @@ static basic_string_t *string_function(interp_t *in, const ast_node_t *node) {
     case TOK_CURDIR:
     case TOK_DIR:
         return drive_function(in, node);
+    case TOK_COMMAND:
+        return command_text(in, node);
     default: /* UCASE, LCASE and the TRIMs */
         return transform(in, node);
     }

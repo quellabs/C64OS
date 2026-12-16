@@ -866,7 +866,11 @@ ast_node_t *rule_primary(parser_t *p) {
         return rule_named(p);
     }
 
-    /* A built-in function. */
+    /* PEEK(type, address); then a built-in function. */
+    ast_node_t *peek = t.type == TOK_PEEK ? rule_peek(p) : NULL;
+    if (peek) {
+        return peek;
+    }
     const builtin_t *sig = builtin_function(t.type);
     if (!sig) {
         missing_operand(p);

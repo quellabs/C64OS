@@ -201,7 +201,7 @@ static void test_kept_memory(void) {
 static void test_error_names(void) {
     start();
     CHECK(gives("LOAD \"NAMES.BAS\"", ""));
-    CHECK(gives("RUN", "[] [NAMES.BAS]\nSHOW NAMESUB.BAS 3\nNAMES.BAS\n"));
+    CHECK(gives("RUN", "[] [NAMES.BAS]\nSHOW NAMESUB.BAS 3\nNAMES.BAS\nNAMES.BAS[]\n"));
     CHECK(gives("PRINT \"[\"; *ERFN; *ERMN; \"]\"", "[]\n"));
     CHECK(gives("NEW", ""));
     CHECK(heap_empty());

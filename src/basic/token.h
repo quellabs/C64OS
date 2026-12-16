@@ -59,6 +59,7 @@
     X(CLR, "CLR")                   \
     X(CLS, "CLS")                   \
     X(COLOR, "COLOR")               \
+    X(COMMAND, "COMMAND")           \
     X(CONST, "CONST")               \
     X(CONSTRUCTOR, "CONSTRUCTOR")   \
     X(CONTINUE, "CONTINUE")         \

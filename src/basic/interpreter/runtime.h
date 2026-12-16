@@ -162,12 +162,13 @@ cell_t  eval_new(interp_t *in, const ast_node_t *node);
 void    exec_delete(interp_t *in, const ast_node_t *node);
 
 /* pointer.c */
-void    pointer_check(interp_t *in, uint64_t address, uint64_t size, uint32_t line);
-place_t pointer_place(interp_t *in, const ast_node_t *node);
-cell_t  pointer_address(interp_t *in, const ast_node_t *node);
-cell_t  pointer_arithmetic(interp_t *in, const ast_node_t *node);
-cell_t  zstring_read(interp_t *in, const uint8_t *at, uint32_t line);
-void    zstring_write(interp_t *in, uint8_t *at, const basic_string_t *s, uint32_t line);
+void     pointer_check(interp_t *in, uint64_t address, uint64_t size, uint32_t line);
+uint8_t *pointer_peeked(interp_t *in, uint64_t address, uint64_t size);
+place_t  pointer_place(interp_t *in, const ast_node_t *node);
+cell_t   pointer_address(interp_t *in, const ast_node_t *node);
+cell_t   pointer_arithmetic(interp_t *in, const ast_node_t *node);
+cell_t   zstring_read(interp_t *in, const uint8_t *at, uint32_t line);
+void     zstring_write(interp_t *in, uint8_t *at, const basic_string_t *s, uint32_t line);
 
 /* record.c */
 cell_t          record_fields(interp_t *in, const symbol_t *type, uint32_t line);

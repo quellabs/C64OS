@@ -30,8 +30,8 @@ static const char help_text[] =
     "VALINT VALLNG VALUINT VALULNG CBYTE CUBYTE CSHORT CUSHORT CINT CUINT CLNG\n"
     "CULNG CLNGINT CULNGINT CSNG CDBL CSIGN CUNSG CAST IIF\n"
     "CHR ASC HEX OCT BIN LBOUND UBOUND CSRLIN POS RGB POINT PEEK PEEK32 FRE\n"
-    "INKEY TIME TIMER ERR ERL EOF LOF FREEFILE DIR CURDIR FILEEXISTS MKDIR\n"
-    "RMDIR KILL NAME FILECOPY\n";
+    "INKEY TIME TIMER ERR ERL EOF LOF FREEFILE DIR CURDIR COMMAND FILEEXISTS\n"
+    "MKDIR RMDIR KILL NAME FILECOPY\n";
 
 /**
  * COLOR fg, bg: the text colours; one left out stays as it is.
@@ -110,7 +110,8 @@ double interp_locate(interp_t *in, const ast_node_t *node) {
 
 /**
  * POKE and POKE32: writes a byte, or 32 bits, to the memory BASIC may
- * reach.
+ * reach. POKE's value becomes a UBYTE as fbc converts it (300 is 44);
+ * POKE32's must fit 32 bits.
  *
  * @param in    the interpreter
  * @param node  the COMMAND
@@ -119,9 +120,8 @@ static void poke(interp_t *in, const ast_node_t *node) {
     int64_t  address = eval_integer(in, required(in, node, 0));
     int64_t  value   = eval_integer(in, required(in, node, 1));
     uint32_t size    = node->op == TOK_POKE ? 1 : 4;
-    bool     fits =
-        size == 1 ? value >= 0 && value <= 255 : value >= -2147483648LL && value <= 4294967295LL;
-    uint8_t *p = address < 0 ? NULL : in->io->memory(in->io, (uint64_t)address, size);
+    bool     fits    = size == 1 || (value >= -2147483648LL && value <= 4294967295LL);
+    uint8_t *p       = address < 0 ? NULL : pointer_peeked(in, (uint64_t)address, size);
     if (!fits || !p) {
         interp_raise(in, BASIC_ERR_ILLEGAL_FUNCTION_CALL, node->line);
     }

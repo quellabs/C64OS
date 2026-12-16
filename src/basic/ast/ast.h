@@ -440,6 +440,8 @@ enum {
                                   UBYTE, where it meets a number (pointer_byte) */
     AST_INITIALIZER = 1 << 18, /* a RECORD written (values), as a starting value; a CONVERT
                                   written TYPE<type> value, which converts as a starting value */
+    AST_PEEKED      = 1 << 18, /* a DEREF that PEEK(type, a) or POKE type, a, v stands for:
+                                  it may reach screen memory too (pointer_place) */
     AST_KEYWORD     = 1 << 19, /* a field's DECL named as a keyword */
     AST_CONSTRUCTOR = 1 << 20, /* a SUB or DECLARE that is a CONSTRUCTOR */
     AST_DESTRUCTOR  = 1 << 21, /* a SUB or DECLARE that is a DESTRUCTOR */

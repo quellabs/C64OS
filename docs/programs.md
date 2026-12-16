@@ -21,7 +21,7 @@ a **fixed address**; unlike it, the program can use all the RAM there is:
 The program runs in **ring 3**. It can reach its own image, its stack, the
 jump table and screen memory (registers, text memory, bitmap); kernel
 memory, the framebuffer and BASIC (the BASIC area at `0x01000000` and its
-"ROM" at `0x02000000`, both shut off while a program runs) are out of reach. Privileged instructions
+"ROM" at `0x08000000`, both shut off while a program runs) are out of reach. Privileged instructions
 (`hlt`, `cli`, `in`/`out`, ...) end the program with `?PROTECTION ERROR`.
 When the program ends, its memory is freed.
 
@@ -278,7 +278,7 @@ if (!buffer) {
 k_mem_grow(-64 * 1024);                /* give it back */
 ```
 
-The BASIC area (`0x01000000`, 16 MiB) is not part of this: it belongs to
+The BASIC area (`0x01000000`, 64 MiB) is not part of this: it belongs to
 BASIC, which divides it up itself, and programs cannot reach it.
 
 ## Running a program from a program
@@ -291,7 +291,7 @@ program gets its own file handles; the caller's stay open meanwhile.
 
 There is only one program at a time on a screen, so a `.PRG` cannot start another: it gets
 `KERNAL_ERR_BUSY`. `k_run` is there for BASIC, which runs from its own
-memory outside the program area (its "ROM" at `0x02000000`, see
+memory outside the program area (its "ROM" at `0x08000000`, see
 memory-map.md) and starts programs this way.
 
 ## Writing a program

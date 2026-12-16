@@ -12,16 +12,16 @@
 #define LINE_MAX 1024 /* as KERNAL_READLINE's limit: a line may run over several screen rows */
 
 #define BASIC_AREA 0x01000000ULL
-#define BASIC_SIZE 0x01000000ULL /* 16 MiB */
+#define BASIC_SIZE 0x04000000ULL /* 64 MiB */
 
 static session_t session;
 
-/* The BASIC area's parts; the heap gets the rest, about 9 MiB. */
+/* The BASIC area's parts; the heap gets the rest, about 24 MiB. */
 static const session_sizes_t sizes = {
-    .symbols = 0x00080000, /* 512 KiB */
-    .line    = 0x00100000, /* 1 MiB */
-    .text    = 0x00200000, /* 2 MiB */
-    .program = 0x00400000, /* 4 MiB */
+    .symbols = 0x00400000, /* 4 MiB */
+    .line    = 0x00400000, /* 4 MiB */
+    .text    = 0x00800000, /* 8 MiB */
+    .program = 0x01800000, /* 24 MiB */
 };
 
 /**

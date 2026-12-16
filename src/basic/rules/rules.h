@@ -76,6 +76,8 @@ ast_node_t *rule_expression(parser_t *p);
 ast_node_t *rule_primary(parser_t *p);
 ast_node_t *rule_prefixed(parser_t *p);
 ast_node_t *rule_swap(parser_t *p);
+ast_node_t *rule_peek(parser_t *p);
+ast_node_t *rule_poke(parser_t *p);
 ast_node_t *rule_mid(parser_t *p);
 ast_node_t *rule_lset(parser_t *p);
 ast_node_t *rule_erase(parser_t *p);

@@ -134,13 +134,16 @@ rather than keywords: `BEEP`, `BIN`, `CHDIR`, `CLS`, `CSRLIN`, `CURDIR`, `DIR`,
 `INP`, `KILL`, `LEFT`, `LOC`, `LOCATE`, `LOF`,
 `MKDIR`, `MULTIKEY`, `OCT`, `OUT`, `PCOPY`, `PMAP`, `POS`, `RANDOMIZE`, `RIGHT`, `RMDIR`, `RND`, `RUN`,
 `SCREENCOPY`, `SCREENINFO`, `SCREENLIST`, `SCREENLOCK`, `SCREENPTR`, `SCREENRES`,
-`SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`, `SETMOUSE`,
+`SCREENSET`, `SCREENSYNC`, `SCREENUNLOCK`, `SETMOUSE`, `COMMAND`,
 `SLEEP`, `SPACE`, `TIME`, `TIMER`, `VAL`,
 `VALINT`, `VALLNG`, `VALUINT`, `VALULNG` and `WAIT`. Their
 names are free for fields, member procedures, `TYPE`s and labels; inside
 a `TYPE`'s member procedures such a member hides the built-in
 (`left` is the field). A variable, `CONST` or parameter of such a name
-is `?DUPLICATED DEFINITION ERROR`. `BIN`, `DIR`, `GETMOUSE`, `HEX`, `IMAGEINFO`, `LEFT`, `OCT`,
+is `?DUPLICATED DEFINITION ERROR`, except in a `TYPE`'s member procedure,
+where FreeBASIC looks names up in the `TYPE` first: there a parameter
+or variable may be named `left` or `command`, and hides the built-in in
+that procedure. `BIN`, `DIR`, `GETMOUSE`, `HEX`, `IMAGEINFO`, `LEFT`, `OCT`,
 `POS`, `RIGHT`, `SCREENINFO`, `SLEEP` and the `VAL` functions are
 overloaded: a `SUB` or
 `FUNCTION` of the program of that name is one more overload, which a call
@@ -2515,11 +2518,14 @@ instead.
 
 | Statement / function | Does |
 |---|---|
-| `POKE addr, byte` / `PEEK(addr)` | writes / reads a byte |
+| `POKE addr, byte` / `PEEK(addr)` | writes / reads a byte (the value becomes a `UBYTE`, as in FreeBASIC: 300 is 44) |
+| `POKE type, addr, value` / `PEEK(type, addr)` | writes / reads a value of any type, a record's too: `*CAST(type PTR, addr)`, as in FreeBASIC (`POKE ULONG, &H10000, &H41`) |
 | `POKE32 addr, value` / `PEEK32(addr)` | writes / reads 32 bits |
 
 Only the BASIC area and screen memory can be reached (as at today's
-`READY.`); anything else is `?ILLEGAL FUNCTION CALL ERROR`. BASIC keeps its
+`READY.`); anything else is `?ILLEGAL FUNCTION CALL ERROR`, and with a
+type, as for any pointer, `?ILLEGAL ADDRESS ERROR` (`?NULL POINTER
+ACCESS ERROR` at 0). BASIC keeps its
 own variables in memory it manages itself; `PEEK` and `POKE` are mainly
 for the screen. A native program started with `RUN` cannot reach the BASIC
 area: it is shut off while the program runs.
@@ -3080,7 +3086,10 @@ DECLARED ERROR`), and cannot be declared again or `#define`d
 (`?DUPLICATED DEFINITION ERROR`); `#ifdef __FB_ARGC__` holds.
 `__FB_ARGV__`, a `ZSTRING PTR PTR` alike, points to the arguments, here
 only the program's name, `*__FB_ARGV__[0]` (its file's, `"GAME.BAS"`),
-and a 0 after it, in memory the program took. `defined` is a
+and a 0 after it, in memory the program took. `COMMAND(n)` gives the
+same as text, as FreeBASIC's does: `COMMAND(0)` the program's name,
+`COMMAND(1)` and up an argument, `COMMAND` or `COMMAND(-1)` all of them,
+all `""` here. `defined` is a
 keyword in a program too, as in FreeBASIC: `DIM defined` is
 `?DUPLICATED DEFINITION ERROR`, `PRINT defined(a)` `?EXPECTED
 END-OF-LINE ERROR`.
@@ -3691,7 +3700,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 ## How it works
 
 - **BASIC is a "ROM"**: a program loaded with the KERNAL at start-up
-  (`\BASIC` on the boot volume) at its own address, `0x02000000` (see
+  (`\BASIC` on the boot volume) at its own address, `0x08000000` (see
   [memory-map.md](memory-map.md)), using only the KERNAL jump table, like
   any `.PRG`. The kernel knows nothing of the language. As BASIC is
   outside the program area, `RUN` can start a `.PRG` there and come back.
@@ -3702,7 +3711,7 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
   program starts. The interpreter then runs the checked tree directly,
   every name already bound to its variable, instead of reading the text
   line by line as the C64 did.
-- **The BASIC area** (`0x01000000`, 16 MiB) holds the loaded text, the
+- **The BASIC area** (`0x01000000`, 64 MiB) holds the loaded text, the
   translated program, variables, arrays and strings, managed by BASIC
   itself (see memory-map.md for its layout).
 - **Drives, files, graphics and native programs** go through the KERNAL's

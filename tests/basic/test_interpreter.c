@@ -15,8 +15,8 @@
 #include "shared/keys.h"
 
 /* What a program runs with. */
-static uint8_t       tree_memory[4 * 1024 * 1024]; /* as main.c gives a program */
-static uint8_t       symbol_memory[512 * 1024];
+static uint8_t       tree_memory[24 * 1024 * 1024]; /* as main.c gives a program */
+static uint8_t       symbol_memory[4 * 1024 * 1024]; /* as main.c gives them */
 static uint8_t       heap_memory[1024 * 1024] __attribute__((aligned(16)));
 static basic_error_t errors;
 static heap_t        heap;
@@ -90,7 +90,7 @@ static void include_file(preprocessor_t *pp, const char *name, uint32_t length, 
 static ast_node_t *check(const char *src, bool prompt, ast_arena_t *arena, parser_t *p,
                          semantic_t *s) {
     static preprocessor_t pp;
-    static char           text[512 * 1024];
+    static char           text[8 * 1024 * 1024]; /* as main.c gives the text */
     uint32_t              length = (uint32_t)strlen(src);
     errors.position              = NULL;
     if (!prompt) {
@@ -2610,7 +2610,9 @@ static void test_machine(void) {
                  "<B00AAAA>9\n") == 0);
     CHECK(prints("SLEEP 100: PRINT TIMER > 0", "-1\n"));
     CHECK(stops("POKE 0, 1", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
-    CHECK(stops("POKE &H1000, 256", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
+    CHECK(prints("POKE &H1000, 300: PRINT PEEK(&H1000); : POKE &H1000, -1: PRINT PEEK(&H1000)",
+                 "44255\n"));
+    CHECK(stops("POKE32 &H1000, &H100000000", BASIC_ERR_ILLEGAL_FUNCTION_CALL, 1));
     CHECK(prints("LOCATE 100, 1: PRINT ERR", " 0\n"));
 
     /* STOP stops a program, even a loop that runs no statements. */
@@ -6346,6 +6348,86 @@ static void test_lset_other_types(void) {
                 "DIM s AS STRING * 4 = \"abc\"\n"
                 "LSET s, va",
                 BASIC_ERR_INVALID_DATA_TYPES, 6));
+}
+
+/**
+ * Tests PEEK and POKE with a type, as fbc has them: *CAST(type PTR,
+ * address), of any type, records too, in a variable or in screen memory.
+ */
+static void test_typed_peek_poke(void) {
+    CHECK(prints("DIM x AS ULONG\n"
+                 "POKE ULONG, @x, &H12345678\n"
+                 "PRINT HEX(x); \" \"; HEX(PEEK(@x)); \" \"; HEX(PEEK(USHORT, @x))\n"
+                 "POKE SINGLE, @x, 1.5\n"
+                 "PRINT PEEK(SINGLE, @x)\n"
+                 "POKE UBYTE, @x, 300\n"
+                 "PRINT PEEK(UBYTE, @x)",
+                 "12345678 78 5678\n"
+                 " 1.5\n"
+                 "44\n"));
+    CHECK(prints("TYPE P2\n"
+                 "  a AS SHORT\n"
+                 "  b AS SHORT\n"
+                 "END TYPE\n"
+                 "DIM x AS ULONG = &H12345678\n"
+                 "DIM r AS P2 = PEEK(P2, @x)\n"
+                 "PRINT HEX(r.a); \" \"; HEX(PEEK(P2, @x).b)\n"
+                 "r.a = 1\n"
+                 "POKE P2, @x, r\n"
+                 "PRINT HEX(x)\n"
+                 "DIM pp AS LONG PTR = @x\n"
+                 "POKE LONG PTR, @pp, 0\n"
+                 "PRINT pp = 0",
+                 "5678 1234\n"
+                 "12340001\n"
+                 "-1\n"));
+    CHECK(prints("POKE ULONG, &H10000, &H41\n"
+                 "PRINT PEEK(&H10000); PEEK(ULONG, &H10000) = &H41",
+                 "65-1\n"));
+    CHECK(stops("POKE ULONG, 0, 1", BASIC_ERR_NULL_POINTER_ACCESS, 1));
+    CHECK(stops("PRINT PEEK(LONG, 8)", BASIC_ERR_ILLEGAL_ADDRESS, 1));
+}
+
+/**
+ * Tests COMMAND, fbc's run-time function for the program's arguments: a
+ * program run here has none, and a program not run from a file no name
+ * (NAMES.BAS in test_session has one). Its name is no variable's or
+ * parameter's, as for the other run-time functions.
+ */
+static void test_command(void) {
+    CHECK(prints("PRINT \"[\"; COMMAND; \"][\"; COMMAND(0); \"][\"; COMMAND(1); \"][\";"
+                 " COMMAND(-1); \"]\"",
+                 "[][][][]\n"));
+    CHECK(stops("DIM command AS LONG", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+    CHECK(stops("SUB f (command AS LONG)\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 1));
+}
+
+/**
+ * Tests the names of a member procedure's parameters and variables: fbc
+ * looks them up in the TYPE first, so they may be a run-time procedure's
+ * (left, command, timer), which they hide there; elsewhere that name is
+ * still the procedure's.
+ */
+static void test_member_names(void) {
+    CHECK(prints("TYPE A\n"
+                 "  x AS LONG\n"
+                 "  DECLARE SUB G (left AS LONG, command AS STRING)\n"
+                 "  DECLARE FUNCTION H () AS LONG\n"
+                 "END TYPE\n"
+                 "SUB A.G (left AS LONG, command AS STRING)\n"
+                 "  PRINT left; \" \"; command\n"
+                 "END SUB\n"
+                 "FUNCTION A.H () AS LONG\n"
+                 "  DIM right AS LONG = 7\n"
+                 "  DIM timer AS LONG = 2\n"
+                 "  RETURN right * timer\n"
+                 "END FUNCTION\n"
+                 "DIM q AS A\n"
+                 "q.G(1, \"c\")\n"
+                 "PRINT q.H(); \" \"; LEFT(\"abc\", 2)",
+                 " 1 c\n"
+                 " 14 ab\n"));
+    CHECK(stops("SUB f ()\n  DIM left AS LONG\nEND SUB", BASIC_ERR_DUPLICATED_DEFINITION, 2));
 }
 
 /**
@@ -31097,6 +31179,9 @@ void test_interpreter(void) {
     test_union_errors();
     test_lset_other_types();
     test_error_names();
+    test_typed_peek_poke();
+    test_command();
+    test_member_names();
     test_fb_argv();
     test_screen_pointer();
     test_screen_arguments();

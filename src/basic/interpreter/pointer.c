@@ -42,8 +42,37 @@ void pointer_check(interp_t *in, uint64_t address, uint64_t size, uint32_t line)
 place_t pointer_place(interp_t *in, const ast_node_t *node) {
     cell_t   pointer = eval(in, node->a);
     uint64_t address = (uint64_t)numeric_value(pointer, TOK_UINTEGER).whole;
-    pointer_check(in, address, node->symbol->size, node->line);
+    uint64_t size    = node->symbol->size;
+
+    /* PEEK and POKE with a type reach what they do without one. */
+    uint8_t *peeked = (node->flags & AST_PEEKED) ? pointer_peeked(in, address, size) : NULL;
+    if (peeked) {
+        return place_at(peeked, node->symbol);
+    }
+    pointer_check(in, address, size, node->line);
     return place_at((uint8_t *)(uintptr_t)address, node->symbol);
+}
+
+/**
+ * The memory PEEK and POKE reach at an address: the program's own, as a
+ * pointer reaches it (pointer_check), or the BASIC area and screen
+ * memory, which the machine finds (the tests' machine keeps them
+ * elsewhere).
+ *
+ * @param in       the interpreter
+ * @param address  the address
+ * @param size     how many bytes
+ * @return         where they are, or NULL if they cannot be reached
+ */
+uint8_t *pointer_peeked(interp_t *in, uint64_t address, uint64_t size) {
+    if (address == 0) {
+        return NULL;
+    }
+    if (heap_owns(in->heap, (const void *)(uintptr_t)address, size)
+        || graphics_holds(in, address, size)) {
+        return (uint8_t *)(uintptr_t)address;
+    }
+    return in->io->memory(in->io, address, size);
 }
 
 /**

@@ -669,7 +669,11 @@ static ast_node_t *declaration(parser_t *p, bool member, bool rtti) {
  * @return      its DECLARE node
  */
 ast_node_t *rule_member_declaration(parser_t *p, bool rtti) {
-    return declaration(p, true, rtti);
+    p->member        = true;
+    ast_node_t *node = declaration(p, true, rtti);
+    p->member        = false;
+    p->hidden        = NULL;
+    return node;
 }
 
 /**
@@ -785,6 +789,7 @@ static ast_node_t *special_head(parser_t *p, token_t t) {
     node->line  = t.line;
     node->flags = t.type == TOK_CONSTRUCTOR ? AST_CONSTRUCTOR : AST_DESTRUCTOR;
     node->d     = qualifier(p, node, outer);
+    p->member   = true;
     special_parameters(p, node, t);
     return node;
 }
@@ -938,6 +943,7 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
         rule_expect_unsuffixed(p, t.type);
         node       = procedure_name(p, t.type);
         node->line = t.line;
+        p->member  = node->d && parser_find_type(p, node->d); /* SUB T.m's parameters */
         procedure_attributes(p, node);
         node->a = rule_parameters(p);
     }
@@ -971,6 +977,8 @@ static ast_node_t *procedure(parser_t *p, uint32_t prefix) {
     p->routine             = NULL;
     p->all_static          = false;
     p->owner               = NULL;
+    p->member              = false;
+    p->hidden              = NULL;
     node->number           = lexer_peek(&p->lx).line; /* where fbc reports what it lacks */
     parser_end_block(p, end, unclosed, node->line);
     return node;

@@ -3,7 +3,7 @@
 '
 ' The views are drawn into a screen buffer (tvCh, tvFg, tvBg); tvScreenShow
 ' puts on the screen the cells that changed since it last did. On SIXTYFOUR
-' OS the screen is text mode: the cells go into text memory with POKE32
+' OS the screen is text mode: the cells go into text memory with POKE ULONG
 ' (docs/memory-map.md), and the text and cursor the program found there
 ' are put back when it ends. Under FreeBASIC on a PC the program opens a
 ' window of 80 by 50 cells of the 8x8 font, and the cells are drawn into
@@ -106,18 +106,18 @@ SUB tvScreenBegin ()
     tvSavedRow = CSRLIN() - 1
     REDIM tvSavedCells(0 TO tvScreenWidth * tvScreenHeight * 3 - 1)
     FOR i AS LONG = 0 TO tvScreenWidth * tvScreenHeight - 1
-        tvSavedCells(3 * i)     = PEEK32(tvTextMemory + 16 * i)
-        tvSavedCells(3 * i + 1) = PEEK32(tvTextMemory + 16 * i + 4)
-        tvSavedCells(3 * i + 2) = PEEK32(tvTextMemory + 16 * i + 8)
+        tvSavedCells(3 * i)     = PEEK(ULONG, tvTextMemory + 16 * i)
+        tvSavedCells(3 * i + 1) = PEEK(ULONG, tvTextMemory + 16 * i + 4)
+        tvSavedCells(3 * i + 2) = PEEK(ULONG, tvTextMemory + 16 * i + 8)
     NEXT
 END SUB
 
 ' Puts back the text and cursor the program found.
 SUB tvScreenEnd ()
     FOR i AS LONG = 0 TO tvScreenWidth * tvScreenHeight - 1
-        POKE32 tvTextMemory + 16 * i, tvSavedCells(3 * i)
-        POKE32 tvTextMemory + 16 * i + 4, tvSavedCells(3 * i + 1)
-        POKE32 tvTextMemory + 16 * i + 8, tvSavedCells(3 * i + 2)
+        POKE ULONG, tvTextMemory + 16 * i, tvSavedCells(3 * i)
+        POKE ULONG, tvTextMemory + 16 * i + 4, tvSavedCells(3 * i + 1)
+        POKE ULONG, tvTextMemory + 16 * i + 8, tvSavedCells(3 * i + 2)
     NEXT
     LOCATE tvSavedRow + 1, tvSavedCol + 1, 1
 END SUB
@@ -127,9 +127,9 @@ END SUB
 SUB tvScreenShow ()
     FOR i AS LONG = 0 TO tvScreenWidth * tvScreenHeight - 1
         IF tvCh(i) <> tvShownCh(i) ORELSE tvFg(i) <> tvShownFg(i) ORELSE tvBg(i) <> tvShownBg(i) THEN
-            POKE32 tvTextMemory + 16 * i, tvCh(i)
-            POKE32 tvTextMemory + 16 * i + 4, tvFg(i)
-            POKE32 tvTextMemory + 16 * i + 8, tvBg(i)
+            POKE ULONG, tvTextMemory + 16 * i, tvCh(i)
+            POKE ULONG, tvTextMemory + 16 * i + 4, tvFg(i)
+            POKE ULONG, tvTextMemory + 16 * i + 8, tvBg(i)
             tvShownCh(i) = tvCh(i)
             tvShownFg(i) = tvFg(i)
             tvShownBg(i) = tvBg(i)
