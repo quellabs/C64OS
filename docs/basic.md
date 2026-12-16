@@ -3893,17 +3893,19 @@ FreeBASIC means to do. These bugs have been reported to FreeBASIC
 - `REDIM` alone is `?EXPECTED IDENTIFIER ERROR` on its own line; fbc
   reports EXPECTED VAR-LEN ARRAY on the next line.
 - `WINDOW` without `SCREEN` counts y up, also after a `WINDOW SCREEN`;
-  fbc's counts it down until `WINDOW` alone. Not reported yet.
+  fbc's counts it down until `WINDOW` alone.
 - `CLS`, and `VIEW` with a fill, put the last point on the view's middle
   pixel; fbc's counts the middle from the screen's corner, and in pixels
-  under a window, which misplaces it after `VIEW` or `WINDOW`. Not
-  reported yet.
+  under a window, which misplaces it after `VIEW` or `WINDOW`.
 - `DRAW`'s `P` paints at the pen's pixel under a window too; fbc's maps
-  the pen through the window, which `DRAW`'s lines do not. Not reported
-  yet.
+  the pen through the window, which its direction commands' lines do
+  not.
+- `DRAW`'s `M` draws in pixels under a window too, as the other commands
+  do; fbc's maps its line through the window, but not the pen, so the
+  line does not join the next.
 - `VIEW (-32768, 0)-(0, 0)` sets a view, as any corners do; fbc's takes
   corners whose bits together make -32768 as none given and resets the
-  view. Not reported yet.
+  view.
 - `DATEVALUE("Dec 31, 99")` is 31 December 1999, as `"12/31/99"` and
   `"31 Dec 99"` are; fbc counts the space after the comma as a digit of
   the year and reads the year 99.
