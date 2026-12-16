@@ -494,6 +494,26 @@ static int64_t graphics_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t
 }
 
 /**
+ * KERNAL_TEXT_GET: a cell of the text the program prints to, text memory
+ * or, in a bitmap mode, the work page's text (the cell BASIC's SCREEN
+ * function reads).
+ *
+ * @param col  the column, from 0
+ * @param row  the row, from 0
+ * @param out  the program's screen_cell_t to fill in
+ * @return     0, or KERNAL_ERR_BAD_ARGUMENT for a cell off the grid or a
+ *             pointer the program cannot write
+ */
+static int64_t text_get(uint64_t col, uint64_t row, uint64_t out) {
+    if (col >= video_cols() || row >= video_rows()
+        || !user_memory(out, sizeof(screen_cell_t), true)) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    *(screen_cell_t *)(uintptr_t)out = video_get((uint32_t)col, (uint32_t)row);
+    return 0;
+}
+
+/**
  * Does what a system call asks.
  *
  * @param number  which KERNAL function (enum kernal_call)
@@ -582,6 +602,8 @@ static uint64_t do_call(uint64_t number, uint64_t a1, uint64_t a2, uint64_t a3, 
     case KERNAL_TEXT_CLEAR:
         return console_clear_rows((uint32_t)a1, (uint32_t)a2) ? 0
                                                               : (uint64_t)KERNAL_ERR_BAD_ARGUMENT;
+    case KERNAL_TEXT_GET:
+        return (uint64_t)text_get(a1, a2, a3);
     default:
         return FAILED;
     }

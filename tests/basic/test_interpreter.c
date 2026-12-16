@@ -7203,6 +7203,43 @@ static void test_view_window(void) {
 }
 
 /**
+ * Tests SCREEN as a function: SCREEN(row, column) the character there,
+ * with a flag its colours as fbc gives them (text mode's numbers, 8-bit
+ * palette numbers, 16-bit colours widened, 32-bit ones as given), 0 off
+ * the screen; SCREEN alone the pages, as SCREENSET(); fbc's parse errors.
+ */
+static void test_screen_cells(void) {
+    /* Text mode: the colours' numbers, or of an RGB colour itself. */
+    CHECK(prints("COLOR 14, 1\nLOCATE 3, 5: PRINT \"Hi\";\nCOLOR &H123456, 7\n"
+                 "LOCATE 4, 1: PRINT \"z\";\nCOLOR 7, 0\nLOCATE 6, 1\n"
+                 "PRINT SCREEN(3, 5); SCREEN(3, 5, 1); SCREEN(3, 6, 2); SCREEN(4, 1, 1); "
+                 "SCREEN(4, 1, 2); SCREEN(99, 1); SCREEN(0, 1); SCREEN()",
+                 "<FFFF55/0000AA>Hi<123456/AAAAAA>z<AAAAAA/000000>"
+                 "72303011930461118481000-1\n"));
+
+    /* Graphics modes, as fbc gives them (checked with fbc's GFX_NULL). */
+    CHECK(prints("DIM AS LONG a, b, c, d, e, f, g, h\n"
+                 "SCREENRES 320, 200, 32\nCOLOR RGB(1, 2, 3), &H00405060\n"
+                 "LOCATE 1, 1: PRINT \"Q\";\n"
+                 "a = SCREEN(1, 1): b = SCREEN(1, 1, 1): c = SCREEN(1, 1, 2)\n"
+                 "SCREENRES 320, 200, 16\nCOLOR RGB(255, 128, 7), 0\n"
+                 "LOCATE 1, 1: PRINT \"Q\";\nd = SCREEN(1, 1, 1): e = SCREEN(1, 1, 2)\n"
+                 "SCREENRES 320, 200, 8, 2\nCOLOR 14, 3\nLOCATE 2, 3: PRINT \"R\";\n"
+                 "f = SCREEN(2, 3, 1): g = SCREEN(2, 3): h = SCREEN\nSCREEN 0\n"
+                 "PRINT a; HEX(b); \" \"; HEX(c); \" \"; HEX(d); \" \"; HEX(e); f; g; h",
+                 "<GFX 320x200x32><MODE 1><FFFFFFFF/FF000000><FF010203/405060>Q"
+                 "<GFX 320x200x16><MODE 1><FFFFFF/000000><FFFF8007/000000>Q"
+                 "<GFX 320x200x8><PAGES 2><MODE 1><00000F/000000><00000E/000003>R"
+                 "<MODE 0><FFFFFF/000000> 81FF010203 405060 FFFF8200 FF000000 782 82 0\n"));
+
+    /* fbc's errors: a row alone, a value left out, no value after "(". */
+    CHECK(stops("PRINT SCREEN(1)", BASIC_ERR_EXPECTED_COMMA, 1));
+    CHECK(stops("PRINT SCREEN(1, )", BASIC_ERR_EXPECTED_EXPRESSION, 1));
+    CHECK(stops("PRINT SCREEN(, 1)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+    CHECK(stops("PRINT SCREEN(1, 2, 3, 4)", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 1));
+}
+
+/**
  * Tests the bitmap's pages: SCREENSET draws on one page and shows another,
  * SCREENCOPY, FLIP and PCOPY copy the work page onto the visible one, and
  * their values and failures are fbc's.
@@ -31329,6 +31366,7 @@ void test_interpreter(void) {
     test_screen_pointer();
     test_screen_arguments();
     test_pages();
+    test_screen_cells();
     test_view_window();
     test_view_print();
     test_ports();

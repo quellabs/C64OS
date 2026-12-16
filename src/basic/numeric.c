@@ -313,6 +313,7 @@ token_type_t numeric_builtin(token_type_t function, token_type_t arg) {
         return TOK_SINGLE;
     case TOK_POINT:
     case TOK_PEEK32:
+    case TOK_SCREEN:
         return TOK_ULONG;
     case TOK_FRE:
     case TOK_ALLOCATE:

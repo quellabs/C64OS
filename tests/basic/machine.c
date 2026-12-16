@@ -43,6 +43,8 @@ static gfx_surface_t bitmap; /* page 0, over pixels, once a size is set */
 static uint32_t      pages, work_page, visible_page;
 static bool          shown;  /* the bitmap is shown, not text */
 static uint32_t      back;   /* the background colour, which CLS fills with */
+static uint32_t      fore;   /* the text colour */
+static screen_cell_t tint[SCREEN_ROWS][SCREEN_COLS]; /* the colours of grid's characters */
 static uint32_t    palette[256];
 
 /**
@@ -60,10 +62,25 @@ static gfx_surface_t page_surface(uint32_t page) {
 }
 
 /**
+ * Blanks rows of the pretend screen, in the text colours.
+ *
+ * @param top    the first row
+ * @param count  how many
+ */
+static void blank_rows(int top, int count) {
+    memset(grid[top], ' ', (size_t)count * sizeof grid[0]);
+    for (int r = top; r < top + count; r++) {
+        for (int c = 0; c < SCREEN_COLS; c++) {
+            tint[r][c] = (screen_cell_t){ .ch = ' ', .fg = fore, .bg = back };
+        }
+    }
+}
+
+/**
  * Empties the pretend screen's characters.
  */
 static void clear_grid(void) {
-    memset(grid, ' ', sizeof grid);
+    blank_rows(0, SCREEN_ROWS);
 }
 
 /**
@@ -79,7 +96,9 @@ static void next_row(void) {
     }
     memmove(grid[view_top], grid[view_top + 1],
             (size_t)(view_bottom - view_top) * sizeof grid[0]);
-    memset(grid[view_bottom], ' ', SCREEN_COLS);
+    memmove(tint[view_top], tint[view_top + 1],
+            (size_t)(view_bottom - view_top) * sizeof tint[0]);
+    blank_rows(view_bottom, 1);
 }
 
 /**
@@ -99,6 +118,7 @@ static void io_write(basic_io_t *io, const char *text, uint32_t length) {
             continue;
         }
         grid[row][col] = text[i];
+        tint[row][col] = (screen_cell_t){ .ch = (unsigned char)text[i], .fg = fore, .bg = back };
         if (++col == SCREEN_COLS) {
             next_row();
         }
@@ -366,7 +386,7 @@ static int64_t io_text_clear(basic_io_t *io, uint32_t top, uint32_t bottom) {
     col = 0;
     row = (int)top;
     note("<CLS %u-%u>", top, bottom, 0);
-    memset(grid[top], ' ', (size_t)(bottom - top + 1) * sizeof grid[0]);
+    blank_rows((int)top, (int)(bottom - top + 1));
     col = 0;
     row = (int)top;
     return 0;
@@ -383,6 +403,26 @@ static void io_screen_size(basic_io_t *io, int *c, int *r) {
     (void)io;
     *c = SCREEN_COLS;
     *r = SCREEN_ROWS;
+}
+
+/**
+ * A cell of the pretend screen: a character printed there, in the colours
+ * it was printed in.
+ *
+ * @param io    the machine
+ * @param c     the column, from 0
+ * @param r     the row, from 0
+ * @param cell  receives the cell
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT off the screen
+ */
+static int64_t io_text_get(basic_io_t *io, uint32_t c, uint32_t r, screen_cell_t *cell) {
+    (void)io;
+    if (c >= SCREEN_COLS || r >= SCREEN_ROWS) {
+        return KERNAL_ERR_BAD_ARGUMENT;
+    }
+    *cell    = tint[r][c];
+    cell->ch = (unsigned char)grid[r][c];
+    return 0;
 }
 
 /**
@@ -410,6 +450,7 @@ static void io_clear(basic_io_t *io) {
  */
 static void io_colors(basic_io_t *io, uint32_t fg, uint32_t bg) {
     (void)io;
+    fore = fg;
     back = bg;
     note("<%06X/%06X>", fg, bg, 0);
 }
@@ -831,6 +872,7 @@ basic_io_t machine_io = {
     .text_view   = io_text_view,
     .text_clear  = io_text_clear,
     .colors      = io_colors,
+    .text_get    = io_text_get,
     .border      = io_border,
     .ticks       = io_ticks,
     .waiting     = io_waiting,
@@ -880,6 +922,8 @@ basic_io_t machine_io = {
  */
 void machine_reset(void) {
     machine_clear_output();
+    fore = 0xFFFFFF;
+    back = 0;
     clear_grid();
     col = row  = 0;
     view_top    = 0;

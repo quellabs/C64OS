@@ -792,6 +792,9 @@ cell_t call_builtin(interp_t *in, const ast_node_t *node) {
     if (node->op == TOK_SCREENSET) {
         return pages_set(in, node);
     }
+    if (node->op == TOK_SCREEN) {
+        return node->a ? graphics_read_cell(in, node) : pages_set(in, node);
+    }
     if (node->op == TOK_SCREENCOPY || node->op == TOK_FLIP || node->op == TOK_PCOPY) {
         return pages_copy(in, node);
     }

@@ -140,6 +140,7 @@ own use the table, an entry may still be taken out: docs/kernel-boundary.md.) Th
 | 49 | `k_mouse_get(&mouse)` | where the mouse is, in the bitmap's pixels or in text cells, its wheel and its buttons (`kernal_mouse_t`); `KERNAL_ERR_NO_MOUSE` without one, or if another screen is shown. From then on the pointer shows |
 | 50 | `k_mouse_set(x, y, visible, clip)` | move the mouse (`KERNAL_MOUSE_KEEP`: not), show or hide its pointer (-1: leave it) |
 | 51 | `k_mouse_end()` | take the pointer away, as the end of the program does |
+| 52 | `k_text_get(col, row, &cell)` | a cell of the text the program prints to, its character and colours (`screen_cell_t`): text memory, or in a bitmap mode the work page's text (BASIC's `SCREEN(row, col)`). A cell off the grid is `KERNAL_ERR_BAD_ARGUMENT` |
 
 The KERNAL does not draw: a program draws into the bitmap itself, at
 `SCREEN_BITMAP_BASE`, with the drawing library `src/gfx` (`gfx_plot`,

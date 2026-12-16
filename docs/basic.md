@@ -2197,6 +2197,8 @@ its low byte); the palette starts as FreeBASIC's (the VGA's) and
 | `IMAGEINFO(image, width, height, bpp, pitch, pixels, size)` | an image's facts: see "Images" below |
 | `SCREENLIST(depth)`, `SCREENLIST()` | the real modes of the display (`SHOW DISPLAYS`) in a depth, one a call, as `width SHL 16 OR height`, smallest first: `SCREENLIST(32)` gives the first, `SCREENLIST()` the next, 0 after the last. A `SCREENRES` of another size works too: its bitmap is drawn scaled into the screen |
 | `SCREENPTR` | an `ANY PTR` to the bitmap shown, its top row's first byte: a pixel is at `y * pitch + x * bpp` (`SCREENINFO`). A pointer may reach the bitmap's bytes, no further (`?ILLEGAL ADDRESS ERROR`); 0 in text mode |
+| `SCREEN(row, column [, flag])` | the character at a place of the text printed (of the work page in a graphics mode), from 1; with a `flag` not 0, its colours, as fbc gives them: in text mode the text colour's number plus 16 times the background's; at 8 bits the text colour plus 256 times the background; at 16 and 32 bits the text colour, or with `flag` 2 the background, a 16-bit one widened to 32 bits with alpha `&HFF`, a 32-bit one as `COLOR` gave it. A `ULONG`; 0 off the screen. `SCREEN(1)` is `?EXPECTED ',' ERROR` |
+| `SCREEN`, `SCREEN()` | the pages, as `SCREENSET()` gives them |
 | `CSRLIN`, `POS` | the cursor's row and column |
 | `RGB(r, g, b)` | a colour from red, green and blue parts, 0-255, alpha `&HFF` |
 | `RGBA(r, g, b, a)` | the same with its alpha part |
@@ -3769,7 +3771,8 @@ FreeBASIC reports every file and drive problem from 1005 on as error 3,
 - `SCREENINFO` in text mode gives 0 for the size, where FreeBASIC gives
   the desktop's.
 - In text mode, `COLOR` numbers above 15 are RGB colours (FreeBASIC's
-  text mode has only 16 colours).
+  text mode has only 16 colours). `SCREEN(row, column, 1)` gives such a
+  colour itself, or with flag 2 the background, as at 32 bits.
 - `LSET` of a record into one of another `TYPE` copies the text of a
   `STRING` landing on a `STRING`, where FreeBASIC's copy shares it with
   the source record, so changing one changes or breaks the other.

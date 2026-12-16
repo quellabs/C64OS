@@ -158,6 +158,20 @@ static inline int64_t k_text_clear(uint32_t top, uint32_t bottom) {
 }
 
 /**
+ * Reads a cell of the text the program prints to: text memory, or in a
+ * bitmap mode the text of the work page.
+ *
+ * @param col   the column, from 0
+ * @param row   the row, from 0
+ * @param cell  receives the cell's character and colours
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT for a cell off the grid
+ */
+static inline int64_t k_text_get(uint32_t col, uint32_t row, screen_cell_t *cell) {
+    return KERNAL_FUNCTION(int64_t, KERNAL_TEXT_GET,
+                           (uint32_t, uint32_t, screen_cell_t *))(col, row, cell);
+}
+
+/**
  * Sets the colours for text printed from now on.
  *
  * @param fg  text colour, 0x00RRGGBB (such as K_WHITE)

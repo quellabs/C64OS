@@ -393,6 +393,72 @@ cell_t graphics_list(interp_t *in, const ast_node_t *node) {
 }
 
 /**
+ * A text colour's number among FreeBASIC's 16 text colours.
+ *
+ * @param rgb  the colour, 0x00RRGGBB
+ * @return     0 to 15, or -1 if it is none of them
+ */
+static int text_colour_number(uint32_t rgb) {
+    for (int i = 0; i < GFX_EGA_COLORS; i++) {
+        if (gfx_ega_colors[i] == rgb) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/**
+ * A cell's colours as SCREEN(row, column, flag) gives them. In text mode,
+ * as fbc's console: the text colour's number plus 16 times the
+ * background's; of an RGB colour, which text mode has besides, the text
+ * colour, or with flag 2 the background, as at 32 bits. In a graphics
+ * mode as fbc's fb_GfxReadXY: at 8 bits the text colour plus 256 times
+ * the background, at 16 the 16-bit colour widened to 32 bits with alpha
+ * &HFF, at 32 the colour as given.
+ *
+ * @param in    the interpreter
+ * @param cell  the cell
+ * @param flag  the flag, not 0
+ * @return      the colours
+ */
+static uint32_t cell_colours(const interp_t *in, screen_cell_t cell, int32_t flag) {
+    uint32_t one = flag == 2 ? cell.bg : cell.fg;
+    if (!in->graphics.shown) {
+        int fg = text_colour_number(cell.fg), bg = text_colour_number(cell.bg);
+        return fg >= 0 && bg >= 0 ? (uint32_t)(fg + bg * 16) : one;
+    }
+    switch (in->graphics.surface.depth) {
+    case 8:
+        return cell.fg + (cell.bg << 8);
+    case 16:
+        return gfx_decode(16, gfx_encode(16, one)) | ALPHA;
+    default:
+        return one;
+    }
+}
+
+/**
+ * SCREEN(row, column [, flag]): the character at a place of the text, or
+ * with a flag its colours (cell_colours); 0 off the screen, as fbc.
+ *
+ * @param in    the interpreter
+ * @param node  the BUILTIN: a the row, then the column and the flag
+ * @return      the value, a ULONG
+ */
+cell_t graphics_read_cell(interp_t *in, const ast_node_t *node) {
+    int32_t row  = (int32_t)eval_integer(in, argument(node, 0));
+    int32_t col  = (int32_t)eval_integer(in, argument(node, 1));
+    int32_t flag = argument(node, 2) ? (int32_t)eval_integer(in, argument(node, 2)) : 0;
+
+    screen_cell_t cell;
+    if (row < 1 || col < 1
+        || in->io->text_get(in->io, (uint32_t)col - 1, (uint32_t)row - 1, &cell) != 0) {
+        return cell_whole(TOK_ULONG, 0);
+    }
+    return cell_whole(TOK_ULONG, flag == 0 ? cell.ch : cell_colours(in, cell, flag));
+}
+
+/**
  * Whether bytes are all in the bitmap's pages, SCREENPTR's and the
  * others': the work page is SCREENPTR's now, another may be after
  * SCREENSET.

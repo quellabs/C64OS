@@ -294,6 +294,7 @@ double                         file_exists(interp_t *in, const ast_node_t *node)
 
 /* graphics.c */
 uint32_t rgb_value(interp_t *in, const ast_node_t *node);
+cell_t   graphics_read_cell(interp_t *in, const ast_node_t *node);
 uint32_t colour_value(interp_t *in, const ast_node_t *node);
 void     graphics_text(interp_t *in);
 void     graphics_reset_palette(interp_t *in);

@@ -226,6 +226,20 @@ static void io_colors(basic_io_t *io, uint32_t fg, uint32_t bg) {
 }
 
 /**
+ * Reads a cell of the text printed.
+ *
+ * @param io    the machine
+ * @param col   the column, from 0
+ * @param row   the row, from 0
+ * @param cell  receives the cell
+ * @return      0, or KERNAL_ERR_BAD_ARGUMENT off the grid
+ */
+static int64_t io_text_get(basic_io_t *io, uint32_t col, uint32_t row, screen_cell_t *cell) {
+    (void)io;
+    return k_text_get(col, row, cell);
+}
+
+/**
  * Sets the border colour, in the screen registers.
  *
  * @param io      the machine
@@ -743,6 +757,7 @@ static basic_io_t machine = {
     .text_view   = io_text_view,
     .text_clear  = io_text_clear,
     .colors      = io_colors,
+    .text_get    = io_text_get,
     .border      = io_border,
     .ticks       = io_ticks,
     .clock       = io_clock,
@@ -784,15 +799,17 @@ static basic_io_t machine = {
 };
 
 /**
- * Takes the colours BASIC starts with from the cell under the cursor: the
- * KERNAL has no call to read them.
+ * Takes the colours BASIC starts with from the cell under the cursor.
  */
 static void take_colours(void) {
     int col, row;
     k_cursor_get(&col, &row);
-    const volatile screen_cell_t *cell = &K_SCREEN_TEXT[row * K_SCREEN_REGS->cols + col];
-    machine.fg                         = cell->fg;
-    machine.bg                         = cell->bg;
+
+    screen_cell_t cell;
+    if (k_text_get((uint32_t)col, (uint32_t)row, &cell) == 0) {
+        machine.fg = cell.fg;
+        machine.bg = cell.bg;
+    }
 }
 
 /**

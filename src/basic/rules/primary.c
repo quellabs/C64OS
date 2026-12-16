@@ -103,6 +103,38 @@ static ast_node_t *instr_arguments(parser_t *p, ast_node_t *node) {
 }
 
 /**
+ * Reads the arguments of SCREEN as a function, as fbc's cScreenFunct
+ * does: none, "()", or "(row, column)" with a colour flag after them if
+ * wanted. One alone is EXPECTED ','; where no value starts after the "("
+ * there are none, and ")" must follow.
+ *
+ * @param p     the parser
+ * @param node  the BUILTIN: gets AST_PARENS if there are parentheses
+ * @return      the arguments, as a list; NULL for none
+ */
+static ast_node_t *screen_arguments(parser_t *p, ast_node_t *node) {
+    if (!lexer_optional_match(&p->lx, TOK_PAREN_OPEN, NULL)) {
+        return NULL;
+    }
+    node->flags |= AST_PARENS;
+    if (!rule_starts_operand(p)) {
+        lexer_match(&p->lx, TOK_PAREN_CLOSE);
+        return NULL;
+    }
+
+    ast_list_t list;
+    ast_list_init(&list);
+    ast_list_add(&list, rule_expression(p));
+    lexer_match(&p->lx, TOK_COMMA);
+    ast_list_add(&list, rule_expression(p));
+    if (lexer_optional_match(&p->lx, TOK_COMMA, NULL)) {
+        ast_list_add(&list, rule_expression(p));
+    }
+    lexer_match(&p->lx, TOK_PAREN_CLOSE);
+    return list.first;
+}
+
+/**
  * Reads the fields that follow a record: ".name" for each, with indexes
  * for an array field, as in rooms(i).spot.x or room.exits(2); "->name"
  * for a field of the record a pointer points to, p->x.
@@ -917,6 +949,8 @@ ast_node_t *rule_primary(parser_t *p) {
     node->op         = t.type;
     if (t.type == TOK_INSTR || t.type == TOK_INSTRREV) {
         node->a = lexer_peek(&p->lx).type == TOK_PAREN_OPEN ? instr_arguments(p, node) : NULL;
+    } else if (t.type == TOK_SCREEN) {
+        node->a = screen_arguments(p, node);
     } else {
         node->a = rule_arguments(p, &node->flags);
     }
