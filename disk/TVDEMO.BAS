@@ -1,6 +1,7 @@
 ' TVDEMO.BAS: Turbo Vision in BASIC. A desktop with windows to move,
-' size, zoom and close, a menu bar, a status line, an About dialog and a
-' message box (File, Close all); with the mouse or the keys:
+' size, zoom and close, a menu bar, a status line, an About dialog, a
+' message box (File, Close all) and a dialog of controls (Options,
+' Controls); with the mouse or the keys:
 '
 '   F10            the menu; ALT and a menu's letter opens that menu
 '   F6, F7         the next window, the one before
@@ -23,6 +24,16 @@ CONST cmStyleWorkbench = 1002
 CONST cmStyleClassic   = 1003
 CONST cmAbout          = 1004
 CONST cmCloseAll       = 1005
+CONST cmControls       = 1006
+
+' The data of the Controls dialog, in the order of its controls: the input
+' line's text, the check boxes, the radio buttons and the list box.
+TYPE TControlsData FIELD = 1
+    name  AS ZSTRING * 31
+    style AS USHORT
+    align AS USHORT
+    fruit AS TListBoxRec
+END TYPE
 
 ' A window that shows some lines of text.
 TYPE TTextWindow EXTENDS TWindow
@@ -37,7 +48,8 @@ END TYPE
 
 ' The demo: its menu, its status line and its commands.
 TYPE TDemoApp EXTENDS TApplication
-    windows AS LONG
+    windows  AS LONG
+    controls AS TControlsData
     DECLARE SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
     DECLARE SUB InitMenuBar () OVERRIDE
     DECLARE SUB InitStatusLine () OVERRIDE
@@ -45,6 +57,8 @@ TYPE TDemoApp EXTENDS TApplication
     DECLARE SUB ChangeStyle (style AS LONG)
     DECLARE SUB About ()
     DECLARE SUB CloseAll ()
+    DECLARE SUB RunControls ()
+    DECLARE FUNCTION ControlsDialog () AS TDialog PTR
 END TYPE
 
 ' The text view fills its window and grows with it.
@@ -98,7 +112,9 @@ SUB TDemoApp.InitMenuBar ()
             NewSubMenu("~S~tyle", hcNoContext, NewMenu( _
                 NewItem("~W~orkbench 1.3", "", 0, cmStyleWorkbench, hcNoContext, _
                 NewItem("~T~urbo Vision", "", 0, cmStyleClassic, hcNoContext, 0))), _
-            NewItem("~T~oggle style", "Alt+S", kbAltS, cmToggleStyle, hcNoContext, 0))), 0)))))
+            NewItem("~T~oggle style", "Alt+S", kbAltS, cmToggleStyle, hcNoContext, _
+            NewLine( _
+            NewItem("~C~ontrols...", "", 0, cmControls, hcNoContext, 0))))), 0)))))
 END SUB
 
 ' The status line: the keys most used.
@@ -139,6 +155,8 @@ SUB TDemoApp.HandleEvent (BYREF event AS TEvent)
         About()
     CASE cmCloseAll
         CloseAll()
+    CASE cmControls
+        RunControls()
     CASE ELSE
         EXIT SUB
     END SELECT
@@ -175,6 +193,59 @@ SUB TDemoApp.CloseAll ()
     WEND
 END SUB
 
+' The Controls dialog: an input line, check boxes, radio buttons and a
+' list with a scroll bar, each with a label, and OK and Cancel.
+FUNCTION TDemoApp.ControlsDialog () AS TDialog PTR
+    DIM d AS TDialog PTR = NEW TDialog(TRect(0, 0, 52, 17), "Controls")
+    d->options OR= ofCentered
+
+    DIM nameLine AS TInputLine PTR = NEW TInputLine(TRect(3, 3, 34, 4), 30)
+    d->Insert(nameLine)
+    d->Insert(NEW TLabel(TRect(2, 2, 9, 3), "~N~ame", nameLine))
+
+    DIM style AS TCheckBoxes PTR = NEW TCheckBoxes(TRect(3, 6, 19, 9), _
+        NewSItem("~B~old", NewSItem("~I~talic", NewSItem("~U~nderline", 0))))
+    d->Insert(style)
+    d->Insert(NEW TLabel(TRect(2, 5, 10, 6), "~S~tyle", style))
+
+    DIM align AS TRadioButtons PTR = NEW TRadioButtons(TRect(21, 6, 34, 9), _
+        NewSItem("~L~eft", NewSItem("~C~enter", NewSItem("~R~ight", 0))))
+    d->Insert(align)
+    d->Insert(NEW TLabel(TRect(20, 5, 28, 6), "~A~lign", align))
+
+    DIM bar AS TScrollBar PTR = NEW TScrollBar(TRect(48, 3, 49, 12))
+    d->Insert(bar)
+    DIM fruit AS TListBox PTR = NEW TListBox(TRect(37, 3, 48, 12), 1, bar)
+    d->Insert(fruit)
+    d->Insert(NEW TLabel(TRect(36, 2, 44, 3), "~F~ruit", fruit))
+
+    d->Insert(NEW TButton(TRect(14, 13, 24, 15), "O~K~", cmOK, bfDefault))
+    d->Insert(NEW TButton(TRect(27, 13, 37, 15), "Cancel", cmCancel, bfNormal))
+    d->SelectNext(FALSE)
+    RETURN d
+END FUNCTION
+
+' Runs the Controls dialog on the demo's data; after OK, shows it.
+SUB TDemoApp.RunControls ()
+    IF controls.fruit.list = 0 THEN
+        controls.name       = "SIXTYFOUR"
+        controls.fruit.list = NEW TStringCollection
+        DIM names AS STRING = "Apple Banana Cherry Date Elderberry Fig Grape Kiwi Lemon " & _
+                              "Mango Orange Pear"
+        DIM p AS LONG = 1
+        WHILE p <= LEN(names)
+            DIM q AS LONG = INSTR(p, names & " ", " ")
+            controls.fruit.list->Insert(MID(names, p, q - p))
+            p = q + 1
+        WEND
+    END IF
+    IF ExecuteDialog(ControlsDialog(), @controls) <> cmOK THEN EXIT SUB
+
+    MessageBox(CHR(3) & controls.name & CHR(10) & CHR(3) & "Style " & controls.style & _
+               ", align " & controls.align & CHR(10) & CHR(3) & _
+               controls.fruit.list->At(controls.fruit.selection), mfInformation OR mfOKButton)
+END SUB
+
 DIM app AS TDemoApp
 app.Init()
 FOR i AS LONG = 1 TO 3
@@ -182,3 +253,4 @@ FOR i AS LONG = 1 TO 3
 NEXT
 app.Run()
 app.Done()
+DELETE app.controls.fruit.list

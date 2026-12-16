@@ -17,11 +17,13 @@ window of 80 by 50 cells of the 8x8 font and draws into it
 
 ## What there is
 
-Built so far (steps 1 to 3 of 6): views and groups, events from the keys
+Built so far (steps 1 to 4 of 6): views and groups, events from the keys
 and the mouse, drawing, the desktop, windows that are moved, sized, zoomed
 and closed with the mouse or the keys, the menu bar with its menu boxes
-and submenus, the status line, dialogs with static texts and buttons, and
-message boxes. Then come controls, the file dialog and the editor.
+and submenus, the status line, dialogs with static texts and buttons,
+message boxes, and the controls: scroll bars, input lines, labels, check
+boxes, radio buttons and list boxes. Then come the file dialog and the
+editor.
 
 ## Names
 
@@ -223,8 +225,60 @@ disabled is greyed out. In the classic style buttons are green with a
 shadow, in the Workbench one white with round ends.
 
 A view's data is what `DataSize`, `GetData` and `SetData` copy; a group's
-is its views' one after the other, in the order they were put in. The
-controls of step 4 have data; buttons and static texts have none.
+is its views' one after the other, in the order they were put in.
+Buttons, labels, static texts and scroll bars have none.
+
+## Controls
+
+```
+TYPE TMyData FIELD = 1          ' packed, as the controls copy it
+    name  AS ZSTRING * 31       ' TInputLine(..., 30): 30 characters and a 0
+    style AS USHORT             ' TCheckBoxes: a bit per box
+    align AS USHORT             ' TRadioButtons: the button on
+    list  AS TListBoxRec        ' TListBox: the strings and the one focused
+END TYPE
+
+DIM line AS TInputLine PTR = NEW TInputLine(TRect(3, 3, 34, 4), 30)
+d->Insert(line)
+d->Insert(NEW TLabel(TRect(2, 2, 9, 3), "~N~ame", line))
+d->Insert(NEW TCheckBoxes(TRect(3, 6, 19, 9), _
+    NewSItem("~B~old", NewSItem("~I~talic", NewSItem("~U~nderline", 0)))))
+...
+IF application->ExecuteDialog(d, @data) = cmOK THEN ...
+```
+
+- `TInputLine(bounds, maxLen)`: a line to type in, scrolling sideways.
+  The arrows, HOME and END move the cursor, with SHIFT they select;
+  BACKSPACE and DEL delete, INS switches to overwriting, CTRL+Y empties
+  it. A click puts the cursor, dragging selects, a double click selects
+  all; all of it is selected when the line gets the focus. Its data is a
+  `ZSTRING * (maxLen + 1)`.
+- `TLabel(bounds, text, link)`: names a view; a click on it or its letter
+  (with ALT, or alone where the focused view does not take it) focuses
+  the view, and it shows brighter while the view has the focus.
+- `TCheckBoxes` and `TRadioButtons(bounds, items)`, of a list made with
+  `NewSItem(text, next)`: items one per row, more rows make columns. The
+  arrows move between them, SPACE or a click presses one, an item's letter
+  goes to it and presses it. Their data is `value`, a `USHORT`: a bit per
+  check box, the number of the radio button on. A cluster's virtual
+  `Mark`, `Press` and `MovedTo` say what its items do.
+- `TScrollBar(bounds)`: vertical if one column wide. `SetParams(value,
+  min, max, pgStep, arStep)`, `SetValue`, `SetRange` and `SetStep`; the
+  arrows step by `arStep`, the page areas by `pgStep`, the indicator
+  drags, and each change is broadcast to the owner (`cmScrollBarChanged`).
+  `TWindow.StandardScrollBar(sbVertical)` puts one in a window's frame.
+- `TListViewer(bounds, numCols, hScrollBar, vScrollBar)`: items in
+  columns, of which a descendant gives the texts (`GetText`). The arrows,
+  PGUP, PGDN, HOME and END move the focus, the mouse focuses an item, and
+  a double click or SPACE selects it (`SelectItem`: the owner gets
+  `cmListItemSelected`).
+- `TListBox(bounds, numCols, scrollBar)`: a list viewer of a
+  `TStringCollection`. `NewList` gives it one and frees the one before;
+  the last one is the program's to free, as its data record holds it. Its
+  data is a `TListBoxRec` (`list`, `selection`).
+- `TStringCollection`: strings kept sorted (`Insert`, `At`, `IndexOf`,
+  `Search`, `AtInsert`, `AtDelete`, `FreeAll`, `count`), without
+  duplicates unless `duplicates` is set.
 
 `MessageBox(text, options)` shows a box of 40 by 9 in the middle of the
 desktop and gives the command of the button pressed; `MessageBoxRect`
@@ -246,7 +300,8 @@ is a look, chosen with `SetStyle` before `Init`:
   EGA's 16 colours), with the shaded desktop and drop shadows.
 
 `TVDEMO.BAS` switches between them with ALT+S, or its Options menu; its
-File menu has an About dialog and a message box (Close all). A
+File menu has an About dialog and a message box (Close all), its Options
+menu a dialog of controls. A
 menu box's frame is a cell in from its edge in the classic style, on its
 edge in the Workbench one.
 

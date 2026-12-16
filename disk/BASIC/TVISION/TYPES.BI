@@ -258,6 +258,43 @@ END TYPE
 
 ' TWindow: a group with a frame, a title and a number, which can be moved,
 ' sized, zoomed and closed.
+' TScrollBar: an arrow at each end and an indicator between them that
+' shows a value from min to max. The arrows step by arStep, a click
+' between an arrow and the indicator by pgStep, and the indicator can be
+' dragged; each change is broadcast to the owner as cmScrollBarChanged,
+' a click as cmScrollBarClicked. A bar one column wide is vertical.
+TYPE TScrollBar EXTENDS TView
+    value  AS LONG
+    min    AS LONG
+    max    AS LONG
+    pgStep AS LONG
+    arStep AS LONG
+    chars  AS STRING ' the arrows, the page area, the indicator, an empty bar
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB ScrollDraw ()
+    DECLARE VIRTUAL FUNCTION ScrollStep (part AS LONG) AS LONG
+
+    DECLARE SUB SetParams (aValue AS LONG, aMin AS LONG, aMax AS LONG, aPgStep AS LONG, _
+                           aArStep AS LONG)
+    DECLARE SUB SetValue (aValue AS LONG)
+    DECLARE SUB SetRange (aMin AS LONG, aMax AS LONG)
+    DECLARE SUB SetStep (aPgStep AS LONG, aArStep AS LONG)
+    DECLARE FUNCTION GetPos () AS LONG
+    DECLARE FUNCTION GetSize () AS LONG
+    DECLARE FUNCTION IsVertical () AS BOOLEAN
+    DECLARE SUB DrawPos (pos AS LONG)
+    DECLARE FUNCTION PartAt (mark AS LONG) AS LONG
+    DECLARE FUNCTION MouseMark (BYREF event AS TEvent) AS LONG
+    DECLARE SUB DragIndicator (BYREF event AS TEvent)
+    DECLARE SUB Click (BYREF event AS TEvent)
+    DECLARE FUNCTION KeyValue (BYREF event AS TEvent, BYREF target AS LONG) AS BOOLEAN
+END TYPE
+
 TYPE TWindow EXTENDS TGroup
     flags    AS UBYTE
     zoomRect AS TRect
@@ -280,6 +317,7 @@ TYPE TWindow EXTENDS TGroup
     DECLARE FUNCTION GetTitle () AS STRING
     DECLARE SUB SetTitle (BYREF aTitle AS STRING)
     DECLARE FUNCTION Interior () AS TRect
+    DECLARE FUNCTION StandardScrollBar (aOptions AS USHORT) AS TScrollBar PTR
     DECLARE FUNCTION IsZoomed () AS BOOLEAN
     DECLARE SUB WindowCommand (BYREF event AS TEvent)
 END TYPE
@@ -335,6 +373,188 @@ TYPE TButton EXTENDS TView
     DECLARE SUB TrackMouse (BYREF event AS TEvent)
     DECLARE FUNCTION Presses (BYREF event AS TEvent) AS BOOLEAN
     DECLARE SUB Broadcast (BYREF event AS TEvent)
+END TYPE
+
+' TLabel: a text naming another view, such as an input line. A click on
+' it, or ALT with its letter (the letter alone where the focused view
+' does not take it), focuses that view; it shows brighter while the view
+' has the focus.
+TYPE TLabel EXTENDS TStaticText
+    link  AS TView PTR
+    light AS BOOLEAN
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, BYREF aText AS STRING, aLink AS TView PTR)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE FUNCTION IsLabelKey (BYREF event AS TEvent) AS BOOLEAN
+END TYPE
+
+' A list of strings for a cluster's items (NewSItem).
+TYPE TSItem
+    value AS STRING
+    next  AS TSItem PTR
+END TYPE
+
+' TCluster: items one per row, in columns, each with a box. The arrows
+' move between them, SPACE or a click presses one, ALT with an item's
+' letter (the letter alone while the cluster has the focus, or where the
+' focused view does not take it) moves to it and presses it. Its data is
+' value, a USHORT.
+TYPE TCluster EXTENDS TView
+    value      AS USHORT
+    sel        AS LONG
+    strings(ANY) AS STRING
+    count      AS LONG
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aStrings AS TSItem PTR)
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL FUNCTION DataSize () AS LONG OVERRIDE
+    DECLARE VIRTUAL SUB GetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL FUNCTION Mark (item AS LONG) AS BOOLEAN
+    DECLARE VIRTUAL SUB Press (item AS LONG)
+    DECLARE VIRTUAL SUB MovedTo (item AS LONG)
+
+    DECLARE SUB DrawBox (BYREF icon AS STRING, BYREF marker AS STRING)
+    DECLARE FUNCTION ColumnWidth () AS LONG
+    DECLARE FUNCTION Column (item AS LONG) AS LONG
+    DECLARE FUNCTION Row (item AS LONG) AS LONG
+    DECLARE FUNCTION FindSel (BYREF p AS TPoint) AS LONG
+    DECLARE SUB ClickItem (BYREF event AS TEvent)
+    DECLARE FUNCTION ItemOfKey (BYREF event AS TEvent) AS LONG
+    DECLARE FUNCTION ClusterKey (BYREF event AS TEvent) AS BOOLEAN
+END TYPE
+
+' TCheckBoxes: each item on or off, a bit of value.
+TYPE TCheckBoxes EXTENDS TCluster
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aStrings AS TSItem PTR)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL FUNCTION Mark (item AS LONG) AS BOOLEAN OVERRIDE
+    DECLARE VIRTUAL SUB Press (item AS LONG) OVERRIDE
+END TYPE
+
+' TRadioButtons: one item on, its number the value.
+TYPE TRadioButtons EXTENDS TCluster
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aStrings AS TSItem PTR)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL FUNCTION Mark (item AS LONG) AS BOOLEAN OVERRIDE
+    DECLARE VIRTUAL SUB Press (item AS LONG) OVERRIDE
+    DECLARE VIRTUAL SUB MovedTo (item AS LONG) OVERRIDE
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR) OVERRIDE
+END TYPE
+
+' TInputLine: a line of text to type in, which scrolls sideways when the
+' text is longer than the field. The arrows, HOME and END move the
+' cursor, with SHIFT they select; BACKSPACE and DEL delete, INS switches
+' to overwriting, CTRL+Y empties it, typing replaces the selection. A
+' click puts the cursor, dragging selects, a double click selects all.
+' Its data is the text: maxLen bytes and a 0, a ZSTRING * (maxLen + 1).
+TYPE TInputLine EXTENDS TView
+    data     AS STRING
+    maxLen   AS LONG
+    curPos   AS LONG
+    firstPos AS LONG
+    selStart AS LONG
+    selEnd   AS LONG
+    anchor   AS LONG ' where a selection with SHIFT started
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aMaxLen AS LONG)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB SetState (aState AS USHORT, enable AS BOOLEAN) OVERRIDE
+    DECLARE VIRTUAL FUNCTION DataSize () AS LONG OVERRIDE
+    DECLARE VIRTUAL SUB GetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR) OVERRIDE
+
+    DECLARE SUB SelectAll (enable AS BOOLEAN)
+    DECLARE FUNCTION CanScroll (delta AS LONG) AS BOOLEAN
+    DECLARE SUB SelectRange (a AS LONG, b AS LONG)
+    DECLARE SUB DeleteSelect ()
+    DECLARE SUB TypeChar (c AS STRING)
+    DECLARE SUB DeleteChar (before AS BOOLEAN)
+    DECLARE FUNCTION MoveKey (BYREF event AS TEvent) AS BOOLEAN
+    DECLARE FUNCTION InputKey (BYREF event AS TEvent) AS BOOLEAN
+    DECLARE SUB KeepCursorInView ()
+    DECLARE FUNCTION MousePos (BYREF event AS TEvent) AS LONG
+    DECLARE SUB ClickLine (BYREF event AS TEvent)
+END TYPE
+
+' TStringCollection: strings kept sorted (case matters), without
+' duplicates unless duplicates is set. A list box shows one.
+TYPE TStringCollection
+    items(ANY) AS STRING
+    count      AS LONG
+    duplicates AS BOOLEAN
+    DECLARE FUNCTION At (index AS LONG) AS STRING
+    DECLARE SUB AtInsert (index AS LONG, BYREF item AS STRING)
+    DECLARE SUB AtDelete (index AS LONG)
+    DECLARE FUNCTION Search (BYREF key AS STRING, BYREF index AS LONG) AS BOOLEAN
+    DECLARE SUB Insert (BYREF item AS STRING)
+    DECLARE FUNCTION IndexOf (BYREF item AS STRING) AS LONG
+    DECLARE SUB FreeAll ()
+END TYPE
+
+' TListViewer: items in one or more columns, a focused one, and scroll
+' bars. The arrows, PGUP, PGDN, HOME and END move the focus, a click
+' focuses an item (dragging past the ends scrolls), and a double click or
+' SPACE selects it: the owner gets cmListItemSelected. A descendant gives
+' the texts (GetText).
+TYPE TListViewer EXTENDS TView
+    hScrollBar AS TScrollBar PTR
+    vScrollBar AS TScrollBar PTR
+    numCols    AS LONG
+    topItem    AS LONG
+    focused    AS LONG
+    range      AS LONG
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aNumCols AS LONG, aHScrollBar AS TScrollBar PTR, _
+                         aVScrollBar AS TScrollBar PTR)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetText (item AS LONG, maxLen AS LONG) AS STRING
+    DECLARE VIRTUAL FUNCTION IsSelected (item AS LONG) AS BOOLEAN
+    DECLARE VIRTUAL SUB SelectItem (item AS LONG)
+    DECLARE VIRTUAL SUB FocusItem (item AS LONG)
+
+    DECLARE SUB FocusItemNum (item AS LONG)
+    DECLARE SUB SetRange (aRange AS LONG)
+    DECLARE FUNCTION Shown () AS LONG
+    DECLARE FUNCTION ColumnWidth () AS LONG
+    DECLARE SUB DrawItem (BYREF b AS TDrawBuffer, item AS LONG, x AS LONG, y AS LONG)
+    DECLARE FUNCTION ItemAtMouse (BYREF event AS TEvent) AS LONG
+    DECLARE SUB ClickList (BYREF event AS TEvent)
+    DECLARE FUNCTION KeyItem (BYREF event AS TEvent, BYREF target AS LONG) AS BOOLEAN
+    DECLARE SUB ScrollBroadcast (BYREF event AS TEvent)
+END TYPE
+
+' A list box's data (TListBoxRec): the strings and the item focused.
+TYPE TListBoxRec FIELD = 1
+    list      AS TStringCollection PTR
+    selection AS USHORT
+END TYPE
+
+' TListBox: a list viewer over a TStringCollection, which it frees when
+' it gets another (NewList); the last one is the program's to free, as a
+' dialog's data record holds it. Its data is a TListBoxRec.
+TYPE TListBox EXTENDS TListViewer
+    list AS TStringCollection PTR
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aNumCols AS LONG, aScrollBar AS TScrollBar PTR)
+    DECLARE VIRTUAL FUNCTION GetText (item AS LONG, maxLen AS LONG) AS STRING OVERRIDE
+    DECLARE VIRTUAL FUNCTION DataSize () AS LONG OVERRIDE
+    DECLARE VIRTUAL SUB GetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL SUB NewList (aList AS TStringCollection PTR)
 END TYPE
 
 ' A menu's item (TMenuItem): a command, a submenu, or (name "") a line
@@ -533,6 +753,7 @@ DECLARE FUNCTION HotKey (BYREF s AS STRING) AS STRING
 DECLARE FUNCTION GetAltChar (keyCode AS USHORT) AS STRING
 DECLARE FUNCTION GetAltCode (c AS STRING) AS USHORT
 
+DECLARE FUNCTION NewSItem (BYREF aStr AS STRING, aNext AS TSItem PTR) AS TSItem PTR
 DECLARE FUNCTION MessageBox (BYREF msg AS STRING, aOptions AS USHORT) AS USHORT
 DECLARE FUNCTION MessageBoxRect (BYREF r AS TRect, BYREF msg AS STRING, aOptions AS USHORT) _
                                  AS USHORT

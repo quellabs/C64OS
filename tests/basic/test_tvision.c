@@ -333,6 +333,55 @@ static void test_dialogs(const char *folder) {
     CHECK(!snap_shows(4, "Window 1") && !snap_shows(4, "Window 3"));
 }
 
+/**
+ * Options, Controls: a dialog with an input line, check boxes, radio
+ * buttons and a list, each with a label. The labels' letters focus their
+ * controls, typing replaces the selected text, ALT with an item's letter
+ * presses it, the arrows move in the list; OK shows the data in a message
+ * box, and the dialog shows it again when it opens next.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_controls(const char *folder) {
+    static const int keys[] = { KEY_ALT('O'), 'c',          SNAP,         KEY_ALT('N'),
+                                'H',          'i',          KEY_ALT('B'), KEY_ALT('U'),
+                                KEY_ALT('R'), KEY_ALT('F'), KEY_DOWN,     KEY_DOWN,
+                                KEY_RETURN,   SNAP,         KEY_RETURN,   KEY_ALT('O'),
+                                'c',          SNAP,         KEY_CLEAR,    END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 14, 6, "#  Name                              Fruit         #"));
+    CHECK(snap_at(0, 14, 7, "#   SIXTYFOUR                         Apple"));
+    CHECK(snap_at(0, 14, 10, "#   [ ] Bold          (#) Left        Date"));
+    CHECK(snap_at(0, 14, 12, "#   [ ] Underline     ( ) Right       Fig"));
+    CHECK(snap_at(0, 14, 17, "#             #   OK   #   # Cancel #"));
+
+    /* Bold and Underline (5), Right (2), Cherry. */
+    CHECK(snap_shows(1, "  Hi  "));
+    CHECK(snap_shows(1, "Style 5, align 2"));
+    CHECK(snap_shows(1, "Cherry"));
+
+    /* Opened again: as it was left. */
+    CHECK(snap_at(2, 14, 7, "#   Hi  "));
+    CHECK(snap_at(2, 14, 10, "#   [X] Bold          ( ) Left"));
+    CHECK(snap_at(2, 14, 12, "#   [X] Underline     (#) Right"));
+}
+
+/**
+ * The list with PGDN and the scroll bar: PGDN moves the focus a page on
+ * and scrolls; a click on the bar's down arrow moves it one more.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_list_scroll(const char *folder) {
+    static const int keys[] = { KEY_ALT('O'), 'c',  KEY_ALT('F'), KEY_PAGE_DOWN, SNAP,
+                                CLICK(62, 15), SNAP, KEY_CLEAR,   END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_at(0, 52, 7, "Banana"));
+    CHECK(snap_at(0, 52, 15, "Mango"));
+    CHECK(snap_at(1, 52, 7, "Cherry"));
+    CHECK(snap_at(1, 52, 15, "Orange"));
+}
+
 /* The library's parts, called by a program: rectangles, texts with
  * shortcuts, the commands enabled, colours through palettes, a group's
  * order and the selection. */
@@ -374,6 +423,17 @@ static const char parts_program[] =
     "w->Close()\n"
     "PRINT TF(deskTop->First() = v) & TF(v->GetState(sfSelected))\n"
     "app.Done()\n"
+    "DIM sc AS TStringCollection\n"
+    "sc.Insert(\"pear\")\n"
+    "sc.Insert(\"apple\")\n"
+    "sc.Insert(\"fig\")\n"
+    "sc.Insert(\"apple\")\n"
+    "PRINT sc.count & sc.At(0) & sc.At(2) & sc.IndexOf(\"fig\") & sc.IndexOf(\"kiwi\")\n"
+    "DIM cb AS TCheckBoxes = TCheckBoxes(TRect(0, 0, 20, 2), NewSItem(\"~A~\", "
+    "NewSItem(\"~B~\", 0)))\n"
+    "DIM cv AS USHORT = 2\n"
+    "cb.SetData(@cv)\n"
+    "PRINT cb.count & cb.strings(1) & TF(cb.Mark(0)) & TF(cb.Mark(1)) & cb.DataSize()\n"
     "PRINT \"done\"\n";
 
 /**
@@ -385,7 +445,8 @@ static void test_parts(void) {
     CHECK(interpreter_runs("parts", parts_program));
     const char *out = machine_output();
     const char *wanted =
-        "3,3,11,8TF\n3,3,4,4\n4F||\nXQ|2100|0\n3b70\nFTT\nTTT\nTTFFFFFFF\nTF\nT\nTT\ndone\n";
+        "3,3,11,8TF\n3,3,4,4\n4F||\nXQ|2100|0\n3b70\nFTT\nTTT\nTTFFFFFFF\nTF\nT\nTT\n"
+        "3applepear1-1\n2~B~FT2\ndone\n";
     if (!strstr(out, wanted)) {
         printf("  parts: wanted [%s] in [%s]\n", wanted, out);
         CHECK(false);
@@ -406,5 +467,7 @@ void test_tvision(const char *folder) {
     test_menus(folder);
     test_menu_mouse(folder);
     test_dialogs(folder);
+    test_controls(folder);
+    test_list_scroll(folder);
     test_parts();
 }

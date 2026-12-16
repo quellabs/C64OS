@@ -139,6 +139,12 @@ CONST bfLeftJust  = &H02
 CONST bfBroadcast = &H04
 CONST bfGrabFocus = &H08
 
+' Scroll bars TWindow.StandardScrollBar makes: along the bottom or down
+' the right side, and taking the keys the focused view leaves.
+CONST sbHorizontal     = &H0000
+CONST sbVertical       = &H0001
+CONST sbHandleKeyboard = &H0002
+
 ' Message boxes (MessageBox): the title, and the buttons.
 CONST mfWarning      = &H0000
 CONST mfError        = &H0001
