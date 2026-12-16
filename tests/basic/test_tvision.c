@@ -257,27 +257,28 @@ static void test_styles(const char *folder) {
  * @param folder  the disk's folder
  */
 static void test_menus(const char *folder) {
-    static const int keys[] = { SNAP,       KEY_ALT('W'), SNAP,       KEY_CLEAR,    SNAP,
-                                KEY_F(10),  KEY_LEFT,     KEY_DOWN,   KEY_RETURN,
-                                SNAP,       KEY_F(10),    KEY_RIGHT,  KEY_RIGHT,    KEY_DOWN,
-                                KEY_RETURN, SNAP,         KEY_DOWN,   KEY_RETURN,   SNAP,
-                                END };
+    static const int keys[] = { SNAP,       KEY_ALT('W'), SNAP,      KEY_CLEAR, SNAP,
+                                KEY_F(10),  KEY_LEFT,     KEY_LEFT,  KEY_LEFT,  KEY_DOWN,
+                                'w',        SNAP,         KEY_F(10), KEY_RIGHT, KEY_RIGHT,
+                                KEY_RIGHT,  KEY_RIGHT,    KEY_DOWN,  KEY_RETURN, SNAP,
+                                KEY_DOWN,   KEY_RETURN,   SNAP,      END };
     CHECK(run_demo(folder, keys));
-    CHECK(snap_at(0, 0, 0, "  File  Window  Options   "));
+    CHECK(snap_at(0, 0, 0, "  File  Edit  Search  Window  Options   "));
     CHECK(snap_at(0, 0, 24, " Alt+X Exit  F4 New  F5 Zoom  F6 Next  F10 Menu   "));
 
     /* The Window menu, below its name; gone again after ESC. */
-    CHECK(snap_at(1, 6, 1, "###################"));
-    CHECK(snap_at(1, 6, 2, "#  Size/Move  F8  #"));
-    CHECK(snap_at(1, 6, 6, "#  Close      F3  #"));
+    CHECK(snap_at(1, 20, 1, "###################"));
+    CHECK(snap_at(1, 20, 2, "#  Size/Move  F8  #"));
+    CHECK(snap_at(1, 20, 6, "#  Close      F3  #"));
     CHECK(!snap_shows(2, "Size/Move"));
 
-    /* F10, LEFT from Window to File, DOWN opens it: New window. */
+    /* F10, LEFT from Window to File, DOWN opens it: New window, by its
+     * letter. */
     CHECK(snap_shows(3, "Window 4"));
 
     /* Options, Style beside it, and Turbo Vision's look chosen. */
-    CHECK(snap_at(4, 16, 4, "#  Workbench 1.3  #"));
-    CHECK(snap_at(4, 16, 5, "#  Turbo Vision   #"));
+    CHECK(snap_at(4, 30, 4, "#  Workbench 1.3  #"));
+    CHECK(snap_at(4, 30, 5, "#  Turbo Vision   #"));
     CHECK(machine_snapshot_cell(0, 1).ch == 0xB0);
 }
 
@@ -290,18 +291,18 @@ static void test_menus(const char *folder) {
  * @param folder  the disk's folder
  */
 static void test_menu_mouse(const char *folder) {
-    static const int keys[] = { CLICK(9, 0), SNAP,       CLICK(9, 3), SNAP,      CLICK(14, 24),
+    static const int keys[] = { CLICK(23, 0), SNAP,     CLICK(23, 3), SNAP,     CLICK(14, 24),
                                 SNAP,        KEY_F(3),   KEY_F(3),    KEY_F(3),  KEY_F(3),
                                 KEY_ALT('W'), SNAP,      KEY_CLEAR,   END };
     CHECK(run_demo(folder, keys));
-    CHECK(snap_at(0, 6, 3, "#  Zoom       F5  #"));
+    CHECK(snap_at(0, 20, 3, "#  Zoom       F5  #"));
     CHECK(snap_at(1, 0, 1, "##[#]####"));
     CHECK(snap_shows(2, "Window 4"));
 
     /* All four closed: Next is ghosted, in the menu's colours (Zoom, the
      * item chosen last, is current, in the selection's). */
     CHECK(!snap_shows(3, "Window 1") && !snap_shows(3, "Window 4"));
-    screen_cell_t next = machine_snapshot_cell(9, 4);
+    screen_cell_t next = machine_snapshot_cell(23, 4);
     CHECK(next.ch == 'N' && next.fg == WB_GHOST && next.bg == WB_WHITE);
 }
 
@@ -314,9 +315,9 @@ static void test_menu_mouse(const char *folder) {
  * @param folder  the disk's folder
  */
 static void test_dialogs(const char *folder) {
-    static const int keys[] = { KEY_ALT('F'), 'a',  SNAP,         KEY_RETURN, SNAP,
+    static const int keys[] = { KEY_ALT('F'), 'b',  SNAP,         KEY_RETURN, SNAP,
                                 KEY_ALT('F'), 'c',  'n',          SNAP,       KEY_ALT('F'),
-                                'a',          CLICK(38, 14),      KEY_ALT('F'), 'c',
+                                'b',          CLICK(38, 14),      KEY_ALT('F'), 'c',
                                 KEY_CLEAR,    SNAP, KEY_ALT('F'), 'c',        KEY_RETURN,
                                 SNAP,         END };
     CHECK(run_demo(folder, keys));
@@ -387,7 +388,8 @@ static void test_list_scroll(const char *folder) {
  * files the wildcard matches and the drives. Moving in the list puts the
  * entry in the name line and the pane; a directory typed is gone to, a
  * wildcard lists its files, "#9" goes to that drive; a name without an
- * extension takes the wildcard's, and the demo shows the file chosen.
+ * extension takes the wildcard's, and the demo opens the file chosen in an
+ * editor.
  *
  * @param folder  the disk's folder
  */
@@ -395,7 +397,7 @@ static void test_file_dialog(const char *folder) {
     static const int keys[] = { KEY_ALT('F'), 'o', KEY_TAB, KEY_DOWN, SNAP, KEY_RETURN, SNAP,
                                 KEY_ALT('N'), '*', '.', 'T', 'X', 'T', KEY_RETURN, SNAP,
                                 KEY_ALT('N'), '#', '9', KEY_RETURN, SNAP, KEY_ALT('N'), 'N',
-                                'E', 'W', KEY_RETURN, SNAP, KEY_RETURN, END };
+                                'E', 'W', KEY_RETURN, SNAP, END };
     CHECK(run_demo(folder, keys));
     CHECK(snap_at(0, 15, 3, "##[#]############# Open a File ##################"));
     CHECK(snap_at(0, 15, 6, "#   GAMES/                         #  Open   #  #"));
@@ -414,7 +416,7 @@ static void test_file_dialog(const char *folder) {
     /* Drive 9, in its current directory; then a file there. */
     CHECK(snap_at(3, 15, 19, "# #9 /*.TXT "));
     CHECK(snap_at(3, 15, 10, "#   GAMES/        #"));
-    CHECK(snap_shows(4, "You chose") && snap_shows(4, "/NEW.TXT"));
+    CHECK(snap_shows(4, " /NEW.TXT "));
 }
 
 /* A file dialog's own work, called by a program: its paths, a name's
@@ -455,6 +457,131 @@ static void test_file_parts(void) {
                          "false /GAMES/\nfalse 9 9\nfalse No such directory\n 8\n";
     if (!strstr(out, wanted)) {
         printf("  files: wanted [%s] in [%s]\n", wanted, out);
+        CHECK(false);
+    }
+}
+
+/**
+ * File, New: an editor window, Untitled; typing with auto indent, the
+ * indicator; SHIFT and the arrows select, CTRL+C copies, CTRL+V pastes,
+ * CTRL+Z takes the paste back; CTRL+F asks what to find and selects it.
+ * Quitting asks to save the untitled text: No. The mouse is let go first:
+ * held down, a click in the editor would select until it is let go.
+ *
+ * @param folder  the disk's folder
+ */
+static void test_editor(const char *folder) {
+    static const int keys[] = { MACHINE_KEY_MOUSE(0, 0, 0), KEY_ALT('F'), 'n', 'H', 'e', 'l',
+                                'l', 'o', KEY_RETURN, ' ',
+                                ' ', 'W', 'o', 'r', 'l', 'd', SNAP, KEY_UP,
+                                KEY_SHIFT(KEY_LEFT), KEY_SHIFT(KEY_LEFT), KEY_CTRL('C'),
+                                KEY_DOWN, KEY_CTRL('V'), SNAP, KEY_CTRL('Z'), SNAP,
+                                KEY_CTRL('F'), 'o', 'r', 'l', SNAP, KEY_RETURN, SNAP,
+                                KEY_ALT('X'), SNAP, KEY_ALT('N'), END };
+    CHECK(run_demo(folder, keys));
+    CHECK(snap_shows(0, " Untitled "));
+    CHECK(snap_at(0, 1, 2, "Hello "));
+    CHECK(snap_at(0, 1, 3, "  World "));
+    CHECK(snap_at(0, 8, 23, " 2:8 "));
+
+    /* "lo" pasted after "  W", then taken back. */
+    CHECK(snap_at(1, 1, 3, "  Wloorld "));
+    CHECK(snap_at(1, 8, 23, " 2:6 "));
+    CHECK(snap_at(2, 1, 3, "  World "));
+
+    /* Find, and what it found selected: the cursor after it. */
+    CHECK(snap_shows(3, " Find ") && snap_shows(3, "Text to find") && snap_shows(3, "orl"));
+    CHECK(snap_at(4, 1, 3, "  World "));
+    CHECK(snap_at(4, 8, 23, " 2:7 "));
+    CHECK(snap_shows(5, "Save untitled file?"));
+}
+
+/* An editor's own work, called by a program: lines and columns, Undo,
+ * the clipboard, searching and replacing, a program's own editorDialog,
+ * and a file editor saving and loading. */
+static const char editor_program[] =
+    "#include \"tvision.bi\"\n"
+    "FUNCTION Answer (aDialog AS LONG, info AS ANY PTR) AS USHORT\n"
+    "    IF aDialog = edFind THEN\n"
+    "        CAST(TFindDialogRec PTR, info)->find = \"two\"\n"
+    "        RETURN cmOK\n"
+    "    END IF\n"
+    "    PRINT \"dialog\"; aDialog\n"
+    "    RETURN cmCancel\n"
+    "END FUNCTION\n"
+    "DIM app AS TApplication\n"
+    "app.Init()\n"
+    "TEditor.editorDialog = @Answer\n"
+    "DIM e AS TEditor PTR = NEW TEditor(TRect(0, 0, 20, 5), 0, 0, 0, 0)\n"
+    "e->InsertText(\"ab\" & CHR(10, 9) & \"cd\" & CHR(10) & \"ef\", FALSE)\n"
+    "e->Update()\n"
+    "PRINT e->curPtr; e->curPos.x; e->curPos.y; e->limit.x; e->limit.y\n"
+    "PRINT e->LineStart(5); e->LineEnd(3); e->NextLine(7); e->PrevLine(3); "
+    "e->CharPos(3, 5); e->CharPtr(3, 5); e->CountLines(0, 9)\n"
+    "e->Undo()\n"
+    "PRINT LEN(e->buffer); e->canUndo\n"
+    "e->SetText(\"one two one\")\n"
+    "e->SetSelect(0, 3, FALSE)\n"
+    "e->ClipCut()\n"
+    "e->SetSelect(LEN(e->buffer), LEN(e->buffer), TRUE)\n"
+    "e->ClipPaste()\n"
+    "PRINT \"[\" & e->buffer & \"]\"; \n"
+    "e->Undo()\n"
+    "e->Undo()\n"
+    "PRINT \"[\" & e->buffer & \"]\"\n"
+    "e->SetSelect(0, 0, TRUE)\n"
+    "PRINT e->Search(\"ONE\", 0); e->selStart; e->selEnd; \n"
+    "e->SetSelect(0, 0, TRUE)\n"
+    "PRINT e->Search(\"ONE\", efCaseSensitive)\n"
+    "e->SetText(\"bone one\")\n"
+    "PRINT e->Search(\"one\", efWholeWordsOnly); e->selStart; e->selEnd\n"
+    "e->SetText(\"abc\")\n"
+    "e->SetSelect(3, 3, TRUE)\n"
+    "e->DeleteKey(TRUE)\n"
+    "e->DeleteKey(TRUE)\n"
+    "e->Undo()\n"
+    "PRINT e->buffer; e->selStart; e->selEnd\n"
+    "e->SetText(\"  x\")\n"
+    "e->SetSelect(3, 3, TRUE)\n"
+    "e->NewLine()\n"
+    "PRINT LEN(e->buffer); e->curPtr\n"
+    "TEditor.findStr     = \"o\"\n"
+    "TEditor.replaceStr  = \"0\"\n"
+    "TEditor.editorFlags = efReplaceAll OR efDoReplace\n"
+    "e->SetText(\"foo boo\")\n"
+    "e->DoSearchReplace()\n"
+    "PRINT e->buffer\n"
+    "e->SetText(\"one two\")\n"
+    "e->Find()\n"
+    "PRINT e->selStart; e->selEnd; TEditor.editorFlags\n"
+    "e->DoSearchReplace()\n"
+    "Destroy(e)\n"
+    "DIM f AS TFileEditor PTR = NEW TFileEditor(TRect(0, 0, 20, 5), 0, 0, 0, \"ED.TXT\")\n"
+    "f->InsertText(\"hi\" & CHR(13, 10) & \"yo\", FALSE)\n"
+    "PRINT f->Valid(cmValid); f->Save(); f->modified\n"
+    "Destroy(f)\n"
+    "f = NEW TFileEditor(TRect(0, 0, 20, 5), 0, 0, 0, \"ED.TXT\")\n"
+    "PRINT LEN(f->buffer); f->modified; f->Valid(cmQuit)\n"
+    "Destroy(f)\n"
+    "app.Done()\n";
+
+/**
+ * An editor's own work, called by a program of its own: where lines
+ * start and end, columns with a tab, the text's size; Undo of a group of
+ * changes, once only; cut and paste; searching with the options; RETURN
+ * indenting; replacing all without asking; Find through the program's
+ * editorDialog, and the dialog it is asked when the text is not found;
+ * a file saved and loaded again with its CR LF made LF.
+ */
+static void test_editor_parts(void) {
+    interpreter_reset();
+    CHECK(interpreter_runs("editor", editor_program));
+    const char *out    = machine_output();
+    const char *wanted = " 9 2 2 6 3\n 3 6-1 0 5 5 2\n 0false\n[ two oneone][ two one]\n"
+                         "true 5 8false\ntrue 5 8\nabc 1 3\n 6 6\nf00 b00\n 4 70\n"
+                         "dialog 8\ntruetruefalse\n 5falsetrue\n";
+    if (!strstr(out, wanted)) {
+        printf("  editor: wanted [%s] in [%s]\n", wanted, out);
         CHECK(false);
     }
 }
@@ -547,6 +674,8 @@ void test_tvision(const char *folder) {
     test_controls(folder);
     test_list_scroll(folder);
     test_file_dialog(folder);
+    test_editor(folder);
     test_parts();
     test_file_parts();
+    test_editor_parts();
 }

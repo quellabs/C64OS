@@ -174,6 +174,40 @@ CONST cmFileInit          = 1004
 CONST cmFileFocused       = 102
 CONST cmFileDoubleClicked = 103
 
+' The editor's commands: saving, searching (Turbo Vision's numbers),
+' Select all (SIXTYFOUR's, as the C library's), and the broadcast that a
+' file editor's name changed.
+CONST cmSave        = 80
+CONST cmSaveAs      = 81
+CONST cmFind        = 82
+CONST cmReplace     = 83
+CONST cmSearchAgain = 84
+CONST cmSelectAll   = 85
+CONST cmUpdateTitle = 523
+
+' What the editor asks its editorDialog (TEditor.editorDialog), and the
+' search options (TEditor.editorFlags).
+CONST edOutOfMemory   = 0
+CONST edReadError     = 1
+CONST edWriteError    = 2
+CONST edCreateError   = 3
+CONST edSaveModify    = 4
+CONST edSaveUntitled  = 5
+CONST edSaveAs        = 6
+CONST edFind          = 7
+CONST edSearchFailed  = 8
+CONST edReplace       = 9
+CONST edReplacePrompt = 10
+
+CONST efCaseSensitive   = &H0001
+CONST efWholeWordsOnly  = &H0002
+CONST efPromptOnReplace = &H0004
+CONST efReplaceAll      = &H0008
+CONST efDoReplace       = &H0010
+
+CONST maxFindStrLen    = 80
+CONST maxReplaceStrLen = 80
+
 ' The widest view a draw buffer holds.
 CONST maxViewWidth = 512
 
@@ -185,6 +219,32 @@ CONST kbTab      = &H09
 CONST kbEnter    = &H0D
 CONST kbEsc      = &H1B
 CONST kbShiftTab = &H0F00
+CONST kbCtrlA    = &H01
+CONST kbCtrlB    = &H02
+CONST kbCtrlC    = &H03
+CONST kbCtrlD    = &H04
+CONST kbCtrlE    = &H05
+CONST kbCtrlF    = &H06
+CONST kbCtrlG    = &H07
+CONST kbCtrlH    = &H08
+CONST kbCtrlI    = &H09
+CONST kbCtrlJ    = &H0A
+CONST kbCtrlK    = &H0B
+CONST kbCtrlL    = &H0C
+CONST kbCtrlM    = &H0D
+CONST kbCtrlN    = &H0E
+CONST kbCtrlO    = &H0F
+CONST kbCtrlP    = &H10
+CONST kbCtrlQ    = &H11
+CONST kbCtrlR    = &H12
+CONST kbCtrlS    = &H13
+CONST kbCtrlT    = &H14
+CONST kbCtrlU    = &H15
+CONST kbCtrlV    = &H16
+CONST kbCtrlW    = &H17
+CONST kbCtrlX    = &H18
+CONST kbCtrlY    = &H19
+CONST kbCtrlZ    = &H1A
 CONST kbHome     = &H4700
 CONST kbUp       = &H4800
 CONST kbPgUp     = &H4900

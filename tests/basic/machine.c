@@ -28,6 +28,8 @@ static int         keys[KEYS];
 static uint32_t    key_count, key_next;
 static uint64_t    tick;
 static uint32_t    waits; /* how often the program waited since a key was taken */
+static bool        shifted; /* the last key taken was typed with SHIFT */
+static bool        waited;  /* the program has waited (SLEEP, SCREENSYNC) */
 static bool        hidden; /* the cursor is turned off (io_cursor_show) */
 static uint8_t     memory[256];
 static screen_cell_t text_memory[SCREEN_ROWS * SCREEN_COLS]; /* at SCREEN_TEXT_BASE */
@@ -185,12 +187,18 @@ static bool is_pseudo_key(int key) {
  */
 static int io_try_key(basic_io_t *io) {
     (void)io;
-    if (key_next < key_count && is_pseudo_key(keys[key_next]) && waits < 2) {
+    /* In a program that waits for its events, a key typed with SHIFT, or
+     * the first without it after one, waits too: SHIFT is held for it
+     * alone (io_key_down), not for keys before it that BASIC read ahead. */
+    bool shift_changes = waited && key_next < key_count && !is_pseudo_key(keys[key_next])
+                         && ((keys[key_next] & KEY_SHIFT_FLAG) != 0) != shifted;
+    if (key_next < key_count && (is_pseudo_key(keys[key_next]) || shift_changes) && waits < 2) {
         return KEY_NONE;
     }
     int key = key_next < key_count ? keys[key_next++] : KEY_NONE;
     if (key != KEY_NONE) {
-        waits = 0;
+        waits   = 0;
+        shifted = (key & KEY_SHIFT_FLAG) != 0;
     }
     if (key == MACHINE_KEY_SNAPSHOT) {
         take_snapshot();
@@ -217,7 +225,8 @@ static int io_get_key(basic_io_t *io) {
 }
 
 /**
- * Whether a key is held down: the space bar always is.
+ * Whether a key is held down: the space bar always is, and the left SHIFT
+ * (scancode 0x2A) while the last key taken was typed with SHIFT.
  *
  * @param io        the machine
  * @param scancode  the key, in scancode set 1
@@ -225,7 +234,7 @@ static int io_get_key(basic_io_t *io) {
  */
 static bool io_key_down(basic_io_t *io, uint32_t scancode) {
     (void)io;
-    return scancode == 0x39;
+    return scancode == 0x39 || (scancode == 0x2A && shifted);
 }
 
 static bool mouse_gone; /* another screen has the mouse */
@@ -436,6 +445,7 @@ static uint64_t io_ticks(basic_io_t *io) {
 static void io_waiting(basic_io_t *io) {
     (void)io;
     waits++;
+    waited = true;
 }
 
 /**
@@ -733,6 +743,7 @@ static int64_t io_gfx_sync(basic_io_t *io) {
     note("<SYNC>", 0, 0, 0);
     tick++;
     waits++;
+    waited = true;
     return 0;
 }
 
@@ -888,6 +899,8 @@ void machine_reset(void) {
     }
     mouse = (kernal_mouse_t){ .x = 10, .y = 20, .wheel = -3, .buttons = 5, .clip = 1 };
     waits          = 0;
+    shifted        = false;
+    waited         = false;
     snapshot_count = 0;
     snapshots[0]   = 0;
     memset(snapshot, 0, sizeof snapshot);

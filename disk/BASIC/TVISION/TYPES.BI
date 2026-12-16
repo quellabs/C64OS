@@ -314,7 +314,7 @@ TYPE TWindow EXTENDS TGroup
 
     DECLARE SUB Close ()
     DECLARE SUB Zoom ()
-    DECLARE FUNCTION GetTitle () AS STRING
+    DECLARE VIRTUAL FUNCTION GetTitle () AS STRING
     DECLARE SUB SetTitle (BYREF aTitle AS STRING)
     DECLARE FUNCTION Interior () AS TRect
     DECLARE FUNCTION StandardScrollBar (aOptions AS USHORT) AS TScrollBar PTR
@@ -645,6 +645,184 @@ TYPE TFileDialog EXTENDS TDialog
     DECLARE FUNCTION OpenName (BYREF typed AS STRING) AS BOOLEAN
     DECLARE FUNCTION FExpand (BYREF path AS STRING) AS STRING
     DECLARE FUNCTION WithExtension (BYREF path AS STRING) AS STRING
+END TYPE
+
+' The Find and Replace dialogs' data (TEditor.editorDialog's edFind and
+' edReplace).
+TYPE TFindDialogRec
+    find    AS ZSTRING * maxFindStrLen
+    options AS USHORT
+END TYPE
+
+TYPE TReplaceDialogRec
+    find    AS ZSTRING * maxFindStrLen
+    replace AS ZSTRING * maxReplaceStrLen
+    options AS USHORT
+END TYPE
+
+' What TEditor asks the user through: a dialog's number (edFind and the
+' others) and its data; it gives the command that ended it.
+TYPE TEditorDialog AS FUNCTION (aDialog AS LONG, info AS ANY PTR) AS USHORT
+
+' TIndicator: where an editor's cursor is, "line:column", on its
+' window's bottom line, with a mark when the text has changed.
+TYPE TIndicator EXTENDS TView
+    location AS TPoint
+    modified AS BOOLEAN
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB SetState (aState AS USHORT, enable AS BOOLEAN) OVERRIDE
+
+    DECLARE SUB SetValue (BYREF aLocation AS TPoint, aModified AS BOOLEAN)
+END TYPE
+
+' TEditor: a view that edits text. buffer holds the text, lines ending
+' in LF; curPtr is the cursor's place in it, selStart to selEnd the
+' selection. delta is the first column and line shown, limit the text's
+' width and lines, curPos the cursor's column and line. Undo takes back
+' the last group of changes: insCount bytes inserted at undoPtr after
+' delText was deleted there. The clipboard, the search and the dialogs
+' are the same for all editors.
+TYPE TEditor EXTENDS TView
+    hScrollBar AS TScrollBar PTR
+    vScrollBar AS TScrollBar PTR
+    indicator  AS TIndicator PTR
+    buffer     AS STRING
+    bufSize    AS LONG    ' the most bytes the text may have
+    curPtr     AS LONG
+    selStart   AS LONG
+    selEnd     AS LONG
+    drawPtr    AS LONG    ' where line delta.y starts
+    delta      AS TPoint
+    limit      AS TPoint
+    curPos     AS TPoint
+    goalCol    AS LONG    ' the column up and down keep
+    tabSize    AS LONG
+    overwrite  AS BOOLEAN
+    autoIndent AS BOOLEAN
+    modified   AS BOOLEAN
+    isValid    AS BOOLEAN
+    canUndo    AS BOOLEAN
+    undoPtr    AS LONG
+    insCount   AS LONG
+    delText    AS STRING
+
+    STATIC clipboard    AS STRING
+    STATIC editorFlags  AS USHORT
+    STATIC findStr      AS STRING
+    STATIC replaceStr   AS STRING
+    STATIC editorDialog AS TEditorDialog
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aHScrollBar AS TScrollBar PTR, _
+                         aVScrollBar AS TScrollBar PTR, aIndicator AS TIndicator PTR, _
+                         aBufSize AS LONG)
+    DECLARE VIRTUAL SUB Draw () OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB SetState (aState AS USHORT, enable AS BOOLEAN) OVERRIDE
+    DECLARE VIRTUAL SUB ChangeBounds (BYREF bounds AS TRect) OVERRIDE
+    DECLARE VIRTUAL SUB ShutDown () OVERRIDE
+    DECLARE VIRTUAL FUNCTION Valid (command AS USHORT) AS BOOLEAN OVERRIDE
+    DECLARE VIRTUAL SUB UpdateCommands ()
+
+    DECLARE FUNCTION BufChar (p AS LONG) AS LONG
+    DECLARE FUNCTION LineStart (p AS LONG) AS LONG
+    DECLARE FUNCTION LineEnd (p AS LONG) AS LONG
+    DECLARE FUNCTION NextLine (p AS LONG) AS LONG
+    DECLARE FUNCTION PrevLine (p AS LONG) AS LONG
+    DECLARE FUNCTION LineMove (p AS LONG, count AS LONG) AS LONG
+    DECLARE FUNCTION NextColumn (col AS LONG, c AS LONG) AS LONG
+    DECLARE FUNCTION CharPos (p AS LONG, target AS LONG) AS LONG
+    DECLARE FUNCTION CharPtr (p AS LONG, target AS LONG) AS LONG
+    DECLARE FUNCTION CountLines (from AS LONG, upTo AS LONG) AS LONG
+    DECLARE FUNCTION IsWordChar (c AS LONG) AS BOOLEAN
+
+    DECLARE SUB DrawLine (y AS LONG, p AS LONG)
+    DECLARE SUB TextSize ()
+    DECLARE SUB TrackCursor ()
+    DECLARE SUB ScrollTo (x AS LONG, y AS LONG)
+    DECLARE SUB Update ()
+    DECLARE SUB SetCmdState (command AS LONG, enable AS BOOLEAN)
+    DECLARE FUNCTION Active () AS BOOLEAN
+
+    DECLARE SUB SetSelect (newStart AS LONG, newEnd AS LONG, curStart AS BOOLEAN)
+    DECLARE FUNCTION HasSelection () AS BOOLEAN
+    DECLARE FUNCTION InsertAt (p AS LONG, BYREF s AS STRING) AS BOOLEAN
+    DECLARE SUB DeleteRange (p AS LONG, n AS LONG)
+    DECLARE SUB DeleteSelect ()
+    DECLARE FUNCTION InsertText (BYREF s AS STRING, selectText AS BOOLEAN) AS BOOLEAN
+    DECLARE SUB SetText (BYREF s AS STRING)
+    DECLARE SUB Undo ()
+    DECLARE SUB ToggleInsMode ()
+    DECLARE SUB ClipCopy ()
+    DECLARE SUB ClipCut ()
+    DECLARE SUB ClipPaste ()
+    DECLARE FUNCTION DoCommand (command AS USHORT) AS BOOLEAN
+
+    DECLARE FUNCTION MovedTo (key AS LONG) AS LONG
+    DECLARE FUNCTION MoveKey (BYREF event AS TEvent) AS BOOLEAN
+    DECLARE SUB NewLine ()
+    DECLARE SUB TabKey ()
+    DECLARE SUB DeleteKey (before AS BOOLEAN)
+    DECLARE FUNCTION CtrlCommand (key AS LONG) AS USHORT
+    DECLARE FUNCTION KeyEditor (BYREF event AS TEvent) AS BOOLEAN
+    DECLARE FUNCTION PositionAt (BYREF where AS TPoint) AS LONG
+    DECLARE SUB SelectWord (p AS LONG)
+    DECLARE SUB ClickEditor (BYREF event AS TEvent)
+
+    DECLARE FUNCTION Search (BYREF findText AS STRING, opts AS USHORT) AS BOOLEAN
+    DECLARE SUB DoSearchReplace ()
+    DECLARE SUB Find ()
+    DECLARE SUB Replace ()
+END TYPE
+
+' TMemo: an editor in a dialog; its data is the text's length, a USHORT,
+' then the text, up to bufSize bytes.
+TYPE TMemo EXTENDS TEditor
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aHScrollBar AS TScrollBar PTR, _
+                         aVScrollBar AS TScrollBar PTR, aIndicator AS TIndicator PTR, _
+                         aBufSize AS LONG)
+    DECLARE VIRTUAL FUNCTION GetPalette () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION DataSize () AS LONG OVERRIDE
+    DECLARE VIRTUAL SUB GetData (rec AS ANY PTR) OVERRIDE
+    DECLARE VIRTUAL SUB SetData (rec AS ANY PTR) OVERRIDE
+END TYPE
+
+' TFileEditor: an editor of a file, fileName ("" for a new text). Save
+' and Save as write it; it asks about unsaved changes before it closes.
+TYPE TFileEditor EXTENDS TEditor
+    fileName AS STRING
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aHScrollBar AS TScrollBar PTR, _
+                         aVScrollBar AS TScrollBar PTR, aIndicator AS TIndicator PTR, _
+                         BYREF aFileName AS STRING)
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL FUNCTION Valid (command AS USHORT) AS BOOLEAN OVERRIDE
+    DECLARE VIRTUAL SUB UpdateCommands () OVERRIDE
+
+    DECLARE FUNCTION LoadFile () AS BOOLEAN
+    DECLARE FUNCTION Save () AS BOOLEAN
+    DECLARE FUNCTION SaveAs () AS BOOLEAN
+    DECLARE FUNCTION SaveFile () AS BOOLEAN
+END TYPE
+
+' TEditWindow: a window with a file editor filling it, its scroll bars
+' and its indicator; its title is the file's name, or Untitled.
+TYPE TEditWindow EXTENDS TWindow
+    editor AS TFileEditor PTR
+
+    DECLARE CONSTRUCTOR ()
+    DECLARE CONSTRUCTOR (BYREF bounds AS TRect, BYREF aFileName AS STRING, aNumber AS LONG)
+    DECLARE VIRTUAL FUNCTION GetTitle () AS STRING OVERRIDE
+    DECLARE VIRTUAL SUB HandleEvent (BYREF event AS TEvent) OVERRIDE
+    DECLARE VIRTUAL SUB SizeLimits (BYREF min AS TPoint, BYREF max AS TPoint) OVERRIDE
 END TYPE
 
 ' A menu's item (TMenuItem): a command, a submenu, or (name "") a line

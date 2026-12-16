@@ -19,13 +19,12 @@ window of 80 by 50 cells of the 8x8 font and draws into it
 
 ## What there is
 
-Built so far (steps 1 to 5 of 6): views and groups, events from the keys
-and the mouse, drawing, the desktop, windows that are moved, sized, zoomed
-and closed with the mouse or the keys, the menu bar with its menu boxes
-and submenus, the status line, dialogs with static texts and buttons,
-message boxes, the controls (scroll bars, input lines, labels, check
-boxes, radio buttons and list boxes) and the file dialog. Then comes the
-editor.
+All six steps are built: views and groups, events from the keys and the
+mouse, drawing, the desktop, windows that are moved, sized, zoomed and
+closed with the mouse or the keys, the menu bar with its menu boxes and
+submenus, the status line, dialogs with static texts and buttons, message
+boxes, the controls (scroll bars, input lines, labels, check boxes, radio
+buttons and list boxes), the file dialog and the editor.
 
 ## Names
 
@@ -331,6 +330,60 @@ line's history list, which is not there yet.
   selected, where the path leads. Under FreeBASIC the paths are the PC's,
   with `/` (`C:/WORK/`), and there are no drive entries.
 
+## The editor
+
+```
+deskTop->Insert(NEW TEditWindow(deskTop->GetExtent(), "NOTES.TXT", 1))
+```
+
+`TEditWindow(bounds, fileName, number)` is a window with a `TFileEditor`
+filling it, its scroll bars on the frame and a `TIndicator` (the cursor's
+`line:column`, with a mark once the text changed) on its bottom line; they
+show while the window is active. Its title is the file's name, or
+Untitled for `""`. A file that does not exist yet starts empty and is made
+when it is saved; one that cannot be read is said so, and the editor's
+`Valid(cmValid)` is false, so a program does not insert the window.
+
+- `TEditor(bounds, hScrollBar, vScrollBar, indicator, bufSize)` edits a
+  text: `buffer`, its lines ending in LF; `curPtr` the cursor's place in
+  it, `selStart` to `selEnd` the selection; `curPos` the cursor's column
+  and line, `delta` the first column and line shown, `limit` the text's
+  width and lines. `bufSize` 0 is no limit. Tabs are drawn to every 4th
+  column (`tabSize`).
+- Keys: the arrows, HOME, END, PAGE UP and PAGE DOWN move, with SHIFT they
+  select; typing replaces the selection; RETURN indents as the line
+  before (`autoIndent`); TAB puts spaces up to the next tab stop; INS
+  switches overwriting (a block cursor); BACKSPACE and DEL delete. A click
+  puts the cursor, dragging selects, a double click selects a word.
+- Commands, also on CTRL and a letter: `cmUndo` (Z), `cmCut` (X), `cmCopy`
+  (C), `cmPaste` (V), `cmSelectAll` (A), `cmFind` (F), `cmReplace` (R),
+  `cmSearchAgain` (L), and `cmClear` (deletes the selection). An active
+  editor enables the ones that can be done (`UpdateCommands`): Cut, Copy
+  and Clear with a selection, Paste with text in the clipboard, Undo with
+  a change to undo. Undo takes back the last group of changes (typing a
+  word, deleting it again, replacing a selection) once; there is no redo.
+- `TFileEditor` adds `fileName`, `cmSave` and `cmSaveAs`; closing it, or
+  quitting, with unsaved changes asks whether to save them. Files are
+  loaded with CR LF made LF and saved with LF.
+- `TMemo` is an editor for a dialog: TAB goes on to the next control, and
+  its data is the text's length (a `USHORT`) then the text.
+- The clipboard (`TEditor.clipboard`), what was searched for
+  (`findStr`, `replaceStr`) and the options (`editorFlags`: `efCaseSensitive`,
+  `efWholeWordsOnly`, `efPromptOnReplace`, `efReplaceAll`) are STATIC fields:
+  the same for every editor.
+- An editor asks the user through `TEditor.editorDialog`, a function
+  `(aDialog, info) AS USHORT` for `edFind` (`info` a `TFindDialogRec`),
+  `edReplace` (a `TReplaceDialogRec`), `edSaveAs` (a `ZSTRING * 80` with
+  the name), `edSearchFailed`, `edReplacePrompt`, `edSaveModify`,
+  `edSaveUntitled` and the errors. It is `StdEditorDialog` unless the
+  program sets its own: message boxes, the Find and Replace dialogs
+  (`CreateFindDialog`, `CreateReplaceDialog`) and the file dialog.
+  `defEditorDialog` cancels everything.
+
+`TVDEMO.BAS` opens editor windows from its File menu (New, and Open with
+the file dialog), saves with F2 or Save as, and has the Edit and Search
+menus. Without an editor their commands are off.
+
 ## Colours and styles
 
 Colours are pairs of RGB colours, as in the C library: a view's colour
@@ -344,8 +397,8 @@ is a look, chosen with `SetStyle` before `Init`:
   EGA's 16 colours), with the shaded desktop and drop shadows.
 
 `TVDEMO.BAS` switches between them with ALT+S, or its Options menu; its
-File menu has the file dialog (Open), an About dialog and a message box
-(Close all), its Options menu a dialog of controls. A
+File menu has editors (New, Open with the file dialog), an About dialog
+and a message box (Close all), its Options menu a dialog of controls. A
 menu box's frame is a cell in from its edge in the classic style, on its
 edge in the Workbench one.
 

@@ -1,7 +1,8 @@
 ' TVDEMO.BAS: Turbo Vision in BASIC. A desktop with windows to move,
 ' size, zoom and close, a menu bar, a status line, an About dialog, a
-' message box (File, Close all), a file dialog (File, Open) and a dialog
-' of controls (Options, Controls); with the mouse or the keys:
+' message box (File, Close all), editor windows (File, New and Open, with
+' the file dialog; the Edit and Search menus) and a dialog of controls
+' (Options, Controls); with the mouse or the keys:
 '
 '   F10            the menu; ALT and a menu's letter opens that menu
 '   F6, F7         the next window, the one before
@@ -11,6 +12,9 @@
 '   F3             close the window
 '   ALT+1 .. 9     select window 1 to 9
 '   F4             a new window
+'   F2             save the file being edited
+'   CTRL+Z X C V   in an editor: Undo, Cut, Copy, Paste; CTRL+A selects
+'                  all, CTRL+F finds, CTRL+R replaces, CTRL+L finds again
 '   ALT+S          the other style: Workbench 1.3 or Turbo Vision's own
 '   ALT+X          quit
 '
@@ -26,6 +30,7 @@ CONST cmAbout          = 2004
 CONST cmCloseAll       = 2005
 CONST cmControls       = 2006
 CONST cmOpen           = 2007
+CONST cmNewEditor      = 2008
 
 ' The data of the Controls dialog, in the order of its controls: the input
 ' line's text, the check boxes, the radio buttons and the list box.
@@ -59,6 +64,7 @@ TYPE TDemoApp EXTENDS TApplication
     DECLARE SUB About ()
     DECLARE SUB CloseAll ()
     DECLARE SUB OpenFile ()
+    DECLARE SUB OpenEditor (BYREF fileName AS STRING)
     DECLARE SUB RunControls ()
     DECLARE FUNCTION ControlsDialog () AS TDialog PTR
 END TYPE
@@ -99,12 +105,28 @@ SUB TDemoApp.InitMenuBar ()
     r.b.y   = r.a.y + 1
     menuBar = NEW TMenuBar(r, NewMenu( _
         NewSubMenu("~F~ile", hcNoContext, NewMenu( _
-            NewItem("~N~ew window", "F4", kbF4, cmNewWindow, hcNoContext, _
+            NewItem("~N~ew", "", 0, cmNewEditor, hcNoContext, _
             NewItem("~O~pen...", "", 0, cmOpen, hcNoContext, _
-            NewItem("~A~bout...", "", 0, cmAbout, hcNoContext, _
+            NewItem("~S~ave", "F2", kbF2, cmSave, hcNoContext, _
+            NewItem("Save ~a~s...", "", 0, cmSaveAs, hcNoContext, _
+            NewLine( _
+            NewItem("New ~w~indow", "F4", kbF4, cmNewWindow, hcNoContext, _
+            NewItem("A~b~out...", "", 0, cmAbout, hcNoContext, _
             NewItem("~C~lose all...", "", 0, cmCloseAll, hcNoContext, _
             NewLine( _
-            NewItem("E~x~it", "Alt+X", kbAltX, cmQuit, hcNoContext, 0))))))), _
+            NewItem("E~x~it", "Alt+X", kbAltX, cmQuit, hcNoContext, 0))))))))))), _
+        NewSubMenu("~E~dit", hcNoContext, NewMenu( _
+            NewItem("~U~ndo", "Ctrl+Z", 0, cmUndo, hcNoContext, _
+            NewLine( _
+            NewItem("Cu~t~", "Ctrl+X", 0, cmCut, hcNoContext, _
+            NewItem("~C~opy", "Ctrl+C", 0, cmCopy, hcNoContext, _
+            NewItem("~P~aste", "Ctrl+V", 0, cmPaste, hcNoContext, _
+            NewItem("C~l~ear", "", 0, cmClear, hcNoContext, _
+            NewItem("Select ~a~ll", "Ctrl+A", 0, cmSelectAll, hcNoContext, 0)))))))), _
+        NewSubMenu("Sea~r~ch", hcNoContext, NewMenu( _
+            NewItem("~F~ind...", "Ctrl+F", 0, cmFind, hcNoContext, _
+            NewItem("~R~eplace...", "Ctrl+R", 0, cmReplace, hcNoContext, _
+            NewItem("~S~earch again", "Ctrl+L", 0, cmSearchAgain, hcNoContext, 0)))), _
         NewSubMenu("~W~indow", hcNoContext, NewMenu( _
             NewItem("~S~ize/Move", "F8", kbF8, cmResize, hcNoContext, _
             NewItem("~Z~oom", "F5", kbF5, cmZoom, hcNoContext, _
@@ -117,7 +139,7 @@ SUB TDemoApp.InitMenuBar ()
                 NewItem("~T~urbo Vision", "", 0, cmStyleClassic, hcNoContext, 0))), _
             NewItem("~T~oggle style", "Alt+S", kbAltS, cmToggleStyle, hcNoContext, _
             NewLine( _
-            NewItem("~C~ontrols...", "", 0, cmControls, hcNoContext, 0))))), 0)))))
+            NewItem("~C~ontrols...", "", 0, cmControls, hcNoContext, 0))))), 0)))))))
 END SUB
 
 ' The status line: the keys most used.
@@ -160,6 +182,8 @@ SUB TDemoApp.HandleEvent (BYREF event AS TEvent)
         CloseAll()
     CASE cmOpen
         OpenFile()
+    CASE cmNewEditor
+        OpenEditor("")
     CASE cmControls
         RunControls()
     CASE ELSE
@@ -203,7 +227,20 @@ SUB TDemoApp.OpenFile ()
     DIM d AS TFileDialog PTR = NEW TFileDialog("*.BAS", "Open a File", "", fdOpenButton, 1)
     DIM chosen AS ZSTRING * 80
     IF ExecuteDialog(d, @chosen) = cmCancel THEN EXIT SUB
-    MessageBox(CHR(3) & "You chose" & CHR(10) & CHR(3) & chosen, mfInformation OR mfOKButton)
+    OpenEditor(chosen)
+END SUB
+
+' Opens an editor window on a file, "" for a new text; one whose file
+' cannot be read is not opened.
+SUB TDemoApp.OpenEditor (BYREF fileName AS STRING)
+    windows += 1
+    DIM r AS TRect = deskTop->GetExtent()
+    DIM w AS TEditWindow PTR = NEW TEditWindow(r, fileName, IIF(windows < 10, windows, 0))
+    IF w->Valid(cmValid) THEN
+        deskTop->Insert(w)
+    ELSE
+        Destroy(w)
+    END IF
 END SUB
 
 ' The Controls dialog: an input line, check boxes, radio buttons and a
@@ -261,6 +298,16 @@ END SUB
 
 DIM app AS TDemoApp
 app.Init()
+
+' Without an editor, its commands are off; an editor turns them on.
+DIM editing AS TCommandSet
+FOR c AS LONG = cmCut TO cmClear
+    editing.EnableCmd(c)
+NEXT
+FOR c AS LONG = cmSave TO cmSelectAll
+    editing.EnableCmd(c)
+NEXT
+TView.DisableCommands(editing)
 FOR i AS LONG = 1 TO 3
     app.NewWindow()
 NEXT
