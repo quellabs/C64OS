@@ -716,8 +716,9 @@ map(1).spot.x += 1
 - An array field's bounds are numbers or `CONST`s written above the
   `TYPE`: `cells(1 TO SIZE) AS STRING`. One sized later has `ANY` for
   each dimension, `items(ANY) AS STRING`, and is sized with `REDIM
-  bag.items(1 TO n)` (`PRESERVE` too). Copying the record copies the
-  array.
+  bag.items(1 TO n)` (`PRESERVE` too); in a member procedure `REDIM
+  items(1 TO n)` sizes THIS's, unless a local array hides the field.
+  Copying the record copies the array.
 - An array field goes wherever a whole array does: `UBOUND(bag.items)`,
   or as an argument, `list_all bag.items()`.
 - A `TYPE` cannot hold itself, not even through another `TYPE`.

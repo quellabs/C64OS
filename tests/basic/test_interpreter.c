@@ -6431,6 +6431,40 @@ static void test_member_names(void) {
 }
 
 /**
+ * Tests REDIM of an array field by its name alone in a member procedure,
+ * as fbc takes it: THIS's field, unless a local name hides it.
+ */
+static void test_redim_own_field(void) {
+    CHECK(prints("TYPE Bag\n"
+                 "  items(ANY) AS STRING\n"
+                 "  count AS LONG\n"
+                 "  DECLARE SUB Add (BYREF s AS STRING)\n"
+                 "END TYPE\n"
+                 "SUB Bag.Add (BYREF s AS STRING)\n"
+                 "  REDIM PRESERVE items(0 TO count)\n"
+                 "  items(count) = s\n"
+                 "  count += 1\n"
+                 "END SUB\n"
+                 "DIM b AS Bag\n"
+                 "b.Add(\"x\")\n"
+                 "b.Add(\"y\")\n"
+                 "PRINT b.count; b.items(0); b.items(1); UBOUND(b.items)",
+                 " 2xy 1\n"));
+    CHECK(prints("TYPE Bag\n"
+                 "  items(ANY) AS LONG\n"
+                 "  DECLARE SUB F ()\n"
+                 "END TYPE\n"
+                 "SUB Bag.F ()\n"
+                 "  DIM items() AS LONG\n"
+                 "  REDIM items(3)\n"
+                 "  PRINT UBOUND(items); UBOUND(THIS.items)\n"
+                 "END SUB\n"
+                 "DIM b AS Bag\n"
+                 "b.F()",
+                 " 3-1\n"));
+}
+
+/**
  * Tests ERFN and ERMN: ZSTRING PTRs to the name of the procedure running
  * and of its file ("" outside a program run from a file).
  */
@@ -31182,6 +31216,7 @@ void test_interpreter(void) {
     test_typed_peek_poke();
     test_command();
     test_member_names();
+    test_redim_own_field();
     test_fb_argv();
     test_screen_pointer();
     test_screen_arguments();

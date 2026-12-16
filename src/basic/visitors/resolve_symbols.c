@@ -2251,6 +2251,29 @@ static bool own_name(resolver_t *r, ast_node_t *node) {
 }
 
 /**
+ * Makes a REDIM's name in a member procedure, or a TYPE's body, the field
+ * of its TYPE it stands for when no local name hides it, as fbc takes it:
+ * "REDIM items(n)" for "REDIM THIS.items(n)".
+ *
+ * @param r     the pass
+ * @param decl  the DECL, without a record in d
+ * @return      true if it names such a field, now a MEMBER in d
+ */
+static bool own_array_field(resolver_t *r, ast_node_t *decl) {
+    const symbol_t *field = own_member(r, decl);
+    if (!field || symbols_is_method(field) || symbols_lookup(r->scope, decl->text, decl->length)) {
+        return false;
+    }
+
+    ast_node_t *member = ast_new(r->s->arena, AST_MEMBER, decl->line);
+    member->text       = decl->text;
+    member->length     = decl->length;
+    member->b          = owner_node(r, decl->line);
+    decl->d            = member;
+    return true;
+}
+
+/**
  * Resolves BASE: the record a member procedure was called for, THIS, seen
  * as of its TYPE's base (BASE.BASE: the base's base, and so on). Only in
  * a member procedure that has THIS (ILLEGAL OUTSIDE A CLASS, TYPE OR
@@ -3273,7 +3296,7 @@ static bool enter(ast_visitor_t *v, ast_node_t *node) {
         for (ast_node_t *decl = node->a; decl; decl = decl->next) {
             ast_walk(v, decl->a);
             resolve_length(r, decl);
-            if (decl->d) {
+            if (decl->d || own_array_field(r, decl)) {
                 redim_field(r, decl);
             } else {
                 redim_name(r, decl, node->flags);
