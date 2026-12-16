@@ -31,6 +31,7 @@ static const builtin_t builtins[] = {
     { TOK_CHR,          S, 1, 32, "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", 0                      },
     { TOK_HEX,          S, 1, 2,  "DD",                               0                      },
     { TOK_INSTR,        D, 2, 3,  "DSS",                              BUILTIN_OPTIONAL_FIRST },
+    { TOK_INSTRREV,     D, 2, 3,  "SSD",                              0                      },
     { TOK_LCASE,        S, 1, 1,  "S",                                0                      },
     { TOK_LEFT,         S, 2, 2,  "SD",                               0                      },
     { TOK_LEN,          D, 1, 1,  "S",                                0                      },

@@ -1150,7 +1150,8 @@ map(1).spot.x += 1
   `?DUPLICATED DEFINITION ERROR`.
 
   `REDIM a(1 TO 3) AS INTEGER` declares a dynamic array field, sized so
-  at first; `REDIM r.a(5)` resizes it later. The access rules hold for
+  at first; `REDIM r.a(5)` resizes it later, through a pointer too
+  (`REDIM p->a(5)`, `REDIM r.next->a(5)`). The access rules hold for
   all of these.
 - A `TYPE` may extend another, its base: its records have the base's
   fields first, then its own, and its member procedures, constructors
@@ -3182,7 +3183,7 @@ types, is not defined, as the preprocessor does not know them.
 | Kind | Functions |
 |---|---|
 | Numbers | `ABS`, `SGN`, `INT` (down), `FIX` (towards zero), `FRAC` (what `FIX` drops), `SQR`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATN`, `EXP`, `LOG`, `RND` (0 up to 1, see below) |
-| Strings | `LEN` (of a number, its size in bytes, as fbc's `SIZEOF`: `LEN(TRUE)` is 1, `LEN(5)` 8), `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, find)`, `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
+| Strings | `LEN` (of a number, its size in bytes, as fbc's `SIZEOF`: `LEN(TRUE)` is 1, `LEN(5)` 8), `LEFT`, `RIGHT`, `MID(s, start, length)`, `INSTR([start,] s, [ANY] find)` (with `ANY`, any of find's characters), `INSTRREV(s, [ANY] find [, start])` (the last one at start or before; -1, as left out, is the end), `UCASE`, `LCASE`, `LTRIM`, `RTRIM`, `TRIM`, `SPACE(n)`, `STRING(n, c)` |
 | Converting | `STR(n)` (no space in front: `STR(5)` is `"5"`; a string stays itself), `VAL(s)`, `VALINT(s)`, `VALLNG(s)`, `VALUINT(s)`, `VALULNG(s)` (see below), `CHR(code)`, `ASC(s)`, `HEX(n)`, `OCT(n)`, `BIN(n)`; to a type: `CBYTE`, `CUBYTE`, `CSHORT`, `CUSHORT`, `CINT`, `CUINT`, `CLNG`, `CULNG`, `CLNGINT`, `CULNGINT`, `CSNG`, `CDBL`, `CSIGN`, `CUNSG`, `CAST(type, x)` (see below) |
 | Choosing | `IIF(condition, yes, no)` (see below) |
 | Time | `TIMER` (seconds since start-up, to 1/60 s), `TIME` (the clock's time, `"hh:mm:ss"`), `DATE` (its date, `"mm-dd-yyyy"`, as in FreeBASIC) |

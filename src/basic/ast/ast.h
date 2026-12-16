@@ -418,6 +418,8 @@ enum {
     AST_UNMADE      = 1 << 14, /* a NEW written type[n] {ANY}: nothing made in the memory */
     AST_OUT         = 1 << 14, /* an argument a built-in fills as a variable, not through
                                   a pointer (DIR's out_attrib) */
+    AST_ANY_OF      = 1 << 14, /* an INSTR or INSTRREV whose search is written ANY "abc":
+                                  any of its characters */
     AST_VIRTUAL     = 1 << 12, /* a SUB, FUNCTION or DECLARE written VIRTUAL (or ABSTRACT);
                                   a PROCPTR written PROCPTR(f, VIRTUAL ...): its slot */
     AST_CPTR        = 1 << 12, /* a CONVERT written CPTR: as CAST, but what does not convert

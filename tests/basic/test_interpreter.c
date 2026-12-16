@@ -6431,6 +6431,30 @@ static void test_member_names(void) {
 }
 
 /**
+ * Tests that a parse error stands before UNDEFINED REFERENCE, the
+ * linker's, which the definitions after the parse error would settle.
+ */
+static void test_parse_error_before_link(void) {
+    CHECK(stops("DECLARE SUB f ()\nf()\nPRINT 1 +\nSUB f ()\nEND SUB",
+                BASIC_ERR_EXPECTED_EXPRESSION, 3));
+}
+
+/**
+ * Tests REDIM of an array field through a pointer, p->list(5), and after
+ * fields and pointers, r.q->list(5).
+ */
+static void test_redim_pointer_field(void) {
+    CHECK(prints("TYPE T\n    list(ANY) AS LONG\n    q AS T PTR\nEND TYPE\n"
+                 "DIM p AS T PTR = NEW T\n"
+                 "REDIM p->list(0 TO 2)\np->list(2) = 7\nREDIM PRESERVE p->list(0 TO 3)\n"
+                 "PRINT UBOUND(p->list); p->list(2)\n"
+                 "p->q = p\nREDIM PRESERVE p->q->list(0 TO 4)\n"
+                 "DIM r AS T\nr.q = p\nREDIM PRESERVE r.q->list(0 TO 5)\n"
+                 "PRINT UBOUND(p->list); p->list(2)\nDELETE p",
+                 " 3 7\n 5 7\n"));
+}
+
+/**
  * Tests REDIM of an array field by its name alone in a member procedure,
  * as fbc takes it: THIS's field, unless a local name hides it.
  */
@@ -13050,6 +13074,21 @@ static void test_drives(void) {
                  "    f = DIR()\nLOOP",
                  "GUESS.BAS UTILS.BAS BAD.BAS ERRINC.BAS BADINC.BAS LOOP.BAS LEAK.BAS NAMES.BAS NAMESUB.BAS OPENS.BAS WAIT.BAS FILEBI.BAS "));
     CHECK(prints("PRINT DIR(\"NOWHERE/*\") = \"\"; DIR() = \"\"", "-1-1\n"));
+
+    /* INSTR with ANY, and INSTRREV: fbc's results (its run-time library:
+     * a start past the end, or 0, finds nothing). */
+    CHECK(prints("DIM s AS STRING = \"a*b/c/d\"\n"
+                 "PRINT INSTR(s, ANY \"/*\"); INSTR(3, s, ANY \"/*\"); INSTR(s, ANY \"\");"
+                 " INSTR(9, s, ANY \"d\")\n"
+                 "PRINT INSTRREV(s, \"/\"); INSTRREV(s, \"/\", 5); INSTRREV(s, \"/\", 4);"
+                 " INSTRREV(s, \"/\", 99); INSTRREV(s, \"/\", 0); INSTRREV(s, \"c/d\", -1);"
+                 " INSTRREV(\"\", \"a\")\n"
+                 "PRINT INSTRREV(s, ANY \"*/\"); INSTRREV(s, ANY \"*/\", 3); INSTRREV(s, ANY \"x\");"
+                 " INSTRREV(s, ANY \"a\", 1)",
+                 " 2 4 0 0\n 6 4 4 0 0 5 0\n 6 2 0 1\n"));
+    CHECK(stops("DIM s AS STRING\nPRINT INSTR(ANY \"a\", s)", BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(stops("DIM s AS STRING\nPRINT INSTRREV(s, \"a\", ANY 3)", BASIC_ERR_EXPECTED_EXPRESSION, 2));
+    CHECK(stops("DIM s AS STRING\nPRINT INSTR(1, ANY s, \"a\")", BASIC_ERR_EXPECTED_CLOSING_PARENTHESIS, 2));
 
     /* An attribute mask, and the attributes found: fbDirectory alone
      * finds directories (every file has the archive bit), fbHidden adds
@@ -31251,6 +31290,8 @@ void test_interpreter(void) {
     test_command();
     test_member_names();
     test_redim_own_field();
+    test_redim_pointer_field();
+    test_parse_error_before_link();
     test_fb_argv();
     test_screen_pointer();
     test_screen_arguments();

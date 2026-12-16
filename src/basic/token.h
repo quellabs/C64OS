@@ -146,6 +146,7 @@
     X(INP, "INP")                   \
     X(INPUT, "INPUT")               \
     X(INSTR, "INSTR")               \
+    X(INSTRREV, "INSTRREV")         \
     X(INSTRUMENT, "INSTRUMENT")     \
     X(INT, "INT")                   \
     X(INTEGER, "INTEGER")           \

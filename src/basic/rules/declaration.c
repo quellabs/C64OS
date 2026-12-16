@@ -505,13 +505,14 @@ static ast_node_t *declared_name(parser_t *p) {
  */
 static bool field_follows(parser_t *p) {
     token_type_t next = lexer_peek(&p->lx).type;
-    return next == TOK_DOT || (next == TOK_PAREN_OPEN && indexes_follow(p));
+    return next == TOK_DOT || next == TOK_ARROW || (next == TOK_PAREN_OPEN && indexes_follow(p));
 }
 
 /**
  * Reads what a REDIM sizes, up to its dimensions: an array's name, or a
- * record's array field, "rooms(i).list" or ".list" inside a WITH, which
- * the DECL keeps in d (a MEMBER without indexes) and whose name it takes.
+ * record's array field, "rooms(i).list", "p->list" or ".list" inside a
+ * WITH, which the DECL keeps in d (a MEMBER without indexes) and whose
+ * name it takes.
  *
  * @param p  the parser
  * @return   the DECL
@@ -532,12 +533,21 @@ static ast_node_t *redim_target(parser_t *p) {
         field->length = decl->length;
     }
 
-    /* The record: the name with its indexes, then every field but the last. */
+    /* The record: the name with its indexes, then every field but the
+     * last; after "->", the record its pointer points to. */
     do {
-        field->a = rule_arguments(p, &field->flags);
-        lexer_match(&p->lx, TOK_DOT);
+        field->a           = rule_arguments(p, &field->flags);
+        ast_node_t *record = field;
+        token_t     operator= lexer_peek(&p->lx);
+        if (lexer_optional_match(&p->lx, TOK_ARROW, NULL)) {
+            record     = parser_node(p, AST_DEREF, operator.line);
+            record->op = TOK_ARROW;
+            record->a  = field;
+        } else {
+            lexer_match(&p->lx, TOK_DOT);
+        }
         ast_node_t *next = parser_field_name(p, AST_MEMBER);
-        next->b          = field;
+        next->b          = record;
         field            = next;
     } while (field_follows(p));
 
