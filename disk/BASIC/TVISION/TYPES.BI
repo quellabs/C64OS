@@ -991,10 +991,16 @@ DIM SHARED statusLine  AS TStatusLine PTR
 DIM SHARED tvTopView   AS TView PTR
 
 ' The screen the views are drawn into: a cell's character and colours,
-' at y * tvScreenWidth + x; and the cursor.
+' at y * tvScreenWidth + x; and the cursor. Only what changed is drawn
+' again: tvDirty is the part of the screen views asked for (tvScreenDirty
+' if there is one), tvPaintClip the part being drawn, which views' writes
+' are cut to; tvCursorMoved asks only for the cursor to be put again.
 DIM SHARED tvScreenWidth  AS LONG
 DIM SHARED tvScreenHeight AS LONG
 DIM SHARED tvScreenDirty  AS BOOLEAN
+DIM SHARED tvDirty        AS TRect
+DIM SHARED tvPaintClip    AS TRect
+DIM SHARED tvCursorMoved  AS BOOLEAN
 DIM SHARED tvCh()         AS UBYTE
 DIM SHARED tvFg()         AS ULONG
 DIM SHARED tvBg()         AS ULONG
@@ -1049,5 +1055,8 @@ DECLARE FUNCTION tvReadKey (BYREF event AS TEvent) AS BOOLEAN
 DECLARE FUNCTION tvReadMouse (BYREF where AS TPoint, BYREF buttons AS LONG) AS BOOLEAN
 DECLARE SUB tvWait ()
 DECLARE SUB tvPaint (v AS TView PTR)
+DECLARE SUB tvPaintGroup (g AS TGroup PTR, BYREF area AS TRect)
 DECLARE SUB tvPlaceCursor (top AS TView PTR)
 DECLARE FUNCTION tvClipOf (v AS TView PTR) AS TRect
+DECLARE SUB tvMarkDirty (BYREF r AS TRect)
+DECLARE SUB tvMarkView (v AS TView PTR)

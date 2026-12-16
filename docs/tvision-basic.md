@@ -176,11 +176,17 @@ grey out their items, and the program waits for the next frame.
 A view's `Draw` fills a `TDrawBuffer` (`MoveChar`, `MoveStr`, `MoveCStr`
 for texts with `~` around the shortcut) and writes it (`WriteLine`,
 `WriteChar`, `WriteStr`), clipped to the view and its owners. `DrawView`
-does not draw at once: it marks the screen, and before the program waits
-for the next event it draws all views from the back to the front and
-puts the cells that changed on the screen. A view in front always covers
-the ones behind; one with `sfShadow` darkens the cells right of it and
-below it in the classic style.
+does not draw at once: it marks the view's part of the screen, and before
+the program waits for the next event the part marked (the smallest
+rectangle around all that was) is drawn again: the views over it, from
+the back to the front, and the cells that changed in it go on the
+screen. A view hidden behind one that covers all of that part is not
+drawn, so a view's `Draw` must write every cell of the view, as in
+Turbo Vision. Showing, hiding, moving, sizing and reordering a view mark
+its place (with its shadow) too; moving only the cursor (`SetCursor`)
+draws nothing. A view in front always covers the ones behind; one with
+`sfShadow` darkens the cells right of it and below it in the classic
+style.
 
 ## Windows
 

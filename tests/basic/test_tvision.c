@@ -688,6 +688,66 @@ static void test_hello(const char *folder) {
     CHECK(snap_at(3, 29, 10, "00:00:"));
 }
 
+/* Two windows of views that count how often they are drawn: only the view
+ * that asked is drawn again, nothing for a moved cursor, both where a
+ * window moved, and only the front one where it hides the other. */
+static const char redraw_program[] =
+    "#include \"tvision.bi\"\n"
+    "TYPE TCount EXTENDS TView\n"
+    "    draws AS LONG\n"
+    "    DECLARE CONSTRUCTOR (BYREF r AS TRect)\n"
+    "    DECLARE SUB Draw () OVERRIDE\n"
+    "END TYPE\n"
+    "CONSTRUCTOR TCount (BYREF r AS TRect)\n"
+    "    BASE(r)\n"
+    "END CONSTRUCTOR\n"
+    "SUB TCount.Draw ()\n"
+    "    draws += 1\n"
+    "    DIM b AS TDrawBuffer\n"
+    "    b.MoveChar(0, \"x\", GetColor(1), size.x)\n"
+    "    WriteLine(0, 0, size.x, size.y, b)\n"
+    "END SUB\n"
+    "DIM app AS TApplication\n"
+    "app.Init()\n"
+    "DIM w1 AS TWindow PTR = NEW TWindow(TRect(0, 0, 20, 8), \"A\", 1)\n"
+    "DIM c1 AS TCount PTR = NEW TCount(w1->Interior())\n"
+    "w1->Insert(c1)\n"
+    "deskTop->Insert(w1)\n"
+    "DIM w2 AS TWindow PTR = NEW TWindow(TRect(30, 0, 50, 8), \"B\", 2)\n"
+    "DIM c2 AS TCount PTR = NEW TCount(w2->Interior())\n"
+    "w2->Insert(c2)\n"
+    "deskTop->Insert(w2)\n"
+    "app.Redraw()\n"
+    "DIM s AS STRING = c1->draws & c2->draws\n"
+    "c1->DrawView()\n"
+    "app.Redraw()\n"
+    "s &= \" \" & c1->draws & c2->draws\n"
+    "c1->SetCursor(1, 1)\n"
+    "app.Redraw()\n"
+    "s &= \" \" & c1->draws & c2->draws\n"
+    "w2->Locate(TRect(0, 0, 20, 8))\n"
+    "app.Redraw()\n"
+    "s &= \" \" & c1->draws & c2->draws\n"
+    "c1->DrawView()\n"
+    "app.Redraw()\n"
+    "s &= \" \" & c1->draws & c2->draws\n"
+    "app.Done()\n"
+    "PRINT s\n";
+
+/**
+ * Only the part of the screen views ask for is drawn again, and in it only
+ * the views not hidden behind one that covers it all.
+ */
+static void test_redraw(void) {
+    interpreter_reset();
+    CHECK(interpreter_runs("redraw", redraw_program));
+    const char *out = machine_output();
+    if (!strstr(out, "11 21 21 32 33\n")) {
+        printf("  redraw: wanted [11 21 21 32 33] in [%s]\n", out);
+        CHECK(false);
+    }
+}
+
 /**
  * Runs the tests of Turbo Vision in BASIC.
  *
@@ -710,4 +770,5 @@ void test_tvision(const char *folder) {
     test_file_parts();
     test_editor_parts();
     test_hello(folder);
+    test_redraw();
 }

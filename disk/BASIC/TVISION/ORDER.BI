@@ -69,6 +69,6 @@ SUB TView.PutInFrontOf (target AS TView PTR)
     DIM o AS TGroup PTR = owner
     o->RemoveView(@THIS)
     o->InsertView(@THIS, target)
-    tvScreenDirty = TRUE
+    tvMarkView(@THIS)
     IF options AND ofSelectable THEN o->ResetCurrent()
 END SUB

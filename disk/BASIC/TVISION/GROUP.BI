@@ -87,7 +87,7 @@ SUB TGroup.Remove (p AS TView PTR)
     p->owner = 0
     IF visible THEN p->state OR= sfVisible
     IF current = p THEN current = 0
-    tvScreenDirty = TRUE
+    tvCursorMoved = TRUE
 END SUB
 
 ' Gives a view the event, if the group's phase and the view's options and

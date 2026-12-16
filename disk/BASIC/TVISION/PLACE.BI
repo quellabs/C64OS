@@ -64,8 +64,9 @@ SUB TView.Locate (BYREF bounds AS TRect)
 
     DIM now AS TRect = GetBounds()
     IF NOT r.Equals(now) THEN
+        tvMarkView(@THIS)
         ChangeBounds(r)
-        tvScreenDirty = TRUE
+        tvMarkView(@THIS)
     END IF
 END SUB
 

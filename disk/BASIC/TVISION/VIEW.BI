@@ -43,8 +43,11 @@ END FUNCTION
 ' Sets or clears a state flag, and tells the owner and the screen what
 ' follows from it.
 SUB TView.SetState (aState AS USHORT, enable AS BOOLEAN)
+    ' The view is drawn again, shown or hidden, unless only its cursor
+    ' changed; the cursor is put again in any case.
+    IF (aState AND NOT (sfCursorVis OR sfCursorIns)) <> 0 THEN tvMarkView(@THIS)
     IF enable THEN state OR= aState ELSE state AND= NOT aState
-    tvScreenDirty = TRUE
+    tvCursorMoved = TRUE
     IF owner = 0 THEN EXIT SUB
 
     ' A view shown or hidden changes what the owner's selection can be.
@@ -132,15 +135,15 @@ SUB TView.Hide ()
     IF state AND sfVisible THEN SetState(sfVisible, FALSE)
 END SUB
 
-' Asks for the screen to be drawn again before the next wait for an event.
+' Asks for the view to be drawn again before the next wait for an event.
 SUB TView.DrawView ()
-    tvScreenDirty = TRUE
+    tvMarkView(@THIS)
 END SUB
 
 ' Moves the view's cursor.
 SUB TView.SetCursor (x AS LONG, y AS LONG)
     cursor        = tvPoint(x, y)
-    tvScreenDirty = TRUE
+    tvCursorMoved = TRUE
 END SUB
 
 ' Shows the view's cursor while it is focused.

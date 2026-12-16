@@ -116,19 +116,28 @@ SUB TProgram.Done ()
     tvTopView   = 0
 END SUB
 
-' Draws the screen again, if a view asked for it: whatever no view covers
-' is black.
+' Draws again the part of the screen views asked for, if they did (what no
+' view covers is black), and puts the cursor again if it may have moved.
+' Views that ask while being drawn are drawn the next time.
 SUB TProgram.Redraw ()
-    IF NOT tvScreenDirty THEN EXIT SUB
-    tvScreenDirty = FALSE
-    FOR i AS LONG = 0 TO tvScreenWidth * tvScreenHeight - 1
-        tvCh(i) = 32
-        tvFg(i) = &HAAAAAA
-        tvBg(i) = &H000000
-    NEXT
-    tvPaint(@THIS)
+    IF NOT tvScreenDirty ANDALSO NOT tvCursorMoved THEN EXIT SUB
+    tvPaintClip = TRect()
+    IF tvScreenDirty THEN
+        tvPaintClip   = tvDirty
+        tvScreenDirty = FALSE
+        FOR y AS LONG = tvPaintClip.a.y TO tvPaintClip.b.y - 1
+            FOR x AS LONG = tvPaintClip.a.x TO tvPaintClip.b.x - 1
+                tvCh(y * tvScreenWidth + x) = 32
+                tvFg(y * tvScreenWidth + x) = &HAAAAAA
+                tvBg(y * tvScreenWidth + x) = &H000000
+            NEXT
+        NEXT
+        tvPaint(@THIS)
+    END IF
+    tvCursorMoved = FALSE
     tvPlaceCursor(@THIS)
     tvScreenShow()
+    tvPaintClip = TRect(0, 0, tvScreenWidth, tvScreenHeight)
 END SUB
 
 ' Puts an event back, to be the next one.

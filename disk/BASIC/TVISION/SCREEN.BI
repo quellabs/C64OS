@@ -25,7 +25,8 @@ DIM SHARED tvSavedCol AS LONG
 DIM SHARED tvSavedRow AS LONG
 
 ' Sizes the screen buffer and the copy of what is shown, which starts as
-' nothing that can be on it, so the first show puts every cell.
+' nothing that can be on it, so the first show puts every cell; all of
+' the screen is to be drawn.
 SUB tvScreenSize (cols AS LONG, rows AS LONG)
     tvScreenWidth  = cols
     tvScreenHeight = rows
@@ -38,6 +39,8 @@ SUB tvScreenSize (cols AS LONG, rows AS LONG)
     FOR i AS LONG = 0 TO cols * rows - 1
         tvShownFg(i) = &HFFFFFFFF
     NEXT
+    tvDirty       = TRect(0, 0, cols, rows)
+    tvPaintClip   = tvDirty
     tvScreenDirty = TRUE
 END SUB
 
@@ -54,13 +57,14 @@ END SUB
 SUB tvScreenEnd ()
 END SUB
 
-' Draws the cells that changed, a run of cells of the same colours at a
-' time: their background, then their characters over it.
+' Draws the cells that changed in the part just drawn, a run of cells of
+' the same colours at a time: their background, then their characters
+' over it.
 SUB tvScreenShow ()
     SCREENLOCK
-    FOR y AS LONG = 0 TO tvScreenHeight - 1
-        DIM x AS LONG = 0
-        WHILE x < tvScreenWidth
+    FOR y AS LONG = tvPaintClip.a.y TO tvPaintClip.b.y - 1
+        DIM x AS LONG = tvPaintClip.a.x
+        WHILE x < tvPaintClip.b.x
             DIM i AS LONG = y * tvScreenWidth + x
             IF tvCh(i) = tvShownCh(i) ANDALSO tvFg(i) = tvShownFg(i) ANDALSO tvBg(i) = tvShownBg(i) THEN
                 x += 1
@@ -68,7 +72,7 @@ SUB tvScreenShow ()
                 ' The run: cells of the same colours from this changed one on.
                 DIM text AS STRING
                 DIM e AS LONG = x
-                WHILE e < tvScreenWidth ANDALSO tvFg(y * tvScreenWidth + e) = tvFg(i) _
+                WHILE e < tvPaintClip.b.x ANDALSO tvFg(y * tvScreenWidth + e) = tvFg(i) _
                       ANDALSO tvBg(y * tvScreenWidth + e) = tvBg(i)
                     DIM j AS LONG = y * tvScreenWidth + e
                     text &= CHR(tvCh(j))
@@ -122,18 +126,20 @@ SUB tvScreenEnd ()
     LOCATE tvSavedRow + 1, tvSavedCol + 1, 1
 END SUB
 
-' Puts the cells that changed into text memory, and the cursor where the
-' focused view has it.
+' Puts the cells that changed in the part just drawn into text memory,
+' and the cursor where the focused view has it.
 SUB tvScreenShow ()
-    FOR i AS LONG = 0 TO tvScreenWidth * tvScreenHeight - 1
-        IF tvCh(i) <> tvShownCh(i) ORELSE tvFg(i) <> tvShownFg(i) ORELSE tvBg(i) <> tvShownBg(i) THEN
-            POKE ULONG, tvTextMemory + 16 * i, tvCh(i)
-            POKE ULONG, tvTextMemory + 16 * i + 4, tvFg(i)
-            POKE ULONG, tvTextMemory + 16 * i + 8, tvBg(i)
-            tvShownCh(i) = tvCh(i)
-            tvShownFg(i) = tvFg(i)
-            tvShownBg(i) = tvBg(i)
-        END IF
+    FOR y AS LONG = tvPaintClip.a.y TO tvPaintClip.b.y - 1
+        FOR i AS LONG = y * tvScreenWidth + tvPaintClip.a.x TO y * tvScreenWidth + tvPaintClip.b.x - 1
+            IF tvCh(i) <> tvShownCh(i) ORELSE tvFg(i) <> tvShownFg(i) ORELSE tvBg(i) <> tvShownBg(i) THEN
+                POKE ULONG, tvTextMemory + 16 * i, tvCh(i)
+                POKE ULONG, tvTextMemory + 16 * i + 4, tvFg(i)
+                POKE ULONG, tvTextMemory + 16 * i + 8, tvBg(i)
+                tvShownCh(i) = tvCh(i)
+                tvShownFg(i) = tvFg(i)
+                tvShownBg(i) = tvBg(i)
+            END IF
+        NEXT
     NEXT
     IF tvCursorOn THEN
         LOCATE tvCursor.y + 1, tvCursor.x + 1, 1
