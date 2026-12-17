@@ -9,12 +9,33 @@ in this map.
 x86-64 splits the address space into a lower half (from `0`) and an upper half
 (up to `0xFFFFFFFFFFFFFFFF`), with a gap in between that cannot be used.
 
-## Lower half: the public map
+## Lower half
 
-What programs see. These addresses are part of the OS's interface: once
-published, an address does not move. Each task (a screen's BASIC and the
-program it runs; see "More than one screen") has a lower half of its own:
-the same addresses, with its own memory behind them.
+What programs see. Each task (a screen's BASIC and the program it runs;
+see "More than one screen") has a lower half of its own: the same
+addresses, with its own memory behind them. The lower half has three
+parts:
+
+```
+0                4 GiB                          112 TiB    128 TiB
+|-- the machine --|-- the program: code, data, heap -->|BASIC|<-- stack --|
+   public, fixed      transient: one .PRG at a time      private
+```
+
+- **The machine** (below 4 GiB): screen registers, text memory, bitmap,
+  KERNAL jump table, later the device registers. These addresses are
+  part of the OS's interface: a program has them compiled in, as a C64
+  program had `$0400` and `$D020`, so once published an address does not
+  move. Nothing else lives here; the gaps are kept for the machine.
+- **The program** (from 4 GiB): the one `.PRG` that runs on the screen,
+  with its stack at the top of the lower half.
+- **BASIC** (at 112 TiB): BASIC's code and the memory it works in, in a
+  slot of its own. Its layout is BASIC's business, not part of the
+  interface, and may change.
+
+*Status: the layout of the machine and the program is built. BASIC at
+112 TiB is planned (decided December 2026, not built); today it lives
+below 4 GiB, among the machine: see "BASIC today" below.*
 
 | Address | Size | What | Status |
 |---|---|---|---|
@@ -23,15 +44,13 @@ the same addresses, with its own memory behind them.
 | `0x00002000` | 52 KiB | Nothing mapped | |
 | `0x0000F000` | 4 KiB | KERNAL jump table (read-only) | done |
 | `0x00010000` | up to 960 KiB | Text memory | done |
-| `0x01000000` | 64 MiB | BASIC area | done (mapped, zeroed RAM) |
-| `0x05000000` | 48 MiB | Reserved (room for the BASIC area to grow) | |
-| `0x08000000` | 32 MiB | BASIC's "ROM": its code, then its stack at the top | done |
-| `0x0A000000` | 96 MiB | Reserved (programs were here until December 2026) | |
+| `0x00100000` | about 3.2 GiB | Reserved for the machine | |
 | `0xD0000000` | up to 256 MiB | Bitmap | done |
-| `0xE0000000` | 256 MiB | Reserved (the framebuffer was here until December 2026) | |
-| `0xF0000000` | 1 MiB | Device registers | later |
+| `0xE0000000` | 256 MiB | Reserved (the framebuffer was here until December 2026; room for the bitmap to grow) | |
+| `0xF0000000` | 1 MiB | Device registers (the rest up to 4 GiB is kept for the machine) | later |
 | `0x100000000` | as much as RAM allows | The running `.PRG`: its code and data, then its heap, growing up | done |
 | `0x400000000000` | the file's size | A `.PRG` file while it is loaded (kernel only) | done |
+| `0x700000000000` | 512 GiB | BASIC: its code, stack and working memory (private) | planned |
 | up to `0x7FFFFFFFF000` | 1 MiB, or as the program asks | The `.PRG`'s stack, growing down | done |
 
 ### KERNAL jump table: `0x0000F000`
@@ -39,41 +58,128 @@ the same addresses, with its own memory behind them.
 The entry points of the kernel's functions for programs, 16 bytes apart,
 like the C64's KERNAL jump table at `$FF81`. See [programs.md](programs.md).
 
-### BASIC area: `0x01000000`, 64 MiB
+### BASIC: `0x700000000000`, 512 GiB
 
-RAM for BASIC. BASIC divides it up itself, the way C64 BASIC divided its
-memory (`src/basic/main.c`):
+BASIC itself, the `READY.` prompt, and the memory it works in. On the C64
+BASIC's memory *was* the program, tokenized lines at `$0801` with
+pointers other programs read and changed, so its addresses mattered. In
+SIXTYFOUR BASIC interprets syntax trees it keeps for itself, and a BASIC
+program reaches its own data through pointers (`@x`, `VARPTR`,
+`ALLOCATE`), never through a fixed address. Nothing outside BASIC needs
+to find this memory, so it is not part of the machine.
 
-| Offset | Size | What |
+It takes exactly one entry of the top page table (512 GiB, aligned), so
+that one bit can hide all of it (below). Address space costs no RAM until
+it is used, so each part gets far more than it will need, and the only
+real limit is the RAM:
+
+| Address | Size | What |
 |---|---|---|
-| `0x0000000` | 4 MiB | the prompt's variable names and types |
-| `0x0400000` | 4 MiB | the syntax tree of the line being run |
-| `0x0800000` | 24 MiB | the running program's syntax tree, names and types |
-| `0x2000000` | 8 MiB | the loaded program's text and the files it includes |
-| `0x2800000` | 24 MiB | the heap: variables, arrays, strings, calls |
+| `0x700000000000` | 64 GiB | BASIC's image: its code ("ROM"), then its data; its stack at the top |
+| `0x701000000000` | 64 GiB | the prompt's variable names and types |
+| `0x702000000000` | 64 GiB | the syntax tree of the line being run |
+| `0x703000000000` | 128 GiB | the running program's syntax tree, names and types |
+| `0x705000000000` | 64 GiB | the loaded program's text and the files it includes |
+| `0x706000000000` | 128 GiB | the heap: variables, arrays, strings, calls |
 
-BASIC programs use it with `PEEK`/`POKE`; nothing in it is allocated by
-the kernel. While BASIC runs a native program (`k_run`), the kernel shuts
-this area off from ring 3, as it does BASIC's "ROM" below. It was 16 MiB
-until December 2026, which left a program's syntax tree 4 MiB: too little
-for a program that includes a library as large as `tvision.bi`. A
-BASIC-style way to get more memory may come later.
+BASIC is linked here, so like programs it is compiled
+position-independent (`-fpie`). The parts are apart, so a large tree
+never runs into the heap.
 
-### BASIC's "ROM": `0x08000000`, 32 MiB
+The first part holds BASIC's ELF image as the linker lays it out (each
+segment starts on a page of its own, `build.ps1`):
 
-BASIC itself, the `READY.` prompt. Like the C64's BASIC ROM it comes with
-the system: the loader reads `\BASIC` from the boot volume next to
-the KERNAL, and the kernel maps it here and runs it in ring 3 at start-up,
-with a 1 MiB stack at the top of the area (an unmapped guard page below
-it). It uses only the KERNAL jump table, like any program, but lives
-outside the program area, so the program area is free for the programs it
-runs. If BASIC crashes, the kernel says how and starts it afresh; without
-the file, the kernel says `?BASIC NOT FOUND ERROR`: it has no prompt of its own.
-While BASIC runs a program (`k_run`), the kernel shuts this area and the
-BASIC area off from ring 3, so the program cannot change BASIC's code,
-data, stack or working memory: touching them ends the program with
-`?ILLEGAL ADDRESS ERROR`. BASIC waits in `k_run`
-meanwhile; when the program ends, the area is BASIC's again.
+| Where | What | RAM |
+|---|---|---|
+| from `0x700000000000` | code and read-only data (the segments without write) | one copy for all screens, read-only |
+| the next page after them | data and `.bss` (the segments with write) | each screen's own, copied from the file and zeroed |
+| up to `0x700FFFFFF000` | the stack, 1 MiB, an unmapped guard page below it | each screen's own |
+
+The boundary between shared and private is the first writable segment's
+first page, read from the file's program headers when BASIC is loaded,
+not a fixed address; nothing outside BASIC depends on it.
+
+**A ROM.** Like the C64's BASIC ROM, BASIC comes with the system: the
+loader reads `\BASIC` from the boot volume next to the KERNAL. Its code
+and read-only data are one copy in RAM, mapped read-only into every
+screen, as every C64 had the same chip; only its data and stack are each
+screen's own. It runs in ring 3, with an unmapped guard page below its
+stack, and uses only the KERNAL jump table, like any program. If BASIC
+crashes, the kernel says how and starts it afresh; without the file, the
+kernel says `?BASIC NOT FOUND ERROR`: it has no prompt of its own.
+
+**RAM comes as the parts fill.** BASIC's data and its 1 MiB stack are
+mapped when the screen starts; the five working parts start empty. When
+one of BASIC's allocators reaches memory it has no RAM for, it asks the
+KERNAL for it first (a new KERNAL call, say `k_mem_commit(address,
+bytes)`), at least 64 KiB at a time so a large array costs few calls,
+and gives pages back with another (`k_mem_release`). `LOAD` asks for the
+file's size at once. The KERNAL hands out zeroed pages, as they may have
+been another screen's. Pages are never filled in on a page fault: when
+RAM runs out the call returns `KERNAL_ERR_NO_MEMORY`, and BASIC stops the
+statement that needed it with `?OUT OF MEMORY ERROR`, which a fault
+could not do cleanly.
+
+**RAM goes back** on `NEW`, `CLEAR`, a new `LOAD` and when a BASIC
+program ends: all of each part above what is still in use. The heap keeps
+freed blocks in lists, so only the pages above its highest block in use
+can go back while a program runs, as with `brk`; the rest comes back when
+the program ends.
+
+**Pointers.** BASIC checks every pointer access of a BASIC program, as
+now; a pointer may reach only memory BASIC has RAM for, and anything
+else is `?ILLEGAL ADDRESS ERROR`. A `PEEK` or `POKE` at a fixed address
+in BASIC's slot means nothing (the layout is not promised) and gets no
+RAM of its own.
+
+**Running a `.PRG` keeps BASIC as it is.** A `.PRG` started at `READY.`
+is like machine code started with `SYS` on the C64: it runs beside
+BASIC, and BASIC goes on where it was when it ends, with its variables and
+the loaded program intact:
+
+```basic
+A = 123
+RUN "MYPROGRAM.PRG"
+PRINT A          ' 123
+```
+
+Before the program starts, BASIC gives back what it does not use (the
+pages above each part's top). While the program runs, the KERNAL hides
+BASIC's slot from ring 3 by clearing the user bit of its one top-level
+page-table entry (Intel SDM vol. 3, 4.6: an access is a user access only
+if every level allows it), so the program cannot read or change BASIC's
+code, data or stack: touching them ends the program with `?ILLEGAL
+ADDRESS ERROR`. When the program ends, the bit is set again. Saving
+BASIC's state and freeing its RAM instead would gain little, as BASIC at
+`READY.` holds about 1 MiB, and its memory, full of pointers, could only
+be saved to disk.
+
+**What it gives up.** Until December 2026 every screen's BASIC had 64 MiB
+of its own from the start, so a program on another screen that took all
+the RAM could never leave it short. Now it can: a `LOAD` or a large array
+then fails with `?OUT OF MEMORY ERROR`, as on any machine that runs
+programs side by side. "More than one screen" below says what keeps that
+in bounds.
+
+#### BASIC today
+
+What is built now, until the above replaces it: BASIC lives below 4 GiB,
+among the machine, and all of its memory is RAM from the moment a screen
+starts.
+
+| Address | Size | What |
+|---|---|---|
+| `0x01000000` | 64 MiB | BASIC area, all RAM (mapped and zeroed when the screen starts) |
+| `0x05000000` | 48 MiB | Reserved |
+| `0x08000000` | 32 MiB | BASIC's code, then its stack at the top, a copy for each screen |
+| `0x0A000000` | 96 MiB | Reserved (programs were here until December 2026) |
+
+BASIC divides the BASIC area itself (`src/basic/main.c`, `session_init`):
+4 MiB the prompt's names and types, 4 MiB the line being run, 24 MiB the
+running program's tree, 8 MiB the program's text, 24 MiB the heap. It was
+16 MiB until December 2026. While a program runs, `k_run` takes the user
+bit off every page of the BASIC area and BASIC's code
+(`paging_set_user`), one entry at a time.
 
 ### Programs: from 4 GiB
 
@@ -83,23 +189,42 @@ has. (Until December 2026 programs had 192 MiB at `0x04000000`, however
 much RAM there was.)
 
 ```
-0                    4 GiB                   64 TiB                  128 TiB
-|-- the public map --|-- code, data, heap -->  |  ...  <-- stack ------|
-   (fixed, as above)    growing up               |         growing down
-                                     the file while it loads
+0                 4 GiB                64 TiB          112 TiB    128 TiB
+|-- the machine --|-- code, data, heap -->  |  ...      |BASIC|<-- stack --|
+  (fixed, above)     growing up             |                    growing down
+                              the file while it loads
 ```
 
-- **The public map stays below 4 GiB**, at its fixed addresses: screen
-  registers, text memory, jump table, BASIC area, BASIC's code, bitmap.
+- **The machine stays below 4 GiB**, at its fixed addresses: screen
+  registers, text memory, jump table, bitmap. A pointer to the program's
+  memory or BASIC's cut to 32 bits by mistake lands there, never in the
+  program's own memory or BASIC's. Most of the machine is unmapped, so
+  usually it ends the program at once; but it can land on text memory or
+  the bitmap and change the screen instead, so such a bug does not always
+  show as an error. BASIC's interpreter is tested at addresses above 4 GiB
+  on every build (`tools/test-basic.ps1` builds it into a Windows program
+  loaded high, `HIGH_ENTROPY_VA`).
 - **Code and data start at 4 GiB** (`0x100000000`), as much as the file
   holds, up to 64 TiB.
 - **The heap follows directly and grows up** with `k_mem_grow`, as far as
   RAM allows.
 - **The stack ends at `0x7FFFFFFFF000`**, just under the top of the lower
-  half (128 TiB), and grows down, with an unmapped guard page below. It is
-  1 MiB unless the program asks for more (below).
-- About 128 TiB lies between heap and stack, so they never meet: the only
-  limit is the RAM.
+  half (128 TiB), with an unmapped guard page below. It is 1 MiB unless the
+  program asks for more (below); it is mapped whole when the program
+  starts and does not grow.
+- **BASIC's slot is a hard limit on both**, whatever the RAM:
+  - the heap ends at the latest at `0x6FFFFFFFF000`, one unmapped guard
+    page below BASIC's slot: `k_mem_grow` returns `KERNAL_ERR_NO_MEMORY`
+    for anything beyond, as when RAM runs out;
+  - the stack starts at the earliest at `0x708000001000`, one unmapped
+    guard page above BASIC's slot, so it can be at most about 15.5 TiB: a
+    program that asks for more does not start (`?OUT OF MEMORY ERROR`).
+  - The KERNAL checks both against these addresses, not against the
+    stack's or the heap's other end, so neither can map a page in BASIC's
+    slot. *(Planned with BASIC's move: today `k_mem_grow` and the stack
+    are checked only against each other.)*
+- About 112 TiB lies between the program's code and BASIC's slot: in
+  practice the limit is the RAM.
 - **While a program loads,** its file lies at `0x400000000000` (64 TiB),
   in pages only the KERNAL can reach, freed before the program starts.
 - `0x04000000` to `0x10000000` is empty and stays reserved.
@@ -151,19 +276,46 @@ it then copies the code and data into place and frees the file's pages.
 Each of the twelve screens (Alt+F1 to F12), a virtual C64 with its own
 `READY.`, has its own page table, with this same layout. A program at 4 GiB on one screen and
 another at 4 GiB on the next do not meet: the same addresses lead to
-different RAM. The KERNAL and the jump table are shared; BASIC, the BASIC
-area and screen memory are each screen's own.
+different RAM. The KERNAL, the jump table and BASIC's code are shared;
+BASIC's data and working memory, screen memory and the program are each
+screen's own.
 
-A screen takes no RAM until it is first chosen. Then it gets all that its
-BASIC needs at once, about 68 MiB (64 MiB of it the BASIC area), so that
-a program elsewhere that takes the rest of the RAM cannot leave BASIC
-without. A screen there is not enough RAM for does not start: nothing
-happens.
+A screen takes no RAM until it is first chosen. Then it gets what it
+needs to show `READY.`, about 3.2 MiB at 1280x800, plus BASIC's code
+(about 564 KiB) once for all screens (planned; today about 68 MiB, 64 MiB
+of it the BASIC area):
 
-All screens take RAM from one pool. The KERNAL may later count what each one
-uses, so that it can be shown (`SHOW MEMORY`); a limit per screen may
-come later too, should one screen's program need to be kept from taking all
-of it.
+| What | Size |
+|---|---|
+| BASIC's data and stack | about 1 MiB |
+| BASIC's working memory at `READY.` | about 0.1 to 0.3 MiB |
+| the task's kernel stack | 64 KiB |
+| screen registers and text memory | 64 KiB |
+| the bitmap a screen starts with (624x384 at 32 bits) and its text cells | 996 KiB |
+| the refresh's copy of that bitmap | 936 KiB |
+| page tables | about 60 KiB |
+
+From there a screen grows only as its program does, and gives the RAM
+back when the program ends. Two later steps take it to about 1.3 MiB:
+tracking written pages instead of keeping the refresh's copy
+([display.md](display.md)), and making the starting bitmap only when it
+is first shown. A screen there is not enough RAM for does not start:
+nothing happens.
+
+All screens take RAM from one pool, so one screen's program could take
+all of it and leave the others, and the KERNAL itself, without. Three
+things keep that in bounds (planned with BASIC's move):
+
+- **The KERNAL keeps a reserve** (16 to 32 MiB) that no program or BASIC
+  can take, for its own needs: page tables, file buffers, extensions.
+  Every KERNAL path that takes RAM fails cleanly when there is none; none
+  of them may stop the machine.
+- **The KERNAL counts what each screen holds** from the start: one count
+  per task, changed wherever RAM is taken or given back. `FRE` and
+  `SHOW MEMORY` show it, and `FRE` says how much this screen can still
+  take.
+- **A limit per screen** can come later, once the counting is there: then
+  it is only a number to check.
 
 ### Screen memory: `0x00001000`, `0x00010000`, `0xD0000000`
 
@@ -266,10 +418,14 @@ user-accessible. This half is the same in every task's address space.
    as a new top page table with the kernel's upper half in it and nothing
    in its lower half (`paging_space_new`).
 3. A self-test at every boot checks the result: nothing at address 0, no
-   identity map left, the BASIC area exactly 64 MiB of working RAM, the
-   framebuffer in place, nothing at the device registers, and that the same
-   address in two address spaces leads to different memory.
+   identity map left, BASIC's memory in place, the framebuffer in place,
+   nothing at the device registers, and that the same address in two
+   address spaces leads to different memory. Today "BASIC's memory in
+   place" means the BASIC area is exactly 64 MiB of working RAM. With
+   BASIC's slot (planned) it means: BASIC's code and stack mapped, its
+   five working parts empty, nothing mapped below the slot's first page or
+   above its last, and the slot's top-level entry the only one BASIC uses.
 
-The lower-half pages are marked user-accessible, except the framebuffer; the
-upper half is not, so a program that touches kernel memory gets
+The lower-half pages are marked user-accessible (BASIC's slot not while a
+program runs); the upper half is not, so a program that touches kernel memory gets
 `?ILLEGAL ADDRESS ERROR`.
