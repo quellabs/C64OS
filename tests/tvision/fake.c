@@ -100,16 +100,23 @@ static uint64_t ticks(void) {
 }
 
 /**
- * Keeps what the program shows.
+ * Keeps what the program shows: only the part drawn changes, as on the
+ * real screen.
  *
  * @param cells      the cells
  * @param w          columns
  * @param h          rows
+ * @param area       the part drawn
  * @param cursor     the cursor
  * @param cursor_on  whether it shows
  */
-static void show(const tv_cell_t *cells, int w, int h, tv_point_t cursor, bool cursor_on) {
-    memcpy(fake_screen, cells, (size_t)w * (size_t)h * sizeof(tv_cell_t));
+static void show(const tv_cell_t *cells, int w, int h, tv_rect_t area, tv_point_t cursor,
+                 bool cursor_on) {
+    (void)h;
+    for (int y = area.a.y; y < area.b.y; y++) {
+        memcpy(&fake_screen[y][area.a.x], &cells[y * w + area.a.x],
+               (size_t)(area.b.x - area.a.x) * sizeof(tv_cell_t));
+    }
     fake_cursor    = cursor;
     fake_cursor_on = cursor_on;
 }

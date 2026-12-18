@@ -1,14 +1,16 @@
 /*
  * Tests of views at work in a program: the desktop on the screen, groups
  * and their order, selection and focus, events, clipping, shadows, the
- * cursor and modal views.
+ * cursor, modal views, and drawing again only what changed.
  */
 #include <string.h>
 #include "fake.h"
 
-/* A view that fills itself with a letter and remembers what it got. */
+/* A view that fills itself with a letter and remembers what it got and
+ * how often it was drawn. */
 typedef struct {
     tv_view_t view;
+    int       draws;
     char      fill;
     char      keys[32];
     int       clicks;
@@ -22,6 +24,7 @@ typedef struct {
  * @param v  the probe
  */
 static void probe_draw(tv_view_t *v) {
+    ((probe_t *)v)->draws++;
     tv_draw_buffer_t b;
     tv_move_char(&b, 0, ((probe_t *)v)->fill, tv_get_color(v, 1), v->size.x);
     tv_write_line(v, 0, 0, v->size.x, v->size.y, &b);
@@ -247,6 +250,46 @@ static void test_grow(void) {
 }
 
 /**
+ * Only the part of the screen views ask for is drawn again, and in it only
+ * the views not hidden behind one that covers it all: only the view that
+ * asked, nothing for a moved cursor, both where a view moved, and only the
+ * front one where it hides the other. The rest of the screen stays.
+ */
+static void test_redraw(void) {
+    tv_program_t app;
+    fake_start(&app);
+    probe_t *a = probe_new(0, 0, 20, 7, 'a');
+    probe_t *b = probe_new(30, 0, 20, 7, 'b');
+    tv_insert(&tv_desk_top->group, &a->view);
+    tv_insert(&tv_desk_top->group, &b->view);
+    tv_program_redraw();
+    CHECK(a->draws == 1 && b->draws == 1);
+
+    /* a asks: b is not drawn, and stays on the screen. */
+    tv_draw_view(&a->view);
+    tv_program_redraw();
+    CHECK(a->draws == 2 && b->draws == 1);
+    CHECK(fake_char(30, 1) == 'b' && fake_char(0, 1) == 'a');
+    tv_set_cursor(&a->view, 1, 1);
+    tv_program_redraw();
+    CHECK(a->draws == 2 && b->draws == 1);
+
+    /* b moves over a: both are drawn where it was and where it went. */
+    tv_rect_t r = tv_rect(0, 0, 20, 7);
+    tv_locate(&b->view, r);
+    tv_program_redraw();
+    CHECK(a->draws == 3 && b->draws == 2);
+    CHECK(fake_char(0, 1) == 'b' && (uint8_t)fake_char(30, 1) == 0xB0);
+
+    /* a asks again, but b hides all of it. */
+    tv_draw_view(&a->view);
+    tv_program_redraw();
+    CHECK(a->draws == 3 && b->draws == 3);
+    CHECK(fake_char(0, 1) == 'b');
+    tv_program_done(&app);
+}
+
+/**
  * Runs the tests of this file.
  */
 void test_program(void) {
@@ -257,4 +300,5 @@ void test_program(void) {
     test_cursor();
     test_modal();
     test_grow();
+    test_redraw();
 }

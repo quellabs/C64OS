@@ -14,10 +14,12 @@
  *
  * Drawing: a view's draw writes its cells (tv_write_line and the like),
  * which are clipped to the view and its owners. tv_draw_view does not
- * draw at once: it marks the screen for redrawing, and before the program
- * waits for the next event it draws every view, back to front, into the
- * screen buffer and shows that (tv_program_redraw). So a view never draws
- * over the views in front of it.
+ * draw at once: it marks the view's part of the screen (tv_mark_view),
+ * and before the program waits for the next event it draws the views over
+ * the part marked, back to front, into the screen buffer and shows that
+ * part (tv_program_redraw). So a view never draws over the views in front
+ * of it, and a view hidden behind one that covers all of that part is not
+ * drawn at all: a view's draw writes every cell of the view.
  *
  * Colours are pairs of RGB colours. A view's palette maps its colour
  * numbers onto its owner's, as in Turbo Vision, up to the program's, which
@@ -286,19 +288,26 @@ typedef struct {
     int      (*get_key)(void);                                  /* a key, or KEY_NONE */
     bool     (*get_mouse)(tv_point_t *where, uint8_t *buttons); /* false: no mouse */
     uint64_t (*ticks)(void);                                    /* 60 a second */
-    void     (*show)(const tv_cell_t *cells, int cols, int rows, tv_point_t cursor, bool cursor_on);
+    void     (*show)(const tv_cell_t *cells, int cols, int rows, tv_rect_t area, tv_point_t cursor,
+                     bool cursor_on);        /* puts area's cells on the screen */
     void     (*wait)(void);                  /* nothing to do until the next event */
     void     (*begin)(int *cols, int *rows); /* takes the screen; tells its size */
     void     (*end)(void);                   /* puts the screen back as it was */
 } tv_platform_t;
 
-/* The screen the views are drawn into. */
+/* The screen the views are drawn into. Only what changed is drawn again:
+ * dirty_area is the part of the screen views asked for (dirty if there is
+ * one), paint_area the part being drawn, which views' writes are cut to;
+ * cursor_moved asks only for the cursor to be put again. */
 typedef struct {
     tv_cell_t *cells;
     int        cols, rows;
     tv_point_t cursor;
     bool       cursor_on;
     bool       dirty;
+    tv_rect_t  dirty_area;
+    tv_rect_t  paint_area;
+    bool       cursor_moved;
 } tv_screen_t;
 
 extern tv_screen_t          tv_screen;
@@ -365,7 +374,7 @@ void                     tv_set_bounds(tv_view_t *v, const tv_rect_t *bounds);
 void                     tv_locate(tv_view_t *v, tv_rect_t bounds);
 void                     tv_grow_to(tv_view_t *v, int x, int y);
 void                     tv_move_to(tv_view_t *v, int x, int y);
-void                     tv_draw_view(tv_view_t *v);
+void                     tv_draw_view(const tv_view_t *v);
 void                     tv_show(tv_view_t *v);
 void                     tv_hide(tv_view_t *v);
 bool                     tv_get_state(const tv_view_t *v, uint16_t state);
@@ -425,6 +434,8 @@ void tv_write_str(const tv_view_t *v, int x, int y, const char *s, tv_color_t co
 bool tv_exposed(const tv_view_t *v);
 void tv_paint(tv_view_t *v);
 void tv_place_cursor(tv_view_t *top);
+void tv_mark_dirty(const tv_rect_t *r);
+void tv_mark_view(const tv_view_t *v);
 
 /* commands.c: the commands that are enabled. */
 #define TV_COMMANDS 256

@@ -36,6 +36,9 @@ static const tv_vtable_t recorder_vtable = {
     .handle_event = recorder_handle_event,
 };
 
+/* A hint a test puts in place of the usual ones, or NULL. */
+static const char *hint_text;
+
 /**
  * The status line's hint.
  *
@@ -45,7 +48,26 @@ static const tv_vtable_t recorder_vtable = {
  */
 static const char *hint(tv_status_line_t *s, uint16_t ctx) {
     (void)s;
+    if (hint_text) {
+        return hint_text;
+    }
     return ctx == 10 ? "ten" : "hello";
+}
+
+/**
+ * Whether a text is shown somewhere on a row.
+ *
+ * @param y  the row
+ * @param s  the text
+ * @return   true if it is
+ */
+static bool row_has(int y, const char *s) {
+    for (int x = 0; x < FAKE_COLS; x++) {
+        if (fake_text(x, y, s)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -228,6 +250,26 @@ static void test_workbench(void) {
 }
 
 /**
+ * A hint that changes in the same help context (as where the cursor is)
+ * is drawn again when the program is idle, and only then.
+ */
+static void test_hint(void) {
+    tv_program_t app;
+    start(&app);
+    tv_program_redraw();
+    CHECK(row_has(24, "hello"));
+
+    hint_text = "moved";
+    tv_program_redraw();
+    CHECK(row_has(24, "hello"));
+    tv_status_line_update((tv_status_line_t *)tv_status_line);
+    tv_program_redraw();
+    CHECK(row_has(24, "moved") && !row_has(24, "hello"));
+    hint_text = NULL;
+    tv_program_done(&app);
+}
+
+/**
  * Runs the tests of this file.
  */
 void test_menu(void) {
@@ -237,4 +279,5 @@ void test_menu(void) {
     test_mouse();
     test_context();
     test_workbench();
+    test_hint();
 }

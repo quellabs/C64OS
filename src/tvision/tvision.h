@@ -224,7 +224,8 @@ typedef struct tv_status_def {
 } tv_status_def_t;
 
 /* TStatusLine. hint is TStatusLine::hint: the text after the items for a
- * help context; NULL for none. */
+ * help context; NULL for none. A hint that changes (where the cursor is)
+ * is drawn again when the program is idle. */
 typedef struct tv_status_line {
     tv_view_t         view;
     tv_status_def_t  *defs;
@@ -232,6 +233,7 @@ typedef struct tv_status_line {
     tv_status_item_t *pressed; /* shown pressed while the mouse holds it */
     uint16_t          help_ctx;
     const char       *(*hint)(struct tv_status_line *s, uint16_t help_ctx);
+    char              shown_hint[TV_MAX_VIEW_WIDTH + 1]; /* the hint last drawn */
 } tv_status_line_t;
 
 /* menu.c */

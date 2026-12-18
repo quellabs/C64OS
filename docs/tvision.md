@@ -94,10 +94,16 @@ the next frame.
 A view's `draw` fills draw buffers (`tv_move_char`, `tv_move_str`,
 `tv_move_cstr` for texts with `~` around the shortcut) and writes them
 (`tv_write_line`, `tv_write_buf`, `tv_write_str`), clipped to the view and
-its owners. `tv_draw_view` does not draw at once: it marks the screen, and
-before the program waits for the next event it draws all views from the
-back to the front into its screen buffer and shows that. A view in front
-always covers the ones behind; one with `TV_SF_SHADOW` darkens the cells
+its owners. `tv_draw_view` does not draw at once: it marks the view's
+part of the screen, and before the program waits for the next event the
+part marked (the smallest rectangle around all that was) is drawn again:
+the views over it, from the back to the front, into the screen buffer,
+and that part of the buffer goes on the screen. A view hidden behind one
+that covers all of that part is not drawn, so a view's `draw` must write
+every cell of the view, as in Turbo Vision. Showing, hiding, moving,
+sizing and reordering a view mark its place (with its shadow) too; moving
+only the cursor (`tv_set_cursor`) draws nothing. A view in front always
+covers the ones behind; one with `TV_SF_SHADOW` darkens the cells
 right of it and below it (in the classic style two columns and one row,
 see [Colours and styles](#colours-and-styles)). The cursor shows where the focused
 view puts it (`tv_set_cursor`, `tv_show_cursor`).
@@ -239,6 +245,9 @@ The status line shows the items of the definition whose range holds the
 help context (`help_ctx`) of the focused view; a key on it becomes its
 command before any view sees it, and a click sends it too. Its `hint`
 function gives the text after the items, as `TStatusLine::hint` does.
+When the program is idle the status line asks for the hint again and
+draws itself again if it changed, so a hint such as where the cursor is
+follows along.
 
 ## Colours and styles
 

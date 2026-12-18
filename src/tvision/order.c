@@ -117,7 +117,7 @@ void tv_put_in_front_of(tv_view_t *v, tv_view_t *target) {
 
     tv_remove_view(owner, v);
     tv_insert_view(owner, v, target);
-    tv_screen.dirty = true;
+    tv_mark_view(v);
     if (v->options & TV_OF_SELECTABLE) {
         tv_reset_current(owner);
     }

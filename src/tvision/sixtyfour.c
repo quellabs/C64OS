@@ -60,20 +60,29 @@ static uint64_t ticks(void) {
 }
 
 /**
- * Copies the screen buffer into text memory, where it shows within a
- * frame, and puts the cursor.
+ * Copies a part of the screen buffer into text memory, where it shows
+ * within a frame, and puts the cursor.
  *
  * @param cells      the cells, row by row
  * @param w          columns
  * @param h          rows
+ * @param area       the part that was drawn: only its cells are copied
  * @param cursor     the cursor's cell
  * @param cursor_on  whether it shows
  */
-static void show(const tv_cell_t *cells, int w, int h, tv_point_t cursor, bool cursor_on) {
-    for (size_t i = 0; i < (size_t)w * (size_t)h && i < MAX_CELLS; i++) {
-        K_SCREEN_TEXT[i].ch = cells[i].ch;
-        K_SCREEN_TEXT[i].fg = cells[i].fg;
-        K_SCREEN_TEXT[i].bg = cells[i].bg;
+static void show(const tv_cell_t *cells, int w, int h, tv_rect_t area, tv_point_t cursor,
+                 bool cursor_on) {
+    (void)h;
+    for (int y = area.a.y; y < area.b.y; y++) {
+        for (int x = area.a.x; x < area.b.x; x++) {
+            size_t i = (size_t)y * (size_t)w + (size_t)x;
+            if (i >= MAX_CELLS) {
+                break;
+            }
+            K_SCREEN_TEXT[i].ch = cells[i].ch;
+            K_SCREEN_TEXT[i].fg = cells[i].fg;
+            K_SCREEN_TEXT[i].bg = cells[i].bg;
+        }
     }
     if (cursor_on) {
         k_cursor_set(cursor.x, cursor.y);

@@ -57,8 +57,18 @@ tv_palette_t tv_view_get_palette(const tv_view_t *v) {
  * @param enable  set it, or clear it
  */
 void tv_view_set_state(tv_view_t *v, uint16_t state, bool enable) {
-    v->state        = enable ? (uint16_t)(v->state | state) : (uint16_t)(v->state & ~state);
-    tv_screen.dirty = true;
+    /* The view is drawn again, shown or hidden, unless only its cursor
+     * changed: its place before and after (a shadow may come or go). The
+     * cursor is put again in any case. */
+    bool redraw = (state & ~(TV_SF_CURSOR_VIS | TV_SF_CURSOR_INS)) != 0;
+    if (redraw) {
+        tv_mark_view(v);
+    }
+    v->state = enable ? (uint16_t)(v->state | state) : (uint16_t)(v->state & ~state);
+    if (redraw) {
+        tv_mark_view(v);
+    }
+    tv_screen.cursor_moved = true;
     if (!v->owner) {
         return;
     }
@@ -261,14 +271,13 @@ void tv_hide(tv_view_t *v) {
 }
 
 /**
- * Asks for the screen to be drawn again before the next wait for an
- * event (TView::drawView).
+ * Asks for the view to be drawn again before the next wait for an event
+ * (TView::drawView).
  *
  * @param v  the view
  */
-void tv_draw_view(tv_view_t *v) {
-    (void)v;
-    tv_screen.dirty = true;
+void tv_draw_view(const tv_view_t *v) {
+    tv_mark_view(v);
 }
 
 /**
@@ -279,8 +288,8 @@ void tv_draw_view(tv_view_t *v) {
  * @param y  row
  */
 void tv_set_cursor(tv_view_t *v, int x, int y) {
-    v->cursor       = tv_point(x, y);
-    tv_screen.dirty = true;
+    v->cursor              = tv_point(x, y);
+    tv_screen.cursor_moved = true;
 }
 
 /**
