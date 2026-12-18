@@ -116,27 +116,46 @@ SUB TProgram.Done ()
     tvTopView   = 0
 END SUB
 
-' Draws again the part of the screen views asked for, if they did (what no
-' view covers is black), and puts the cursor again if it may have moved.
+' Draws one part of the screen again: it is blanked (what no view covers
+' is black), then the views over it are drawn, cut to it.
+SUB tvPaintPart (root AS TView PTR, BYREF part AS TRect)
+    tvPaintClip = part
+    FOR y AS LONG = part.a.y TO part.b.y - 1
+        FOR x AS LONG = part.a.x TO part.b.x - 1
+            tvCh(y * tvScreenWidth + x) = 32
+            tvFg(y * tvScreenWidth + x) = &HAAAAAA
+            tvBg(y * tvScreenWidth + x) = &H000000
+        NEXT
+    NEXT
+    tvPaint(root)
+END SUB
+
+' Draws again the parts of the screen views asked for, if they did, and
+' puts the cursor again if it may have moved; then shows those parts.
 ' Views that ask while being drawn are drawn the next time.
 SUB TProgram.Redraw ()
-    IF NOT tvScreenDirty ANDALSO NOT tvCursorMoved THEN EXIT SUB
-    tvPaintClip = TRect()
-    IF tvScreenDirty THEN
-        tvPaintClip   = tvDirty
-        tvScreenDirty = FALSE
-        FOR y AS LONG = tvPaintClip.a.y TO tvPaintClip.b.y - 1
-            FOR x AS LONG = tvPaintClip.a.x TO tvPaintClip.b.x - 1
-                tvCh(y * tvScreenWidth + x) = 32
-                tvFg(y * tvScreenWidth + x) = &HAAAAAA
-                tvBg(y * tvScreenWidth + x) = &H000000
-            NEXT
-        NEXT
-        tvPaint(@THIS)
-    END IF
+    IF tvDirtyCount = 0 ANDALSO NOT tvCursorMoved THEN EXIT SUB
+
+    ' Take the parts asked for, so that new ones wait, and draw each.
+    DIM parts(0 TO tvDirtyParts - 1) AS TRect
+    DIM n AS LONG = tvDirtyCount
+    FOR i AS LONG = 0 TO n - 1
+        parts(i) = tvDirty(i)
+    NEXT
+    tvDirtyCount = 0
+    FOR i AS LONG = 0 TO n - 1
+        tvPaintPart(@THIS, parts(i))
+    NEXT
+
+    ' Show what was drawn, and the cursor (with nothing drawn, only that).
     tvCursorMoved = FALSE
     tvPlaceCursor(@THIS)
-    tvScreenShow()
+    tvPaintClip = TRect()
+    IF n = 0 THEN tvScreenShow()
+    FOR i AS LONG = 0 TO n - 1
+        tvPaintClip = parts(i)
+        tvScreenShow()
+    NEXT
     tvPaintClip = TRect(0, 0, tvScreenWidth, tvScreenHeight)
 END SUB
 

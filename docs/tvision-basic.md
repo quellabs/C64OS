@@ -179,12 +179,15 @@ A view's `Draw` fills a `TDrawBuffer` (`MoveChar`, `MoveStr`, `MoveCStr`
 for texts with `~` around the shortcut) and writes it (`WriteLine`,
 `WriteChar`, `WriteStr`), clipped to the view and its owners. `DrawView`
 does not draw at once: it marks the view's part of the screen, and before
-the program waits for the next event the part marked (the smallest
-rectangle around all that was) is drawn again: the views over it, from
-the back to the front, and the cells that changed in it go on the
-screen. A view hidden behind one that covers all of that part is not
-drawn, so a view's `Draw` must write every cell of the view, as in
-Turbo Vision. Showing, hiding, moving, sizing and reordering a view mark
+the program waits for the next event the parts marked are drawn again,
+one at a time: the views over a part, from the back to the front, and
+the cells that changed in it go on the screen. Up to four parts
+(`tvDirtyParts`) wait apart; a part marked goes together with one
+waiting when the rectangle around both holds no cells that neither does
+(they overlap, or touch along a whole side), or when no more fit apart.
+A view over two parts is drawn once for each, cut to it. A view hidden
+behind one that covers all of a part is not drawn there, so a view's
+`Draw` must write every cell of the view, as in Turbo Vision. Showing, hiding, moving, sizing and reordering a view mark
 its place (with its shadow) too; moving only the cursor (`SetCursor`)
 draws nothing. A view in front always covers the ones behind; one with
 `sfShadow` darkens the cells right of it and below it in the classic

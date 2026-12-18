@@ -689,8 +689,9 @@ static void test_hello(const char *folder) {
 }
 
 /* Two windows of views that count how often they are drawn: only the view
- * that asked is drawn again, nothing for a moved cursor, both where a
- * window moved, and only the front one where it hides the other. */
+ * that asked is drawn again, nothing for a moved cursor; where a window
+ * was and where it went are drawn apart, and there only the front one,
+ * which hides the other. */
 static const char redraw_program[] =
     "#include \"tvision.bi\"\n"
     "TYPE TCount EXTENDS TView\n"
@@ -742,8 +743,67 @@ static void test_redraw(void) {
     interpreter_reset();
     CHECK(interpreter_runs("redraw", redraw_program));
     const char *out = machine_output();
-    if (!strstr(out, "11 21 21 32 33\n")) {
-        printf("  redraw: wanted [11 21 21 32 33] in [%s]\n", out);
+    if (!strstr(out, "11 21 21 22 23\n")) {
+        printf("  redraw: wanted [11 21 21 22 23] in [%s]\n", out);
+        CHECK(false);
+    }
+}
+
+/* Views far apart ask to be drawn: two parts, so the view between them is
+ * not drawn; two rows one over the other make one part; five cells far
+ * apart make no more than four. */
+static const char dirty_parts_program[] =
+    "#include \"tvision.bi\"\n"
+    "TYPE TCount EXTENDS TView\n"
+    "    draws AS LONG\n"
+    "    DECLARE CONSTRUCTOR (BYREF r AS TRect)\n"
+    "    DECLARE SUB Draw () OVERRIDE\n"
+    "END TYPE\n"
+    "CONSTRUCTOR TCount (BYREF r AS TRect)\n"
+    "    BASE(r)\n"
+    "END CONSTRUCTOR\n"
+    "SUB TCount.Draw ()\n"
+    "    draws += 1\n"
+    "    DIM b AS TDrawBuffer\n"
+    "    b.MoveChar(0, \"x\", GetColor(1), size.x)\n"
+    "    WriteLine(0, 0, size.x, size.y, b)\n"
+    "END SUB\n"
+    "DIM app AS TApplication\n"
+    "app.Init()\n"
+    "DIM a AS TCount PTR = NEW TCount(TRect(0, 0, 10, 1))\n"
+    "DIM m AS TCount PTR = NEW TCount(TRect(0, 5, 80, 10))\n"
+    "DIM b AS TCount PTR = NEW TCount(TRect(70, 20, 80, 21))\n"
+    "deskTop->Insert(a)\n"
+    "deskTop->Insert(m)\n"
+    "deskTop->Insert(b)\n"
+    "app.Redraw()\n"
+    "a->DrawView()\n"
+    "b->DrawView()\n"
+    "DIM s AS STRING = STR(tvDirtyCount)\n"
+    "app.Redraw()\n"
+    "s &= \" \" & a->draws & m->draws & b->draws\n"
+    "tvMarkDirty(TRect(20, 1, 30, 2))\n"
+    "tvMarkDirty(TRect(20, 2, 30, 3))\n"
+    "s &= \" \" & tvDirtyCount & tvDirty(0).a.y & tvDirty(0).b.y\n"
+    "app.Redraw()\n"
+    "FOR i AS LONG = 0 TO 4\n"
+    "    tvMarkDirty(TRect(i * 15, 1 + i * 4, i * 15 + 1, 2 + i * 4))\n"
+    "NEXT\n"
+    "s &= \" \" & tvDirtyCount\n"
+    "app.Redraw()\n"
+    "app.Done()\n"
+    "PRINT s\n";
+
+/**
+ * Parts far apart are drawn apart; parts that touch along a whole side go
+ * together; no more parts wait than fit.
+ */
+static void test_dirty_parts(void) {
+    interpreter_reset();
+    CHECK(interpreter_runs("dirty parts", dirty_parts_program));
+    const char *out = machine_output();
+    if (!strstr(out, "2 212 113 4\n")) {
+        printf("  parts: wanted [2 212 113 4] in [%s]\n", out);
         CHECK(false);
     }
 }
@@ -834,4 +894,5 @@ void test_tvision(const char *folder) {
     test_hello(folder);
     test_redraw();
     test_hint();
+    test_dirty_parts();
 }

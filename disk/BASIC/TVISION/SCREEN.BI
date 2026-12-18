@@ -39,9 +39,9 @@ SUB tvScreenSize (cols AS LONG, rows AS LONG)
     FOR i AS LONG = 0 TO cols * rows - 1
         tvShownFg(i) = &HFFFFFFFF
     NEXT
-    tvDirty       = TRect(0, 0, cols, rows)
-    tvPaintClip   = tvDirty
-    tvScreenDirty = TRUE
+    tvDirty(0)   = TRect(0, 0, cols, rows)
+    tvDirtyCount = 1
+    tvPaintClip  = tvDirty(0)
 END SUB
 
 #ifdef TV_FBC_WINDOW

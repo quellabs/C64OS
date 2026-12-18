@@ -16,10 +16,11 @@
  * which are clipped to the view and its owners. tv_draw_view does not
  * draw at once: it marks the view's part of the screen (tv_mark_view),
  * and before the program waits for the next event it draws the views over
- * the part marked, back to front, into the screen buffer and shows that
- * part (tv_program_redraw). So a view never draws over the views in front
- * of it, and a view hidden behind one that covers all of that part is not
- * drawn at all: a view's draw writes every cell of the view.
+ * each part marked, back to front, into the screen buffer and shows those
+ * parts (tv_program_redraw). So a view never draws over the views in front
+ * of it, and a view hidden behind one that covers all of a part is not
+ * drawn there: a view's draw writes every cell of the view. A view over
+ * two parts is drawn once for each, cut to it.
  *
  * Colours are pairs of RGB colours. A view's palette maps its colour
  * numbers onto its owner's, as in Turbo Vision, up to the program's, which
@@ -295,17 +296,21 @@ typedef struct {
     void     (*end)(void);                   /* puts the screen back as it was */
 } tv_platform_t;
 
+/* How many separate parts of the screen can wait to be drawn again. */
+#define TV_DIRTY_PARTS 4
+
 /* The screen the views are drawn into. Only what changed is drawn again:
- * dirty_area is the part of the screen views asked for (dirty if there is
- * one), paint_area the part being drawn, which views' writes are cut to;
- * cursor_moved asks only for the cursor to be put again. */
+ * dirty holds the parts of the screen views asked for, apart where that
+ * is cheaper than together (tv_mark_dirty); paint_area is the part being
+ * drawn, which views' writes are cut to; cursor_moved asks only for the
+ * cursor to be put again. */
 typedef struct {
     tv_cell_t *cells;
     int        cols, rows;
     tv_point_t cursor;
     bool       cursor_on;
-    bool       dirty;
-    tv_rect_t  dirty_area;
+    tv_rect_t  dirty[TV_DIRTY_PARTS];
+    int        dirty_count;
     tv_rect_t  paint_area;
     bool       cursor_moved;
 } tv_screen_t;
