@@ -178,7 +178,7 @@ void tv_remove(tv_group_t *g, tv_view_t *p) {
     if (g->current == p) {
         g->current = NULL;
     }
-    tv_screen.dirty = true;
+    tv_screen.cursor_moved = true;
 }
 
 /**

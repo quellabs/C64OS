@@ -115,8 +115,9 @@ void tv_locate(tv_view_t *v, tv_rect_t bounds) {
 
     tv_rect_t now = tv_get_bounds(v);
     if (!tv_rect_equal(&bounds, &now)) {
+        tv_mark_view(v);
         tv_change_bounds(v, &bounds);
-        tv_screen.dirty = true;
+        tv_mark_view(v);
     }
 }
 

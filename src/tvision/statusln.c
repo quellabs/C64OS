@@ -6,6 +6,7 @@
  * the focus is; a click on an item sends its command too.
  */
 #include "tvision/tvision.h"
+#include "lib/lib.h"
 
 /* cpStatusLine: normal, disabled, shortcut; selected normal, disabled,
  * shortcut. */
@@ -79,6 +80,34 @@ static tv_color_t item_colors(const tv_view_t *v, const tv_status_item_t *item,
 }
 
 /**
+ * Copies a hint, as much of it as a row can show.
+ *
+ * @param out   where to: TV_MAX_VIEW_WIDTH + 1 characters
+ * @param hint  the hint, or NULL for none
+ */
+static void copy_hint(char *out, const char *hint) {
+    size_t n = 0;
+    while (hint && hint[n] && n < TV_MAX_VIEW_WIDTH) {
+        out[n] = hint[n];
+        n++;
+    }
+    out[n] = 0;
+}
+
+/**
+ * Whether the hint is not the one last drawn, in as much as a row can
+ * show.
+ *
+ * @param s  the status line
+ * @return   true if it changed
+ */
+static bool hint_changed(tv_status_line_t *s) {
+    char now[sizeof s->shown_hint];
+    copy_hint(now, s->hint ? s->hint(s, s->help_ctx) : NULL);
+    return strcmp(now, s->shown_hint) != 0;
+}
+
+/**
  * Draws the items, one of them pressed, and the hint after them
  * (TStatusLine::drawSelect).
  *
@@ -106,6 +135,7 @@ static void draw_select(tv_view_t *v, const tv_status_item_t *selected) {
     }
 
     const char *hint = s->hint ? s->hint(s, s->help_ctx) : "";
+    copy_hint(s->shown_hint, hint);
     if (hint && hint[0] && i < v->size.x - 2) {
         i += tv_move_str(&b, i, HINT_SEPARATOR, normal);
         tv_move_str(&b, i, hint, normal);
@@ -238,7 +268,8 @@ const tv_vtable_t tv_status_line_vtable = {
 
 /**
  * Shows the items for the focused view's help context, when that changed
- * (TStatusLine::update); the program calls it when it is idle.
+ * (TStatusLine::update), and the hint, when that changed; the program
+ * calls it when it is idle.
  *
  * @param s  the status line
  */
@@ -246,6 +277,9 @@ void tv_status_line_update(tv_status_line_t *s) {
     const tv_view_t *top = tv_top_view(&s->view);
     uint16_t         ctx = top ? tv_get_help_ctx(top) : TV_HC_NO_CONTEXT;
     if (s->items && ctx == s->help_ctx) {
+        if (hint_changed(s)) {
+            tv_draw_view(&s->view);
+        }
         return;
     }
     s->help_ctx = ctx;
