@@ -34,10 +34,9 @@ typedef struct {
     uint32_t fg, bg;   /* colours for new text, 0x00RRGGBB */
     bool     reversed; /* fg and bg are swapped (console_reverse) */
 
-    bool     cursor_on;   /* currently drawn in reverse video */
-    bool     editing;     /* the screen editor is reading a line */
-    bool     hidden;      /* the program turned the cursor off (console_show_cursor) */
-    uint64_t blink_start; /* tick at which the current "on" phase began */
+    bool cursor_on; /* shown (the screen refresh blinks it) */
+    bool editing;   /* the screen editor is reading a line */
+    bool hidden;    /* the program turned the cursor off (console_show_cursor) */
 
     /* Which kind of screen (SCREEN_MODE_*) the fields above and the view
      * below are of, and the state of the one not shown. */
