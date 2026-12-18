@@ -994,13 +994,15 @@ DIM SHARED tvTopView   AS TView PTR
 
 ' The screen the views are drawn into: a cell's character and colours,
 ' at y * tvScreenWidth + x; and the cursor. Only what changed is drawn
-' again: tvDirty is the part of the screen views asked for (tvScreenDirty
-' if there is one), tvPaintClip the part being drawn, which views' writes
-' are cut to; tvCursorMoved asks only for the cursor to be put again.
+' again: tvDirty holds the tvDirtyCount parts of the screen views asked
+' for, apart where that is cheaper than together (tvMarkDirty);
+' tvPaintClip is the part being drawn, which views' writes are cut to;
+' tvCursorMoved asks only for the cursor to be put again.
+CONST tvDirtyParts = 4 ' how many separate parts can wait to be drawn
 DIM SHARED tvScreenWidth  AS LONG
 DIM SHARED tvScreenHeight AS LONG
-DIM SHARED tvScreenDirty  AS BOOLEAN
-DIM SHARED tvDirty        AS TRect
+DIM SHARED tvDirty(0 TO tvDirtyParts - 1) AS TRect
+DIM SHARED tvDirtyCount   AS LONG
 DIM SHARED tvPaintClip    AS TRect
 DIM SHARED tvCursorMoved  AS BOOLEAN
 DIM SHARED tvCh()         AS UBYTE

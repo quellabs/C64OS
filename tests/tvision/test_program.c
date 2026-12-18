@@ -274,18 +274,63 @@ static void test_redraw(void) {
     tv_program_redraw();
     CHECK(a->draws == 2 && b->draws == 1);
 
-    /* b moves over a: both are drawn where it was and where it went. */
+    /* b moves onto a: where it was and where it went are drawn apart, so
+     * the desktop shows where it was, and where it went b hides a. */
     tv_rect_t r = tv_rect(0, 0, 20, 7);
     tv_locate(&b->view, r);
     tv_program_redraw();
-    CHECK(a->draws == 3 && b->draws == 2);
+    CHECK(a->draws == 2 && b->draws == 2);
     CHECK(fake_char(0, 1) == 'b' && (uint8_t)fake_char(30, 1) == 0xB0);
 
     /* a asks again, but b hides all of it. */
     tv_draw_view(&a->view);
     tv_program_redraw();
-    CHECK(a->draws == 3 && b->draws == 3);
+    CHECK(a->draws == 2 && b->draws == 3);
     CHECK(fake_char(0, 1) == 'b');
+    tv_program_done(&app);
+}
+
+/**
+ * Parts far apart are drawn apart, so a view between them is not drawn;
+ * parts that touch along a whole side go together; with more parts than
+ * fit, the ones that waste least go together, and all are drawn.
+ */
+static void test_dirty_parts(void) {
+    tv_program_t app;
+    fake_start(&app);
+    probe_t *a   = probe_new(0, 0, 10, 1, 'a');
+    probe_t *mid = probe_new(0, 5, 80, 5, 'm');
+    probe_t *b   = probe_new(70, 20, 10, 1, 'b');
+    tv_insert(&tv_desk_top->group, &a->view);
+    tv_insert(&tv_desk_top->group, &mid->view);
+    tv_insert(&tv_desk_top->group, &b->view);
+    tv_program_redraw();
+
+    tv_draw_view(&a->view);
+    tv_draw_view(&b->view);
+    CHECK(tv_screen.dirty_count == 2);
+    tv_program_redraw();
+    CHECK(a->draws == 2 && b->draws == 2 && mid->draws == 1);
+
+    /* Two rows one over the other make one part. */
+    tv_rect_t row1 = tv_rect(20, 1, 30, 2), row2 = tv_rect(20, 2, 30, 3);
+    tv_rect_t both = tv_rect(20, 1, 30, 3);
+    tv_mark_dirty(&row1);
+    tv_mark_dirty(&row2);
+    CHECK(tv_screen.dirty_count == 1 && tv_rect_equal(&tv_screen.dirty[0], &both));
+    tv_program_redraw();
+
+    /* Five cells far apart: four parts at most, and every cell is drawn. */
+    for (int i = 0; i < 5; i++) {
+        tv_rect_t cell = tv_rect(i * 15, 1 + i * 4, i * 15 + 1, 2 + i * 4);
+        tv_mark_dirty(&cell);
+        fake_screen[1 + i * 4][i * 15].ch = '?';
+    }
+    CHECK(tv_screen.dirty_count == TV_DIRTY_PARTS);
+    tv_program_redraw();
+    for (int i = 0; i < 5; i++) {
+        CHECK(fake_char(i * 15, 1 + i * 4) != '?');
+    }
     tv_program_done(&app);
 }
 
@@ -301,4 +346,5 @@ void test_program(void) {
     test_modal();
     test_grow();
     test_redraw();
+    test_dirty_parts();
 }

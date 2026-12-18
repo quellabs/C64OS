@@ -3,9 +3,9 @@
  * its place, clipped to it and to each of its owners. tv_paint draws a
  * view and, for a group, its views from the back to the front, so a view
  * in front always covers the ones behind; then the drop shadows. Only the
- * part of the screen views asked for is drawn again (tv_mark_view), and
- * of the views there only those not hidden behind one that covers all of
- * it.
+ * parts of the screen views asked for are drawn again (tv_mark_view), one
+ * at a time, and of the views in a part only those not hidden behind one
+ * that covers all of it.
  */
 #include "tvision/tvision.h"
 
@@ -51,8 +51,51 @@ static tv_rect_t area_of(const tv_view_t *v) {
 }
 
 /**
- * Asks for a part of the screen to be drawn again: the part asked for
- * grows to the smallest rectangle holding it and the one before.
+ * How many cells drawing two parts together draws that drawing them apart
+ * would not: the smallest rectangle holding both, less the two. Parts that
+ * overlap or touch along a whole side come to 0 or less.
+ *
+ * @param a  one part
+ * @param b  the other
+ * @return   the cells wasted together
+ */
+static long merge_waste(const tv_rect_t *a, const tv_rect_t *b) {
+    tv_rect_t u = *a;
+    tv_rect_union(&u, b);
+    long whole  = (long)(u.b.x - u.a.x) * (u.b.y - u.a.y);
+    long part_a = (long)(a->b.x - a->a.x) * (a->b.y - a->a.y);
+    long part_b = (long)(b->b.x - b->a.x) * (b->b.y - b->a.y);
+    return whole - part_a - part_b;
+}
+
+/**
+ * The waiting part a new one goes together with: one where that wastes
+ * nothing, else, when no more fit apart, the one that wastes least.
+ *
+ * @param r  the new part
+ * @return   the index in tv_screen.dirty, or -1 to keep it apart
+ */
+static int merge_partner(const tv_rect_t *r) {
+    int  best       = -1;
+    long best_waste = 0;
+    for (int i = 0; i < tv_screen.dirty_count; i++) {
+        long waste = merge_waste(&tv_screen.dirty[i], r);
+        if (waste <= 0) {
+            return i;
+        }
+        if (best < 0 || waste < best_waste) {
+            best       = i;
+            best_waste = waste;
+        }
+    }
+    return tv_screen.dirty_count < TV_DIRTY_PARTS ? -1 : best;
+}
+
+/**
+ * Asks for a part of the screen to be drawn again. It waits apart from
+ * the parts asked for before, or together with one of them where that
+ * draws no more cells (or no more parts fit); a part made larger so may
+ * then go together with another.
  *
  * @param r  the part, in screen coordinates
  */
@@ -64,12 +107,13 @@ void tv_mark_dirty(const tv_rect_t *r) {
         return;
     }
 
-    if (tv_screen.dirty) {
-        tv_rect_union(&tv_screen.dirty_area, &c);
-    } else {
-        tv_screen.dirty_area = c;
-        tv_screen.dirty      = true;
+    /* Take each partner out of the list into the new part, until it has
+     * none; then it goes in. */
+    for (int i = merge_partner(&c); i >= 0; i = merge_partner(&c)) {
+        tv_rect_union(&c, &tv_screen.dirty[i]);
+        tv_screen.dirty[i] = tv_screen.dirty[--tv_screen.dirty_count];
     }
+    tv_screen.dirty[tv_screen.dirty_count++] = c;
 }
 
 /**

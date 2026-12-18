@@ -2,9 +2,10 @@
 ' (tvision.bi). A view's writes go to the screen buffer at its place,
 ' clipped to it and to each of its owners. tvPaint draws a view and, for a
 ' group, its views from the back to the front, so a view in front always
-' covers the ones behind; then the drop shadows. Only the part of the
-' screen views asked for is drawn again (tvMarkView), and of the views
-' there only those not hidden behind one that covers all of it.
+' covers the ones behind; then the drop shadows. Only the parts of the
+' screen views asked for are drawn again (tvMarkView), one at a time, and
+' of the views in a part only those not hidden behind one that covers all
+' of it.
 
 ' The part of the screen a view may write to: its own rectangle on the
 ' screen, cut down to each owner's and to the screen.
@@ -32,22 +33,63 @@ FUNCTION tvAreaOf (v AS TView PTR) AS TRect
     RETURN r
 END FUNCTION
 
-' Asks for a part of the screen to be drawn again: the part asked for
-' grows to the smallest rectangle holding it and the one before.
+' Grows a rectangle to the smallest one holding it and another.
 ' (Borland's TRect.Union, which FreeBASIC's keyword UNION keeps out.)
+SUB tvGrowTo (BYREF r AS TRect, BYREF other AS TRect)
+    IF other.a.x < r.a.x THEN r.a.x = other.a.x
+    IF other.a.y < r.a.y THEN r.a.y = other.a.y
+    IF other.b.x > r.b.x THEN r.b.x = other.b.x
+    IF other.b.y > r.b.y THEN r.b.y = other.b.y
+END SUB
+
+' How many cells drawing two parts together draws that drawing them apart
+' would not: the smallest rectangle holding both, less the two. Parts
+' that overlap or touch along a whole side come to 0 or less.
+FUNCTION tvMergeWaste (BYREF a AS TRect, BYREF b AS TRect) AS LONG
+    DIM u AS TRect = a
+    tvGrowTo(u, b)
+    RETURN (u.b.x - u.a.x) * (u.b.y - u.a.y) - (a.b.x - a.a.x) * (a.b.y - a.a.y) _
+           - (b.b.x - b.a.x) * (b.b.y - b.a.y)
+END FUNCTION
+
+' The waiting part a new one goes together with: one where that wastes
+' nothing, else, when no more fit apart, the one that wastes least; -1
+' keeps it apart.
+FUNCTION tvMergePartner (BYREF r AS TRect) AS LONG
+    DIM best AS LONG = -1
+    DIM bestWaste AS LONG = 0
+    FOR i AS LONG = 0 TO tvDirtyCount - 1
+        DIM waste AS LONG = tvMergeWaste(tvDirty(i), r)
+        IF waste <= 0 THEN RETURN i
+        IF best < 0 ORELSE waste < bestWaste THEN
+            best      = i
+            bestWaste = waste
+        END IF
+    NEXT
+    IF tvDirtyCount < tvDirtyParts THEN RETURN -1
+    RETURN best
+END FUNCTION
+
+' Asks for a part of the screen to be drawn again. It waits apart from
+' the parts asked for before, or together with one of them where that
+' draws no more cells (or no more parts fit); a part made larger so may
+' then go together with another.
 SUB tvMarkDirty (BYREF r AS TRect)
     DIM c AS TRect = r
     c.Intersect(TRect(0, 0, tvScreenWidth, tvScreenHeight))
     IF c.IsEmpty() THEN EXIT SUB
-    IF tvScreenDirty THEN
-        IF c.a.x < tvDirty.a.x THEN tvDirty.a.x = c.a.x
-        IF c.a.y < tvDirty.a.y THEN tvDirty.a.y = c.a.y
-        IF c.b.x > tvDirty.b.x THEN tvDirty.b.x = c.b.x
-        IF c.b.y > tvDirty.b.y THEN tvDirty.b.y = c.b.y
-    ELSE
-        tvDirty       = c
-        tvScreenDirty = TRUE
-    END IF
+
+    ' Take each partner out of the list into the new part, until it has
+    ' none; then it goes in.
+    DIM i AS LONG = tvMergePartner(c)
+    WHILE i >= 0
+        tvGrowTo(c, tvDirty(i))
+        tvDirtyCount -= 1
+        tvDirty(i) = tvDirty(tvDirtyCount)
+        i = tvMergePartner(c)
+    WEND
+    tvDirty(tvDirtyCount) = c
+    tvDirtyCount += 1
 END SUB
 
 ' Asks for a view's cells to be drawn again, if it is in the application's

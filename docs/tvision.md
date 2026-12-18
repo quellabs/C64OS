@@ -96,11 +96,15 @@ A view's `draw` fills draw buffers (`tv_move_char`, `tv_move_str`,
 (`tv_write_line`, `tv_write_buf`, `tv_write_str`), clipped to the view and
 its owners. `tv_draw_view` does not draw at once: it marks the view's
 part of the screen, and before the program waits for the next event the
-part marked (the smallest rectangle around all that was) is drawn again:
-the views over it, from the back to the front, into the screen buffer,
-and that part of the buffer goes on the screen. A view hidden behind one
-that covers all of that part is not drawn, so a view's `draw` must write
-every cell of the view, as in Turbo Vision. Showing, hiding, moving,
+parts marked are drawn again, one at a time: the views over a part, from
+the back to the front, into the screen buffer, and that part of the
+buffer goes on the screen. Up to four parts (`TV_DIRTY_PARTS`) wait
+apart; a part marked goes together with one waiting when the rectangle
+around both holds no cells that neither does (they overlap, or touch
+along a whole side), or when no more fit apart. A view over two parts is
+drawn once for each, cut to it. A view hidden behind one that covers all
+of a part is not drawn there, so a view's `draw` must write every cell
+of the view, as in Turbo Vision. Showing, hiding, moving,
 sizing and reordering a view mark its place (with its shadow) too; moving
 only the cursor (`tv_set_cursor`) draws nothing. A view in front always
 covers the ones behind; one with `TV_SF_SHADOW` darkens the cells

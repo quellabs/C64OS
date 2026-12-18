@@ -64,10 +64,10 @@ bool tv_program_init(tv_program_t *p, const tv_platform_t *platform) {
         tv_alloc_zero((size_t)tv_screen.cols * (size_t)tv_screen.rows * sizeof(tv_cell_t));
 
     /* All of the screen is to be drawn first. */
-    tv_rect_t r          = tv_rect(0, 0, tv_screen.cols, tv_screen.rows);
-    tv_screen.dirty      = true;
-    tv_screen.dirty_area = r;
-    tv_screen.paint_area = r;
+    tv_rect_t r           = tv_rect(0, 0, tv_screen.cols, tv_screen.rows);
+    tv_screen.dirty[0]    = r;
+    tv_screen.dirty_count = 1;
+    tv_screen.paint_area  = r;
 
     /* The program is the root: modal, focused, the whole screen. */
     *p = (tv_program_t){ 0 };
@@ -114,37 +114,54 @@ void tv_program_done(tv_program_t *p) {
 }
 
 /**
- * Draws again the part of the screen views asked for, if they did, and
- * puts the cursor again if it may have moved; then shows that part. Views
- * that ask while being drawn are drawn the next time.
+ * Draws one part of the screen again: it is blanked (what no view covers
+ * is black), then the views over it are drawn, cut to it.
+ *
+ * @param root  the program's view
+ * @param a     the part
+ */
+static void paint_part(tv_view_t *root, const tv_rect_t *a) {
+    tv_screen.paint_area = *a;
+    for (int y = a->a.y; y < a->b.y; y++) {
+        for (int x = a->a.x; x < a->b.x; x++) {
+            tv_screen.cells[y * tv_screen.cols + x] = (tv_cell_t){ ' ', 0xAAAAAA, 0x000000, 0 };
+        }
+    }
+    tv_paint(root);
+}
+
+/**
+ * Draws again the parts of the screen views asked for, if they did, and
+ * puts the cursor again if it may have moved; then shows those parts.
+ * Views that ask while being drawn are drawn the next time.
  */
 void tv_program_redraw(void) {
-    if ((!tv_screen.dirty && !tv_screen.cursor_moved) || !tv_application || !tv_screen.cells) {
+    if ((!tv_screen.dirty_count && !tv_screen.cursor_moved) || !tv_application
+        || !tv_screen.cells) {
         return;
     }
-    tv_view_t *root      = &tv_application->group.view;
-    tv_screen.paint_area = tv_rect(0, 0, 0, 0);
+    tv_view_t *root = &tv_application->group.view;
 
-    /* The part asked for is blanked (what no view covers is black), then
-     * the views over it are drawn. */
-    if (tv_screen.dirty) {
-        tv_rect_t a          = tv_screen.dirty_area;
-        tv_screen.paint_area = a;
-        tv_screen.dirty      = false;
-        for (int y = a.a.y; y < a.b.y; y++) {
-            for (int x = a.a.x; x < a.b.x; x++) {
-                tv_screen.cells[y * tv_screen.cols + x] = (tv_cell_t){ ' ', 0xAAAAAA, 0x000000, 0 };
-            }
-        }
-        tv_paint(root);
+    /* Take the parts asked for, so that new ones wait, and draw each. */
+    tv_rect_t parts[TV_DIRTY_PARTS];
+    int       count = tv_screen.dirty_count;
+    for (int i = 0; i < count; i++) {
+        parts[i] = tv_screen.dirty[i];
+    }
+    tv_screen.dirty_count = 0;
+    for (int i = 0; i < count; i++) {
+        paint_part(root, &parts[i]);
     }
 
-    /* Show what was drawn, and the cursor. Outside a redraw writes are not
-     * cut to a part. */
+    /* Show what was drawn, and the cursor (with nothing drawn, only that).
+     * Outside a redraw writes are not cut to a part. */
     tv_screen.cursor_moved = false;
     tv_place_cursor(root);
-    tv_platform->show(tv_screen.cells, tv_screen.cols, tv_screen.rows, tv_screen.paint_area,
-                      tv_screen.cursor, tv_screen.cursor_on);
+    tv_rect_t none = tv_rect(0, 0, 0, 0);
+    for (int i = 0; i < (count ? count : 1); i++) {
+        tv_platform->show(tv_screen.cells, tv_screen.cols, tv_screen.rows, count ? parts[i] : none,
+                          tv_screen.cursor, tv_screen.cursor_on);
+    }
     tv_screen.paint_area = tv_rect(0, 0, tv_screen.cols, tv_screen.rows);
 }
 
