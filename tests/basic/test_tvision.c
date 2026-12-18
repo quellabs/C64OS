@@ -748,6 +748,68 @@ static void test_redraw(void) {
     }
 }
 
+/* A status line whose hint changes in the same help context: it is drawn
+ * again when the program is idle (Update), and only if the hint changed. */
+static const char hint_program[] =
+    "#include \"tvision.bi\"\n"
+    "DIM SHARED hintText AS STRING\n"
+    "hintText = \"one\"\n"
+    "TYPE TMyStatus EXTENDS TStatusLine\n"
+    "    draws AS LONG\n"
+    "    DECLARE CONSTRUCTOR (BYREF r AS TRect, d AS TStatusDef PTR)\n"
+    "    DECLARE SUB Draw () OVERRIDE\n"
+    "    DECLARE FUNCTION Hint (aHelpCtx AS USHORT) AS STRING OVERRIDE\n"
+    "END TYPE\n"
+    "CONSTRUCTOR TMyStatus (BYREF r AS TRect, d AS TStatusDef PTR)\n"
+    "    BASE(r, d)\n"
+    "END CONSTRUCTOR\n"
+    "SUB TMyStatus.Draw ()\n"
+    "    draws += 1\n"
+    "    BASE.Draw()\n"
+    "END SUB\n"
+    "FUNCTION TMyStatus.Hint (aHelpCtx AS USHORT) AS STRING\n"
+    "    RETURN hintText\n"
+    "END FUNCTION\n"
+    "TYPE TMyApp EXTENDS TApplication\n"
+    "    DECLARE SUB InitStatusLine () OVERRIDE\n"
+    "END TYPE\n"
+    "SUB TMyApp.InitStatusLine ()\n"
+    "    DIM r AS TRect = GetExtent()\n"
+    "    r.a.y = r.b.y - 1\n"
+    "    statusLine = NEW TMyStatus(r, NewStatusDef(0, &HFFFF, _\n"
+    "        NewStatusKey(\"~Alt+X~ Exit\", kbAltX, cmQuit, 0), 0))\n"
+    "END SUB\n"
+    "DIM app AS TMyApp\n"
+    "app.Init()\n"
+    "app.Redraw()\n"
+    "DIM s AS TMyStatus PTR = CAST(TMyStatus PTR, statusLine)\n"
+    "DIM t AS STRING = STR(s->draws)\n"
+    "statusLine->Update()\n"
+    "app.Redraw()\n"
+    "t &= \" \" & s->draws\n"
+    "hintText = \"two\"\n"
+    "app.Redraw()\n"
+    "t &= \" \" & s->draws\n"
+    "statusLine->Update()\n"
+    "app.Redraw()\n"
+    "t &= \" \" & s->draws\n"
+    "app.Done()\n"
+    "PRINT t\n";
+
+/**
+ * A hint that changes is drawn again when the program is idle, and only
+ * then.
+ */
+static void test_hint(void) {
+    interpreter_reset();
+    CHECK(interpreter_runs("hint", hint_program));
+    const char *out = machine_output();
+    if (!strstr(out, "1 1 1 2\n")) {
+        printf("  hint: wanted [1 1 1 2] in [%s]\n", out);
+        CHECK(false);
+    }
+}
+
 /**
  * Runs the tests of Turbo Vision in BASIC.
  *
@@ -771,4 +833,5 @@ void test_tvision(const char *folder) {
     test_editor_parts();
     test_hello(folder);
     test_redraw();
+    test_hint();
 }

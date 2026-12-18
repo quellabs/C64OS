@@ -88,6 +88,7 @@ SUB TStatusLine.DrawSelect (selected AS TStatusItem PTR)
 
     ' The hint, after a line.
     DIM text AS STRING = Hint(helpCtx)
+    shownHint = text
     IF text <> "" ANDALSO i < size.x - 2 THEN
         i += b.MoveStr(i, CHR(179) & " ", normal)
         b.MoveStr(i, text, normal)
@@ -177,13 +178,16 @@ SUB TStatusLine.ShutDown ()
     BASE.ShutDown()
 END SUB
 
-' Shows the keys for the focused view's help context, when that changed;
-' the program calls it when it is idle.
+' Shows the keys for the focused view's help context, when that changed,
+' and the hint, when that changed; the program calls it when it is idle.
 SUB TStatusLine.Update ()
     DIM top AS TView PTR = TopView()
     DIM h AS USHORT = hcNoContext
     IF top THEN h = top->GetHelpCtx()
-    IF items <> 0 ANDALSO h = helpCtx THEN EXIT SUB
+    IF items <> 0 ANDALSO h = helpCtx THEN
+        IF Hint(helpCtx) <> shownHint THEN DrawView()
+        EXIT SUB
+    END IF
     helpCtx = h
 
     DIM d AS TStatusDef PTR = defs
