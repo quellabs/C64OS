@@ -20,6 +20,63 @@ everything a 1 MHz machine with 64 KiB cannot afford. Nothing of the C
 code is translated line by line: the data layouts and the drawing are
 designed for the 6510 from the start.
 
+## An earlier attempt, and what it teaches
+
+[quellabs/c64](https://github.com/quellabs/c64) was a graphical system
+for the C64 in hires bitmap mode, written in Signalize, a language of
+our own with a compiler in PHP. It was given up because it was too slow,
+and the compiler is not continued: making it generate tight 6510 code
+proved very hard. This plan is written in assembly for that reason.
+
+**Why it was slow:** every pixel went through `plot_pixel`, which checked
+16-bit bounds, loaded its window's record, tested the point against each
+of up to eight occlusion rectangles with `PtInRect`, and then jumped
+through a callback to plot it, into an 8,000-byte bitmap. A window's
+worth of pixels is tens of thousands of such calls. This plan avoids
+each part of that:
+
+- text mode: 1,000 cells instead of 64,000 pixels, a character one byte;
+- clipping a row once against the views in front, as `writeView` does,
+  and copying the visible runs whole, instead of testing every point;
+- 8-bit coordinates: 40 by 25 fits in a byte.
+
+**What is borrowed from it:**
+
+- **The 1351 mouse driver** (`mouse_driver`), the basis of `1351.KXT`
+  (step 3). Its decoding is right and works well: the difference of two
+  pot readings modulo 128, the noise bit dropped, a step of -1 ignored as
+  jitter, and acceleration above a threshold. What changes:
+  - it becomes the extension's `interrupt` entry instead of chaining
+    through `$0314`, which is gone with the KERNAL;
+  - the sprite pointer moves from `$83F8` (VIC bank 2) to `$C3F8`;
+  - the position stays in pixels, for a smooth pointer, but events carry
+    cells (`x/8`, `y/8`), and moves and buttons go into the event queue
+    instead of only moving the sprite;
+  - two fixes: the button routine writes `$FF` to `$DC02`, which is
+    port A's direction register, not port B's as its comment says; and
+    the SID reads the paddle lines of the port that CIA 1's port A bits
+    6 and 7 select, which the keyboard scan also writes. So the IRQ
+    selects the mouse's port, reads `$D419` and `$D41A`, and only then
+    scans the keyboard, and the port stays selected for the 512 cycles
+    the SID needs to read it again.
+- **The keyboard scan** (`keyboard_driver`) as a starting point (step 1):
+  the table-driven scan of the 8 by 8 matrix, the shift test and the
+  table of special keys. It needs more than it has: several keys at once
+  and key-up events, auto-repeat, C= as a modifier, and screen codes in
+  place of ISO-8859-15.
+- **The rectangle routines** (`IntersectRect`, `UnionRect`, `PtInRect`,
+  `IsRectEmpty`, `InflateRect`, `MoveRect`), whose logic is Turbo
+  Vision's `TRect` (`intersect`, `union`, `contains`, `grow`, `move`).
+  Rewritten for signed 8-bit coordinates (step 2), as windows may hang
+  over the screen's edge, they become much smaller and faster.
+- **Small pieces:** `detect_video_standard` for PAL and NTSC (step 8),
+  `disable_basic_rom`, and the virtual registers `r0` to `r3` in zero
+  page, the same idea as this plan's calling convention.
+
+**Not borrowed:** the bitmap graphics library and the occlusion lists
+(bitmap machinery that text mode does not need), and the fixed array of
+four windows (Turbo Vision's linked views have no such limit).
+
 ## The machine, and what follows from it
 
 - **The CPU:** a 6510 at about 1 MHz (985 kHz PAL, 1.02 MHz NTSC); 19,656
@@ -628,8 +685,9 @@ shows, whether swapping is on or not.
   second part under the KERNAL ROM, sets the IRQ, NMI and reset vectors
   at `$FFFA` and banks BASIC and the KERNAL out; VIC bank 3, screen at
   `$C000`, the character set copied to `$C800`, the theme's paper and
-  border, an IRQ on the raster that scans the keyboard (our own scan,
-  with C= and SHIFT) and reads the mouse.
+  border, an IRQ on the raster that reads the mouse and then scans the
+  keyboard (our own scan, built from quellabs/c64's, with C= and SHIFT,
+  several keys, key-up and auto-repeat).
 - Until step 7 the system is loaded whole by the starting program and
   needs no disk routines of its own; the pointer extensions are linked into
   it at fixed addresses, but called through their tags as later.
@@ -640,6 +698,7 @@ shows, whether swapping is on or not.
 
 ## Step 2: drawing
 
+- The rectangle routines in signed 8-bit coordinates, from quellabs/c64's.
 - Writing a row of cells (screen codes with reversal, and colours) into a
   view, cut to the view, its owners and the screen.
 - Cutting a row against the views in front, as `TView::writeView` does:
@@ -657,7 +716,8 @@ shows, whether swapping is on or not.
   buttons and moves in cells; auto-repeat of a held button.
 - Positional and focused events, the phases, broadcasts, commands, the
   command set, modal views.
-- The pointer sprite following the mouse or the joystick.
+- The pointer sprite following the mouse or the joystick: the 1351
+  extension from quellabs/c64's mouse driver, with the two fixes above.
 
 ## Step 4: the desktop and windows
 
