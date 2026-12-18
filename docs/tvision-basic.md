@@ -127,8 +127,10 @@ END SUB
 A key with no text works but does not show. The status line sees every
 key before the views do, so its keys work wherever the focus is; a click
 on a key sends its command too. A program's status line may override
-`Hint(helpCtx)` for a text after the keys. Without its own the program
-has Turbo Vision's: ALT+X, F10, ALT+F3, F5, CTRL+F5, F6 and SHIFT+F6.
+`Hint(helpCtx)` for a text after the keys; when the program is idle the
+status line asks for the hint again and draws itself again if it
+changed, so a hint such as where a cursor is follows along. Without its
+own the program has Turbo Vision's: ALT+X, F10, ALT+F3, F5, CTRL+F5, F6 and SHIFT+F6.
 
 ## Objects
 

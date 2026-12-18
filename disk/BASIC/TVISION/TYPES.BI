@@ -930,11 +930,13 @@ TYPE TStatusDef
 END TYPE
 
 ' TStatusLine: the bottom row, with the keys that work now and a hint
-' (Hint, which a program's own status line may give).
+' (Hint, which a program's own status line may give). A hint that changes
+' (where a cursor is) is drawn again when the program is idle.
 TYPE TStatusLine EXTENDS TView
-    defs    AS TStatusDef PTR
-    items   AS TStatusItem PTR ' the definition's for the help context now
-    pressed AS TStatusItem PTR ' shown pressed while the mouse holds it
+    defs      AS TStatusDef PTR
+    items     AS TStatusItem PTR ' the definition's for the help context now
+    pressed   AS TStatusItem PTR ' shown pressed while the mouse holds it
+    shownHint AS STRING          ' the hint last drawn
 
     DECLARE CONSTRUCTOR ()
     DECLARE CONSTRUCTOR (BYREF bounds AS TRect, aDefs AS TStatusDef PTR)
