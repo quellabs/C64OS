@@ -27,8 +27,9 @@ designed for the 6510 from the start.
   pointers only in zero page. Every routine has a cycle budget.
 - **Memory:** 64 KiB of RAM, with the BASIC ROM, the KERNAL ROM, the
   character ROM and the I/O chips banked over parts of it (`$01`). The
-  system banks out BASIC and keeps the KERNAL, for its disk routines, at
-  first.
+  system banks out both BASIC and the KERNAL, and keeps only the I/O
+  chips in (`$01` = `$35`). It brings its own disk routines, keyboard
+  scan and interrupt vectors.
 - **The screen:** 1,000 bytes of screen codes, and 1,000 colour nibbles in
   colour RAM at `$D800`, which cannot move. In standard text mode each cell
   has its own **ink** colour, but the **paper** (`$D021`) is one colour for
@@ -40,7 +41,8 @@ designed for the 6510 from the start.
   pattern that PETSCII lacks.
 - **The mouse pointer:** a hardware sprite. Moving it draws nothing.
 - **Input:** the keyboard matrix through CIA 1, the 1351 mouse through the
-  SID's pot registers, or a joystick in port 2 moving the pointer.
+  SID's pot registers, or a joystick in port 2 moving the pointer (the
+  pointing devices through extensions, below).
 - **Disks:** the 1541 and its kin on the serial bus: slow, so programs and
   resources are loaded seldom and kept small.
 
@@ -199,29 +201,54 @@ of all applications). The final map is a decision of step 0.
 
 ## Memory
 
-The VIC-II sees one 16 KiB bank. The system puts the screen and its
-character set in bank 3 and keeps everything else below:
+With BASIC and the KERNAL banked out, all of the RAM is the system's
+except where the I/O chips sit. The VIC-II sees one 16 KiB bank; the
+system puts the screen and its character set in bank 3:
 
 | Address | What |
 |---|---|
-| `$0002`–`$00FF` | zero page: the system's pointers and registers, the KERNAL's few |
+| `$0002`–`$00FF` | zero page, all the system's: its pointers and registers |
 | `$0100`–`$01FF` | the stack |
-| `$0200`–`$03FF` | the KERNAL's work area, the event queue, the mouse |
-| `$0400`–`$67FF` | the system: 25 KiB, Turbo Vision, memory, the application loader and the shell (the old screen at `$0400` is free, as the screen moves to bank 3) |
-| `$6800`–`$BFFF` | the applications: their code, views and data, in pages: 22 KiB (BASIC banked out) |
+| `$0200`–`$03FF` | the event queue, the mouse, the system's variables (the KERNAL's work area is free) |
+| `$0400`–`$4DFF` | the system, first part: 18.5 KiB (the old screen at `$0400` is free, as the screen moves to bank 3) |
+| `$4E00`–`$BFFF` | extensions and applications, in pages: 28.5 KiB |
 | `$C000`–`$C3E7` | screen RAM (sprite pointers at `$C3F8`) |
-| `$C400`–`$C7FF` | the mouse pointer's sprite, save-under for menus and the outline |
+| `$C400`–`$C7FF` | the mouse pointer's sprite (64 bytes), the system's buffers |
 | `$C800`–`$CFFF` | the character set |
-| `$D000`–`$DFFF` | I/O; colour RAM at `$D800` |
-| `$E000`–`$FFFF` | the KERNAL ROM (RAM under it for data, read with the ROM banked out) |
+| `$D000`–`$DFFF` | I/O and colour RAM; under them 4 KiB of the system's data (below) |
+| `$E000`–`$FFF9` | the system, second part: 8 KiB of code, where the KERNAL ROM was |
+| `$FFFA`–`$FFFF` | the NMI, reset and IRQ vectors, now in RAM: the system's own |
 
-The applications' area is handed out in 256-byte pages, each marked with
-the application it belongs to (a table of 88 bytes). Within its pages an
-application has two kinds of memory:
+**The RAM under the I/O chips** can only be reached with the chips banked
+out (`$01` = `$34`), with interrupts off for the moment, as the
+interrupt handler needs the chips. So it holds data the system copies in
+and out now and then, never code and nothing the interrupt touches:
 
-- **Fixed blocks** for its code and its views, which point at each other
-  (owner, next, previous) and so must stay where they are: first fit with
-  a 2-byte header, as a plain heap.
+- the save-under for menu boxes and their shadows, and for the outline
+  while a window is dragged;
+- the page table and the list of running applications;
+- the snapshots of swapped-out applications' windows that are on the
+  screen, while the REU is busy (step 9);
+- a cache of the last directory read from each drive.
+
+The second part of the system, at `$E000`, is code like the first; the
+VIC-II's bank 3 covers it too, but the VIC only shows what its registers
+point at, so that costs nothing. The program that starts the system is
+loaded at `$0801` by the KERNAL, still banked in then, loads the rest,
+writes the second part into the RAM under the KERNAL ROM (writes go to
+the RAM even while the ROM is in), sets the vectors and banks the ROMs
+out.
+
+The area from `$4E00` is handed out in 256-byte pages, each marked with
+the extension or application it belongs to (a table of 114 bytes).
+Extensions take theirs at start and keep them. Within its pages an application has
+three kinds of memory:
+
+- **Its code**, with its class tables and constant data, in pages of
+  its own, which the system may move after loading (see *Applications*).
+- **Fixed blocks** for its views and its variables, which point at each
+  other (owner, next, previous) and so must stay where they are: first
+  fit with a 2-byte header, as a plain heap.
 - **Handles** for its data, as on the first Macintosh: the application
   keeps a handle, the address of a *master pointer* the system keeps, and
   reaches the block through it. So the system may **move** a block, to
@@ -246,23 +273,26 @@ application has two kinds of memory:
 
 | Part | Budget |
 |---|---|
-| start-up, IRQ, banking, theme | 1 KiB |
+| start-up, IRQ, NMI and reset vectors, banking, theme | 1 KiB |
 | drawing: writing rows, cutting against views in front, shadows, dirty parts | 3 KiB |
 | views, groups, events, commands, focus, modal views | 3.5 KiB |
-| keyboard, mouse, joystick, pointer sprite | 1.5 KiB |
+| keyboard, the pointer sprite | 1 KiB |
+| extensions: loading, tags, matching drives, requests and their pieces, the interrupt chain, files and devices through them | 1.5 KiB |
 | desktop, windows, frame, moving and sizing | 2.5 KiB |
 | menu bar and menu boxes | 2.5 KiB |
 | controls: button, labels, input line, clusters, scroll bar, list | 4 KiB |
 | message box, file dialog | 1.5 KiB |
 | heap, strings, jump table | 1 KiB |
 | handles: moving, locking and purging blocks | 1 KiB |
-| applications: pages, loading and relocating, the list, quitting | 1.5 KiB |
+| applications: pages, loading, relocating and moving code, the list, quitting | 2 KiB |
 | the shell: directory window, starting applications | 2 KiB |
-| **total** | **25 KiB** |
+| **total** | **26.5 KiB** |
 
-Swapping to a RAM Expansion Unit (step 9, about 1 KiB) is not in this
-table: it is loaded into the applications' area only when an REU is
-there, so a C64 without one does not pay for it.
+Extensions are not in this table: they are loaded into the pages from
+`$4E00`, and only the ones the machine needs. The usual set, the standard
+serial bus extension and a 1351 mouse, takes about 2 KiB. Swapping to a RAM
+Expansion Unit (step 9, about 1 KiB) is loaded the same way, only when an
+REU is there.
 
 ## Objects in machine code
 
@@ -309,6 +339,26 @@ desktop.
   part on a page boundary and fixes the addresses as it loads. The
   alternative is the old page trick: assemble twice, a page apart, and
   the bytes that differ are the high bytes to fix (decision of step 0).
+- **Moving after loading,** within limits, as the Macintosh moved its
+  applications' code segments while their globals stayed put. The system
+  keeps an application's relocation table (in a purgeable block: if it is
+  thrown away, it is read again from the file), so it can move the
+  application's **code** to other pages and fix its addresses again:
+  - addresses inside the code and its class tables are in the table;
+  - the class pointer in each of its views, and the routines it gave the
+    system (its `idle`, its entry points), the system knows of and fixes;
+  - the rule for application writers: no address of its own code is
+    kept in its variables. It names actions by command numbers and
+    behaviour by class tables, as Turbo Vision already does.
+
+  Its **views and variables** do not move: the system cannot tell which
+  of their bytes are addresses. They are usually the smaller part, and
+  its **data in handles** moves anyway.
+- **When code moves:** only between events, when none of the
+  application's code is running or on the stack (not while it has a
+  modal dialog open). The system moves code to close gaps when an
+  application quits, so a large one still finds room; and with an REU,
+  code coming back from it goes to whatever pages are free (below).
 - **An application file** starts with a header: its name, the jump table
   version it needs, its sizes, and two entry points: `init` (make its
   windows and menus) and `quit`.
@@ -333,11 +383,157 @@ desktop.
   hung or broken application: the system ends the active window's
   application, frees its windows and pages, and draws the screen again,
   as CTRL+ESC ends a program on SIXTYFOUR OS.
-- **How many fit** depends on their size: 22 KiB holds the shell's data,
-  an editor of 8 KiB and a few small tools of 1 to 2 KiB. Purgeable blocks
-  stretch that; with an REU, applications that are not in use make room
-  (below).
+- **How many fit** depends on their size: 28.5 KiB, less about 2 KiB of
+  extensions, holds the shell's data, an editor of 8 KiB and a few small
+  tools of 1 to 2 KiB. Purgeable blocks stretch that; with an REU,
+  applications that are not in use make room (below).
 
+## KERNAL extensions
+
+The hardware around a C64 varies: a 1351 mouse or a joystick, a 1541, an
+SD2IEC or a CMD hard drive, an REU or a GeoRAM, a real-time clock, an
+RS-232 cartridge. The support for each is an **extension**, a `.KXT`
+file, designed as SIXTYFOUR OS's are (`docs/extensions.md`): from the
+Amiga a tag in the file, a table of entry points into the system and
+requests answered when done; from macOS's kexts matching each extension
+to the hardware it is for. Only the parts the 6510 cannot afford, or the
+C64 has no use for, change.
+
+### Built in and loaded
+
+As Kickstart kept its ROM modules, the system keeps what must work when
+loading fails: the keyboard (needed for RUN/STOP+RESTORE, and Turbo
+Vision works by keyboard alone), the VIC-II screen (the only one there
+is) and the error screen. Everything else is an extension.
+
+The starting program loads the extensions, while the C64's KERNAL is
+still banked in, with the KERNAL's own `LOAD`: every `.KXT` file on the
+boot disk (USR files, `1351.KXT`), or in its `EXTENSIONS` folder on a
+drive with folders (CMD, SD2IEC). So no disk extension is needed to load
+the disk extensions, as SIXTYFOUR OS's UEFI loader hands over its
+extensions. There is no list to keep: what is there is loaded, and
+matching and `probe` decide what serves what. A file it refuses is named
+on the start-up screen (`?CANNOT LOAD 1351.KXT: NO TAG`); with no storage
+extension at all it says so and stays in BASIC, as nothing could be
+loaded after the KERNAL is gone.
+
+Two files with the same name in their tags are one extension: the higher
+version is kept.
+
+### The extension file
+
+Built and relocated like an application (o65), into pages of its own
+from `$4E00`. It starts with its **tag** (the Amiga's RomTag), about 24
+bytes:
+
+| Field | Size | What |
+|---|---|---|
+| magic | 4 | `C64X` |
+| api | 1 | the version of the system's table it was built for |
+| priority | 1 | breaks ties between equal matches |
+| kind | 1 | pointer, storage, memory expansion, clock, printer, serial |
+| version, revision | 2 | |
+| name | 2 | address of the name (`1351`) |
+| matches | 2 | address of what it is for, for storage (below); 0 for the others |
+| `probe` | 2 | is its hardware there? may be 0 |
+| `start` | 2 | take the device |
+| `stop` | 2 | let it go (not called until unloading comes) |
+| `begin_io` | 2 | a request (below); 0 for one no one sends requests to |
+| `idle` | 2 | a piece of a request's work, when the system is idle; may be 0 |
+| `interrupt` | 2 | called from the IRQ each frame, or the NMI; may be 0 |
+
+Applications start with the same magic and layout, kind *application*,
+so one loader reads both.
+
+### Matching
+
+The C64 has no PCI or USB to walk, and cartridges do not say what they
+are, so matching works where the hardware can answer:
+
+- **Drives say what they are.** At start the system asks each device from
+  8 to 15 for its start-up message on the command channel (after `UI`, a
+  warm reset: `73,CBM DOS V2.6 1541,00,00`, and an SD2IEC's or a CMD
+  drive's own). A storage extension's matches are texts to find in it
+  (`1541`, `SD2IEC`, `CMD HD`), or none for "any drive". The most
+  specific match takes the device, then the higher priority, then the
+  higher version: an SD2IEC extension with a fast protocol takes device
+  10 from the standard serial bus extension, which matches any drive
+  and so serves the rest. `probe` may still decline (a fast protocol that
+  finds a firmware it does not know), and the next match gets it.
+- **Everything else is probed.** A pointer, memory expansion, clock or
+  serial extension's `probe` looks for its own hardware: the REU's
+  registers at `$DF00`, a SwiftLink at `$DE00`, the 1351 on the SID's pot
+  lines. The first that finds it, by priority, gets it.
+
+A device's identity is its device number for drives, its kind and
+address for the rest; a later `SHOW DEVICES` window in the shell lists
+each with the extension that took it.
+
+### The system's table
+
+SIXTYFOUR OS hands an extension a pointer to its table at `start`, as
+the Amiga's `SysBase`. On the 6510 every call through a handed-over
+pointer costs an indirect jump through zero page, and the system sits at
+a fixed address anyway, so here the table is the jump table at `$0400`
+that applications use, with a part of its own for extensions: allocating
+pages, adding a device (a drive, a pointer), pushing pointer moves and
+buttons into the event queue, replying to a request. The `api` in the
+tag says which version an extension needs; entries are only ever added
+at the end, and the system refuses an extension built for a version it
+does not have.
+
+### Requests
+
+The system reaches an extension's code only through its tag. To have it
+do something it fills in a **request** (the Amiga's IORequest), about 17
+bytes, and calls `begin_io` with its address in A and X:
+
+| Field | Size | What |
+|---|---|---|
+| device, unit | 2 | the device it is for, and which part of it |
+| command | 1 | open, read, write, close, directory, drive command, and the kind's own |
+| error | 1 | set by the extension |
+| position | 4 | as the command says |
+| length, actual | 4 | how much to do, how much was done |
+| data | 2 | where the data is or goes (a name, for open) |
+| done | 1 | set by the extension when it replies |
+| reply to | 2 | the view to tell when done, or 0 |
+
+The extension either does the work at once and replies, or starts it
+and does it **in pieces**, in its `idle`, each piece bounded in time
+(about a frame), and replies when the last is done. A reply is a Turbo
+Vision event: `cmIoDone` sent to the view the request names, with the
+request's address. So an application that loads a file sends the
+request, goes back to the event loop and gets an event when the file is
+there, and every other window keeps working meanwhile. An application
+that needs the result at once calls `do_io`, which waits, but runs the
+pieces and keeps the pointer moving while it does.
+
+This matters most on the C64's slowest part: the standard serial bus
+moves about 400 bytes a second, a few bytes per frame. Loading does not
+get faster this way, but the machine stops standing still for it.
+
+Requests carry everything the extension needs. An extension never calls
+another's code: a fast protocol's extension that needs the standard
+protocol for part of its work (sending the drive its code) sends that
+extension requests.
+
+### What else holds
+
+- **Extensions never move and are never swapped out:** they run in the
+  interrupt, which cannot wait for them to come back.
+- **Interrupts:** the system's IRQ handler calls each extension's
+  `interrupt` that has one, in a chain (the pointer extension reads the
+  mouse each frame); the NMI goes to a serial extension first, then to
+  RUN/STOP+RESTORE.
+- **Device independence:** applications reach files and devices through
+  the jump table by device number, never an extension. Whichever
+  extension took the device does the work, so an application loads as
+  well from a 1541 as from an SD2IEC with a fast protocol, without
+  knowing.
+- **Loading and unloading while running,** from the shell, is a later
+  step: `stop` lets the device go and the pages are freed; loading is
+  what start does, followed by matching for the devices no one took.
 ## Memory beyond 64 KiB
 
 The 6510 has no memory management unit: no page tables and no page
@@ -345,7 +541,7 @@ faults. Code that touches an address whose contents are not there is not
 stopped; it reads whatever is there. So there is no virtual memory in the
 PC sense, paged in when touched. The system can only move memory in and
 out itself, at moments it chooses. And a disk is far too slow to page to:
-the 1541 moves about 400 bytes a second through the KERNAL and 5 to 10
+the 1541 moves about 400 bytes a second with the standard protocol and 5 to 10
 KiB with a fast loader, so swapping an application of 8 KiB would take
 seconds to tens of seconds.
 
@@ -359,9 +555,12 @@ a frame. With one, the system swaps **whole applications**:
   and its pages become free. The one least recently active goes first.
   An application whose header says it must keep running (a clock, a
   terminal) is never swapped out.
-- **Back to the same pages:** its code and data are full of absolute
-  addresses, so it comes back exactly where it was. Whoever holds those
-  pages then is swapped out first; the page table knows who is where.
+- **Coming back:** its code goes to whatever pages are free and is moved
+  there with its relocation table (see *Applications*). Its views and
+  variables must come back to the very pages they were in, as their
+  addresses are kept in them; whoever holds those pages then has its
+  code moved aside, or is swapped out itself. The page table knows who is
+  where.
 - **Its windows stay on the screen:** a swapped-out application's code is
   not there to draw its windows when they are uncovered. So when it goes
   out, the system keeps a snapshot of its windows' cells (screen codes
@@ -415,18 +614,25 @@ shows, whether swapping is on or not.
 4. **The assembler:** ca65 (recommended) or 64tass.
 5. **Relocation:** the o65 format from ld65 (recommended), or the page
    trick.
-6. **The KERNAL:** kept for disk access (recommended at first), or banked
-   out for 8 KiB more and disk routines of our own later.
-7. **The REU:** swapping in the first version (step 9 before step 8), or
+6. **The REU:** swapping in the first version (step 9 before step 8), or
    after it runs on real hardware (recommended: step 9 last).
+7. **The first extensions:** the standard serial bus, the 1351 and the
+   joystick (recommended), with fast protocols, CMD drives, GeoRAM,
+   clocks and serial ports later.
 
 ## Step 1: the skeleton
 
 - The build script, the linker file, a `.d64` with an autostarting
   program, VICE started on it.
-- Start-up: BASIC banked out, VIC bank 3, screen at `$C000`, the
-  character set copied to `$C800`, the theme's paper and border, an IRQ
-  on the raster that reads keyboard and mouse.
+- Start-up: the starting program at `$0801` loads the system, puts its
+  second part under the KERNAL ROM, sets the IRQ, NMI and reset vectors
+  at `$FFFA` and banks BASIC and the KERNAL out; VIC bank 3, screen at
+  `$C000`, the character set copied to `$C800`, the theme's paper and
+  border, an IRQ on the raster that scans the keyboard (our own scan,
+  with C= and SHIFT) and reads the mouse.
+- Until step 7 the system is loaded whole by the starting program and
+  needs no disk routines of its own; the pointer extensions are linked into
+  it at fixed addresses, but called through their tags as later.
 - The character set: 128 shapes (ASCII letters and digits, punctuation,
   single and double frame lines, scroll bar parts, check and radio marks,
   close and zoom boxes, ≡, the desktop pattern).
@@ -478,12 +684,26 @@ shows, whether swapping is on or not.
 
 ## Step 7: the shell and applications
 
+- Extensions as files: the tag, loading every `.KXT` at start, matching
+  drives by their start-up message and probing the rest, the interrupt
+  chain; the pointer extensions taken out of the system into files.
+- Requests: `begin_io`, `do_io`, work in pieces in `idle`, replies as
+  `cmIoDone` events.
+- The standard serial bus storage extension, in place of the KERNAL's disk
+  routines: talk, listen, sending and receiving bytes with EOI through
+  CIA 2, opening, reading, writing and closing files, reading a
+  directory, drive commands and their status, all as requests, in
+  pieces. Files and devices in the jump table, through it. Tested on the 1541 in VICE with true drive
+  emulation, which runs the drive's own ROM.
 - The page table, an application's fixed blocks and handles (moving,
   locking, purging), loading and relocating an application file, the
   list of running applications, quitting one, and RUN/STOP+RESTORE
   ending the active one.
-- Unit tests in `sim65` of the page table and the handles: moving blocks
-  to close gaps, purging, locked blocks staying put.
+- Moving an application's code: keeping its relocation table, fixing its
+  views' class pointers and its entry points, closing gaps when one
+  quits.
+- Unit tests in `sim65` of the page table, the handles (moving blocks to
+  close gaps, purging, locked blocks staying put) and moving code.
 - The shell: the directory window for each drive, starting a program.
 - The jump table, documented for application writers, and two example
   applications running at once (a notepad and a calculator).
@@ -500,16 +720,18 @@ shows, whether swapping is on or not.
 
 - Finding an REU (1700, 1764, 1750, and the larger ones of today's
   cartridges) and its size.
-- Copying blocks to and from it, for the jump table.
-- Swapping applications out and back, the window snapshots, and
-  suspending; the header flag that keeps an application in memory.
+- The REU as a memory expansion extension (GeoRAM later, through the same
+  interface); copying blocks to and from it, for the jump table.
+- Swapping applications out and back (code to any free pages, views and
+  variables to their own), the window snapshots, and suspending; the
+  header flag that keeps an application in memory.
 - Tests in VICE (which emulates REUs of every size): more applications
   started than fit, switching between them, a swapped-out window
   uncovered and drawn from its snapshot.
 
 ## Risks
 
-- **Size.** 25 KiB for the system is tight for this much. Each step
+- **Size.** 26.5 KiB for the system is tight for this much. Each step
   measures its part against the budget; menus and controls are where it
   is most likely to run over, and the file dialog is the first to become
   optional. Every KiB the system takes is one the applications lose.
@@ -527,6 +749,19 @@ shows, whether swapping is on or not.
   the block moves. Debug builds of the system can move every unlocked
   block on every allocation, so such a mistake shows at once, as Apple's
   developer tools did on the Mac.
+- **Code addresses kept in variables.** An application that keeps the
+  address of one of its routines in a variable breaks when its code
+  moves. Debug builds can move every application's code between every
+  two events, so the mistake shows at once, as with handles.
+- **Extensions break everything.** An extension runs in the interrupt
+  with no protection; a bad one hangs the machine, and RUN/STOP+RESTORE
+  cannot help when the interrupt itself is stuck. Extensions are few and
+  come with the system or are tested against it; SHIFT held at start
+  loads only the standard serial bus extension.
+- **Drives that do not say what they are,** or say it differently by
+  firmware: the matches of a fast protocol's extension name what it was
+  tested with, and anything else falls to the standard serial bus
+  extension, which works with every drive.
 - **Snapshots go stale:** a swapped-out application's window shows what
   it showed when it went out. A window whose contents change by
   themselves (a clock) belongs to an application that must stay in
@@ -538,7 +773,15 @@ shows, whether swapping is on or not.
 - **Colours.** The paper colour limits every theme to one colour beside
   it per cell. Designs that need two colours of their own in a cell are
   not possible in text mode at all.
-- **The KERNAL's disk routines** are slow and block the IRQ-driven
-  pointer during loads, and every application waits while one loads or
-  saves. Turning the pointer into a busy shape while
-  loading is the first answer; a fast loader of our own is a later one.
+- **Our own disk routines** must get the serial bus's timing right on
+  every drive (1541, 1571, 1581, SD2IEC), with the VIC-II stealing
+  cycles on bad lines and for the pointer sprite. The standard protocol
+  waits for the other side at every step, so it tolerates that; the few
+  places with a deadline (the listener's answer after the last bit, EOI)
+  run with interrupts off. A fast loader (two bits at a time, timed to
+  the cycle) has to keep clear of bad lines, which is harder with a
+  screen that stays on: a later step.
+- **Disk access is slow.** Requests in pieces keep the other windows
+  working while one application loads or saves, but the pieces still run
+  the bus with interrupts off for short moments, so the pointer may jerk
+  now and then; a fast protocol is the later answer.
