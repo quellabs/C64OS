@@ -113,17 +113,18 @@ In text mode a cell can be either:
 
 So every cell shows P and one other colour C, in either order. Turbo
 Vision's classic theme (white on blue windows on a grey desktop, black on
-grey menus) cannot be shown that way, but a Lisa or Macintosh look can,
-and it suits the Mac-style menu bar:
+grey menus) cannot be shown that way. The theme is the C64's own
+start-up colours (decision of step 0):
 
-- paper **white**; window contents black on white;
-- the menu bar black on white, a chosen menu item white on black
-  (reversed, C black);
-- an active window's title bar white on blue (reversed, C blue), an
-  inactive one blue on white;
-- buttons white on grey (reversed, C grey), the default one white on
-  black;
-- the desktop a pattern in light blue on white.
+- paper **blue**, border light blue; window contents light blue on blue,
+  white for what stands out;
+- the menu bar blue on light blue (reversed, C light blue), a chosen menu
+  item blue on white (reversed, C white);
+- an active window's title bar blue on white (reversed, C white), an
+  inactive one light blue on blue;
+- buttons blue on light blue (reversed), the default one blue on white;
+  a selected item in a list reversed the same way;
+- the desktop a pattern in light blue on blue.
 
 A theme is a table of colour C and normal or reversed for each kind of
 cell (frame active, frame inactive, menu, menu chosen, button, button
@@ -142,13 +143,13 @@ the same.
 A shadow cannot darken a cell's background, because the background is
 the shared paper colour, and making only the ink darker would leave a
 shadow over plain paper (a space) invisible. So a cell in a shadow is
-drawn **reversed, in the theme's shadow colour (dark grey)**, keeping its
+drawn **reversed, in the theme's shadow colour (black)**, keeping its
 shape:
 
 - a normal cell (ink C on paper) becomes its shape in paper colour on a
-  dark grey field: text under a shadow stays readable, white on dark
-  grey, and empty paper becomes solid dark grey;
-- a reversed cell (paper on C) keeps its shape, on dark grey instead of C.
+  black field: text under a shadow stays readable, blue on black, and
+  empty paper becomes solid black;
+- a reversed cell (paper on C) keeps its shape, on black instead of C.
 
 Shadows are drawn the way Turbo Vision 1.0 drew them, while cutting a row
 against the views in front: where a view in front covers the row with
@@ -247,14 +248,28 @@ shapes, or too few columns.
 - **Mouse:** press on a title and drag down to an item and let go, as on
   the Mac; or click a title and click an item, as in Turbo Vision. Both
   work.
-- **Keyboard:** F1 opens the menu bar (Turbo Vision's F10); the cursor
-  keys and RETURN choose; C=+letter is an item's shortcut, as the Command
-  key was on the Mac; RUN/STOP closes a menu or cancels a dialog, as ESC
-  does in Turbo Vision.
+- **Keyboard, Mac style** (decision of step 0): F1 opens the menu bar
+  (Turbo Vision's F10); the cursor keys and RETURN choose; C=+letter is
+  an item's shortcut, as the Command key was on the Mac; RUN/STOP closes
+  a menu or cancels a dialog, as ESC does in Turbo Vision.
 
-The other function keys: F3 next window, F5 zoom, F7 close (shifted: F4
-previous window, F6 move or size with the keys, F8 a list of all windows
-of all applications). The final map is a decision of step 0.
+The system's own actions are C= shortcuts shown in its menus, as on the
+Mac, and F2 to F8 are left to applications:
+
+| Keys | What |
+|---|---|
+| F1 | the menu bar |
+| C=+W | close the window |
+| C=+Q | quit the active window's application |
+| C=+M | zoom |
+| C=+← | next window (the Mac's Command+\`, on the key in the same place); C=+SHIFT+← previous |
+| C=+number | window number 1 to 9 |
+| ← and SHIFT+← | next and previous control in a dialog (the C64 has no TAB key) |
+| RUN/STOP | cancel: close a menu, a dialog's Cancel |
+
+Moving and sizing a window with the keys is an item in the system menu.
+As ← moves between controls, an input line takes the underscore as
+SHIFT+minus, which the keyboard table maps to it.
 
 ## Memory
 
@@ -393,9 +408,7 @@ desktop.
 - **Loading anywhere:** the free pages differ from one load to the next,
   so applications are relocatable. ld65 writes them in the o65 format
   (code with a table of the addresses in it), and the loader puts each
-  part on a page boundary and fixes the addresses as it loads. The
-  alternative is the old page trick: assemble twice, a page apart, and
-  the bytes that differ are the high bytes to fix (decision of step 0).
+  part on a page boundary and fixes the addresses as it loads.
 - **Moving after loading,** within limits, as the Macintosh moved its
   applications' code segments while their globals stayed put. The system
   keeps an application's relocation table (in a purgeable block: if it is
@@ -648,7 +661,7 @@ shows, whether swapping is on or not.
 
 - **Assembler:** ca65 and ld65 from the cc65 suite: segments, macros,
   object files and a linker file that places the segments by the table
-  above. 64tass is the alternative (decision of step 0).
+  above.
 - **The emulator:** VICE (`x64sc`), started by a build script with the
   disk image; its remote monitor gives screenshots and memory dumps for
   tests, as `tools/qemu-test.py` does for SIXTYFOUR OS.
@@ -661,21 +674,20 @@ shows, whether swapping is on or not.
 
 ## Step 0: decisions
 
-1. **The repo:** its own (recommended, such as `quellabs/c64-tvision`), or
-   a folder in this one. It shares no code with SIXTYFOUR OS; only the
-   design.
-2. **The look:** the white paper theme above (recommended, Lisa and Mac
-   like), or another paper colour.
-3. **The keys:** the F-key map above, C= as the Command key, RUN/STOP as
-   cancel.
-4. **The assembler:** ca65 (recommended) or 64tass.
-5. **Relocation:** the o65 format from ld65 (recommended), or the page
-   trick.
-6. **The REU:** swapping in the first version (step 9 before step 8), or
-   after it runs on real hardware (recommended: step 9 last).
+Made on 2026-12-18:
+
+1. **The repo:** its own, apart from SIXTYFOUR OS; it shares only the
+   design. Its name is chosen when it is made.
+2. **The look:** blue paper, the C64's start-up colours (above), not a
+   white Lisa and Mac paper.
+3. **The keys:** Mac style (above): F1 the menu bar, the system's actions
+   as C= shortcuts, F2 to F8 free for applications, RUN/STOP as cancel.
+4. **The assembler:** ca65 and ld65 (not 64tass).
+5. **Relocation:** the o65 format from ld65 (not the page trick).
+6. **The REU:** last, step 9 after real hardware in step 8.
 7. **The first extensions:** the standard serial bus, the 1351 and the
-   joystick (recommended), with fast protocols, CMD drives, GeoRAM,
-   clocks and serial ports later.
+   joystick; fast protocols, CMD drives, GeoRAM, clocks and serial ports
+   later.
 
 ## Step 1: the skeleton
 
@@ -739,7 +751,7 @@ shows, whether swapping is on or not.
 
 - Dialog, button and default button, static text, label, input line,
   check boxes, radio buttons, scroll bar, list viewer and list box,
-  message box; TAB and SHIFT+TAB between controls, shortcut letters.
+  message box; ← and SHIFT+← between controls, shortcut letters.
 - A test application with one of each, in VICE.
 
 ## Step 7: the shell and applications
