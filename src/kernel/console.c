@@ -2,15 +2,13 @@
 #include "kernel/task.h"
 #include "drivers/keyboard.h"
 #include "drivers/sound/sound.h"
-#include "drivers/timer.h"
 #include "drivers/video/video.h"
 #include "lib/grouped.h"
 #include "lib/lib.h"
 #include "shared/kernal.h"
 
-#define BLINK_TICKS 20 /* cursor phase length in timer ticks (1/3 s at 60 Hz) */
-#define NO_ROW      (-1)
-#define ALL_ROWS    UINT32_MAX /* a view's bottom: the screen's last row, whatever it is */
+#define NO_ROW   (-1)
+#define ALL_ROWS UINT32_MAX /* a view's bottom: the screen's last row, whatever it is */
 
 static console_t *con; /* the running task's console (console_use) */
 
@@ -129,25 +127,13 @@ bool console_at_home(void) {
 }
 
 /**
- * Shows the cursor at the current position (if it may show) and restarts
- * its blink cycle, so it stays solid while typing.
+ * Shows the cursor at the current position, if it may show. The screen
+ * refresh blinks it, and starts its cycle afresh when it moves, so it
+ * stays solid while typing.
  */
 static void update_cursor(void) {
-    con->cursor_on   = cursor_allowed();
-    con->blink_start = timer_ticks();
+    con->cursor_on = cursor_allowed();
     video_set_cursor(con->col, con->row, con->cursor_on);
-}
-
-/**
- * Turns the cursor on or off as its blink cycle says; call regularly while
- * waiting for input.
- */
-static void blink(void) {
-    bool on = cursor_allowed() && ((timer_ticks() - con->blink_start) / BLINK_TICKS) % 2 == 0;
-    if (on != con->cursor_on) {
-        con->cursor_on = on;
-        video_set_cursor(con->col, con->row, on);
-    }
 }
 
 /**
@@ -461,7 +447,8 @@ static void delete_at(uint32_t from) {
 }
 
 /**
- * Waits for the next key, blinking the cursor and letting other tasks run.
+ * Waits for the next key, letting other tasks run (the screen refresh
+ * blinks the cursor).
  *
  * @return  an ASCII character or a KEY_* code
  */
@@ -472,7 +459,6 @@ int console_getkey(void) {
         if (key != KEY_NONE) {
             return key;
         }
-        blink();
         tasks_wait();
     }
 }

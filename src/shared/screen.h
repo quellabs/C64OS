@@ -57,7 +57,7 @@ typedef struct {
     uint32_t border;       /* +0x04 border colour, 0x00RRGGBB */
     uint32_t cursor_col;   /* +0x08 the cursor's cell */
     uint32_t cursor_row;   /* +0x0C */
-    uint32_t cursor_on;    /* +0x10 nonzero: the cursor cell shows with its colours swapped */
+    uint32_t cursor_on;    /* +0x10 nonzero: the cursor cell blinks with its colours swapped */
     uint32_t cols;         /* +0x14 text columns (read-only) */
     uint32_t rows;         /* +0x18 text rows (read-only) */
     uint32_t width;        /* +0x1C bitmap width in pixels (read-only) */

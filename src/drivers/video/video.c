@@ -1,4 +1,5 @@
 #include "drivers/video/video_internal.h"
+#include "drivers/timer.h"
 #include "gfx/font.h"
 #include "lib/lib.h"
 #include "arch/x86_64/cpu.h"
@@ -13,6 +14,7 @@
 #define MAX_SCALE    8
 #define TARGET_LINES 360 /* scale = screen height / TARGET_LINES, so ~45 rows of text */
 #define NO_CELL      VIDEO_NO_CELL
+#define BLINK_TICKS  20 /* the cursor's half cycle: a third of a second at 60 Hz */
 
 /* The largest text grid must fit its room in the memory map. */
 _Static_assert(MAX_CELLS * sizeof(screen_cell_t) <= SCREEN_TEXT_ROOM, "text memory too big");
@@ -37,6 +39,11 @@ static uint32_t      shown_mode, shown_border, shown_cursor = NO_CELL;
 static bool          shown_valid; /* false: redraw everything next frame */
 static volatile bool held;        /* no refresh now (video_hold) */
 static video_view_t  view;        /* what the monitor shows (video_view) */
+
+/* The cursor registers as the refresh last saw them, and the tick its
+ * blink cycle began at. */
+static uint32_t blink_col, blink_row, blink_on;
+static uint64_t blink_start;
 
 static video_info_t   info;
 static pixel_format_t format;
@@ -243,13 +250,34 @@ static void invalidate_cell(uint32_t i) {
 }
 
 /**
+ * Whether the cursor is lit this frame: it is on in the registers and in
+ * the lit half of its blink cycle. The cycle starts afresh, lit, when the
+ * cursor moves or comes on (by the KERNAL or a program writing the
+ * registers), so it stays solid while typing.
+ *
+ * @return  true if it is drawn
+ */
+static bool cursor_lit(void) {
+    const screen_regs_t *r   = screen->regs;
+    uint64_t             now = timer_ticks();
+    if (r->cursor_col != blink_col || r->cursor_row != blink_row || r->cursor_on != blink_on) {
+        blink_col   = r->cursor_col;
+        blink_row   = r->cursor_row;
+        blink_on    = r->cursor_on;
+        blink_start = now;
+    }
+    return r->cursor_on && ((now - blink_start) / BLINK_TICKS) % 2 == 0;
+}
+
+/**
  * The cell the cursor is drawn on, from the registers.
  *
- * @return  the cell's index, or NO_CELL if the cursor is off or off screen
+ * @param lit  whether the cursor is lit this frame (cursor_lit)
+ * @return     the cell's index, or NO_CELL if the cursor is off, dark or
+ *             off screen
  */
-static uint32_t cursor_cell(void) {
-    if (!screen->regs->cursor_on || screen->regs->cursor_col >= info.cols
-        || screen->regs->cursor_row >= info.rows) {
+static uint32_t cursor_cell(bool lit) {
+    if (!lit || screen->regs->cursor_col >= info.cols || screen->regs->cursor_row >= info.rows) {
         return NO_CELL;
     }
     return screen->regs->cursor_row * info.cols + screen->regs->cursor_col;
@@ -260,10 +288,11 @@ static uint32_t cursor_cell(void) {
  * cells the cursor left and entered.
  *
  * @param full  redraw every cell
+ * @param lit   whether the cursor is lit this frame
  */
-static void refresh_text(bool full) {
+static void refresh_text(bool full, bool lit) {
     uint32_t n      = info.cols * info.rows;
-    uint32_t cursor = cursor_cell();
+    uint32_t cursor = cursor_cell(lit);
 
     if (cursor != shown_cursor) {
         invalidate_cell(shown_cursor);
@@ -398,11 +427,12 @@ static bool refresh_screen(bool *native_out) {
         draw_border(shown_border, mode == SCREEN_MODE_BITMAP ? bitmap_area() : video_text_area());
     }
 
+    /* The cursor blinks in either mode. */
+    bool lit = cursor_lit();
     if (mode == SCREEN_MODE_BITMAP) {
-        bitmap_refresh(full, screen->regs->cursor_col, screen->regs->cursor_row,
-                       screen->regs->cursor_on);
+        bitmap_refresh(full, screen->regs->cursor_col, screen->regs->cursor_row, lit);
     } else {
-        refresh_text(full);
+        refresh_text(full, lit);
     }
     shown_mode  = mode;
     shown_valid = true;

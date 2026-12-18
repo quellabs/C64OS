@@ -181,7 +181,8 @@ memory the current bitmap uses is mapped.
 
 - **Registers** (`0x00001000`, 32-bit each): `+0x00` mode (0 text, 1
   bitmap), `+0x04` border colour, `+0x08`/`+0x0C` cursor column and row,
-  `+0x10` cursor on; read-only: `+0x14` columns, `+0x18` rows,
+  `+0x10` cursor on (it blinks, a third of a second on and off, and is
+  lit at once when it moves or comes on); read-only: `+0x14` columns, `+0x18` rows,
   `+0x1C`/`+0x20` bitmap width and height (height 0: no bitmap), `+0x24`
   depth (8, 16 or 32 bits per pixel), `+0x28` pitch (bytes per row),
   `+0x2C` pages, `+0x30` page size (bytes from page to page); writable
